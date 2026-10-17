@@ -533,9 +533,9 @@ describe("Inspector Workspace state", () => {
     expect(getPaneState(state, "pane-1")?.activeTabId).toBe("run-tab-2");
     expect(getPaneState(state, "pane-1")?.tabIds).toEqual([
       "session-a",
-      "session-b",
       "run-tab-1",
       "run-tab-2",
+      "session-b",
     ]);
     expect(projectSessionState(state, "run-tab-1")?.runSnapshot?.runId).toBe(
       "run-a-new",

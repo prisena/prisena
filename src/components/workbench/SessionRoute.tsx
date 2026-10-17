@@ -221,6 +221,7 @@ function SessionRouteView({
 }) {
   const { t } = useI18n();
   const { route, ui, actions, tab: sessionReference } = session;
+  const workspaceActions = useWorkbenchActions();
   const targetKind = sessionReference.targetKind;
   // One page for every target kind, so the branch is a root rather than a
   // per-format render (ADR-0109).
@@ -255,6 +256,7 @@ function SessionRouteView({
         onRuntimeMetrics={actions.setRuntimeMetrics}
         onGoToRun={actions.goToRun}
         onUseRunSql={actions.useRunSql ? (runId) => actions.useRunSql?.(runId) : undefined}
+        onCloseRunTabs={workspaceActions.closeRunTabs}
       />
     );
   }

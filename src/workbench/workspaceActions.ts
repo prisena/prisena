@@ -253,6 +253,7 @@ export type InspectorWorkspaceAction =
    * reader confirmed; without it such a Tab stays (ADR-0180 decision 6).
    */
   | { type: "tab/close"; tabId: string; cancelingRun?: true }
+  | { type: "tab/set-run-pinned"; tabId: string; pinned: boolean }
   | {
       type: "pane/move";
       sourcePaneId: PaneId;

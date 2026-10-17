@@ -1,0 +1,13 @@
+{
+  "id": "workbench.pin",
+  "namespace": "workbench",
+  "meaning": "Keep a Run Tab open during bulk closes; unpin it without moving it.",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "pinned"
+    }
+  }
+}

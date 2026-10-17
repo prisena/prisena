@@ -535,6 +535,8 @@ export interface SessionQueryState {
   readonly currentRun: RunRecord | null;
   /** This Session's bounded Runs menu, in acceptance order. */
   readonly runs: readonly RunRecord[];
+  /** Open Run Tabs that a batch close may close, across this Session's Panes and windows. */
+  readonly closableRunTabIds: readonly string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -975,6 +977,8 @@ export type InspectionTabBinding = InspectionSessionReference & {
       route: RunTabRoute;
       runId: string;
       displayOrdinal: number;
+      /** Tab-local Pin state, retained when the Tab moves and dropped when it closes. */
+      pinned: boolean;
       /** The accepted Run this Tab holds, from acceptance to its end. */
       execution: QueryRunExecution;
       /** Exact producer retained by this immutable Run Tab. */
@@ -1138,6 +1142,12 @@ export interface InspectorWorkspaceActions {
    * confirmed (ADR-0180 decision 6). A late cancel still closes it.
    */
   closeRunningRunTab(tabId: string): Promise<void>;
+  /** Pin a Run Tab in place; every batch close skips pinned Run Tabs. */
+  setRunTabPinned(tabId: string, pinned: boolean): void;
+  /** Close a menu's snapshot of Run Tabs, rechecking batch-close eligibility before each close. */
+  closeRunTabs(tabIds: readonly string[]): Promise<void>;
+  /** Use one open Run Tab's SQL through its Session's editor and successor rules. */
+  useRunSql(tabId: string): void;
   moveTab(tabId: string, targetPaneId: PaneId, targetIndex?: number): void;
   /**
    * Tear one Tab off this window. The pointer is where the reader let go, in

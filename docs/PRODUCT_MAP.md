@@ -82,9 +82,24 @@ Every accepted Run, succeeded, failed or canceled, has its own Run Tab and
 number; later Runs do not rewrite older Run Tabs. Acceptance shows the new Run
 only if no newer navigation superseded the initiating browsing intent. Closing
 a queued or running Run's Tab cancels the Run after a confirmation; batch
-closes skip it. Every plugin's Run
+closes skip it and pinned Runs. A Run Tab can be pinned in place; its pin
+follows Pane and Editor Window moves, and its Unpin button replaces the close
+button. Explicit Close still closes it. Every plugin's Run
 uses the shared Run pages; a Run offers Plans and Arrow only when its own
 evidence retained them.
+
+New Run Tabs open after their Session's last Run Tab in the editor's Pane,
+or immediately after the File Tab when there is none. A Run Tab's context
+menu offers counted batch closes for other Runs, Runs to the right, or
+failed/canceled Runs of that Session in that Pane; the editor's Runs menu offers failed/canceled
+and all Run Tab closes across the Session's Panes and Editor Windows. Counts
+and targets are captured when the menu opens; zero-count actions stay disabled,
+queued/running and pinned Runs are left and named in hover, and eligibility
+is rechecked when closing. Each closed Tab releases its evidence and leaves
+its record; batches ask no confirmation and cannot be undone. There is no
+automatic closing or total limit on open Run Tabs. The strip stays on one
+scrollable row with compact inactive Run N titles and full SQL in hover;
+the Runs menu reaches every open Run.
 
 Open Latest and Reopen create a new Session/File Tab carrying the draft and the
 metrics checkbox, with an empty Runs menu; after Reopen, the old Run pages'

@@ -115,6 +115,7 @@ function ContextMenuSurface({
           side="bottom"
           align="start"
           sideOffset={0}
+          collisionPadding={8}
           loop
           onFocus={(event) => {
             // Radix gives a fresh menu focus on its container, which is
@@ -175,6 +176,7 @@ function ContextMenuEntries({ entries }: { entries: readonly ContextMenuEntry[] 
               className="context-menu"
               sideOffset={0}
               alignOffset={-5}
+              collisionPadding={8}
               loop
             >
               <ContextMenuEntries entries={entry.entries} />
@@ -189,6 +191,7 @@ function ContextMenuEntries({ entries }: { entries: readonly ContextMenuEntry[] 
           key={entry.id}
           className="context-menu__item"
           checked={entry.checked}
+          title={entry.title}
           disabled={entry.enabled === false}
           onSelect={() => entry.run()}
         >
@@ -204,6 +207,7 @@ function ContextMenuEntries({ entries }: { entries: readonly ContextMenuEntry[] 
         key={entry.id}
         className="context-menu__item"
         disabled={entry.enabled === false}
+        title={entry.title}
         onSelect={() => entry.run()}
       >
         <span className="context-menu__label">{entry.label}</span>

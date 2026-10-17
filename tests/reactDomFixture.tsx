@@ -6,7 +6,7 @@ export async function mountReactDom(children: ReactNode) {
   const browser = new Window({ url: "http://localhost/" });
   const globals: Record<string, unknown> = {
     window: browser, document: browser.document, navigator: browser.navigator,
-    Node: browser.Node, Document: browser.Document, DocumentFragment: browser.DocumentFragment,
+    Node: browser.Node, NodeFilter: browser.NodeFilter, Document: browser.Document, DocumentFragment: browser.DocumentFragment,
     Element: browser.Element, HTMLElement: browser.HTMLElement, SVGElement: browser.SVGElement, ShadowRoot: browser.ShadowRoot,
     HTMLInputElement: browser.HTMLInputElement, HTMLSelectElement: browser.HTMLSelectElement,
     HTMLDialogElement: browser.HTMLDialogElement, Event: browser.Event,

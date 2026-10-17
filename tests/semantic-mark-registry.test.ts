@@ -93,7 +93,9 @@ describe("semantic mark registry", () => {
     for (const name of ["fieldRequired", "fieldOptional", "fieldRepeated"] as const) {
       expect(SEMANTIC_MARK_BY_ID[WORKBENCH_ICON_BINDINGS[name]].colorOwner).toBeNull();
     }
-    expect(SEMANTIC_MARKS.filter((m) => m.namespace === "workbench").length).toBe(75);
+    expect(SEMANTIC_MARKS.filter((m) => m.namespace === "workbench").length).toBe(76);
+    expect(WORKBENCH_ICON_BINDINGS.pin).toBe("workbench.pin");
+    expect(SEMANTIC_MARK_BY_ID["workbench.pin"].renditions.standard).toMatchObject({ provider: "codicon", name: "pinned" });
     // A Page's bytes and the parts of them (ADR-0178): the byte grid the
     // Stored payload route drew, and one mark per part no other mark means.
     expect(WORKBENCH_ICON_BINDINGS.bytes).toBe("structure.stored-payload");

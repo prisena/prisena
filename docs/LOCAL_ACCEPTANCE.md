@@ -211,6 +211,64 @@ than relabelling an older report as fresh. The earlier startup and frontend
 regression checklists are archived under [research](research/) as historical
 inputs.
 
+## Query Run lifecycle smoke, 2026-10-17
+
+The first two Query redesign slices (#664 and #665) were exercised through
+WKWebView on `be3c3a49`, using an isolated `tauri build --debug` app with
+`build-configs/parquet-development.json`, its bundled Worker and the tracked
+`test-data/prisena-demo.parquet`. The development performance line was off.
+These checks cover the implemented lifecycle and Tab organization only;
+ADR-0180's complete capture, ADR-0181's segmented delivery and ADR-0182's
+Results/Plan/Profile pages remain subsequent work.
+
+Observed in the native app:
+
+- `SELECT count(*) AS total FROM data` returned 6,000. Accepted Runs opened
+  their numbered Tabs; the editor kept its draft. A held Run could be canceled
+  from the editor's single Cancel and retained its canceled Tab. Injected
+  execution failure and an unknown-column planning failure each retained their
+  own failed Run and number without changing earlier evidence.
+- With metrics off, the count still returned 6,000, all four plan phases
+  remained and the Executed Map stated no metrics. The choice followed the
+  Session when its File Tab was closed and restored through Edit SQL.
+- Edit SQL and Use this SQL activated the editor's actual Window; the Runs
+  menu's Go to activated a detached Run's Window. One Undo restored
+  `SELECT 42 AS draft`, including when a File Tab had been moved on Overview
+  and its child Window mounted the SQL editor for the first time.
+- Declining a pending Run's Close kept it running; confirming canceled and
+  closed it while retaining its record. Closing an Editor Window containing
+  a held Run returned that Run to the main Window, still running, without
+  asking or canceling it.
+- Terminating this app's exact Worker failed the held Run and disabled its
+  File's live reads. An ended Run still showed its retained Plans and result
+  of 6,000. Retry advanced to a fresh Worker epoch without reopening a File;
+  Reopen carried the held draft and metrics-off choice into a new Session
+  with no Current Run or Runs menu. An old Run's Use this SQL reached that
+  successor editor.
+- A new Run followed its Session's pinned Run in the strip. The Session's
+  Close All counted and closed only its unpinned Run, retaining the pin and
+  another Session's Tabs. The pin followed a move to another Editor Window;
+  manually closing that Window still closed the ended pinned Run. Closing
+  the Current Run's Tab left its Current Run line and record.
+
+Worker-loss testing exposed an event-order defect: the terminal Job's typed
+`workerEpochFailed` could arrive before the directory and bypass the canonical
+`workerLost` presentation. `dd773b3b` fixes that classification while preserving
+native details and keeping directory-first terminal snapshots immutable. Both
+orders have a deterministic Query/reducer regression; the parent PR's complete
+1,958-test Bun suite and frontend build pass. The rebuilt native package at
+`dd773b3b` passed the final Worker-loss replay: a fresh held Run failed with
+the canonical recovery guidance, and its expanded Failure details explicitly
+stated `workerLost (worker-epoch)`. The combined second-slice branch also passed
+all 1,971 Bun tests and its frontend build. This accepts the implemented slices
+within the observed scope above, not the later redesign or a release.
+
+Queued admission, quitting with a held Run and all of #656's later metrics,
+delivery, shortcut and responsive scenarios are not signed off here. The
+100-closed-record boundary is unit-tested. Light/dark/system and the 400×270
+scrolling context menu were also checked in the Browser Mock, as presentation
+evidence only.
+
 ## Persisted high-refresh release support, 2026-10-10
 
 This change is based on `afb5f67f` plus the working implementation of ADR-0176.

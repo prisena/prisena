@@ -21,6 +21,7 @@ Use these terms consistently in architecture work: **module**, **interface**,
 | Module | Interface or seam | Responsibility |
 | --- | --- | --- |
 | Workspace state | Workspace bindings/actions in `src/types.ts` and the reducer under `src/workbench/` | Own the one open Root's generation/lazy entry pages, Tab and Session collections, recursive Split Tree, Pane-local Tab order/activation, and stale-completion guards |
+| Run Tab actions | `src/workbench/runTabActions.ts`, `runTabCanBulkClose` and `tab/set-run-pinned` | Select batch-close targets from a menu-opening snapshot, protect queued/running and pinned Run Tabs, recheck current close eligibility, and keep the pin on the Tab through Pane and Editor Window moves |
 | Tool Dock Layout | `createWorkbenchLayout`, `transitionWorkbenchLayout`, `restoreWorkbenchLayout`, `transitionMaskedWorkbenchLayout`, and `projectWorkbenchLayout(state, viewport, availableViewIds)` under `src/workbenchLayout/`, fed by `projectActiveTabTools` in `src/components/workbench/activeTabTools.ts` | Own seven fixed Tool Views' placement/order, region/View visibility and collapse/active state, Bottom Panel position/alignment, generic contextual filtering/effective-active projection, explicit empty-region projection, requested/effective dimensions, stacked Views' shares and every sash's range, snap line and reset (ADR-0174), responsive suppression, transient maximize/occlusion, reset defaults, which remembered layout it accepts, and the startup Welcome's mask; never own active-Tab policy, Workspace, Editor subroutes, evidence state, or the I/O that remembers a layout (`src/workbenchState.ts`, ADR-0173) |
 | Workbench Tab state | Discriminated File/Run/generation/opening Tab bindings and reducer state under `src/workbench/` | Let a File Tab own one mutable File-or-Query Route over its Session's document pages, its bounded inline `rows` windows and one replaceable page-local Preview window; a File Route may name a `view` of its page, `bytes` (ADR-0178), a place one level below the page for history, scroll, busy state and the breadcrumb (`inspectionRouteKey`) that every Tool, the Outline row and the page's reads follow as the page itself (`inspectionRoutePage`, `documentPageIdOfRoute`); let a Run Tab own one accepted Run from acceptance (ADR-0180: queued or running, then frozen at its one end — succeeded, failed, `workerLost` among the failures, or canceled), a succeeded Run's immutable delivered snapshot (`null` before delivery and for any other end) and a mutable Run Route; let a generation Tab (ADR-0092) own one Session-less copy of a generation snapshot that follows the live job only while it runs |
 | Opening Tab state | Correlation-bound `opening` Tab and source Open transitions under `src/workbench/` (ADR-0116) | Own the pending source's Tab placement, progress projection, cancellability and failure surface without a Session; replace that exact moved/reordered slot on successful publication, release the placeholder on every terminal path, and remove canceled Tabs only after native drain. Carry name, path, remoteness and a replayable origin as request-time display hints, never derived from progress. Display requested local metadata bytes separately from received remote bytes; only the latter supports average download speed |
@@ -155,8 +156,10 @@ registry, or detached window.
   freezes the SQL and the Session's metrics checkbox into the Run Input
   (`captureProfile.runtimeMetrics`, `collect` by default for a new file) and
   submits. The Job's `submitted` is acceptance: the Run Tab opens then, in the
-  Pane of the File Tab that submitted it, queued or running with its Cancel,
-  and takes focus only if the reader has not moved since pressing Run. The
+  Pane of the File Tab that submitted it, after that Session's last Run Tab
+  there or immediately after the File Tab when there is none. It is queued or
+  running with its Cancel, and takes focus only if the reader has not moved
+  since pressing Run. The
   File Tab stays in Query. A submission refused before acceptance is not a
   Run: no Tab, no number, and its reason stays beside Run on the editor page.
   The Run Tab then holds its own outcome for good: a succeeded Run's Summary,
@@ -173,6 +176,17 @@ registry, or detached window.
   100 most recently closed, each with Use this SQL. While the Current Run is
   queued or running, Run becomes its Cancel and the Session's live reads wait
   as before.
+- A Run Tab's context menu adds Close Other Run Tabs, Close Run Tabs to the
+  Right and Close Failed and Canceled Run Tabs for the same Session in that
+  Pane; the existing Close Others, Close to the Right and Close All remain
+  Pane-wide. Its menu also offers Pin / Unpin, Use this SQL and Copy SQL.
+  The editor's Runs menu ends with Close Failed and Canceled Run Tabs and
+  Close All Run Tabs for that Session across all Panes and Editor Windows.
+  Run batch counts and target ids are captured when the menu opens; zero-count
+  items stay disabled. All batch actions skip queued, running and pinned
+  Runs, exclude them from the count and name them in hover. Closing rechecks
+  live eligibility for each target, asks no confirmation and cannot be undone;
+  each Tab releases its evidence and leaves its Run Record as ordinary Close does.
 - Every Run page carries Edit SQL, and Use this SQL while the editor holds
   different SQL. Both reach the editor of the Run's Session — after Reopen,
   the Session that replaced it — reopening a closed File Tab beside the Run
@@ -187,6 +201,7 @@ registry, or detached window.
   of Run identity. Tabs, breadcrumbs, Quick Access, page headers and result titles
   pair it with a whitespace-collapsed SQL excerpt of at most 64 Unicode code points,
   including an ellipsis when cut. Editor Windows project the owner's same name.
+  Inactive Run Tabs show the compact Run N label; hover retains the full SQL.
   Exact SQL and `runId` stay unchanged; the handle remains in details and hover text.
 - Query failures retain their typed code, subject and bounded native diagnostic
   through the reducer. A failed Run's page owns its primary alert, a refused
@@ -236,8 +251,14 @@ registry, or detached window.
   layout position. Closing a Run Tab releases its evidence and keeps its
   record; a closed Run Tab is not reopened. Closing a queued or running Run's
   Tab cancels the Run after the reader confirms (a late cancel still closes);
-  batch closes skip such Tabs. Closing an Editor Window by hand sends such a
-  Tab back to the main window without asking or canceling. A File Tab closes
+  batch closes skip such Tabs and pinned Runs. Only Run Tabs can be pinned:
+  the pin is frontend Tab state, stays in place and follows moves, replaces
+  the close button with Unpin, and ends with the Tab. Explicit Close still
+  closes a pinned Tab. No Run Tab closes automatically or because too many
+  are open. The strip stays on one line, scrolls horizontally, converts a
+  vertical wheel and brings the active Tab into view. Closing an Editor Window
+  by hand sends a queued or running Run's Tab back to the main window without
+  asking or canceling. A File Tab closes
   while its Run runs; closing a Session's last Tab releases the native Session
   once its Query has settled. An Explorer open or Query Current File of a
   source whose live Session only Run Tabs still reference reopens that

@@ -92,7 +92,7 @@ describe("scroll location identity", () => {
   });
 
   test("Run and Generation identities retain the exact snapshot while Opening Retry keeps its Tab", () => {
-    const run = { ...fileTabBinding(), kind: "run", runId: "run-1", displayOrdinal: 1,
+    const run = { ...fileTabBinding(), kind: "run", runId: "run-1", displayOrdinal: 1, pinned: false,
       execution: runExecution({ runId: "run-1" }), route: { root: "run", page: "summary" } } satisfies WorkspaceTabBinding;
     expect(navigationScrollKey(run)).toBe(navigationLocationKey({ kind: "run", tabId: run.tabId, sessionId: run.sessionId, runId: run.runId, route: run.route }));
     expect(navigationScrollKey({ ...run, runId: "run-2" })).not.toBe(navigationScrollKey(run));

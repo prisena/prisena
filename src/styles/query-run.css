@@ -49,6 +49,11 @@
 .query-runs-menu__sql { min-width: 0; overflow: hidden; color: var(--text-muted); font: 11px var(--font-mono); text-overflow: ellipsis; }
 .query-runs-menu__actions { flex: none; }
 .query-runs-menu__actions > button { min-height: 22px; }
+.query-runs-menu__footer { display: grid; gap: 2px; padding-top: 6px; border-top: 1px solid var(--menu-border); }
+.query-runs-menu__close-action { min-height: 26px; padding: 3px 6px; border: 0; border-radius: var(--radius-control); color: var(--menu-fg); background: transparent; text-align: left; font-size: inherit; }
+.query-runs-menu__close-action:hover:not(:disabled) { background: var(--list-hover-bg); }
+.query-runs-menu__close-action:disabled { color: var(--text-faint); }
+.query-runs-menu__close-action:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 /* ---- Run state, shared ------------------------------------------------- */
 

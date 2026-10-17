@@ -81,6 +81,7 @@
 .pane-local-tabs .workbench-tab.is-active { min-width: 80px; max-width: var(--tab-width-limit); flex: 0 0 auto; }
 /* Keep the short Run ordinal readable before the SQL excerpt gives up space. */
 .pane-local-tabs .workbench-tab.is-run { min-width: min(120px, var(--tab-width-limit)); }
+.pane-local-tabs .workbench-tab.is-run:not(.is-active) { max-width: min(120px, var(--tab-width-limit)); flex: 0 0 min(120px, var(--tab-width-limit)); }
 .workspace-column.is-active .workbench-tab.is-active { color: var(--list-selection-fg); }
 .workspace-column:not(.is-active) .workbench-tab.is-active .workbench-tab__name { color: var(--text-muted); }
 .workbench-tab.is-dragging { opacity: .32; }
@@ -125,6 +126,7 @@
 .workbench-tab:hover .workbench-tab__close,
 .workbench-tab:focus-within .workbench-tab__close,
 .workbench-tab.is-active .workbench-tab__close { opacity: 1; }
+.workbench-tab.is-pinned .workbench-tab__close { opacity: 1; }
 .workbench-tab__close:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover-neutral); }
 .workbench-tab__close:disabled { opacity: .42; cursor: not-allowed; }
 .pane-tab-bar__actions { flex: 0 0 auto; display: flex; align-items: center; gap: 2px; padding: 0 4px; }

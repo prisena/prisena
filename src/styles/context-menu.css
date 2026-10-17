@@ -16,6 +16,8 @@
  * `shadow-lg`, at least 160px wide, `4px 0` around the items, and an 83ms fade
  * in — nothing else moves. */
 .context-menu { z-index: 1300; min-width: 160px; padding: 4px 0; color: var(--menu-fg); background: var(--surface-action); border: 1px solid var(--menu-border); border-radius: var(--radius-outer); box-shadow: var(--shadow-menu); font-size: 13px; line-height: 1; outline: 0; user-select: none; animation: context-menu-in .083s linear; -webkit-app-region: no-drag; }
+/* Long Run menus keep every action reachable inside the current Window. */
+.context-menu { box-sizing: border-box; max-width: calc(100vw - 16px); max-height: min(var(--radix-dropdown-menu-content-available-height, calc(100vh - 16px)), calc(100vh - 16px)); overflow-y: auto; overscroll-behavior: contain; }
 @keyframes context-menu-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .context-menu { animation: none; } }
 

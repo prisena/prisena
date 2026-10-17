@@ -78,7 +78,7 @@ describe("Pane-local Tab source labels", () => {
 
   test("retains source contexts for matching ordinal/SQL Run display names", () => {
     const runTab = (tabId: string, path: string, name: string, runId: string, ordinal: number, sql: string): WorkspaceTabBinding => ({
-      ...file(tabId, path, name), kind: "run", runId, displayOrdinal: ordinal,
+      ...file(tabId, path, name), kind: "run", runId, displayOrdinal: ordinal, pinned: false,
       execution: runExecution({ runId, displayOrdinal: ordinal, input: { sql, captureProfile: { runtimeMetrics: "collect" } } }),
       route: { root: "run", page: "summary" },
     });
@@ -118,6 +118,25 @@ describe("Pane-local Tab source labels", () => {
 installWindowStub();
 
 describe("Tab label presentation", () => {
+  test("an inactive pinned Run stays compact, keeps the whole SQL in its tooltip and offers Unpin", () => {
+    const source = file("source", "/warehouse/orders.parquet");
+    const sql = "SELECT 'a  long SQL string kept exactly'\nFROM data";
+    const run: WorkspaceTabBinding = {
+      ...source, tabId: "run-tab", kind: "run", runId: "opaque-run", displayOrdinal: 3, pinned: true,
+      execution: runExecution({ runId: "opaque-run", displayOrdinal: 3, input: { sql, captureProfile: { runtimeMetrics: "collect" } } }),
+      route: { root: "run", page: "summary" },
+    };
+    const pane = paneOf(sessionBinding({ tab: source }));
+    pane.tabs = [source, run];
+    const rendered = elementWith(renderWorkbench([pane]), "data-workspace-tab", "run-tab");
+    expect(textOf(elementWith(rendered, "class", "workbench-tab__name"))).toBe("Run 3");
+    expect(openingTag(rendered, "role", "tab")).toContain("a  long SQL string kept exactly");
+    expect(openingTag(rendered, "role", "tab")).toContain("FROM data");
+    expect(rendered).toContain('aria-label="Unpin Run 3"');
+    expect(rendered).toContain("codicon-pinned");
+    expect(rendered).not.toContain('aria-label="Close Run');
+  });
+
   test("renders distinct names, retained Session ordinals and complete tooltips in one strip", () => {
     const first = file("a", "/warehouse/orders.parquet");
     const second = { ...file("b", "/archive/orders.parquet"), duplicateOrdinal: 2 };

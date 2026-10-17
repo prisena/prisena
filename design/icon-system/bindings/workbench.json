@@ -55,6 +55,7 @@
     "panelAlignLeft": "workbench.panel-align-left",
     "panelAlignRight": "workbench.panel-align-right",
     "parquet": "target.apache-parquet",
+    "pin": "workbench.pin",
     "plan": "workbench.plan",
     "preview": "workbench.preview",
     "primarySidebar": "workbench.primary-sidebar",

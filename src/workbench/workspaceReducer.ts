@@ -514,6 +514,11 @@ function reduceInspectorWorkspace(
       }
       return endRun(state, session.id, "canceled", elapsedSince(inFlight, action.endedAtMillis), null, null);
     }
+    case "tab/set-run-pinned": {
+      const tab = state.tabs[action.tabId];
+      if (tab?.kind !== "run" || tab.pinned === action.pinned || tabSessionClosing(state, action.tabId)) return state;
+      return { ...state, tabs: { ...state.tabs, [tab.id]: { ...tab, pinned: action.pinned } } };
+    }
     case "tab/move":
       if (tabSessionClosing(state, action.tabId)) return state;
       return moveExistingTab(
@@ -753,6 +758,7 @@ function acceptRun(
     sessionId,
     kind: "run",
     route: { root: "run", page: "summary" },
+    pinned: false,
     execution,
     run: null,
     producer,
@@ -774,7 +780,7 @@ function acceptRun(
     tabs: { ...state.tabs, [tabId]: tab },
     nextTabOrdinal: state.nextTabOrdinal + 1,
     nextRunOrdinal: state.nextRunOrdinal + 1,
-  }, paneId, tabId);
+  }, paneId, tabId, runTabInsertionIndex(state, paneId, sessionId, fileTab?.id));
   if (queryMayPresent(state, inFlight.fileTabId)) return appended;
   return {
     ...appended,
@@ -1203,18 +1209,33 @@ function stablePaneFallback(
     : getLeafPaneIds(state.layout)[0];
 }
 
+/** A new Run follows its Session's last Run in this Pane, or its File Tab (#657). */
+function runTabInsertionIndex(
+  state: InspectorWorkspaceState,
+  paneId: PaneId,
+  sessionId: string,
+  fileTabId: string | undefined,
+): number {
+  const tabIds = state.panes[paneId]?.tabIds ?? [];
+  for (let index = tabIds.length - 1; index >= 0; index--) {
+    const tab = state.tabs[tabIds[index]];
+    if (tab?.kind === "run" && tab.sessionId === sessionId) return index + 1;
+  }
+  const fileIndex = fileTabId ? tabIds.indexOf(fileTabId) : -1;
+  return fileIndex === -1 ? tabIds.length : fileIndex + 1;
+}
+
 function appendTabToPane(
   state: InspectorWorkspaceState,
   paneId: PaneId,
   tabId: string,
+  targetIndex?: number,
 ): InspectorWorkspaceState {
   const originalPane = state.panes[paneId];
   const tab = state.tabs[tabId];
   if (!originalPane || !tab) return state;
-  const tabIds = [
-    ...originalPane.tabIds.filter((id) => id !== tabId),
-    tabId,
-  ];
+  const tabIds = originalPane.tabIds.filter((id) => id !== tabId);
+  tabIds.splice(targetIndex ?? tabIds.length, 0, tabId);
   return {
     ...state,
     activePaneId: paneId,

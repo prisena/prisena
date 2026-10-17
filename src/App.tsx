@@ -45,6 +45,7 @@ import {
   getSessionState,
   getTabState,
   projectWorkspaceRootBinding,
+  runTabCanBulkClose,
   sessionTabRoute,
 } from "./workbench/workspaceSelectors";
 import type { InspectorWorkspaceState } from "./workbench/workspaceState";
@@ -185,6 +186,11 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
     dispatch,
     initializeSession,
   });
+  const closeRunTabs = useCallback(async (tabIds: readonly string[]) => {
+    for (const tabId of new Set(tabIds)) {
+      if (runTabCanBulkClose(workspaceRef.current, tabId)) await closeTab(tabId);
+    }
+  }, [closeTab, workspaceRef]);
   closeEditorWindow.current = (windowId) => closeEditorWindowTabs(windowId, {
     read: () => workspaceRef.current,
     closeTab,
@@ -388,6 +394,14 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
     },
     closeTab,
     closeRunningRunTab,
+    closeRunTabs,
+    setRunTabPinned(tabId, pinned) {
+      dispatch({ type: "tab/set-run-pinned", tabId, pinned });
+    },
+    useRunSql(tabId) {
+      const tab = getTabState(workspaceRef.current, tabId);
+      if (tab?.kind === "run") makeSessionActions(tab.sessionId, tabId).useRunSql?.(tab.execution.runId);
+    },
     // Deliberately ungated on `opening`. These four move Tabs between Panes and
     // touch nothing native, and ADR-0116 turns on a publication landing in the
     // slot its Opening Tab was *moved* to. The guards predate that Tab and made
@@ -423,7 +437,9 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
     cancelCurrentOpenAttempt,
     closeTab,
     closeRunningRunTab,
+    closeRunTabs,
     loadWorkspaceEntries,
+    makeSessionActions,
     navigate,
     openFormat,
     openFile,
