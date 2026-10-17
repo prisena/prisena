@@ -241,8 +241,10 @@ comparison use the off state.
    every ended Run keeps its Results, Plan and Profile; stopped while a large
    segment is still arriving, the Run keeps its Results, Plan names the phases
    that arrived (`3 of 4`) and Profile says its Worker stopped while they were
-   being delivered. Closing a Run Tab during delivery (scenario 32) closes it
-   at once and installs nothing; the resource report's
+   being delivered. Closing a Run Tab during delivery (scenario 32) releases
+   its Job and installs nothing: the Tab closes at once, except a Session's
+   last Tab, which first waits for the claim to settle and the Session to
+   close (meanwhile its page reads Succeeded with no views); the resource report's
    `staged-evidence-bytes` returns to its earlier value once a Run's evidence
    is acknowledged, discarded or released. Across windows (scenario 33): with
    the Worker stopped, move a Run Tab to an Editor Window and back — its Plan
