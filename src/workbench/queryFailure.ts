@@ -6,7 +6,9 @@ import type { QueryFailure } from "../types";
 export function queryFailureFromError(error: unknown): QueryFailure {
   if (error instanceof FormatJobFailure) return {
     message: error.summary,
-    code: error.code,
+    // The Job watch can report epoch loss before the Worker directory does.
+    // Both paths use the Run's workerLost failure code; native detail stays verbatim.
+    code: error.code === "workerEpochFailed" ? "workerLost" : error.code,
     subject: error.subject,
     diagnostic: error.diagnostic,
     detailOmitted: error.detailOmitted,
