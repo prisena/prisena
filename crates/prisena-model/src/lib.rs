@@ -22,6 +22,9 @@ mod physical_detail_budget;
 /// (ADR-0155 decision 4).
 pub mod query_result;
 mod remote_read_budget;
+/// Additive Run Evidence segment definitions for ADR-0181; the current Query
+/// executor still emits its V2 result frame until the delivery path is implemented.
+pub mod run_evidence;
 mod run_evidence_budget;
 /// Storage source identities (Value Encoding, Compression Codec) as the
 /// Semantic Mark IDs an Adapter publishes beside the exact label (ADR-0098,

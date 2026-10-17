@@ -821,6 +821,14 @@ export type LocalOpenSourceResponse = ({
  */
 export type LocalPickKind = ("file" | "directory");
 export type LocalSourceSelectionKind = ("standaloneFile" | "tableRoot");
+/**
+ * The engine's semantic category, kept as declared: an explicit `uncategorized` differs from none.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "MetricCategoryV1".
+ */
+export type MetricCategoryV1 = ("rows" | "bytes" | "timing" | "uncategorized");
+export type MetricTypeV1 = ("summary" | "dev");
 export type NativeHoverAppearance = ("light" | "dark");
 /**
  * A display-only hover reading. `hide` dismisses the caller Window's panel; this carries no source, Session or native-window authority.
@@ -842,6 +850,74 @@ export type NativeHoverRequest = ({
  */
 export type NewPluginOperationKind = ("open" | "generate");
 /**
+ * One frozen value, tagged by its DataFusion 55.1.0 `MetricValue` variant (all 17). Integers are decimal strings ([`DECIMAL_PATTERN`]). A Time of `"0"` is the engine's "not recorded" and is kept raw; a timestamp is `null` when none was recorded. A Custom marker has no numeric value: its observation's `nativeDisplay` is the only value the engine exposed.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "ObservedValueV1".
+ */
+export type ObservedValueV1 = ({
+    readonly count: string;
+    readonly variant: "outputRows";
+} | {
+    readonly count: string;
+    readonly variant: "spillCount";
+} | {
+    readonly count: string;
+    readonly variant: "spilledBytes";
+} | {
+    readonly count: string;
+    readonly variant: "outputBytes";
+} | {
+    readonly count: string;
+    readonly variant: "outputBatches";
+} | {
+    readonly count: string;
+    readonly variant: "spilledRows";
+} | {
+    readonly count: string;
+    readonly variant: "count";
+} | {
+    readonly gauge: string;
+    readonly variant: "currentMemoryUsage";
+} | {
+    readonly gauge: string;
+    readonly variant: "gauge";
+} | {
+    readonly gauge: string;
+    readonly variant: "peakMemoryUsage";
+} | {
+    readonly nanos: string;
+    readonly variant: "elapsedCompute";
+} | {
+    readonly nanos: string;
+    readonly variant: "time";
+} | {
+    /**
+     * `null` when none was recorded.
+     */
+    readonly timestamp: (string | null);
+    readonly variant: "startTimestamp";
+} | {
+    /**
+     * `null` when none was recorded.
+     */
+    readonly timestamp: (string | null);
+    readonly variant: "endTimestamp";
+} | {
+    readonly fullyMatched: string;
+    readonly matched: string;
+    readonly pruned: string;
+    readonly variant: "pruningMetrics";
+} | {
+    readonly displayRawValues: boolean;
+    readonly mergeStrategy: RatioMergeStrategyV1;
+    readonly part: string;
+    readonly total: string;
+    readonly variant: "ratio";
+} | {
+    readonly variant: "custom";
+});
+/**
  * Where a Mounted Root opens.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
@@ -851,6 +927,13 @@ export type OpenRootDisposition = ("focusOrOpen" | "newWindow");
 export type OperationAuthorityKindV1 = ("localFileRead" | "localDirectoryRead" | "remoteRead" | "outputTransaction");
 export type OperationClassV1 = ("open" | "retainedProjection" | "liveRead" | "engineExecution" | "generation" | "control");
 export type OperationFailureStage = ("planning" | "execution" | "projection");
+/**
+ * Whether an operator exposed a metrics set (`ExecutionPlan::metrics()`).
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "OperatorMetricsV1".
+ */
+export type OperatorMetricsV1 = ("exposed" | "notExposed");
 export type PerformanceArchitectureV1 = ("arm64" | "x86_64" | "unknown");
 export type PerformanceBaselineArchitectureV1 = ("arm64" | "x86_64");
 export type PerformanceBaselineBlockV1 = ("a1" | "b1" | "b2" | "a2");
@@ -1269,6 +1352,13 @@ export type QuickLookSubject = ({
     readonly rowGroup: number;
 });
 /**
+ * How a ratio merges, as the engine declares it.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "RatioMergeStrategyV1".
+ */
+export type RatioMergeStrategyV1 = ("addPartAddTotal" | "addPartSetTotal" | "setPartAddTotal");
+/**
  * What a recorded Function costs, as the real Worker's catalog states it.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
@@ -1285,6 +1375,140 @@ export type RemoteDiscoveryErrorCode = ("invalidRequest" | "credentialUnavailabl
 export type RemoteDiscoveryOperation = ("bucketDiscovery" | "bucketRegionResolution" | "mountedRootCheck" | "liveRead");
 export type RemoteReadLimitingAxis = ("operationDeadline" | "httpAttempts" | "listPages" | "listItems" | "wireBodyBytes");
 export type RemoteReadOutcome = ("succeeded" | "failed");
+/**
+ * One line of the segment. Byte order in the segment: `head`, `planPhase` × n, `operator` × …, `observation` × …, `summary` × …, `end`. Struct variants only: schemars renders internally tagged newtype variants as `allOf`, which a closed object cannot express.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "RunEvidenceRecordV1".
+ */
+export type RunEvidenceRecordV1 = ({
+    /**
+     * The frozen Run Input's capture profile.
+     */
+    readonly captureProfile: QueryCaptureProfileV1;
+    readonly engineVersion: string;
+    readonly plan: PlanEvidenceHeadV1;
+    readonly record: "head";
+    /**
+     * The Worker-local Job identity, as the Results header states it.
+     */
+    readonly runId: string;
+    /**
+     * [`RUN_EVIDENCE_SCHEMA_V1`].
+     */
+    readonly schemaVersion: "prisena-run-evidence-v1";
+    /**
+     * The accepted statement, restated.
+     */
+    readonly sql: string;
+    /**
+     * The Session's source Revision, restated.
+     */
+    readonly targetRevision: string;
+} | {
+    readonly artifact: RunPlanArtifactV1;
+    readonly record: "planPhase";
+} | {
+    /**
+     * A wrapper Prisena added exactly where the engine would.
+     */
+    readonly implicit: boolean;
+    readonly instance: number;
+    /**
+     * Whether the operator exposed a metrics set at all.
+     */
+    readonly metrics: OperatorMetricsV1;
+    /**
+     * `ExecutionPlan::name()`.
+     */
+    readonly nativeKind: string;
+    /**
+     * The engine's one-line display of the operator, in full.
+     */
+    readonly nativeLabel: string;
+    /**
+     * How many `observation` records of this instance follow.
+     */
+    readonly observations: number;
+    /**
+     * The engine's partition count, encoded without narrowing its usize.
+     */
+    readonly outputPartitions: string;
+    /**
+     * Every parent edge; empty for the executed root.
+     */
+    readonly parents: readonly OperatorParentV1[];
+    readonly record: "operator";
+} | {
+    /**
+     * The engine's category; absent when the metric declared none.
+     */
+    readonly category?: MetricCategoryV1;
+    readonly instance: number;
+    /**
+     * Every label, in the engine's order; repeated names are kept.
+     */
+    readonly labels: readonly MetricLabelV1[];
+    readonly metricType: MetricTypeV1;
+    readonly name: string;
+    /**
+     * The engine's display of this value, in full. For Custom this is the only exposed value; the marker carries no invented numeric form.
+     */
+    readonly nativeDisplay: string;
+    /**
+     * The engine's partition ID; absent means all of this operator's partitions. IDs remain JSON integers under #654 resolution Q7; the generated schema admits only exactly representable integers, without narrowing them to u32.
+     */
+    readonly partition?: number;
+    /**
+     * Its index in the instance's `MetricsSet::iter()`.
+     */
+    readonly position: number;
+    readonly record: "observation";
+    readonly value: ObservedValueV1;
+} | {
+    readonly instance: number;
+    /**
+     * The first source's type.
+     */
+    readonly metricType: MetricTypeV1;
+    readonly name: string;
+    /**
+     * The native display of the engine-rule summary over frozen sources.
+     */
+    readonly nativeDisplay: string;
+    readonly record: "summary";
+    /**
+     * For a time: the sources that recorded a nonzero value; for a timestamp: the sources that recorded one.
+     */
+    readonly recorded?: number;
+    readonly rule: SummaryRuleV1;
+    /**
+     * The positions it merged, ascending.
+     *
+     * @minItems 1
+     */
+    readonly sources: [
+        number,
+        ...readonly (number)[]
+    ];
+    /**
+     * The same variant as its sources.
+     */
+    readonly value: SummaryValueV1;
+} | {
+    readonly observations: number;
+    readonly operatorInstances: number;
+    readonly planPhases: number;
+    readonly record: "end";
+    readonly summaries: number;
+});
+/**
+ * Only a plan projection can be truncated. Complete observations are not attached to projection nodes and have no truncation or shortfall kinds.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "RunPlanNodeShortfallKindV1".
+ */
+export type RunPlanNodeShortfallKindV1 = ("nodes" | "edges" | "attributes" | "nodeKindBytes" | "nodeLabelBytes" | "attributeNameBytes" | "attributeValueBytes" | "embeddedSubqueries");
 /**
  * Whether Prisena collects the engine's runtime metrics for one Run. An enumeration rather than a flag, so a capture depth can be added later. `off` stops Prisena's own capture only: nothing traverses, freezes, formats or keeps runtime metrics, and the engine's own counters still run.
  *
@@ -1315,6 +1539,79 @@ export type SettingsDomain = ("appearance" | "queryEngine" | "openBudget" | "evi
  * via the `definition` "StartupAdmissionDiagnosticCode".
  */
 export type StartupAdmissionDiagnosticCode = ("invalidIdentifier" | "descriptionBoundsExceeded" | "missingWorkerArtifact" | "platformMismatch" | "functionOwnerMismatch" | "functionNotProvided" | "incompleteFunctionClosure" | "invalidRecognitionRule" | "recognitionBoundsExceeded" | "missingRecognitionRule" | "workerLaunchFailed" | "workerHelloTimeout" | "workerProtocolFailure" | "workerIdentityMismatch" | "workerShutdownFailure");
+/**
+ * The rule a summary merged its sources by (DataFusion 55.1.0 `MetricValue::aggregate`, over the frozen values).
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "SummaryRuleV1".
+ */
+export type SummaryRuleV1 = ("sum" | "earliest" | "latest" | "pruningSum" | "ratio");
+/**
+ * A frozen engine-rule summary. Custom cannot occur here because the engine's native display is its only exposed form and ADR-0181 excludes Custom merging. The producer derives these from frozen sources with DataFusion's own rule, including its machine-word arithmetic and Time's minimum-one-nanosecond contribution per source; this model performs no aggregation.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "SummaryValueV1".
+ */
+export type SummaryValueV1 = ({
+    readonly count: string;
+    readonly variant: "outputRows";
+} | {
+    readonly count: string;
+    readonly variant: "spillCount";
+} | {
+    readonly count: string;
+    readonly variant: "spilledBytes";
+} | {
+    readonly count: string;
+    readonly variant: "outputBytes";
+} | {
+    readonly count: string;
+    readonly variant: "outputBatches";
+} | {
+    readonly count: string;
+    readonly variant: "spilledRows";
+} | {
+    readonly count: string;
+    readonly variant: "count";
+} | {
+    readonly gauge: string;
+    readonly variant: "currentMemoryUsage";
+} | {
+    readonly gauge: string;
+    readonly variant: "gauge";
+} | {
+    readonly gauge: string;
+    readonly variant: "peakMemoryUsage";
+} | {
+    readonly nanos: string;
+    readonly variant: "elapsedCompute";
+} | {
+    readonly nanos: string;
+    readonly variant: "time";
+} | {
+    /**
+     * `null` when none was recorded.
+     */
+    readonly timestamp: (string | null);
+    readonly variant: "startTimestamp";
+} | {
+    /**
+     * `null` when none was recorded.
+     */
+    readonly timestamp: (string | null);
+    readonly variant: "endTimestamp";
+} | {
+    readonly fullyMatched: string;
+    readonly matched: string;
+    readonly pruned: string;
+    readonly variant: "pruningMetrics";
+} | {
+    readonly displayRawValues: boolean;
+    readonly mergeStrategy: RatioMergeStrategyV1;
+    readonly part: string;
+    readonly total: string;
+    readonly variant: "ratio";
+});
 export type TransportSecurity = ("httpsSystemTrust" | "httpCleartext");
 /**
  * How a bottom-docked Panel spans or anchors within the Workbench width.
@@ -1461,6 +1758,7 @@ export interface WireRoots {
     readonly RetainedProjectionEnvelope: RetainedProjectionEnvelope;
     readonly RetainedProjectionRequest: RetainedProjectionRequest;
     readonly RetryFormatCapabilityEntryRequest: RetryFormatCapabilityEntryRequest;
+    readonly RunEvidenceRecordV1: RunEvidenceRecordV1;
     readonly SelectedHostError: SelectedHostError;
     readonly SessionPresentationResponse: SessionPresentationResponse;
     readonly SessionSourceReopenRequest: SessionSourceReopenRequest;
@@ -2711,6 +3009,16 @@ export interface LocalPluginDefaultView {
     };
 }
 /**
+ * One metric label, as the engine ordered it.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "MetricLabelV1".
+ */
+export interface MetricLabelV1 {
+    readonly name: string;
+    readonly value: string;
+}
+/**
  * The reply of `check_mounted_root`.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
@@ -2876,6 +3184,16 @@ export interface OperationFailureV1 {
     readonly detailOmitted: boolean;
     readonly diagnostic?: OperationDiagnosticV1;
     readonly subject: string;
+}
+/**
+ * One parent edge of an operator instance: the parent's instance and this instance's index among that parent's inputs.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "OperatorParentV1".
+ */
+export interface OperatorParentV1 {
+    readonly input: number;
+    readonly parent: number;
 }
 export interface PerformanceAppVersionV1 {
     readonly buildMetadata: boolean;
@@ -3366,6 +3684,24 @@ export interface PlanEvidence {
     readonly artifacts: readonly PlanArtifact[];
     readonly limits: PlanEvidenceLimits;
     readonly producer: PlanProducer;
+    readonly schemaVersion: 1;
+    /**
+     * @maxItems 16
+     */
+    readonly warnings: readonly string[];
+}
+/**
+ * The plan evidence a segment's `head` states: what the plan phases that follow were produced by and held to.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "PlanEvidenceHeadV1".
+ */
+export interface PlanEvidenceHeadV1 {
+    readonly limits: RunPlanEvidenceLimitsV1;
+    readonly producer: PlanProducer;
+    /**
+     * The constant `1`.
+     */
     readonly schemaVersion: 1;
     /**
      * @maxItems 16
@@ -4232,6 +4568,100 @@ export interface RunMetric {
     readonly scope: PlanMetricScope;
     readonly unit: PlanMetricUnit;
     readonly value: string;
+}
+/**
+ * One phase in the new segment, independent of the current frame's embedded bounded metric projections. The raw plan and its graph retain their own limits.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "RunPlanArtifactV1".
+ */
+export interface RunPlanArtifactV1 {
+    readonly artifactId: string;
+    readonly availability: ArtifactAvailability;
+    readonly executionBinding: ExecutionBinding;
+    readonly phase: PlanPhase;
+    readonly projections: readonly RunPlanProjectionV1[];
+    readonly raw: RawPlanEvidence;
+    /**
+     * @maxItems 16
+     */
+    readonly warnings: readonly string[];
+}
+/**
+ * The plan-only limits stated by the new segment. The current V2 frame's metric count and field-length caps deliberately do not enter this contract.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "RunPlanEvidenceLimitsV1".
+ */
+export interface RunPlanEvidenceLimitsV1 {
+    readonly maxArtifacts: number;
+    readonly maxAttributeNameBytes: number;
+    readonly maxAttributeValueBytes: number;
+    readonly maxAttributesPerNode: number;
+    readonly maxEdges: number;
+    readonly maxNodeKindBytes: number;
+    readonly maxNodeLabelBytes: number;
+    readonly maxNodes: number;
+    readonly maxRawBytes: number;
+    readonly maxWarningsPerScope: number;
+}
+export interface RunPlanNodeShortfallV1 {
+    readonly atLeast: boolean;
+    readonly kind: RunPlanNodeShortfallKindV1;
+    readonly limit: number;
+    readonly omitted: number;
+    /**
+     * @maxItems 16
+     */
+    readonly warningIndices: readonly number[];
+}
+export interface RunPlanProjectionNodeV1 {
+    /**
+     * @maxItems 16
+     */
+    readonly attributes: readonly PlanNodeAttribute[];
+    readonly id: string;
+    readonly nativeKind: string;
+    readonly nativeLabel: string;
+    /**
+     * The instance drawn by an Executed projection, when runtime metrics were collected. Other phases have no executed-graph instance identity.
+     */
+    readonly operatorInstanceId?: number;
+    /**
+     * @maxItems 8
+     */
+    readonly shortfalls?: readonly RunPlanNodeShortfallV1[];
+}
+/**
+ * The graph version inside the first Run Evidence segment format. The legacy metric-bearing projection remains at version 1 in the V2 frame.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "RunPlanProjectionSchemaV1".
+ */
+export interface RunPlanProjectionSchemaV1 {
+    readonly name: "prisena.operator-graph";
+    readonly version: 2;
+}
+export interface RunPlanProjectionV1 {
+    readonly completeness: PlanCompleteness;
+    readonly derivedFrom: string;
+    /**
+     * @maxItems 4096
+     */
+    readonly edges: readonly PlanProjectionEdge[];
+    /**
+     * @maxItems 2048
+     */
+    readonly nodes: readonly RunPlanProjectionNodeV1[];
+    /**
+     * @maxItems 2048
+     */
+    readonly roots: readonly string[];
+    readonly schema: RunPlanProjectionSchemaV1;
+    /**
+     * @maxItems 16
+     */
+    readonly warnings: readonly string[];
 }
 export interface SelectedHostError {
     readonly code: SelectedHostErrorCode;

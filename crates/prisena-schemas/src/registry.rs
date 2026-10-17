@@ -44,6 +44,7 @@ use prisena_model::document::{
     DocumentRowsHeaderV1, DocumentRowsRequestV1, OpenDocumentResultV1,
 };
 use prisena_model::query_result::{QueryRequestV1, QueryRunResultHeaderV2};
+use prisena_model::run_evidence::RunEvidenceRecordV1;
 use prisena_plugin_parquet_wire::quick_look::{
     QuickLookAccount, QuickLookRequest, QuickLookSeedV1,
 };
@@ -64,6 +65,8 @@ pub fn roots() -> Vec<Root> {
         Root::input::<DocumentBytesRequestV1>(),
         // Worker private payloads: Query.
         Root::output::<QueryRunResultHeaderV2<'static>>(),
+        // ADR-0181's separate evidence contract; no current Job emits it yet.
+        Root::output::<RunEvidenceRecordV1<'static>>(),
         Root::input::<QueryRequestV1>(),
         // Worker private payloads: the Parquet plugin's Quick Look block.
         Root::output::<QuickLookSeedV1>(),
