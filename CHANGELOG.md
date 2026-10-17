@@ -5,6 +5,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Separate Query preparation from its single execution attempt. The Worker
+  keeps the prepared owner and its actual plan through success, execution
+  failure or cancellation, then releases engine owners before runtime drain.
+  A dropped execution future cannot be resumed or run again. Existing V2
+  results, metrics bounds and failure presentation remain unchanged; this
+  does not establish the later complete-capture barrier.
+
 - Retain DataFusion's actual multi-partition execution root, including its
   implicit `CoalescePartitionsExec`, for the Executed plan and spill readings.
   Add a separate native Run Evidence freezer and incremental frontend NDJSON

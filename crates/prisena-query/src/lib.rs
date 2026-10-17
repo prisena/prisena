@@ -8,7 +8,11 @@
 //! as bounded Arrow record batches ([`retention`]); nothing here renders a
 //! value as text.
 
+mod execution_lifecycle;
+#[cfg(test)]
+mod execution_lifecycle_tests;
 mod retention;
+pub use execution_lifecycle::{ExecutionRunStage, PlannedRun, prepare_datafusion_run};
 /// Exact execution-root ownership and additive complete runtime freezing.
 /// The Worker still uses its V2 bounded capture until segmented delivery lands.
 pub mod run_evidence;
@@ -21,18 +25,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use datafusion::arrow::array::Array;
-use datafusion::common::{
-    DFSchema,
-    tree_node::{Transformed, TreeNode, TreeNodeRecursion},
-};
+use datafusion::common::{DFSchema, tree_node::TreeNodeRecursion};
 use datafusion::dataframe::DataFrame;
 use datafusion::logical_expr::LogicalPlan;
-use datafusion::physical_plan::coop::CooperativeExec;
-use datafusion::physical_plan::joins::CrossJoinExec;
 use datafusion::physical_plan::metrics::MetricValue;
 use datafusion::physical_plan::{ExecutionPlan, ExecutionPlanProperties, displayable};
 use datafusion::prelude::SessionContext;
-use futures::StreamExt;
 
 pub use prisena_model::query_result::{
     ArrowBatchSummary, NativePlanEvidence, PlanArtifact, PlanEvidence, PlanEvidenceLimits,
@@ -372,12 +370,32 @@ pub async fn execute_datafusion_run_with_limits(
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ExecutionRunError {
     pub resources_exhausted: bool,
+    stage: ExecutionRunErrorStage,
     detail: String,
 }
 
+/// Which leaf phase failed. The stage does not change existing Worker error
+/// presentation; it distinguishes preparation, execution and reuse errors.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ExecutionRunErrorStage {
+    Planning,
+    Execution,
+    Lifecycle,
+}
+
 impl ExecutionRunError {
+    pub fn stage(&self) -> ExecutionRunErrorStage {
+        self.stage
+    }
+
+    fn at_stage(mut self, stage: ExecutionRunErrorStage) -> Self {
+        self.stage = stage;
+        self
+    }
+
     fn datafusion(error: datafusion::error::DataFusionError, stage: &str) -> Self {
         Self {
+            stage: ExecutionRunErrorStage::Execution,
             resources_exhausted: matches!(
                 error.find_root(),
                 datafusion::error::DataFusionError::ResourcesExhausted(_)
@@ -390,6 +408,7 @@ impl From<String> for ExecutionRunError {
     fn from(detail: String) -> Self {
         Self {
             resources_exhausted: false,
+            stage: ExecutionRunErrorStage::Execution,
             detail,
         }
     }
@@ -477,201 +496,18 @@ pub async fn execute_datafusion_run_with_diagnostics(
     observer: Option<&ExecutionTimingObserver<'_>>,
     boundaries: Option<&ExecutionBoundaryObserver<'_>>,
 ) -> Result<ExecutionRunOutput, ExecutionRunError> {
-    let collect_metrics = runtime_metrics == RuntimeMetricsCapture::Collect;
-    let retention = retention.bounded();
-    let limits = PlanEvidenceLimits::PRODUCTION;
-    let unoptimized = dataframe.logical_plan().clone();
-    let optimized = dataframe
-        .clone()
-        .into_optimized_plan()
-        .map_err(|error| ExecutionRunError::datafusion(error, "Logical optimization failed"))?;
-
-    // This is the sole physical-plan construction. The same Arc is
-    // displayed, drained, and inspected for terminal metrics.
-    let planning_scope = BoundaryScope::new(boundaries, ExecutionTimingStage::Planning);
-    let planning_started = observer.map(|_| Instant::now());
-    let planned = dataframe
-        .create_physical_plan()
+    let mut planned = prepare_datafusion_run(
+        dataframe,
+        run_id,
+        retention,
+        cooperation,
+        observer,
+        boundaries,
+    )
+    .await?;
+    planned
+        .drain(context.task_ctx(), runtime_metrics, observer, boundaries)
         .await
-        .map_err(|error| ExecutionRunError::datafusion(error, "Physical planning failed"));
-    observe_timing(observer, ExecutionTimingStage::Planning, planning_started);
-    planning_scope.finish(planned.is_ok());
-    let physical = planned?;
-    let physical = if cooperation == ExecutionCooperation::CrossJoins {
-        physical
-            .transform_up(|plan| {
-                if plan.downcast_ref::<CrossJoinExec>().is_some() {
-                    Ok(Transformed::yes(
-                        Arc::new(CooperativeExec::new(plan)) as Arc<dyn ExecutionPlan>
-                    ))
-                } else {
-                    Ok(Transformed::no(plan))
-                }
-            })
-            .map_err(|error| {
-                ExecutionRunError::datafusion(error, "Cooperative Join planning failed")
-            })?
-            .data
-    } else {
-        physical
-    };
-
-    let unoptimized_artifact = logical_artifact(
-        run_id,
-        PlanPhase {
-            native_id: "logical.unoptimized",
-            native_name: "Unoptimized Logical Plan",
-            order: 0,
-            family: PlanPhaseFamily::Logical,
-        },
-        &unoptimized,
-        limits,
-    );
-    let optimized_artifact = logical_artifact(
-        run_id,
-        PlanPhase {
-            native_id: "logical.optimized",
-            native_name: "Optimized Logical Plan",
-            order: 1,
-            family: PlanPhaseFamily::Logical,
-        },
-        &optimized,
-        limits,
-    );
-    let planned_artifact = physical_artifact(
-        run_id,
-        PlanPhase {
-            native_id: "physical.planned",
-            native_name: "Planned Physical Plan",
-            order: 2,
-            family: PlanPhaseFamily::Physical,
-        },
-        &physical,
-        false,
-        limits,
-    );
-
-    let output_schema = physical.schema();
-    let executed = run_evidence::ExecutedPlan::new(Arc::clone(&physical));
-    let columns = output_schema
-        .fields()
-        .iter()
-        .map(|field| ResultColumn {
-            name: field.name().clone(),
-            data_type: field.data_type().to_string(),
-            type_family: DataTypeFamily::of_arrow(field.data_type()),
-        })
-        .collect();
-
-    let mut retainer = RowRetainer::new(
-        Arc::clone(&output_schema),
-        TabularRetention {
-            rows: retention.rows,
-            cell_characters: retention.cell_characters,
-            bytes: retention.result_bytes,
-        },
-    )?;
-    let mut total_rows = 0_u64;
-    let mut total_batches = 0_usize;
-    let mut batches = Vec::new();
-
-    let execution_scope = BoundaryScope::new(boundaries, ExecutionTimingStage::Execution);
-    let execution_started = observer.map(|_| Instant::now());
-    let mut stream = match executed.execute(context.task_ctx()) {
-        Ok(stream) => stream,
-        Err(error) => {
-            observe_timing(observer, ExecutionTimingStage::Execution, execution_started);
-            return Err(ExecutionRunError::datafusion(
-                error,
-                "Query execution could not start",
-            ));
-        }
-    };
-    let drained = async {
-        // Every batch is drained so totals and terminal metrics describe the
-        // complete execution; retention stops at its first reached bound.
-        while let Some(batch) = stream.next().await {
-            let batch = batch
-                .map_err(|error| ExecutionRunError::datafusion(error, "Query execution failed"))?;
-            let sequence = total_batches;
-            total_rows = total_rows.saturating_add(batch.num_rows() as u64);
-            total_batches += 1;
-
-            if batches.len() < retention.batch_summaries {
-                batches.push(batch_summary(run_id, sequence, &batch));
-            }
-            retainer.offer(&batch)?;
-        }
-        Ok::<_, ExecutionRunError>(())
-    }
-    .await;
-    observe_timing(observer, ExecutionTimingStage::Execution, execution_started);
-    execution_scope.finish(drained.is_ok());
-    drop(stream);
-    drained?;
-
-    // The legacy bounded capture reads the actual executed root, including
-    // its implicit multi-partition wrapper. A full terminal barrier and the
-    // new complete-evidence delivery are separate, pending changes.
-    let metrics_scope = BoundaryScope::new(boundaries, ExecutionTimingStage::Metrics);
-    let metrics_started = observer.map(|_| Instant::now());
-    let executed_artifact = physical_artifact(
-        run_id,
-        PlanPhase {
-            native_id: "physical.executed",
-            native_name: "Executed Physical Plan",
-            order: 3,
-            family: PlanPhaseFamily::Runtime,
-        },
-        executed.root(),
-        collect_metrics,
-        limits,
-    );
-    let spill = boundaries
-        .filter(|_| collect_metrics)
-        .filter(|o| {
-            catch_unwind(AssertUnwindSafe(|| o(ExecutionBoundary::Enabled))).unwrap_or(false)
-        })
-        .map(|_| spill_observation(executed.root()));
-    observe_timing(observer, ExecutionTimingStage::Metrics, metrics_started);
-    metrics_scope.finish(true);
-
-    let artifacts = vec![
-        unoptimized_artifact,
-        optimized_artifact,
-        planned_artifact,
-        executed_artifact,
-    ];
-    let warnings = if artifacts
-        .iter()
-        .any(|artifact| !artifact.warnings.is_empty())
-    {
-        vec![
-            "One or more plan artifacts are incomplete; inspect artifact and projection warnings."
-                .to_string(),
-        ]
-    } else {
-        Vec::new()
-    };
-
-    Ok(ExecutionRunOutput {
-        spill,
-        plan_evidence: PlanEvidence {
-            schema_version: 1,
-            producer: PlanProducer {
-                namespace: "datafusion",
-                engine_version: datafusion::DATAFUSION_VERSION,
-            },
-            limits,
-            artifacts,
-            warnings,
-        },
-        columns,
-        total_rows,
-        total_batches,
-        batches,
-        retained: retainer.finish(),
-    })
 }
 
 fn logical_artifact(

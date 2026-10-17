@@ -311,6 +311,17 @@ metrics from that exact plan (with `off`, none: the Executed phase is drawn and
 displayed without runtime metrics and no spill observation reads them), and
 encodes the Run frame within the Job's row, cell and byte bounds.
 
+The shared executor uses the leaf's preparation/drain interface: preparation
+returns a `PlannedRun` holding the actual root and the first three plan
+artifacts; its single drain attempt borrows the owner. Failure, panic or
+cancellation drops the drain future and its stream while the caller retains
+that same plan until explicit teardown. A consumed attempt cannot be retried.
+The Worker preserves cancellation priority and source-Revision validation,
+then drops plan, context and provider owners before synchronously draining the
+Query runtime. This interface does not enable the new full-evidence freezer
+or claim that retaining a plan while waiting for runtime shutdown establishes
+producer quiescence.
+
 Each Query owns a Tokio runtime for the complete adapter execute call.
 `queryEngine.executorThreads` is frozen in its settings profile
 (`settings.datafusion.<format>.v2`) and Run: 1 preserves the current-thread

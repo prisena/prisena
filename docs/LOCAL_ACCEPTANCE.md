@@ -294,6 +294,34 @@ an actual four-partition DataFusion export (5 operators, 294 observations,
 They are not yet called by Query Jobs; these checks do not claim a terminal
 barrier, Capture Outcome, configured budgets or segment delivery.
 
+## Query prepared-owner lifecycle smoke, 2026-10-17
+
+The native app and bundled development Parquet Worker were built at
+`da781e75`, with the performance line off and the tracked demo file. This
+checks the production preparation/drain split, with current V2 results.
+
+Observed through WKWebView:
+
+- A self-join on `trip_id` with `count(*)` returned 6,000.
+- `SELECT CAST(note AS BIGINT) FROM data` retained its failed Run with
+  `queryExecutionFailed (datafusion)`. An unknown-column statement retained
+  its separate planning failure with the existing table/column guidance.
+- A real three-way Cartesian aggregation entered Running and could be
+  canceled from its Run page. It retained a Canceled Run without Results;
+  `SELECT 7 AS after_cancel` then succeeded on the same Session and returned 7.
+  This cancellation exercised the engine, not the development hold control.
+- The self-join with Collect metrics off again returned 6,000 and four plan
+  phases. Executed Map retained HashJoin, Repartition and the other operators
+  without metrics; Profile was unavailable as expected.
+
+Unit-level production-path checks separately retained a real HashJoin plan
+with live reservations and consumers until explicit owner retirement, then
+proved the account and registrations empty. Real Host/Worker tests exercise
+success, execution failure, cancellation and owner close after root execution
+starts: nested tasks finish before terminal publication and the next permit.
+These checks establish ownership and teardown behavior, not a new terminal
+barrier, Capture Outcome or complete metric capture.
+
 ## Persisted high-refresh release support, 2026-10-10
 
 This change is based on `afb5f67f` plus the working implementation of ADR-0176.

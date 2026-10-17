@@ -49,7 +49,7 @@ use prisena_plugin_sdk::plugin_support::{decode, query_profile_identity, query_r
 use prisena_plugin_sdk::tabular_frame::{body_allowance, encode_frame, encode_header};
 use prisena_query::{
     ExecutionCooperation, ExecutionRetentionLimits, ExecutionRunOutput, ExecutionTimingObserver,
-    ExecutionTimingStage,
+    ExecutionTimingStage, PlannedRun,
 };
 
 #[cfg(all(test, feature = "plugin-parquet", feature = "query"))]
@@ -218,7 +218,10 @@ pub(crate) fn execute_query_job(
     let runtime = query_runtime(settings.executor_threads)?;
     #[cfg(feature = "query-test-controls")]
     if let Some(control) = test_controls::TestControl::of(&request.sql) {
-        return test_controls::run(control, &context, &runtime);
+        let output = test_controls::run(control, &context, &runtime);
+        drop(table);
+        drop(runtime);
+        return output;
     }
 
     let facts = QueryTableFacts {
@@ -234,26 +237,24 @@ pub(crate) fn execute_query_job(
         result_bytes: policy.payload_bytes,
     };
     context.report_progress("execute", 0, Some(2));
-    let output = runtime.block_on(async {
-        tokio::select! {
-            biased;
-            _ = context.cancelled() => Err(AdapterFailure::canceled()),
-            output = execute_table_query(
-                &table,
-                &request.sql,
-                &job.job_id,
-                settings,
-                retention,
-                QueryExecutionResources {
-                    memory: job.query_memory.clone(),
-                    timing: Some(&context),
-                    runtime_metrics: request.capture_profile.runtime_metrics,
-                },
-            ) => output,
-        }
-    });
-    // Retain only pure table facts; providers/guard and every plan owner must
-    // leave before the runtime returns and the scheduler verifies the ledger.
+    let (planned, output) = runtime.block_on(execute_table_query_with_lifecycle(
+        &table,
+        &request.sql,
+        &job.job_id,
+        settings,
+        retention,
+        QueryExecutionResources {
+            memory: job.query_memory.clone(),
+            timing: Some(&context),
+            runtime_metrics: request.capture_profile.runtime_metrics,
+        },
+        Some(&context),
+    ));
+    // Canceling the drain drops its stream future, not its prepared owner.
+    // The same root survives that boundary, including execution errors and
+    // panics. Retire every plan/context/provider owner before joining nested
+    // runtime tasks and the scheduler's authoritative memory/permit check.
+    drop(planned);
     drop(table);
     drop(runtime);
     let output = output?;
@@ -311,19 +312,24 @@ struct QueryExecutionResources<'a> {
     runtime_metrics: RuntimeMetricsCapture,
 }
 
-/// Execute against the plugin's tables, then let the plugin validate its
-/// source Revision; an engine failure is explained by the plugin's recorded
-/// source failure when there is one. A decoder that panics on malformed
-/// source bytes fails the Query like any engine failure.
-async fn execute_table_query(
+/// Planning and drain have separate cancellation boundaries. Once planning
+/// succeeds, the prepared owner leaves this future even when drain is canceled
+/// or panics; the synchronous Job owner retires it before runtime shutdown.
+#[allow(clippy::too_many_arguments)]
+async fn execute_table_query_with_lifecycle<'a>(
     table: &QueryTable,
     sql: &str,
     run_id: &str,
     settings: DataFusionSettings,
     retention: ExecutionRetentionLimits,
-    resources: QueryExecutionResources<'_>,
-) -> Result<DataFusionQueryOutput, AdapterFailure> {
-    let execution = AssertUnwindSafe(execute_query_with_resources_async(
+    resources: QueryExecutionResources<'a>,
+    cancellation: Option<&JobExecutionContext>,
+) -> (
+    Option<PlannedTableQuery<'a>>,
+    Result<DataFusionQueryOutput, AdapterFailure>,
+) {
+    let runtime_metrics = resources.runtime_metrics;
+    let prepare = AssertUnwindSafe(prepare_query_with_resources_async(
         Arc::clone(&table.provider),
         &table.metadata,
         sql,
@@ -332,24 +338,85 @@ async fn execute_table_query(
         retention,
         resources,
     ))
-    .catch_unwind()
-    .await
-    .unwrap_or_else(|_| Err(QueryFailure::Execution("the engine panicked".into())));
-    match execution {
-        Ok(output) => {
-            table.guard.validate_after_execution().await?;
-            Ok(output)
+    .catch_unwind();
+    let prepared = tokio::select! {
+        biased;
+        _ = query_cancelled(cancellation) => return (None, Err(AdapterFailure::canceled())),
+        prepared = prepare => prepared,
+    };
+    let mut planned = match unwrap_engine_panic(prepared) {
+        Ok(planned) => planned,
+        Err(error) => return (None, Err(table_query_failure(table, error))),
+    };
+    let execution = {
+        let drain = AssertUnwindSafe(planned.drain(runtime_metrics)).catch_unwind();
+        tokio::select! {
+            biased;
+            _ = query_cancelled(cancellation) => None,
+            execution = drain => Some(unwrap_engine_panic(execution)),
         }
-        Err(QueryFailure::Planning(diagnostic)) => {
-            Err(AdapterFailure::new("queryPlanningFailed", "sql").with_diagnostic(diagnostic))
+    };
+    let output = match execution {
+        None => Err(AdapterFailure::canceled()),
+        Some(Err(error)) => Err(table_query_failure(table, error)),
+        Some(Ok(output)) => {
+            // Revision validation remains part of the cancelable execution
+            // path, after complete result drainage and stream-future drop.
+            tokio::select! {
+                biased;
+                _ = query_cancelled(cancellation) => Err(AdapterFailure::canceled()),
+                revision = table.guard.validate_after_execution() => revision.map(|()| output),
+            }
         }
-        Err(QueryFailure::ResourceExhaustion) => Err(table
-            .guard
-            .explain_failure("queryMemoryExhausted", "query-memory")),
-        Err(QueryFailure::Execution(_)) => Err(table
-            .guard
-            .explain_failure("queryExecutionFailed", "datafusion")),
+    };
+    (Some(planned), output)
+}
+
+fn unwrap_engine_panic<T>(
+    execution: std::thread::Result<Result<T, QueryFailure>>,
+) -> Result<T, QueryFailure> {
+    execution.unwrap_or_else(|_| Err(QueryFailure::Execution("the engine panicked".into())))
+}
+
+async fn query_cancelled(context: Option<&JobExecutionContext>) {
+    if let Some(context) = context {
+        context.cancelled().await;
+    } else {
+        std::future::pending::<()>().await;
     }
+}
+
+fn table_query_failure(table: &QueryTable, error: QueryFailure) -> AdapterFailure {
+    match error {
+        QueryFailure::Planning(diagnostic) => {
+            AdapterFailure::new("queryPlanningFailed", "sql").with_diagnostic(diagnostic)
+        }
+        QueryFailure::ResourceExhaustion => table
+            .guard
+            .explain_failure("queryMemoryExhausted", "query-memory"),
+        QueryFailure::Execution(_) => table
+            .guard
+            .explain_failure("queryExecutionFailed", "datafusion"),
+    }
+}
+
+/// Unit-level callers use the same preparation/drain path as production,
+/// without a Job cancellation token. No prepared engine owner escapes it.
+#[cfg(test)]
+async fn execute_table_query(
+    table: &QueryTable,
+    sql: &str,
+    run_id: &str,
+    settings: DataFusionSettings,
+    retention: ExecutionRetentionLimits,
+    resources: QueryExecutionResources<'_>,
+) -> Result<DataFusionQueryOutput, AdapterFailure> {
+    let (planned, output) = execute_table_query_with_lifecycle(
+        table, sql, run_id, settings, retention, resources, None,
+    )
+    .await;
+    drop(planned);
+    output
 }
 
 #[cfg(test)]
@@ -361,7 +428,8 @@ pub(crate) async fn execute_query_async(
     settings: DataFusionSettings,
     retention: ExecutionRetentionLimits,
 ) -> Result<DataFusionQueryOutput, QueryFailure> {
-    execute_query_with_resources_async(
+    let runtime_metrics = RuntimeMetricsCapture::Collect;
+    let mut planned = prepare_query_with_resources_async(
         provider,
         metadata,
         sql,
@@ -370,23 +438,159 @@ pub(crate) async fn execute_query_async(
         retention,
         QueryExecutionResources::default(),
     )
-    .await
+    .await?;
+    planned.drain(runtime_metrics).await
 }
 
-async fn execute_query_with_resources_async(
+/// All engine owners remain beside the exact executed root. The successful
+/// V2 capture is still performed inside `drain`; this owner makes no terminal
+/// quiescence or complete Run Evidence claim.
+struct PlannedTableQuery<'a> {
+    planned: PlannedRun,
+    context: SessionContext,
+    diagnostics: QueryExecutionDiagnostics<'a>,
+    observed_engine_options: Vec<ObservedEngineOption>,
+    tables: Vec<String>,
+}
+
+impl PlannedTableQuery<'_> {
+    async fn drain(
+        &mut self,
+        runtime_metrics: RuntimeMetricsCapture,
+    ) -> Result<DataFusionQueryOutput, QueryFailure> {
+        let observer = |stage, elapsed| self.diagnostics.observe(stage, elapsed);
+        let observer: Option<&ExecutionTimingObserver<'_>> =
+            self.diagnostics.timing.map(|_| &observer as _);
+        let boundary = |event| self.diagnostics.boundary(event);
+        let boundaries: Option<&prisena_query::ExecutionBoundaryObserver> =
+            self.diagnostics.timing.map(|_| &boundary as _);
+        let execution = self
+            .planned
+            .drain(
+                self.context.task_ctx(),
+                runtime_metrics,
+                observer,
+                boundaries,
+            )
+            .await
+            .map_err(query_execution_failure)?;
+        if let (Some(timing), Some(spill)) = (self.diagnostics.timing, execution.spill) {
+            timing.diagnostic_summary(
+                prisena_format_worker_runtime::DiagnosticStage::Spill,
+                spill.count,
+                spill.bytes,
+                !spill.complete,
+            );
+            timing.diagnostic_summary(
+                prisena_format_worker_runtime::DiagnosticStage::SpillRows,
+                spill.rows,
+                0,
+                !spill.complete,
+            );
+        }
+        Ok(DataFusionQueryOutput {
+            execution,
+            observed_engine_options: std::mem::take(&mut self.observed_engine_options),
+            tables: std::mem::take(&mut self.tables),
+        })
+    }
+}
+
+fn query_execution_failure(error: prisena_query::ExecutionRunError) -> QueryFailure {
+    // Preserve the current public diagnostic classification. The leaf's
+    // typed stage remains available on its retained owner for later capture.
+    if error.resources_exhausted {
+        QueryFailure::ResourceExhaustion
+    } else {
+        QueryFailure::Execution(error.to_string())
+    }
+}
+
+struct QueryExecutionDiagnostics<'a> {
+    timing: Option<&'a JobExecutionContext>,
+    sql_elapsed: Option<std::time::Duration>,
+    boundary_scopes: std::sync::Mutex<[Option<prisena_worker_diagnostics::Scope>; 3]>,
+}
+
+impl QueryExecutionDiagnostics<'_> {
+    fn observe(&self, stage: ExecutionTimingStage, elapsed: std::time::Duration) {
+        if let Some(timing) = self.timing {
+            let (stage, elapsed) = match stage {
+                // Report once with the two actual planning call durations;
+                // retained logical snapshots and evidence are not planning.
+                ExecutionTimingStage::Planning => (
+                    WorkerTimingStage::QueryPlan,
+                    self.sql_elapsed.unwrap_or_default().saturating_add(elapsed),
+                ),
+                ExecutionTimingStage::Execution => (WorkerTimingStage::QueryExecute, elapsed),
+                ExecutionTimingStage::Metrics => (WorkerTimingStage::QueryMetrics, elapsed),
+            };
+            timing.report_timing(stage, elapsed);
+        }
+    }
+
+    fn boundary(&self, event: prisena_query::ExecutionBoundary) -> bool {
+        use prisena_query::{ExecutionBoundary as B, ExecutionTimingStage as T};
+        if matches!(event, B::Enabled) {
+            return self.timing.is_some_and(|t| t.diagnostics_enabled());
+        }
+        let (stage, complete) = match event {
+            B::Enabled => unreachable!("handled gate"),
+            B::Begin(s) => (s, None),
+            B::End(s, c) => (s, Some(c)),
+        };
+        let (index, stage) = match stage {
+            T::Planning => (0, prisena_format_worker_runtime::DiagnosticStage::QueryPlan),
+            T::Execution => (
+                1,
+                prisena_format_worker_runtime::DiagnosticStage::QueryExecute,
+            ),
+            T::Metrics => (
+                2,
+                prisena_format_worker_runtime::DiagnosticStage::QueryMetrics,
+            ),
+        };
+        let Some(timing) = self.timing else {
+            return false;
+        };
+        if let Some(complete) = complete {
+            let scope = self
+                .boundary_scopes
+                .lock()
+                .ok()
+                .and_then(|mut s| s[index].take());
+            if let Some(scope) = scope {
+                let current = scope.is_current();
+                scope.finish(!complete);
+                if !current && timing.diagnostics_enabled() {
+                    timing.diagnostic_missing_begin(stage);
+                }
+            } else if timing.diagnostics_enabled() {
+                timing.diagnostic_missing_begin(stage);
+            }
+        } else {
+            if !timing.diagnostics_enabled() {
+                return false;
+            }
+            let scope = timing.diagnostic_scope(stage);
+            if let Ok(mut s) = self.boundary_scopes.lock() {
+                s[index] = scope;
+            }
+        }
+        true
+    }
+}
+
+async fn prepare_query_with_resources_async<'a>(
     provider: Arc<dyn TableProvider>,
     metadata: &[MetadataTable],
     sql: &str,
     run_id: &str,
     settings: DataFusionSettings,
     retention: ExecutionRetentionLimits,
-    resources: QueryExecutionResources<'_>,
-) -> Result<DataFusionQueryOutput, QueryFailure> {
-    let QueryExecutionResources {
-        memory,
-        timing,
-        runtime_metrics,
-    } = resources;
+    resources: QueryExecutionResources<'a>,
+) -> Result<PlannedTableQuery<'a>, QueryFailure> {
+    let QueryExecutionResources { memory, timing, .. } = resources;
     let context = build_context_with_resources(&settings, memory).map_err(|error| {
         QueryFailure::Execution(format!("Could not configure DataFusion: {error}"))
     })?;
@@ -431,108 +635,32 @@ async fn execute_query_with_resources_async(
     } else {
         ExecutionCooperation::EngineDefault
     };
-    let observer = |stage, elapsed| {
-        if let Some(timing) = timing {
-            let (stage, elapsed) = match stage {
-                // Report once with the two actual planning call durations;
-                // retained logical snapshots and evidence are not planning.
-                ExecutionTimingStage::Planning => (
-                    WorkerTimingStage::QueryPlan,
-                    sql_elapsed.unwrap_or_default().saturating_add(elapsed),
-                ),
-                ExecutionTimingStage::Execution => (WorkerTimingStage::QueryExecute, elapsed),
-                ExecutionTimingStage::Metrics => (WorkerTimingStage::QueryMetrics, elapsed),
-            };
-            timing.report_timing(stage, elapsed);
-        }
+    let diagnostics = QueryExecutionDiagnostics {
+        timing,
+        sql_elapsed,
+        boundary_scopes: std::sync::Mutex::new(std::array::from_fn(|_| None)),
     };
-    let observer: Option<&ExecutionTimingObserver<'_>> = timing.map(|_| &observer as _);
-    let boundary_scopes = std::sync::Mutex::new(std::array::from_fn::<_, 3, _>(|_| {
-        None::<prisena_worker_diagnostics::Scope>
-    }));
-    let boundary = |event: prisena_query::ExecutionBoundary| {
-        use prisena_query::{ExecutionBoundary as B, ExecutionTimingStage as T};
-        if matches!(event, B::Enabled) {
-            return timing.is_some_and(|t| t.diagnostics_enabled());
-        }
-        let (stage, complete) = match event {
-            B::Enabled => unreachable!("handled gate"),
-            B::Begin(s) => (s, None),
-            B::End(s, c) => (s, Some(c)),
-        };
-        let (index, stage) = match stage {
-            T::Planning => (0, prisena_format_worker_runtime::DiagnosticStage::QueryPlan),
-            T::Execution => (
-                1,
-                prisena_format_worker_runtime::DiagnosticStage::QueryExecute,
-            ),
-            T::Metrics => (
-                2,
-                prisena_format_worker_runtime::DiagnosticStage::QueryMetrics,
-            ),
-        };
-        let Some(timing) = timing else { return false };
-        if let Some(complete) = complete {
-            let scope = boundary_scopes
-                .lock()
-                .ok()
-                .and_then(|mut s| s[index].take());
-            if let Some(scope) = scope {
-                let current = scope.is_current();
-                scope.finish(!complete);
-                if !current && timing.diagnostics_enabled() {
-                    timing.diagnostic_missing_begin(stage);
-                }
-            } else if timing.diagnostics_enabled() {
-                timing.diagnostic_missing_begin(stage);
-            }
-        } else {
-            if !timing.diagnostics_enabled() {
-                return false;
-            }
-            let scope = timing.diagnostic_scope(stage);
-            if let Ok(mut s) = boundary_scopes.lock() {
-                s[index] = scope;
-            }
-        }
-        true
+    let planned = {
+        let observer = |stage, elapsed| diagnostics.observe(stage, elapsed);
+        let observer: Option<&ExecutionTimingObserver<'_>> = timing.map(|_| &observer as _);
+        let boundary = |event| diagnostics.boundary(event);
+        let boundaries: Option<&prisena_query::ExecutionBoundaryObserver> =
+            timing.map(|_| &boundary as _);
+        prisena_query::prepare_datafusion_run(
+            dataframe,
+            run_id,
+            retention,
+            cooperation,
+            observer,
+            boundaries,
+        )
+        .await
+        .map_err(query_execution_failure)?
     };
-    let boundaries: Option<&prisena_query::ExecutionBoundaryObserver> =
-        timing.map(|_| &boundary as _);
-    let execution = prisena_query::execute_datafusion_run_with_diagnostics(
-        &context,
-        dataframe,
-        run_id,
-        retention,
-        cooperation,
-        runtime_metrics,
-        observer,
-        boundaries,
-    )
-    .await
-    .map_err(|error| {
-        if error.resources_exhausted {
-            QueryFailure::ResourceExhaustion
-        } else {
-            QueryFailure::Execution(error.to_string())
-        }
-    })?;
-    if let (Some(timing), Some(spill)) = (timing, execution.spill) {
-        timing.diagnostic_summary(
-            prisena_format_worker_runtime::DiagnosticStage::Spill,
-            spill.count,
-            spill.bytes,
-            !spill.complete,
-        );
-        timing.diagnostic_summary(
-            prisena_format_worker_runtime::DiagnosticStage::SpillRows,
-            spill.rows,
-            0,
-            !spill.complete,
-        );
-    }
-    Ok(DataFusionQueryOutput {
-        execution,
+    Ok(PlannedTableQuery {
+        context,
+        planned,
+        diagnostics,
         observed_engine_options,
         tables,
     })
@@ -1139,6 +1267,73 @@ mod tests {
             );
             memory.verify_zero().unwrap();
             memory.close().unwrap();
+        }
+    }
+
+    #[test]
+    fn prepared_query_owner_survives_success_or_execution_error_until_explicit_retirement() {
+        for succeeds in [true, false] {
+            let ledger = Arc::new(prisena_format_worker_runtime::QueryMemoryLedger::default());
+            ledger.activate((!succeeds).then_some(32)).unwrap();
+            let memory = ledger.open("retained-query-owner").unwrap();
+            let table = QueryTable {
+                provider: numbers(1024),
+                metadata: vec![],
+                source_revision: "revision-1".into(),
+                revision_id: "revision-1".into(),
+                binding_profile_id: "target.test.v1",
+                guard: Arc::new(prisena_plugin_sdk::adapter::UnguardedTable),
+            };
+            let mut engine = DataFusionSettings::decode(&settings(), &[PUSHDOWN]).unwrap();
+            engine.disk_spill = false;
+            let runtime = query_runtime(engine.executor_threads).unwrap();
+            let (owner, outcome) = runtime.block_on(execute_table_query_with_lifecycle(
+                &table,
+                if succeeds {
+                    "SELECT COUNT(*) FROM data a JOIN data b ON a.id = b.id"
+                } else {
+                    "SELECT * FROM data ORDER BY label DESC"
+                },
+                "run-owner",
+                engine,
+                ExecutionRetentionLimits::managed_defaults(8),
+                QueryExecutionResources {
+                    memory: Some(memory.clone()),
+                    ..Default::default()
+                },
+                None,
+            ));
+            let owner = owner.expect("a prepared owner survives either drain outcome");
+            assert!(owner.planned.started());
+            assert_eq!(
+                owner.planned.stage(),
+                if succeeds {
+                    prisena_query::ExecutionRunStage::Succeeded
+                } else {
+                    prisena_query::ExecutionRunStage::Failed
+                }
+            );
+            if succeeds {
+                assert_eq!(outcome.unwrap().execution.total_rows, 1);
+                assert!(
+                    ledger.usage().reserved > 0,
+                    "the retained HashJoin root still owns its build-side reservation"
+                );
+                assert!(ledger.usage().registrations > 0);
+            } else {
+                assert_eq!(
+                    outcome.err().unwrap(),
+                    AdapterFailure::new("queryMemoryExhausted", "query-memory")
+                );
+            }
+            drop(owner);
+            drop(table);
+            drop(runtime);
+            memory.verify_zero().unwrap();
+            memory.close().unwrap();
+            assert_eq!(ledger.usage().accounts, 0);
+            assert_eq!(ledger.usage().registrations, 0);
+            assert!(!ledger.usage().fault);
         }
     }
 
