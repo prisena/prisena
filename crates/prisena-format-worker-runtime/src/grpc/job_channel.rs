@@ -296,7 +296,9 @@ fn ack(disposition: AckDisposition, revision: &str) -> ControlAck {
     }
 }
 
-/// Finished with no result left to settle: the Job's last snapshot.
+/// Finished with no result left to settle: the Job's last snapshot. A
+/// failed or canceled Query that kept partial Run Evidence finishes with an
+/// available result (ADR-0181), so its claim, discard or expiry comes first.
 fn settled(snapshot: &JobSnapshot) -> bool {
     matches!(
         JobState::try_from(snapshot.state),

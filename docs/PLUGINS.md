@@ -456,6 +456,7 @@ without decoding them (it checks only that a JSON payload is JSON).
 | Rows window | the live read a `rows` block or link names, requested as `{request, offset, limit}` (limit 1–100) | tabular frame with header `prisena-document-rows-v1` |
 | Byte window | the live read a `bytes` block's view names, requested as `{request, window}`: the view's own request object and a window ordinal of the fixed 16 KiB grid, never an offset ([ADR-0178](decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md)) | JSON `prisena-document-bytes-v1`: the window, the view's length as the read found it, and exactly that window's bytes in hexadecimal |
 | Query Run | the shared executor | tabular frame with header `prisena-query-run-result-v2` |
+| Run Evidence segment | a Query adapter, through its Job context's evidence writer; no current Query stages one | NDJSON records `prisena-run-evidence-v1` ([the record contract](#query-plan-evidence-and-shortfalls)), fetched in 1 MiB chunks after the Results ([Results and acknowledgement](#results-and-acknowledgement)) |
 
 A tabular frame is `[u32 big-endian header length][UTF-8 JSON header][Arrow
 IPC stream]`: the header at most 16 MiB, header and stream together within the
@@ -1542,10 +1543,15 @@ names that Job. The Host then pushes, in order:
 | `submitted {jobId}` | Once the Host knows the Job |
 | `progress {jobId, state, phase?, completed?, total?, generation counters}` | Whenever a nonterminal reading differs from the last one pushed |
 | `completed {jobId, workerTiming?}` | The Job succeeded; its result is ready to fetch |
-| `failed {jobId, code, subject?, diagnostic?, detailOmitted?, workerTiming?}` | The Worker's failure and optional bounded public detail, or the Host's own failure when it can no longer follow the Job |
-| `canceled {jobId}` | The Job was canceled |
+| `failed {jobId, code, subject?, diagnostic?, detailOmitted?, workerTiming?, resultAvailable?}` | The Worker's failure and optional bounded public detail, or the Host's own failure when it can no longer follow the Job |
+| `canceled {jobId, resultAvailable?}` | The Job was canceled |
 
-Exactly one terminal event ends the stream. `workerTiming`
+Exactly one terminal event ends the stream. `resultAvailable` is present,
+and true, only when a failed or canceled Query kept partial Run Evidence: its
+result is then claimable as a completed Job's is, the Run's envelope beside
+an empty Results object and its evidence segment
+([Results and acknowledgement](#results-and-acknowledgement)). A Host failure
+never states it. `workerTiming`
 (`FormatJobWorkerTiming`) forwards the Worker's own diagnostic timing from the
 terminal snapshot: `executionMicros`, `finalizationMicros`,
 `privateResultBytes` and the ten optional Open/Query phases listed above,
@@ -1581,15 +1587,17 @@ local Job never asks. A dispatch is never resubmitted. Cancellation is
 terminal event. A cancel asked for before the
 Host names the Job is sent as soon as it does. `src/api/formatOperation.ts` is the one client
 (`runFormatJob`): it validates every event and its order, resolves on
-`completed` and rejects on `failed` or `canceled` with the Host's code.
+`completed` and rejects on `failed` or `canceled` with the Host's code. It
+does not read `resultAvailable` yet: no current Query stages evidence, so
+none leaves a failed or canceled result to claim.
 
 ### The Job channel
 
 [ADR-0168](decisions/0168-carry-each-connections-jobs-on-one-ordered-channel.md)
 carries each connection's Jobs on one ordered bidirectional stream,
 `RunJobs`. It is the only way to submit a Job and to read, cancel, answer and
-settle it; results still come from the bulk lane's `FetchResult`. Neither
-side keeps a submission ledger.
+settle it; results, and a Query result's evidence chunks, still come from the
+bulk lane's `FetchResult`. Neither side keeps a submission ledger.
 
 - **Requests.** `JobRequest`s are numbered in increasing order: submit,
   credentials, cancel, acknowledge, discard and release. A request other than
@@ -1609,8 +1617,10 @@ side keeps a submission ledger.
   holds up the channel's other answers and snapshots for its digest, and the
   reported `workerFinalize` still includes the preparation. The snapshot
   showing a Job finished with no result left to claim or discard is its last.
-  Until it is sent the Worker keeps the Job; after that it reaps it, and a
-  request naming it is answered as for any unknown Job.
+  A failed or canceled Query that kept partial Run Evidence finishes with that
+  evidence available to claim, so its last snapshot follows the claim,
+  discard or expiry. Until it is sent the Worker keeps the Job; after that it
+  reaps it, and a request naming it is answered as for any unknown Job.
 - **Release.** Release, and the end of the channel, give a Job up as an owner
   release does: cancel it if unfinished, discard its available result.
 - **Message budget.** Every request, answer and snapshot is one control
@@ -1721,6 +1731,66 @@ result is retained; after settlement it is unavailable. An absent one is
 acknowledges (`acknowledge_format_job_result`; for an Open this attaches the
 Session, for a generation it installs the published binding) or discards
 (`discard_format_job_result`) what its decoder refused.
+
+A Query Run's result may have a second part, its Run Evidence segment
+([ADR-0181](decisions/0181-deliver-a-runs-complete-metric-evidence-to-the-workbench.md)):
+the NDJSON records of [the record contract](#query-plan-evidence-and-shortfalls)
+that the Worker staged when the Run ended. Its result reference states the
+segment's identity, `EvidenceSegmentReference` (`encoded_bytes`, `chunks`,
+`segment_sha256`), beside the Run's envelope; no other class's result has
+one. The transport is in place, but no current Query stages a segment yet.
+
+- **Chunks.** The segment is cut into chunks of exactly 1 MiB
+  (`EVIDENCE_CHUNK_BYTES`), the last one shorter: at most 528 MiB in 528
+  chunks (`MAX_EVIDENCE_SEGMENT_BYTES`, the widest 512 MiB per-Run budget
+  plus 16 MiB of plan phases). Chunks follow no record or UTF-8 boundary;
+  only the joined chunks decode.
+- **Fetch.** `FetchResultRequest.evidence_chunk` names one chunk, fetched as
+  its own transfer on the bulk lane. The Worker serves each chunk once, in
+  order, and only after a completed transfer of the Results object, which
+  stays fetchable again; a repeated, out-of-order, out-of-range or released
+  chunk is refused as a failed precondition, and the connection stays live.
+- **Verification.** The Host holds each chunk to the exact length its
+  reference implies and keeps a running SHA-256 of the segment. It hands each
+  chunk to its owner as it arrives and keeps none of them, and it returns the
+  last only once the whole segment matched the reference's length and
+  digest; a Worker whose segment does not fails its connection, as any
+  malformed result does. A chunk that cannot be delivered ends the delivery
+  for good (every later one is `evidence-interrupted`, with no retry), and
+  the Results stay claimable.
+- **IPC.** `fetch_format_job_result {jobId, payloadKind: "binary",
+  evidenceChunk}` returns one framed raw response: the
+  `FormatJobEvidenceChunkEnvelope` (`workerJobId`, `payloadKind`,
+  `payloadBytes`, `ordinal`, `offset`, `finalChunk`), then the chunk's bytes.
+  A chunk asked for as `json` is `formatPluginResultRequestInvalid`; one
+  asked for before the result is fetched, out of order or twice is the
+  Host's refusal (`result-not-fetched`, `evidence-chunk-order`); one asked
+  for after settlement is `formatPluginResultUnavailable`.
+- **Settlement.** One acknowledgement or discard settles both parts. Its
+  receipt names the segment, so a retried receipt for another segment is
+  refused. Settling during a delivery hands nothing more out.
+- **Interrupted Runs.** A failed or canceled Query that kept partial
+  evidence ends with an evidence-only result: an empty Results object beside
+  the segment and the Run's envelope, whose `resultPayloadBytes` is 0 (its
+  timing states no `privateResultBytes`). The Worker installs it with the
+  terminal state, so the terminal snapshot already shows it available and
+  the Job's `failed` or `canceled` event states `resultAvailable`. A Query
+  canceled by its owner's release, a revoked source or shutdown keeps
+  nothing. The Host refuses a failed or canceled Job's result of any other
+  shape, and evidence from any class but a Query.
+- **Staging.** The per-Run metrics budget counts every byte of a segment but
+  its plan phases (the head, the operator, observation and summary records,
+  and the end) and refuses a line whole, never a truncated part. The plan
+  phases are bounded together at 16 MiB (`MAX_EVIDENCE_PLAN_SECTION_BYTES`,
+  the V2 Results header's bound) besides each phase's own limits. A
+  Worker-wide staged evidence limit is checked only when a metric page is
+  allocated, so it never turns a submission away, always admits the head,
+  the plan phases and the end, and evicts nothing when lowered. Until the
+  Worker Job settings `runMetricsMib` and `stagedEvidenceMib` exist, every
+  Query freezes the 64 MiB default budget and the staged evidence limit is
+  256 MiB. The resource report states the staged bytes as
+  `staged-evidence-bytes`. A staged segment goes with its result's
+  acknowledgement, discard, owner release, revocation or unclaimed expiry.
 
 A Window forgets a Job once nothing about it is left to settle: it finished
 without a result, its result was acknowledged, discarded or attached, or the

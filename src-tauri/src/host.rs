@@ -18,23 +18,25 @@ use prisena_core::application_preferences::{
     WorkerJobPolicyConstraint, WorkerJobPolicyState, plugin_setting_key,
 };
 use prisena_core::host_api::{
-    FormatDispatchRequest, FormatDispatchResponse, FormatGenerationRequest, FormatJobIdRequest,
-    FormatJobReceipt, FormatJobResultEnvelope, FormatJobResultRequest, FormatPayloadKind,
-    FormatQueryRequest, LocalOpenSourceRequest, LocalOpenSourceResponse, LocalPickKind,
-    LocalSourceSelectionKind, NativeMenuEventTarget, NewPluginOperationKind,
-    NewPluginOperationSelection, PickGenerationDirectoryResponse, PickWorkspaceRootResponse,
-    PluginPerformanceOperation, PluginPerformanceOutcome, PluginPerformanceStage,
-    PrivatePayloadObject, PublishedGenerationDirectoryRequest, PublishedGenerationOutputRequest,
-    RetainedProjectionEnvelope, RetainedProjectionRequest, SessionPresentationResponse,
-    SessionSourceReopenRequest, WorkspaceSourceRequest, encode_framed_response,
+    FormatDispatchRequest, FormatDispatchResponse, FormatGenerationRequest,
+    FormatJobEvidenceChunkEnvelope, FormatJobIdRequest, FormatJobReceipt, FormatJobResultEnvelope,
+    FormatJobResultRequest, FormatPayloadKind, FormatQueryRequest, LocalOpenSourceRequest,
+    LocalOpenSourceResponse, LocalPickKind, LocalSourceSelectionKind, NativeMenuEventTarget,
+    NewPluginOperationKind, NewPluginOperationSelection, PickGenerationDirectoryResponse,
+    PickWorkspaceRootResponse, PluginPerformanceOperation, PluginPerformanceOutcome,
+    PluginPerformanceStage, PrivatePayloadObject, PublishedGenerationDirectoryRequest,
+    PublishedGenerationOutputRequest, RetainedProjectionEnvelope, RetainedProjectionRequest,
+    SessionPresentationResponse, SessionSourceReopenRequest, WorkspaceSourceRequest,
+    encode_framed_response,
 };
 use prisena_core::workspace_root::{
     SelectedWorkspaceRegistry, WorkspaceEntryPage, WorkspaceEntryRecognitionBatch,
     WorkspaceFormatRecognition, WorkspaceFormatRecognizer, WorkspaceRootSummary,
 };
 use prisena_core::{
-    FormatJobTarget, LocalSourceSelection, PrivateFormatPayload, ProcessWorkbenchRuntime,
-    SelectedHostError, SessionReferenceKind, Workbench, WorkspaceSourceSelection,
+    FormatJobTarget, HostEvidenceChunk, LocalSourceSelection, PrivateFormatPayload,
+    ProcessWorkbenchRuntime, SelectedHostError, SessionReferenceKind, Workbench,
+    WorkspaceSourceSelection,
 };
 #[cfg(test)]
 use prisena_format_plugin_host::contract::WorkerJobSettingsV1;
@@ -861,11 +863,30 @@ fn is_json(bytes: &[u8]) -> bool {
         .is_some_and(|text| serde_json::from_str::<serde::de::IgnoredAny>(text).is_ok())
 }
 
-/// The framed result of one succeeded Job: `[u32 BE envelope length][JSON
-/// envelope][private payload]`, returned as raw bytes the WebView receives as
-/// one `ArrayBuffer`. A JSON payload stays UTF-8 text and a binary payload
-/// stays the Worker's tabular frame; neither is re-encoded. Fetch is
-/// repeatable while the result is retained.
+/// One framed evidence chunk: the chunk envelope, then the chunk's raw
+/// bytes, which follow no record or UTF-8 boundary (ADR-0181).
+fn framed_evidence_chunk(chunk: HostEvidenceChunk) -> Result<Vec<u8>, String> {
+    let envelope = FormatJobEvidenceChunkEnvelope {
+        worker_job_id: chunk.worker_job_id,
+        payload_kind: FormatPayloadKind::Binary,
+        payload_bytes: chunk.bytes.len() as u64,
+        ordinal: chunk.ordinal,
+        offset: chunk.offset,
+        final_chunk: chunk.final_chunk,
+    };
+    encode_framed_response(&envelope, &chunk.bytes)
+        .map_err(|_| "formatPluginPrivateResponseInvalid".to_owned())
+}
+
+/// The framed claimable result of one terminal Job: `[u32 BE envelope
+/// length][JSON envelope][private payload]`, returned as raw bytes the
+/// WebView receives as one `ArrayBuffer`. A JSON payload stays UTF-8 text
+/// and a binary payload stays the Worker's tabular frame; neither is
+/// re-encoded. The Results object may be fetched again while the result is
+/// retained. With `evidenceChunk`, the reply is instead that chunk of the
+/// Query Run's evidence segment, framed with its chunk envelope: fetched
+/// after the result, once each and in order, always `binary`. A chunk that
+/// cannot be delivered discards nothing, so the Results stay claimable.
 #[tauri::command]
 async fn fetch_format_job_result<R: Runtime>(
     window: WebviewWindow<R>,
@@ -875,6 +896,34 @@ async fn fetch_format_job_result<R: Runtime>(
     let workbench = state.workbench(window.label())?;
     let diagnostic_started = crate::plugin_performance::started();
     let diagnostic_job_id = request.job_id.clone();
+    if let Some(ordinal) = request.evidence_chunk {
+        if request.payload_kind != FormatPayloadKind::Binary {
+            return Err("formatPluginResultRequestInvalid".to_owned());
+        }
+        let frame = tauri::async_runtime::spawn_blocking(move || {
+            workbench
+                .fetch_evidence_chunk(&request.job_id, ordinal)
+                .map_err(command_error)?
+                .ok_or_else(|| "formatPluginResultUnavailable".to_owned())
+                .and_then(framed_evidence_chunk)
+        })
+        .await
+        .map_err(|_| "formatPluginFetchFailed".to_owned())?;
+        crate::plugin_performance::observe(
+            diagnostic_started,
+            window.label(),
+            PluginPerformanceOperation::Job,
+            PluginPerformanceStage::NativeFetch,
+            Some(&diagnostic_job_id),
+            frame.as_ref().ok().map(|frame| frame.len() as u64),
+            if frame.is_ok() {
+                PluginPerformanceOutcome::Observed
+            } else {
+                PluginPerformanceOutcome::Failed
+            },
+        );
+        return frame.map(tauri::ipc::Response::new);
+    }
     let frame = tauri::async_runtime::spawn_blocking(move || {
         let result = workbench
             .fetch_result(&request.job_id)
@@ -1857,13 +1906,184 @@ mod tests {
             .unwrap();
             assert_eq!(request.payload_kind, expected);
         }
+        // One evidence chunk is named by its ordinal.
+        let chunk: FormatJobResultRequest = serde_json::from_value(serde_json::json!({
+            "jobId": "job-1", "payloadKind": "binary", "evidenceChunk": 4
+        }))
+        .unwrap();
+        assert_eq!(chunk.evidence_chunk, Some(4));
         for invalid in [
             serde_json::json!({ "jobId": "job-1" }),
             serde_json::json!({ "jobId": "job-1", "payloadKind": "arrow" }),
             serde_json::json!({ "jobId": "job-1", "payloadKind": "binary", "binaryPayload": true }),
+            serde_json::json!({ "jobId": "job-1", "payloadKind": "binary", "evidenceChunk": -1 }),
+            serde_json::json!({ "jobId": "job-1", "payloadKind": "binary", "evidenceChunk": 1.5 }),
         ] {
             assert!(serde_json::from_value::<FormatJobResultRequest>(invalid).is_err());
         }
+    }
+
+    /// A Query's evidence segment crosses the IPC boundary chunk by chunk
+    /// after its result (ADR-0181): each chunk one framed raw response with
+    /// its chunk envelope, binary only, once each and in order; a refused
+    /// chunk discards nothing, and one acknowledgement settles both parts.
+    #[test]
+    fn an_evidence_chunk_is_one_framed_raw_response_after_its_result() {
+        use crate::test_worker::{
+            QUERY_RESULTS, TestWorker, WORKER_GROUP, job_policy, prepare_open, query_segment_bytes,
+        };
+        use tauri::test::{MockRuntime, get_ipc_response, mock_builder, mock_context};
+        use tauri::{WebviewUrl, WebviewWindowBuilder};
+
+        let worker = TestWorker::start("epoch-framed-evidence");
+        let state = SelectedHostState::default();
+        state
+            .inner
+            .process
+            .worker_registry()
+            .register_connection(
+                WORKER_GROUP.into(),
+                worker.entry_reference.clone(),
+                worker.epoch_reference.clone(),
+                Arc::clone(&worker.connection),
+            )
+            .unwrap();
+        let workbench = state.workbench("main").unwrap();
+        let terminal_result = |job_id: &str| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            loop {
+                if let Some(result) = workbench
+                    .poll_job(job_id)
+                    .unwrap()
+                    .and_then(|snapshot| snapshot.result)
+                {
+                    return result;
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "the Job did not finish"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        };
+        let open = workbench
+            .submit_prepared(prepare_open(&workbench, "open-evidence", "{}"))
+            .unwrap();
+        let opened = terminal_result(&open);
+        workbench.fetch_result(&open).unwrap().unwrap();
+        let session_handle = workbench
+            .accept_decoded_result(&open, opened)
+            .unwrap()
+            .attachment
+            .unwrap()
+            .session_handle;
+        let query = workbench
+            .submit_session_query(
+                "parquet.query",
+                &session_handle,
+                PrivateFormatPayload::new(b"{}".to_vec()).unwrap(),
+                job_policy(),
+            )
+            .unwrap();
+        terminal_result(&query);
+
+        let app = mock_builder()
+            .manage(state.clone())
+            .invoke_handler(application_commands::<MockRuntime>())
+            .build(mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let webview = WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
+            .build()
+            .unwrap();
+        let fetch = |request: serde_json::Value| {
+            get_ipc_response(
+                &webview,
+                ipc_request(
+                    "fetch_format_job_result",
+                    serde_json::json!({ "request": request }),
+                ),
+            )
+        };
+        let chunk = |ordinal: u32| {
+            fetch(serde_json::json!({
+                "jobId": query, "payloadKind": "binary", "evidenceChunk": ordinal
+            }))
+        };
+        // A chunk is binary only, and follows its result.
+        let json_chunk = fetch(serde_json::json!({
+            "jobId": query, "payloadKind": "json", "evidenceChunk": 0
+        }))
+        .unwrap_err();
+        assert!(
+            json_chunk
+                .to_string()
+                .contains("formatPluginResultRequestInvalid")
+        );
+        assert!(
+            chunk(0)
+                .unwrap_err()
+                .to_string()
+                .contains("result-not-fetched")
+        );
+        let (envelope, payload) =
+            framed(fetch(serde_json::json!({ "jobId": query, "payloadKind": "binary" })).unwrap());
+        assert_eq!(payload, QUERY_RESULTS);
+        assert_eq!(envelope["payloadBytes"], QUERY_RESULTS.len());
+        let worker_job_id = envelope["workerJobId"].clone();
+        assert_eq!(envelope["queryRun"]["runId"], worker_job_id);
+
+        let expected = query_segment_bytes();
+        let (first, first_bytes) = framed(chunk(0).unwrap());
+        assert_eq!(
+            first,
+            serde_json::json!({
+                "workerJobId": worker_job_id,
+                "payloadKind": "binary",
+                "payloadBytes": 1_048_576,
+                "ordinal": 0,
+                "offset": 0,
+                "finalChunk": false,
+            })
+        );
+        // A repeat is refused and the delivery goes on.
+        assert!(
+            chunk(0)
+                .unwrap_err()
+                .to_string()
+                .contains("evidence-chunk-order")
+        );
+        let (last, last_bytes) = framed(chunk(1).unwrap());
+        assert_eq!(
+            last,
+            serde_json::json!({
+                "workerJobId": worker_job_id,
+                "payloadKind": "binary",
+                "payloadBytes": expected.len() - 1_048_576,
+                "ordinal": 1,
+                "offset": 1_048_576,
+                "finalChunk": true,
+            })
+        );
+        assert_eq!([first_bytes, last_bytes].concat(), expected);
+
+        let receipt = get_ipc_response(
+            &webview,
+            ipc_request(
+                "acknowledge_format_job_result",
+                serde_json::json!({ "request": { "jobId": query } }),
+            ),
+        )
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+        assert_eq!(receipt["disposition"], "claimed");
+        assert!(
+            chunk(2)
+                .unwrap_err()
+                .to_string()
+                .contains("formatPluginResultUnavailable")
+        );
+        state.shutdown();
     }
 
     fn ipc_request(command: &str, body: serde_json::Value) -> tauri::webview::InvokeRequest {

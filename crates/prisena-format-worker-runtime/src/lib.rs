@@ -4,6 +4,7 @@
 //! submission and result lifecycle, scheduling and private adapter dispatch.
 
 mod descriptor_lane;
+mod evidence;
 mod generation;
 mod grpc;
 mod job;
@@ -18,6 +19,10 @@ pub use query_resources::{
     QueryMemoryAccount, QueryMemoryError, QueryMemoryLedger, QueryMemoryUsage,
 };
 
+pub use evidence::{
+    DEFAULT_RUN_METRICS_BUDGET_BYTES, DEFAULT_STAGED_EVIDENCE_LIMIT_BYTES, EvidenceSegmentWriter,
+    EvidenceWriteError, QueryRunEvidence, SealedEvidenceSegment,
+};
 pub use generation::{
     AdapterOutputAuthority, GenerationExecution, GenerationExecutor, GenerationOutputIdentity,
     GenerationPlan, GenerationPublicationControl, GenerationStaging, GenerationWrittenOutput,

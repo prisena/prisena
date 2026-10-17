@@ -315,6 +315,21 @@ message ResultReference {
   // Bounded common envelope for a successfully published Generation. Writer-
   // private evidence remains in the separately transferred private result.
   optional bytes generation_result_envelope_json = 10;
+  // A Query Run's evidence segment (ADR-0181), beside its Results object. It
+  // is fetched only by chunk (FetchResultRequest.evidence_chunk), after the
+  // Results object, each chunk once, in order and as its own transfer, never
+  // as one object. A canceled or failed Run that kept evidence has a Results
+  // object of zero bytes.
+  optional EvidenceSegmentReference evidence_segment = 11;
+}
+
+// The transport identity of one Run Evidence segment: its whole length, its
+// chunk count (encoded_bytes divided by the fixed 1 MiB chunk, rounded up)
+// and the SHA-256 over every byte of it.
+message EvidenceSegmentReference {
+  uint64 encoded_bytes = 1;
+  uint32 chunks = 2;
+  bytes segment_sha256 = 3;
 }
 
 message CredentialRequest {
@@ -458,7 +473,9 @@ message JobEvent {
   oneof event {
     JobAck ack = 1;
     // A channel Job's snapshot, sent when it changes. The snapshot that
-    // shows the Job finished without an available result is its last.
+    // shows the Job finished without an available result is its last. A
+    // canceled or failed Query that kept evidence finishes with an available
+    // result, so its last snapshot follows that result's claim or discard.
     JobSnapshot snapshot = 2;
   }
 }
@@ -575,4 +592,8 @@ message FetchResultRequest {
   optional CallContext context = 1;
   optional ResultReference result = 2;
   optional string transfer_id = 3;
+  // Absent: the result object. Present: that chunk of the result's evidence
+  // segment, as its own transfer. Not TransferChunk.ordinal, which numbers
+  // the transport chunks inside one transfer.
+  optional uint32 evidence_chunk = 4;
 }

@@ -141,7 +141,7 @@
       "type": "string"
     }
   },
-  "description": "One event of a dispatched Job, pushed by the Host on the dispatch command's Channel (`onEvent`) until the Job is terminal: `submitted` once the Host knows the Job, `progress` whenever a newer nonterminal reading differs from the last one sent, then exactly one terminal event — `completed` (the result is ready to fetch), `failed` or `canceled`. Every event names the dispatched Job. Progress counters are exact decimals. `completed` and `failed` may carry the Worker's diagnostic timing.",
+  "description": "One event of a dispatched Job, pushed by the Host on the dispatch command's Channel (`onEvent`) until the Job is terminal: `submitted` once the Host knows the Job, `progress` whenever a newer nonterminal reading differs from the last one sent, then exactly one terminal event — `completed` (the result is ready to fetch), `failed` or `canceled`; the latter two state `resultAvailable` when a Query left its partial Run Evidence to claim. Every event names the dispatched Job. Progress counters are exact decimals. `completed` and `failed` may carry the Worker's diagnostic timing.",
   "oneOf": [
     {
       "additionalProperties": false,
@@ -276,6 +276,10 @@
           ],
           "type": "string"
         },
+        "resultAvailable": {
+          "description": "A failed Query that kept partial Run Evidence leaves it claimable (ADR-0181): fetch the result, then its evidence chunks, then acknowledge or discard it.",
+          "type": "boolean"
+        },
         "subject": {
           "maxLength": 256,
           "pattern": "^[^\\u0000]+$",
@@ -304,6 +308,10 @@
             "canceled"
           ],
           "type": "string"
+        },
+        "resultAvailable": {
+          "description": "A canceled Query that kept partial Run Evidence leaves it claimable, as a failed one does.",
+          "type": "boolean"
         }
       },
       "required": [

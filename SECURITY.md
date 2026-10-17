@@ -162,7 +162,13 @@ does not independently audit Worker retention or enforce a cross-Worker
 structure-account ledger. Reported retained use is not RSS or verified total
 memory. Delivered immutable Runs can survive Worker loss but cannot authorize
 new reads. Successful acknowledgement releases the Host's raw result copy;
-only bounded receipt metadata remains for reconciliation. Active/unclaimed
+only bounded receipt metadata remains for reconciliation. A Query's Run
+Evidence segment never collects in the Host: each 1 MiB chunk is held to its
+exact length and handed on, and the last only once the whole segment's length
+and SHA-256 match what the Worker stated; the Worker stages segments under a
+per-Run budget and a Worker-wide staged evidence limit
+([ADR-0181](docs/decisions/0181-deliver-a-runs-complete-metric-evidence-to-the-workbench.md)).
+Active/unclaimed
 work and native Session authority still own resources, and zero Workbench
 references do not establish zero native bytes or a constant-memory guarantee
 for a long-lived Window.

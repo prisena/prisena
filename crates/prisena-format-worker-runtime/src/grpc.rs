@@ -38,7 +38,9 @@ use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, transport::Server};
 
 use crate::descriptor_lane::DescriptorInbox;
-use crate::job::{FormatWorkerAdapter, JobRuntime, JobRuntimePolicy, rejecting_adapter};
+use crate::job::{
+    FormatWorkerAdapter, JobRuntime, JobRuntimePolicy, ResultObject, rejecting_adapter,
+};
 
 mod job_channel;
 
@@ -689,13 +691,14 @@ struct ResultTransferGuard {
     jobs: Weak<JobRuntime>,
     job_id: String,
     result_id: String,
+    object: ResultObject,
     completed: bool,
 }
 
 impl Drop for ResultTransferGuard {
     fn drop(&mut self) {
         if let Some(jobs) = self.jobs.upgrade() {
-            jobs.finish_result_transfer(&self.job_id, &self.result_id, self.completed);
+            jobs.finish_result_transfer(&self.job_id, &self.result_id, self.object, self.completed);
         }
     }
 }
@@ -842,10 +845,15 @@ impl BulkLane for BulkService {
         if !valid_wire_id(&transfer_id, 96) {
             return Err(Status::invalid_argument("transfer id is invalid"));
         }
-        let bytes = self
-            .0
-            .jobs
-            .result_reference_with_policy(&result, result.call_policy.as_ref())?;
+        // An evidence chunk is one more transfer of the same result, each
+        // served once (ADR-0181); absent, the Results object.
+        let object = request
+            .evidence_chunk
+            .map_or(ResultObject::Results, ResultObject::EvidenceChunk);
+        let bytes =
+            self.0
+                .jobs
+                .result_object_with_policy(&result, result.call_policy.as_ref(), object)?;
         let receiver = transfer_stream(
             bytes,
             transfer_id,
@@ -858,6 +866,7 @@ impl BulkLane for BulkService {
                 jobs: Arc::downgrade(&self.0.jobs),
                 job_id,
                 result_id,
+                object,
                 completed: false,
             },
         })))

@@ -521,6 +521,9 @@ impl Drop for HostChannelJob {
 }
 
 /// Finished with no result left to claim or discard: a Job's last snapshot.
+/// A failed or canceled Query that kept partial Run Evidence finishes with
+/// an available result (ADR-0181), so its last snapshot is the one after
+/// that result's claim, discard or expiry.
 fn settled(snapshot: &JobSnapshot) -> bool {
     matches!(
         JobState::try_from(snapshot.state),
