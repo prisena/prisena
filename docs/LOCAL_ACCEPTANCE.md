@@ -220,6 +220,13 @@ than relabelling an older report as fresh. The earlier startup and frontend
 regression checklists are archived under [research](research/) as historical
 inputs.
 
+## Query inventory freezer verification, 2026-10-17
+
+The [inventory verification record](research/query-evidence-inventory-acceptance-20261017.md)
+binds post-destruction metric tests, a real DataFusion/frontend decoder seam
+and a native V2 Query regression to `15463451`. The inventory helper is not
+yet used by Query Jobs; this adds no complete-capture or transport acceptance.
+
 ## Query editor responsive presentation, 2026-10-17
 
 The [Browser Mock responsive record](research/query-editor-responsive-browser-acceptance-20261017.md)
