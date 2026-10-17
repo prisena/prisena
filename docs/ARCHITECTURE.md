@@ -371,7 +371,18 @@ fields are documented in the plugin guide's
 [payloads](PLUGINS.md#payloads-across-the-boundary) section.
 
 Each Query execute call owns its runtime through every exit and synchronous
-shutdown. Its frozen `executorThreads` defaults to 1 (current-thread);
+shutdown. The shared Worker prepares a `prisena-query::PlannedRun`, which
+owns the actual execution root, the first three plan artifacts and bounded
+row-retention state. Its one drain attempt borrows that owner: an execution
+error or a dropped drain future leaves the same root with the caller, and
+neither can trigger a second execution. Planning errors have no prepared
+owner; explicit stage and execution-start state distinguish them from an
+interrupted attempt. The Worker handles cancellation and panic separately
+around preparation and drain, and releases the prepared owner before its
+provider/context and runtime teardown. The current V2 success path still
+collects bounded evidence before teardown; this ownership split establishes
+no producer-quiescence or complete-capture proof.
+Its frozen `executorThreads` defaults to 1 (current-thread);
 2–16 bounds its async workers. Its nested blocking pool has a separate maximum
 of 512; the calling Job thread and main-runtime finalization are additional.
 Query runtime drop drains only its own tasks and joins its own worker/blocking
