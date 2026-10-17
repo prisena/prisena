@@ -96,6 +96,23 @@ export const sqlCompletionAcceptanceKeymap: readonly KeyBinding[] = [
   indentWithTab,
 ];
 
+/**
+ * ⌘↩ is Run (#658 Q1). The editor binds nothing to it: `defaultKeymap`'s
+ * Mod-Enter, which inserts a blank line, is left out, so the key reaches the
+ * Workbench's Query input unhandled and that input both runs and keeps the
+ * newline out. ⌘F stays CodeMirror's own find.
+ */
+const RUN_KEY = "Mod-Enter";
+
+export const sqlEditorKeymap: readonly KeyBinding[] = [
+  ...sqlCompletionAcceptanceKeymap,
+  ...closeBracketsKeymap,
+  ...defaultKeymap.filter((binding) => binding.key !== RUN_KEY && binding.mac !== RUN_KEY),
+  ...searchKeymap,
+  ...historyKeymap,
+  ...completionKeymap,
+];
+
 export function sqlEditorConfigurationIdentity(
   ariaLabel: string,
   completion: SqlCompletionSchema,
@@ -277,14 +294,7 @@ function editorExtensions(
     }),
     syntaxHighlighting(vscodeSqlHighlightStyle),
     sql(sqlConfig),
-    keymap.of([
-      ...sqlCompletionAcceptanceKeymap,
-      ...closeBracketsKeymap,
-      ...defaultKeymap,
-      ...searchKeymap,
-      ...historyKeymap,
-      ...completionKeymap,
-    ]),
+    keymap.of([...sqlEditorKeymap]),
     placeholder("SELECT * FROM data LIMIT 100"),
     EditorView.contentAttributes.of({
       "aria-label": ariaLabel,

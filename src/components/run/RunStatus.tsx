@@ -4,8 +4,10 @@ import { useI18n, type MessageKey } from "../../i18n";
 import type { QueryExecutionReading, RunState } from "../../types";
 import { runStateIsPending } from "../../workbench/runRecords";
 import { cx } from "../../shared/classNames";
+import { titleWithShortcut } from "../primitives/controlShortcut";
 import { Spinner } from "../primitives/Spinner";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
+import { queryControlShortcut } from "../query/queryShortcuts";
 
 /**
  * A Run's state, the same everywhere it is drawn: its Run Tab, its page, the
@@ -78,18 +80,21 @@ export function RunElapsedTime({ startedAtMillis }: { startedAtMillis: number | 
  * Cancel a queued or running Run; a requested cancel waits for its answer.
  * Its mark is the stop square that answers Run's triangle, never Close: in a
  * narrow editor the mark is all that is drawn, and the Run's Tab stays open.
+ * ⌘. cancels the same Run (#658 Q2), and the tooltip says so while it would.
  */
 export function RunCancelButton({ onCancel, requested = false }: {
   onCancel(): void;
   requested?: boolean;
 }) {
   const { t } = useI18n();
+  const shortcut = queryControlShortcut("cancelRun", t);
   return (
     <button
       type="button"
       className="run-cancel-button"
       disabled={requested}
-      title={t("query.cancelHint")}
+      aria-keyshortcuts={shortcut.ariaKeyShortcuts}
+      title={requested ? t("query.cancelHint") : titleWithShortcut(t("query.cancelHint"), shortcut, t)}
       onClick={(event) => measureUiAction("cancel", event.nativeEvent, onCancel)}
     >
       <WorkbenchIcon name="stop" />

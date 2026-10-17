@@ -39,6 +39,24 @@ export function navigationPointerDirection(button: number): NavigationDirection 
 }
 
 /**
+ * Why a Workbench keyboard shortcut gives a key away, or `null` when it may
+ * take it. The IME's composition comes first, then a component that already
+ * handled the key, then an open dialog, menu or popover. Back/Forward and the
+ * Query keys (#658 Q5) share this one rule.
+ */
+export type KeyboardShortcutYield = "composing" | "handled" | "overlay";
+
+export function keyboardShortcutYield(
+  event: Pick<KeyboardEvent, "isComposing" | "keyCode" | "defaultPrevented">,
+  state: Pick<NavigationInputState, "overlayOpen" | "composing">,
+): KeyboardShortcutYield | null {
+  if (state.composing || event.isComposing || event.keyCode === 229) return "composing";
+  if (event.defaultPrevented) return "handled";
+  if (state.overlayOpen) return "overlay";
+  return null;
+}
+
+/**
  * A side button must never invoke the WebView's browser history, including at
  * either end of Workspace history. Dispatch only on press, but suppress every
  * phase browsers use for their default. Keyboard input yields to the IME,
@@ -53,8 +71,9 @@ export function decideNavigationInput(
     : navigationPointerDirection(input.event.button);
   if (direction === null) return { preventDefault: false, navigate: null };
 
-  const blocked = input.event.defaultPrevented || state.overlayOpen || state.composing
-    || (input.source === "keyboard" && (input.event.isComposing || input.event.keyCode === 229));
+  const blocked = input.source === "keyboard"
+    ? keyboardShortcutYield(input.event, state) !== null
+    : input.event.defaultPrevented || state.overlayOpen || state.composing;
   const available = direction === "back" ? state.backAvailable : state.forwardAvailable;
   if (input.source === "pointer") {
     return {

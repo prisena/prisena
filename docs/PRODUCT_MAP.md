@@ -101,6 +101,20 @@ with Run and Cancel in view. Run/Cancel and the checkbox stay available;
 full binding and refusal details have keyboard-accessible help. A still
 shorter Pane scrolls the page and remembers its position.
 
+Keys reach the same Query actions as the buttons ([#658](https://github.com/prisena/prisena/issues/658)):
+⌘↩ runs from the editor page, inside the SQL editor too (it no longer inserts
+a line), and does nothing on a Run page or while the Session's Run waits or
+runs; ⌘. cancels the editor page's queued or running Current Run, or a queued
+or running Run page's Run; ⌘1–⌘3 show a delivered Run's Results, Plan and
+Profile, as its page's evidence Tabs do; ⌘F and / focus the Plan Map's search.
+Keys yield to IME composition and to a component that handled them; an open
+dialog, menu or popover takes them, ⌘. closing it as Escape. The macOS Query
+menu lists the same commands with Edit SQL and Use this SQL, enabled or greyed
+by the frontmost window's active Tab; keys act in the window they are pressed
+in. Run, Cancel and the Run page's evidence Tabs name their key in hover and
+`aria-keyshortcuts`. Profile's own searches wait for its Operators tree and
+Observations table ([#655](https://github.com/prisena/prisena/issues/655)).
+
 New Run Tabs open after their file's last Run Tab in the editor's Pane,
 or immediately after the File Tab when there is none; after Reopen the
 replaced Session's Runs count as the file's, so its Runs stay in number

@@ -1267,6 +1267,13 @@ export type QueryEvidenceBindingV1 = ("sameExecution" | "planOnly");
 export type QueryEvidenceBudgetV1 = ("runMetrics" | "stagedEvidence");
 export type QueryEvidenceKindV1 = ("raw" | "map" | "profile" | "metrics" | "planOnly");
 export type QueryExecutionLocusV1 = ("workerProcess" | "computeEndpoint");
+/**
+ * One entry of the native Query menu (#658). Its item, its key in the WebView and the page's own control carry out the same command on the active Tab of the frontmost window.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "QueryMenuCommand".
+ */
+export type QueryMenuCommand = ("run" | "cancelRun" | "results" | "plan" | "profile" | "editSql" | "useRunSql");
 export type QuerySettingDescriptorV1 = ({
     readonly default: boolean;
     readonly displayName: string;
@@ -1804,6 +1811,8 @@ export interface WireRoots {
     readonly PresentationChoiceChanged: PresentationChoiceChanged;
     readonly PublishedGenerationDirectoryRequest: PublishedGenerationDirectoryRequest;
     readonly PublishedGenerationOutputRequest: PublishedGenerationOutputRequest;
+    readonly QueryMenuEvent: QueryMenuEvent;
+    readonly QueryMenuStateRequest: QueryMenuStateRequest;
     readonly QueryRequestV1: QueryRequestV1;
     readonly QueryRunResultHeaderV2: QueryRunResultHeaderV2;
     readonly QuickLookAccount: QuickLookAccount;
@@ -4100,6 +4109,28 @@ export interface QueryImplementationDeclarationV1 {
     readonly settings: readonly QuerySettingDescriptorV1[];
     readonly settingsSchema: QueryProfileIdentityV1;
     readonly sourceBindingKinds: readonly QuerySourceBindingKindV1[];
+}
+/**
+ * The payload of a Query menu event: the command, and the Editor Window that was frontmost when an Editor Window rather than its Workspace owner was.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "QueryMenuEvent".
+ */
+export interface QueryMenuEvent {
+    readonly command: QueryMenuCommand;
+    readonly presentingWindow?: string;
+}
+/**
+ * `update_query_menu`: the Query menu entries that apply to the active Tab of the calling Workspace's focused window. Every other entry is greyed, never hidden.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "QueryMenuStateRequest".
+ */
+export interface QueryMenuStateRequest {
+    /**
+     * @maxItems 7
+     */
+    readonly enabled: readonly QueryMenuCommand[];
 }
 export interface QueryProfileIdentityV1 {
     readonly profileId: string;

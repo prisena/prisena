@@ -23,6 +23,7 @@ mod native_tab_drag_reveal;
 mod native_window_management;
 mod performance_capture;
 mod plugin_performance;
+mod query_menu;
 mod remote_roots;
 #[cfg(test)]
 mod test_worker;

@@ -12,6 +12,7 @@ import type {
   WorkspacePaneBinding,
 } from "../../types";
 import type { WorkbenchViewId } from "../../workbenchLayout";
+import { openReadersBusy } from "../../workbench/queryCommands";
 
 export type { WorkbenchScrollMemory } from "../../types";
 
@@ -90,8 +91,7 @@ export function WorkbenchProjectionProvider({
   return (
     <WorkbenchActionsContext.Provider value={actions}>
       <WorkbenchLayoutContext.Provider value={layout}>
-        <OpenReadersBusyContext.Provider value={panes.some(pane => pane.tabs.some(tab => tab.kind === "opening"
-          && (tab.attempt?.snapshot?.status === "running" || tab.attempt?.snapshot?.status === "canceling")))}>
+        <OpenReadersBusyContext.Provider value={openReadersBusy(panes)}>
           {children}
         </OpenReadersBusyContext.Provider>
       </WorkbenchLayoutContext.Provider>

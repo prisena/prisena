@@ -1,0 +1,35 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "QueryMenuCommand": {
+      "description": "One entry of the native Query menu (#658). Its item, its key in the WebView and the page's own control carry out the same command on the active Tab of the frontmost window.",
+      "enum": [
+        "run",
+        "cancelRun",
+        "results",
+        "plan",
+        "profile",
+        "editSql",
+        "useRunSql"
+      ],
+      "type": "string"
+    }
+  },
+  "description": "`update_query_menu`: the Query menu entries that apply to the active Tab of the calling Workspace's focused window. Every other entry is greyed, never hidden.",
+  "properties": {
+    "enabled": {
+      "items": {
+        "$ref": "#/definitions/QueryMenuCommand"
+      },
+      "maxItems": 7,
+      "type": "array"
+    }
+  },
+  "required": [
+    "enabled"
+  ],
+  "title": "QueryMenuStateRequest",
+  "type": "object",
+  "x-prisena-direction": "input"
+}

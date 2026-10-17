@@ -46,6 +46,11 @@ through the generic Inspection Document path with no frontend code of its own
   (the runtime metrics it kept while Collect metrics is on), with what it read
   and the bounds it kept to in Properties; a failed or canceled Run keeps its
   page.
+
+  succeeded Run keeps its plans, results and Arrow batch summaries, with
+  runtime metrics while Collect metrics is on; a failed or canceled Run keeps
+  its page. ⌘↩ runs, ⌘. cancels and ⌘1–⌘3 show a Run's Results, Plan and
+  Profile; the **Query** menu offers the same commands.
 - **Generate test data.** Create new TPC-H-derived Parquet datasets with
   configurable Row Groups, Pages, compression, dictionary encoding, and
   indexes. Generation never overwrites an existing output directory.

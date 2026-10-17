@@ -682,6 +682,56 @@ The rules implement [the navigation decision](https://github.com/prisena/prisena
 Fresh native acceptance, including any blocked cases, is recorded separately
 in [the implementation checks](research/navigation-implementation-acceptance-20260930.md).
 
+### Query keys and the Query menu
+
+The Query work surface's keys ([#658](https://github.com/prisena/prisena/issues/658))
+are decided in one pure module, `src/workbench/queryCommands.ts`: the key
+table (⌘↩ Run, ⌘. Cancel Run, ⌘1–⌘3 Results/Plan/Profile, ⌘F and `/` the
+current view's search), which commands the active Tab offers
+(`queryCommandAvailability`, read from the same binding state its buttons
+show), and what a key or a menu entry decides. Commands run through the Tab's
+own `SessionActions` (`runQuery`, `cancelQuery`, `editSql`, `useRunSql`) or its
+Workspace's `selectRunView`, so a key, the page's control and the menu entry
+are one action with one scope. `src/workbench/runEvidenceViews.ts` is where a
+key or menu entry meets a Run view: all three views are offered on a Run page
+whose Run delivered evidence (`runAddresses.delivered`), and choosing one is
+the same `selectRunView` the page's evidence Tabs and the Outline take.
+
+Each window's Workbench installs one window-level, bubble-phase key listener
+(`installQueryCommandInput` in `src/components/workbench/queryCommandInput.ts`),
+as Back/Forward does, acting on that window's active Tab; an Editor Window has
+its own. It shares `keyboardShortcutYield` with Back/Forward: IME composition
+(`isComposing`, keyCode 229 or an open composition) and an event a component
+already handled win, then an open dialog, menu or popover
+(`src/components/workbench/workbenchOverlays.ts`). The overlay takes the key:
+⌘. dismisses it as Escape (a modal `<dialog>` receives its cancel, any other
+surface an Escape keydown at its focused element), and the other keys act on
+nothing behind it. The SQL editor's keymap omits CodeMirror's Mod-Enter, so ⌘↩
+reaches the listener unhandled and inserts no line; ⌘F stays CodeMirror's. A
+view marks its own search with `data-run-view-search` (the Plan Map's field),
+and ⌘F or `/` (outside a text field) focuses the one around the focus, else the
+first, in the active Run Tab's panel.
+
+The native Query menu (`src-tauri/src/query_menu.rs`) sits before the Window
+menu with Run ⌘↩, Cancel Run ⌘., Results ⌘1, Plan ⌘2, Profile ⌘3, Edit SQL and
+Use this SQL. One owner per key press: the WebView listener prevents the
+default of every ⌘↩, ⌘. and ⌘1–⌘3 it sees outside composition, acting or not,
+so WKWebView never re-sends the key to the menu and an accelerator cannot run
+a command twice; accelerators act only on a key no WebView took. Choosing an
+item emits the generated `QueryMenuEvent` with `emit_to` to the frontmost
+window's Workspace owner, naming the Editor Window when one was frontmost; the
+owner hands it to that window's realm (the Editor Window host's
+`queryMenuCommand`), whose Workbench decides it exactly as the key: an open
+composition keeps it (so the accelerator of a key the input method took cannot
+act) and an open overlay takes it. The owner reports the entries its focused window's active
+Tab offers through `update_query_menu` (generated `QueryMenuStateRequest`, at
+most seven closed entries, deduplicated and serialized by
+`src/nativeQueryMenu.ts`); the shell keeps one report per owner, applies the
+frontmost owner's on every report and window focus, greys every other entry
+and never hides one. The command carries no source, Session or window
+authority, refuses an Editor Window label and needs no Tauri permission:
+application commands are allowed without a capability entry, and none was added.
+
 ### Editor Tab presentation
 
 Each Pane's 32px Tab strip sits above its 22px Structural Breadcrumb, drawn

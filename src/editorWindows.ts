@@ -1,6 +1,6 @@
 import { EditorProjectionOwner } from "./performance/editorProjectionPerformance";
 import type { PerformanceCaptureStateView, PerformanceEditorProjectionV1 } from "./generated/wire/types";
-import type { EditorWindowScreenPoint } from "./generated/wire/types";
+import type { EditorWindowScreenPoint, QueryMenuCommand } from "./generated/wire/types";
 import type { WorkbenchProps } from "./types";
 
 /**
@@ -121,6 +121,8 @@ interface EditorWindowEntry {
   performanceListeners: Set<() => void>;
   applicationListeners: Set<() => void>;
   focusSqlEditor: ((documentId: string) => void) | null;
+  /** The child's own Query input, which decides a native Query menu command (#658 D3). */
+  queryMenuCommand: ((command: QueryMenuCommand) => void) | null;
   whenSettled: Promise<void>;
   settle(): void;
   retryClose?: () => Promise<boolean>;
@@ -157,7 +159,10 @@ export interface EditorWindowHost {
      * the child: that its window is now on screen, so a wait in a window
      * nobody can see is never explained (ADR-0125).
      */
-    options?: { nativeLabel?: string | null; onPresented?(): void; onPerformanceState?(state: PerformanceCaptureStateView): void; focusSqlEditor?(documentId: string): void },
+    options?: {
+      nativeLabel?: string | null; onPresented?(): void; onPerformanceState?(state: PerformanceCaptureStateView): void;
+      focusSqlEditor?(documentId: string): void; queryMenuCommand?(command: QueryMenuCommand): void;
+    },
   ): () => void;
   /** Consume the owner's pending undo baseline in the editor's own realm. */
   takePriorSqlDraft?(id: string, child: Window, documentId: string): string | undefined;
@@ -297,6 +302,7 @@ export function createEditorWindowHost({
     entry.listener?.(null);
     entry.listener = null;
     entry.focusSqlEditor = null;
+    entry.queryMenuCommand = null;
     if (entry.assignment?.applied) {
       if (outcome === "return") restore(id);
       else if (outcome === "close") closeTabs(id);
@@ -425,7 +431,7 @@ export function createEditorWindowHost({
       id, window: child, assignment, connected: false, presented: false, presenting: false,
       rendered: false, onPresented: null, snapshot: null, listener: null, timeout: 0,
       focused: null, nativeLabel: null, performanceListeners: new Set(), applicationListeners: new Set(),
-      focusSqlEditor: null, whenSettled, settle,
+      focusSqlEditor: null, queryMenuCommand: null, whenSettled, settle,
     };
     entries.set(id, entry);
     if (nativeWindows) staging = entry;
@@ -518,6 +524,7 @@ export function createEditorWindowHost({
       entry.nativeLabel = options?.nativeLabel ?? null;
       entry.onPresented = options?.onPresented ?? null;
       entry.focusSqlEditor = options?.focusSqlEditor ?? null;
+      entry.queryMenuCommand = options?.queryMenuCommand ?? null;
       const shownBefore = entry.presented;
       for (const unlisten of entry.performanceListeners) { try { unlisten(); } catch { /* diagnostic only */ } }
       entry.performanceListeners.clear();
@@ -545,6 +552,7 @@ export function createEditorWindowHost({
         diagnostic.cancel(entry);
         entry.listener = null;
         entry.focusSqlEditor = null;
+        entry.queryMenuCommand = null;
         for (const unlisten of entry.performanceListeners) { try { unlisten(); } catch { /* diagnostic only */ } }
         entry.performanceListeners.clear();
       };
@@ -715,6 +723,18 @@ export function createEditorWindowHost({
       const entry = entries.get(id);
       if (!entry || !entry.listener || !entry.presented || entry.window.closed || stopping) return;
       entry.focusSqlEditor?.(documentId);
+    },
+    /**
+     * Give a native Query menu command to the presented Editor Window the shell
+     * found frontmost (#658 D3), whose own Query input decides it against its
+     * active Tab. `false` when no connected window has that native label.
+     */
+    queryMenuCommand(nativeLabel: string, command: QueryMenuCommand): boolean {
+      if (stopping) return false;
+      const entry = [...entries.values()].find((candidate) => candidate.nativeLabel === nativeLabel);
+      if (!entry?.listener || !entry.queryMenuCommand || !entry.presented || entry.window.closed) return false;
+      entry.queryMenuCommand(command);
+      return true;
     },
     activate: nativeFocus,
     /**

@@ -9,6 +9,7 @@ import {
   type NavigationInputState,
 } from "../../workbench/navigationInput";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
+import { workbenchOverlayOpen } from "./workbenchOverlays";
 
 export interface NavigationControlsProps {
   backLabel: string | null;
@@ -65,21 +66,10 @@ export function NavigationControls(props: NavigationControlsProps) {
 type AvailableTargets = Pick<NavigationInputState, "backAvailable" | "forwardAvailable">;
 
 /**
- * The existing Radix Popover seam emits role=dialog, Dropdown/Context Menu
- * emits role=menu. Settings explicitly declares aria-modal=false and is not a
- * modal block. Closed/hidden surfaces and native File-menu shortcuts are not
- * treated as navigation input.
+ * Window adapter kept explicit so event ownership and cleanup can be verified.
+ * Open dialogs, menus and popovers are `workbenchOverlayOpen`'s; native
+ * File-menu shortcuts are not treated as navigation input.
  */
-function navigationOverlayOpen(owner: Document): boolean {
-  return [...owner.querySelectorAll(
-    '[role="dialog"]:not([aria-modal="false"]), [role="alertdialog"], [role="menu"], dialog[open]',
-  )].some((surface) => (
-    !surface.closest('[hidden], [aria-hidden="true"], [data-state="closed"]')
-    && surface.getClientRects().length > 0
-  ));
-}
-
-/** Window adapter kept explicit so event ownership and cleanup can be verified. */
 export function installNavigationControlsInput(
   owner: Document,
   availableTargets: () => AvailableTargets,
@@ -92,7 +82,7 @@ export function installNavigationControlsInput(
   const state = (): NavigationInputState => ({
     ...availableTargets(),
     composing,
-    overlayOpen: navigationOverlayOpen(owner),
+    overlayOpen: workbenchOverlayOpen(owner),
   });
   const onKeyDown = (event: KeyboardEvent) => {
     if (navigationKeyboardDirection(event) === null) return;
@@ -104,7 +94,7 @@ export function installNavigationControlsInput(
   // this Window listener. Remember who owned the press before dismissal.
   const captureSidePress = (event: MouseEvent) => {
     if (navigationPointerDirection(event.button) === null) return;
-    const blocked = composing || navigationOverlayOpen(owner);
+    const blocked = composing || workbenchOverlayOpen(owner);
     sidePressBlocked = event.type === "pointerdown" ? blocked : sidePressBlocked || blocked;
   };
   const onMouseButton = (event: MouseEvent) => {
@@ -112,7 +102,7 @@ export function installNavigationControlsInput(
     if (event.type !== "mousedown" && event.type !== "mouseup" && event.type !== "auxclick") return;
     const decision = decideNavigationInput(
       { source: "pointer", event, phase: event.type },
-      { ...state(), overlayOpen: sidePressBlocked || navigationOverlayOpen(owner) },
+      { ...state(), overlayOpen: sidePressBlocked || workbenchOverlayOpen(owner) },
     );
     if (event.type === "mouseup") sidePressBlocked = false;
     if (decision.preventDefault) event.preventDefault();

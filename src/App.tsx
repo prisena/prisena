@@ -20,6 +20,8 @@ import {
 import { useGenerator } from "./generator/useGenerator";
 import { useI18n } from "./i18n";
 import { connectNativeFileMenu } from "./nativeFileMenu";
+import { connectNativeQueryMenu, deliverQueryMenuCommand, nativeQueryMenuState } from "./nativeQueryMenu";
+import type { QueryMenuCommand } from "./generated/wire/types";
 import { errorMessage } from "./shared/errors";
 import type {
   GenerationSnapshot,
@@ -33,6 +35,7 @@ import { closeEditorWindowTabs } from "./workbench/closeEditorWindow";
 import { closeRunTabsInTurn } from "./workbench/closeRunTabs";
 import { createNativeWorkspaceTabDrag } from "./workbench/nativeWorkspaceTabDrag";
 import { cancelSessionQuery, executeSessionQuery } from "./workbench/queryExecution";
+import { queryMenuEnabled, workspaceQueryCommandSubject } from "./workbench/queryCommands";
 import { presentQueryTab } from "./workbench/queryPresentation";
 import { focusSqlEditor, notePriorSqlDraft } from "./components/sql-editor/LazyCodeMirrorEditor";
 import { takePriorSqlDraft } from "./components/sql-editor/sqlDraftHistory";
@@ -52,6 +55,7 @@ import type { InspectorWorkspaceState } from "./workbench/workspaceState";
 import { rememberedWorkbenchLayout } from "./workbenchState";
 
 const browser = !isTauri();
+const NO_QUERY_MENU_ENTRIES: readonly QueryMenuCommand[] = Object.freeze([]);
 
 /**
  * The Workspace owner. `seed` is the Browser Mock's one recorded Session and
@@ -225,6 +229,37 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
       disconnect?.();
     };
   }, [editorWindows, openFile, pickWorkspaceRoot]);
+  // A Query menu item reaches the window the shell found frontmost; that
+  // window's Workbench decides it as it decides the item's key (#658 D1, D3).
+  useEffect(() => {
+    if (browser) return;
+    let disposed = false;
+    let disconnect: (() => void) | null = null;
+    void connectNativeQueryMenu((command, presentingWindow) => {
+      if (presentingWindow === null) deliverQueryMenuCommand(command);
+      else if (editorWindows.activate(presentingWindow)) editorWindows.queryMenuCommand(presentingWindow, command);
+    }, undefined, nativeWindowLabel() ?? undefined).then((registeredDisconnect) => {
+      if (disposed) registeredDisconnect();
+      else disconnect = registeredDisconnect;
+    }).catch((error) => {
+      if (!disposed) dispatch({ type: "workspace/set-error", error: errorMessage(error) });
+    });
+    return () => {
+      disposed = true;
+      disconnect?.();
+    };
+  }, [editorWindows]);
+  // The Query menu greys what the focused window's active Tab does not offer
+  // (D2); the client sends a report only when it changes. The Browser Mock has
+  // no native menu to report to.
+  const queryMenu = useMemo(
+    () => browser ? NO_QUERY_MENU_ENTRIES
+      : queryMenuEnabled(workspaceQueryCommandSubject(workspace), formatCapabilities),
+    [formatCapabilities, workspace],
+  );
+  useEffect(() => {
+    if (!browser) nativeQueryMenuState.update(queryMenu);
+  }, [queryMenu]);
 
   const navigate = useCallback((tabId: string, route: InspectionRoute) => {
     io.navigate(tabId, route);

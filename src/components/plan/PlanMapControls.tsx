@@ -64,6 +64,8 @@ export function PlanMapControls({
         <input
           ref={searchRef}
           type="search"
+          // The view's own search: ⌘F and / on its Run page focus it (#658 Q4).
+          data-run-view-search=""
           value={query}
           placeholder={t("plan.mapSearchPlaceholder")}
           aria-label={t("plan.mapSearchAria")}
