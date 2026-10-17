@@ -945,7 +945,7 @@ export type FormatEvidenceInterruption =
   | { readonly kind: "refused"; readonly code: string | null }
   /** A chunk, or the segment it completed, failed validation. */
   | { readonly kind: "invalid" }
-  /** The caller stopped the delivery. */
+  /** The caller stopped the delivery and keeps what arrived (a reader's cancel). */
   | { readonly kind: "stopped" };
 
 /** Where a claim feeds one segment, and what it makes of it. */
@@ -963,7 +963,8 @@ export interface FormatEvidenceSink<E> {
 
 /**
  * How a caller stops a segment's delivery: keep what arrived and settle it,
- * or release the Job, fetching nothing more and installing nothing.
+ * or release the Job, fetching nothing more and installing nothing — not
+ * even the Results.
  */
 export type FormatEvidenceStop = "keep" | "release";
 
@@ -979,7 +980,11 @@ export interface FormatSegmentedClaim<T, E> {
   evidence(decoded: T, result: FormatJobBinaryResult): FormatEvidenceSink<E>;
   /** Asked before the claim starts and before every chunk. */
   stopped?(): FormatEvidenceStop | null;
-  /** The point of no return, once the result decoded: from here the claim resolves. */
+  /**
+   * The point of no return, once the result decoded: from here the claim
+   * resolves unless the caller releases the Job or the result's
+   * acknowledgement is refused for any reason but its Worker's loss.
+   */
   onDelivering?(): void;
 }
 
@@ -988,10 +993,11 @@ export interface ClaimedFormatSegmentedResult<T, E> {
   readonly evidence: E;
   /** Every chunk arrived and the segment completed. */
   readonly delivered: boolean;
-  /** The acknowledgement's receipt; `null` when it did not confirm, or the claim released the Job. */
+  /**
+   * The acknowledgement's receipt; `null` only when the Worker was lost
+   * before it confirmed (ADR-0181 decision 5, #654 Q5).
+   */
   readonly receipt: FormatJobReceipt | null;
-  /** The caller released the Job: nothing more was fetched and the result was discarded. */
-  readonly released: boolean;
 }
 
 /**
@@ -1000,14 +1006,18 @@ export interface ClaimedFormatSegmentedResult<T, E> {
  * in ordinal order, then settle both with one acknowledgement — or with one
  * discard when the caller released the Job. A result whose decoding fails is
  * discarded and the refusal propagates, as every claim's does (ADR-0163).
- * Once it decoded, the claim always resolves: a chunk refused, expired or
- * invalid, or a stop, ends the delivery and the sink keeps what arrived; an
- * acknowledgement that does not confirm after the result decoded still
- * resolves, with no receipt. Nothing here retries a fetch, and nothing
- * reads a Query field: the segment's geometry comes from the sink.
+ * Once it decoded, a chunk refused, expired or invalid, or a reader's stop,
+ * ends the delivery and the sink keeps what arrived. The acknowledgement
+ * still decides, as ADR-0163 requires: a refusal or a disposition that does
+ * not confirm fails the claim (a revoked source fences late results), except
+ * where the Worker was lost before it confirmed — refused as
+ * `workerEpochFailed`, or answered `unavailable` after this delivery met that
+ * refusal — when the claim resolves without a receipt (#654 Q5). Nothing here
+ * retries a fetch, and nothing reads a Query field: the segment's geometry
+ * comes from the sink.
  *
- * `null`: the caller released an evidence-only claim before it fetched
- * anything, and the result was discarded unread.
+ * `null`: the caller released the Job, before the claim or during it; the
+ * result was discarded and nothing it holds is returned.
  */
 export async function claimFormatJobSegmentedResult<T, E>(
   jobId: string,
@@ -1015,7 +1025,7 @@ export async function claimFormatJobSegmentedResult<T, E>(
   transport: FormatOperationTransport = invoke,
   performanceContext?: PluginPerformanceContext,
 ): Promise<ClaimedFormatSegmentedResult<T, E> | null> {
-  if (!claim.results && claim.stopped?.() === "release") {
+  if (claim.stopped?.() === "release") {
     await settleQuietly(jobId, "discard_format_job_result", transport);
     return null;
   }
@@ -1079,6 +1089,11 @@ export async function claimFormatJobSegmentedResult<T, E>(
       released = stop === "release";
     }
   }
+  // A released Job is discarded, and nothing of it is returned (#654 D9).
+  if (released || claim.stopped?.() === "release") {
+    await settleQuietly(jobId, "discard_format_job_result", transport);
+    return null;
+  }
   let evidence: E | undefined;
   if (why === null) {
     try {
@@ -1088,26 +1103,31 @@ export async function claimFormatJobSegmentedResult<T, E>(
     }
   }
   if (why !== null) evidence = sink.interrupted(why);
-  released ||= claim.stopped?.() === "release";
-  if (released) {
-    await settleQuietly(jobId, "discard_format_job_result", transport);
-    return { value, evidence: evidence!, delivered: why === null, receipt: null, released };
-  }
-  // One acknowledgement settles the Results and the segment. Once the result
-  // decoded, a receipt that does not confirm, or a Worker gone, still lets
-  // the claim resolve (ADR-0181, superseding ADR-0163 for Query Runs).
+  // One acknowledgement settles the Results and the segment, and it still
+  // decides whether they install (ADR-0163). Only a Worker lost before it
+  // confirmed lets the claim resolve without a receipt (ADR-0181 decision 5,
+  // #654 Q5): its Host refuses the acknowledgement as `workerEpochFailed`,
+  // or, having forgotten the Job, answers `unavailable` once this delivery
+  // met that refusal.
   const ackStartedAt = pluginPerformanceNow(performanceContext);
   let ackCalls = 0;
-  let receipt: FormatJobReceipt | null = null;
+  let acknowledged: FormatJobReceipt | null = null;
+  let refusal: unknown = null;
   try {
-    const acknowledged = await settleFormatJobResult(jobId, "acknowledge_format_job_result", transport, () => { ackCalls += 1; });
-    if (acknowledged.disposition === "claimed" || acknowledged.disposition === "alreadyApplied") receipt = acknowledged;
-  } catch {
-    receipt = null;
+    acknowledged = await settleFormatJobResult(jobId, "acknowledge_format_job_result", transport, () => { ackCalls += 1; });
+  } catch (error) {
+    refusal = error;
   }
+  const confirmed = acknowledged?.disposition === "claimed" || acknowledged?.disposition === "alreadyApplied";
+  const workerLost = refusal !== null
+    ? hostRefusalCode(refusal) === "workerEpochFailed"
+    : acknowledged?.disposition === "unavailable" && why?.kind === "refused" && why.code === "workerEpochFailed";
   observePluginPerformance(performanceContext, "ack", ackStartedAt,
-    { jobId, calls: ackCalls, ...(receipt === null ? { outcome: "failed" as const } : {}) });
-  return { value, evidence: evidence!, delivered: why === null, receipt, released };
+    { jobId, calls: ackCalls, ...(confirmed ? {} : { outcome: "failed" as const }) });
+  if (!confirmed && !workerLost) {
+    throw refusal ?? new Error(`The Job result was not claimed (${acknowledged?.disposition ?? "unspecified"})`);
+  }
+  return { value, evidence: evidence!, delivered: why === null, receipt: confirmed ? acknowledged : null };
 }
 
 /** A settlement whose failure changes nothing: the Worker may already be gone. */
@@ -1120,20 +1140,27 @@ async function settleQuietly(jobId: string, command: ResultSettlementCommand, tr
 }
 
 /**
- * The fixed code of a Host refusal: a bare code, or the `code` of a
- * `{"code","subject"}` refusal; `null` for anything else.
+ * A Host refusal's fixed code and subject: a bare code, or a
+ * `{"code","subject"}` refusal, thrown as it is or as the cause of the Error
+ * a command wrapped it in; `null` for anything else.
  */
-export function hostRefusalCode(error: unknown): string | null {
+export function hostRefusal(error: unknown): { readonly code: string; readonly subject: string | null } | null {
   const raw = error instanceof Error && error.cause !== undefined ? error.cause : error;
   const text = typeof raw === "string" ? raw : raw instanceof Error ? raw.message : null;
   if (text === null) return null;
-  if (/^[A-Za-z][A-Za-z0-9]*$/.test(text)) return text;
+  if (/^[A-Za-z][A-Za-z0-9]*$/.test(text)) return { code: text, subject: null };
   if (!text.trimStart().startsWith("{")) return null;
   try {
-    return validateWire(JSON.parse(text), validateSelectedHostError, "Host error").code;
+    const parsed = validateWire(JSON.parse(text), validateSelectedHostError, "Host error");
+    return { code: parsed.code, subject: parsed.subject };
   } catch {
     return null;
   }
+}
+
+/** The fixed code of a Host refusal; `null` for anything else. */
+export function hostRefusalCode(error: unknown): string | null {
+  return hostRefusal(error)?.code ?? null;
 }
 
 // ---------------------------------------------------------------------------

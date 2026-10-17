@@ -26,6 +26,7 @@ import {
   projectInspectionNavigation,
   RUN_ROOT_ID,
   runViewNodeId,
+  runViewOfNodeId,
   type InspectionNavigationLabels,
   type InspectionNavigationNode,
 } from "./inspectionNavigationModel";
@@ -109,11 +110,16 @@ export function projectInspectionOutline(
   if (session.tab.kind === "run") {
     // The Run, its page's views, then their addresses; the address the page
     // shows is the current row, and activating one shows its view (ADR-0182).
+    const route = session.route;
     const appendNavigation = (node: InspectionNavigationNode, depth: number) => {
       const expandable = node.children.length > 0;
       const kind = node.id === RUN_ROOT_ID ? "run" : node.route === null ? "runView" : "runPage";
-      rows.push(plainRow(node.id, node.label, depth, kind, node.route,
-        node.route !== null && inspectionRouteKey(node.route) === currentKey, expandable,
+      // A view with no address of its own to list — the Results of a Run
+      // that delivered none — is itself where the page stands.
+      const current = node.route !== null
+        ? inspectionRouteKey(node.route) === currentKey
+        : !expandable && route.root === "run" && runViewOfNodeId(node.id) === route.view;
+      rows.push(plainRow(node.id, node.label, depth, kind, node.route, current, expandable,
         expandable && expandedIds.has(node.id)));
       if (expandable && expandedIds.has(node.id)) node.children.forEach((child) => appendNavigation(child, depth + 1));
     };

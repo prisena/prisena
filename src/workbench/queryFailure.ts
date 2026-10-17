@@ -1,4 +1,4 @@
-import { FormatJobFailure } from "../api/formatOperation";
+import { FormatJobFailure, hostRefusal } from "../api/formatOperation";
 import { QueryFailedWithEvidence } from "../api/queryOperation";
 import { errorMessage } from "../shared/errors";
 import type { QueryFailure } from "../types";
@@ -16,5 +16,12 @@ export function queryFailureFromError(error: unknown): QueryFailure {
     diagnostic: failure.diagnostic,
     detailOmitted: failure.detailOmitted,
   };
+  // A Host that refused a command of the Run because its Worker's epoch
+  // ended — its Results fetch, say, before the Worker directory reported the
+  // loss — names the same loss (#656 scenario 28).
+  const refusal = hostRefusal(failure);
+  if (refusal?.code === "workerEpochFailed") {
+    return { message: errorMessage(failure), code: "workerLost", subject: refusal.subject, detailOmitted: false };
+  }
   return { message: errorMessage(failure), code: null, subject: null, detailOmitted: false };
 }

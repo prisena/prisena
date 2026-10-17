@@ -6,7 +6,7 @@ import {
   TEST_WORKER_ENTRY_REFERENCE,
   TEST_WORKER_EPOCH_REFERENCE,
 } from "../src/formats/frontend";
-import { QueryFailedWithEvidence } from "../src/api/queryOperation";
+import { QueryFailedWithEvidence, QueryReleasedError } from "../src/api/queryOperation";
 import type { QueryFailure, RunEvidence } from "../src/types";
 import { executeSessionQuery } from "../src/workbench/queryExecution";
 import {
@@ -205,4 +205,75 @@ test("only the accepted Run of the exact attempt delivers", () => {
   expect(inspectorWorkspaceReducer(delivering, { type: "run/delivering", sessionId: SESSION, attemptId: "attempt-1" })).toBe(delivering);
   // The Session still refuses a second Run while the first delivers.
   expect(submitRun(delivering, SESSION, { attemptId: "attempt-2", sql: "SELECT 2" })).toBe(delivering);
+});
+
+/** One Session's Query, its runQuery answered by `answer` once accepted and running. */
+async function settledBy(answer: (observer: Parameters<typeof inspectorApi.runQuery>[2]) => Promise<never>) {
+  const workspaceRef = { current: inspectorWorkspaceReducer(createInspectorWorkspaceState(), {
+    type: "session/opened", placement: "current", session: {
+      overview: { ...mockOverview, sessionId: SESSION, worker: WORKER },
+      openedAt: mockOverview.modifiedAt,
+      queryDraft: "SELECT 1",
+    },
+  }) };
+  const dispatch = (action: InspectorWorkspaceAction) => {
+    const next = inspectorWorkspaceReducer(workspaceRef.current, action);
+    const changed = next !== workspaceRef.current;
+    workspaceRef.current = next;
+    return changed;
+  };
+  const run = spyOn(inspectorApi, "runQuery").mockImplementation(async (_sessionId, _input, observer) => {
+    observer?.onAccepted?.(JOB);
+    observer?.onProgress({ state: "running", phase: "execute", completed: "1", total: null });
+    return answer(observer);
+  });
+  try {
+    const outcome = await executeSessionQuery(workspaceRef, dispatch, SESSION, SESSION, "SELECT 1",
+      createCompleteFormatFrontendsForTest());
+    return { outcome, state: workspaceRef.current, dispatch, workspaceRef };
+  } finally {
+    run.mockRestore();
+  }
+}
+
+test("a Run whose Tab closed while its result was claimed ends Succeeded, a record only (#656 scenario 32)", async () => {
+  const { outcome, state } = await settledBy(async (observer) => {
+    observer?.onDelivering?.();
+    throw new QueryReleasedError(JOB, 12);
+  });
+  expect(outcome).toBe("closed");
+  // The Session's last Tab stays open until its Session closes: it shows the
+  // Worker's state with nothing published — no rows, no evidence, no cancel.
+  const tab = runTabOf(state, JOB);
+  expect(tab?.execution).toMatchObject({ state: "succeeded", durationMs: 12, failure: null });
+  expect(tab?.run).toBeNull();
+  expect(tab?.evidence).toBeNull();
+  expect(state.sessions[SESSION]?.currentRun).toMatchObject({ runId: JOB, state: "succeeded" });
+  expect(state.sessions[SESSION]?.inFlight).toBeNull();
+  expect(state.runningSessionIds).toEqual([]);
+});
+
+test("a Results fetch the Host refuses as workerEpochFailed fails the Run as workerLost before the directory says so", async () => {
+  const refusal = '{"code":"workerEpochFailed","subject":"worker-epoch"}';
+  const { outcome, state, dispatch, workspaceRef } = await settledBy(async () => {
+    throw new Error("workerEpochFailed (worker-epoch)", { cause: refusal });
+  });
+  expect(outcome).toBe("failed");
+  expect(runTabOf(state, JOB)?.execution).toMatchObject({
+    state: "failed", failure: { code: "workerLost", subject: "worker-epoch" },
+  });
+  // The directory's later report changes the Session, not the ended Run.
+  dispatch(LOST_DIRECTORY);
+  expect(workspaceRef.current.sessions[SESSION]?.presentation.state).toBe("lost");
+  expect(runTabOf(workspaceRef.current, JOB)?.execution).toBe(runTabOf(state, JOB)?.execution);
+});
+
+test("only a Host refusal naming the Worker's epoch reads as workerLost", () => {
+  expect(queryFailureFromError("workerEpochFailed")).toMatchObject({ code: "workerLost", subject: null });
+  expect(queryFailureFromError(new Error("workerEpochFailed (worker-epoch)",
+    { cause: '{"code":"workerEpochFailed","subject":"worker-epoch"}' })))
+    .toMatchObject({ message: "workerEpochFailed (worker-epoch)", code: "workerLost", subject: "worker-epoch" });
+  expect(queryFailureFromError(new Error("permissionDenied (connection-revoked)",
+    { cause: '{"code":"permissionDenied","subject":"connection-revoked"}' })))
+    .toMatchObject({ code: null, subject: null });
 });

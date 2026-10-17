@@ -243,7 +243,13 @@ export interface RunEvidence {
    * never changes the Run's state.
    */
   readonly capture: QueryCaptureOutcomeV1;
-  /** Why delivery stopped short, exactly when the Workbench stated `deliveryInterrupted`. */
+  /**
+   * Why the segment's delivery stopped short, whenever it was interrupted
+   * (not by the reader's cancel): the capture then reads `notKept`
+   * (`deliveryInterrupted`), unless it had kept nothing to lose — metrics
+   * off, or a capture the Worker already did not keep — when it stands and
+   * this alone says why phases are missing. `null` for a whole delivery.
+   */
   readonly interruption: RunEvidenceInterruption | null;
   readonly plan: PlanEvidence;
   /**

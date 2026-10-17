@@ -174,6 +174,10 @@ export interface FakeJobOutcome {
   refuseEvidenceChunk?: { ordinal: number; refusal: string };
   /** Refuse every acknowledgement with this Host refusal. */
   refuseAcknowledgement?: string;
+  /** Answer the acknowledgement with this disposition instead of `claimed`. */
+  acknowledgementDisposition?: "unavailable" | "discarded" | "notFound";
+  /** Refuse fetching the result with this Host refusal, as a Host that lost the Worker's epoch does. */
+  refuseResult?: string;
 }
 
 /** The Host's fixed evidence chunk size (ADR-0181). */
@@ -450,6 +454,7 @@ export function createFakeHost(script: FakeHostScript) {
         if (!job || !job.terminal || job.discarded || (ended && !job.outcome.leavesEvidence)) {
           throw "formatPluginResultUnavailable";
         }
+        if (job.outcome.refuseResult !== undefined) throw job.outcome.refuseResult;
         job.fetched = true;
         // Like the Host, the bytes are the Worker's: JSON text or a tabular
         // frame, and nothing beside the evidence a failed Query left.
@@ -469,6 +474,7 @@ export function createFakeHost(script: FakeHostScript) {
         const job = jobs.get(String(request(args).jobId));
         if (!job || !job.fetched) throw '{"code":"ownerMismatch","subject":"result-not-fetched"}';
         if (job.outcome.refuseAcknowledgement !== undefined) throw job.outcome.refuseAcknowledgement;
+        if (job.outcome.acknowledgementDisposition !== undefined) return { disposition: job.outcome.acknowledgementDisposition };
         job.acknowledged = true;
         if (job.kind === "opening") {
           handles += 1;

@@ -16,11 +16,16 @@ interfaces are still experimental.
   on its Executed phase, the engine summaries of each operator's instance;
   Profile reads every Operator Instance and every observation, repeats kept,
   values above 2^53 exact, a Time of zero and a `null` timestamp as not
-  recorded. Once a Run's Results decoded it always installs: a chunk refused
-  or invalid, or its Worker stopping, keeps its Results and the plan phases
-  that arrived whole (Plan says `3 of 4`), and its metrics are not kept; a
-  cancel during delivery is "not kept, canceled while keeping"; closing its
-  Run Tab during delivery releases the Job. A failed or canceled Run that
+  recorded. Once a Run's Results decoded, a chunk refused or invalid, or its
+  Worker stopping, keeps its Results and the plan phases that arrived whole
+  (Plan says `3 of 4`), and its metrics are not kept; a cancel during
+  delivery is "not kept, canceled while keeping"; closing its Run Tab during
+  delivery releases the Job and publishes nothing of it. The acknowledgement
+  still decides: only a Worker lost before it confirmed installs a Run
+  without one, and a revoked source's refusal fails the Run. A Worker lost
+  before a Run's Results decoded fails it as `workerLost`, also when the
+  Host refuses the Results fetch before the Worker directory reports the
+  loss. A failed or canceled Run that
   left evidence offers Plan and Profile, and its Results say it has no rows.
   The Capture Outcome is shown, never as the Run's state: one word in the
   head for partial metrics or metrics not kept, `partial · N`, `not kept` or

@@ -98,9 +98,9 @@ export interface SessionQueryInFlight {
   /**
    * The Run ended and the Workbench is claiming what it left: its Results
    * were decoded, or a failed or canceled Run's evidence is being fetched
-   * (ADR-0181 decision 5). From here the claim always settles the Run, so
-   * Worker loss no longer fails it as `workerLost`; the Session still starts
-   * no other Run (#654 D1).
+   * (ADR-0181 decision 5). From here its claim settles the Run, so Worker
+   * loss no longer fails it as `workerLost`; the Session still starts no
+   * other Run (#654 D1).
    */
   readonly delivering?: boolean;
 }

@@ -1913,17 +1913,22 @@ stages a segment.
   `resultAvailable` is claimed the same way, its empty Results object first.
   Nothing is polled or refetched. A Results frame that does not decode is
   discarded and the Run fails as before. Once it decoded — or, for an
-  evidence-only result, once the terminal event named it — the claim always
-  resolves (#654 Q5): a chunk the Host refuses or one that fails validation
-  ends the delivery, the plan phases that arrived whole are kept, every
-  observation is dropped and the capture is `notKept` (delivery interrupted,
-  stating whether the Worker stopped, a chunk could not be fetched or one
-  failed validation); a cancel during delivery is `notKept` (canceled while
-  keeping) and reaches no Host command; closing the Run Tab releases the
-  Job, fetching nothing more and discarding it; and an acknowledgement that
-  does not confirm still installs the Run. Every other result — an Open, a
-  page, a rows window, a generation — keeps the strict rule: it is installed
-  only when its acknowledgement confirms (ADR-0163).
+  evidence-only result, once the terminal event named it — a chunk the Host
+  refuses or one that fails validation ends the delivery, the plan phases
+  that arrived whole are kept, every observation is dropped and the capture
+  is `notKept` (delivery interrupted, stating whether the Worker stopped, a
+  chunk could not be fetched or one failed validation); a cancel during
+  delivery is `notKept` (canceled while keeping) and reaches no Host
+  command; closing the Run Tab releases the Job, fetching nothing more,
+  discarding it and publishing nothing of it — the Run ends as its Worker
+  reported it, a record only. The acknowledgement still decides (ADR-0163):
+  a refusal, such as `permissionDenied` for a revoked Connection, or a
+  disposition that does not confirm fails the claim, and the Run with it;
+  only a Worker lost before it confirmed — refused as `workerEpochFailed`, or
+  answered `unavailable` once the delivery met that refusal — installs the
+  Run without a receipt (#654 Q5). Every other result — an Open, a page, a
+  rows window, a generation — keeps the strict rule: it is installed only
+  when its acknowledgement confirms (ADR-0163).
 - **Staging.** The per-Run metrics budget counts every byte of a segment but
   its plan phases (the head, the operator, observation and summary records,
   and the end) and refuses a line whole, never a truncated part. The plan

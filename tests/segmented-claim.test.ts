@@ -30,6 +30,8 @@ interface HostScript {
   misframe?: number;
   /** Refuse every acknowledgement. */
   refuseAcknowledgement?: unknown;
+  /** Answer the acknowledgement with this disposition. */
+  acknowledgement?: string;
   /** Before chunk `ordinal` is served. */
   beforeChunk?(ordinal: number): void;
 }
@@ -66,7 +68,7 @@ function host(script: HostScript = {}) {
       case "acknowledge_format_job_result":
         calls.push("acknowledge");
         if (script.refuseAcknowledgement !== undefined) throw script.refuseAcknowledgement;
-        return { disposition: "claimed" } as T;
+        return { disposition: script.acknowledgement ?? "claimed" } as T;
       case "discard_format_job_result":
         calls.push("discard");
         return { disposition: "discarded" } as T;
@@ -128,7 +130,7 @@ describe("a Query Run's two-part claim", () => {
     const joined = new Uint8Array(SEGMENT_BYTES);
     for (const { ordinal, bytes } of fed.received) joined.set(bytes, ordinal * MIB);
     expect(joined).toEqual(segment);
-    expect(claimed).toMatchObject({ value: "the Results frame", evidence: "complete", delivered: true, released: false,
+    expect(claimed).toMatchObject({ value: "the Results frame", evidence: "complete", delivered: true,
       receipt: { disposition: "claimed" } });
   });
 
@@ -189,41 +191,78 @@ describe("a Query Run's two-part claim", () => {
     }
   });
 
-  test("a stop keeps what arrived and settles it; a release discards it and fetches nothing more", async () => {
-    for (const [stop, settlement] of [["keep", "acknowledge"], ["release", "discard"]] as const) {
-      let requested: FormatEvidenceStop | null = null;
-      const { calls, transport } = host({ beforeChunk: (ordinal) => { if (ordinal === 1) requested = stop; } });
-      const fed = sink();
-      const claimed = await claimFormatJobSegmentedResult("job-1", claim(fed.value, { stopped: () => requested }), transport);
-      // Chunk 1 was already asked for; nothing after it is.
-      expect(calls).toEqual(["results", "chunk 0", "chunk 1", settlement]);
-      expect(fed.ended()).toEqual({ kind: "stopped" });
-      expect(claimed).toMatchObject({ delivered: false, released: stop === "release" });
-      expect(claimed?.receipt === null).toBe(stop === "release");
-    }
+  test("a stop keeps what arrived and settles it", async () => {
+    let requested: FormatEvidenceStop | null = null;
+    const { calls, transport } = host({ beforeChunk: (ordinal) => { if (ordinal === 1) requested = "keep"; } });
+    const fed = sink();
+    const claimed = await claimFormatJobSegmentedResult("job-1", claim(fed.value, { stopped: () => requested }), transport);
+    // Chunk 1 was already asked for; nothing after it is.
+    expect(calls).toEqual(["results", "chunk 0", "chunk 1", "acknowledge"]);
+    expect(fed.ended()).toEqual({ kind: "stopped" });
+    expect(claimed).toMatchObject({ delivered: false, receipt: { disposition: "claimed" } });
     // A stop while the last chunk is in flight still stops the delivery.
     let late: FormatEvidenceStop | null = null;
     const last = host({ beforeChunk: (ordinal) => { if (ordinal === 2) late = "keep"; } });
-    const fed = sink();
-    await claimFormatJobSegmentedResult("job-1", claim(fed.value, { stopped: () => late }), last.transport);
+    const lastFed = sink();
+    await claimFormatJobSegmentedResult("job-1", claim(lastFed.value, { stopped: () => late }), last.transport);
     expect(last.calls).toEqual(["results", "chunk 0", "chunk 1", "chunk 2", "acknowledge"]);
-    expect(fed.ended()).toEqual({ kind: "stopped" });
+    expect(lastFed.ended()).toEqual({ kind: "stopped" });
   });
 
-  test("an evidence-only claim released before it starts is discarded unread", async () => {
-    const { calls, transport } = host({ results: false });
-    const claimed = await claimFormatJobSegmentedResult("job-1", claim(sink().value, {
-      results: false, stopped: () => "release",
-    }), transport);
-    expect(claimed).toBeNull();
-    expect(calls).toEqual(["discard"]);
+  test("a release discards the Job, fetches nothing more and returns nothing it held", async () => {
+    for (const ordinal of [1, 2]) {
+      let requested: FormatEvidenceStop | null = null;
+      const { calls, transport } = host({ beforeChunk: (chunk) => { if (chunk === ordinal) requested = "release"; } });
+      const fed = sink();
+      const claimed = await claimFormatJobSegmentedResult("job-1", claim(fed.value, { stopped: () => requested }), transport);
+      expect(claimed).toBeNull();
+      expect(calls).toEqual(["results", ...Array.from({ length: ordinal + 1 }, (_, chunk) => `chunk ${chunk}`), "discard"]);
+      // A release is no reader's cancel: the sink is never told it stopped.
+      expect(fed.ended()).toBeNull();
+    }
   });
 
-  test("an acknowledgement that does not confirm still resolves the decoded claim", async () => {
-    const { calls, transport } = host({ refuseAcknowledgement: '{"code":"workerEpochFailed","subject":"worker-epoch"}' });
-    const claimed = await claimFormatJobSegmentedResult("job-1", claim(sink().value), transport);
-    expect(calls.slice(0, 4)).toEqual(["results", "chunk 0", "chunk 1", "chunk 2"]);
-    expect(calls.slice(4).every((call) => call === "acknowledge")).toBe(true);
+  test("a claim released before it starts is discarded unread, Results or not", async () => {
+    for (const results of [true, false]) {
+      const { calls, transport } = host({ results });
+      const claimed = await claimFormatJobSegmentedResult("job-1", claim(sink().value, {
+        results, stopped: () => "release",
+      }), transport);
+      expect(claimed).toBeNull();
+      expect(calls).toEqual(["discard"]);
+    }
+  });
+
+  test("only a Worker lost before the acknowledgement confirmed resolves the claim without a receipt", async () => {
+    const lost = '{"code":"workerEpochFailed","subject":"worker-epoch"}';
+    // The Host refuses the acknowledgement because the Worker's epoch ended.
+    const refused = host({ refuseAcknowledgement: lost });
+    const claimed = await claimFormatJobSegmentedResult("job-1", claim(sink().value), refused.transport);
+    expect(refused.calls.slice(0, 4)).toEqual(["results", "chunk 0", "chunk 1", "chunk 2"]);
+    expect(refused.calls.slice(4).every((call) => call === "acknowledge")).toBe(true);
     expect(claimed).toMatchObject({ value: "the Results frame", evidence: "complete", delivered: true, receipt: null });
+    // Or, having forgotten the Job, answers `unavailable` after the delivery met the Worker's loss.
+    const forgotten = host({ refuse: { ordinal: 1, refusal: lost }, acknowledgement: "unavailable" });
+    expect(await claimFormatJobSegmentedResult("job-1", claim(sink().value), forgotten.transport))
+      .toMatchObject({ delivered: false, receipt: null });
+    expect(forgotten.calls).toEqual(["results", "chunk 0", "chunk 1", "acknowledge"]);
+  });
+
+  test("any other refused or unconfirmed acknowledgement fails the claim, as ADR-0163 requires", async () => {
+    const revoked = '{"code":"permissionDenied","subject":"connection-revoked"}';
+    // A revoked source fences late results: the Host refuses the next chunk and the acknowledgement.
+    const fenced = host({ refuse: { ordinal: 0, refusal: revoked }, refuseAcknowledgement: revoked });
+    await expect(claimFormatJobSegmentedResult("job-1", claim(sink().value), fenced.transport))
+      .rejects.toThrow("permissionDenied (connection-revoked)");
+    expect(fenced.calls).toEqual(["results", "chunk 0", "acknowledge"]);
+    for (const [script, refusal] of [
+      [{ acknowledgement: "unavailable" }, "not claimed (unavailable)"],
+      [{ acknowledgement: "notFound" }, "not claimed (notFound)"],
+      [{ refuse: { ordinal: 1, refusal: "formatPluginResultUnavailable" }, acknowledgement: "unavailable" }, "not claimed (unavailable)"],
+      [{ refuseAcknowledgement: new Error("the bridge closed") }, "the bridge closed"],
+    ] as const) {
+      const { transport } = host(script);
+      await expect(claimFormatJobSegmentedResult("job-1", claim(sink().value), transport)).rejects.toThrow(refusal);
+    }
   });
 });

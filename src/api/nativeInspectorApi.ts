@@ -100,6 +100,7 @@ import {
 import {
   QueryCanceledError,
   QueryFailedWithEvidence,
+  QueryReleasedError,
   queryJobReading,
   type QueryCancelDisposition,
   type QueryOperationObserver,
@@ -212,7 +213,8 @@ interface QueryRecord {
   phase: "running" | "claiming";
   /**
    * How the reader stopped the claim: a cancel keeps what arrived, closing
-   * the Run Tab releases the Job and fetches nothing more (#654 D9).
+   * the Run Tab releases the Job, fetching nothing more and publishing
+   * nothing (#654 D9).
    */
   stop: FormatEvidenceStop | null;
 }
@@ -1299,7 +1301,8 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
             evidence: ({ queryRun, engineVersion }, result) => evidenceSink(reader(result.workerJobId, engineVersion, queryRun)),
             stopped: () => active.stop,
           }, transport, performanceContext);
-          return claimed === null || claimed.released ? null : claimed.evidence;
+          // Released: the Run Tab closed and nothing it left is read.
+          return claimed?.evidence ?? null;
         } catch {
           // Unreadable evidence leaves the Run as its Worker reported it.
           return null;
@@ -1367,12 +1370,14 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
             },
             evidence: ({ frame, queryRun }, result) => evidenceSink(reader(result.workerJobId, frame.header.engineVersion, queryRun)),
             stopped: () => active.stop,
-            // The Results decoded: from here the Run is installed whatever
-            // happens to its Worker (#654 Q5).
+            // The Results decoded: from here its Worker's loss no longer
+            // fails the Run (#654 Q5); a refused acknowledgement still does.
             onDelivering: () => observer?.onDelivering?.(),
           }, transport, performanceContext);
-          if (claimed === null) throw new Error("A Query's Results claim cannot be released unread");
           settlement = "completed";
+          // The Run Tab closed: the Job was released and nothing of it is
+          // published; the Run ends Succeeded, a record only (#654 D9).
+          if (claimed === null) throw new QueryReleasedError(outcome.jobId, durationMs);
           const { frame, queryRun, bytes } = claimed.value;
           return measurePluginPerformance(payloadScope.sample, "pluginModel", () => queryRunFromPayload(frame, {
             runId: outcome.jobId,

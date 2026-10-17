@@ -522,6 +522,20 @@ function reduceInspectorWorkspace(
       if (!runPublicationAdmitted(next, session.id, action.query)) return next === state ? state : next;
       return endRun(next, session.id, "succeeded", action.query.durationMs, null, action.query, action.query.evidence);
     }
+    case "run/released": {
+      const session = state.sessions[action.sessionId];
+      let inFlight = session?.inFlight;
+      if (!session || inFlight?.attemptId !== action.attemptId) return state;
+      let next = state;
+      if (inFlight.runId === null) {
+        next = acceptRun(state, session.id, inFlight, action.runId, null);
+        inFlight = next.sessions[session.id]?.inFlight;
+        if (!inFlight) return state;
+      }
+      if (action.runId !== inFlight.runId) return next === state ? state : next;
+      // Nothing of a released Job is published: no Results, no evidence.
+      return endRun(next, session.id, "succeeded", action.durationMs, null, null, null);
+    }
     case "run/failed": {
       const session = state.sessions[action.sessionId];
       const inFlight = session?.inFlight;

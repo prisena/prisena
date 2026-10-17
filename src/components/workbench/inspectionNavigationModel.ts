@@ -167,14 +167,17 @@ export function runViewOfNodeId(id: string): RunView | null {
 
 /**
  * A Run page's addresses as the Outline lists them (ADR-0182 decision 5):
- * Results with its Rows and, when it retained batch summaries, Batches; Plan
- * with each phase the Run retained, in the engine's names; Profile with its
- * Operators and Observations when the Run captured metrics. A view is a
- * group, its second views the rows that show it. Only what the Run has is
- * listed, so a Run with no delivered evidence — queued, running, failed or
- * canceled — lists nothing; Operator Instances are the page's content, never
- * rows here. A view's row has no address of its own: activating it chooses
- * the view, as its evidence Tab does, at the address last chosen in it.
+ * Results with its Rows when it delivered Results and, when it retained
+ * batch summaries, Batches; Plan with each phase the Run delivered, in the
+ * engine's names; Profile with its Operators and Observations when the Run
+ * kept metrics. A view is a group, its second views the rows that show it.
+ * Only what the Run has is listed, so a Run that delivered nothing — queued,
+ * running, or failed or canceled without evidence — lists nothing, and a
+ * failed or canceled Run that left evidence lists Results without Rows: its
+ * view says it has none (#656 scenario 10). Operator Instances are the page's
+ * content, never rows here. A view's row has no address of its own:
+ * activating it chooses the view, as its evidence Tab does, at the address
+ * last chosen in it.
  */
 function runAddressNodes(addresses: RunAddresses | null, labels: InspectionNavigationLabels): InspectionNavigationNode[] {
   if (!addresses?.delivered) return [];
@@ -182,12 +185,12 @@ function runAddressNodes(addresses: RunAddresses | null, labels: InspectionNavig
     id: runViewNodeId(view), label, route: null, children,
   });
   return [
-    group("results", labels.runResults, [
+    group("results", labels.runResults, addresses.results ? [
       leaf("run:results:rows", labels.runRows, { root: "run", view: "results", part: "rows" }),
       ...(addresses.batches
         ? [leaf("run:results:batches", labels.runBatches, { root: "run", view: "results", part: "batches" })]
         : []),
-    ]),
+    ] : []),
     ...(addresses.phases.length > 0 ? [group("plan", labels.runPlan, addresses.phases.map((phase) => leaf(
       `run:plan:${phase.id}`, phase.name, { root: "run", view: "plan", phase: phase.id },
     )))] : []),

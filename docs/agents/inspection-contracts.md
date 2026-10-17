@@ -184,8 +184,12 @@ registry, or detached window.
   still refuses a second Run; Worker loss no longer fails it as `workerLost`,
   its claim settles it with what arrived; a cancel stops the delivery and
   keeps no metrics; closing its Run Tab releases the Job
-  (`releaseSessionQuery`). A Worker lost before that point fails the Run as
-  `workerLost`.
+  (`releaseSessionQuery`, before the Tab's cancel) and publishes nothing: a
+  succeeded Run ends Succeeded as a record only (`run/released`). Its
+  acknowledgement still decides: any refusal but its Worker's loss fails the
+  Run (ADR-0163). A Worker lost before that point fails the Run as
+  `workerLost`, whether the Worker directory or a Host refusal
+  (`workerEpochFailed`) reports it first.
 - A Run page's views are the Run Route's addresses (ADR-0182): Results (Rows,
   or Batches — its retained Arrow batch summaries under the batch total,
   unavailable with its reason where none were retained), Plan (one retained

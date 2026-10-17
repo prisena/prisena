@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
-import { QueryCanceledError, QueryFailedWithEvidence } from "../src/api/queryOperation";
+import { QueryCanceledError, QueryFailedWithEvidence, QueryReleasedError } from "../src/api/queryOperation";
+import { queryFailureFromError } from "../src/workbench/queryFailure";
 import type { FormatJobResultEnvelope, RunEvidenceRecordV1 } from "../src/generated/wire/types";
 import type { WorkspaceEntry } from "../src/types";
 import { parquetDocument } from "./documentFixtures";
@@ -142,13 +143,49 @@ describe("a succeeded Run's two-part result", () => {
     }
   });
 
-  test("installs whole though its acknowledgement does not confirm (#654 Q5)", async () => {
-    const { host, native, sessionId, run } = await session(() => succeeded(recorded(), {
-      refuseAcknowledgement: '{"code":"workerEpochFailed","subject":"worker-epoch"}',
-    }));
+  test("installs whole though its Worker was lost before the acknowledgement confirmed (#654 Q5)", async () => {
+    const lost = '{"code":"workerEpochFailed","subject":"worker-epoch"}';
+    const { host, native, sessionId, run } = await session(() => succeeded(recorded(), { refuseAcknowledgement: lost }));
     const query = await native.runQuery(sessionId, runInput(run.head.sql));
     expect(claimCommands(host).filter((command) => command === "acknowledge").length).toBeGreaterThan(0);
     expect(query.evidence.capture).toEqual({ outcome: "complete" });
+    // A Host that forgot the Job once its Worker was gone answers `unavailable`.
+    const forgotten = await session(() => succeeded(recorded(), {
+      refuseEvidenceChunk: { ordinal: 0, refusal: lost }, acknowledgementDisposition: "unavailable",
+    }));
+    const kept = await forgotten.native.runQuery(forgotten.sessionId, runInput(forgotten.run.head.sql));
+    expect(kept.evidence).toMatchObject({ capture: { outcome: "notKept", reason: "deliveryInterrupted" }, interruption: "workerStopped" });
+  });
+
+  test("is not installed when its source was revoked: the refused acknowledgement fails the Run (ADR-0163)", async () => {
+    // A remote Query whose Connection Revision was revoked after its Results
+    // were fetched: the Host refuses the next chunk and the acknowledgement.
+    const revoked = '{"code":"permissionDenied","subject":"connection-revoked"}';
+    const { host, native, sessionId, run } = await session(() => succeeded(recorded(), {
+      refuseEvidenceChunk: { ordinal: 0, refusal: revoked }, refuseAcknowledgement: revoked,
+    }));
+    const error = await native.runQuery(sessionId, runInput(run.head.sql)).then(() => null, (reason: unknown) => reason);
+    expect(error).toBeInstanceOf(Error);
+    expect(queryFailureFromError(error)).toMatchObject({ message: "permissionDenied (connection-revoked)", code: null });
+    expect(claimCommands(host)).toEqual(["results", "chunk 0", "acknowledge"]);
+    // A disposition that does not confirm fails it too.
+    const unconfirmed = await session(() => succeeded(recorded(), { acknowledgementDisposition: "notFound" }));
+    await expect(unconfirmed.native.runQuery(unconfirmed.sessionId, runInput(unconfirmed.run.head.sql)))
+      .rejects.toThrow("not claimed (notFound)");
+  });
+
+  test("a Worker lost before its Results decoded fails the Run as workerLost, whoever reports it first (#656 scenario 28)", async () => {
+    const { host, native, sessionId, run } = await session(() => succeeded(recorded(), {
+      refuseResult: '{"code":"workerEpochFailed","subject":"worker-epoch"}',
+    }));
+    const delivering: string[] = [];
+    const error = await native.runQuery(sessionId, runInput(run.head.sql), {
+      attemptId: "attempt-lost", onProgress() {}, onDelivering() { delivering.push("delivering"); },
+    }).then(() => null, (reason: unknown) => reason);
+    expect(queryFailureFromError(error)).toMatchObject({ code: "workerLost", subject: "worker-epoch" });
+    // It never reached the point of no return.
+    expect(delivering).toEqual([]);
+    expect(claimCommands(host)).toEqual(["results"]);
   });
 });
 
@@ -228,14 +265,28 @@ describe("the delivery phase (#656 scenarios 26, 32 and 33)", () => {
     expect(executed?.projections[0].nodes.every((node) => node.operatorInstanceId === undefined)).toBe(true);
   });
 
-  test("closing the Run Tab during delivery releases the Job: nothing more is fetched or acknowledged", async () => {
+  test("closing the Run Tab during delivery releases the Job and publishes nothing of it (#656 scenario 32)", async () => {
     let mid!: () => void;
     const { host, native, sessionId, run } = await session(() => succeeded(recorded()), recorded(), {
       beforeEvidenceChunk: () => mid(),
     });
     mid = () => native.releaseQuery(sessionId, "attempt-close");
-    await native.runQuery(sessionId, runInput(run.head.sql), { attemptId: "attempt-close", onProgress() {} });
+    const error = await native.runQuery(sessionId, runInput(run.head.sql), { attemptId: "attempt-close", onProgress() {} })
+      .then(() => null, (reason: unknown) => reason);
+    // No Results and no evidence: the Run ends Succeeded, a record only.
+    expect(error).toBeInstanceOf(QueryReleasedError);
+    expect(error).toMatchObject({ runId: host.lastJob().jobId });
     expect(claimCommands(host)).toEqual(["results", "chunk 0", "discard"]);
     expect(host.lastJob().acknowledged).toBe(false);
+  });
+
+  test("a release once the Results decoded fetches no chunk, and is never read as the reader's cancel", async () => {
+    const { host, native, sessionId, run } = await session(() => succeeded(recorded()));
+    const error = await native.runQuery(sessionId, runInput(run.head.sql), {
+      attemptId: "attempt-x", onProgress() {}, onDelivering() { native.releaseQuery(sessionId, "attempt-x"); },
+    }).then(() => null, (reason: unknown) => reason);
+    expect(error).toBeInstanceOf(QueryReleasedError);
+    expect(error).not.toBeInstanceOf(QueryCanceledError);
+    expect(claimCommands(host)).toEqual(["results", "discard"]);
   });
 });

@@ -24,6 +24,7 @@ import type {
   InspectionSessionBinding,
   QueryRun,
   QueryRunExecution,
+  RunEvidence,
   RunRoute,
   RunView,
 } from "../src/types";
@@ -139,8 +140,9 @@ function runSession(
   run: QueryRun | null,
   route: RunRoute = ROWS,
   execution: QueryRunExecution = runExecution({ runId: run?.runId ?? "run-queued" }),
+  runEvidence: RunEvidence | null = run?.evidence ?? null,
 ): InspectionSessionBinding {
-  return sessionBinding({ tab: runTabBinding(execution.runId, { execution, route }), route, runSnapshot: run });
+  return sessionBinding({ tab: runTabBinding(execution.runId, { execution, route }), route, runSnapshot: run, runEvidence });
 }
 
 function propertiesMarkup(session: InspectionSessionBinding): string {
@@ -401,6 +403,21 @@ describe("scenario 42: a Run Tab's Outline (ADR-0182 decision 5)", () => {
     try {
       expect(minimal.rows().map((element) => element.textContent)).toEqual(["Run", "Results", "Rows"]);
     } finally { await minimal.dom.dispose(); }
+  });
+
+  test.each(["failed", "canceled"] as const)("a %s Run that left evidence lists its Results view without Rows, its Plan and Profile", async (state) => {
+    const execution = runExecution({ runId: "run-ended", state, failure: state === "failed" ? PLANNING_FAILURE : null });
+    const left = runEvidenceFor(mockQueryRun.evidence.plan, mockQueryRun.evidence.metrics, { outcome: "partial" });
+    const outline = await mountOutline(runSession(null, ROWS, execution, left));
+    try {
+      expect(outline.rows().map((element) => element.textContent)).toEqual(["Run", "Results", "Plan", "Profile"]);
+      // Results has no address to list; its view, which says why, is where the page stands.
+      expect(outline.row("Results").getAttribute("aria-expanded")).toBeNull();
+      expect(outline.row("Results").getAttribute("aria-current")).toBe("location");
+      await outline.dom.click(outline.row("Results"));
+      expect(outline.chosen).toEqual(["results"]);
+    } finally { await outline.dom.dispose(); }
+    expect(offeredRunAddresses(null, left)).toMatchObject({ delivered: true, results: false, batches: false, profile: true });
   });
 
   test.each(["queued", "running"] as const)("lists nothing under a %s Run", async (state) => {

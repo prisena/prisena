@@ -249,6 +249,12 @@ export type InspectorWorkspaceAction =
   /** A succeeded Run's Results, with the Run Evidence delivered beside them (`query.evidence`). */
   | { type: "run/succeeded"; sessionId: string; attemptId: string; query: QueryRun }
   /**
+   * A succeeded Run whose Tab closed while its result was claimed (ADR-0181
+   * decision 5, #654 D9): the Job was released, so the Run ends Succeeded as
+   * its Worker reported, a record only — no Results, no evidence.
+   */
+  | { type: "run/released"; sessionId: string; attemptId: string; runId: string; durationMs: number | null }
+  /**
    * Before acceptance a failure refuses the submission; after it, the Run
    * failed, with the partial Run Evidence it left, when it left any.
    */

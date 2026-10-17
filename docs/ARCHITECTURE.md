@@ -266,15 +266,18 @@ one acknowledgement settles both parts
 ([ADR-0181](decisions/0181-deliver-a-runs-complete-metric-evidence-to-the-workbench.md)).
 Every started Query stages one; a failed or canceled Query that kept partial
 evidence leaves an evidence-only result, which its terminal event names
-(`resultAvailable`). Once a Query's Results decoded, its claim always
-settles the Run as its Worker reported it: a chunk refused, expired or
-invalid ends the delivery, and the Run keeps its Results and the plan phases
-that arrived whole but none of its observations (`notKept`, delivery
-interrupted); a cancel during delivery is `notKept` (canceled while
-keeping); closing the Run Tab discards the result and fetches nothing more;
-an acknowledgement that does not confirm still installs the Run (#654 Q5).
-Every other result keeps the strict rule: a result its decoder refused, or
-whose acknowledgement failed, is not installed (ADR-0163). Requests carry
+(`resultAvailable`). Once a Query's Results decoded, a chunk refused,
+expired or invalid ends the delivery, and the Run keeps its Results and the
+plan phases that arrived whole but none of its observations (`notKept`,
+delivery interrupted); a cancel during delivery is `notKept` (canceled while
+keeping); closing the Run Tab discards the result, fetches nothing more and
+publishes nothing — the Run ends as its Worker reported it, a record only.
+The acknowledgement still decides, as ADR-0163 requires: a refused or
+unconfirmed acknowledgement fails the Run (a revoked source fences late
+results), except where the Worker was lost before it confirmed, when the
+Run installs without a receipt (#654 Q5). Every other result keeps the same
+strict rule: a result its decoder refused, or whose acknowledgement failed,
+is not installed (ADR-0163). Requests carry
 private payloads as nested JSON objects. Cancellation, acknowledgement and discard remain
 commands. The event vocabulary, the watch, the framing and when a Window
 forgets a settled Job are specified in the plugin guide's

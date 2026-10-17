@@ -41,6 +41,19 @@ export class QueryCanceledError extends Error {
   }
 }
 
+/**
+ * A succeeded Run whose Tab closed while its result was claimed (ADR-0181
+ * decision 5, #654 D9): the Job was released and nothing it produced is
+ * published. The Run ends as its Worker reported it — succeeded — a record
+ * only, without Results or evidence; a release is never the reader's cancel.
+ */
+export class QueryReleasedError extends Error {
+  constructor(readonly runId: string, readonly durationMs: number | null) {
+    super("The Run's Tab closed before its result was claimed");
+    this.name = "QueryReleasedError";
+  }
+}
+
 /** A failed Run that left its partial Run Evidence: the Worker's failure, and what was delivered. */
 export class QueryFailedWithEvidence extends Error {
   constructor(readonly failure: FormatJobFailure, readonly evidence: RunEvidence) {

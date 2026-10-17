@@ -9,7 +9,7 @@ import {
   FormatFrontendError,
   type FormatCapabilities,
 } from "../formats/frontend";
-import { QueryCanceledError, QueryFailedWithEvidence } from "../api/queryOperation";
+import { QueryCanceledError, QueryFailedWithEvidence, QueryReleasedError } from "../api/queryOperation";
 import {
   enabledPluginPerformanceContext,
   observePluginPerformance,
@@ -125,6 +125,13 @@ export async function executeSessionQuery(
     return settle("succeeded");
   } catch (error) {
     pluginRenderPerformance.expire(feedbackKey, "requestFailed", "failed");
+    // Its Tab closed while its result was claimed: the Run ends Succeeded,
+    // a record only, and nothing of it is published (#654 D9).
+    if (error instanceof QueryReleasedError) {
+      pluginRenderPerformance.expire(cancelFeedbackKey, "feedbackSuperseded", "canceled");
+      dispatch({ type: "run/released", sessionId, attemptId, runId: error.runId, durationMs: error.durationMs });
+      return settle("closed");
+    }
     // A failed or canceled Run carries the partial Run Evidence it left.
     if (error instanceof QueryCanceledError) {
       pluginRenderPerformance.expire(cancelFeedbackKey, "feedbackSuperseded", "canceled");
@@ -184,7 +191,9 @@ export async function cancelSessionQuery(
 /**
  * The Session's unfinished Run lost its Tab (ADR-0180 decision 6): whatever
  * its phase, its claim fetches nothing more and releases the Job instead of
- * acknowledging it (ADR-0181 decision 5, #654 D9).
+ * acknowledging it, and nothing of it is published (ADR-0181 decision 5,
+ * #654 D9). Call it before the Tab's cancel, so the cancel cannot keep what
+ * nobody will read.
  */
 export function releaseSessionQuery(workspace: InspectorWorkspaceState, sessionId: string, runId: string): void {
   const inFlight = getSessionState(workspace, sessionId)?.inFlight;
