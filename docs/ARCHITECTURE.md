@@ -389,6 +389,11 @@ or complete process CPU/RSS budget. Optional per-plugin Worker Query
 reservation capacity and weighted execution units are described above.
 
 Plan metrics come from the exact executed and drained physical-plan `Arc`.
+`prisena-query::run_evidence::ExecutedPlan` retains the implicit
+`CoalescePartitionsExec` that DataFusion otherwise creates temporarily for a
+multi-partition root. The Planned artifact still draws the planned root;
+Executed evidence and spill readings use the actual execution root. A
+zero-partition root keeps DataFusion's empty-stream behavior.
 DataFusion 55's named peak-memory metrics retain their byte unit; arbitrary
 operator gauges retain their native unit. Nodes optionally retain up to fourteen
 producer-measured shortfall kinds, each referencing at most sixteen retained
@@ -399,6 +404,23 @@ states the bounds, warning-scope aggregation and Profile's key-metric reading.
 Expanded warning evidence scrolls separately at 128 CSS pixels; the focusable
 artifact scroll region preserves a 240-pixel minimum Map/Raw/Profile surface
 without changing the Dock's requested region sizes.
+
+ADR-0181's separate evidence path has two prerequisites, not yet called by
+current Query Jobs. `freeze_runtime_evidence` copies one retained graph into
+immutable operator, observation and engine-summary NDJSON records, without
+retaining engine objects. It accepts the caller's remaining runtime-record
+byte allowance after other non-plan bytes are accounted for, checks actual
+serialized bytes including escapes and line endings, and returns no partial
+records on a budget, cancellation or formatting failure. It neither stops
+producers nor establishes a terminal barrier. Its address-to-instance lookup
+is meaningful only while that same executed graph remains retained.
+`src/api/runEvidence.ts` incrementally validates the new segment against its
+generated schema, frozen request echoes, plan bounds and graph/reference/count
+coherence. Runtime observations are published only after the entire segment
+validates. Interrupted delivery may retain complete plan phases after their
+plan-local checks; their runtime links remain unavailable without the complete
+operator records. The current V2 payload and bounded metric capture above
+remain active until the Worker, transport and reader adopt these helpers.
 
 ## Workspace, Session and Run lifetime
 

@@ -9,6 +9,11 @@
 //! value as text.
 
 mod retention;
+/// Exact execution-root ownership and additive complete runtime freezing.
+/// The Worker still uses its V2 bounded capture until segmented delivery lands.
+pub mod run_evidence;
+#[cfg(test)]
+mod run_evidence_tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -25,9 +30,7 @@ use datafusion::logical_expr::LogicalPlan;
 use datafusion::physical_plan::coop::CooperativeExec;
 use datafusion::physical_plan::joins::CrossJoinExec;
 use datafusion::physical_plan::metrics::MetricValue;
-use datafusion::physical_plan::{
-    ExecutionPlan, ExecutionPlanProperties, displayable, execute_stream,
-};
+use datafusion::physical_plan::{ExecutionPlan, ExecutionPlanProperties, displayable};
 use datafusion::prelude::SessionContext;
 use futures::StreamExt;
 
@@ -549,6 +552,7 @@ pub async fn execute_datafusion_run_with_diagnostics(
     );
 
     let output_schema = physical.schema();
+    let executed = run_evidence::ExecutedPlan::new(Arc::clone(&physical));
     let columns = output_schema
         .fields()
         .iter()
@@ -573,7 +577,7 @@ pub async fn execute_datafusion_run_with_diagnostics(
 
     let execution_scope = BoundaryScope::new(boundaries, ExecutionTimingStage::Execution);
     let execution_started = observer.map(|_| Instant::now());
-    let mut stream = match execute_stream(Arc::clone(&physical), context.task_ctx()) {
+    let mut stream = match executed.execute(context.task_ctx()) {
         Ok(stream) => stream,
         Err(error) => {
             observe_timing(observer, ExecutionTimingStage::Execution, execution_started);
@@ -603,10 +607,12 @@ pub async fn execute_datafusion_run_with_diagnostics(
     .await;
     observe_timing(observer, ExecutionTimingStage::Execution, execution_started);
     execution_scope.finish(drained.is_ok());
+    drop(stream);
     drained?;
 
-    // Only now are the metrics terminal. `physical` is the exact Arc passed to
-    // `execute_stream`, rather than a separately rebuilt equivalent plan.
+    // The legacy bounded capture reads the actual executed root, including
+    // its implicit multi-partition wrapper. A full terminal barrier and the
+    // new complete-evidence delivery are separate, pending changes.
     let metrics_scope = BoundaryScope::new(boundaries, ExecutionTimingStage::Metrics);
     let metrics_started = observer.map(|_| Instant::now());
     let executed_artifact = physical_artifact(
@@ -617,7 +623,7 @@ pub async fn execute_datafusion_run_with_diagnostics(
             order: 3,
             family: PlanPhaseFamily::Runtime,
         },
-        &physical,
+        executed.root(),
         collect_metrics,
         limits,
     );
@@ -626,7 +632,7 @@ pub async fn execute_datafusion_run_with_diagnostics(
         .filter(|o| {
             catch_unwind(AssertUnwindSafe(|| o(ExecutionBoundary::Enabled))).unwrap_or(false)
         })
-        .map(|_| spill_observation(&physical));
+        .map(|_| spill_observation(executed.root()));
     observe_timing(observer, ExecutionTimingStage::Metrics, metrics_started);
     metrics_scope.finish(true);
 

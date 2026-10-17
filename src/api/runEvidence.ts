@@ -1,0 +1,409 @@
+import type {
+  RunEvidenceRecordV1,
+  RunPlanArtifactV1,
+  RunPlanEvidenceLimitsV1,
+  RunPlanNodeShortfallKindV1,
+  RunPlanProjectionV1,
+  SummaryRuleV1,
+} from "../generated/wire/types";
+import { validateRunEvidenceRecordV1 } from "../generated/wire/validators";
+import { freezeWire, utf8ByteLength, validateWire, WireValidationError } from "./wire";
+
+export type RunEvidenceHead = Extract<RunEvidenceRecordV1, { record: "head" }>;
+export type RunEvidenceOperator = Extract<RunEvidenceRecordV1, { record: "operator" }>;
+export type RunEvidenceObservation = Extract<RunEvidenceRecordV1, { record: "observation" }>;
+export type RunEvidenceSummary = Extract<RunEvidenceRecordV1, { record: "summary" }>;
+export type RunEvidenceEnd = Extract<RunEvidenceRecordV1, { record: "end" }>;
+
+/** Frontend delivery state over generated records, never a second wire schema. */
+export interface RunEvidence {
+  readonly head: RunEvidenceHead;
+  readonly planPhases: readonly RunPlanArtifactV1[];
+  readonly operators: readonly RunEvidenceOperator[];
+  readonly observations: readonly RunEvidenceObservation[];
+  readonly summaries: readonly RunEvidenceSummary[];
+  readonly end: RunEvidenceEnd;
+}
+
+export interface RunEvidenceDecoderOptions {
+  /** Trusted transfer allowance, checked against actual received bytes before decoding. */
+  readonly maxBytes: number;
+  /** Frozen request/producer facts, copied at construction to fence later caller edits. */
+  readonly expected: Pick<RunEvidenceHead, "runId" | "sql" | "targetRevision" | "captureProfile" | "engineVersion">;
+}
+
+const RECORD_ORDER = { head: 0, planPhase: 1, operator: 2, observation: 3, summary: 4, end: 5 } as const;
+
+function requireEvidence(condition: unknown, detail: string): asserts condition {
+  if (!condition) throw new WireValidationError("Run Evidence", detail);
+}
+
+function checkBytes(value: string, maximum: number, subject: string): void {
+  requireEvidence(utf8ByteLength(value) <= maximum, `${subject} exceeds its declared UTF-8 byte limit`);
+}
+
+function shortfallLimit(kind: RunPlanNodeShortfallKindV1, limits: RunPlanEvidenceLimitsV1): number {
+  return {
+    nodes: limits.maxNodes, edges: limits.maxEdges, attributes: limits.maxAttributesPerNode,
+    nodeKindBytes: limits.maxNodeKindBytes, nodeLabelBytes: limits.maxNodeLabelBytes,
+    attributeNameBytes: limits.maxAttributeNameBytes, attributeValueBytes: limits.maxAttributeValueBytes,
+    embeddedSubqueries: 0,
+  }[kind];
+}
+
+function checkProjection(projection: RunPlanProjectionV1, artifact: RunPlanArtifactV1, limits: RunPlanEvidenceLimitsV1): void {
+  requireEvidence(projection.derivedFrom === artifact.artifactId, "projection names a different artifact");
+  requireEvidence(projection.nodes.length <= limits.maxNodes && projection.roots.length <= limits.maxNodes
+    && projection.edges.length <= limits.maxEdges && projection.warnings.length <= limits.maxWarningsPerScope,
+  "projection exceeds its declared collection limits");
+  const ids = new Map<string, number>();
+  const prefix = `${artifact.artifactId}/node/`;
+  for (const node of projection.nodes) {
+    requireEvidence(node.id.startsWith(prefix) && node.id.length > prefix.length && !ids.has(node.id), "projection node identity is invalid or repeated");
+    ids.set(node.id, ids.size);
+    checkBytes(node.nativeKind, limits.maxNodeKindBytes, "node kind");
+    checkBytes(node.nativeLabel, limits.maxNodeLabelBytes, "node label");
+    requireEvidence(node.attributes.length <= limits.maxAttributesPerNode, "node exceeds its declared attribute limit");
+    for (const attribute of node.attributes) {
+      checkBytes(attribute.name, limits.maxAttributeNameBytes, "attribute name");
+      checkBytes(attribute.value, limits.maxAttributeValueBytes, "attribute value");
+    }
+    const kinds = new Set<RunPlanNodeShortfallKindV1>();
+    for (const fact of node.shortfalls ?? []) {
+      requireEvidence(!kinds.has(fact.kind) && fact.limit === shortfallLimit(fact.kind, limits)
+        && fact.omitted > 0 && (fact.kind !== "nodes" || fact.atLeast)
+        && fact.warningIndices.length <= limits.maxWarningsPerScope
+        && new Set(fact.warningIndices).size === fact.warningIndices.length
+        && fact.warningIndices.every((index) => index < projection.warnings.length), "node shortfall is inconsistent with its projection");
+      kinds.add(fact.kind);
+    }
+    requireEvidence(projection.completeness !== "complete" || kinds.size === 0, "complete projection carries a shortfall");
+  }
+  const children = projection.nodes.map(() => [] as number[]);
+  for (const edge of projection.edges) {
+    const source = ids.get(edge.source);
+    const target = ids.get(edge.target);
+    requireEvidence(source !== undefined && target !== undefined, "projection edge names an absent node");
+    children[source].push(target);
+  }
+  const roots = projection.roots.map((id) => {
+    const index = ids.get(id);
+    requireEvidence(index !== undefined, "projection root names an absent node");
+    return index;
+  });
+  requireEvidence(new Set(roots).size === roots.length, "projection repeats a root");
+  checkAcyclic(children);
+  if (projection.completeness === "complete") {
+    const seen = new Set<number>();
+    const pending = [...roots];
+    while (pending.length > 0) {
+      const node = pending.pop()!;
+      if (seen.has(node)) continue;
+      seen.add(node);
+      pending.push(...children[node]);
+    }
+    requireEvidence(seen.size === projection.nodes.length, "complete projection has unreachable nodes");
+  }
+}
+
+/** Iterative walk: even a long hostile graph cannot exhaust the JavaScript stack. */
+function checkAcyclic(children: readonly (readonly number[])[]): void {
+  const colors = new Uint8Array(children.length);
+  for (let root = 0; root < children.length; root++) {
+    if (colors[root] !== 0) continue;
+    colors[root] = 1;
+    const stack = [{ node: root, next: 0 }];
+    while (stack.length > 0) {
+      const frame = stack.at(-1)!;
+      const child = children[frame.node][frame.next++];
+      if (child === undefined) { colors[frame.node] = 2; stack.pop(); continue; }
+      requireEvidence(colors[child] !== 1, "graph contains a cycle");
+      if (colors[child] === 0) { colors[child] = 1; stack.push({ node: child, next: 0 }); }
+    }
+  }
+}
+
+function groupKey(instance: number, name: string, variant: string): string {
+  return JSON.stringify([instance, name, variant]);
+}
+
+function summaryRule(value: RunEvidenceSummary["value"]): SummaryRuleV1 {
+  switch (value.variant) {
+    case "startTimestamp": return "earliest";
+    case "endTimestamp": return "latest";
+    case "pruningMetrics": return "pruningSum";
+    case "ratio": return "ratio";
+    default: return "sum";
+  }
+}
+
+/**
+ * Incremental ADR-0181 NDJSON admission. No current Job uses this helper yet.
+ * Records and UTF-8 sequences may cross any chunk boundary. Line fragments
+ * are joined once, so one large record does not cause quadratic concatenation.
+ * Runtime collections become visible only after the entire segment validates.
+ */
+export class RunEvidenceDecoder {
+  private readonly maxBytes: number;
+  private expected: RunEvidenceDecoderOptions["expected"] | null;
+  private decoder: TextDecoder | null = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  private fragments: string[] = [];
+  private bytes = 0;
+  private state: "reading" | "finished" | "failed" | "disposed" = "reading";
+  private order = -1;
+  private head: RunEvidenceHead | null = null;
+  private plans: RunPlanArtifactV1[] = [];
+  private operators: RunEvidenceOperator[] = [];
+  private observations: RunEvidenceObservation[] = [];
+  private summaries: RunEvidenceSummary[] = [];
+  private end: RunEvidenceEnd | null = null;
+  private byOperator: RunEvidenceObservation[][] = [];
+  private groups = new Map<string, RunEvidenceObservation[]>();
+  private summarized = new Set<string>();
+  private result: RunEvidence | null = null;
+
+  constructor({ maxBytes, expected }: RunEvidenceDecoderOptions) {
+    requireEvidence(Number.isSafeInteger(maxBytes) && maxBytes > 0, "requires a positive, exact byte allowance");
+    this.maxBytes = maxBytes;
+    this.expected = freezeWire({ runId: expected.runId, sql: expected.sql, targetRevision: expected.targetRevision,
+      engineVersion: expected.engineVersion, captureProfile: { ...expected.captureProfile } });
+  }
+
+  /**
+   * Complete received artifacts, checked against their plan-local contract.
+   * Runtime instance links are validated only at finish, after the operators
+   * arrive; an interrupted-delivery caller must leave those links unavailable.
+   */
+  get completePlanPhases(): readonly RunPlanArtifactV1[] { return Object.freeze([...this.plans]); }
+
+  push(chunk: Uint8Array): void {
+    this.requireReading();
+    try {
+      requireEvidence(chunk.byteLength <= this.maxBytes - this.bytes, "exceeds its trusted byte allowance");
+      this.bytes += chunk.byteLength;
+      requireEvidence(this.end === null || chunk.byteLength === 0, "has bytes after its end record");
+      // Admit each complete line before decoding the next. A later invalid
+      // UTF-8 byte in this same transfer must not erase an already received
+      // complete plan phase. Tails still stream through the fatal decoder.
+      let start = 0;
+      for (let newline = chunk.indexOf(10); newline !== -1; newline = chunk.indexOf(10, start)) {
+        this.consumeText(this.decoder!.decode(chunk.subarray(start, newline + 1), { stream: true }));
+        start = newline + 1;
+      }
+      if (start < chunk.byteLength) this.consumeText(this.decoder!.decode(chunk.subarray(start), { stream: true }));
+    } catch (error) { this.fail(error); }
+  }
+
+  finish(): RunEvidence {
+    if (this.state === "finished") return this.result!;
+    this.requireReading();
+    try {
+      this.consumeText(this.decoder!.decode());
+      requireEvidence(this.fragments.length === 0, "ends inside an NDJSON record");
+      requireEvidence(this.head !== null && this.end !== null, "has no complete head and end records");
+      this.checkComplete();
+      const result = freezeWire({ head: this.head, planPhases: this.plans, operators: this.operators,
+        observations: this.observations, summaries: this.summaries, end: this.end });
+      this.result = result;
+      this.state = "finished";
+      this.releaseBuffers();
+      return result;
+    } catch (error) { return this.fail(error); }
+  }
+
+  /** Releases the decoder's ownership; immutable snapshots already returned belong to their caller. */
+  dispose(): void {
+    this.state = "disposed";
+    this.releaseBuffers();
+    this.head = null;
+    this.plans = [];
+    this.operators = [];
+    this.observations = [];
+    this.summaries = [];
+    this.end = null;
+    this.result = null;
+  }
+
+  private requireReading(): void { requireEvidence(this.state === "reading", `decoder is ${this.state}`); }
+
+  private releaseBuffers(): void {
+    this.decoder = null;
+    this.fragments = [];
+    this.expected = null;
+    this.byOperator = [];
+    this.groups.clear();
+    this.summarized.clear();
+  }
+
+  private fail(error: unknown): never {
+    this.state = "failed";
+    this.releaseBuffers();
+    this.head = null;
+    this.operators = [];
+    this.observations = [];
+    this.summaries = [];
+    this.end = null;
+    if (error instanceof WireValidationError) throw error;
+    throw new WireValidationError("Run Evidence", "is not valid UTF-8 NDJSON");
+  }
+
+  private consumeText(text: string): void {
+    let start = 0;
+    for (let newline = text.indexOf("\n"); newline !== -1; newline = text.indexOf("\n", start)) {
+      this.fragments.push(text.slice(start, newline));
+      const line = this.fragments.length === 1 ? this.fragments[0] : this.fragments.join("");
+      this.fragments = [];
+      const value: unknown = JSON.parse(line);
+      this.consumeRecord(freezeWire(validateWire(value, validateRunEvidenceRecordV1, "Run Evidence record")));
+      start = newline + 1;
+    }
+    if (start < text.length) {
+      requireEvidence(this.end === null, "has bytes after its end record");
+      this.fragments.push(text.slice(start));
+    }
+  }
+
+  private consumeRecord(record: RunEvidenceRecordV1): void {
+    const order = RECORD_ORDER[record.record];
+    requireEvidence(this.end === null && order >= this.order, "records are out of order or follow the end");
+    requireEvidence(this.head !== null || record.record === "head", "does not start with its head record");
+    this.order = order;
+    if (record.record === "head") {
+      requireEvidence(this.head === null && this.expected !== null, "repeats its head record");
+      const expected = this.expected;
+      requireEvidence(record.runId === expected.runId && record.sql === expected.sql
+        && record.targetRevision === expected.targetRevision && record.engineVersion === expected.engineVersion
+        && record.captureProfile.runtimeMetrics === expected.captureProfile.runtimeMetrics,
+      "head does not echo its frozen Run Input and producer");
+      requireEvidence(record.plan.producer.engineVersion === record.engineVersion, "plan producer names another engine version");
+      requireEvidence(record.plan.warnings.length <= record.plan.limits.maxWarningsPerScope, "head exceeds its declared warning limit");
+      this.head = record;
+      return;
+    }
+    const head = this.head!;
+    if (record.record === "planPhase") { this.consumePlan(record.artifact, head); return; }
+    if (record.record === "end") { this.end = record; return; }
+    requireEvidence(head.captureProfile.runtimeMetrics !== "off", "metrics-off segment carries runtime records");
+    if (record.record === "operator") {
+      requireEvidence(record.instance === this.operators.length, "operator instances are not unique contiguous preorder IDs");
+      requireEvidence(record.metrics !== "notExposed" || record.observations === 0, "operator without metrics declares observations");
+      this.operators.push(record);
+      this.byOperator.push([]);
+    } else if (record.record === "observation") {
+      const operator = this.operators[record.instance];
+      const prior = this.observations.at(-1);
+      const observations = this.byOperator[record.instance];
+      requireEvidence(operator !== undefined && observations !== undefined, "observation names an absent operator");
+      requireEvidence(!prior || prior.instance <= record.instance, "observation operator order regresses");
+      requireEvidence(record.position === observations.length && observations.length < operator.observations,
+        "observation position is repeated, missing or beyond its operator's count");
+      observations.push(record);
+      this.observations.push(record);
+      if (record.value.variant !== "custom") {
+        const key = groupKey(record.instance, record.name, record.value.variant);
+        const group = this.groups.get(key);
+        if (group) group.push(record);
+        else this.groups.set(key, [record]);
+      }
+    } else {
+      this.consumeSummary(record);
+    }
+  }
+
+  private consumePlan(artifact: RunPlanArtifactV1, head: RunEvidenceHead): void {
+    const limits = head.plan.limits;
+    const prior = this.plans.at(-1);
+    requireEvidence(this.plans.length < limits.maxArtifacts, "exceeds its declared plan-phase limit");
+    requireEvidence(artifact.artifactId.startsWith(`${head.runId}/`)
+      && !this.plans.some((plan) => plan.artifactId === artifact.artifactId || plan.phase.nativeId === artifact.phase.nativeId)
+      && (!prior || prior.phase.order < artifact.phase.order), "plan phase identity or order is invalid");
+    const raw = artifact.raw;
+    requireEvidence(raw.capturedBytes === utf8ByteLength(raw.text) && raw.capturedBytes <= raw.originalBytes
+      && raw.capturedBytes <= limits.maxRawBytes
+      && (raw.completeness !== "complete" || raw.capturedBytes === raw.originalBytes), "Raw plan byte counts or limits are inconsistent");
+    requireEvidence(artifact.warnings.length <= limits.maxWarningsPerScope, "plan phase exceeds its declared warning limit");
+    for (const projection of artifact.projections) {
+      checkProjection(projection, artifact, limits);
+      for (const node of projection.nodes) {
+        requireEvidence(node.operatorInstanceId === undefined || (head.captureProfile.runtimeMetrics !== "off"
+          && artifact.phase.family === "runtime" && artifact.executionBinding === "sameExecutionInstance"),
+        "only a collected executed phase may reference operator instances");
+      }
+    }
+    this.plans.push(artifact);
+  }
+
+  private consumeSummary(summary: RunEvidenceSummary): void {
+    const key = groupKey(summary.instance, summary.name, summary.value.variant);
+    const sources = this.groups.get(key);
+    requireEvidence(sources !== undefined && !this.summarized.has(key), "summary names an absent or repeated observation group");
+    requireEvidence(summary.sources.length === sources.length
+      && summary.sources.every((position, index) => position === sources[index].position),
+    "summary sources are not the complete ascending observation group");
+    requireEvidence(summary.metricType === sources[0].metricType && summary.rule === summaryRule(summary.value),
+      "summary type or engine rule differs from its sources");
+    const timed = summary.value.variant === "time" || summary.value.variant === "elapsedCompute"
+      || summary.value.variant === "startTimestamp" || summary.value.variant === "endTimestamp";
+    if (timed) {
+      const recorded = sources.filter(({ value }) => (value.variant === "time" || value.variant === "elapsedCompute")
+        ? value.nanos !== "0" : (value.variant === "startTimestamp" || value.variant === "endTimestamp") && value.timestamp !== null).length;
+      requireEvidence(summary.recorded === recorded, "time or timestamp summary has an inconsistent recorded-source count");
+    } else requireEvidence(summary.recorded === undefined, "non-time summary carries a recorded-source count");
+    const first = sources[0].value;
+    if (summary.value.variant === "ratio" && first.variant === "ratio") {
+      requireEvidence(summary.value.mergeStrategy === first.mergeStrategy && summary.value.displayRawValues === first.displayRawValues,
+        "ratio summary does not preserve its first source's engine strategy");
+    }
+    this.summarized.add(key);
+    this.summaries.push(summary);
+  }
+
+  private checkComplete(): void {
+    const end = this.end!;
+    requireEvidence(end.planPhases === this.plans.length && end.operatorInstances === this.operators.length
+      && end.observations === this.observations.length && end.summaries === this.summaries.length,
+    "end counts differ from the delivered records");
+    requireEvidence(this.operators.every((operator) => this.byOperator[operator.instance].length === operator.observations),
+      "operator observation counts are incomplete");
+    requireEvidence(this.summarized.size === this.groups.size, "not every non-Custom observation group has its engine summary");
+    this.checkOperators();
+    for (const artifact of this.plans) for (const projection of artifact.projections) for (const node of projection.nodes) {
+      if (node.operatorInstanceId === undefined) continue;
+      const operator = this.operators[node.operatorInstanceId];
+      requireEvidence(operator !== undefined && operator.nativeKind === node.nativeKind, "executed plan node names an absent or different operator instance");
+    }
+  }
+
+  private checkOperators(): void {
+    if (this.operators.length === 0) return;
+    const children = this.operators.map(() => [] as { child: number; input: number }[]);
+    const slots = new Set<string>();
+    for (const operator of this.operators) {
+      requireEvidence(operator.instance === 0 ? operator.parents.length === 0 : operator.parents.length > 0,
+        "operator graph has an invalid root or disconnected instance");
+      for (const edge of operator.parents) {
+        requireEvidence(this.operators[edge.parent] !== undefined && edge.parent !== operator.instance,
+          "operator parent is absent or self-referential");
+        const slot = `${edge.parent}:${edge.input}`;
+        requireEvidence(!slots.has(slot), "operator graph repeats a parent input slot");
+        slots.add(slot);
+        children[edge.parent].push({ child: operator.instance, input: edge.input });
+      }
+    }
+    for (const inputs of children) {
+      inputs.sort((left, right) => left.input - right.input);
+      requireEvidence(inputs.every((edge, index) => edge.input === index), "operator graph skips a parent input slot");
+    }
+    checkAcyclic(children.map((inputs) => inputs.map((edge) => edge.child)));
+    const seen = new Set<number>();
+    const pending = [0];
+    while (pending.length > 0) {
+      const instance = pending.pop()!;
+      if (seen.has(instance)) continue;
+      requireEvidence(instance === seen.size, "operator identities do not follow deterministic preorder");
+      seen.add(instance);
+      for (let index = children[instance].length - 1; index >= 0; index--) pending.push(children[instance][index].child);
+    }
+    requireEvidence(seen.size === this.operators.length, "operator graph is disconnected");
+  }
+}
