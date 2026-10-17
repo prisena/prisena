@@ -31,7 +31,10 @@ import type {
   InspectionRoute,
   InspectorWorkspaceActions,
   WorkspaceTabBinding,
+  RunState,
 } from "../src/types";
+import { createFormatters } from "../src/format";
+import { canBulkCloseTab } from "../src/workbench/runTabActions";
 import { mockOverview } from "./documentFixtures";
 import { generationJob } from "./generationFixtures";
 import { fileTabBinding, runExecution } from "./sessionFixtures";
@@ -61,15 +64,17 @@ function fileTab(tabId: string, sessionId = `session-${tabId}`): FileTab {
   });
 }
 
-function runTab(tabId: string, state: "succeeded" | "running" = "succeeded"): WorkspaceTabBinding {
+function runTab(tabId: string, state: RunState = "succeeded", overrides: Partial<Extract<WorkspaceTabBinding, { kind: "run" }>> = {}): Extract<WorkspaceTabBinding, { kind: "run" }> {
   return {
     ...fileTab(tabId),
     kind: "run",
+    pinned: false,
     route: { root: "run", page: "summary" },
     runId: "01JQ4Q7B",
     displayOrdinal: 1,
     execution: runExecution({ runId: "01JQ4Q7B", state, durationMs: state === "running" ? null : 10 }),
     producer: null,
+    ...overrides,
   };
 }
 
@@ -124,8 +129,11 @@ function submenu(entries: readonly ContextMenuEntry[], id: string): ContextMenuS
 
 function recorder() {
   const calls: string[] = [];
-  const actions: Pick<InspectorWorkspaceActions, "closeTab" | "moveTab" | "splitTab"> = {
+  const actions: Pick<InspectorWorkspaceActions, "closeTab" | "closeRunTabs" | "setRunTabPinned" | "useRunSql" | "moveTab" | "splitTab"> = {
     async closeTab(tabId) { calls.push(`close ${tabId}`); },
+    async closeRunTabs(tabIds) { calls.push(`close runs ${tabIds.join(",")}`); },
+    setRunTabPinned(tabId, pinned) { calls.push(`${pinned ? "pin" : "unpin"} ${tabId}`); },
+    useRunSql(tabId) { calls.push(`use SQL ${tabId}`); },
     moveTab(tabId, targetPaneId, targetIndex) {
       calls.push(`move ${tabId} ${targetPaneId}${targetIndex === undefined ? "" : ` ${targetIndex}`}`);
     },
@@ -149,6 +157,7 @@ function tabMenu(over: Partial<Parameters<typeof tabContextMenuEntries>[0]> = {}
     canClose: () => true,
     actions,
     copyText: (text) => copied.push(text),
+    number: createFormatters("en").number,
     t,
     ...over,
   });
@@ -248,6 +257,58 @@ describe("Tab context menu", () => {
     const all = tabMenu({ tab: running, tabs: [tabs[0], running], canClose: strip });
     action(all.entries, "tab.closeAll").run();
     expect(all.calls).toEqual(["close a"]);
+  });
+
+  test("Run close counts stay in this Pane and Session and leave pending and pinned Runs named", () => {
+    const run = (tabId: string, ordinal: number, state: RunState = "succeeded", pinned = false) => runTab(tabId, state, {
+      sessionId: "shared", displayOrdinal: ordinal, pinned,
+    });
+    const first = run("first", 1);
+    const own = run("own", 2);
+    const pinned = run("pinned", 3, "failed", true);
+    const waiting = run("waiting", 4, "queued");
+    const failed = run("failed", 5, "failed");
+    const canceled = run("canceled", 6, "canceled");
+    const foreign = runTab("foreign", "failed", { sessionId: "another", displayOrdinal: 7 });
+    const order = [tabs[0], first, own, foreign, pinned, waiting, failed, canceled];
+    const menu = tabMenu({ tab: own, tabs: order, canClose: canBulkCloseTab });
+    expect(action(menu.entries, "tab.closeOtherRuns").label).toBe("Close Other Run Tabs (3)");
+    expect(action(menu.entries, "tab.closeRunsToTheRight").label).toBe("Close Run Tabs to the Right (2)");
+    expect(action(menu.entries, "tab.closeFailedCanceledRuns").label).toBe("Close Failed and Canceled Run Tabs (2)");
+    expect(action(menu.entries, "tab.closeOtherRuns").title).toBe("Kept open: Run 3, Run 4");
+    expect(action(menu.entries, "tab.closeFailedCanceledRuns").title).toBe("Kept open: Run 3");
+    action(menu.entries, "tab.closeOtherRuns").run();
+    action(menu.entries, "tab.closeRunsToTheRight").run();
+    action(menu.entries, "tab.closeFailedCanceledRuns").run();
+    expect(menu.calls).toEqual(["close runs first,failed,canceled", "close runs failed,canceled", "close runs failed,canceled"]);
+    action(menu.entries, "tab.closeAll").run();
+    expect(menu.calls.slice(3)).toEqual(["close a", "close runs first", "close runs own", "close runs foreign", "close runs failed", "close runs canceled"]);
+    // The count and the target identities were frozen when the menu opened.
+    order.push(run("later", 8));
+    action(menu.entries, "tab.closeOtherRuns").run();
+    expect(menu.calls.at(-1)).toBe("close runs first,failed,canceled");
+  });
+
+  test("Run cleanup commands stay visible and disabled with no targets; SQL and Pin act on this Run", () => {
+    const sql = "SELECT 'exact  SQL'\nFROM data";
+    const own = runTab("own", "succeeded", { execution: runExecution({ input: { sql, captureProfile: { runtimeMetrics: "off" } } }) });
+    const menu = tabMenu({ tab: own, tabs: [own], canClose: canBulkCloseTab });
+    for (const id of ["tab.closeOtherRuns", "tab.closeRunsToTheRight", "tab.closeFailedCanceledRuns"]) {
+      expect(action(menu.entries, id).label).toContain("(0)");
+      expect(action(menu.entries, id).enabled).toBe(false);
+    }
+    action(menu.entries, "tab.toggleRunPinned").run();
+    action(menu.entries, "tab.useRunSql").run();
+    action(menu.entries, "tab.copySql").run();
+    expect(menu.calls).toEqual(["pin own", "use SQL own"]);
+    expect(menu.copied).toEqual([sql]);
+    const pinned = tabMenu({ tab: { ...own, pinned: true }, tabs: [{ ...own, pinned: true }], canClose: canBulkCloseTab,
+      closeOne: { enabled: () => true, close() {} } });
+    expect(action(pinned.entries, "tab.close").enabled).toBe(true);
+    expect(action(pinned.entries, "tab.closeAll").enabled).toBe(false);
+    expect(action(pinned.entries, "tab.toggleRunPinned").label).toBe("Unpin");
+    action(pinned.entries, "tab.toggleRunPinned").run();
+    expect(pinned.calls).toEqual(["unpin own"]);
   });
 
   test("disables what a Pane of one Tab cannot do, as upstream's preconditions do", () => {

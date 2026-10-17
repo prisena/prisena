@@ -107,7 +107,7 @@ function runTabOver(runId: string, route: { readonly root: "run"; readonly page:
   return {
     runExecution: execution,
     tab: { ...fileSession.tab, ...(tabId ? { tabId } : {}), kind: "run" as const, route, runId,
-      displayOrdinal: 1, execution, producer: null, closeHeld: false },
+      displayOrdinal: 1, pinned: false, execution, producer: null, closeHeld: false },
   };
 }
 

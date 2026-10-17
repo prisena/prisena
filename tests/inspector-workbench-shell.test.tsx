@@ -1535,7 +1535,7 @@ function session(
   const execution = runExecution({ runId, input: { sql: query?.sql ?? "SELECT * FROM data LIMIT 10",
     captureProfile: { runtimeMetrics: "collect" } } });
   const tab: InspectionTabBinding = route.root === "run"
-    ? { ...fileTab, kind: "run", route, runId, displayOrdinal: 1, execution }
+    ? { ...fileTab, kind: "run", route, runId, displayOrdinal: 1, pinned: false, execution }
     : { ...fileTab, route };
   return {
     tab,

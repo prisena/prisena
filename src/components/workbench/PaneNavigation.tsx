@@ -45,6 +45,7 @@ import { ConfirmDialog } from "../overlays/ConfirmDialog";
 import { RunStateLight, runStateLabel } from "../run/RunStatus";
 import { runStateIsPending } from "../../workbench/runRecords";
 import { runOrdinalName } from "../../workbench/runDisplayName";
+import { canBulkCloseTab } from "../../workbench/runTabActions";
 import {
   DropdownMenu,
   DropdownMenuItem,
@@ -92,7 +93,7 @@ export const PaneNavigation = memo(function PaneNavigation({
 }: {
   onNavigate(route: InspectionRoute): void;
 }) {
-  const { t } = useI18n();
+  const { formats, t } = useI18n();
   const {
     pane,
     paneIndex,
@@ -108,11 +109,9 @@ export const PaneNavigation = memo(function PaneNavigation({
   const tabStripRef = useTabStripWheelScrolling();
   const holdFocusedTab = useTabReplacementFocus(pane.tabs, pane.activeTabId);
   const showContextMenu = useContextMenu();
-  // A batch close skips a queued or running Run's Tab: closing it cancels
-  // the Run, which only its own Close asks about (ADR-0180 decision 6).
-  const canCloseTab = (candidate: WorkspaceTabBinding) => (
-    !workbenchTabCloseDisabled(candidate) && !workbenchTabRunPending(candidate)
-  );
+  // A batch close skips pending and pinned Runs; a single Close still asks
+  // before canceling a pending Run and can close a pinned one.
+  const canCloseTab = canBulkCloseTab;
   const [confirmingClose, setConfirmingClose] = useState<WorkspaceTabBinding | null>(null);
   const closeOne = (candidate: WorkspaceTabBinding) => {
     if (workbenchTabCloseDisabled(candidate)) return;
@@ -142,6 +141,7 @@ export const PaneNavigation = memo(function PaneNavigation({
         closeOne: { enabled: (candidate) => !workbenchTabCloseDisabled(candidate), close: closeOne },
         actions: workspaceActions,
         copyText: copyTextToClipboard,
+        number: formats.number,
         t,
       }),
     });
@@ -200,6 +200,7 @@ export const PaneNavigation = memo(function PaneNavigation({
               )}
               onActivateTab={(tabId) => workspaceActions.activateTab(pane.id, tabId)}
               onClose={() => closeOne(tab)}
+              onUnpin={() => workspaceActions.setRunTabPinned(tab.tabId, false)}
               onContextMenu={(anchor, selectFirst) => openTabContextMenu(tab, anchor, selectFirst)}
             />
           ))}
@@ -497,6 +498,7 @@ function WorkbenchTab({
   onMove,
   onActivateTab,
   onClose,
+  onUnpin,
   onContextMenu,
 }: {
   tab: WorkspaceTabBinding;
@@ -510,6 +512,7 @@ function WorkbenchTab({
   onMove(targetIndex: number): void;
   onActivateTab(tabId: string): void;
   onClose(): void;
+  onUnpin(): void;
   onContextMenu(anchor: ContextMenuAnchor, selectFirst: boolean): void;
 }) {
   const { formats, t } = useI18n();
@@ -533,6 +536,8 @@ function WorkbenchTab({
     node.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [active]);
   const title = workbenchTabTitle(tab, t);
+  const pinned = tab.kind === "run" && tab.pinned;
+  const visibleTitle = tab.kind === "run" && !active ? runOrdinalName(tab.displayOrdinal, t) : title;
   const fact = (label: MessageKey, value: string) => t("workspace.tabTooltipFact", {
     label: t(label),
     value,
@@ -555,6 +560,7 @@ function WorkbenchTab({
         // A Run Tab's hover text holds the Run's whole SQL and its state.
         tab.kind === "run" ? `${t(runStateLabel(tab.execution.state))} · ${tab.runId}` : null,
         tab.kind === "run" ? tab.execution.input.sql : null,
+        pinned ? t("run.pinned") : null,
         tab.sourcePath,
         fact("workspace.targetRevision", tab.sourceRevision),
         fact("overview.fileSize", formats.bytes(tab.fileSize)),
@@ -587,6 +593,7 @@ function WorkbenchTab({
             className={cx(
               "workbench-tab",
               tab.kind === "run" && "is-run",
+              pinned && "is-pinned",
               active && "is-active",
               dragging && "is-dragging",
               dropTarget && "is-drop-target",
@@ -640,7 +647,8 @@ function WorkbenchTab({
               {tab.kind === "opening" && tab.failure === null && (
                 <span className="visually-hidden">{t("workspace.openingTab")}</span>
               )}
-              <span className="workbench-tab__name">{title}</span>
+              <span className="workbench-tab__name">{visibleTitle}</span>
+              {pinned && <span className="visually-hidden">{t("run.pinned")}</span>}
               {context && <span className="workbench-tab__context">{context}</span>}
               {tab.hasError && (
                 <span
@@ -658,23 +666,25 @@ function WorkbenchTab({
             <button
               type="button"
               className="workbench-tab__close"
-              aria-label={tab.kind === "opening" && tab.failure === null
+              aria-label={pinned ? t("run.unpinNamedTab", { name: runOrdinalName(tab.displayOrdinal, t) })
+                : tab.kind === "opening" && tab.failure === null
                 ? t("workspace.cancelOpeningTab", { name: title })
                 : t("workspace.closeTab", { name: title })}
-              disabled={closeDisabled}
+              disabled={pinned ? tab.closing : closeDisabled}
               // A disabled Cancel on an Opening Tab is not a busy read — nothing
               // has been read yet. Reusing the Session copy told the reader to
               // wait for a read to finish while the same button announced itself
               // as "Cancel opening".
-              title={!closeDisabled ? undefined
+              title={pinned ? t("run.unpinTab") : !closeDisabled ? undefined
                 : tab.kind === "opening" ? t("workspace.openCancelUnavailable")
                 : t("workspace.closeBusy")}
               onClick={(event) => {
                 event.stopPropagation();
-                onClose();
+                if (pinned) onUnpin();
+                else onClose();
               }}
             >
-              <WorkbenchIcon name="close" />
+              <WorkbenchIcon name={pinned ? "pin" : "close"} />
             </button>
           </div>
         );

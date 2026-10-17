@@ -36,6 +36,7 @@ export function QueryEditor({
   onRuntimeMetrics,
   onGoToRun,
   onUseRunSql,
+  onCloseRunTabs,
   compact = false,
   error = null,
   errorCategory = null,
@@ -63,6 +64,7 @@ export function QueryEditor({
   onRuntimeMetrics?(choice: RuntimeMetricsCapture): void;
   onGoToRun?(runId: string): void;
   onUseRunSql?(runId: string): void;
+  onCloseRunTabs?(tabIds: readonly string[]): Promise<void>;
   compact?: boolean;
   error?: string | null;
   errorCategory?: InspectorErrorCategory | null;
@@ -153,8 +155,10 @@ export function QueryEditor({
         draft={sql}
         current={current}
         runs={query.runs}
+        closableRunTabIds={query.closableRunTabIds}
         onGoToRun={onGoToRun}
         onUseRunSql={onUseRunSql}
+        onCloseRunTabs={onCloseRunTabs}
       />
     </Panel>
   );
@@ -183,12 +187,14 @@ function MetricsCheckbox({ value, onChange }: {
  * The Current Run on one line: its state, the way to its page while its Tab
  * is open, whether the draft moved on from it, and the Runs menu.
  */
-function QueryRunLine({ draft, current, runs, onGoToRun, onUseRunSql }: {
+function QueryRunLine({ draft, current, runs, closableRunTabIds, onGoToRun, onUseRunSql, onCloseRunTabs }: {
   draft: string;
   current: RunRecord | null;
   runs: readonly RunRecord[];
+  closableRunTabIds: readonly string[];
   onGoToRun?(runId: string): void;
   onUseRunSql?(runId: string): void;
+  onCloseRunTabs?(tabIds: readonly string[]): Promise<void>;
 }) {
   const { t, formats } = useI18n();
   return (
@@ -214,7 +220,8 @@ function QueryRunLine({ draft, current, runs, onGoToRun, onUseRunSql }: {
         </>
       )}
       <span className="query-run-line__spacer" />
-      <RunsMenu runs={runs} onGoToRun={onGoToRun} onUseRunSql={onUseRunSql} />
+      <RunsMenu runs={runs} closableRunTabIds={closableRunTabIds}
+        onGoToRun={onGoToRun} onUseRunSql={onUseRunSql} onCloseRunTabs={onCloseRunTabs} />
     </div>
   );
 }
@@ -258,19 +265,43 @@ function SqlChangedChip({ run, onUseRunSql }: { run: RunRecord; onUseRunSql?(run
  * Tab is open and the 100 most recently closed. An open one can be gone to;
  * every one can give its SQL back to the editor.
  */
-function RunsMenu({ runs, onGoToRun, onUseRunSql }: {
+function RunsMenu({ runs, closableRunTabIds, onGoToRun, onUseRunSql, onCloseRunTabs }: {
   runs: readonly RunRecord[];
+  closableRunTabIds: readonly string[];
   onGoToRun?(runId: string): void;
   onUseRunSql?(runId: string): void;
+  onCloseRunTabs?(tabIds: readonly string[]): Promise<void>;
 }) {
   const { t, formats } = useI18n();
   const [open, setOpen] = useState(false);
+  // Counts and candidate identities belong to the moment the menu opens.
+  // The owner checks their live protection again before closing each Tab.
+  const [closeSnapshot, setCloseSnapshot] = useState<{
+    runs: readonly RunRecord[]; closable: ReadonlySet<string>;
+  } | null>(null);
+  const changeOpen = (nextOpen: boolean) => {
+    setCloseSnapshot(nextOpen ? { runs, closable: new Set(closableRunTabIds) } : null);
+    setOpen(nextOpen);
+  };
+  const closeScope = closeSnapshot?.runs.filter((run) => run.tabId !== null) ?? [];
+  const closable = closeSnapshot?.closable ?? new Set<string>();
+  const closeTargets = (failedCanceled: boolean) => closeScope.flatMap((run) => (
+    run.tabId !== null && closable.has(run.tabId)
+      && (!failedCanceled || run.state === "failed" || run.state === "canceled") ? [run.tabId] : []
+  ));
+  const keptTitle = (failedCanceled: boolean) => {
+    const kept = closeScope.filter((run) => run.tabId !== null && !closable.has(run.tabId)
+      && (!failedCanceled || run.state === "failed" || run.state === "canceled"));
+    return kept.length > 0 ? t("run.bulkCloseKept", {
+      names: kept.map((run) => t("run.ordinalName", { ordinal: formats.number(run.displayOrdinal) })).join(", "),
+    }) : undefined;
+  };
   if (runs.length === 0) return null;
   const newestFirst = [...runs].reverse();
   return (
     <Popover
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={changeOpen}
       contentClassName="query-runs-menu"
       ariaLabel={t("query.runsMenuAria")}
       trigger={
@@ -297,12 +328,12 @@ function RunsMenu({ runs, onGoToRun, onUseRunSql }: {
             </span>
             <span className="query-runs-menu__actions control-row">
               {run.tabId !== null && onGoToRun && (
-                <button type="button" onClick={() => { setOpen(false); onGoToRun(run.runId); }}>
+                <button type="button" onClick={() => { changeOpen(false); onGoToRun(run.runId); }}>
                   {t("query.goTo")}
                 </button>
               )}
               {onUseRunSql && (
-                <button type="button" onClick={() => { setOpen(false); onUseRunSql(run.runId); }}>
+                <button type="button" onClick={() => { changeOpen(false); onUseRunSql(run.runId); }}>
                   {t("run.useThisSql")}
                 </button>
               )}
@@ -310,6 +341,23 @@ function RunsMenu({ runs, onGoToRun, onUseRunSql }: {
           </li>
         ))}
       </ol>
+      <div className="query-runs-menu__footer">
+        {([true, false] as const).map((failedCanceled) => {
+          const targets = closeTargets(failedCanceled);
+          return (
+            <button type="button" className="query-runs-menu__close-action"
+              key={String(failedCanceled)} disabled={!onCloseRunTabs || targets.length === 0}
+              title={keptTitle(failedCanceled)} onClick={() => {
+                changeOpen(false);
+                void onCloseRunTabs?.(targets);
+              }}>
+              {t(failedCanceled ? "run.closeFailedCanceledTabs" : "run.closeAllTabs", {
+                count: formats.number(targets.length),
+              })}
+            </button>
+          );
+        })}
+      </div>
     </Popover>
   );
 }

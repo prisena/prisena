@@ -29,6 +29,7 @@ import { documentHasPendingReads, EMPTY_TAB_ROWS, type DocumentSessionState } fr
 import { getLeafPaneIds } from "./layoutTree";
 import { offeredRunPages } from "./runPages";
 import { runStateIsPending } from "./runRecords";
+import { canBulkCloseRunTab } from "./runTabActions";
 import {
   createEmptyWorkspaceEntryCollection,
   isSessionTab,
@@ -214,13 +215,25 @@ export function findSessionPaneId(
   ) ?? null;
 }
 
+const sessionTabCounts = new WeakMap<InspectorWorkspaceState["tabs"], ReadonlyMap<string, number>>();
+
 export function sessionTabReferenceCount(
   state: InspectorWorkspaceState,
   sessionId: string,
 ): number {
-  return Object.values(state.tabs).filter(
-    (tab) => tabSessionId(tab) === sessionId,
-  ).length;
+  let counts = sessionTabCounts.get(state.tabs);
+  if (!counts) {
+    const next = new Map<string, number>();
+    for (const tab of Object.values(state.tabs)) {
+      const id = tabSessionId(tab);
+      if (id !== null) next.set(id, (next.get(id) ?? 0) + 1);
+    }
+    // Reducer-owned Tab maps are immutable. Moves reuse this count; adding,
+    // replacing or closing a Tab supplies a new map and cannot reuse stale counts.
+    counts = next;
+    sessionTabCounts.set(state.tabs, counts);
+  }
+  return counts.get(sessionId) ?? 0;
 }
 
 /**
@@ -304,7 +317,7 @@ export function projectSessionState(
     runExecution: tab.kind === "run" ? tab.execution : null,
     runPages: tab.kind === "run" ? offeredRunPages(tab.run) : null,
     producer: tab.kind === "run" ? tab.producer : session.overview.worker,
-    query: projectSessionQuery(session),
+    query: projectSessionQuery(state, session),
     ui: {
       // A Run page compares its SQL with the editor its Use this SQL reaches.
       queryDraft: tab.kind === "run"
@@ -323,13 +336,23 @@ const sessionQueries = new WeakMap<InspectionSessionState["runs"], Map<string, S
  * One stable view of a Session's Query per records list and editor state, so
  * an unchanged Session projects the identical object.
  */
-export function projectSessionQuery(session: InspectionSessionState): SessionQueryState {
+export function projectSessionQuery(state: InspectorWorkspaceState, session: InspectionSessionState): SessionQueryState {
   let byState = sessionQueries.get(session.runs);
   if (!byState) sessionQueries.set(session.runs, byState = new Map());
   const submitting = session.inFlight !== null && session.inFlight.runId === null;
   const cancelRequested = session.inFlight !== null && session.inFlight.runId !== null
     && session.inFlight.cancelRequested === true;
-  const key = `${session.runtimeMetrics}:${submitting}:${cancelRequested}`;
+  // Count references once for this projection, even while a new Query runs
+  // beside many ended Runs. A per-Run live guard would repeat this scan.
+  const closeHeld = state.runningSessionIds.includes(session.id) && sessionTabReferenceCount(state, session.id) <= 1;
+  const closing = session.closeRequest !== null;
+  const closableRunTabIds = session.runs.flatMap((run) => {
+    const tab = run.tabId === null ? undefined : state.tabs[run.tabId];
+    return tab?.kind === "run" && tab.sessionId === session.id && canBulkCloseRunTab({
+      pinned: tab.pinned, execution: tab.execution, closing, closeHeld,
+    }) ? [tab.id] : [];
+  });
+  const key = `${session.runtimeMetrics}:${submitting}:${cancelRequested}:${closableRunTabIds.join(",")}`;
   const cached = byState.get(key);
   if (cached && cached.refusal === session.refusal && cached.currentRun === session.currentRun) return cached;
   const view: SessionQueryState = Object.freeze({
@@ -339,7 +362,11 @@ export function projectSessionQuery(session: InspectionSessionState): SessionQue
     refusal: session.refusal,
     currentRun: session.currentRun,
     runs: session.runs,
+    closableRunTabIds: Object.freeze(closableRunTabIds),
   });
+  // Pinning can change the eligible subset without replacing the Run Records.
+  // Keep the latest projection only, rather than every historical subset.
+  byState.clear();
   byState.set(key, view);
   return view;
 }
@@ -353,6 +380,19 @@ export function projectSessionQuery(session: InspectionSessionState): SessionQue
 function tabCloseHeld(state: InspectorWorkspaceState, tab: InspectionSessionTabState): boolean {
   if (tab.kind === "run" && runStateIsPending(tab.execution.state)) return false;
   return state.runningSessionIds.includes(tab.sessionId) && sessionTabReferenceCount(state, tab.sessionId) <= 1;
+}
+
+/** Recheck a menu's Run Tab snapshot against the owner's current state before closing it. */
+export function runTabCanBulkClose(state: InspectorWorkspaceState, tabId: string): boolean {
+  const tab = state.tabs[tabId];
+  if (tab?.kind !== "run") return false;
+  const session = state.sessions[tab.sessionId];
+  return session !== undefined && canBulkCloseRunTab({
+    pinned: tab.pinned,
+    execution: tab.execution,
+    closing: session.closeRequest !== null,
+    closeHeld: tabCloseHeld(state, tab),
+  });
 }
 
 export function projectPaneState(
@@ -540,6 +580,7 @@ export function projectInspectionTab(
         route: tab.route,
         runId: tab.execution.runId,
         displayOrdinal: tab.execution.displayOrdinal,
+        pinned: tab.pinned,
         execution: tab.execution,
         producer: tab.producer,
         closeHeld,

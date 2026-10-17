@@ -5,6 +5,25 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Run Tabs can be pinned and closed in batches ([#657](https://github.com/prisena/prisena/issues/657),
+  the second slice of the Query redesign).
+  - A new Run Tab opens after its Session's last Run Tab in the editor's
+    Pane, or immediately after the File Tab when that Pane has no earlier Run.
+    Inactive Run Tabs keep the compact **Run N** title; hover keeps the full SQL.
+  - A Run Tab's menu adds **Close Other Run Tabs**, **Close Run Tabs to the
+    Right**, and **Close Failed and Canceled Run Tabs** for its Session in
+    that Pane, plus **Pin / Unpin**, **Use this SQL** and **Copy SQL**. The
+    editor's Runs menu adds **Close Failed and Canceled Run Tabs** and
+    **Close All Run Tabs** across its Session's Panes and Editor Windows.
+    Long context menus scroll within the window, including its minimum size.
+  - Run batch actions show the number they will close when the menu opens,
+    disable a zero count, and leave queued, running and pinned Runs; their
+    hover names the Runs they leave. Closing releases each Tab's evidence
+    and leaves its Run Record. Nothing closes automatically.
+  - A pin stays with its Tab when moved and replaces the close button with
+    an Unpin action; an explicit Close can still close it. The neutral
+    `workbench.pin` mark uses the existing Codicon `pinned` and has no Color Owner.
+
 - Every accepted Query Run has its own Run Tab
   ([ADR-0180](docs/decisions/0180-give-every-accepted-query-run-its-own-run-tab.md),
   map #649, the first slice of the Query redesign).

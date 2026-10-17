@@ -1,0 +1,6 @@
+{
+  "seedNote": "Codicon \"pinned\" from @vscode/codicons 0.0.46-28 (artwork CC BY 4.0), used for the owner-approved Run Tab Pin/Unpin presentation in issue #657.",
+  "decisions": [
+    "ADR-0105"
+  ]
+}

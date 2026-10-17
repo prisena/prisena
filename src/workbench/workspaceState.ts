@@ -120,6 +120,8 @@ export type InspectionSessionTabState =
   | (InspectionTabIdentity & {
       kind: "run";
       route: RunTabRoute;
+      /** Presentation state that follows this Tab across Panes and Editor Windows. */
+      pinned: boolean;
       /** The accepted Run, from acceptance; immutable once it ended (ADR-0180). */
       execution: QueryRunExecution;
       /** A succeeded Run's delivered evidence; `null` before and for any other end. */

@@ -92,6 +92,7 @@ export function sessionQuery(overrides: Partial<SessionQueryState> = {}): Sessio
   return {
     runtimeMetrics: "collect", submitting: false, cancelRequested: false, refusal: null,
     currentRun: overrides.runs?.at(-1) ?? null, runs: [], ...overrides,
+    closableRunTabIds: overrides.closableRunTabIds ?? [],
   };
 }
 
@@ -180,6 +181,9 @@ export function noopWorkspaceActions(
     activateTab() {},
     async closeTab() {},
     async closeRunningRunTab() {},
+    async closeRunTabs() {},
+    setRunTabPinned() {},
+    useRunSql() {},
     moveTab() {},
     splitTab() {},
     movePaneGroup() {},

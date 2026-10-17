@@ -11,6 +11,8 @@ export interface ContextMenuAction {
   readonly kind: "action";
   readonly id: string;
   readonly label: string;
+  /** A surface's explanation of what the action leaves in place. */
+  readonly title?: string;
   /** Drawn but inert when false, as upstream's disabled action item. */
   readonly enabled?: boolean;
   /**

@@ -20,6 +20,8 @@ import {
 } from "../overlays/contextMenuModel";
 import type { WorkbenchActivity } from "./ActivityBar";
 import { BUILD_GENERATOR, BUILD_QUERY } from "../../buildSelection";
+import { runTabCloseTargets } from "../../workbench/runTabActions";
+import { runTabsKeptTitle } from "../run/runTabMenuPresentation";
 
 /**
  * What the Shell's context menus offer.
@@ -30,7 +32,7 @@ import { BUILD_GENERATOR, BUILD_QUERY } from "../../buildSelection";
  * menu for the Activity Bar and the Panel title's menu for the Bottom Panel
  * (`editor.contribution.ts`, `compositeBar.ts`, `activitybarPart.ts`,
  * `panelPart.ts`). Upstream's groups and their order are kept; an item whose
- * action Prisena does not own — Keep Open, Pin, Reveal in Finder, a new
+ * action Prisena does not own — Keep Open, Reveal in Finder, a new
  * Window — is left out rather than drawn dead, and one that exists only in
  * some states is disabled the way upstream's preconditions disable it.
  *
@@ -65,8 +67,9 @@ export interface TabContextMenuInput {
     readonly enabled: (tab: WorkspaceTabBinding) => boolean;
     readonly close: (tab: WorkspaceTabBinding) => void;
   };
-  readonly actions: Pick<InspectorWorkspaceActions, "closeTab" | "moveTab" | "splitTab" | "moveTabToNewWindow" | "moveTabToMainWindow">;
+  readonly actions: Pick<InspectorWorkspaceActions, "closeTab" | "closeRunTabs" | "setRunTabPinned" | "useRunSql" | "moveTab" | "splitTab" | "moveTabToNewWindow" | "moveTabToMainWindow">;
   readonly copyText: (text: string) => void;
+  readonly number: (value: number) => string;
   readonly t: Translate;
 }
 
@@ -89,6 +92,7 @@ export function tabContextMenuEntries({
   closeOne,
   actions,
   copyText,
+  number,
   t,
 }: TabContextMenuInput): ContextMenuEntry[] {
   const index = tabs.findIndex((candidate) => candidate.tabId === tab.tabId);
@@ -98,18 +102,56 @@ export function tabContextMenuEntries({
   // it stands when it starts, so none of them waits on another.
   const closeEach = (targets: readonly WorkspaceTabBinding[]) => {
     for (const target of targets) {
-      if (canClose(target)) void actions.closeTab(target.tabId);
+      if (!canClose(target)) continue;
+      // The owner rechecks a Run's pin and lifecycle even when they changed
+      // after this menu opened. Its single Close deliberately permits pins.
+      if (target.kind === "run") void actions.closeRunTabs([target.tabId]);
+      else void actions.closeTab(target.tabId);
     }
   };
+  const batchAction = (id: string, label: string, scope: readonly WorkspaceTabBinding[]): ContextMenuAction => ({
+    ...action(id, label, scope.some(canClose), () => closeEach(scope)),
+    title: runTabsKeptTitle(scope, t),
+  });
   const closeGroup: ContextMenuEntry[] = [
     action("tab.close", t("contextMenu.close"), closeOne ? closeOne.enabled(tab) : canClose(tab), () => {
       if (closeOne) closeOne.close(tab);
       else void actions.closeTab(tab.tabId);
     }),
-    action("tab.closeOthers", t("contextMenu.closeOthers"), others.some(canClose), () => closeEach(others)),
-    action("tab.closeToTheRight", t("contextMenu.closeToTheRight"), toTheRight.some(canClose), () => closeEach(toTheRight)),
-    action("tab.closeAll", t("contextMenu.closeAll"), tabs.some(canClose), () => closeEach(tabs)),
+    batchAction("tab.closeOthers", t("contextMenu.closeOthers"), others),
+    batchAction("tab.closeToTheRight", t("contextMenu.closeToTheRight"), toTheRight),
+    batchAction("tab.closeAll", t("contextMenu.closeAll"), tabs),
   ];
+  const runGroup: ContextMenuEntry[] = [];
+  const pinGroup: ContextMenuEntry[] = [];
+  const sqlGroup: ContextMenuEntry[] = [];
+  if (tab.kind === "run") {
+    const sessionTabs = tabs.filter((candidate) => candidate.kind === "run" && candidate.sessionId === tab.sessionId);
+    const choices = [
+      { id: "tab.closeOtherRuns", label: "run.closeOtherTabs", scope: sessionTabs.filter((candidate) => candidate.tabId !== tab.tabId),
+        targets: runTabCloseTargets(tabs, { kind: "other", tabId: tab.tabId }) },
+      { id: "tab.closeRunsToTheRight", label: "run.closeTabsToRight", scope: toTheRight.filter((candidate) => candidate.kind === "run" && candidate.sessionId === tab.sessionId),
+        targets: runTabCloseTargets(tabs, { kind: "right", tabId: tab.tabId }) },
+      { id: "tab.closeFailedCanceledRuns", label: "run.closeFailedCanceledTabs", scope: sessionTabs.filter((candidate) => candidate.kind === "run" && (candidate.execution.state === "failed" || candidate.execution.state === "canceled")),
+        targets: runTabCloseTargets(tabs, { kind: "failedCanceled", sessionId: tab.sessionId }) },
+    ] as const;
+    for (const choice of choices) {
+      // The menu freezes both its count and identities when it opens; the
+      // action itself still uses ordinary closes against the current state.
+      const targets = choice.targets.filter(canClose).map((candidate) => candidate.tabId);
+      runGroup.push({
+        ...action(choice.id, t(choice.label, { count: number(targets.length) }), targets.length > 0,
+          () => { void actions.closeRunTabs(targets); }),
+        title: runTabsKeptTitle(choice.scope, t),
+      });
+    }
+    pinGroup.push(action("tab.toggleRunPinned", t(tab.pinned ? "run.unpinTab" : "run.pinTab"), !tab.closing,
+      () => actions.setRunTabPinned(tab.tabId, !tab.pinned)));
+    sqlGroup.push(
+      action("tab.useRunSql", t("run.useThisSql"), !tab.closing, () => actions.useRunSql(tab.tabId)),
+      action("tab.copySql", t("run.copySql"), true, () => copyText(tab.execution.input.sql)),
+    );
+  }
   const copyGroup = sourceCopyEntries("tab", tab, copyText, t);
   const canSplit = tabs.length > 1;
   const splitGroup: ContextMenuEntry[] = [
@@ -147,7 +189,7 @@ export function tabContextMenuEntries({
     "tab.moveToMainWindow", t("workspace.moveTabToMainWindow"), !tab.closing,
     () => actions.moveTabToMainWindow?.(tab.tabId),
   ));
-  return joinContextMenuGroups(closeGroup, copyGroup, splitGroup, windowGroup);
+  return joinContextMenuGroups(closeGroup, runGroup, pinGroup, sqlGroup, copyGroup, splitGroup, windowGroup);
 }
 
 /**

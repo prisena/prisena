@@ -333,6 +333,7 @@ describe("Run Tabs and Quick Access", () => {
       tabId: "run-tab",
       runId: mockQueryRun.runId,
       displayOrdinal: 1,
+      pinned: false,
       execution: runExecution({ runId: mockQueryRun.runId }),
       route: { root: "run" as const, page: "summary" as const },
       producer: null,

@@ -254,6 +254,7 @@ function sameTabBinding(
     route: leftRoute,
     runId: leftRunId,
     displayOrdinal: leftDisplayOrdinal,
+    pinned: leftPinned,
     execution: leftExecution,
     producer: leftProducer,
     closeHeld: leftCloseHeld,
@@ -278,6 +279,7 @@ function sameTabBinding(
     route: rightRoute,
     runId: rightRunId,
     displayOrdinal: rightDisplayOrdinal,
+    pinned: rightPinned,
     execution: rightExecution,
     producer: rightProducer,
     closeHeld: rightCloseHeld,
@@ -303,6 +305,7 @@ function sameTabBinding(
     && leftRoute === rightRoute
     && leftRunId === rightRunId
     && leftDisplayOrdinal === rightDisplayOrdinal
+    && leftPinned === rightPinned
     && leftExecution === rightExecution
     && leftProducer === rightProducer
     && leftCloseHeld === rightCloseHeld;
