@@ -211,7 +211,7 @@ than relabelling an older report as fresh. The earlier startup and frontend
 regression checklists are archived under [research](research/) as historical
 inputs.
 
-## Query Run lifecycle smoke, 2026-10-17 (partial)
+## Query Run lifecycle smoke, 2026-10-17
 
 The first two Query redesign slices (#664 and #665) were exercised through
 WKWebView on `be3c3a49`, using an isolated `tauri build --debug` app with
@@ -256,9 +256,12 @@ Worker-loss testing exposed an event-order defect: the terminal Job's typed
 `workerLost` presentation. `dd773b3b` fixes that classification while preserving
 native details and keeping directory-first terminal snapshots immutable. Both
 orders have a deterministic Query/reducer regression; the parent PR's complete
-1,958-test Bun suite and frontend build pass. The rebuilt native package for
-this fix is ready, but its last Worker-loss replay is pending because macOS
-automatically locked again. This is not a full native sign-off.
+1,958-test Bun suite and frontend build pass. The rebuilt native package at
+`dd773b3b` passed the final Worker-loss replay: a fresh held Run failed with
+the canonical recovery guidance, and its expanded Failure details explicitly
+stated `workerLost (worker-epoch)`. The combined second-slice branch also passed
+all 1,971 Bun tests and its frontend build. This accepts the implemented slices
+within the observed scope above, not the later redesign or a release.
 
 Queued admission, quitting with a held Run and all of #656's later metrics,
 delivery, shortcut and responsive scenarios are not signed off here. The
