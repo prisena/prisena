@@ -220,6 +220,14 @@ than relabelling an older report as fresh. The earlier startup and frontend
 regression checklists are archived under [research](research/) as historical
 inputs.
 
+## Query editor responsive presentation, 2026-10-17
+
+The [Browser Mock responsive record](research/query-editor-responsive-browser-acceptance-20261017.md)
+binds the editor's minimum-size, own-width thresholds, short split scrolling,
+completion/undo and appearance checks to `23246d5a`. Refusal and lost-Session
+checks used presentation fixtures. This is frontend evidence; it adds no
+native acceptance and does not cover the future Run page.
+
 ## Query Run lifecycle smoke, 2026-10-17
 
 The first two Query redesign slices (#664 and #665) were exercised through
