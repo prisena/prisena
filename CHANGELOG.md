@@ -5,6 +5,22 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Settle every executed Query with a terminal capture (ADR-0180 decisions
+  10–12). After the drain, whatever its outcome, a Run that collects metrics
+  shuts its Query runtime down first — waiting at most 2 s after the root
+  stream ended, or half the Job's cancel drain — so every task the execution
+  spawned has stopped and its cleanup has run. The Executed phase and the
+  metric inventory are then taken with the plan alive, the plan, context and
+  providers are released, and values are frozen into a Capture Outcome:
+  complete, incomplete (producers still running), partial (canceled or
+  failed), notKept (over budget, freeze failure, or a cancel while keeping)
+  or notCollected. A cancel that arrives after the Results are in and the
+  source Revision is confirmed no longer cancels the Run: it keeps its
+  Results, and the Worker runtime keeps such a Query Succeeded unless its
+  owner was closed or its source revoked. The capture is not delivered yet;
+  the Results frame still carries the bounded V2 plan evidence, now drawn
+  after the barrier.
+
 - Tighten the Run Evidence contract before its first producer adopts it
   (ADR-0181). The frontend reader now accepts a complete segment only with
   the four plan phases in executor order, and requires every Executed node to

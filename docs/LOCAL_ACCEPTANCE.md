@@ -137,7 +137,13 @@ comparison use the off state.
    `PRISENA_BUILD_CONFIG=build-configs/parquet-development.json bun run dev`:
    a statement beginning with `/* prisena-test:hold */` holds until canceled
    and one beginning with `/* prisena-test:fail */` fails
-   ([Building Prisena](BUILD.md#selection)). With the Tool Panel closed,
+   ([Building Prisena](BUILD.md#selection)); these controls bypass the
+   engine. With Collect metrics on, cancel a long real Query instead (for
+   example a three-way self cross join of `data` with an aggregate): it must
+   end Canceled within about 2 s, since the terminal barrier stops its
+   producers before the Worker returns, and the Session's next Run must start
+   normally. A Run that succeeds keeps its Results however late a cancel
+   arrives. With the Tool Panel closed,
    check the Query editor at 400×270: three visible SQL lines and one Current
    Run line, no page or Window scrolling. Check 980×680 with both Side Bars
    open, an Editor Window and short/narrow splits. The page's own width

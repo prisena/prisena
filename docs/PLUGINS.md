@@ -313,14 +313,42 @@ encodes the Run frame within the Job's row, cell and byte bounds.
 
 The shared executor uses the leaf's preparation/drain interface: preparation
 returns a `PlannedRun` holding the actual root and the first three plan
-artifacts; its single drain attempt borrows the owner. Failure, panic or
-cancellation drops the drain future and its stream while the caller retains
-that same plan until explicit teardown. A consumed attempt cannot be retried.
-The Worker preserves cancellation priority and source-Revision validation,
-then drops plan, context and provider owners before synchronously draining the
-Query runtime. This interface does not enable the new full-evidence freezer
-or claim that retaining a plan while waiting for runtime shutdown establishes
-producer quiescence.
+artifacts; its single drain attempt borrows the owner and only drains. A
+consumed attempt cannot be retried. Planning that fails or is canceled leaves
+no owner and no Capture Outcome. However the drain ends — success, execution
+failure, cancel or panic — the owner leaves the Query runtime and the Worker
+settles it outside the runtime (ADR-0180 decisions 10–12,
+`prisena-query::terminal_capture`):
+
+1. The Run's state is decided first. Its Results stand once the drain
+   completed and the source Revision was confirmed; a cancel before that
+   cancels the Run.
+2. With `collect`, the terminal barrier: the Query runtime is shut down on a
+   thread of its own, which drops every task the execution spawned (their
+   cleanup writes run) and joins its workers and blocking work. The capture
+   waits for that until the bound passes — 2 s after the root stream ended,
+   and never more than half the Job's cancel drain.
+3. The owner draws the Executed phase and takes the inventory of its metric
+   handles with the plan alive, so membership is final, then releases the
+   plan, its context and its providers; only then are values frozen.
+4. The Capture Outcome follows: `complete` for a succeeded Run past a proven
+   barrier, `incomplete` (producers still running) when the bound passed
+   first, `partial` for a canceled or failed Run, `notKept` when the budget
+   (64 MiB for now) is exceeded, freezing fails, or the reader canceled a
+   succeeded Run while it was being kept, and `notCollected` with `off`.
+   An ended Run's capture also stops at three quarters of the cancel drain.
+   A panic in an operator's metrics or display is `notKept`, never a Run
+   failure.
+
+A cancel after step 1 stops only the capture: the adapter keeps the Results,
+and the runtime keeps a Query Succeeded when the reader's own cancel arrived
+after its adapter returned them (closing the owner, revocation and shutdown
+still cancel it). With `off` nothing traverses or freezes runtime metrics and
+the Query runtime is dropped after the plan and providers, as before. The
+runtime's shutdown is always joined before the adapter returns. The capture
+is computed but not yet delivered: until the Run Evidence segment transfer
+lands, the Results frame carries the bounded V2 plan evidence, drawn after
+the barrier.
 
 Each Query owns a Tokio runtime for the complete adapter execute call.
 `queryEngine.executorThreads` is frozen in its settings profile
@@ -329,8 +357,9 @@ builder; 2–16 creates that many async worker threads. The calling thread is
 additional, as are nested blocking tasks (the existing maximum of 512 per
 runtime) and result finalization on the main runtime. Dropping the Query
 runtime waits for workers and blocking tasks before returning on every exit,
-so capacity and terminal events still follow drain. There is no background
-shutdown. `targetPartitions` separately configures DataFusion's partitions;
+so capacity and terminal events still follow drain; a collected Run's
+barrier drops it on a thread of its own and joins that thread before the
+adapter returns, so there is no background shutdown either. `targetPartitions` separately configures DataFusion's partitions;
 0 keeps its CPU-count default, even on the current-thread executor. Neither
 setting is a process CPU or thread budget.
 
@@ -632,10 +661,11 @@ it on purpose. The reader keeps every plan phase that arrived complete when
 delivery stops before the fourth. It publishes runtime
 collections only after full validation; complete plan phases remain available
 after interruption with runtime links unavailable.
-No current Worker operation emits these records or calls this freezer or
-reader. The V2 capture and frame limits above remain the implemented runtime
-behavior. The terminal barrier, configured budgets, staging, segment transfer
-and reader adoption follow with their implementations.
+The Worker's terminal capture (above) takes this inventory after its
+barrier and freezes it once the plan is released, but no operation emits the
+records yet: the V2 capture and frame limits above remain the delivered
+runtime behavior. Configured budgets, staging, segment transfer and reader
+adoption follow with their implementations.
 
 The SDK's `document_support.rs` holds the adapter helpers: `encode_open_document`,
 `encode_document_page` and `encode_outline_children` validate and encode,

@@ -411,17 +411,22 @@ error or a dropped drain future leaves the same root with the caller, and
 neither can trigger a second execution. Planning errors have no prepared
 owner; explicit stage and execution-start state distinguish them from an
 interrupted attempt. The Worker handles cancellation and panic separately
-around preparation and drain, and releases the prepared owner before its
-provider/context and runtime teardown. The current V2 success path still
-collects bounded evidence before teardown; this ownership split establishes
-no producer-quiescence or complete-capture proof.
+around preparation and drain. A drained owner is settled outside the
+runtime: with runtime metrics collected, the Query runtime is shut down first
+(on a thread of its own, waited for at most 2 s after the root stream ended,
+or half the cancel drain), so every task the execution spawned is gone; the
+Executed phase and the metric inventory are then taken with the plan alive,
+the plan, context and providers are released, and values are frozen into a
+Capture Outcome (`prisena-query::terminal_capture`, ADR-0180 decisions
+10–12). Off keeps the old order: plan, providers, then runtime.
 Its frozen `executorThreads` defaults to 1 (current-thread);
 2–16 bounds its async workers. Its nested blocking pool has a separate maximum
 of 512; the calling Job thread and main-runtime finalization are additional.
 Query runtime drop drains only its own tasks and joins its own worker/blocking
-threads before the adapter returns on the calling Job thread. The engine
-collects exact-plan metrics and releases all plan/context/stream/provider owners
-before draining its Query runtime. The common runtime checks the authoritative account after execute's blocking
+threads before the adapter returns on the calling Job thread, including the
+barrier's thread. A reader's cancel that reaches a Query after its adapter
+returned the Results leaves the Job Succeeded (the runtime records why each
+Job is canceling: the reader's request, owner release or revocation). The common runtime checks the authoritative account after execute's blocking
 task returns, before result preparation, even when cancellation/error/unwind changes
 the outcome. It then prepares and finalizes the result as a separate step.
 A retained HashJoin plan can hold a reservation; nonzero registrations/reservations or accounting faults

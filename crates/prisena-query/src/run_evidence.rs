@@ -299,6 +299,13 @@ pub struct FreezeFailure {
 }
 
 impl FreezeFailure {
+    /// An operator's display or metrics panicked outside the freezer.
+    pub(crate) fn panicked() -> Self {
+        Self {
+            kind: FreezeFailureKind::FormatterPanicked,
+            at_least_observations: 0,
+        }
+    }
     pub fn kind(&self) -> FreezeFailureKind {
         self.kind
     }
