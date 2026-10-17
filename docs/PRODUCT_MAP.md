@@ -88,6 +88,13 @@ button. Explicit Close still closes it. Every plugin's Run
 uses the shared Run pages; a Run offers Plans and Arrow only when its own
 evidence retained them.
 
+The Query editor keeps three visible SQL lines and one Current Run line in
+the minimum Window with the Tool Panel closed. Its own page width controls what gives way: binding,
+Run name/duration and SQL-changed text below 576px, then the heading and the
+full metrics label below 320px. Run/Cancel and the checkbox stay available;
+full binding and refusal details have keyboard-accessible help. A still
+shorter Pane scrolls the page and remembers its position.
+
 New Run Tabs open after their Session's last Run Tab in the editor's Pane,
 or immediately after the File Tab when there is none. A Run Tab's context
 menu offers counted batch closes for other Runs, Runs to the right, or

@@ -370,6 +370,26 @@ Plugins never see SQL and define no private Run type. Exact bounds and header
 fields are documented in the plugin guide's
 [payloads](PLUGINS.md#payloads-across-the-boundary) section.
 
+The Query editor measures its own page with size container queries. Its
+header keeps the metrics checkbox and Run (or Cancel); its Current Run line
+never wraps, and its SQL surface keeps three visible lines, including 48px
+inside its border with 16px lines in a short page. A 342×147px page fits the
+minimum 400×270 Window without page scrolling when the Tool Panel is closed.
+Only a shorter Pane uses the existing `session-page-scroll` host and its
+route-owned scroll memory; the editor introduces no second scroll owner.
+Below 576px it hides the binding summary and Current Run name/duration and
+reduces the SQL-changed control to its icon. Below 320px it hides the Query
+heading and uses Metrics as the checkbox's visible label; its accessible
+name stays Collect metrics. Full bindings remain in keyboard-accessible help,
+and a refused submission replaces the run line's left status with one
+ellipsized reason and access to the complete diagnostic. Short pages use
+that same compact refusal. A lost Session's Reopen banner flows above its
+retained editor rather than sharing a shrinking grid row.
+The 576px editor breakpoint was calibrated during #659 acceptance: the
+prototype's 420px boundary left no width for the actual English SQL-changed
+label. Resolution D3 permits measured threshold changes; the collapse order
+and the separate Run-page boundaries are unchanged.
+
 Each Query execute call owns its runtime through every exit and synchronous
 shutdown. The shared Worker prepares a `prisena-query::PlannedRun`, which
 owns the actual execution root, the first three plan artifacts and bounded

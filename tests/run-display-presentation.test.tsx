@@ -78,7 +78,7 @@ test("page/result/inline-summary titles use the shared name, retaining the exact
       />
     </I18nProvider>,
   );
-  expect(inline).toContain("<strong>Run 1</strong>");
+  expect(inline).toMatch(/<strong(?:\s[^>]*)?>Run 1<\/strong>/);
 });
 
 test("breadcrumb and navigation labels project the owner's admitted name", () => {

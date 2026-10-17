@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useI18n } from "../../i18n";
 import type {
   InspectorErrorCategory,
+  QueryFailure,
   RunRecord,
   RuntimeMetricsCapture,
   SessionQueryState,
@@ -72,95 +73,140 @@ export function QueryEditor({
   const { t } = useI18n();
   const sourceLabel = sourceName?.trim() || t("query.currentFile");
   const tables = completion.tables.map((table) => table.name);
-  const bindingAria = t("query.bindingAria", { sourceName: sourceLabel });
   const current = query.currentRun;
   const pending = current !== null && runStateIsPending(current.state);
   return (
-    <Panel
-      title={t("query.title")}
-      className="query-editor-panel"
-      presentation="editorSection"
-      collapsible={false}
-      actions={
-        <span className="query-editor-head-actions">
-          <MetricsCheckbox
-            value={query.runtimeMetrics}
-            onChange={onRuntimeMetrics}
+    <div className="query-editor-page">
+      <div className="query-editor-page__content">
+        <Panel
+          title={t("query.title")}
+          className="query-editor-panel"
+          presentation="editorSection"
+          collapsible={false}
+          actions={
+            <span className="query-editor-head-actions">
+              <QueryBinding sourceLabel={sourceLabel} tables={tables} />
+              <MetricsCheckbox
+                value={query.runtimeMetrics}
+                onChange={onRuntimeMetrics}
+              />
+              {/* The page's one action, drawn as every page's actions are. */}
+              <span className="query-editor-actions control-row">
+                {/* One Run at a time per Session: while the Current Run waits or
+                  * runs, Run is its Cancel, and the page has no other. */}
+                {pending && onCancel
+                  ? <RunCancelButton requested={query.cancelRequested} onCancel={onCancel} />
+                  : (
+                    <DataActionButton
+                      kind="run"
+                      busy={query.submitting}
+                      disabled={disabled || pending || !sql.trim()}
+                      title={blockedReason ?? undefined}
+                      onInvoke={() => void onRun(sql)}
+                    />
+                  )}
+              </span>
+            </span>
+          }
+        >
+          {/* A refused submission is not a Run: its reason stays beside Run. */}
+          {query.refusal && <QueryRefusal failure={query.refusal} tables={["data", ...tables]} />}
+          <SqlEditor
+            documentId={sessionId}
+            ariaLabel={t("query.ariaLabel")}
+            compact={compact}
+            value={sql}
+            completion={completion}
+            onChange={onSqlChange}
           />
-          {/* The page's one action, drawn as every page's actions are. */}
-          <span className="query-editor-actions control-row">
-            {/* One Run at a time per Session: while the Current Run waits or
-              * runs, Run is its Cancel, and the page has no other. */}
-            {pending && onCancel
-              ? <RunCancelButton requested={query.cancelRequested} onCancel={onCancel} />
-              : (
-                <DataActionButton
-                  kind="run"
-                  busy={query.submitting}
-                  disabled={disabled || pending || !sql.trim()}
-                  title={blockedReason ?? undefined}
-                  onInvoke={() => void onRun(sql)}
-                />
-              )}
-          </span>
-        </span>
-      }
-    >
-      <div
-        className="query-source-binding"
-        role="note"
-        aria-label={tables.length > 0
-          ? `${bindingAria}. ${t("query.metadataTablesAria", { tables: tables.join(", ") })}`
-          : bindingAria}
-      >
-        <span className="query-source-binding__label">{t("query.tableBinding")}</span>
+          {error && (
+            <div
+              className="query-error"
+              role="alert"
+              data-error-category={errorCategory ?? undefined}
+            >
+              {error}
+            </div>
+          )}
+          <QueryRunLine
+            draft={sql}
+            current={current}
+            refused={query.refusal !== null}
+            runs={query.runs}
+            closableRunTabIds={query.closableRunTabIds}
+            onGoToRun={onGoToRun}
+            onUseRunSql={onUseRunSql}
+            onCloseRunTabs={onCloseRunTabs}
+          />
+        </Panel>
+      </div>
+    </div>
+  );
+}
+
+/** The binding can give up its header space without losing the Session's tables. */
+function QueryBinding({ sourceLabel, tables }: { sourceLabel: string; tables: readonly string[] }) {
+  const { t } = useI18n();
+  const bindingAria = t("query.bindingAria", { sourceName: sourceLabel });
+  const description = tables.length > 0
+    ? `${bindingAria}. ${t("query.metadataTablesAria", { tables: tables.join(", ") })}`
+    : bindingAria;
+  return (
+    <span className="query-editor-binding">
+      <span className="query-editor-binding__summary" title={bindingAria} aria-hidden="true">
         <code>data</code>
-        <span className="query-source-binding__arrow" aria-hidden="true"><WorkbenchIcon name="flow" /></span>
-        <span className="query-source-binding__target">
-          <strong title={sourceLabel}>{sourceLabel}</strong>
-        </span>
-        {tables.length > 0 && (
-          <>
+        <WorkbenchIcon name="flow" />
+        <span>{sourceLabel}</span>
+      </span>
+      <Popover
+        contentClassName="query-binding-popover"
+        ariaLabel={t("query.bindingHelp")}
+        trigger={(
+          <button type="button" className="control-button query-binding-help"
+            aria-label={t("query.bindingHelp")} aria-description={description} title={description}>
+            <WorkbenchIcon name="more" />
+          </button>
+        )}
+      >
+        <div className="query-source-binding" role="note" aria-label={description}>
+          <span className="query-source-binding__label">{t("query.tableBinding")}</span>
+          <code>data</code>
+          <span className="query-source-binding__arrow" aria-hidden="true"><WorkbenchIcon name="flow" /></span>
+          <span className="query-source-binding__target"><strong title={sourceLabel}>{sourceLabel}</strong></span>
+          {tables.length > 0 && <>
             <span className="query-source-binding__label">{t("query.metadataTables")}</span>
             <span className="query-source-binding__tables" data-query-tables={tables.join(" ")}>
               {tables.map((table) => <code key={table}>{table}</code>)}
             </span>
-          </>
-        )}
+          </>}
+        </div>
+      </Popover>
+    </span>
+  );
+}
+
+/** One alert moves into the run line at narrow widths; its details stay reachable. */
+function QueryRefusal({ failure, tables }: { failure: QueryFailure; tables: readonly string[] }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const headline = failure.code === "queryPlanningFailed" ? t("query.failurePlanningHeadline")
+    : failure.code === "workerLost" ? t("query.refusedWorkerLostHeadline") : failure.message;
+  const fullReason = failure.diagnostic ? `${headline}\n${failure.diagnostic.message}` : headline;
+  return (
+    <div className="query-refusal" title={fullReason}>
+      <div className="query-refusal__alert" aria-hidden={open || undefined}>
+        <QueryFailureAlert failure={failure} tables={tables} refused />
       </div>
-      {/* A refused submission is not a Run: its reason stays beside Run. */}
-      {query.refusal && (
-        <div className="query-refusal">
-          <QueryFailureAlert failure={query.refusal} tables={["data", ...tables]} refused />
-        </div>
-      )}
-      <SqlEditor
-        documentId={sessionId}
-        ariaLabel={t("query.ariaLabel")}
-        compact={compact}
-        value={sql}
-        completion={completion}
-        onChange={onSqlChange}
-      />
-      {error && (
-        <div
-          className="query-error"
-          role="alert"
-          data-error-category={errorCategory ?? undefined}
-        >
-          {error}
-        </div>
-      )}
-      <QueryRunLine
-        draft={sql}
-        current={current}
-        runs={query.runs}
-        closableRunTabIds={query.closableRunTabIds}
-        onGoToRun={onGoToRun}
-        onUseRunSql={onUseRunSql}
-        onCloseRunTabs={onCloseRunTabs}
-      />
-    </Panel>
+      <Popover open={open} onOpenChange={setOpen} contentClassName="query-refusal-popover"
+        ariaLabel={t("query.failureDetails")} trigger={(
+          <button type="button" className="control-button query-refusal__details"
+            aria-label={t("query.failureDetails")} title={fullReason}>
+            <WorkbenchIcon name="more" />
+          </button>
+        )}>
+        <QueryFailureAlert failure={failure} tables={tables} refused />
+      </Popover>
+    </div>
   );
 }
 
@@ -178,7 +224,8 @@ function MetricsCheckbox({ value, onChange }: {
         aria-label={t("query.collectMetrics")}
         onChange={(event) => onChange?.(event.target.checked ? "collect" : "off")}
       />
-      <span>{t("query.collectMetrics")}</span>
+      <span className="query-metrics-check__full" aria-hidden="true">{t("query.collectMetrics")}</span>
+      <span className="query-metrics-check__short" aria-hidden="true">{t("query.metricsShort")}</span>
     </label>
   );
 }
@@ -187,9 +234,10 @@ function MetricsCheckbox({ value, onChange }: {
  * The Current Run on one line: its state, the way to its page while its Tab
  * is open, whether the draft moved on from it, and the Runs menu.
  */
-function QueryRunLine({ draft, current, runs, closableRunTabIds, onGoToRun, onUseRunSql, onCloseRunTabs }: {
+function QueryRunLine({ draft, current, refused, runs, closableRunTabIds, onGoToRun, onUseRunSql, onCloseRunTabs }: {
   draft: string;
   current: RunRecord | null;
+  refused: boolean;
   runs: readonly RunRecord[];
   closableRunTabIds: readonly string[];
   onGoToRun?(runId: string): void;
@@ -198,19 +246,19 @@ function QueryRunLine({ draft, current, runs, closableRunTabIds, onGoToRun, onUs
 }) {
   const { t, formats } = useI18n();
   return (
-    <div className="query-run-line" role="group" aria-label={t("query.runLineAria")}>
+    <div className={cx("query-run-line", refused && "has-refusal")} role="group" aria-label={t("query.runLineAria")}>
       {current === null ? (
         <span className="query-run-line__idle">{t("query.noRunYet")}</span>
       ) : (
         <>
           <span className={cx("query-run-line__status", `is-${current.state}`)} role="status" aria-live="polite">
             <RunStateLight state={current.state} />
-            <strong>{t("run.ordinalName", { ordinal: formats.number(current.displayOrdinal) })}</strong>
-            <span className="query-run-line__state">{t(runStateLabel(current.state))}</span>
+            <strong className="query-run-line__name">{t("run.ordinalName", { ordinal: formats.number(current.displayOrdinal) })}</strong>
+            <span className="query-run-line__state" title={t(runStateLabel(current.state))}>{t(runStateLabel(current.state))}</span>
             <RunStatusFacts durationMs={current.durationMs} />
           </span>
           {current.tabId !== null && onGoToRun && (
-            <button type="button" className="control-button" onClick={() => onGoToRun(current.runId)}>
+            <button type="button" className="control-button query-run-line__go" onClick={() => onGoToRun(current.runId)}>
               {t("query.goToRun", { ordinal: formats.number(current.displayOrdinal) })}
             </button>
           )}
@@ -219,7 +267,6 @@ function QueryRunLine({ draft, current, runs, closableRunTabIds, onGoToRun, onUs
           )}
         </>
       )}
-      <span className="query-run-line__spacer" />
       <RunsMenu runs={runs} closableRunTabIds={closableRunTabIds}
         onGoToRun={onGoToRun} onUseRunSql={onUseRunSql} onCloseRunTabs={onCloseRunTabs} />
     </div>
@@ -305,9 +352,11 @@ function RunsMenu({ runs, closableRunTabIds, onGoToRun, onUseRunSql, onCloseRunT
       contentClassName="query-runs-menu"
       ariaLabel={t("query.runsMenuAria")}
       trigger={
-        <button type="button" className="control-button query-runs-menu__trigger" aria-haspopup="dialog">
+        <button type="button" className="control-button query-runs-menu__trigger" aria-haspopup="dialog"
+          aria-label={t("query.runsMenu", { count: formats.number(runs.length) })}
+          title={t("query.runsMenu", { count: formats.number(runs.length) })}>
           <span className="codicon codicon-history" aria-hidden="true" />
-          <span>{t("query.runsMenu", { count: formats.number(runs.length) })}</span>
+          <span className="query-runs-menu__label">{t("query.runsMenu", { count: formats.number(runs.length) })}</span>
           <WorkbenchIcon name="chevronDown" />
         </button>
       }

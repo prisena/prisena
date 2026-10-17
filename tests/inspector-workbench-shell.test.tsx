@@ -634,26 +634,26 @@ describe("Inspector Workbench shell", () => {
     const markup = renderOne(session("session-single-file-query", { root: "query" }));
     const tables = (mockOverview.queryTables ?? []).map((table) => table.name);
     expect(tables).toEqual(["row_groups", "column_chunks", "pages"]);
-    const binding = labelled(markup, `Table data represents the current file ${mockOverview.sourceName}. `
-      + `Tables ${tables.join(", ")} hold the metadata this Session retained; reading them reads nothing from the file`);
+    const description = `Table data represents the current file ${mockOverview.sourceName}. `
+      + `Tables ${tables.join(", ")} hold the metadata this Session retained; reading them reads nothing from the file`;
+    const query = elements(markup, (tag) => tag.startsWith("<section") && tag.includes("query-editor-panel"))[0]!;
+    const binding = elementWith(query, "class", "query-editor-binding__summary");
 
     // A plain heading over the query box: the editor is the whole page, so
     // there is nothing to fold it into and no disclosure beside its title.
-    const header = markup.slice(markup.indexOf("query-editor-panel"), markup.indexOf('class="query-source-binding"'));
-    expect(header).toContain("<h2>Single-file query</h2>");
+    const header = elementWith(query, "class", "panel__header");
+    expect(header).toContain("<h2>Query</h2>");
     expect(header).not.toContain("data-panel-disclosure");
-    expect(header).not.toContain("aria-expanded");
-    expect(binding).toContain('role="note"');
-    expect(binding).toContain("Table binding");
     expect(binding).toContain("<code>data</code>");
     expect(binding).toContain(mockOverview.sourceName);
     // The binding states what `data` is; it does not explain it (ADR-0175).
     expect(binding).not.toContain("Current file Revision");
     expect(header).not.toContain("fully drained");
-    // The tables the Open stated beside `data` are named under it.
-    expect(binding).toContain("Metadata tables");
-    expect(binding).toContain(`data-query-tables="${tables.join(" ")}"`);
-    for (const table of tables) expect(binding).toContain(`<code>${table}</code>`);
+    // The compact header's help keeps the complete binding and retained
+    // metadata names available even when its explanatory row gives way.
+    const help = labelled(header, "Query table bindings");
+    expect(help).toContain(`aria-description="${description}"`);
+    expect(help).toContain(`title="${description}"`);
   });
 
   test("lists the document's own pages in the Outline and marks the current one", () => {
