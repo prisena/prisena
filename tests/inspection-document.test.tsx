@@ -1544,6 +1544,7 @@ const workspaceActions: InspectorWorkspaceActions = {
   activatePane() {},
   activateTab() {},
   async closeTab() {},
+  async closeRunningRunTab() {},
   moveTab() {},
   splitTab() {},
   movePaneGroup() {},

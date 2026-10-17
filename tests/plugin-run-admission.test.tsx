@@ -23,6 +23,7 @@ import {
 } from "./pluginRunFixtures";
 import { mockQueryRun, recordedQueryRun } from "./tabularFixtures";
 import { sourceOnlyPlugin } from "./sourceOnlyPlugin";
+import { acceptRun, runTabOf, submitRun } from "./runFixtures";
 
 const full = BUNDLED_PLUGINS[0]!;
 // Synthetic second producers of the same target; no repository manifest
@@ -46,9 +47,9 @@ function opened(sessionId = "session-a", worker: WorkerPresentationBinding | nul
   });
 }
 
-function running(state: InspectorWorkspaceState, sessionId = "session-a", attemptId = "attempt-1") {
-  return reduce(state, { type: "run/started", sessionId, tabId: sessionId,
-    execution: { sql: "SELECT 1", startedAtMillis: 0, attemptId } });
+/** A Run submitted from the Session's editor and accepted under `runId`. */
+function running(state: InspectorWorkspaceState, sessionId = "session-a", attemptId = "attempt-1", runId = `run-${attemptId}`) {
+  return acceptRun(submitRun(state, sessionId, { attemptId, sql: "SELECT 1" }), sessionId, { attemptId, runId });
 }
 
 function runTabs(state: InspectorWorkspaceState) {
@@ -70,35 +71,33 @@ describe("the Workbench admits a Run only from its Session's frozen producer", (
     let state = reduce(opened(), { type: "session/opened", placement: "current", session: {
       overview: { ...mockOverview, sessionId: "session-b", worker: producer },
       openedAt: "2026-09-25T00:01:00Z" } });
-    state = running(state, "session-b", "attempt-b");
-    const both = running(state, "session-a", "attempt-a");
+    state = running(state, "session-b", "attempt-b", "run-b");
+    const both = running(state, "session-a", "attempt-a", "run-a");
     expect(both).not.toBe(state);
-    expect(both.tabs["session-a"]?.kind === "file"
-      && both.tabs["session-a"].queryProgress?.attemptId).toBe("attempt-a");
-    expect(both.tabs["session-b"]?.kind === "file"
-      && both.tabs["session-b"].queryProgress?.attemptId).toBe("attempt-b");
+    expect(both.sessions["session-a"]?.inFlight?.attemptId).toBe("attempt-a");
+    expect(both.sessions["session-b"]?.inFlight?.attemptId).toBe("attempt-b");
 
     const completed = reduce(both, { type: "run/succeeded", sessionId: "session-a",
-      tabId: "session-a", attemptId: "attempt-a", query: mockParquetPluginRun("run-a") });
-    expect(completed.sessions["session-a"]?.latestRun?.runId).toBe("run-a");
-    expect(completed.tabs["session-b"]?.kind === "file"
-      && completed.tabs["session-b"].queryProgress?.attemptId).toBe("attempt-b");
+      attemptId: "attempt-a", query: mockParquetPluginRun("run-a") });
+    expect(runTabOf(completed, "run-a")).toMatchObject({ run: { runId: "run-a" } });
+    expect(completed.sessions["session-b"]?.inFlight?.attemptId).toBe("attempt-b");
     const canceled = reduce(completed, { type: "run/canceled", sessionId: "session-b",
-      tabId: "session-b", attemptId: "attempt-b" });
-    expect(canceled.sessions["session-a"]?.latestRun?.runId).toBe("run-a");
-    expect(canceled.tabs["session-b"]?.kind === "file"
-      && canceled.tabs["session-b"].queryProgress).toBeUndefined();
+      attemptId: "attempt-b", endedAtMillis: null });
+    expect(runTabOf(canceled, "run-a")).toBe(runTabOf(completed, "run-a"));
+    expect(canceled.sessions["session-b"]?.inFlight).toBeNull();
+    expect(runTabOf(canceled, "run-b")).toMatchObject({ execution: { state: "canceled" }, run: null });
   });
 
-  test("another producer's or a producer-less Run publishes nothing", () => {
-    const started = running(opened());
+  test("another producer's or a producer-less Run publishes no evidence", () => {
+    const started = running(opened(), "session-a", "attempt-1", "run-1");
     const publish = (query: QueryRun) => reduce(started, { type: "run/succeeded",
-      sessionId: "session-a", tabId: "session-a", attemptId: "attempt-1", query });
-    const foreign = parquetPluginRun({ ...mockQueryRun, runId: "run-foreign" }, COUNT_PROVIDER);
+      sessionId: "session-a", attemptId: "attempt-1", query });
+    const foreign = parquetPluginRun({ ...mockQueryRun, runId: "run-1" }, COUNT_PROVIDER);
     expect(publish(foreign)).toBe(started);
-    expect(publish({ ...mockQueryRun, runId: "run-producerless" })).toBe(started);
-    expect(runTabs(started)).toHaveLength(0);
-    expect(started.sessions["session-a"]?.latestRun ?? null).toBeNull();
+    expect(publish({ ...mockQueryRun, runId: "run-1" })).toBe(started);
+    // The accepted Run keeps its Tab, still waiting, with no evidence.
+    expect(runTabs(started)).toHaveLength(1);
+    expect(runTabOf(started, "run-1")).toMatchObject({ execution: { state: "queued" }, run: null });
   });
 
   test("a Query-less producer offers no Run while producer-less Sessions keep producer-less Runs", () => {
@@ -121,12 +120,14 @@ describe("the Workbench admits a Run only from its Session's frozen producer", (
     const overview = { ...mockOverview, sessionId: "session-seeded", worker: producer };
     const shared = createInspectorWorkspaceState(overview, mockQueryRun);
     expect(runTabs(shared)).toHaveLength(0);
-    expect(shared.sessions["session-seeded"]?.latestRun ?? null).toBeNull();
+    expect(shared.sessions["session-seeded"]?.runs).toEqual([]);
     const privateRun = mockParquetPluginRun("run-seeded");
     const seeded = createInspectorWorkspaceState(overview, privateRun);
     const [tab] = runTabs(seeded);
     expect(tab?.kind === "run" && tab.run).toEqual({ ...privateRun, displayOrdinal: 1 });
-    expect(seeded.sessions["session-seeded"]?.latestRun).toBe(tab?.kind === "run" ? tab.run : null);
+    expect(seeded.sessions["session-seeded"]?.runs.map((record) => record.runId)).toEqual(["run-seeded"]);
+    // The seed lands on its File Tab, its Run one Tab away.
+    expect(seeded.panes["pane-1"]?.activeTabId).toBe("session-seeded");
     const { worker: _producer, ...withoutProducer } = overview;
     const producerless = createInspectorWorkspaceState(withoutProducer, mockQueryRun);
     expect(runTabs(producerless)).toHaveLength(1);
@@ -137,41 +138,45 @@ describe("the Workbench admits a Run only from its Session's frozen producer", (
     state = reduce(state, { type: "session/opened", placement: "current", session: {
       overview: { ...mockOverview, sessionId: "session-b", worker: producer },
       openedAt: "2026-09-25T00:01:00Z" } });
-    state = running(state, "session-a", "attempt-a");
+    state = running(state, "session-a", "attempt-a", "run-a");
     const run = mockParquetPluginRun("run-a");
     // The accepted Query belongs to Session A; nothing may land in Session B.
-    expect(reduce(state, { type: "run/succeeded", sessionId: "session-b", tabId: "session-b",
+    expect(reduce(state, { type: "run/succeeded", sessionId: "session-b",
       attemptId: "attempt-a", query: run })).toBe(state);
-    expect(reduce(state, { type: "run/succeeded", sessionId: "session-a", tabId: "session-b",
-      attemptId: "attempt-a", query: run })).toBe(state);
-    expect(reduce(state, { type: "run/succeeded", sessionId: "session-a", tabId: "session-a",
+    expect(reduce(state, { type: "run/succeeded", sessionId: "session-a",
       attemptId: "attempt-stale", query: run })).toBe(state);
+    // Another Job's Run cannot land in this Run's Tab.
+    expect(reduce(state, { type: "run/succeeded", sessionId: "session-a",
+      attemptId: "attempt-a", query: mockParquetPluginRun("run-other") })).toBe(state);
 
     const canceled = reduce(state, { type: "run/canceled", sessionId: "session-a",
-      tabId: "session-a", attemptId: "attempt-a" });
+      attemptId: "attempt-a", endedAtMillis: null });
     expect(canceled.runningSessionIds).toEqual([]);
-    expect(reduce(canceled, { type: "run/succeeded", sessionId: "session-a", tabId: "session-a",
+    expect(reduce(canceled, { type: "run/succeeded", sessionId: "session-a",
       attemptId: "attempt-a", query: run })).toBe(canceled);
 
-    const failed = reduce(running(canceled, "session-a", "attempt-b"), { type: "run/failed",
-      sessionId: "session-a", tabId: "session-a", attemptId: "attempt-b", error: queryFailureFromError("boom") });
-    expect(reduce(failed, { type: "run/succeeded", sessionId: "session-a", tabId: "session-a",
+    const failed = reduce(running(canceled, "session-a", "attempt-b", "run-b"), { type: "run/failed",
+      sessionId: "session-a", attemptId: "attempt-b", error: queryFailureFromError("boom"), endedAtMillis: null });
+    expect(reduce(failed, { type: "run/succeeded", sessionId: "session-a",
       attemptId: "attempt-b", query: mockParquetPluginRun("run-b") })).toBe(failed);
-    expect(runTabs(failed)).toHaveLength(0);
+    // Each accepted Run kept its own Tab, and neither holds evidence.
+    expect(runTabs(failed).map((tab) => tab.kind === "run" && [tab.execution.state, tab.run])).toEqual([
+      ["canceled", null], ["failed", null],
+    ]);
   });
 
   test("a newer Run leaves the older Run Tab's snapshot and pages untouched", () => {
     const older = mockParquetPluginRun("run-older");
     const newer = mockParquetPluginRun("run-newer", { totalRows: 7,
       planEvidence: { ...mockQueryRun.planEvidence, artifacts: [] } });
-    let state = reduce(running(opened(), "session-a", "attempt-1"), { type: "run/succeeded",
-      sessionId: "session-a", tabId: "session-a", attemptId: "attempt-1", query: older });
+    let state = reduce(running(opened(), "session-a", "attempt-1", "run-older"), { type: "run/succeeded",
+      sessionId: "session-a", attemptId: "attempt-1", query: older });
     const [first] = runTabs(state);
     if (first?.kind !== "run") throw new Error("Missing older Run Tab");
     state = reduce(state, { type: "tab/navigate", sourceTabId: first.id, route: { root: "run",
       page: "plans" } });
-    state = reduce(running(state, "session-a", "attempt-2"), { type: "run/succeeded",
-      sessionId: "session-a", tabId: "session-a", attemptId: "attempt-2", query: newer });
+    state = reduce(running(state, "session-a", "attempt-2", "run-newer"), { type: "run/succeeded",
+      sessionId: "session-a", attemptId: "attempt-2", query: newer });
     const tabs = runTabs(state);
     expect(tabs).toHaveLength(2);
     const oldTab = state.tabs[first.id];
@@ -180,8 +185,8 @@ describe("the Workbench admits a Run only from its Session's frozen producer", (
     expect(oldTab.run).toEqual({ ...older, displayOrdinal: 1 });
     expect(offeredRunPages(oldTab.run)).toContain("plans");
     expect(oldTab.route).toEqual({ root: "run", page: "plans" });
-    expect(state.sessions["session-a"]?.latestRun).toEqual({ ...newer, displayOrdinal: 2 });
     const newTab = tabs.find(tab => tab.id !== first.id);
+    expect(newTab?.kind === "run" && newTab.run).toEqual({ ...newer, displayOrdinal: 2 });
     expect(newTab?.kind === "run" && offeredRunPages(newTab.run)).not.toContain("plans");
   });
 });
@@ -190,16 +195,17 @@ describe("Browser Mock publishes its recorded Run as the Session's producer", ()
   test("a Parquet Session receives the recorded Worker Run tagged with its producer", async () => {
     const overview = freshMockOverview(mockOverview);
     expect(overview.worker?.workerGroupId).toBe(PARQUET_PROVIDER_ID);
-    const run = await inspectorApi.runQuery(overview.sessionId, "SELECT 1");
+    const run = await inspectorApi.runQuery(overview.sessionId,
+      { sql: "SELECT 1", captureProfile: { runtimeMetrics: "collect" } });
     expect(run.providerId).toBe(PARQUET_PROVIDER_ID);
     expect(run.sql).toBe("SELECT 1");
     expect(run.table.numRows).toBe(recordedQueryRun.table.numRows);
     expect(run.planEvidence.origin).toBe("browserMock");
     let state = reduce(createInspectorWorkspaceState(), { type: "session/opened",
       placement: "current", session: { overview, openedAt: overview.modifiedAt } });
-    state = running(state, overview.sessionId, "attempt-mock");
+    state = running(state, overview.sessionId, "attempt-mock", run.runId);
     state = reduce(state, { type: "run/succeeded", sessionId: overview.sessionId,
-      tabId: overview.sessionId, attemptId: "attempt-mock", query: run });
+      attemptId: "attempt-mock", query: run });
     expect(runTabs(state)).toHaveLength(1);
 
     const { worker: _producer, ...standalone } = overview;

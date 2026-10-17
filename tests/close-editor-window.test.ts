@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { mockOverview } from "./documentFixtures";
 import { mockQueryRun } from "./tabularFixtures";
+import { acceptRun, completeRun, runTabOf, submitRun } from "./runFixtures";
+import { driveWorkspaceSources } from "./workspaceFixtures";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
 import { closeEditorWindowTabs } from "../src/workbench/closeEditorWindow";
 import { editorWindowTabIds } from "../src/workbench/editorWindowState";
@@ -13,7 +15,7 @@ function workspaceWithWindow(): InspectorWorkspaceState {
   for (const id of ["a", "b", "c", "main"]) {
     state = reduce(state, { type: "session/opened", placement: "current", session: {
       overview: { ...mockOverview, sessionId: id, sourcePath: `/data/${id}.parquet` },
-      openedAt: mockOverview.modifiedAt, queryDraft: "SELECT 1", latestRun: mockQueryRun,
+      openedAt: mockOverview.modifiedAt, queryDraft: "SELECT 1",
     } });
   }
   state = reduce(state, { type: "editor-window/detach", tabId: "a", windowId: "editor-1" });
@@ -83,4 +85,34 @@ test("an unknown or already released window asks nothing to close", async () => 
   expect(asked).toEqual([]);
   expect(returned).toEqual(["editor-9"]);
   expect(reduce(state, { type: "editor-window/return", windowId: "editor-9" })).toBe(state);
+});
+
+test("closing an Editor Window by hand sends a running Run's Tab back without asking or canceling", async () => {
+  let state = reduce(createInspectorWorkspaceState(), { type: "session/opened", placement: "current", session: {
+    overview: { ...mockOverview, sessionId: "source" }, openedAt: mockOverview.modifiedAt, queryDraft: "SELECT 1",
+  } });
+  state = completeRun(state, "source", { ...mockQueryRun, runId: "ended" }, { attemptId: "attempt-ended" });
+  state = acceptRun(submitRun(state, "source", { attemptId: "attempt-running" }), "source", {
+    attemptId: "attempt-running", runId: "running",
+  });
+  const ended = runTabOf(state, "ended")!;
+  const running = runTabOf(state, "running")!;
+  state = reduce(state, { type: "editor-window/detach", tabId: ended.id, windowId: "editor-1" });
+  state = reduce(state, { type: "editor-window/move-tab", tabId: running.id, windowId: "editor-1" });
+  const h = driveWorkspaceSources(state);
+  await closeEditorWindowTabs("editor-1", {
+    read: h.state,
+    closeTab: h.actions.closeTab,
+    returnRemaining: (windowId) => { h.dispatch({ type: "editor-window/return", windowId }); },
+  });
+  const after = h.state();
+  // The ended Run's Tab closed with its window; its record stays.
+  expect(after.tabs[ended.id]).toBeUndefined();
+  expect(after.sessions.source?.runs.find((record) => record.runId === "ended")?.tabId).toBeNull();
+  // The running one came back to the main window, still running.
+  expect(findTabPaneId(after, running.id)).not.toBeNull();
+  expect(editorWindowTabIds(after, "editor-1")).toEqual([]);
+  expect(runTabOf(after, "running")?.execution.state).toBe("queued");
+  expect(runTabOf(after, "running")?.execution.cancelRequested).toBeFalsy();
+  expect(after.sessions.source?.inFlight?.runId).toBe("running");
 });

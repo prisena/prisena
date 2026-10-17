@@ -369,7 +369,7 @@ describe("live reads while the Session's own Query runs", () => {
   test("are refused with a typed reason before any native call, while retained projections still run", async () => {
     respond = livePage;
     const h = harness();
-    expect(h.dispatch({ type: "run/started", sessionId: h.sessionId, tabId: h.tabId })).toBe(true);
+    expect(h.dispatch({ type: "run/submitted", sessionId: h.sessionId, tabId: h.tabId, attemptId: "attempt-io", input: { sql: "SELECT 1", captureProfile: { runtimeMetrics: "collect" } }, submittedAtMillis: null })).toBe(true);
 
     // The Page still projects from retained evidence; its detail read is
     // refused, and the page keeps its projection and says why.
@@ -404,7 +404,7 @@ describe("live reads while the Session's own Query runs", () => {
     expect(calls.at(-1)?.[1]).toBe("parquet.row-groups");
 
     // Once the Query ends the same reads run, and replace the refusal.
-    expect(h.dispatch({ type: "run/failed", sessionId: h.sessionId, tabId: h.tabId, error: queryFailureFromError("canceled in this test") })).toBe(true);
+    expect(h.dispatch({ type: "run/failed", sessionId: h.sessionId, attemptId: "attempt-io", error: queryFailureFromError("canceled in this test"), endedAtMillis: null })).toBe(true);
     await h.io.readPreview(h.sessionId, h.tabId, "page:0:0:1", { kind: "block", blockIndex: rowsIndex }, 0);
     expect(calls.at(-1)?.[0]).toBe("rows");
     expect(h.tab().preview?.rows.refusal).toBeUndefined();
@@ -471,7 +471,7 @@ describe("Outline listings and custom block reads", () => {
     }
     await expect(h.io.readDocumentBytes(h.sessionId, h.tabId, { ...view, read: undefined }, 0)).rejects.toThrow("cannot read");
     // While the Session's Query runs, the read is refused, never sent.
-    expect(h.dispatch({ type: "run/started", sessionId: h.sessionId, tabId: h.tabId })).toBe(true);
+    expect(h.dispatch({ type: "run/submitted", sessionId: h.sessionId, tabId: h.tabId, attemptId: "attempt-io", input: { sql: "SELECT 1", captureProfile: { runtimeMetrics: "collect" } }, submittedAtMillis: null })).toBe(true);
     const refused = await h.io.readDocumentBytes(h.sessionId, h.tabId, view, 0).then(() => null, (error: unknown) => error);
     expect(refused).toBeInstanceOf(DocumentReadRefusedError);
     expect(asked).toHaveLength(1);
@@ -598,16 +598,12 @@ describe("the read the Preview Tool makes while the reader sees it (ADR-0179)", 
 
   test("asks nothing while the Session's Query runs, recording no refusal, and reads once it ends", async () => {
     const h = harness();
-    expect(h.dispatch({ type: "run/started", sessionId: h.sessionId, tabId: h.tabId })).toBe(true);
+    expect(h.dispatch({ type: "run/submitted", sessionId: h.sessionId, tabId: h.tabId, attemptId: "attempt-io", input: { sql: "SELECT 1", captureProfile: { runtimeMetrics: "collect" } }, submittedAtMillis: null })).toBe(true);
     await h.io.ensurePreview(h.sessionId, h.tabId);
     expect(calls).toEqual([]);
     expect(h.tab().preview).toBeNull();
-    // A failed Query presents itself on the Tab's Query route; back on the
-    // page, the Tool reads.
-    expect(h.dispatch({ type: "run/failed", sessionId: h.sessionId, tabId: h.tabId, error: queryFailureFromError("done") })).toBe(true);
-    await h.io.ensurePreview(h.sessionId, h.tabId);
-    expect(calls).toEqual([]);
-    h.io.navigate(h.tabId, h.route("overview"));
+    // Once the Query ends the Tab stays where it was, and the Tool reads.
+    expect(h.dispatch({ type: "run/failed", sessionId: h.sessionId, attemptId: "attempt-io", error: queryFailureFromError("done"), endedAtMillis: null })).toBe(true);
     await h.io.ensurePreview(h.sessionId, h.tabId);
     expect(readIds()).toEqual(["parquet.preview"]);
   });
@@ -714,14 +710,14 @@ describe("a page's detail read (ADR-0160)", () => {
 
   test("the Session's running Query refuses it before any call; it runs when the page is next shown", async () => {
     const h = harness();
-    expect(h.dispatch({ type: "run/started", sessionId: h.sessionId, tabId: h.tabId })).toBe(true);
+    expect(h.dispatch({ type: "run/submitted", sessionId: h.sessionId, tabId: h.tabId, attemptId: "attempt-io", input: { sql: "SELECT 1", captureProfile: { runtimeMetrics: "collect" } }, submittedAtMillis: null })).toBe(true);
     openPage(h);
     await settle();
     // The retained projection still runs; the live detail read waits.
     expect(readIds()).toEqual(["parquet.pages"]);
     expect(h.session().document.pages["page:0:0:1"])
       .toMatchObject({ status: "failed", detail: true, refusal: "queryRunning" });
-    expect(h.dispatch({ type: "run/failed", sessionId: h.sessionId, tabId: h.tabId, error: queryFailureFromError("done") })).toBe(true);
+    expect(h.dispatch({ type: "run/failed", sessionId: h.sessionId, attemptId: "attempt-io", error: queryFailureFromError("done"), endedAtMillis: null })).toBe(true);
     revisit(h);
     await settle();
     expect(readIds()).toEqual(["parquet.pages", "parquet.page-introspect"]);

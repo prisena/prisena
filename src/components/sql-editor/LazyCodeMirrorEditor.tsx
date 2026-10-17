@@ -1,7 +1,9 @@
 import { lazy, type ComponentType } from "react";
 import type { SessionCodeMirrorEditorProps } from "./SessionCodeMirrorEditor";
+export { notePriorSqlDraft } from "./sqlDraftHistory";
 
 let releaseLoadedDocument: ((documentId: string) => void) | null = null;
+let requestLoadedFocus: ((documentId: string) => void) | null = null;
 let loadedEditor: ComponentType<SessionCodeMirrorEditorProps> | null = null;
 let editorModulePromise: ReturnType<typeof importEditorModule> | null = null;
 
@@ -13,6 +15,7 @@ function loadEditorModule() {
   editorModulePromise ??= importEditorModule().then((module) => {
     loadedEditor = module.SessionCodeMirrorEditor;
     releaseLoadedDocument = module.releaseCodeMirrorDocument;
+    requestLoadedFocus = module.requestSqlEditorFocus;
     return module;
   });
   return editorModulePromise;
@@ -36,4 +39,10 @@ export function preloadSqlEditor() {
 /** Does not load the editor chunk solely to release a document that cannot exist. */
 export function releaseSqlEditorDocument(documentId: string) {
   releaseLoadedDocument?.(documentId);
+}
+
+/** Put the cursor in one Session's SQL editor once it is drawn (Edit SQL). */
+export function focusSqlEditor(documentId: string) {
+  if (requestLoadedFocus) requestLoadedFocus(documentId);
+  else void loadEditorModule().then((module) => module.requestSqlEditorFocus(documentId));
 }

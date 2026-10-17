@@ -18,7 +18,11 @@ fn ms(d: Duration) -> f64 {
     d.as_secs_f64() * 1000.0
 }
 fn payload(sql: &str) -> PrivateFormatPayload {
-    PrivateFormatPayload::new(serde_json::to_vec(&json!({"sql":sql})).unwrap()).unwrap()
+    PrivateFormatPayload::new(
+        serde_json::to_vec(&json!({"sql":sql,"captureProfile":{"runtimeMetrics":"collect"}}))
+            .unwrap(),
+    )
+    .unwrap()
 }
 fn terminal(s: &JobSnapshot) -> bool {
     matches!(

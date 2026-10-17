@@ -11,9 +11,11 @@ import type {
   InspectionTabBinding,
   PaneId,
   QueryRun,
+  QueryRunExecution,
   RunRoutePage,
   SessionActions,
   SessionBusy,
+  SessionQueryState,
   SessionUiState,
   WorkspaceEntryBinding,
   WorkspaceEntryCollectionBinding,
@@ -26,9 +28,11 @@ import { documentPageIdOfRoute } from "../formats/frontend/documentModel";
 import { documentHasPendingReads, EMPTY_TAB_ROWS, type DocumentSessionState } from "./documentState";
 import { getLeafPaneIds } from "./layoutTree";
 import { offeredRunPages } from "./runPages";
+import { runStateIsPending } from "./runRecords";
 import {
   createEmptyWorkspaceEntryCollection,
   isSessionTab,
+  sessionIsLive,
   tabSessionId,
   workspaceCollectionKey,
   type GenerationTabState,
@@ -46,9 +50,10 @@ export interface ProjectedInspectionSession {
   route: InspectionRoute;
   document: DocumentSessionView;
   runSnapshot: QueryRun | null;
+  runExecution: QueryRunExecution | null;
   runPages: readonly RunRoutePage[] | null;
   producer: InspectionSessionBinding["producer"];
-  latestRun: InspectionSessionBinding["latestRun"];
+  query: SessionQueryState;
   ui: SessionUiState;
 }
 
@@ -147,6 +152,25 @@ export function findWorkspaceActivationSession(
   return null;
 }
 
+/**
+ * A live Session of this exact Revision that only Run Tabs still reference:
+ * an ordinary Explorer open gives it its File Tab back (ADR-0180 decision 4).
+ */
+export function findRunOnlyActivationSession(
+  state: InspectorWorkspaceState,
+  sessionIds: readonly string[],
+  sourceRevision: string,
+): string | null {
+  for (const sessionId of sessionIds) {
+    const session = state.sessions[sessionId];
+    if (!session || session.closeRequest || !sessionIsLive(session)
+      || session.overview.sourceRevision !== sourceRevision) continue;
+    const tabs = Object.values(state.tabs).filter((tab) => tabSessionId(tab) === sessionId);
+    if (tabs.length > 0 && tabs.every((tab) => tab.kind === "run")) return sessionId;
+  }
+  return null;
+}
+
 export function getPaneState(
   state: InspectorWorkspaceState,
   paneId: PaneId,
@@ -197,6 +221,22 @@ export function sessionTabReferenceCount(
   return Object.values(state.tabs).filter(
     (tab) => tabSessionId(tab) === sessionId,
   ).length;
+}
+
+/**
+ * The Session whose editor a Tab's Edit SQL and Use this SQL reach: its own,
+ * or after Reopen the Session that replaced it (ADR-0180 decision 7).
+ */
+export function editorSessionFor(state: InspectorWorkspaceState, sessionId: string): string | null {
+  let current = state.sessions[sessionId];
+  const seen = new Set<string>();
+  while (current && current.successorSessionId !== null && !seen.has(current.id)) {
+    seen.add(current.id);
+    const successor = state.sessions[current.successorSessionId];
+    if (!successor || successor.closeRequest) break;
+    current = successor;
+  }
+  return current && !current.closeRequest ? current.id : null;
 }
 
 export function getActiveSessionState(
@@ -257,21 +297,62 @@ export function projectSessionState(
     ? documentView(session, tab.rows, tab.preview)
     : documentView(session, EMPTY_TAB_ROWS, null);
   return {
-    tab: projectInspectionTab(tab, session),
+    tab: projectInspectionTab(tab, session, tabCloseHeld(state, tab)),
     route: tab.route,
     document,
     runSnapshot: tab.kind === "run" ? tab.run : null,
+    runExecution: tab.kind === "run" ? tab.execution : null,
     runPages: tab.kind === "run" ? offeredRunPages(tab.run) : null,
     producer: tab.kind === "run" ? tab.producer : session.overview.worker,
-    latestRun: session.latestRun,
+    query: projectSessionQuery(session),
     ui: {
-      queryDraft: session.queryDraft,
+      // A Run page compares its SQL with the editor its Use this SQL reaches.
+      queryDraft: tab.kind === "run"
+        ? state.sessions[editorSessionFor(state, session.id) ?? session.id]?.queryDraft ?? session.queryDraft
+        : session.queryDraft,
       busy: inspectionSessionBusy(state, tabId),
-      queryFailure: tab.kind === "file" ? session.queryFailure ?? null : null,
       error: session.error,
       errorCategory: session.errorCategory,
     },
   };
+}
+
+const sessionQueries = new WeakMap<InspectionSessionState["runs"], Map<string, SessionQueryState>>();
+
+/**
+ * One stable view of a Session's Query per records list and editor state, so
+ * an unchanged Session projects the identical object.
+ */
+export function projectSessionQuery(session: InspectionSessionState): SessionQueryState {
+  let byState = sessionQueries.get(session.runs);
+  if (!byState) sessionQueries.set(session.runs, byState = new Map());
+  const submitting = session.inFlight !== null && session.inFlight.runId === null;
+  const cancelRequested = session.inFlight !== null && session.inFlight.runId !== null
+    && session.inFlight.cancelRequested === true;
+  const key = `${session.runtimeMetrics}:${submitting}:${cancelRequested}`;
+  const cached = byState.get(key);
+  if (cached && cached.refusal === session.refusal && cached.currentRun === session.currentRun) return cached;
+  const view: SessionQueryState = Object.freeze({
+    runtimeMetrics: session.runtimeMetrics,
+    submitting,
+    cancelRequested,
+    refusal: session.refusal,
+    currentRun: session.currentRun,
+    runs: session.runs,
+  });
+  byState.set(key, view);
+  return view;
+}
+
+/**
+ * Whether closing a Session's Tab has to wait: it is the Session's last Tab
+ * while the Session's Query still settles, and the native close waits for it.
+ * A queued or running Run's own Tab never waits here: its Close asks, then
+ * cancels the Run and waits for it to settle (ADR-0180 decision 6).
+ */
+function tabCloseHeld(state: InspectorWorkspaceState, tab: InspectionSessionTabState): boolean {
+  if (tab.kind === "run" && runStateIsPending(tab.execution.state)) return false;
+  return state.runningSessionIds.includes(tab.sessionId) && sessionTabReferenceCount(state, tab.sessionId) <= 1;
 }
 
 export function projectPaneState(
@@ -312,7 +393,7 @@ export function projectPaneState(
         }];
       }
       const session = state.sessions[tab.sessionId];
-      return session ? [projectInspectionTab(tab, session)] : [];
+      return session ? [projectInspectionTab(tab, session, tabCloseHeld(state, tab))] : [];
     }),
     activeTabId: pane.activeTabId,
     activeSession: pane.activeTabId
@@ -432,34 +513,36 @@ export function projectGenerationTab(tab: GenerationTabState): GenerationTabBind
 export function projectInspectionTab(
   tab: InspectionSessionTabState,
   session: InspectionSessionState,
+  closeHeld = false,
 ): InspectionTabBinding {
   const reference = projectInspectionSessionReference(session);
-  const hasError = session.error !== null || Boolean(session.queryFailure);
   const closing = session.closeRequest !== null;
   return tab.kind === "file"
     ? {
         ...reference,
-        hasError,
+        // A refused submission is the editor's own error; a Run's failure is
+        // its Run Tab's.
+        hasError: session.error !== null || session.refusal !== null,
         closing,
         tabId: tab.id,
         kind: "file",
         route: tab.route,
         producer: session.worker ?? session.overview.worker ?? null,
-        ...(tab.queryProgress ? { queryProgress: tab.queryProgress } : {}),
+        closeHeld,
       }
     : {
         ...reference,
-        // A Run Tab is immutable delivered evidence. A later Query failure or
-        // cancellation belongs to the Session's File Tab, not this Run.
-        hasError: false,
+        // Each Run Tab states its own Run's outcome, never another's.
+        hasError: tab.execution.state === "failed",
         closing,
         tabId: tab.id,
         kind: "run",
         route: tab.route,
-        runId: tab.run.runId,
-        displayOrdinal: tab.run.displayOrdinal,
-        sql: tab.run.sql,
+        runId: tab.execution.runId,
+        displayOrdinal: tab.execution.displayOrdinal,
+        execution: tab.execution,
         producer: tab.producer,
+        closeHeld,
       };
 }
 

@@ -54,8 +54,17 @@ export interface TabContextMenuInput {
   readonly tabs: readonly WorkspaceTabBinding[];
   readonly paneId: PaneId;
   readonly otherPaneId: PaneId | null;
-  /** The strip's own rule for which Tabs may close right now. */
+  /** The strip's own rule for which Tabs a batch close may close right now. */
   readonly canClose: (tab: WorkspaceTabBinding) => boolean;
+  /**
+   * This one Tab's own Close and whether it is offered: a queued or running
+   * Run's Tab asks before it cancels the Run. Defaults to the plain close of
+   * `canClose` Tabs.
+   */
+  readonly closeOne?: {
+    readonly enabled: (tab: WorkspaceTabBinding) => boolean;
+    readonly close: (tab: WorkspaceTabBinding) => void;
+  };
   readonly actions: Pick<InspectorWorkspaceActions, "closeTab" | "moveTab" | "splitTab" | "moveTabToNewWindow" | "moveTabToMainWindow">;
   readonly copyText: (text: string) => void;
   readonly t: Translate;
@@ -77,6 +86,7 @@ export function tabContextMenuEntries({
   paneId,
   otherPaneId,
   canClose,
+  closeOne,
   actions,
   copyText,
   t,
@@ -92,8 +102,9 @@ export function tabContextMenuEntries({
     }
   };
   const closeGroup: ContextMenuEntry[] = [
-    action("tab.close", t("contextMenu.close"), canClose(tab), () => {
-      void actions.closeTab(tab.tabId);
+    action("tab.close", t("contextMenu.close"), closeOne ? closeOne.enabled(tab) : canClose(tab), () => {
+      if (closeOne) closeOne.close(tab);
+      else void actions.closeTab(tab.tabId);
     }),
     action("tab.closeOthers", t("contextMenu.closeOthers"), others.some(canClose), () => closeEach(others)),
     action("tab.closeToTheRight", t("contextMenu.closeToTheRight"), toTheRight.some(canClose), () => closeEach(toTheRight)),

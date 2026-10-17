@@ -5,6 +5,50 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Every accepted Query Run has its own Run Tab
+  ([ADR-0180](docs/decisions/0180-give-every-accepted-query-run-its-own-run-tab.md),
+  map #649, the first slice of the Query redesign).
+  - The Run Tab opens when the Worker accepts the Run (the Job's
+    `submitted`), in the editor's Pane, with its number, a queued or running
+    page and its own Cancel, and takes focus unless the reader moved on after
+    pressing Run. It then keeps its outcome: a succeeded Run's evidence pages,
+    a failed Run's typed failure (`workerLost` when its Worker stopped), or a
+    canceled Run's note. Failed and canceled Runs keep their number. The
+    loading page that covered the File Tab while a Query ran is gone; the
+    File Tab stays on its Query page.
+  - A submission refused before acceptance is not a Run: it opens no Tab,
+    takes no number, and its reason stays beside Run on the editor page.
+  - The editor page gains a **Collect metrics** checkbox beside Run, on for a
+    new file and kept per Session. It is frozen into the Run Input, which the
+    Query request now carries as `captureProfile.runtimeMetrics`
+    (`collect` or `off`); with metrics off the Run keeps its Results and all
+    four plan phases, the Executed one without runtime metrics.
+  - One run line under the SQL states the Current Run — the Session's most
+    recently accepted Run, whatever its state — with **Go to Run N** while its
+    Tab is open, a **SQL changed since Run N** chip when the draft differs
+    beyond whitespace, and a **Runs** menu listing every open Run and the 100
+    most recently closed, each with **Use this SQL**. The Current Run stays
+    current even when its closed record ages out of the menu. While the Current
+    Run waits or runs, Run becomes its Cancel. The Latest successful Run pointer
+    is gone.
+  - Every Run page carries **Edit SQL**, and **Use this SQL** while the editor
+    holds different SQL; both reopen a closed File Tab beside the Run Tab,
+    and after Reopen reach the Session that replaced the Run's. Use this SQL
+    replaces the draft as one edit Undo takes back, and runs nothing. These
+    actions and Go to Run activate the destination's Editor Window and focus
+    SQL there; replacing SQL stays undoable when that editor first opens or
+    the reader has just typed.
+  - Closing a queued or running Run's Tab asks first, then cancels the Run
+    and closes it; batch closes skip such Tabs, and closing an Editor Window
+    by hand sends them back to the main window without asking. A File Tab
+    closes while its Run runs. Closing a Run Tab releases its evidence and
+    keeps its record in the Runs menu; it is not reopened.
+  - Reopen and Open Latest carry the draft and the metrics checkbox into a new
+    Session whose Runs menu starts empty. An Explorer open or Query Current
+    File of a source whose live Session only Run Tabs still reference gives
+    that Session its File Tab back; Query Current File now replaces the draft
+    with `SELECT * FROM data` (undoable) and runs it as Run does.
+
 - A living design-system reference, `design/design-system/`, opens from the
   dev server at `/design/design-system/index.html`.
   - It reads from the working tree every token for both themes, the Semantic

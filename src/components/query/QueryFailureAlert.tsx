@@ -1,14 +1,29 @@
 import { useI18n } from "../../i18n";
 import type { QueryFailure } from "../../types";
 
-/** Query owns its failure announcement; Properties describes delivered evidence. */
-export function QueryFailureAlert({ failure, tables }: { failure: QueryFailure; tables: readonly string[] }) {
+/**
+ * A Query's failure, said once where it belongs (ADR-0180): a failed Run's on
+ * its own Run page, a refused submission's beside Run on the editor page.
+ * Properties describes delivered evidence, never a failure.
+ */
+export function QueryFailureAlert({ failure, tables, refused = false }: {
+  failure: QueryFailure;
+  tables: readonly string[];
+  /** The submission never became a Run: no Tab, no number. */
+  refused?: boolean;
+}) {
   const { t } = useI18n();
   const planning = failure.code === "queryPlanningFailed";
+  const workerLost = failure.code === "workerLost";
   const detail = failure.code !== null || failure.diagnostic || failure.detailOmitted;
   return (
-    <div className="query-error" role="alert" data-error-category="query">
-      <strong>{planning ? t("query.failurePlanningHeadline") : failure.message}</strong>
+    <div className="query-error" role="alert" data-error-category="query" data-query-refused={refused || undefined}>
+      {refused && <span className="query-error__kicker">{t("query.refusedKicker")}</span>}
+      <strong>
+        {planning ? t("query.failurePlanningHeadline")
+          : workerLost ? t(refused ? "query.refusedWorkerLostHeadline" : "query.failureWorkerLostHeadline")
+            : failure.message}
+      </strong>
       {planning && (
         <>
           <p>{t("query.failurePlanningGuidance")}</p>
@@ -18,6 +33,7 @@ export function QueryFailureAlert({ failure, tables }: { failure: QueryFailure; 
           </p>
         </>
       )}
+      {workerLost && <p>{t("query.failureWorkerLostGuidance")}</p>}
       {detail && (
         <details className="query-error__detail">
           <summary>{t("query.failureDetails")}</summary>

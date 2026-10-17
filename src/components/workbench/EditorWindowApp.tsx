@@ -9,7 +9,7 @@ import { parentEditorWindowHost } from "../../editorWindows";
 import { useI18n } from "../../i18n";
 import { InspectorWorkbench } from "./InspectorWorkbench";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
-import { preloadSqlEditor } from "../sql-editor/LazyCodeMirrorEditor";
+import { focusSqlEditor, preloadSqlEditor } from "../sql-editor/LazyCodeMirrorEditor";
 import { preloadDeferredPresentations } from "./deferredPresentations";
 
 /**
@@ -79,7 +79,7 @@ export function EditorWindowApp({ id }: { id: string }) {
         // window. The target must never appear before the old UI releases it.
         if (snapshot === null || withdrawn) flushSync(() => setProps(snapshot));
         else setProps(snapshot);
-      }, { nativeLabel: label, onPresented: () => setPresented(true), onPerformanceState: state => { void performanceCaptureClient.start(state); } });
+      }, { nativeLabel: label, onPresented: () => setPresented(true), onPerformanceState: state => { void performanceCaptureClient.start(state); }, focusSqlEditor });
       if (label) void performanceCaptureClient.start();
     }).catch(() => { if (!disposed) setFailed(true); });
     return () => {

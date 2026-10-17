@@ -23,7 +23,7 @@ import { buttonsNamed, elementWith, elements, elementsWith, labelled, openingTag
 import { completeNativeCapabilities } from "./nativeHostFake";
 import { mockParquetPluginRun, twoParquetPluginStore } from "./pluginRunFixtures";
 import { mockRemoteSourceAccess } from "../src/mockData";
-import { documentView, fileTabBinding, noopSessionActions, parquetPageRoute, sessionUi } from "./sessionFixtures";
+import { documentView, fileTabBinding, noopSessionActions, parquetPageRoute, runExecution, sessionQuery, sessionUi } from "./sessionFixtures";
 import { mockQueryRun } from "./tabularFixtures";
 import {
   emptyPane,
@@ -44,21 +44,26 @@ const page = parquetPageRoute;
 const REDUCED_OPEN_ONLY = ["parquet.recognize", "parquet.open"];
 
 describe("Inspector Workbench shell", () => {
-  test("shows query loading only on the initiating File Tab and keeps its editor mounted but hidden", () => {
+  test("a running Run shows its own page with Cancel while the editor page keeps its SQL in view", () => {
+    const running = session("query-source", { root: "run", page: "summary" });
+    if (running.tab.kind !== "run") throw Error("Expected Run Tab");
+    const execution = runExecution({ runId: "run-test", state: "running", durationMs: null,
+      reading: { state: "running", phase: "execute", completed: null, total: null } });
+    running.tab = { ...running.tab, execution };
+    running.runExecution = execution;
+    const runPage = editorOf(renderOne(running, { runningSessionId: "query-source" }));
+    expect(runPage).toContain('data-run-state="running"');
+    expect(runPage).toContain("The Worker is executing the read-only query.");
+    expect(runPage).toContain("Cancel query");
+    // The editor page is never covered: it shows the SQL and the Run line.
     const source = session("query-source", { root: "query" });
-    if (source.tab.kind !== "file") throw Error("Expected File Tab");
-    source.tab.queryProgress = { sql: "SELECT * FROM data", startedAtMillis: 1000 };
+    source.query = { ...source.query, runs: [{ runId: "run-test", displayOrdinal: 1, state: "running",
+      durationMs: null, tabId: "run-tab", closedSequence: null, input: execution.input }] };
+    source.query = { ...source.query, currentRun: source.query.runs[0] };
     const editor = editorOf(renderOne(source, { runningSessionId: "query-source" }));
-    // The running Query's own page reports the work…
-    expect(elements(editor, (tag) => tag.includes('aria-busy="true"'))
-      .some((element) => textOf(element).includes("The query is executing."))).toBe(true);
-    // …while the Query editor stays mounted, hidden, behind it. The lazy editor
-    // can emit only its mount node during SSR after preload; the containing
-    // Query editor remains mounted in either module state.
-    expect(elements(editor, (tag) => tag.includes(' hidden=""'))
-      .some((element) => element.includes('query-editor-panel'))).toBe(true);
-    const oldRun = session("query-source", { root: "run", page: "summary" }, mockQueryRun);
-    expect(renderOne(oldRun, { runningSessionId: "query-source" })).not.toContain("The query is executing.");
+    expect(editor).toContain("query-editor-panel");
+    expect(editor).not.toContain(' hidden=""');
+    expect(editor).toContain("Go to Run 1");
   });
 
   test("keeps another Session's Query action available while one Query runs", () => {
@@ -417,8 +422,8 @@ describe("Inspector Workbench shell", () => {
     const markup = renderOne(session("run-tab-a", { root: "run", page: "plans" }, mockQueryRun));
 
     expect(markup.match(/data-workspace-tab=/g)).toHaveLength(1);
-    expect(markup).toContain("Run · 01JQ4Q7B");
-    expect(markup).toContain('aria-label="Run · 01JQ4Q7B tab outline"');
+    expect(markup).toContain(">Run 1 · ");
+    expect(markup).toMatch(/aria-label="Run 1 · [^"]* tab outline"/);
     expect(markup).toContain('aria-label="Structural path"');
     expect(markup).toContain(">Plans</span>");
     expect(markup).toContain(">Run</span>");
@@ -519,7 +524,6 @@ describe("Inspector Workbench shell", () => {
     if (current.tab.kind !== "run") throw new Error("Expected Run Tab");
     current.tab = { ...current.tab, producer: { workerGroupId: providerId,
       entryReference: "entry-summary", epochReference: "entry-summary:1" } };
-    current.latestRun = null;
     const markup = renderOne(current);
     const editor = editorOf(markup);
     // The Run's own readings carry the way in, so a destination is a metric
@@ -541,7 +545,6 @@ describe("Inspector Workbench shell", () => {
     if (current.tab.kind !== "run") throw new Error("Expected Run Tab");
     current.tab = { ...current.tab, producer: { workerGroupId: providerId,
       entryReference: "entry-private", epochReference: "entry-private:1" } };
-    current.latestRun = null;
     const markup = renderOne(current);
     expect(markup).toContain("Plan evidence");
     expect(toolOf(markup, "activeTabOutline")).toContain('class="plan-node-inspector"');
@@ -1012,13 +1015,23 @@ describe("Inspector Workbench shell", () => {
     expect(nextWorkbenchTabIndex("Enter", 1, 3)).toBeNull();
   });
 
-  test("disables closing a Tab whose Session query is running", () => {
+  test("disables closing a Session's last Tab while its query settles, but not a running Run's Tab", () => {
     const current = session("session-running", { root: "query" });
+    if (current.tab.kind !== "file") throw new Error("Expected File Tab");
+    current.tab = { ...current.tab, closeHeld: true };
     const closeButton = labelled(renderOne(current, { runningSessionId: current.tab.sessionId }),
       `Close ${mockOverview.sourceName}`);
 
     expect(closeButton).toContain("disabled");
     expect(closeButton).toContain("Wait for the current read or query");
+
+    // Closing a running Run's Tab cancels it after asking, so it stays offered.
+    const running = session("session-running", { root: "run", page: "summary" });
+    if (running.tab.kind !== "run") throw new Error("Expected Run Tab");
+    running.tab = { ...running.tab, execution: runExecution({ runId: "run-test", state: "running", durationMs: null }) };
+    const markup = renderOne(running, { runningSessionId: running.tab.sessionId });
+    const runClose = elements(markup, (tag) => tag.includes('class="workbench-tab__close"'))[0]!;
+    expect(runClose.match(/^<[^>]*>/)![0]).not.toContain("disabled");
   });
 
   test("accepts source-opening entry points while a query is running so native can queue them", () => {
@@ -1122,10 +1135,9 @@ describe("a Run's evidence projection", () => {
 });
 
 describe("a delivered Run stays readable through its own snapshot", () => {
-  test("an older Run Tab renders its snapshot while the Session's Latest Run is newer", () => {
+  test("an older Run Tab renders its own snapshot whatever the Session ran since", () => {
     const older = mockParquetPluginRun("run-older", { totalRows: 111 });
-    const newer = mockParquetPluginRun("run-newer", { totalRows: 222 });
-    const markup = renderOne(runTabSession("session-older", older, "summary", newer));
+    const markup = renderOne(runTabSession("session-older", older, "summary"));
     expect(markup).toContain('<strong title="111">111</strong>');
     expect(markup).not.toContain('<strong title="222">222</strong>');
     expect(markup).toContain("Run result context");
@@ -1496,7 +1508,6 @@ function runTabSession(
   sessionId: string,
   run: QueryRun,
   runPage: RunRoutePage,
-  latestRun: QueryRun = run,
 ): InspectionSessionBinding {
   if (!run.providerId) throw new Error("A Run Tab fixture needs its producer");
   const producer = { workerGroupId: run.providerId,
@@ -1505,7 +1516,6 @@ function runTabSession(
   if (current.tab.kind !== "run") throw new Error("Expected a Run Tab");
   current.tab = { ...current.tab, producer, runId: run.runId };
   current.producer = producer;
-  current.latestRun = latestRun;
   return current;
 }
 
@@ -1521,17 +1531,21 @@ function session(
 ): InspectionSessionBinding {
   const overview = { ...mockOverview, sessionId };
   const fileTab = fileTabBinding(overview, { tabId: sessionId, duplicateOrdinal, producer: null });
+  const runId = query?.runId ?? "run-test";
+  const execution = runExecution({ runId, input: { sql: query?.sql ?? "SELECT * FROM data LIMIT 10",
+    captureProfile: { runtimeMetrics: "collect" } } });
   const tab: InspectionTabBinding = route.root === "run"
-    ? { ...fileTab, kind: "run", route, runId: query?.runId ?? "run-test" }
+    ? { ...fileTab, kind: "run", route, runId, displayOrdinal: 1, execution }
     : { ...fileTab, route };
   return {
     tab,
     route,
     document: documentView(overview),
     runSnapshot: route.root === "run" ? query : null,
+    runExecution: route.root === "run" ? execution : null,
     runPages: route.root === "run" && query ? offeredRunPages(query) : null,
     producer: null,
-    latestRun: query,
+    query: sessionQuery(),
     ui: sessionUi({ queryDraft: "SELECT * FROM data LIMIT 10" }),
     actions: noopSessionActions(),
   };

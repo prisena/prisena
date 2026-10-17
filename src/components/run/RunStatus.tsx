@@ -1,0 +1,95 @@
+import { useEffect, useState } from "react";
+import { measureUiAction } from "../../performance/uiActionPerformance";
+import { useI18n, type MessageKey } from "../../i18n";
+import type { QueryExecutionReading, RunState } from "../../types";
+import { runStateIsPending } from "../../workbench/runRecords";
+import { cx } from "../../shared/classNames";
+import { Spinner } from "../primitives/Spinner";
+import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
+
+/**
+ * A Run's state, the same everywhere it is drawn: its Run Tab, its page, the
+ * editor page's run line and the Runs menu. A Run that waits or runs spins;
+ * an ended one shows its outcome as a light.
+ */
+export function RunStateLight({ state }: { state: RunState }) {
+  if (runStateIsPending(state)) return <Spinner />;
+  return <span className={cx("run-state-light", `is-${state}`)} aria-hidden="true" />;
+}
+
+const STATE_LABELS: Record<RunState, MessageKey> = {
+  queued: "run.stateQueued",
+  running: "run.stateRunning",
+  succeeded: "run.stateSucceeded",
+  failed: "run.stateFailed",
+  canceled: "run.stateCanceled",
+};
+
+export function runStateLabel(state: RunState): MessageKey {
+  return STATE_LABELS[state];
+}
+
+/** The words for a pending Run's latest native reading, never a percentage. */
+export function runReadingLabel(
+  state: RunState,
+  reading: QueryExecutionReading | undefined,
+  cancelRequested: boolean,
+): MessageKey {
+  if (cancelRequested) return "query.cancelRequested";
+  if (reading?.state === "canceling") return "query.canceling";
+  if (reading?.state === "awaitingCredentials") return "query.awaitingCredentials";
+  if (state === "queued" || reading?.state === "queued") return "query.queued";
+  return "query.executing";
+}
+
+/** An ended Run's duration; a pending one's Window-local elapsed time. */
+export function RunStatusFacts({ durationMs, startedAtMillis = null }: {
+  durationMs: number | null;
+  /** `performance.now()` at acceptance, for a Run still pending. */
+  startedAtMillis?: number | null;
+}) {
+  const { formats } = useI18n();
+  if (durationMs !== null) {
+    return <span className="run-status-fact">{formats.duration(durationMs)}</span>;
+  }
+  if (startedAtMillis === null) return null;
+  return <span className="run-status-fact"><RunElapsedTime startedAtMillis={startedAtMillis} /></span>;
+}
+
+export function runElapsedMillis(startedAtMillis: number | null, now: number): number | null {
+  return startedAtMillis === null ? null : Math.max(0, now - startedAtMillis);
+}
+
+/** Whole seconds since acceptance on this Window's clock; not engine time. */
+export function RunElapsedTime({ startedAtMillis }: { startedAtMillis: number | null }) {
+  const { formats } = useI18n();
+  const [elapsed, setElapsed] = useState(() => runElapsedMillis(startedAtMillis, performance.now()));
+  useEffect(() => {
+    const update = () => setElapsed(runElapsedMillis(startedAtMillis, performance.now()));
+    update();
+    if (startedAtMillis === null) return;
+    const timer = window.setInterval(update, 1000);
+    return () => window.clearInterval(timer);
+  }, [startedAtMillis]);
+  return <>{elapsed === null ? "—" : formats.duration(Math.floor(elapsed / 1000) * 1000)}</>;
+}
+
+/** Cancel a queued or running Run; a requested cancel waits for its answer. */
+export function RunCancelButton({ onCancel, requested = false }: {
+  onCancel(): void;
+  requested?: boolean;
+}) {
+  const { t } = useI18n();
+  return (
+    <button
+      type="button"
+      className="run-cancel-button"
+      disabled={requested}
+      title={t("query.cancelHint")}
+      onClick={(event) => measureUiAction("cancel", event.nativeEvent, onCancel)}
+    >
+      <WorkbenchIcon name="close" />
+      <span>{t(requested ? "query.cancelRequested" : "query.cancel")}</span>
+    </button>
+  );
+}

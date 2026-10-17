@@ -223,7 +223,11 @@ fn retained_executed_hash_join_fails_epoch_instead_of_publishing_a_success_or_re
         .submit_session_query(
             "parquet.query",
             &next_session,
-            PrivateFormatPayload::new(br#"{"sql":"SELECT id FROM data"}"#.to_vec()).unwrap(),
+            PrivateFormatPayload::new(
+                br#"{"sql":"SELECT id FROM data","captureProfile":{"runtimeMetrics":"collect"}}"#
+                    .to_vec(),
+            )
+            .unwrap(),
             HostedPlugin::policy(),
         )
         .unwrap();

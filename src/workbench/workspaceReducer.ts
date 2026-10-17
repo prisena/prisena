@@ -7,9 +7,20 @@ import type {
   OpenAttemptSnapshot,
   OpeningPhaseUnits,
   PaneId,
+  QueryFailure,
   QueryRun,
+  QueryRunExecution,
+  RunRecord,
+  RunState,
   WorkspaceSplitDirection,
 } from "../types";
+import {
+  appendRunRecord,
+  closeRunRecord,
+  DEFAULT_RUNTIME_METRICS,
+  runStateIsPending,
+  updateRunRecord,
+} from "./runRecords";
 import {
   documentPageIdOfRoute,
 } from "../formats/frontend/documentModel";
@@ -47,6 +58,7 @@ import {
 import { admitRunPublication, runRouteIsOffered } from "./runPages";
 import { MAX_WINDOW_PENDING_OPENS } from "../shared/openPolicy";
 import {
+  editorSessionFor,
   findSessionPaneId,
   findTabPaneId,
   sessionHasPendingActivity,
@@ -64,6 +76,7 @@ import {
   type InspectorWorkspaceState,
   type OpeningTabState,
   type SessionOpenPlacement,
+  type SessionQueryInFlight,
   sessionIsLive,
 } from "./workspaceState";
 import type { DocumentAction, InspectorWorkspaceAction } from "./workspaceActions";
@@ -142,11 +155,25 @@ export function createInspectorWorkspaceState(
   });
   if (!initialRun) return opened;
   // A seeded Run obeys the same admission as a published one: a refused Run
-  // becomes neither the Latest Run nor a Run Tab.
+  // gets no Run Tab. It is an accepted, succeeded Run like any other.
   const sessionId = initialOverview.sessionId;
   if (!runPublicationAdmitted(opened, sessionId, initialRun)) return opened;
-  const withLatest = updateSession(opened, sessionId, (session) => ({ ...session, latestRun: initialRun }));
-  return createRunTab(withLatest, sessionId, initialRun, false);
+  const seeded = inspectorWorkspaceReducer(opened, {
+    type: "run/submitted", sessionId, tabId: sessionId, attemptId: "seeded-run",
+    input: { sql: initialRun.sql, captureProfile: { runtimeMetrics: DEFAULT_RUNTIME_METRICS } },
+    submittedAtMillis: null,
+  });
+  const accepted = inspectorWorkspaceReducer(seeded, {
+    type: "run/accepted", sessionId, attemptId: "seeded-run", runId: initialRun.runId, acceptedAtMillis: null,
+  });
+  const succeeded = inspectorWorkspaceReducer(accepted, {
+    type: "run/succeeded", sessionId, attemptId: "seeded-run", query: initialRun,
+  });
+  // The seed lands on the File Tab, as a reader who has not looked yet, and
+  // seeding visits nothing: the history keeps the File Tab's one anchor.
+  const fileTab = succeeded.tabs[sessionId];
+  const landed = fileTab ? activateWorkspaceTab(succeeded, INITIAL_PANE_ID, fileTab.id) : succeeded;
+  return { ...landed, navigation: opened.navigation };
 }
 
 export function inspectorWorkspaceReducer(
@@ -295,6 +322,23 @@ function reduceInspectorWorkspace(
       const ended = closeWorkspaceTab(finishOpenRequest(state, action.openRequestId), opening.id);
       return present ? activateWorkspaceTab(ended, paneId, target.id) : ended;
     }
+    case "workspace/open-resolved-run-only": {
+      const request = state.openAttempts[action.openRequestId];
+      const opening = currentOpeningTab(state, action.openRequestId);
+      const session = state.sessions[action.sessionId];
+      const paneId = opening ? findTabPaneId(state, opening.id) : null;
+      if (!request || !opening || !paneId || !session || session.closeRequest
+        || fileTabForSession(state, session.id) || state.tabs[session.id]) return state;
+      const ended = finishOpenRequest(state, action.openRequestId);
+      // A canceled or closed Open reopens nothing.
+      if (request.closeRequested || request.cancelRequest !== "idle") return closeWorkspaceTab(ended, opening.id);
+      const present = openMayPresent(state, action.openRequestId)
+        && state.panes[state.activePaneId]?.activeTabId === opening.id;
+      const at = state.panes[paneId]?.tabIds.indexOf(opening.id) ?? -1;
+      const reopened = reopenSessionFileTab(ended, session.id, paneId, at < 0 ? undefined : at, action.route, present);
+      const closed = closeWorkspaceTab(reopened, opening.id);
+      return present ? activateWorkspaceTab(closed, paneId, session.id) : closed;
+    }
     case "workspace/open-cancelled": {
       if (!state.openAttempts[action.openRequestId]) return state;
       const tab = currentOpeningTab(state, action.openRequestId);
@@ -316,7 +360,7 @@ function reduceInspectorWorkspace(
     case "session/dismiss-error":
       return updateSession(state, action.sessionId, (session) => ({
         ...session,
-        queryFailure: null,
+        refusal: null,
         error: null,
         errorCategory: null,
       }));
@@ -379,10 +423,19 @@ function reduceInspectorWorkspace(
       return navigateWorkspaceTab(state, action.sourceTabId, action.route);
     case "session/set-query-draft":
       if (state.sessions[action.sessionId]?.closeRequest) return state;
-      return updateSession(state, action.sessionId, (session) => ({
-        ...session,
-        queryDraft: action.sql,
-      }));
+      return updateSession(state, action.sessionId, (session) => (
+        session.queryDraft === action.sql ? session : { ...session, queryDraft: action.sql }
+      ));
+    case "session/set-runtime-metrics":
+      if (state.sessions[action.sessionId]?.closeRequest) return state;
+      return updateSession(state, action.sessionId, (session) => (
+        session.runtimeMetrics === action.runtimeMetrics
+          ? session : { ...session, runtimeMetrics: action.runtimeMetrics }
+      ));
+    case "session/editor-requested":
+      return requestSessionEditor(state, action);
+    case "session/file-tab-reopened":
+      return reopenSessionFileTab(state, action.sessionId, action.paneId, undefined, action.route, true);
     case "session/set-scroll":
       return updateSession(state, action.sessionId, (session) => ({
         ...session,
@@ -394,92 +447,73 @@ function reduceInspectorWorkspace(
           },
         },
       }));
-    case "run/started": {
-      if (
-        tabSessionId(state.tabs[action.tabId]) !== action.sessionId
-        || state.tabs[action.tabId].kind !== "file"
-      ) return state;
+    case "run/submitted":
+      return submitRun(state, action);
+    case "run/accepted": {
       const session = state.sessions[action.sessionId];
-      if (
-        state.runningSessionIds.includes(action.sessionId)
-        || Object.values(state.openAttempts).some(({ snapshot }) => snapshot?.status === "running" || snapshot?.status === "canceling")
-        || !session
-        || !sessionIsLive(session)
-        || sessionHasPendingActivity(state, action.sessionId)
-      ) return state;
-      return updateTab(updateSession(
-        { ...state, runningSessionIds: [...state.runningSessionIds, action.sessionId] },
-        action.sessionId,
-        (session) => ({
-          ...session,
-          error: null,
-          errorCategory: null,
-          queryFailure: null,
-        }),
-      ), action.tabId, (tab) => tab.kind === "file" ? {
-        ...tab,
-        queryProgress: action.execution
-          ? { ...action.execution }
-          : { sql: null, startedAtMillis: null },
-      } : tab);
+      const inFlight = session?.inFlight;
+      if (!session || inFlight?.attemptId !== action.attemptId || inFlight.runId !== null) return state;
+      return acceptRun(state, session.id, inFlight, action.runId, action.acceptedAtMillis);
     }
     case "run/progress":
-      if (!queryAttemptMatches(state, action.sessionId, action.tabId, action.attemptId)) return state;
-      return updateTab(state, action.tabId, (tab) => tab.kind === "file" && tab.queryProgress
-        ? { ...tab, queryProgress: { ...tab.queryProgress, reading: action.reading } }
-        : tab);
+      return reduceSubmissionOrRun(state, action.sessionId, action.attemptId, (inFlight) => ({
+        ...inFlight, reading: action.reading,
+      }), (execution) => {
+        const runState: RunState = action.reading.state === "queued" || action.reading.state === "awaitingCredentials"
+          ? "queued" : "running";
+        return execution.reading === action.reading && execution.state === runState
+          ? execution : { ...execution, reading: action.reading, state: runState };
+      });
     case "run/cancel-requested":
-    case "run/cancel-refused":
-      if (!queryAttemptMatches(state, action.sessionId, action.tabId, action.attemptId)) return state;
-      return updateTab(state, action.tabId, (tab) => tab.kind === "file" && tab.queryProgress
-        ? { ...tab, queryProgress: {
-            ...tab.queryProgress,
-            cancelRequested: action.type === "run/cancel-requested",
-          } }
-        : tab);
-    case "run/succeeded": {
-      if (!state.runningSessionIds.includes(action.sessionId)
-        || action.attemptId && !queryAttemptMatches(state, action.sessionId, action.tabId, action.attemptId)) return state;
-      // Admission precedes every mutation: a refused Run replaces no Latest Run.
-      if (!runPublicationAdmitted(state, action.sessionId, action.query)) return state;
-      const updated = updateSession(
-        withoutRunningQuery(state, action.sessionId),
-        action.sessionId,
-        (session) => ({
-          ...session,
-          latestRun: action.query,
-          queryFailure: null,
-          error: null,
-          errorCategory: null,
-        }),
-      );
-      return createRunTab(clearQueryProgress(updated, action.tabId), action.sessionId, action.query,
-        queryMayPresent(state, action.tabId), action.tabId);
+    case "run/cancel-refused": {
+      const requested = action.type === "run/cancel-requested";
+      const inFlight = state.sessions[action.sessionId]?.inFlight;
+      // A submission has no Cancel until it is accepted (identity rules D1).
+      if (inFlight?.attemptId !== action.attemptId || inFlight.runId === null) return state;
+      const marked = Boolean(inFlight.cancelRequested) === requested ? state
+        : updateSession(state, action.sessionId, (current) => ({
+            ...current, inFlight: { ...inFlight, cancelRequested: requested },
+          }));
+      return reduceSubmissionOrRun(marked, action.sessionId, action.attemptId, null, (execution) => (
+        Boolean(execution.cancelRequested) === requested ? execution : { ...execution, cancelRequested: requested }
+      ));
     }
-    case "run/failed":
-      if (!state.runningSessionIds.includes(action.sessionId)
-        || action.attemptId && !queryAttemptMatches(state, action.sessionId, action.tabId, action.attemptId)) return state;
-      return clearQueryProgress(updateTab(updateSession(
-        withoutRunningQuery(state, action.sessionId),
-        action.sessionId,
-        (session) => ({
-          ...session,
-          error: null,
-          errorCategory: null,
-          queryFailure: action.error,
-        }),
-      ), action.tabId, (tab) => tab.kind === "file" && queryMayPresent(state, action.tabId)
-        ? { ...tab, preview: null, route: { root: "query" } }
-        : tab), action.tabId);
-    case "run/canceled":
-      if (!queryAttemptMatches(state, action.sessionId, action.tabId, action.attemptId)) return state;
-      return clearQueryProgress(updateTab(updateSession(
-        withoutRunningQuery(state, action.sessionId),
-        action.sessionId,
-        (session) => ({ ...session, error: "Query canceled.", errorCategory: "query" }),
-      ), action.tabId, (tab) => tab.kind === "file" && queryMayPresent(state, action.tabId)
-        ? { ...tab, preview: null, route: { root: "query" } }
-        : tab), action.tabId);
+    case "run/succeeded": {
+      const session = state.sessions[action.sessionId];
+      let inFlight = session?.inFlight;
+      if (!session || inFlight?.attemptId !== action.attemptId) return state;
+      let next = state;
+      // A Job is accepted before it completes; a completion that outran its
+      // own acceptance is accepted here first, so it still gets its number.
+      if (inFlight.runId === null) {
+        next = acceptRun(state, session.id, inFlight, action.query.runId, null);
+        inFlight = next.sessions[session.id]?.inFlight;
+        if (!inFlight) return state;
+      }
+      if (action.query.runId !== inFlight.runId) return next === state ? state : next;
+      // Admission precedes every mutation: a refused Run keeps no evidence.
+      if (!runPublicationAdmitted(next, session.id, action.query)) return next === state ? state : next;
+      return endRun(next, session.id, "succeeded", action.query.durationMs, null, action.query);
+    }
+    case "run/failed": {
+      const session = state.sessions[action.sessionId];
+      const inFlight = session?.inFlight;
+      if (!session || inFlight?.attemptId !== action.attemptId) return state;
+      if (inFlight.runId === null) return refuseSubmission(state, session.id, action.error);
+      return endRun(state, session.id, "failed", elapsedSince(inFlight, action.endedAtMillis), action.error, null);
+    }
+    case "run/canceled": {
+      const session = state.sessions[action.sessionId];
+      const inFlight = session?.inFlight;
+      if (!session || inFlight?.attemptId !== action.attemptId) return state;
+      if (inFlight.runId === null) {
+        return refuseSubmission(state, session.id, {
+          message: "The submission was canceled before it was accepted.",
+          code: "submissionCanceled", subject: null, detailOmitted: false,
+        });
+      }
+      return endRun(state, session.id, "canceled", elapsedSince(inFlight, action.endedAtMillis), null, null);
+    }
     case "tab/move":
       if (tabSessionClosing(state, action.tabId)) return state;
       return moveExistingTab(
@@ -505,8 +539,12 @@ function reduceInspectorWorkspace(
         return tab.failure !== null ? closeWorkspaceTab(state, action.tabId) : state;
       }
       if (tab.kind === "generation") return closeWorkspaceTab(state, action.tabId);
-      return state.runningSessionIds.includes(tab.sessionId)
-        || state.sessions[tab.sessionId]?.closeRequest !== null
+      // A queued or running Run's Tab closes only once its cancel was asked
+      // for, after the reader confirmed (ADR-0180 decision 6). Any other Tab
+      // of a Session with more than one closes even while its Run runs; the
+      // last one needs the native close, which waits for the Run to settle.
+      if (runTabIsPending(tab) && action.cancelingRun !== true) return state;
+      return state.sessions[tab.sessionId]?.closeRequest !== null
         || sessionTabReferenceCount(state, tab.sessionId) <= 1
         ? state
         : closeWorkspaceTab(state, action.tabId);
@@ -633,25 +671,305 @@ function withoutRunningQuery(
   return { ...state, runningSessionIds: state.runningSessionIds.filter(id => id !== sessionId) };
 }
 
-function clearQueryProgress(state: InspectorWorkspaceState, tabId: string): InspectorWorkspaceState {
-  return updateTab(state, tabId, (tab) => {
-    if (tab.kind !== "file" || !tab.queryProgress) return tab;
-    const { queryProgress: _queryProgress, ...rest } = tab;
-    return rest;
-  });
+/**
+ * The editor page submitted a Query (ADR-0180 decision 4). One unfinished
+ * Query per Session, started only from its File Tab, and only while the
+ * Session is live and reads nothing else.
+ */
+function submitRun(
+  state: InspectorWorkspaceState,
+  action: Extract<InspectorWorkspaceAction, { type: "run/submitted" }>,
+): InspectorWorkspaceState {
+  const tab = state.tabs[action.tabId];
+  if (tab?.kind !== "file" || tab.sessionId !== action.sessionId) return state;
+  const session = state.sessions[action.sessionId];
+  if (
+    !session
+    || session.inFlight !== null
+    || state.runningSessionIds.includes(action.sessionId)
+    || Object.values(state.openAttempts).some(({ snapshot }) => snapshot?.status === "running" || snapshot?.status === "canceling")
+    || !sessionIsLive(session)
+    || sessionHasPendingActivity(state, action.sessionId)
+  ) return state;
+  const inFlight: SessionQueryInFlight = {
+    attemptId: action.attemptId,
+    input: action.input,
+    submittedAtMillis: action.submittedAtMillis,
+    fileTabId: action.tabId,
+    runId: null,
+    acceptedAtMillis: null,
+  };
+  return updateSession(
+    { ...state, runningSessionIds: [...state.runningSessionIds, action.sessionId] },
+    action.sessionId,
+    (current) => ({ ...current, inFlight, refusal: null, error: null, errorCategory: null }),
+  );
 }
 
-function queryAttemptMatches(
+/**
+ * The Job's `submitted` made the submission a Run (ADR-0180 decisions 1–3):
+ * it gets the next Run number, its own Run Tab in the Pane of the File Tab
+ * that submitted it, and becomes the Current Run. Focus follows only when
+ * the reader has not moved since pressing Run (`queryMayPresent`).
+ */
+function acceptRun(
   state: InspectorWorkspaceState,
   sessionId: string,
-  tabId: string,
+  inFlight: SessionQueryInFlight,
+  runId: string,
+  acceptedAtMillis: number | null,
+): InspectorWorkspaceState {
+  const session = state.sessions[sessionId];
+  if (!session || !runId) return state;
+  const submittingTab = fileTabRecord(state, inFlight.fileTabId);
+  const fileTab = submittingTab?.sessionId === sessionId ? submittingTab : fileTabForSession(state, sessionId);
+  const paneId = (fileTab ? findTabPaneId(state, fileTab.id) : null)
+    ?? findSessionPaneId(state, sessionId)
+    ?? stablePaneFallback(state, state.activePaneId);
+  const displayOrdinal = state.nextRunOrdinal;
+  const tabId = `run-tab-${state.nextTabOrdinal}`;
+  const execution: QueryRunExecution = Object.freeze({
+    runId,
+    displayOrdinal,
+    input: inFlight.input,
+    state: "queued",
+    attemptId: inFlight.attemptId,
+    acceptedAtMillis,
+    durationMs: null,
+    failure: null,
+  });
+  const record: RunRecord = Object.freeze({
+    runId,
+    displayOrdinal,
+    input: inFlight.input,
+    state: "queued",
+    durationMs: null,
+    tabId,
+    closedSequence: null,
+  });
+  const producer = session.overview.worker ? Object.freeze({ ...session.overview.worker }) : null;
+  const tab: InspectionTabState = {
+    id: tabId,
+    sessionId,
+    kind: "run",
+    route: { root: "run", page: "summary" },
+    execution,
+    run: null,
+    producer,
+  };
+  const previousActivePaneId = state.activePaneId;
+  const previousActiveTabId = state.panes[paneId]?.activeTabId ?? null;
+  const appended = appendTabToPane({
+    ...state,
+    sessions: {
+      ...state.sessions,
+      [sessionId]: {
+        ...session,
+        inFlight: { ...inFlight, runId, acceptedAtMillis },
+        currentRun: record,
+        runs: appendRunRecord(session.runs, record),
+        refusal: null,
+      },
+    },
+    tabs: { ...state.tabs, [tabId]: tab },
+    nextTabOrdinal: state.nextTabOrdinal + 1,
+    nextRunOrdinal: state.nextRunOrdinal + 1,
+  }, paneId, tabId);
+  if (queryMayPresent(state, inFlight.fileTabId)) return appended;
+  return {
+    ...appended,
+    activePaneId: previousActivePaneId,
+    panes: {
+      ...appended.panes,
+      [paneId]: { ...appended.panes[paneId], activeTabId: previousActiveTabId },
+    },
+  };
+}
+
+/**
+ * Fold one observation into the Session's unfinished Query: the submission's
+ * own record before acceptance, the Run Tab (when it is still open) after.
+ */
+function reduceSubmissionOrRun(
+  state: InspectorWorkspaceState,
+  sessionId: string,
   attemptId: string,
-): boolean {
-  const tab = state.tabs[tabId];
-  return state.runningSessionIds.includes(sessionId)
-    && tab?.kind === "file"
-    && tab.sessionId === sessionId
-    && tab.queryProgress?.attemptId === attemptId;
+  submission: ((inFlight: SessionQueryInFlight) => SessionQueryInFlight) | null,
+  run: (execution: QueryRunExecution) => QueryRunExecution,
+): InspectorWorkspaceState {
+  const session = state.sessions[sessionId];
+  const inFlight = session?.inFlight;
+  if (!session || inFlight?.attemptId !== attemptId) return state;
+  if (inFlight.runId === null) {
+    return submission ? updateSession(state, sessionId, (current) => ({ ...current, inFlight: submission(inFlight) })) : state;
+  }
+  const runId = inFlight.runId;
+  const tab = runTabForRun(state, sessionId, runId);
+  let next = state;
+  if (tab) {
+    const execution = run(tab.execution);
+    if (execution !== tab.execution) {
+      next = updateTab(next, tab.id, (current) => current.kind === "run" ? { ...current, execution: Object.freeze(execution) } : current);
+    }
+  }
+  const nextTab = runTabForRun(next, sessionId, runId);
+  const runState = nextTab?.execution.state;
+  if (runState !== undefined) {
+    next = updateSession(next, sessionId, (current) => updateSessionRunRecord(current, runId, (record) => (
+      record.state === runState ? record : { ...record, state: runState }
+    )));
+  }
+  return next;
+}
+
+/**
+ * The accepted Run ended (ADR-0180 decision 11): its Tab, when still open,
+ * holds the outcome from now on, its record keeps the state and duration, and
+ * the Session can start another Run.
+ */
+function endRun(
+  state: InspectorWorkspaceState,
+  sessionId: string,
+  runState: Exclude<RunState, "queued" | "running">,
+  durationMs: number | null,
+  failure: QueryFailure | null,
+  result: QueryRun | null,
+): InspectorWorkspaceState {
+  const session = state.sessions[sessionId];
+  const runId = session?.inFlight?.runId;
+  if (!session || !runId) return state;
+  const tab = runTabForRun(state, sessionId, runId);
+  let next = withoutRunningQuery(updateSession(state, sessionId, (current) => ({
+    ...updateSessionRunRecord(current, runId, (record) => ({ ...record, state: runState, durationMs })),
+    inFlight: null,
+  })), sessionId);
+  if (tab) {
+    const execution: QueryRunExecution = Object.freeze({
+      ...tab.execution,
+      state: runState,
+      durationMs,
+      failure,
+      cancelRequested: false,
+      reading: undefined,
+    });
+    const run = result ? Object.freeze({ ...result, displayOrdinal: tab.execution.displayOrdinal }) : null;
+    next = updateTab(next, tab.id, (current) => current.kind === "run" ? { ...current, execution, run } : current);
+  }
+  return next;
+}
+
+/** Update both the bounded menu record and the independently retained Current Run. */
+function updateSessionRunRecord(
+  session: InspectionSessionState,
+  runId: string,
+  update: (record: RunRecord) => RunRecord,
+): InspectionSessionState {
+  const runs = updateRunRecord(session.runs, runId, update);
+  const currentRun = session.currentRun?.runId === runId
+    ? runs.find((record) => record.runId === runId) ?? update(session.currentRun)
+    : session.currentRun;
+  return runs === session.runs && currentRun === session.currentRun ? session : { ...session, runs, currentRun };
+}
+
+/** A submission refused before acceptance is not a Run: no Tab, no number (ADR-0180 decision 1). */
+function refuseSubmission(
+  state: InspectorWorkspaceState,
+  sessionId: string,
+  refusal: QueryFailure,
+): InspectorWorkspaceState {
+  return withoutRunningQuery(updateSession(state, sessionId, (current) => ({
+    ...current, inFlight: null, refusal,
+  })), sessionId);
+}
+
+function elapsedSince(inFlight: SessionQueryInFlight, endedAtMillis: number | null): number | null {
+  if (inFlight.acceptedAtMillis === null || endedAtMillis === null) return null;
+  return Math.max(0, Math.round(endedAtMillis - inFlight.acceptedAtMillis));
+}
+
+/** The open Run Tab of one of a Session's Runs, if any. */
+function runTabForRun(
+  state: InspectorWorkspaceState,
+  sessionId: string,
+  runId: string,
+): Extract<InspectionTabState, { kind: "run" }> | null {
+  const tabId = state.sessions[sessionId]?.runs.find((record) => record.runId === runId)?.tabId;
+  const tab = tabId ? state.tabs[tabId] : undefined;
+  return tab?.kind === "run" && tab.sessionId === sessionId && tab.execution.runId === runId ? tab : null;
+}
+
+/** Whether a Run Tab holds a Run that is still queued or running. */
+export function runTabIsPending(tab: InspectionTabState | undefined): boolean {
+  return tab?.kind === "run" && runStateIsPending(tab.execution.state);
+}
+
+/**
+ * Edit SQL and Use this SQL (ADR-0180): the editor page of the Session that
+ * ran the Tab's Run, or of its successor; a closed File Tab reopens beside
+ * the asking Tab. Use this SQL replaces the draft; nothing runs.
+ */
+function requestSessionEditor(
+  state: InspectorWorkspaceState,
+  action: Extract<InspectorWorkspaceAction, { type: "session/editor-requested" }>,
+): InspectorWorkspaceState {
+  const source = state.tabs[action.sourceTabId];
+  if (!source || !isSessionTab(source)) return state;
+  const sessionId = editorSessionFor(state, source.sessionId);
+  const session = sessionId ? state.sessions[sessionId] : null;
+  if (!session) return state;
+  let next = state;
+  if (action.sql !== undefined && action.sql !== session.queryDraft) {
+    next = updateSession(next, session.id, (current) => ({ ...current, queryDraft: action.sql! }));
+  }
+  if (action.collectMetrics && session.runtimeMetrics !== "collect") {
+    next = updateSession(next, session.id, (current) => ({ ...current, runtimeMetrics: "collect" }));
+  }
+  const fileTab = fileTabForSession(next, session.id);
+  if (fileTab) return navigateWorkspaceTab(next, fileTab.id, { root: "query" });
+  const paneId = findTabPaneId(next, source.id) ?? findSessionPaneId(next, session.id);
+  if (!paneId) return next;
+  const sourceIndex = next.panes[paneId]?.tabIds.indexOf(source.id) ?? -1;
+  return reopenSessionFileTab(next, session.id, paneId, sourceIndex < 0 ? undefined : sourceIndex + 1, { root: "query" }, true);
+}
+
+/**
+ * Open a File Tab for a Session only Run Tabs still reference (ADR-0180
+ * decision 4 and Q14 of the identity rules). The File Tab is the Session's
+ * one editor, so it takes the Session's id as every File Tab does.
+ */
+function reopenSessionFileTab(
+  state: InspectorWorkspaceState,
+  sessionId: string,
+  paneId: PaneId,
+  index: number | undefined,
+  route: InspectionRoute,
+  activate: boolean,
+): InspectorWorkspaceState {
+  const session = state.sessions[sessionId];
+  const pane = state.panes[paneId];
+  if (!session || session.closeRequest || !pane || fileTabForSession(state, sessionId) || state.tabs[sessionId]) return state;
+  const tab: InspectionTabState = {
+    id: sessionId,
+    sessionId,
+    kind: "file",
+    route: normalizeFileTabRoute(route, session.overview, session.document.descriptors),
+    rows: EMPTY_TAB_ROWS,
+    preview: null,
+  };
+  const at = index === undefined ? pane.tabIds.length : Math.max(0, Math.min(index, pane.tabIds.length));
+  return {
+    ...state,
+    tabs: { ...state.tabs, [tab.id]: tab },
+    activePaneId: activate ? paneId : state.activePaneId,
+    panes: {
+      ...state.panes,
+      [paneId]: {
+        ...pane,
+        tabIds: [...pane.tabIds.slice(0, at), tab.id, ...pane.tabIds.slice(at)],
+        activeTabId: activate ? tab.id : pane.activeTabId,
+      },
+    },
+  };
 }
 
 function openSession(
@@ -674,7 +992,6 @@ function openSession(
   const copied = action.copyFromSessionId
     ? state.sessions[action.copyFromSessionId] ?? null
     : null;
-  const latestRun = action.session.latestRun ?? null;
   const copiedFileTab = copied ? preferredFileTabForSession(state, copied.id) : null;
   const landingRoute: InspectionRoute = {
     root: "file",
@@ -687,12 +1004,19 @@ function openSession(
     id: sessionId,
     overview: cloneOverview(action.session.overview),
     document: EMPTY_DOCUMENT_SESSION,
-    queryFailure: null,
     queryDraft: action.session.queryDraft
       ?? copied?.queryDraft
-      ?? latestRun?.sql
       ?? defaultQueryForOverview(action.session.overview),
-    latestRun,
+    // Reopen and Open Latest carry the metrics choice; a new file collects.
+    runtimeMetrics: action.session.runtimeMetrics
+      ?? copied?.runtimeMetrics
+      ?? DEFAULT_RUNTIME_METRICS,
+    inFlight: null,
+    refusal: null,
+    // A new Session starts with an empty Runs menu and no Current Run.
+    currentRun: null,
+    runs: [],
+    successorSessionId: null,
     closeRequest: null,
     error: null,
     errorCategory: null,
@@ -712,11 +1036,15 @@ function openSession(
     rows: EMPTY_TAB_ROWS,
     preview: null,
   };
+  const predecessor = action.succeedsSessionId ? state.sessions[action.succeedsSessionId] : undefined;
   const withSession: InspectorWorkspaceState = {
     ...finishOpenRequest(state, action.openRequestId),
-    sessions: { ...state.sessions, [sessionId]: session },
+    sessions: {
+      ...state.sessions,
+      ...(predecessor ? { [predecessor.id]: { ...predecessor, successorSessionId: sessionId } } : {}),
+      [sessionId]: session,
+    },
     tabs: { ...state.tabs, [page.id]: page },
-
   };
 
   const pending = currentOpeningTab(state, action.openRequestId);
@@ -967,57 +1295,6 @@ function runPublicationAdmitted(
   const session = state.sessions[sessionId];
   return session !== undefined
     && admitRunPublication(session.overview.worker ?? null, run, session.overview.targetKind);
-}
-
-function createRunTab(
-  state: InspectorWorkspaceState,
-  sessionId: string,
-  run: QueryRun,
-  activate: boolean,
-  sourceTabId?: string,
-): InspectorWorkspaceState {
-  const session = state.sessions[sessionId];
-  const sourceTab = sourceTabId ? state.tabs[sourceTabId] : null;
-  const fileTab = sourceTab?.kind === "file"
-    ? sourceTab
-    : fileTabForSession(state, sessionId);
-  const paneId = fileTab
-    ? findTabPaneId(state, fileTab.id)
-    : findSessionPaneId(state, sessionId);
-  if (!session || !paneId) return state;
-
-  const namedRun: QueryRun = { ...run, displayOrdinal: state.nextRunOrdinal };
-  const producer = session.overview.worker
-    ? Object.freeze({ ...session.overview.worker }) : null;
-  const tabId = `run-tab-${state.nextTabOrdinal}`;
-  const tab: InspectionTabState = {
-    id: tabId,
-    sessionId,
-    kind: "run",
-    route: { root: "run", page: "summary" },
-    run: namedRun,
-    producer,
-  };
-  const previousActivePaneId = state.activePaneId;
-  const previousActiveTabId = state.panes[paneId]?.activeTabId ?? null;
-  const appended = appendTabToPane({
-    ...updateSession(state, sessionId, current => ({ ...current, latestRun: namedRun })),
-    tabs: { ...state.tabs, [tabId]: tab },
-    nextTabOrdinal: state.nextTabOrdinal + 1,
-    nextRunOrdinal: state.nextRunOrdinal + 1,
-  }, paneId, tabId);
-  if (activate) return appended;
-  return {
-    ...appended,
-    activePaneId: previousActivePaneId,
-    panes: {
-      ...appended.panes,
-      [paneId]: {
-        ...appended.panes[paneId],
-        activeTabId: previousActiveTabId,
-      },
-    },
-  };
 }
 
 /**
@@ -1312,7 +1589,18 @@ function removeTabRecord(
   const hasSessionReference = Object.values(tabs).some(
     (candidate) => tabSessionId(candidate) === tab.sessionId,
   );
-  if (hasSessionReference) return { ...state, tabs };
+  // A closed Run Tab releases its evidence; its record stays in the Runs
+  // menu and the Tab is not reopened (ADR-0180 decision 6).
+  if (hasSessionReference) {
+    return tab.kind === "run"
+      ? updateSession({ ...state, tabs }, tab.sessionId, (session) => {
+          const runs = closeRunRecord(session.runs, tab.id);
+          const currentRun = session.currentRun === null ? null
+            : runs.find((record) => record.runId === session.currentRun?.runId) ?? session.currentRun;
+          return runs === session.runs ? session : { ...session, runs, currentRun };
+        })
+      : { ...state, tabs };
+  }
   const sessions = { ...state.sessions };
   delete sessions[tab.sessionId];
   return {
@@ -1382,14 +1670,20 @@ function applyWorkerDirectory(
         ? "lastReported"
         : session.resourceReport,
     };
-    next = {
-      ...next,
-      sessions: { ...next.sessions, [session.id]: lost },
-      runningSessionIds: next.runningSessionIds.filter(id => id !== session.id),
-    };
+    next = { ...next, sessions: { ...next.sessions, [session.id]: lost } };
+    // The unfinished Query went with the Worker (ADR-0180 decision 7): an
+    // accepted Run fails as `workerLost` on its own Run Tab; a submission is
+    // refused. Ended Runs stay readable as delivered.
+    const inFlight = session.inFlight;
+    if (inFlight?.runId) {
+      next = endRun(next, session.id, "failed", null, WORKER_LOST_FAILURE, null);
+    } else if (inFlight) {
+      next = refuseSubmission(next, session.id, WORKER_LOST_FAILURE);
+    }
+    next = withoutRunningQuery(next, session.id);
     for (const tab of Object.values(next.tabs)) {
       if (tab.kind !== "file" || tab.sessionId !== session.id) continue;
-      next = updateTab(clearQueryProgress(next, tab.id), tab.id, (current) => (
+      next = updateTab(next, tab.id, (current) => (
         current.kind === "file"
           ? { ...current, rows: discardPendingRows(current.rows), preview: discardPendingPreview(current.preview) }
           : current
@@ -1398,6 +1692,18 @@ function applyWorkerDirectory(
   }
   return next;
 }
+
+/**
+ * The failure a Run records when its Worker stopped under it: the Worker's,
+ * not the statement's (ADR-0180 decision 7). The page states it in the
+ * catalog's words; this message is the evidence's own.
+ */
+export const WORKER_LOST_FAILURE: QueryFailure = Object.freeze({
+  message: "The Worker stopped before this Run finished.",
+  code: "workerLost",
+  subject: null,
+  detailOmitted: false,
+});
 
 function invalidateSessionRequests(session: InspectionSessionState): InspectionSessionState {
   const document = discardPendingDocument(session.document);

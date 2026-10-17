@@ -5,7 +5,7 @@ import { messages as en } from "../src/i18n";
 import type { OpeningTabBinding, WorkspaceTabBinding } from "../src/types";
 import { generationJob } from "./generationFixtures";
 import { elementWith, openingTag, textOf } from "./markupQueries";
-import { fileTabBinding, sessionBinding } from "./sessionFixtures";
+import { fileTabBinding, runExecution, sessionBinding } from "./sessionFixtures";
 import { installWindowStub, paneOf, renderWorkbench, twoColumns } from "./workbenchFixtures";
 
 const t = (key: MessageKey, params?: Record<string, string | number>) => interpolate(en[key], params);
@@ -76,31 +76,18 @@ describe("Pane-local Tab source labels", () => {
     ])).toEqual({ a: "warehouse", b: "archive", c: "incoming" });
   });
 
-  test("keeps Run titles and uses their source filename when Run display IDs collide", () => {
-    const first: WorkspaceTabBinding = {
-      ...file("a", "/warehouse/orders.parquet"), kind: "run", runId: "run-1", route: { root: "run", page: "summary" },
-    };
-    const second: WorkspaceTabBinding = {
-      ...file("b", "/warehouse/customers.parquet", "customers.parquet"), kind: "run", runId: "run · 1", route: { root: "run", page: "summary" },
-    };
-    expect(workbenchTabTitle(first, t)).toBe(workbenchTabTitle(second, t));
-    expect(contexts([first, second])).toEqual({ a: "orders.parquet", b: "customers.parquet" });
-    expect(first.runId).toBe("run-1");
-    expect(contexts([first, { ...second, runId: "run-2" }])).toEqual({});
-  });
-
   test("retains source contexts for matching ordinal/SQL Run display names", () => {
-    const first: WorkspaceTabBinding = {
-      ...file("a", "/warehouse/orders.parquet"), kind: "run", runId: "opaque-a",
-      displayOrdinal: 3, sql: "SELECT COUNT(*) FROM data", route: { root: "run", page: "summary" },
-    };
-    const second: WorkspaceTabBinding = {
-      ...file("b", "/warehouse/customers.parquet", "customers.parquet"), kind: "run", runId: "opaque-b",
-      displayOrdinal: 3, sql: "SELECT\nCOUNT(*) FROM data", route: { root: "run", page: "summary" },
-    };
+    const runTab = (tabId: string, path: string, name: string, runId: string, ordinal: number, sql: string): WorkspaceTabBinding => ({
+      ...file(tabId, path, name), kind: "run", runId, displayOrdinal: ordinal,
+      execution: runExecution({ runId, displayOrdinal: ordinal, input: { sql, captureProfile: { runtimeMetrics: "collect" } } }),
+      route: { root: "run", page: "summary" },
+    });
+    const first = runTab("a", "/warehouse/orders.parquet", "orders.parquet", "opaque-a", 3, "SELECT COUNT(*) FROM data");
+    const second = runTab("b", "/warehouse/customers.parquet", "customers.parquet", "opaque-b", 3, "SELECT\nCOUNT(*) FROM data");
+    expect(workbenchTabTitle(first, t)).toBe("Run 3 · SELECT COUNT(*) FROM data");
     expect(workbenchTabTitle(first, t)).toBe(workbenchTabTitle(second, t));
     expect(contexts([first, second])).toEqual({ a: "orders.parquet", b: "customers.parquet" });
-    expect(contexts([first, { ...second, displayOrdinal: 4 }])).toEqual({});
+    expect(contexts([first, runTab("b", "/warehouse/customers.parquet", "customers.parquet", "opaque-b", 4, "SELECT 1")])).toEqual({});
   });
 
   test("shows the filename when distinct sources have the same display name and parent", () => {

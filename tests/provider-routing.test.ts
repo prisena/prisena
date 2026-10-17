@@ -27,6 +27,7 @@ import { pickerCommand } from "./pluginFixtures";
 import { noopSessionActions } from "./sessionFixtures";
 import { tableFromArrays } from "apache-arrow";
 import { documentRowsFrame, queryFrame } from "./tabularFixtures";
+import { runInput } from "./runFixtures";
 
 const producerA = { workerGroupId: "parquet-a", entryReference: "entry-a", epochReference: "entry-a:1" };
 const producerB = { workerGroupId: "parquet-b", entryReference: "entry-b", epochReference: "entry-b:1" };
@@ -239,8 +240,8 @@ describe("producer-qualified frontend routing", () => {
     });
     await native.readDocumentOperation(first.sessionId, PARQUET_PAGES.rowGroups, "retainedProjection");
     expect((await native.readDocumentRows(first.sessionId, PARQUET_PAGES.filePreview, 0, 2)).table.numRows).toBe(2);
-    const runA = await native.runQuery(first.sessionId, "select 1");
-    const runB = await native.runQuery(second.sessionId, "select 1");
+    const runA = await native.runQuery(first.sessionId, runInput("select 1"));
+    const runB = await native.runQuery(second.sessionId, runInput("select 1"));
     // Each Run is the one shared Run shape, tagged with its Session's producer.
     expect(runA.providerId).toBe(producerA.workerGroupId);
     expect(runB.providerId).toBe(producerB.workerGroupId);
@@ -251,7 +252,7 @@ describe("producer-qualified frontend routing", () => {
     expect(host.calls.filter(({ command }) => command === "dispatch_format_query").map(({ args }) => (args!.request as { sessionHandle: string }).sessionHandle))
       .toEqual([first.sessionId, second.sessionId]);
     tamperPrivateRun = true;
-    await expect(native.runQuery(first.sessionId, "select 1")).rejects.toThrow("accepted Run binding");
+    await expect(native.runQuery(first.sessionId, runInput("select 1"))).rejects.toThrow("accepted Run binding");
     expect(host.commands().at(-1)).toBe("discard_format_job_result");
     const beforeFailure = host.calls.length;
     current = createFormatCapabilitiesFromDirectory(twoProviders(producerA.workerGroupId)).forProvider(producerB);

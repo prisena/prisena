@@ -1,13 +1,40 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
-  "description": "The one private request every Query operation accepts.",
+  "definitions": {
+    "QueryCaptureProfileV1": {
+      "additionalProperties": false,
+      "description": "What a Run asks Prisena to capture beside its Results (ADR-0180 decision 9).",
+      "properties": {
+        "runtimeMetrics": {
+          "$ref": "#/definitions/RuntimeMetricsCapture"
+        }
+      },
+      "required": [
+        "runtimeMetrics"
+      ],
+      "type": "object"
+    },
+    "RuntimeMetricsCapture": {
+      "description": "Whether Prisena collects the engine's runtime metrics for one Run. An enumeration rather than a flag, so a capture depth can be added later. `off` stops Prisena's own capture only: nothing traverses, freezes, formats or keeps runtime metrics, and the engine's own counters still run.",
+      "enum": [
+        "collect",
+        "off"
+      ],
+      "type": "string"
+    }
+  },
+  "description": "The one private request every Query operation accepts: the Run Input the Workbench froze when it submitted the Run (ADR-0180 decision 5).",
   "properties": {
+    "captureProfile": {
+      "$ref": "#/definitions/QueryCaptureProfileV1"
+    },
     "sql": {
       "type": "string"
     }
   },
   "required": [
+    "captureProfile",
     "sql"
   ],
   "title": "QueryRequestV1",

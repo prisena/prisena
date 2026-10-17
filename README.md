@@ -40,8 +40,10 @@ through the generic Inspection Document path with no frontend code of its own
   length holds (one byte is never an int64), with the header field that
   holds it and what its parts decode to. A remote file's Page reads its detail when you ask.
 - **Query with SQL.** Apache DataFusion executes read-only queries against the
-  open file as `data`. Each successful query gets its own Run with plans,
-  metrics, results, and Arrow batch summaries.
+  open file as `data`. Each accepted query gets its own numbered Run Tab: a
+  succeeded Run keeps its plans, results and Arrow batch summaries, with
+  runtime metrics while Collect metrics is on; a failed or canceled Run keeps
+  its page.
 - **Generate test data.** Create new TPC-H-derived Parquet datasets with
   configurable Row Groups, Pages, compression, dictionary encoding, and
   indexes. Generation never overwrites an existing output directory.

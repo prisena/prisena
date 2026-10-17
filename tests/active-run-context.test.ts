@@ -11,25 +11,23 @@ function query(runId: string): QueryRun {
 }
 
 /**
- * The Run Tab bound to `runId`, over a Session whose Latest Run may differ. The
- * Tab names a source of its own, so a context read from the document shows.
+ * The Run Tab bound to `runId`, whose Session may have run newer Runs since.
+ * The Tab names a source of its own, so a context read from the document shows.
  */
 function runSession(
   runId: string,
   runSnapshot: QueryRun | null,
-  latestRun: QueryRun | null,
+  _newerRun: QueryRun | null,
   producer: WorkerPresentationBinding | null = null,
 ): InspectionSessionBinding {
   const tab = runTabBinding(runId, { sessionId: "session-1", sourceName: "demo.parquet", producer });
-  return sessionBinding({ tab, runSnapshot, latestRun });
+  return sessionBinding({ tab, runSnapshot });
 }
 
 describe("active Run context", () => {
-  test("does not project a File Tab's Latest successful Run", () => {
-    const latest = query("run-latest");
+  test("does not project a File Tab's Current Run", () => {
     const active = sessionBinding({
       tab: fileTabBinding(mockOverview, { tabId: "file-tab", producer: null, route: { root: "query" } }),
-      latestRun: latest,
     });
 
     expect(projectActiveRunContext(active)).toBeNull();

@@ -339,8 +339,5 @@
 .query-source-binding__target { min-width: 0; display: flex; align-items: baseline; gap: 7px; overflow: hidden; }
 .query-source-binding__target strong { min-width: 0; overflow: hidden; color: var(--text-primary); font:  11px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
 .query-source-binding__target small { flex: 0 0 auto; color: var(--text-faint); font-size: 11px; white-space: nowrap; }
-.run-summary { display: flex; align-items: center; gap: var(--space-3); margin-top: 9px; color: var(--text-muted); font-size: 11px; }
-.run-summary strong { color: var(--text-secondary); font:  11px var(--font-mono); }
-.run-summary span + span { padding-left: 12px; border-left: 1px solid var(--border-subtle); }
 .status-light { width: 6px; height: 6px; border-radius: 50%; background: var(--text-muted); }
 .status-light.is-complete { background: var(--run-marker); box-shadow: 0 0 0 3px var(--status-success-soft); }

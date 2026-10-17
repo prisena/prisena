@@ -5,6 +5,7 @@ import { WorkbenchPluginLifetimes } from "../src/workbench/pluginLifetimeScope";
 import { PluginPerformanceLog } from "../src/api/pluginPerformance";
 import { mockOverview } from "./documentFixtures";
 import { mockParquetPluginRun } from "./pluginRunFixtures";
+import { completeRun } from "./runFixtures";
 import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
 
 const producer = { workerGroupId: "prisena.plugin.parquet.v1", entryReference: "entry-a", epochReference: "epoch-a" };
@@ -23,23 +24,22 @@ function query(state: InspectorWorkspaceState, id: string, bytes?: number) {
     }
   });
   const run = Object.freeze({ ...unmeasured, ...(bytes === undefined ? {} : { encodedPayloadBytes: bytes }) });
-  state = reduce(state, { type: "run/started", sessionId: "source", tabId: "source" });
-  state = reduce(state, { type: "run/succeeded", sessionId: "source", tabId: "source", query: run });
-  const tab = Object.values(state.tabs).find(tab => tab.kind === "run" && tab.run.runId === id);
+  state = completeRun(state, "source", run, { attemptId: `attempt-${id}` });
+  const tab = Object.values(state.tabs).find(tab => tab.kind === "run" && tab.run?.runId === id);
   if (!tab) throw new Error("Run was not admitted");
   return { state, run, tabId: tab.id };
 }
 
-test("Latest and Tab references count one payload; closing Latest's Tab preserves its reason", () => {
+test("a Run Tab holds its Run's one payload; closing the Tab releases it (ADR-0180 decision 6)", () => {
   let { state, tabId } = query(opened(), "first", 1024);
   expect(inspectPluginRetention(state).providers[0]).toMatchObject({
     logicalRuns: 1,
-    runObjects: 1, payloadObjects: 1, encodedBytes: 1024, runTabs: 1, latestReferences: 1
+    runObjects: 1, payloadObjects: 1, encodedBytes: 1024, runTabs: 1,
   });
   state = reduce(state, { type: "tab/close", tabId });
   expect(inspectPluginRetention(state).providers[0]).toMatchObject({
-    logicalRuns: 1,
-    encodedBytes: 1024, runTabs: 0, latestReferences: 1
+    logicalRuns: 0,
+    encodedBytes: 0, runTabs: 0,
   });
   state = query(state, "second", 2048).state;
   expect(inspectPluginRetention(state).providers[0]).toMatchObject({ logicalRuns: 1, encodedBytes: 2048 });
@@ -98,7 +98,7 @@ test("unmeasured bytes stay unknown and diagnostics export no SQL, values or pat
   expect(log.snapshot().records.find(record => record.stage === "retainedEncodedBytes")?.safeCode).toBe("unknownPayloads");
   const exported = JSON.stringify(log.snapshot());
   expect(exported).not.toContain(mockOverview.sourcePath);
-  expect(exported).not.toContain(state.sessions.source!.latestRun!.sql);
+  expect(exported).not.toContain(run.sql);
   for (const column of run.columns) expect(exported).not.toContain(column.name);
   record("session/close-succeeded", createInspectorWorkspaceState(), 0);
   expect(log.snapshot().records.filter(record => record.stage === "retainedLogicalRuns").at(-1)?.calls).toBe(0);

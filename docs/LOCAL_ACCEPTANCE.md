@@ -114,9 +114,21 @@ comparison use the off state.
    while its directories give way, and its subject line repeats neither the
    path nor the Revision.
 4. Open **Query** and run `SELECT COUNT(*) FROM data;` against the open file.
-   Confirm success opens a new immutable Run Tab with Summary, Plans, Results
-   and Arrow evidence, and that a failing statement leaves the prior Run
-   intact. The editor lists Parquet's metadata tables (`row_groups`,
+   Confirm the Run's own Run Tab opens as soon as the Worker accepts it,
+   queued or running with its Cancel, takes focus (unless you moved
+   elsewhere after pressing Run), and fills in with Summary, Plans, Results
+   and Arrow evidence when it succeeds, while the File Tab stays on Query;
+   that a failing statement gets its own failed Run Tab and number and leaves
+   earlier Run Tabs intact; that while a Run waits or runs Run becomes Cancel
+   on the editor page; that the run line names the Current Run with Go to Run
+   N and "SQL changed since Run N" once the draft differs beyond whitespace;
+   that the Runs menu lists the Session's Runs with Use this SQL (an
+   undoable edit that runs nothing) and Edit SQL on a Run page reaches the
+   editor, reopening a closed File Tab beside it; that closing a running
+   Run's Tab asks first and then cancels and closes it, while closing an
+   Editor Window by hand sends such a Tab back to the main window; and that
+   with "Collect metrics" unticked the Run keeps its Results and four plan
+   phases, the Executed one without runtime metrics. The editor lists Parquet's metadata tables (`row_groups`,
    `column_chunks`, `pages`) under the `data` binding: run
    `SELECT row_group, num_rows FROM row_groups;`, confirm completion offers
    their columns after `FROM row_groups`, and that the Run's context rail

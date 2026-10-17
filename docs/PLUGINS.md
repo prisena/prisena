@@ -300,13 +300,16 @@ Session's source Revision (restated by the Run), the bound table profile and a
 `QueryTableGuard` that validates the Revision after execution and explains an
 engine failure by the source failure it recorded (`UnguardedTable` for
 retained rows). The shared executor (`query_engine.rs`) decodes the closed
-`{sql}` request, applies the frozen engine settings (the engine's own five,
+`{sql, captureProfile}` request — the Run Input the Workbench froze at
+submission, whose `captureProfile.runtimeMetrics` is `collect` or `off`
+(ADR-0180) — applies the frozen engine settings (the engine's own five,
 then the plugin's declared `querySettings`, each by assigning its
 `engineKeys`), registers the provider as
 `data`, plans under the read-only guard (one statement; no DDL, DML or `SET`),
 executes and fully drains one physical plan with cancellation, keeps terminal
-metrics from that exact plan, and encodes the Run frame within the Job's
-row, cell and byte bounds.
+metrics from that exact plan (with `off`, none: the Executed phase is drawn and
+displayed without runtime metrics and no spill observation reads them), and
+encodes the Run frame within the Job's row, cell and byte bounds.
 
 Each Query owns a Tokio runtime for the complete adapter execute call.
 `queryEngine.executorThreads` is frozen in its settings profile

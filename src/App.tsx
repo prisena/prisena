@@ -32,11 +32,16 @@ import { editorTabPlacement, projectEditorWindowState } from "./workbench/editor
 import { closeEditorWindowTabs } from "./workbench/closeEditorWindow";
 import { createNativeWorkspaceTabDrag } from "./workbench/nativeWorkspaceTabDrag";
 import { cancelSessionQuery, executeSessionQuery } from "./workbench/queryExecution";
+import { presentQueryTab } from "./workbench/queryPresentation";
+import { focusSqlEditor, notePriorSqlDraft } from "./components/sql-editor/LazyCodeMirrorEditor";
+import { takePriorSqlDraft } from "./components/sql-editor/sqlDraftHistory";
 import { useInspectionSessionIO } from "./workbench/useInspectionSessionIO";
 import { useWorkspaceReducer } from "./workbench/useWorkspaceReducer";
 import { useWorkspaceSources } from "./workbench/useWorkspaceSources";
 import { createWorkspacePaneBindingsProjector } from "./workbench/workspaceBindings";
 import {
+  editorSessionFor,
+  findTabPaneId,
   getSessionState,
   getTabState,
   projectWorkspaceRootBinding,
@@ -107,6 +112,7 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
     source: (tabId) => editorTabPlacement(workspaceRef.current, tabId),
     // An Editor Window starts from the layout this window requests now.
     workbenchLayout: rememberedWorkbenchLayout,
+    takePriorSqlDraft,
     nativeWindows: isTauri() ? createNativeWorkspaceWindowPlatform(nativeWindowLabel()!) : undefined,
   }), [dispatch, workspaceRef]);
   useEffect(() => {
@@ -173,6 +179,7 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
     retryFailedOpen,
     reopenLostSession,
     closeTab,
+    closeRunningRunTab,
   } = useWorkspaceSources({
     workspaceRef,
     dispatch,
@@ -233,6 +240,18 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
     );
   }, [formatCapabilities, dispatch, workspaceRef]);
 
+  const presentQuery = useCallback((tabId: string, documentId?: string) => {
+    void presentQueryTab(tabId, documentId, {
+      read: () => workspaceRef.current,
+      focusWindow: (windowId, current) => editorWindows.focusWindow(windowId, current),
+      focusSqlEditor: (windowId, target) => {
+        if (windowId === null) focusSqlEditor(target);
+        else editorWindows.focusSqlEditor(windowId, target);
+      },
+      failed: () => reportWindowError.current(),
+    });
+  }, [editorWindows, workspaceRef]);
+
   // One Tab's actions over its Session's Inspection Document. Every plugin's
   // Tab gets the same actions: the Workbench knows Sessions, Tabs, Runs,
   // Documents and Arrow tables, and no format's own vocabulary.
@@ -248,6 +267,37 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
     },
     cancelQuery() {
       return cancelSessionQuery(workspaceRef, dispatch, sessionId, tabId);
+    },
+    setRuntimeMetrics(runtimeMetrics) {
+      dispatch({ type: "session/set-runtime-metrics", sessionId, runtimeMetrics });
+    },
+    editSql() {
+      if (!dispatch({ type: "session/editor-requested", sourceTabId: tabId })) {
+        // Already on the editor page: Edit SQL still puts the cursor there.
+      }
+      const editor = editorSessionFor(workspaceRef.current, sessionId);
+      if (editor) presentQuery(editor, editor);
+    },
+    useRunSql(runId, options) {
+      const session = workspaceRef.current.sessions[sessionId];
+      const record = session?.currentRun?.runId === runId ? session.currentRun
+        : session?.runs.find((run) => run.runId === runId);
+      if (!record) return;
+      const target = editorSessionFor(workspaceRef.current, sessionId);
+      const previous = target ? workspaceRef.current.sessions[target]?.queryDraft : undefined;
+      if (target && previous !== undefined) notePriorSqlDraft(target, previous);
+      dispatch({
+        type: "session/editor-requested", sourceTabId: tabId, sql: record.input.sql,
+        ...(options?.collectMetrics ? { collectMetrics: true } : {}),
+      });
+      const editor = editorSessionFor(workspaceRef.current, sessionId);
+      if (editor) presentQuery(editor, editor);
+    },
+    goToRun(runId) {
+      const state = workspaceRef.current;
+      const runTabId = state.sessions[sessionId]?.runs.find((run) => run.runId === runId)?.tabId;
+      const paneId = runTabId ? findTabPaneId(state, runTabId) : null;
+      if (runTabId && paneId && dispatch({ type: "tab/activate", paneId, tabId: runTabId })) presentQuery(runTabId);
     },
     loadDocumentPage(pageId, paging) {
       return io.loadDocumentPage(sessionId, pageId, paging);
@@ -279,7 +329,7 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
     readDocumentBytes(view, window) {
       return io.readDocumentBytes(sessionId, tabId, view, window);
     },
-  }), [dispatch, io, runQuery, workspaceRef]);
+  }), [dispatch, io, presentQuery, runQuery, workspaceRef]);
 
   const projectPaneBindings = useMemo(
     () => createWorkspacePaneBindingsProjector(makeSessionActions),
@@ -337,6 +387,7 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
       dispatch({ type: "tab/activate", paneId, tabId });
     },
     closeTab,
+    closeRunningRunTab,
     // Deliberately ungated on `opening`. These four move Tabs between Panes and
     // touch nothing native, and ADR-0116 turns on a publication landing in the
     // slot its Opening Tab was *moved* to. The guards predate that Tab and made
@@ -371,6 +422,7 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
     activateWorkspaceEntry,
     cancelCurrentOpenAttempt,
     closeTab,
+    closeRunningRunTab,
     loadWorkspaceEntries,
     navigate,
     openFormat,

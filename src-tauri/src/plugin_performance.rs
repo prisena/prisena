@@ -588,7 +588,7 @@ mod tests {
         assert!(valid(&decoded, Realm::Webview));
         for altered in [
             serde_json::json!({"sourcePath": "/private/secret"}),
-            serde_json::json!({"sql": "SELECT secret FROM data"}),
+            serde_json::json!({"sql": "SELECT secret FROM data", "captureProfile": {"runtimeMetrics": "collect"}}),
             serde_json::json!({"privatePayload": "secret"}),
         ] {
             let mut invalid = good.clone();
@@ -674,7 +674,7 @@ mod tests {
             Some("pluginPerformanceBatchInvalid")
         );
         for replacement in [
-            serde_json::json!({"sql": "SELECT secret FROM data"}),
+            serde_json::json!({"sql": "SELECT secret FROM data", "captureProfile": {"runtimeMetrics": "collect"}}),
             serde_json::json!({"sourcePath": "/private/secret.parquet"}),
         ] {
             let mut invalid = baseline.clone();

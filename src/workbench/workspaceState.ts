@@ -11,8 +11,12 @@ import type {
   PaneId,
   QueryRun,
   QueryFailure,
-  QueryExecutionProgress,
+  QueryExecutionReading,
+  QueryRunExecution,
+  RunInput,
+  RunRecord,
   RunTabRoute,
+  RuntimeMetricsCapture,
   SessionLiveness,
   SessionResourceReportState,
   WorkerPresentationBinding,
@@ -41,8 +45,21 @@ export interface InspectionSessionState {
    */
   document: DocumentSessionState;
   queryDraft: string;
-  latestRun: QueryRun | null;
-  queryFailure?: QueryFailure | null;
+  /** The metrics checkbox beside Run, frozen into each Run Input (ADR-0180 decision 9). */
+  runtimeMetrics: RuntimeMetricsCapture;
+  /** The Session's one unfinished Query: a submission, then its accepted Run until it ends. */
+  inFlight: SessionQueryInFlight | null;
+  /** Why the last submission was refused; it never became a Run. */
+  refusal: QueryFailure | null;
+  /** The latest accepted Run, independent of the bounded Runs menu (ADR-0180 decision 3). */
+  currentRun: RunRecord | null;
+  /** Run Records in acceptance order (ADR-0180 decision 6). */
+  runs: readonly RunRecord[];
+  /**
+   * The Session a Reopen created in this one's place, so this Session's Run
+   * pages send Edit SQL and Use this SQL to the editor that replaced it.
+   */
+  successorSessionId: string | null;
   /** Retains the final Tab until the matching native close succeeds. */
   closeRequest: { requestId: string; tabId: string } | null;
   error: string | null;
@@ -54,6 +71,28 @@ export interface InspectionSessionState {
   worker: WorkerPresentationBinding | null;
   presentation: SessionLiveness;
   resourceReport: SessionResourceReportState;
+}
+
+/**
+ * A Session's one unfinished Query (ADR-0142). Until the Job's `submitted` it
+ * is a submission, which no Tab or Run number belongs to; then it is the
+ * Current Run, whose Run Tab may already have closed while it settles.
+ */
+export interface SessionQueryInFlight {
+  readonly attemptId: string;
+  readonly input: RunInput;
+  /** `performance.now()` at submission. */
+  readonly submittedAtMillis: number | null;
+  /** The File Tab that submitted it: its Pane is where the Run Tab opens. */
+  readonly fileTabId: string;
+  /** The accepted Run's id; `null` while it is a submission. */
+  readonly runId: string | null;
+  /** `performance.now()` at acceptance. */
+  readonly acceptedAtMillis: number | null;
+  /** The submission's own latest reading, before it was accepted. */
+  readonly reading?: QueryExecutionReading;
+  /** The accepted Run's cancel was asked for and not refused. */
+  readonly cancelRequested?: boolean;
 }
 
 /** A Session accepts new Worker I/O only while live and not closing. */
@@ -73,7 +112,6 @@ export type InspectionSessionTabState =
   | (InspectionTabIdentity & {
       kind: "file";
       route: FileTabRoute;
-      queryProgress?: QueryExecutionProgress;
       /** This Tab's inline `rows` windows, by `<pageId>/<blockIndex>`. */
       rows: Readonly<Record<string, DocumentRowsState>>;
       /** The one replaceable, page-local Preview Tool window. */
@@ -82,8 +120,10 @@ export type InspectionSessionTabState =
   | (InspectionTabIdentity & {
       kind: "run";
       route: RunTabRoute;
-      /** Immutable frontend snapshot for this one successful execution. */
-      run: QueryRun;
+      /** The accepted Run, from acceptance; immutable once it ended (ADR-0180). */
+      execution: QueryRunExecution;
+      /** A succeeded Run's delivered evidence; `null` before and for any other end. */
+      run: QueryRun | null;
       /** Exact producer captured with this Run, independent of later Session state. */
       producer: WorkerPresentationBinding | null;
     });
@@ -226,7 +266,7 @@ export interface InspectionSessionSeed {
   openedAt: string;
   route?: InspectionRoute;
   queryDraft?: string;
-  latestRun?: QueryRun | null;
+  runtimeMetrics?: RuntimeMetricsCapture;
 }
 
 export type SessionOpenPlacement =

@@ -157,7 +157,7 @@ fn query_failure_cancel_and_owner_close_drain_before_terminal_and_next_permit() 
             .prepare_session_query_with_settings(
                 "parquet.query",
                 &session,
-                PrivateFormatPayload::new(br#"{"sql":"SELECT id FROM data"}"#.to_vec()).unwrap(),
+                PrivateFormatPayload::new(br#"{"sql":"SELECT id FROM data","captureProfile":{"runtimeMetrics":"collect"}}"#.to_vec()).unwrap(),
                 settings,
                 HostedPlugin::policy(),
             )
@@ -172,7 +172,7 @@ fn query_failure_cancel_and_owner_close_drain_before_terminal_and_next_permit() 
             .submit_session_query(
                 "parquet.query",
                 &next_session,
-                PrivateFormatPayload::new(br#"{"sql":"SELECT COUNT(*) FROM data"}"#.to_vec())
+                PrivateFormatPayload::new(br#"{"sql":"SELECT COUNT(*) FROM data","captureProfile":{"runtimeMetrics":"collect"}}"#.to_vec())
                     .unwrap(),
                 HostedPlugin::policy(),
             )

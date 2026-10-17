@@ -11,9 +11,12 @@ import type {
   NavigationLocation,
   NavigationOrigin,
   PaneId,
+  QueryExecutionReading,
   QueryRun,
   QueryFailure,
   OpeningTarget,
+  RunInput,
+  RuntimeMetricsCapture,
   WorkspaceEntryPage,
   WorkspaceEntryRecognitionBatch,
   WorkspaceRoot,
@@ -64,6 +67,12 @@ export type InspectorWorkspaceAction =
     }
   /** A successful Open matched an existing File; resolve the placeholder atomically. */
   | { type: "workspace/open-resolved-existing"; openRequestId: string; targetTabId: string }
+  /**
+   * A successful Open matched a live Session that only Run Tabs reference:
+   * its File Tab takes the Opening Tab's slot (ADR-0180 decision 4), and is
+   * shown only under the rule a resolved existing Open follows.
+   */
+  | { type: "workspace/open-resolved-run-only"; openRequestId: string; sessionId: string; route: InspectionRoute }
   | { type: "workspace/open-cancelled"; openRequestId: string }
   | { type: "workspace/open-failed"; error: string; openRequestId: string }
   | { type: "workspace-root/selection-started" }
@@ -109,8 +118,14 @@ export type InspectorWorkspaceAction =
       openRequestId?: string;
       session: InspectionSessionSeed;
       placement: SessionOpenPlacement;
-      /** Copies only draft and route; evidence and Run remain session-local. */
+      /**
+       * Copies the draft, the metrics choice and the route; Runs, their
+       * records and their evidence stay with the old Session (ADR-0180
+       * decision 7).
+       */
       copyFromSessionId?: string;
+      /** Reopen: the old Session's Run pages now send their SQL to this one. */
+      succeedsSessionId?: string;
     }
   | { type: "workspace-root/added"; root: WorkspaceRoot }
   | {
@@ -170,6 +185,27 @@ export type InspectorWorkspaceAction =
   /** A newer reading of a running job; ignored by a Tab whose job has ended. */
   | { type: "generation/tab-synced"; snapshot: GenerationSnapshot }
   | { type: "session/set-query-draft"; sessionId: string; sql: string }
+  | { type: "session/set-runtime-metrics"; sessionId: string; runtimeMetrics: RuntimeMetricsCapture }
+  /**
+   * Go to a Session's editor page from one of its Tabs (ADR-0180): Edit SQL
+   * and Use this SQL. A Run Tab of a replaced Session reaches its successor's
+   * editor; a closed File Tab reopens beside the Tab that asked. With `sql`,
+   * the draft becomes that SQL; with `collectMetrics`, the metrics box is
+   * ticked. Nothing runs.
+   */
+  | {
+      type: "session/editor-requested";
+      sourceTabId: string;
+      sql?: string;
+      collectMetrics?: boolean;
+    }
+  /** Open a File Tab for a live Session that only Run Tabs still reference. */
+  | {
+      type: "session/file-tab-reopened";
+      sessionId: string;
+      paneId: PaneId;
+      route: InspectionRoute;
+    }
   | {
       type: "session/set-scroll";
       sessionId: string;
@@ -178,25 +214,28 @@ export type InspectorWorkspaceAction =
       left: number;
     }
   | DocumentAction
+  /**
+   * The editor page submitted a Query. It is not a Run until the Host and
+   * Worker accept it: no Tab, no number (ADR-0180 decision 1).
+   */
   | {
-      type: "run/started";
+      type: "run/submitted";
       sessionId: string;
+      /** The File Tab whose editor submitted it. */
       tabId: string;
-      /** Omitted for lifecycle-only observations; no SQL or clock is inferred. */
-      execution?: import("../types").QueryExecutionProgress;
+      attemptId: string;
+      input: RunInput;
+      submittedAtMillis: number | null;
     }
-  | {
-      type: "run/succeeded";
-      sessionId: string;
-      tabId: string;
-      query: QueryRun;
-      attemptId?: string;
-    }
-  | { type: "run/failed"; sessionId: string; tabId: string; error: QueryFailure; attemptId?: string }
-  | { type: "run/canceled"; sessionId: string; tabId: string; attemptId: string }
-  | { type: "run/progress"; sessionId: string; tabId: string; attemptId: string; reading: import("../types").QueryExecutionReading }
-  | { type: "run/cancel-requested"; sessionId: string; tabId: string; attemptId: string }
-  | { type: "run/cancel-refused"; sessionId: string; tabId: string; attemptId: string }
+  /** The Job's `submitted`: the submission is a Run, with its number and Tab. */
+  | { type: "run/accepted"; sessionId: string; attemptId: string; runId: string; acceptedAtMillis: number | null }
+  | { type: "run/progress"; sessionId: string; attemptId: string; reading: QueryExecutionReading }
+  | { type: "run/cancel-requested"; sessionId: string; attemptId: string }
+  | { type: "run/cancel-refused"; sessionId: string; attemptId: string }
+  | { type: "run/succeeded"; sessionId: string; attemptId: string; query: QueryRun }
+  /** Before acceptance a failure refuses the submission; after it, the Run failed. */
+  | { type: "run/failed"; sessionId: string; attemptId: string; error: QueryFailure; endedAtMillis: number | null }
+  | { type: "run/canceled"; sessionId: string; attemptId: string; endedAtMillis: number | null }
   | {
       type: "tab/move";
       tabId: string;
@@ -209,7 +248,11 @@ export type InspectorWorkspaceAction =
       targetPaneId: PaneId;
       direction: WorkspaceSplitDirection;
     }
-  | { type: "tab/close"; tabId: string }
+  /**
+   * `cancelingRun` closes a queued or running Run's Tab whose cancel the
+   * reader confirmed; without it such a Tab stays (ADR-0180 decision 6).
+   */
+  | { type: "tab/close"; tabId: string; cancelingRun?: true }
   | {
       type: "pane/move";
       sourcePaneId: PaneId;

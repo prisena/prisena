@@ -206,8 +206,11 @@ verify.
    not leak between Tabs.
 5. Move one Tab to a second Pane without rereading it; move the final Tab out
    of a Pane and confirm the empty Split Tree leaf contracts.
-6. Execute a read-only query against `data`; confirm success replaces only
-   that Session's Latest Run and enters Summary, while failure preserves it.
+6. Execute a read-only query against `data`; confirm its Run Tab opens at
+   acceptance (queued or running, with Cancel) and fills in when it succeeds,
+   that a failing statement gets its own failed Run Tab while earlier Run
+   Tabs stay as they were, and that the editor page's run line names the
+   Current Run.
 7. Verify all native Plan phases and exercise Map, Profile, and Raw views;
    confirm the executed phase contains terminal metrics from the completed Run.
 8. Close each Tab and verify that only its native Session is released. Check

@@ -5,6 +5,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
   type FocusEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -40,6 +41,10 @@ import {
 } from "../../workbench/inspectionRoute";
 import { generationPhaseLabelKey } from "../generator/generationPresentation";
 import { useContextMenu } from "../overlays/ContextMenu";
+import { ConfirmDialog } from "../overlays/ConfirmDialog";
+import { RunStateLight, runStateLabel } from "../run/RunStatus";
+import { runStateIsPending } from "../../workbench/runRecords";
+import { runOrdinalName } from "../../workbench/runDisplayName";
 import {
   DropdownMenu,
   DropdownMenuItem,
@@ -91,7 +96,6 @@ export const PaneNavigation = memo(function PaneNavigation({
   const {
     pane,
     paneIndex,
-    runningSessionIds,
     otherPaneId,
   } = useWorkbenchPane();
   const workspaceActions = useWorkbenchActions();
@@ -104,9 +108,17 @@ export const PaneNavigation = memo(function PaneNavigation({
   const tabStripRef = useTabStripWheelScrolling();
   const holdFocusedTab = useTabReplacementFocus(pane.tabs, pane.activeTabId);
   const showContextMenu = useContextMenu();
+  // A batch close skips a queued or running Run's Tab: closing it cancels
+  // the Run, which only its own Close asks about (ADR-0180 decision 6).
   const canCloseTab = (candidate: WorkspaceTabBinding) => (
-    !workbenchTabCloseDisabled(candidate, runningSessionIds)
+    !workbenchTabCloseDisabled(candidate) && !workbenchTabRunPending(candidate)
   );
+  const [confirmingClose, setConfirmingClose] = useState<WorkspaceTabBinding | null>(null);
+  const closeOne = (candidate: WorkspaceTabBinding) => {
+    if (workbenchTabCloseDisabled(candidate)) return;
+    if (workbenchTabRunPending(candidate)) setConfirmingClose(candidate);
+    else void workspaceActions.closeTab(candidate.tabId);
+  };
   // Upstream's `onTabContextMenu` (editorTabsControl.ts): the menu is the Tab's
   // own, and `onHide` refocuses the active group — here the Tab that was asked
   // or, once Close has removed it, whichever Tab the Pane selected instead.
@@ -127,6 +139,7 @@ export const PaneNavigation = memo(function PaneNavigation({
         paneId: pane.id,
         otherPaneId,
         canClose: canCloseTab,
+        closeOne: { enabled: (candidate) => !workbenchTabCloseDisabled(candidate), close: closeOne },
         actions: workspaceActions,
         copyText: copyTextToClipboard,
         t,
@@ -179,14 +192,14 @@ export const PaneNavigation = memo(function PaneNavigation({
               tabs={pane.tabs}
               index={index}
               active={tab.tabId === pane.activeTabId}
-              closeDisabled={workbenchTabCloseDisabled(tab, runningSessionIds)}
+              closeDisabled={workbenchTabCloseDisabled(tab)}
               paneId={pane.id}
               onActivate={() => workspaceActions.activateTab(pane.id, tab.tabId)}
               onMove={(targetIndex) => (
                 workspaceActions.moveTab(tab.tabId, pane.id, targetIndex)
               )}
               onActivateTab={(tabId) => workspaceActions.activateTab(pane.id, tabId)}
-              onClose={() => void workspaceActions.closeTab(tab.tabId)}
+              onClose={() => closeOne(tab)}
               onContextMenu={(anchor, selectFirst) => openTabContextMenu(tab, anchor, selectFirst)}
             />
           ))}
@@ -303,6 +316,14 @@ export const PaneNavigation = memo(function PaneNavigation({
       </div>
         )}
       </DraggableWorkspaceGroup>
+      <RunningRunCloseConfirm
+        tab={confirmingClose}
+        onConfirm={(tab) => {
+          setConfirmingClose(null);
+          void workspaceActions.closeRunningRunTab(tab.tabId);
+        }}
+        onCancel={() => setConfirmingClose(null)}
+      />
       {session ? (
         <SessionNavigation
           session={session}
@@ -531,7 +552,9 @@ function WorkbenchTab({
       ].join("\n")
     : [
         title,
-        tab.kind === "run" ? tab.runId : null,
+        // A Run Tab's hover text holds the Run's whole SQL and its state.
+        tab.kind === "run" ? `${t(runStateLabel(tab.execution.state))} · ${tab.runId}` : null,
+        tab.kind === "run" ? tab.execution.input.sql : null,
         tab.sourcePath,
         fact("workspace.targetRevision", tab.sourceRevision),
         fact("overview.fileSize", formats.bytes(tab.fileSize)),
@@ -578,7 +601,7 @@ function WorkbenchTab({
               aria-controls={inspectionPanelId(tab.tabId)}
               aria-selected={active}
               aria-busy={(tab.kind === "opening" && tab.failure === null)
-                || (tab.kind === "file" && tab.queryProgress) ? true : undefined}
+                || workbenchTabRunPending(tab) ? true : undefined}
               aria-keyshortcuts="ArrowLeft ArrowRight Home End Alt+Shift+ArrowLeft Alt+Shift+ArrowRight"
               tabIndex={active ? 0 : -1}
               title={tooltip}
@@ -661,18 +684,45 @@ function WorkbenchTab({
 }
 
 /**
- * Whether the strip refuses to close a Tab right now: one already closing, one
- * whose Session owns the running query, or an Open that cannot yet be asked to
- * stop. The ✕ and the context menu read this together, so the two cannot
- * disagree about the same Tab.
+ * Whether the strip refuses to close a Tab right now: one already closing, a
+ * Session's last Tab while its Query still settles, or an Open that cannot yet
+ * be asked to stop. The ✕ and the context menu read this together, so the two
+ * cannot disagree about the same Tab. A queued or running Run's Tab can close,
+ * after the reader confirms that closing it cancels the Run.
  */
-export function workbenchTabCloseDisabled(
-  tab: WorkspaceTabBinding,
-  runningSessionIds: readonly string[],
-): boolean {
+export function workbenchTabCloseDisabled(tab: WorkspaceTabBinding): boolean {
   return tab.closing
-    || ((tab.kind === "file" || tab.kind === "run") && runningSessionIds.includes(tab.sessionId))
+    || ((tab.kind === "file" || tab.kind === "run") && tab.closeHeld)
     || (tab.kind === "opening" && tab.failure === null && !tab.cancellable);
+}
+
+/** Whether a Tab holds a Run that is still queued or running. */
+export function workbenchTabRunPending(tab: WorkspaceTabBinding): boolean {
+  return tab.kind === "run" && runStateIsPending(tab.execution.state);
+}
+
+/** Closing a queued or running Run's Tab cancels the Run, so its Close asks first. */
+function RunningRunCloseConfirm({ tab, onConfirm, onCancel }: {
+  tab: WorkspaceTabBinding | null;
+  onConfirm(tab: WorkspaceTabBinding): void;
+  onCancel(): void;
+}) {
+  const { t } = useI18n();
+  const run = tab?.kind === "run" ? tab : null;
+  const name = run ? runOrdinalName(run.displayOrdinal, t) : "";
+  const state = run ? t(runStateLabel(run.execution.state)).toLowerCase() : "";
+  return (
+    <ConfirmDialog
+      open={run !== null}
+      title={t("run.closeRunningTitle", { name })}
+      body={t("run.closeRunningBody", { name, state })}
+      confirmLabel={t("run.closeRunningConfirm")}
+      cancelLabel={t("run.closeRunningKeep")}
+      destructive
+      onConfirm={() => { if (run) onConfirm(run); }}
+      onCancel={onCancel}
+    />
+  );
 }
 
 export function nextWorkbenchTabIndex(
@@ -698,12 +748,17 @@ export function nextWorkbenchTabIndex(
 export type Translate = ReturnType<typeof useI18n>["t"];
 
 function TabGlyph({ tab }: { tab: WorkspaceTabBinding }) {
-  if (tab.kind === "file" && tab.queryProgress) return <Spinner />;
   if (tab.kind === "opening") return tab.failure !== null
     ? <WorkbenchIcon name={tab.target.targetKind ? targetKindIcon(tab.target.targetKind) : "dataFile"} />
     : tab.attempt?.snapshot?.status === "queued" ? <span className="opening-queued-icon" /> : <Spinner />;
   if (tab.kind === "generation") return <WorkbenchIcon name="generator" />;
-  if (tab.kind === "run") return <WorkbenchIcon name="run" />;
+  // A Run Tab shows its Run's state: waiting or running, failed or
+  // canceled; a succeeded Run shows the Run mark.
+  if (tab.kind === "run") {
+    return tab.execution.state === "succeeded"
+      ? <WorkbenchIcon name="run" />
+      : <RunStateLight state={tab.execution.state} />;
+  }
   return <WorkbenchIcon name={targetKindIcon(tab.targetKind)} />;
 }
 

@@ -7,6 +7,7 @@ import { pluginGridRenderKey } from "../src/api/pluginRenderPerformance";
 import { pluginPerformanceLog } from "../src/api/pluginPerformance";
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
 import type { FormatOperationTransport } from "../src/api/formatOperation";
+import { runInput } from "./runFixtures";
 
 /** The file-scope rows read the recorded Parquet document names. */
 const FILE_ROWS = { functionId: "parquet.preview", request: { scope: { kind: "file" } } };
@@ -107,7 +108,7 @@ test("Query model timing includes header projection and final immutable Run cons
       expect(openModel).toHaveLength(1);
       expect(openModel?.[0]?.durationMs).toBe(2);
       uploads.length = 0;
-      const run = await native.runQuery(picked.file.sessionId, sql,
+      const run = await native.runQuery(picked.file.sessionId, runInput(sql),
         { attemptId: "query-perf-1", onProgress() {} });
       expect(Object.isFrozen(run)).toBe(true);
       expect(Object.isFrozen(run.settings?.values)).toBe(true);
@@ -155,7 +156,7 @@ test("disabled diagnostics add no clock reads to native Open, Preview or Query",
     const picked = await native.pickSource("open-with-diagnostics-off", "file", ["parquet"]);
     if (!picked.file) throw new Error("Expected Parquet Session");
     expect((await native.readDocumentRows(picked.file.sessionId, FILE_ROWS, 0, 2)).table.numRows).toBe(2);
-    expect((await native.runQuery(picked.file.sessionId, sql)).table.numRows).toBe(1);
+    expect((await native.runQuery(picked.file.sessionId, runInput(sql))).table.numRows).toBe(1);
     expect(clock).not.toHaveBeenCalled();
     expect(businessClock).toBeGreaterThan(0);
     expect(pluginPerformanceLog.snapshot().records).toHaveLength(0);

@@ -17,6 +17,7 @@ import { pickerCommand } from "./pluginFixtures";
 import { sourceOnlyOpenResult, sourceOnlyPlugin } from "./sourceOnlyPlugin";
 import { mockOverview } from "./documentFixtures";
 import { documentView } from "./sessionFixtures";
+import { runInput } from "./runFixtures";
 
 const full = BUNDLED_PLUGINS[0]!;
 // An Open-only second plugin of the same target, under a synthetic identity
@@ -125,7 +126,7 @@ describe("document plugin contracts (ADR-0155 decision 5)", () => {
     const result = await api.pickSource("open-second", "file", ["parquet"], undefined, secondProvider);
     const sessionId = result.file!.sessionId;
     const commands = host.commands();
-    await expect(api.runQuery(sessionId, "SELECT 1")).rejects.toThrow("unavailable");
+    await expect(api.runQuery(sessionId, runInput("SELECT 1"))).rejects.toThrow("unavailable");
     await expect(api.readDocumentOperation(sessionId,
       { functionId: "parquet.row-groups", request: { offset: 0, limit: 100 } }, "retainedProjection"))
       .rejects.toThrow("unavailable");

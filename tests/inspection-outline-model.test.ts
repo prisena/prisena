@@ -40,7 +40,7 @@ import type {
 import { MAX_SESSION_OUTLINE_NODES } from "../src/workbench/documentState";
 import { offeredRunPages } from "../src/workbench/runPages";
 import { PARQUET_PAGES, mockOverview, operation, parquetDocument, recordedListing, recordedPage } from "./documentFixtures";
-import { fileTabBinding, sessionBinding } from "./sessionFixtures";
+import { fileTabBinding, runExecution, sessionBinding } from "./sessionFixtures";
 import { mockQueryRun } from "./tabularFixtures";
 
 const completeFormatFrontends = createCompleteFormatFrontendsForTest();
@@ -332,6 +332,8 @@ describe("Run Tabs and Quick Access", () => {
       kind: "run" as const,
       tabId: "run-tab",
       runId: mockQueryRun.runId,
+      displayOrdinal: 1,
+      execution: runExecution({ runId: mockQueryRun.runId }),
       route: { root: "run" as const, page: "summary" as const },
       producer: null,
     };

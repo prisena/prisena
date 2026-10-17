@@ -36,6 +36,8 @@ import type {
   QueryRunCoverage,
   QuerySettingsSnapshotV1,
   QueryResourceSnapshotV1,
+  QueryCaptureProfileV1,
+  RuntimeMetricsCapture,
   ObservedEngineOption,
   DocumentRowsAnnotation,
   WorkerPresentationBinding,
@@ -104,12 +106,14 @@ export type {
   PlanProjection,
   PlanProjectionEdge,
   PlanProjectionNode,
+  QueryCaptureProfileV1,
   QueryRunCoverage,
   RawPlanEvidence,
   RemoteReadLimitingAxis,
   RemoteReadSummary,
   ResultColumn,
   RunMetric,
+  RuntimeMetricsCapture,
   WorkerPresentationBinding,
   WorkspaceEntry,
   WorkspaceEntryPage,
@@ -461,6 +465,78 @@ export interface QueryRun {
   readonly remoteReadSummary?: RemoteReadSummary;
 }
 
+/**
+ * What a Run was asked to do, frozen when it was accepted (ADR-0180 decision
+ * 5): its statement and its Capture Profile, taken from the Session's draft
+ * and metrics choice. It is the Query request the Worker received.
+ */
+export interface RunInput {
+  readonly sql: string;
+  readonly captureProfile: QueryCaptureProfileV1;
+}
+
+/** An accepted Run's lifecycle; it never changes once the Run has ended. */
+export type RunState = "queued" | "running" | "succeeded" | "failed" | "canceled";
+
+/**
+ * One accepted Execution Run, as its Run Tab holds it from acceptance
+ * (ADR-0180 decisions 1–2): its identity and frozen input, its lifecycle and,
+ * once it ended, its duration and failure. A succeeded Run's evidence is the
+ * Tab's `QueryRun`; this record says what became of the Run itself.
+ */
+export interface QueryRunExecution {
+  /** The Host's Job id, named by the Job's `submitted`. */
+  readonly runId: string;
+  /** Workspace-wide Run number, assigned at acceptance and never reused. */
+  readonly displayOrdinal: number;
+  readonly input: RunInput;
+  readonly state: RunState;
+  /** The local attempt that submitted it; fences late callbacks. */
+  readonly attemptId: string;
+  /** `performance.now()` at acceptance; a Window-local clock, not engine time. */
+  readonly acceptedAtMillis: number | null;
+  /** The latest native reading while it waits or runs. */
+  readonly reading?: QueryExecutionReading;
+  readonly cancelRequested?: boolean;
+  /** How long it took, once it ended. */
+  readonly durationMs: number | null;
+  /** Why it failed; a lost Worker is `workerLost`. */
+  readonly failure: QueryFailure | null;
+}
+
+/**
+ * What a Session's Runs menu keeps of one accepted Run (ADR-0180 decision
+ * 6): never its evidence. A record outlives its Run Tab, until the Session
+ * ends or the 100 most recently closed Runs push it out.
+ */
+export interface RunRecord {
+  readonly runId: string;
+  readonly displayOrdinal: number;
+  readonly input: RunInput;
+  readonly state: RunState;
+  readonly durationMs: number | null;
+  /** The Run's open Tab; `null` once that Tab closed, and it is not reopened. */
+  readonly tabId: string | null;
+  /** When its Tab closed, in this Session's close order; `null` while open. */
+  readonly closedSequence: number | null;
+}
+
+/** What a Session's editor page shows of its Query (ADR-0180). */
+export interface SessionQueryState {
+  /** The metrics checkbox, kept per Session and frozen into each Run Input. */
+  readonly runtimeMetrics: RuntimeMetricsCapture;
+  /** A submission is waiting to be accepted or refused. */
+  readonly submitting: boolean;
+  /** The Current Run's cancel was asked for and is waiting for its answer. */
+  readonly cancelRequested: boolean;
+  /** Why the last submission was refused, until the next one is made. */
+  readonly refusal: QueryFailure | null;
+  /** The most recently accepted Run, retained even after its menu record expires. */
+  readonly currentRun: RunRecord | null;
+  /** This Session's bounded Runs menu, in acceptance order. */
+  readonly runs: readonly RunRecord[];
+}
+
 // ---------------------------------------------------------------------------
 // Inspection Document (ADR-0155 decision 5)
 //
@@ -601,7 +677,6 @@ export type SessionBusy =
   | null;
 
 export interface SessionUiState {
-  queryFailure?: QueryFailure | null;
   queryDraft: string;
   busy: SessionBusy;
   error: string | null;
@@ -611,9 +686,25 @@ export interface SessionUiState {
 /** What a File or Run Tab can do with its Session, whatever its format. */
 export interface SessionActions {
   updateQueryDraft(sql: string): void;
+  /** Start a Run from the editor page; only the File Tab's editor can. */
   runQuery(sql: string): Promise<void>;
-  /** Cancel only the unfinished Query owned by this File Tab. */
+  /** Cancel this Session's queued or running Current Run; one on a Run page cancels only its own Run. */
   cancelQuery?(): Promise<void>;
+  /** The metrics checkbox beside Run, kept for this Session. */
+  setRuntimeMetrics?(choice: RuntimeMetricsCapture): void;
+  /**
+   * Go to the editor page of the Session that ran this Tab's Run, or of the
+   * Session that replaced it after Reopen, opening its File Tab if it closed.
+   */
+  editSql?(): void;
+  /**
+   * Replace the editor's draft with one Run's SQL as one undoable edit and go
+   * to the editor page; with `collectMetrics`, also tick the metrics box.
+   * Nothing runs.
+   */
+  useRunSql?(runId: string, options?: { readonly collectMetrics?: boolean }): void;
+  /** Show one of this Session's open Run Tabs. */
+  goToRun?(runId: string): void;
   /**
    * Project one page again (its Retry, or the explicit read of a page whose
    * load is a live read), or, with a table's block index, the page its
@@ -854,20 +945,7 @@ export interface WorkspaceNavigationState {
 }
 
 
-/** Accepted query input and a Window-local monotonic clock, not engine progress. */
-export interface QueryExecutionProgress {
-  /** The submitted statement, independent of later edits to the SQL draft. */
-  sql: string | null;
-  /** performance.now() at acceptance; null if only lifecycle status is known. */
-  startedAtMillis: number | null;
-  /** One local attempt identity fences late status and result callbacks. */
-  attemptId?: string;
-  /** Exact native state, without a synthetic percentage or ETA. */
-  reading?: QueryExecutionReading;
-  /** Intent is visible before the host has acknowledged cancellation. */
-  cancelRequested?: boolean;
-}
-
+/** Exact native state of one Query Job, without a synthetic percentage or ETA. */
 export interface QueryExecutionReading {
   state: "unseen" | "queued" | "running" | "awaitingCredentials" | "canceling";
   phase: string | null;
@@ -885,18 +963,23 @@ export type InspectionTabBinding = InspectionSessionReference & {
       route: FileTabRoute;
       /** The Session's producer; only that plugin labels and presents this Tab. */
       producer: WorkerPresentationBinding | null;
-      /** Present only while this File Tab owns an executing query. */
-      queryProgress?: QueryExecutionProgress;
+      /**
+       * Closing waits: this is the Session's last Tab while its Query is
+       * still settling, and the native close has to wait for it.
+       */
+      closeHeld: boolean;
     }
   | {
       tabId: string;
       kind: "run";
       route: RunTabRoute;
       runId: string;
-      displayOrdinal?: number;
-      sql?: string;
+      displayOrdinal: number;
+      /** The accepted Run this Tab holds, from acceptance to its end. */
+      execution: QueryRunExecution;
       /** Exact producer retained by this immutable Run Tab. */
       producer: WorkerPresentationBinding | null;
+      closeHeld: boolean;
     }
 );
 
@@ -960,14 +1043,16 @@ export interface InspectionSessionBinding {
   route: InspectionRoute;
   /** The Session's document, its projected pages and this Tab's windows. */
   document: DocumentSessionView;
-  /** Run Tab-owned immutable content, separate from Session evidence. */
+  /** A succeeded Run's delivered evidence, owned by its Run Tab. */
   runSnapshot?: QueryRun | null;
+  /** The accepted Run a Run Tab holds, whatever its state. */
+  runExecution?: QueryRunExecution | null;
   /** The Run pages this Run's own evidence offers. */
   runPages?: readonly RunRoutePage[] | null;
   /** The frozen producer. */
   producer?: WorkerPresentationBinding | null;
-  /** Session-owned latest successful Run; distinct from a Run Tab's snapshot. */
-  latestRun: QueryRun | null;
+  /** The Session's metrics choice, refusal and Run Records (ADR-0180). */
+  query: SessionQueryState;
   ui: SessionUiState;
   actions: SessionActions;
 }
@@ -1042,7 +1127,17 @@ export interface InspectorWorkspaceActions {
   retryFailedOpen(tabId: string): Promise<void>;
   activatePane(paneId: PaneId): void;
   activateTab(paneId: PaneId, tabId: string): void;
+  /**
+   * Close one Tab. A queued or running Run's Tab is never closed here, and an
+   * Editor Window's close leaves it to return to the main window (ADR-0180
+   * decision 8); `closeRunningRunTab` closes it once the reader confirmed.
+   */
   closeTab(tabId: string): Promise<void>;
+  /**
+   * Cancel a queued or running Run and close its Tab, after the reader
+   * confirmed (ADR-0180 decision 6). A late cancel still closes it.
+   */
+  closeRunningRunTab(tabId: string): Promise<void>;
   moveTab(tabId: string, targetPaneId: PaneId, targetIndex?: number): void;
   /**
    * Tear one Tab off this window. The pointer is where the reader let go, in

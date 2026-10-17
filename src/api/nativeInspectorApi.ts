@@ -28,6 +28,7 @@ import type {
   OpenAttemptPhase,
   OpenAttemptSnapshot,
   QueryRun,
+  RunInput,
   RemoteGuardStrength,
   RunTargetBinding,
   SourceAccess,
@@ -1181,9 +1182,10 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
 
     async runQuery(
       sessionId: string,
-      sql: string,
+      input: RunInput,
       observer?: QueryOperationObserver,
     ): Promise<QueryRun> {
+      const { sql } = input;
       const owner = session(sessionId);
       const functionId = requiredFunction(owner.formatId, "query");
       const impl = implementation(functionId, owner.worker);
@@ -1212,13 +1214,16 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         const targetBinding: RunTargetBinding = runTargetBindingForOverview(owner.overview);
         const startedAt = now();
         const outcome = await runFormatJob(
-          (events) => dispatchFormatQuery(functionId, owner.handle, { sql } satisfies QueryRequestV1, events, transport),
+          (events) => dispatchFormatQuery(functionId, owner.handle, {
+            sql, captureProfile: input.captureProfile,
+          } satisfies QueryRequestV1, events, transport),
           {
             channel, performance: performanceContext,
             onJob(jobId) {
               active.jobId = jobId;
               if (active.cancelRequested) requestQueryCancel(active);
               active.resolveJobReady(jobId);
+              observer?.onAccepted?.(jobId);
             },
             onReading(reading) {
               const progress = queryJobReading(reading);

@@ -240,7 +240,8 @@ describe("Inspector Workspace state", () => {
     state = reduce(
       state,
       navigate("session-a", { root: "query" }),
-      { type: "run/started", sessionId: "session-a", tabId: "session-a" },
+      { type: "run/submitted", sessionId: "session-a", tabId: "session-a", attemptId: "attempt-closing",
+        input: { sql: "SELECT 1", captureProfile: { runtimeMetrics: "collect" } }, submittedAtMillis: null },
       {
         type: "session/close-failed",
         sessionId: "session-a",
@@ -286,7 +287,8 @@ describe("Inspector Workspace state", () => {
   test("opens Latest Revision independently, copying draft and a listed page but not Run or projected pages", () => {
     const state = reduce(
       createInspectorWorkspaceState(),
-      opened(seed("session-old", "2026-08-01T10:00:00Z", { latestRun: run("run-old") })),
+      opened(seed("session-old", "2026-08-01T10:00:00Z")),
+      ...queried("session-old", run("run-old")),
       navigate("session-old", page("schema")),
       pageStarted("session-old", "schema", "schema-old"),
       pageLoaded("session-old", "schema", "schema-old", PARQUET_PAGES.schema),
@@ -300,8 +302,8 @@ describe("Inspector Workspace state", () => {
 
     const oldSession = getSessionState(state, "session-old");
     const newSession = getSessionState(state, "session-new");
-    expect(oldSession?.latestRun?.runId).toBe("run-old");
-    expect(newSession?.latestRun).toBeNull();
+    expect(oldSession?.runs.map((record) => record.runId)).toEqual(["run-old"]);
+    expect(newSession?.runs).toEqual([]);
     expect(newSession?.queryDraft).toBe("SELECT count(*) FROM data");
     // A page the new document lists keeps the route intent; nothing the old
     // Session projected is evidence of the new Revision.
@@ -479,35 +481,35 @@ describe("Inspector Workspace state", () => {
     expect(projectSessionState(state, "session-a")?.ui.busy).toBeNull();
   });
 
-  test("a Preview read never replaces the Session's Latest Run", () => {
-    const latestRun = run("run-before-preview");
-    const state = reduce(
+  test("a Preview read never touches the Session's Runs", () => {
+    const before = reduce(
       createInspectorWorkspaceState(),
-      opened(seed("session-a", "2026-08-01T10:00:00Z", { latestRun })),
+      opened(seed("session-a", "2026-08-01T10:00:00Z")),
+      ...queried("session-a", run("run-before-preview")),
+      { type: "tab/activate", paneId: "pane-1", tabId: "session-a" },
+    );
+    const state = reduce(
+      before,
       previewStarted("session-a", "preview-current"),
       previewLoaded("session-a", "preview-current"),
     );
 
-    expect(getSessionState(state, "session-a")?.latestRun).toBe(latestRun);
+    expect(getSessionState(state, "session-a")?.runs).toBe(getSessionState(before, "session-a")?.runs);
     expect(getSessionTabState(state, "session-a")?.route).toEqual(page());
     const tab = getSessionTabState(state, "session-a");
     expect(tab?.kind === "file" ? tab.preview?.rows.data?.table.numRows : null).toBe(50);
   });
 
-  test("replaces only the initiating Session latest Run and preserves it on failure", () => {
+  test("each accepted Run gets its own Tab; a failed one too, and earlier Runs stay as they ended", () => {
     let state = reduce(
       createInspectorWorkspaceState(),
-      opened(seed("session-a", "2026-08-01T10:00:00Z", {
-        latestRun: run("run-a-old"),
-      })),
-      opened(seed("session-b", "2026-08-01T10:01:00Z", {
-        latestRun: run("run-b"),
-      })),
+      opened(seed("session-a", "2026-08-01T10:00:00Z")),
+      opened(seed("session-b", "2026-08-01T10:01:00Z")),
       navigate("session-a", { root: "query" }),
       ...queried("session-a", run("run-a-new")),
     );
 
-    expect(getSessionState(state, "session-a")?.latestRun?.runId).toBe("run-a-new");
+    expect(getSessionState(state, "session-a")?.runs.at(-1)?.runId).toBe("run-a-new");
     expect(getSessionTabState(state, "session-a")?.route).toEqual({ root: "query" });
     expect(getSessionTabState(state, "run-tab-1")?.route).toEqual({
       root: "run",
@@ -517,7 +519,7 @@ describe("Inspector Workspace state", () => {
     expect(projectSessionState(state, "run-tab-1")?.runSnapshot?.runId).toBe(
       "run-a-new",
     );
-    expect(getSessionState(state, "session-b")?.latestRun?.runId).toBe("run-b");
+    expect(getSessionState(state, "session-b")?.runs).toEqual([]);
     expect(state.runningSessionIds).toEqual([]);
 
     state = reduce(
@@ -525,7 +527,7 @@ describe("Inspector Workspace state", () => {
       navigate("session-a", { root: "query" }),
       ...queried("session-a", run("run-a-without-summary")),
     );
-    expect(getSessionState(state, "session-a")?.latestRun?.runId).toBe(
+    expect(getSessionState(state, "session-a")?.runs.at(-1)?.runId).toBe(
       "run-a-without-summary",
     );
     expect(getPaneState(state, "pane-1")?.activeTabId).toBe("run-tab-2");
@@ -558,29 +560,45 @@ describe("Inspector Workspace state", () => {
     expect(getPaneState(state, "pane-1")?.tabIds).toHaveLength(4);
     expect(getPaneState(state, "pane-1")?.activeTabId).toBe("run-tab-1");
 
+    const earlier = getSessionTabState(state, "run-tab-2");
     state = reduce(
       state,
-      { type: "run/started", sessionId: "session-a", tabId: "session-a" },
+      { type: "run/submitted", sessionId: "session-a", tabId: "session-a", attemptId: "attempt-failing",
+        input: { sql: "SELECT nope", captureProfile: { runtimeMetrics: "collect" } }, submittedAtMillis: null },
+      { type: "run/accepted", sessionId: "session-a", attemptId: "attempt-failing", runId: "run-failing", acceptedAtMillis: null },
       {
         type: "run/failed",
         sessionId: "session-a",
-        tabId: "session-a",
+        attemptId: "attempt-failing",
         error: queryFailureFromError("SQL planning failed"),
+        endedAtMillis: null,
       },
     );
-    expect(getSessionState(state, "session-a")?.latestRun?.runId).toBe(
-      "run-a-without-summary",
-    );
-    expect(getSessionState(state, "session-a")?.queryFailure?.message).toBe("SQL planning failed");
-    expect(getSessionState(state, "session-a")?.errorCategory).toBeNull();
-    expect(projectSessionState(state, "session-a")?.tab.hasError).toBe(true);
-
-    state = reduce(state, {
-      type: "session/dismiss-error",
-      sessionId: "session-a",
+    // The failure is the failed Run's own, on its own Run Tab.
+    expect(getSessionState(state, "session-a")?.runs.at(-1)).toMatchObject({ runId: "run-failing", state: "failed" });
+    expect(getSessionTabState(state, "run-tab-3")).toMatchObject({
+      kind: "run", execution: { state: "failed", failure: { message: "SQL planning failed" } },
     });
-    expect(getSessionState(state, "session-a")?.error).toBeNull();
+    expect(projectSessionState(state, "run-tab-3")?.tab.hasError).toBe(true);
+    expect(getSessionTabState(state, "run-tab-2")).toBe(earlier);
+    expect(projectSessionState(state, "run-tab-2")?.tab.hasError).toBe(false);
     expect(getSessionState(state, "session-a")?.errorCategory).toBeNull();
+    expect(projectSessionState(state, "session-a")?.tab.hasError).toBe(false);
+  });
+
+  test("a refused submission marks the editor's File Tab until dismissed", () => {
+    let state = reduce(
+      openSessions("session-a"),
+      navigate("session-a", { root: "query" }),
+      { type: "run/submitted", sessionId: "session-a", tabId: "session-a", attemptId: "attempt-refused",
+        input: { sql: "SELECT 1", captureProfile: { runtimeMetrics: "collect" } }, submittedAtMillis: null },
+      { type: "run/failed", sessionId: "session-a", attemptId: "attempt-refused",
+        error: queryFailureFromError("The Worker queue is full"), endedAtMillis: null },
+    );
+    expect(getSessionState(state, "session-a")?.refusal?.message).toBe("The Worker queue is full");
+    expect(projectSessionState(state, "session-a")?.tab.hasError).toBe(true);
+    state = reduce(state, { type: "session/dismiss-error", sessionId: "session-a" });
+    expect(getSessionState(state, "session-a")?.refusal).toBeNull();
     expect(projectSessionState(state, "session-a")?.tab.hasError).toBe(false);
   });
 
@@ -610,13 +628,21 @@ describe("Inspector Workspace state", () => {
   });
 
   test("keeps a running Session until its query ends, and releases it only after its File and Run Tabs close", () => {
-    let state = reduce(
+    const submitted = reduce(
       openSessions("session-a"),
-      { type: "run/started", sessionId: "session-a", tabId: "session-a" },
+      { type: "run/submitted", sessionId: "session-a", tabId: "session-a", attemptId: "attempt-a",
+        input: { sql: "SELECT 1", captureProfile: { runtimeMetrics: "collect" } }, submittedAtMillis: null },
+    );
+    // A submission has no Run Tab yet, so its File Tab is the Session's last.
+    expect(reduce(submitted, { type: "tab/close", tabId: "session-a" })).toBe(submitted);
+    let state = reduce(
+      submitted,
+      { type: "run/accepted", sessionId: "session-a", attemptId: "attempt-a", runId: "run-a", acceptedAtMillis: null },
       { type: "tab/close", tabId: "session-a" },
     );
 
     expect(getSessionState(state, "session-a")).not.toBeNull();
+    expect(getTabState(state, "session-a")).toBeNull();
     expect(state.runningSessionIds).toEqual(["session-a"]);
 
     state = reduce(
@@ -624,10 +650,9 @@ describe("Inspector Workspace state", () => {
       {
         type: "run/succeeded",
         sessionId: "session-a",
-        tabId: "session-a",
+        attemptId: "attempt-a",
         query: run("run-a"),
       },
-      { type: "tab/close", tabId: "session-a" },
     );
     expect(getSessionState(state, "session-a")).not.toBeNull();
     expect(getSessionTabState(state, "run-tab-1")?.route).toEqual({
@@ -645,9 +670,7 @@ describe("Inspector Workspace state", () => {
     let state = reduce(
       createInspectorWorkspaceState(),
       opened(seed("session-a", "2026-08-01T10:00:00Z")),
-      opened(seed("session-b", "2026-08-01T10:01:00Z", {
-        latestRun: run("run-b"),
-      })),
+      opened(seed("session-b", "2026-08-01T10:01:00Z")),
       split("session-b", "pane-1", "right"),
     );
     const before = getSessionState(state, "session-b");
@@ -784,9 +807,10 @@ describe("Inspector Workspace state", () => {
     const state = reduce(
       createInspectorWorkspaceState(),
       opened(seed("session-a", "2026-08-01T10:00:00Z", {
-        latestRun: run("run-a"),
         route: page("schema"),
       })),
+      ...queried("session-a", run("run-a")),
+      { type: "tab/activate", paneId: "pane-1", tabId: "session-a" },
       pageStarted("session-a", "schema", "schema-a"),
       pageLoaded("session-a", "schema", "schema-a", PARQUET_PAGES.schema),
       opened(seed("session-b", "2026-08-01T10:01:00Z")),
@@ -797,10 +821,10 @@ describe("Inspector Workspace state", () => {
     expect(projectedA?.document.overview.sessionId).toBe("session-a");
     expect(projectedA?.tab.fileSize).toBe(mockOverview.fileSize);
     expect(projectedA?.runSnapshot).toBeNull();
-    expect(projectedA?.latestRun?.runId).toBe("run-a");
+    expect(projectedA?.query.runs.map((record) => record.runId)).toEqual(["run-a"]);
     expect(projectedA?.document.pages.schema?.status).toBe("loaded");
     expect(projectedB?.document.overview.sessionId).toBe("session-b");
-    expect(projectedB?.latestRun).toBeNull();
+    expect(projectedB?.query.runs).toEqual([]);
     expect(projectedB?.document.pages).toEqual({});
   });
 
@@ -1310,10 +1334,14 @@ function closeFinal(
 }
 
 /** A Query started from a File Tab that succeeds with `query`. */
-function queried(sessionId: string, query: QueryRun): [InspectorWorkspaceAction, InspectorWorkspaceAction] {
+/** One Run from the Session's editor: submitted, accepted under the query's id, succeeded. */
+function queried(sessionId: string, query: QueryRun): InspectorWorkspaceAction[] {
+  const attemptId = `attempt-${query.runId}`;
   return [
-    { type: "run/started", sessionId, tabId: sessionId },
-    { type: "run/succeeded", sessionId, tabId: sessionId, query },
+    { type: "run/submitted", sessionId, tabId: sessionId, attemptId,
+      input: { sql: query.sql, captureProfile: { runtimeMetrics: "collect" } }, submittedAtMillis: null },
+    { type: "run/accepted", sessionId, attemptId, runId: query.runId, acceptedAtMillis: null },
+    { type: "run/succeeded", sessionId, attemptId, query },
   ];
 }
 
@@ -1330,7 +1358,6 @@ function seed(
   openedAt: string,
   overrides: {
     overview?: Partial<DocumentOverview>;
-    latestRun?: QueryRun | null;
     route?: InspectionRoute;
     queryDraft?: string;
   } = {},
@@ -1338,7 +1365,6 @@ function seed(
   return {
     overview: overviewFor(sessionId, overrides.overview),
     openedAt,
-    latestRun: overrides.latestRun,
     route: overrides.route,
     queryDraft: overrides.queryDraft,
   };

@@ -1,34 +1,50 @@
+import { useState } from "react";
 import { useI18n } from "../../i18n";
-import type { InspectorErrorCategory, QueryRun, QueryFailure } from "../../types";
-import { runDisplayName } from "../../workbench/runDisplayName";
+import type {
+  InspectorErrorCategory,
+  RunRecord,
+  RuntimeMetricsCapture,
+  SessionQueryState,
+} from "../../types";
+import { runStateIsPending, sqlDiffersBeyondWhitespace } from "../../workbench/runRecords";
 import { QueryFailureAlert } from "./QueryFailureAlert";
 import { Panel } from "../primitives/Panel";
 import { DataActionButton } from "../primitives/DataActionButton";
-import { SqlEditor } from "../sql-editor/SqlEditor";
+import { SqlEditor, SqlHighlightedCode } from "../sql-editor/SqlEditor";
 import type { SqlCompletionSchema } from "../sql-editor/sqlCompletionModel";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
+import { Popover } from "../overlays/Popover";
+import { cx } from "../../shared/classNames";
+import { RunCancelButton, RunStateLight, RunStatusFacts, runStateLabel } from "../run/RunStatus";
 
+/**
+ * The editor page of a File Tab (ADR-0180, layout E of #651): the Session's
+ * one SQL editor, the metrics checkbox beside Run, and one line for the
+ * Current Run. Only this page starts a Run; each accepted Run opens its own
+ * Run Tab, and this page keeps the SQL.
+ */
 export function QueryEditor({
   sessionId,
-  query,
   sql,
-  running,
+  query,
   disabled = false,
   sourceName,
   completion,
   onSqlChange,
   onRun,
+  onCancel,
+  onRuntimeMetrics,
+  onGoToRun,
+  onUseRunSql,
   compact = false,
-  failure = null,
   error = null,
   errorCategory = null,
   blockedReason = null,
 }: {
   sessionId: string;
-  query: QueryRun | null;
   sql: string;
-  /** True only while this editor's SQL is executing. */
-  running: boolean;
+  /** The Session's metrics choice, refusal and Run Records. */
+  query: SessionQueryState;
   /** Disabled by work outside this editor, without claiming this query runs. */
   disabled?: boolean;
   /**
@@ -43,15 +59,20 @@ export function QueryEditor({
   completion: SqlCompletionSchema;
   onSqlChange(sql: string): void;
   onRun(sql: string): Promise<void>;
+  onCancel?(): void;
+  onRuntimeMetrics?(choice: RuntimeMetricsCapture): void;
+  onGoToRun?(runId: string): void;
+  onUseRunSql?(runId: string): void;
   compact?: boolean;
-  failure?: QueryFailure | null;
   error?: string | null;
   errorCategory?: InspectorErrorCategory | null;
 }) {
-  const { formats, t } = useI18n();
+  const { t } = useI18n();
   const sourceLabel = sourceName?.trim() || t("query.currentFile");
   const tables = completion.tables.map((table) => table.name);
   const bindingAria = t("query.bindingAria", { sourceName: sourceLabel });
+  const current = query.currentRun;
+  const pending = current !== null && runStateIsPending(current.state);
   return (
     <Panel
       title={t("query.title")}
@@ -59,15 +80,27 @@ export function QueryEditor({
       presentation="editorSection"
       collapsible={false}
       actions={
-        // The page's one action, drawn as every page's actions are.
-        <span className="query-editor-actions control-row">
-          <DataActionButton
-            kind="run"
-            busy={running}
-            disabled={disabled || !sql.trim()}
-            title={blockedReason ?? undefined}
-            onInvoke={() => void onRun(sql)}
+        <span className="query-editor-head-actions">
+          <MetricsCheckbox
+            value={query.runtimeMetrics}
+            onChange={onRuntimeMetrics}
           />
+          {/* The page's one action, drawn as every page's actions are. */}
+          <span className="query-editor-actions control-row">
+            {/* One Run at a time per Session: while the Current Run waits or
+              * runs, Run is its Cancel, and the page has no other. */}
+            {pending && onCancel
+              ? <RunCancelButton requested={query.cancelRequested} onCancel={onCancel} />
+              : (
+                <DataActionButton
+                  kind="run"
+                  busy={query.submitting}
+                  disabled={disabled || pending || !sql.trim()}
+                  title={blockedReason ?? undefined}
+                  onInvoke={() => void onRun(sql)}
+                />
+              )}
+          </span>
         </span>
       }
     >
@@ -93,7 +126,12 @@ export function QueryEditor({
           </>
         )}
       </div>
-      {failure && <QueryFailureAlert failure={failure} tables={["data", ...tables]} />}
+      {/* A refused submission is not a Run: its reason stays beside Run. */}
+      {query.refusal && (
+        <div className="query-refusal">
+          <QueryFailureAlert failure={query.refusal} tables={["data", ...tables]} refused />
+        </div>
+      )}
       <SqlEditor
         documentId={sessionId}
         ariaLabel={t("query.ariaLabel")}
@@ -102,7 +140,7 @@ export function QueryEditor({
         completion={completion}
         onChange={onSqlChange}
       />
-      {!failure && error && (
+      {error && (
         <div
           className="query-error"
           role="alert"
@@ -111,21 +149,171 @@ export function QueryEditor({
           {error}
         </div>
       )}
-      {query && (
-        <div className="run-summary" role="status">
-          <span className="status-light is-complete" aria-hidden="true" />
-          <strong title={query.runId}>{runDisplayName(query, t)}</strong>
-          <span>{formats.duration(query.durationMs)}</span>
-          <span>{t("query.resultRowsRetained", {
-            captured: formats.number(query.coverage.retainedRows),
-            total: formats.number(query.totalRows),
-          })}</span>
-          <span>{t("query.batchObservations", {
-            captured: formats.number(query.batches.length),
-            total: formats.number(query.totalBatches),
-          })}</span>
-        </div>
-      )}
+      <QueryRunLine
+        draft={sql}
+        current={current}
+        runs={query.runs}
+        onGoToRun={onGoToRun}
+        onUseRunSql={onUseRunSql}
+      />
     </Panel>
   );
+}
+
+function MetricsCheckbox({ value, onChange }: {
+  value: RuntimeMetricsCapture;
+  onChange?(choice: RuntimeMetricsCapture): void;
+}) {
+  const { t } = useI18n();
+  return (
+    <label className="query-metrics-check" title={t("query.collectMetricsHelp")}>
+      <input
+        type="checkbox"
+        checked={value === "collect"}
+        disabled={!onChange}
+        aria-label={t("query.collectMetrics")}
+        onChange={(event) => onChange?.(event.target.checked ? "collect" : "off")}
+      />
+      <span>{t("query.collectMetrics")}</span>
+    </label>
+  );
+}
+
+/**
+ * The Current Run on one line: its state, the way to its page while its Tab
+ * is open, whether the draft moved on from it, and the Runs menu.
+ */
+function QueryRunLine({ draft, current, runs, onGoToRun, onUseRunSql }: {
+  draft: string;
+  current: RunRecord | null;
+  runs: readonly RunRecord[];
+  onGoToRun?(runId: string): void;
+  onUseRunSql?(runId: string): void;
+}) {
+  const { t, formats } = useI18n();
+  return (
+    <div className="query-run-line" role="group" aria-label={t("query.runLineAria")}>
+      {current === null ? (
+        <span className="query-run-line__idle">{t("query.noRunYet")}</span>
+      ) : (
+        <>
+          <span className={cx("query-run-line__status", `is-${current.state}`)} role="status" aria-live="polite">
+            <RunStateLight state={current.state} />
+            <strong>{t("run.ordinalName", { ordinal: formats.number(current.displayOrdinal) })}</strong>
+            <span className="query-run-line__state">{t(runStateLabel(current.state))}</span>
+            <RunStatusFacts durationMs={current.durationMs} />
+          </span>
+          {current.tabId !== null && onGoToRun && (
+            <button type="button" className="control-button" onClick={() => onGoToRun(current.runId)}>
+              {t("query.goToRun", { ordinal: formats.number(current.displayOrdinal) })}
+            </button>
+          )}
+          {sqlDiffersBeyondWhitespace(draft, current.input.sql) && (
+            <SqlChangedChip run={current} onUseRunSql={onUseRunSql} />
+          )}
+        </>
+      )}
+      <span className="query-run-line__spacer" />
+      <RunsMenu runs={runs} onGoToRun={onGoToRun} onUseRunSql={onUseRunSql} />
+    </div>
+  );
+}
+
+/** The draft differs from the Current Run's SQL; the chip shows what that Run ran. */
+function SqlChangedChip({ run, onUseRunSql }: { run: RunRecord; onUseRunSql?(runId: string): void }) {
+  const { t, formats } = useI18n();
+  const [open, setOpen] = useState(false);
+  const label = t("query.sqlChanged", { ordinal: formats.number(run.displayOrdinal) });
+  return (
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      contentClassName="query-run-sql-popover"
+      ariaLabel={t("query.runSqlAria", { ordinal: formats.number(run.displayOrdinal) })}
+      align="start"
+      trigger={
+        <button type="button" className="query-sql-changed" aria-label={label} title={label}>
+          <span className="codicon codicon-diff-modified" aria-hidden="true" />
+          <span className="query-sql-changed__text">{label}</span>
+        </button>
+      }
+    >
+      <p className="query-run-sql-popover__caption">
+        {t("query.runRanThisSql", { ordinal: formats.number(run.displayOrdinal) })}
+      </p>
+      <SqlHighlightedCode className="query-run-sql-popover__code" value={run.input.sql} />
+      {onUseRunSql && (
+        <span className="control-row">
+          <button type="button" onClick={() => { setOpen(false); onUseRunSql(run.runId); }}>
+            {t("run.useThisSql")}
+          </button>
+        </span>
+      )}
+    </Popover>
+  );
+}
+
+/**
+ * The Session's Runs, newest first (ADR-0180 decision 6): every Run whose
+ * Tab is open and the 100 most recently closed. An open one can be gone to;
+ * every one can give its SQL back to the editor.
+ */
+function RunsMenu({ runs, onGoToRun, onUseRunSql }: {
+  runs: readonly RunRecord[];
+  onGoToRun?(runId: string): void;
+  onUseRunSql?(runId: string): void;
+}) {
+  const { t, formats } = useI18n();
+  const [open, setOpen] = useState(false);
+  if (runs.length === 0) return null;
+  const newestFirst = [...runs].reverse();
+  return (
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      contentClassName="query-runs-menu"
+      ariaLabel={t("query.runsMenuAria")}
+      trigger={
+        <button type="button" className="control-button query-runs-menu__trigger" aria-haspopup="dialog">
+          <span className="codicon codicon-history" aria-hidden="true" />
+          <span>{t("query.runsMenu", { count: formats.number(runs.length) })}</span>
+          <WorkbenchIcon name="chevronDown" />
+        </button>
+      }
+    >
+      <p className="query-runs-menu__caption">{t("query.runsMenuCaption")}</p>
+      <ol className="query-runs-menu__list">
+        {newestFirst.map((run) => (
+          <li key={run.runId} className={cx("query-runs-menu__row", run.tabId === null && "is-closed")}>
+            <span className={cx("query-runs-menu__run", `is-${run.state}`)}>
+              <RunStateLight state={run.state} />
+              <strong>{t("run.ordinalName", { ordinal: formats.number(run.displayOrdinal) })}</strong>
+              <span>{t(runStateLabel(run.state))}</span>
+              <RunStatusFacts durationMs={run.durationMs} />
+              <span className={cx("query-runs-menu__metrics", run.input.captureProfile.runtimeMetrics === "off" && "is-off")}>
+                {t(run.input.captureProfile.runtimeMetrics === "collect" ? "query.metricsCollected" : "query.metricsOff")}
+              </span>
+              <code className="query-runs-menu__sql" title={run.input.sql}>{firstLine(run.input.sql)}</code>
+            </span>
+            <span className="query-runs-menu__actions control-row">
+              {run.tabId !== null && onGoToRun && (
+                <button type="button" onClick={() => { setOpen(false); onGoToRun(run.runId); }}>
+                  {t("query.goTo")}
+                </button>
+              )}
+              {onUseRunSql && (
+                <button type="button" onClick={() => { setOpen(false); onUseRunSql(run.runId); }}>
+                  {t("run.useThisSql")}
+                </button>
+              )}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </Popover>
+  );
+}
+
+function firstLine(sql: string): string {
+  return sql.trim().split(/\r?\n/u)[0] ?? "";
 }
