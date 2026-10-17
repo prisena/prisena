@@ -26,6 +26,7 @@ use serde_json::{Value, json};
 
 use crate::run_evidence::{
     ExecutedPlan, FreezeFailureKind, FrozenRuntimeEvidence, freeze_runtime_evidence,
+    inventory_runtime_evidence,
 };
 
 const BUDGET: u64 = 16 * 1024 * 1024;
@@ -898,7 +899,13 @@ async fn export_real_run_evidence_for_decoder() {
         .await
         .unwrap();
     assert_eq!(batches.iter().map(RecordBatch::num_rows).sum::<usize>(), 8);
-    let frozen = freeze_runtime_evidence(&executed, BUDGET, || false).unwrap();
+    let inventory = inventory_runtime_evidence(&executed, BUDGET, || false).unwrap();
+    assert_eq!(inventory.instance_of(executed.root()), Some(0));
+    let weak = Arc::downgrade(executed.root());
+    drop(executed);
+    drop(context);
+    assert_eq!(weak.strong_count(), 0);
+    let frozen = inventory.freeze(BUDGET, || false).unwrap();
     let counts = frozen.counts();
     let native_records = records(&frozen);
     assert_eq!(
@@ -914,7 +921,6 @@ async fn export_real_run_evidence_for_decoder() {
         counts.summaries
     );
     assert!(counts.observations > 0);
-    assert_eq!(frozen.instance_of(executed.root()), Some(0));
 
     let producer = PlanProducer {
         namespace: "datafusion",

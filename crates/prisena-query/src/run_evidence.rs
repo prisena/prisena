@@ -1,5 +1,6 @@
 //! Native prerequisites for ADR-0181. `ExecutedPlan` retains the exact root
-//! used for execution; freezing only copies evidence the engine exposes.
+//! used for execution; inventory keeps metric handles so plan cleanup can
+//! finish before their values are frozen.
 //! Neither helper establishes a terminal barrier or claims completeness.
 //! The current Worker does not call the complete-evidence freezer yet.
 
@@ -8,7 +9,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::io::{self, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use datafusion::execution::TaskContext;
@@ -70,16 +71,73 @@ pub struct FrozenEvidenceCounts {
     pub summaries: u64,
 }
 
-/// Immutable encoded runtime records, with no engine objects or live atomics.
-/// The address lookup is Run-local and is only meaningful for this executed
-/// graph while its ExecutedPlan is still retained. Link a plan projection
-/// before releasing that root: allocator addresses can be reused afterward.
-/// The lookup retains no Arc and must never identify another Run's operators.
+/// A bounded snapshot of operator metadata and MetricsSet membership. It keeps
+/// metric handles live, so final plan/stream cleanup can update existing values
+/// before [`Self::freeze`] reads them. No ExecutionPlan strong Arc is stored.
+/// A Custom metric's opaque implementation can itself retain producer objects;
+/// this helper cannot prove that arbitrary implementations release their plans.
+///
+/// Membership is fixed at inventory time. A later registration is absent from
+/// this snapshot, even if its ExecutionPlanMetricsSet is still alive. Callers
+/// must establish their producer/registration stop proof before inventory; this
+/// type never represents or implies complete evidence by itself.
+#[derive(Debug)]
+pub struct RuntimeEvidenceInventory {
+    operator_records: Vec<u8>,
+    metrics: Vec<Option<MetricsSet>>,
+    operator_instances: u32,
+    observations: u64,
+    instances: InstanceIndex,
+}
+
+impl RuntimeEvidenceInventory {
+    pub fn operator_instances(&self) -> u32 {
+        self.operator_instances
+    }
+    pub fn observations(&self) -> u64 {
+        self.observations
+    }
+
+    /// Link projections while the original executed root is still alive.
+    /// Weak allocation identities reject dead graphs and unrelated operators;
+    /// neither addresses nor this index are identities for another Run.
+    pub fn instance_of(&self, plan: &Arc<dyn ExecutionPlan>) -> Option<u32> {
+        self.instances.instance_of(plan)
+    }
+
+    /// Read each captured native value into a detached copy once, then encode
+    /// observations and native engine summaries. This consumes the live handles
+    /// and never calls an ExecutionPlan or its metrics()/native label formatter.
+    /// `max_bytes` counts all operator/observation/summary records and LF bytes,
+    /// including the operator prefix already encoded by inventory. Other segment
+    /// records remain the caller's responsibility, as in the compatibility helper.
+    /// Any stop or failure discards the entire output, never a retained subset.
+    pub fn freeze(
+        self,
+        max_bytes: u64,
+        is_cancelled: impl Fn() -> bool,
+    ) -> Result<FrozenRuntimeEvidence, FreezeFailure> {
+        let observed = self.observations;
+        catch_unwind(AssertUnwindSafe(|| {
+            freeze_inventory(self, max_bytes, &is_cancelled)
+        }))
+        .unwrap_or(Err(FreezeFailureKind::ProducerPanicked))
+        .map_err(|kind| FreezeFailure {
+            kind,
+            at_least_observations: observed,
+        })
+    }
+}
+
+/// Immutable encoded runtime records, with no live metric values. Weak plan
+/// allocation identities keep no engine object alive and are usable only while
+/// the original executed root remains alive. Link projections before releasing
+/// that root; the encoded records remain usable after it is gone.
 #[derive(Debug)]
 pub struct FrozenRuntimeEvidence {
     records: Vec<u8>,
     counts: FrozenEvidenceCounts,
-    instances: HashMap<usize, u32>,
+    instances: InstanceIndex,
 }
 
 impl FrozenRuntimeEvidence {
@@ -90,7 +148,21 @@ impl FrozenRuntimeEvidence {
         self.counts
     }
     pub fn instance_of(&self, plan: &Arc<dyn ExecutionPlan>) -> Option<u32> {
-        self.instances.get(&identity(plan)).copied()
+        self.instances.instance_of(plan)
+    }
+}
+
+#[derive(Debug)]
+struct InstanceIndex {
+    root: Weak<dyn ExecutionPlan>,
+    nodes: HashMap<usize, (u32, Weak<dyn ExecutionPlan>)>,
+}
+
+impl InstanceIndex {
+    fn instance_of(&self, plan: &Arc<dyn ExecutionPlan>) -> Option<u32> {
+        let _original_root = self.root.upgrade()?;
+        let (instance, original) = self.nodes.get(&identity(plan))?;
+        Weak::ptr_eq(original, &Arc::downgrade(plan)).then_some(*instance)
     }
 }
 
@@ -138,12 +210,35 @@ pub fn freeze_runtime_evidence(
     max_bytes: u64,
     is_cancelled: impl Fn() -> bool,
 ) -> Result<FrozenRuntimeEvidence, FreezeFailure> {
+    inventory_runtime_evidence(executed, max_bytes, &is_cancelled)?.freeze(max_bytes, is_cancelled)
+}
+
+/// Snapshot the actual DAG, its native labels and each operator's MetricsSet
+/// membership, without reading native metric values. This function does not
+/// execute, retire or wait for producers. DataFusion's metrics() implementation
+/// may itself compute derived metrics; those are captured at this window too.
+///
+/// Temporary graph Arcs are released before this returns. The returned handles
+/// can therefore be frozen after the caller drops all plan/context/table owners,
+/// including cleanup that changes already registered metrics. Registrations
+/// after this call cannot appear in the snapshot. A caller must prove the
+/// relevant producer/registration stop, and must separately capture Raw text
+/// while the actual plan is alive if it needs that native evidence.
+///
+/// The allowance is the complete runtime-record budget, not an additional
+/// allowance for inventory. Exact operator bytes and safe minimum observation
+/// sizes bound inventory scaffolding; final encoding enforces the same total.
+pub fn inventory_runtime_evidence(
+    executed: &ExecutedPlan,
+    max_bytes: u64,
+    is_cancelled: impl Fn() -> bool,
+) -> Result<RuntimeEvidenceInventory, FreezeFailure> {
     let mut observed = 0;
-    let result = catch_unwind(AssertUnwindSafe(|| {
-        freeze_inner(executed, max_bytes, &is_cancelled, &mut observed)
+    catch_unwind(AssertUnwindSafe(|| {
+        inventory_inner(executed, max_bytes, &is_cancelled, &mut observed)
     }))
-    .unwrap_or(Err(FreezeFailureKind::ProducerPanicked));
-    result.map_err(|kind| FreezeFailure {
+    .unwrap_or(Err(FreezeFailureKind::ProducerPanicked))
+    .map_err(|kind| FreezeFailure {
         kind,
         at_least_observations: observed,
     })
@@ -164,7 +259,6 @@ fn check(cancel: &dyn Fn() -> bool) -> FreezeResult<()> {
 struct Node {
     plan: Arc<dyn ExecutionPlan>,
     parents: Vec<OperatorParentV1>,
-    metrics: Option<MetricsSet>,
 }
 
 // Safe serialized lower bounds, including every required field. Real IDs,
@@ -186,12 +280,12 @@ fn charge(lower: &mut u64, bytes: u64, maximum: u64) -> FreezeResult<()> {
     }
 }
 
-fn freeze_inner(
+fn inventory_inner(
     executed: &ExecutedPlan,
     max_bytes: u64,
     cancel: &dyn Fn() -> bool,
     observed: &mut u64,
-) -> FreezeResult<FrozenRuntimeEvidence> {
+) -> FreezeResult<RuntimeEvidenceInventory> {
     check(cancel)?;
     let mut nodes: Vec<Node> = Vec::new();
     let mut instances = HashMap::new();
@@ -200,7 +294,7 @@ fn freeze_inner(
     while let Some((plan, parent)) = pending.pop() {
         check(cancel)?;
         let key = identity(&plan);
-        if let Some(&instance) = instances.get(&key) {
+        if let Some(&(instance, _)) = instances.get(&key) {
             if let Some(parent) = parent {
                 let node: &mut Node = &mut nodes[instance as usize];
                 node.parents
@@ -219,7 +313,7 @@ fn freeze_inner(
         instances
             .try_reserve(1)
             .map_err(|_| FreezeFailureKind::AllocationFailed)?;
-        instances.insert(key, instance);
+        instances.insert(key, (instance, Arc::downgrade(&plan)));
         let mut parents = Vec::new();
         if let Some(parent) = parent {
             parents
@@ -247,11 +341,7 @@ fn freeze_inner(
                 }),
             ));
         }
-        nodes.push(Node {
-            plan,
-            parents,
-            metrics: None,
-        });
+        nodes.push(Node { plan, parents });
     }
     let mut writer = RecordWriter {
         bytes: Vec::new(),
@@ -259,12 +349,18 @@ fn freeze_inner(
         cancel,
         stop: None,
     };
-    for (index, node) in nodes.iter_mut().enumerate() {
+    let operator_instances =
+        u32::try_from(nodes.len()).map_err(|_| FreezeFailureKind::IdentityOverflow)?;
+    let mut captured_metrics = Vec::new();
+    captured_metrics
+        .try_reserve(nodes.len())
+        .map_err(|_| FreezeFailureKind::AllocationFailed)?;
+    for (index, node) in nodes.into_iter().enumerate() {
         check(cancel)?;
-        // Public DataFusion metrics() necessarily clones its MetricsSet. We
-        // call it once; no second traversal can miss or duplicate a registration.
-        node.metrics = node.plan.metrics();
-        let count = node.metrics.as_ref().map_or(0, |set| set.iter().count());
+        // Public DataFusion metrics() clones its MetricsSet handles. Membership
+        // is captured once, and no later plan traversal can add registrations.
+        let metrics = node.plan.metrics();
+        let count = metrics.as_ref().map_or(0, |set| set.iter().count());
         *observed = observed
             .checked_add(count as u64)
             .ok_or(FreezeFailureKind::IdentityOverflow)?;
@@ -290,18 +386,59 @@ fn freeze_inner(
                 .output_partitioning()
                 .partition_count()
                 .to_string(),
-            metrics: if node.metrics.is_some() {
+            metrics: if metrics.is_some() {
                 OperatorMetricsV1::Exposed
             } else {
                 OperatorMetricsV1::NotExposed
             },
             observations: u32::try_from(count).map_err(|_| FreezeFailureKind::IdentityOverflow)?,
-            parents: std::mem::take(&mut node.parents),
+            parents: node.parents,
         })?;
+        let minimum_remaining = observed
+            .checked_mul(MIN_OBSERVATION_BYTES)
+            .ok_or(FreezeFailureKind::ExceedsBudget)?;
+        if minimum_remaining > writer.maximum.saturating_sub(writer.bytes.len() as u64) {
+            return Err(FreezeFailureKind::ExceedsBudget);
+        }
+        captured_metrics.push(metrics);
     }
+    Ok(RuntimeEvidenceInventory {
+        operator_records: writer.bytes,
+        metrics: captured_metrics,
+        operator_instances,
+        observations: *observed,
+        instances: InstanceIndex {
+            root: Arc::downgrade(executed.root()),
+            nodes: instances,
+        },
+    })
+}
+
+fn freeze_inventory(
+    inventory: RuntimeEvidenceInventory,
+    max_bytes: u64,
+    cancel: &dyn Fn() -> bool,
+) -> FreezeResult<FrozenRuntimeEvidence> {
+    check(cancel)?;
+    let RuntimeEvidenceInventory {
+        operator_records,
+        metrics,
+        operator_instances,
+        observations,
+        instances,
+    } = inventory;
+    if operator_records.len() as u64 > max_bytes {
+        return Err(FreezeFailureKind::ExceedsBudget);
+    }
+    let mut writer = RecordWriter {
+        bytes: operator_records,
+        maximum: max_bytes,
+        cancel,
+        stop: None,
+    };
     let mut summaries = Vec::new();
-    for (instance, node) in nodes.iter().enumerate() {
-        let Some(metrics) = &node.metrics else {
+    for (instance, metrics) in metrics.iter().enumerate() {
+        let Some(metrics) = metrics else {
             continue;
         };
         let mut grouped: HashMap<(&str, std::mem::Discriminant<MetricValue>), usize> =
@@ -404,9 +541,8 @@ fn freeze_inner(
     Ok(FrozenRuntimeEvidence {
         records: writer.bytes,
         counts: FrozenEvidenceCounts {
-            operator_instances: u32::try_from(nodes.len())
-                .map_err(|_| FreezeFailureKind::IdentityOverflow)?,
-            observations: *observed,
+            operator_instances,
+            observations,
             summaries: summaries.len() as u64,
         },
         instances,
@@ -743,3 +879,7 @@ fn observed_value(value: &MetricValue) -> FreezeResult<ObservedValueV1> {
 fn summary_value(value: &MetricValue) -> FreezeResult<SummaryValueV1> {
     Ok(wire_value!(value, SummaryValueV1))
 }
+
+#[cfg(test)]
+#[path = "run_evidence_inventory_tests.rs"]
+mod inventory_tests;
