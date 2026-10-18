@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { act, useState } from "react";
 import { I18nProvider } from "../src/i18n";
+import { heatHeadCadence, heatHeadText } from "../src/components/run/profile/ProfileOperators";
 import { RunProfileView } from "../src/components/run/profile/RunProfileView";
 import { FOLDED_PROFILE, INITIAL_PROFILE_PAGE, type ProfilePageState } from "../src/components/run/profile/profileState";
 import { RUN_VIEW_SEARCH_ATTRIBUTE, runViewSearchField } from "../src/components/workbench/queryCommandInput";
@@ -9,7 +10,7 @@ import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } fr
 import { projectPaneState } from "../src/workbench/workspaceSelectors";
 import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
 import { mockOverview } from "./documentFixtures";
-import { metrics, onePartitionMetrics } from "./profileFixtures";
+import { metrics, onePartitionMetrics, sendTimeRun, wideSendTimeRun } from "./profileFixtures";
 import { mockQueryRun } from "./tabularFixtures";
 import { completeRun, runTabOf } from "./runFixtures";
 import { buttonNamed, mountReactDom } from "./reactDomFixture";
@@ -205,23 +206,27 @@ describe("Operators (#655 Q1, Q7; #656 scenario 11)", () => {
       const heat = dom.container.querySelector<HTMLElement>('[role="grid"][aria-label="send_time: partition × outputPartition"]')!;
       const scroller = heat.parentElement!;
       expect(scroller.classList.contains("profile-heat__scroll")).toBe(true);
-      // The highest is active first; the cell after it is laid out past the scroller's view.
+      // The highest is active first.
       expect(heat.getAttribute("aria-activedescendant")).toBe(heat.querySelector(".is-highest")!.id);
-      place(scroller, { top: 100, left: 0, height: 30, width: 40 });
+      // The cells' scroller shows 30 × 40 px, from 150 px down the window: under
+      // the 14 px label heads and beside the 40 px partition heads, the cell
+      // after the highest (row 1, column 1, laid out 30–44 px down and 56–70 px
+      // across the grid) is out of its view.
+      place(scroller, { top: 150, left: 0, height: 30, width: 40 });
       Object.defineProperty(scroller, "clientHeight", { configurable: true, value: 30 });
       Object.defineProperty(scroller, "clientWidth", { configurable: true, value: 40 });
-      const next = heat.querySelector<HTMLElement>('[data-heat-cell="3"]')!;
-      place(next, { top: 150, left: 60, height: 14, width: 14 });
-      // The inspector's body shows 80–140: the cell is brought into its view too.
+      // The inspector's body shows 80–140 px down the window.
       const body = scroller.closest<HTMLElement>(".profile-inspector__body")!;
       place(body, { top: 80, left: 0, height: 60, width: 200 });
       Object.defineProperty(body, "clientHeight", { configurable: true, value: 60 });
       Object.defineProperty(body, "clientWidth", { configurable: true, value: 200 });
       await press(heat, "ArrowRight");
+      const next = heat.querySelector<HTMLElement>('[data-heat-cell="3"]')!;
       expect(heat.getAttribute("aria-activedescendant")).toBe(next.id);
-      expect(scroller.scrollTop).toBe(34);
-      expect(scroller.scrollLeft).toBe(34);
-      expect(body.scrollTop).toBe(24);
+      expect(scroller.scrollTop).toBe(15);
+      expect(scroller.scrollLeft).toBe(15);
+      // Scrolled so, the cell stands 165–179 px down the window: the body brings it into its view too.
+      expect(body.scrollTop).toBe(39);
       expect(body.scrollLeft).toBe(0);
     } finally { await dom.dispose(); }
   });
@@ -310,6 +315,202 @@ describe("a labelled metric on one partition, and a ratio's own rule (#655 D2, D
       expect(text(dom.container.querySelector(".profile-drawer")))
         .toContain("parts summed by the engine over the total it set from the last observation merged, then divided");
     } finally { await dom.dispose(); }
+  });
+});
+
+describe("heat cells of a wide, sparse metric (#655 D3)", () => {
+  // 3,001 observations over 64 partitions, each its own label value: 64 × 3,001
+  // cells laid out, about 192,000, of which 3,001 hold an observation.
+  const wide = wideSendTimeRun(3001, 64, 1500);
+  // The highest, position 1500, is partition 28's: row 28, column 1500.
+  const HIGHEST = { row: 28, column: 1500 };
+  /** Far fewer than one row of the grid, let alone all of it. */
+  const BOUND = 2500;
+  /** A window of the large grid draws over a thousand cells, slow to build in happy-dom under load. */
+  const LARGE_GRID_TIMEOUT = 30_000;
+
+  async function openGrid(metricsEvidence: RunMetricsEvidence, labels = "outputPartition") {
+    const { dom } = await mount("operators", { metricsEvidence });
+    await dom.click(buttonNamed(dom.container, "Read every observation of send_time"));
+    const heat = dom.container.querySelector<HTMLElement>(`[role="grid"][aria-label="send_time: partition × ${labels}"]`)!;
+    return { dom, heat, scroller: heat.parentElement! };
+  }
+  const openWide = () => openGrid(wide);
+  const drawn = (heat: Element) => [...heat.querySelectorAll<HTMLElement>('[role="gridcell"]')];
+  const activeCell = (heat: Element) => heat.ownerDocument.getElementById(heat.getAttribute("aria-activedescendant") ?? "");
+  const indices = (cells: readonly Element[], attribute: string) => cells.map((cell) => Number(cell.getAttribute(attribute)));
+  /** A cell's row, as its row states it. */
+  const rowIndex = (cell: Element) => cell.closest('[role="row"]')!.getAttribute("aria-rowindex");
+  /** The label value heads the head row draws, by their column, and those written. */
+  const heads = (heat: Element) => [...heat.querySelectorAll<HTMLElement>('[role="row"][aria-rowindex="1"] [role="columnheader"]')].slice(1);
+  const written = (heat: Element) => heads(heat).filter((head) => head.textContent !== "");
+  /** Where a head is drawn, as its style places it (happy-dom lays nothing out). */
+  const leftOf = (head: HTMLElement) => Number.parseFloat(head.style.left);
+  /**
+   * Values of up to four characters are written every third column, each head
+   * spanning its three (44 px). Only the head the view starts inside may be
+   * narrower: drawn from the partition heads' edge, written there only when
+   * its value fits whole. The first words drawn are within one span of that
+   * edge, and none are a stray end of a value: the head row always reads.
+   */
+  function expectHeadsRead(heat: Element, scroller: HTMLElement) {
+    const shownFrom = scroller.scrollLeft + 41;
+    const writtenColumns = indices(written(heat), "aria-colindex").map((index) => index - 2);
+    expect(writtenColumns.length).toBeGreaterThan(5);
+    expect(writtenColumns.every((column) => column % 3 === 0)).toBe(true);
+    expect(written(heat).map((head) => head.textContent)).toEqual(writtenColumns.map(String));
+    for (const head of heads(heat).filter((candidate) => candidate.classList.contains("is-written"))) {
+      if (leftOf(head) === shownFrom) expect(Number.parseFloat(head.style.width)).toBeLessThanOrEqual(44);
+      else expect(head.style.width).toBe("44px");
+    }
+    const firstWords = Math.min(...written(heat).map(leftOf).filter((left) => left >= shownFrom));
+    expect(firstWords - shownFrom).toBeLessThan(45);
+  }
+
+  test("lay out every row and column, and draw only a window of cells around the reader", async () => {
+    const { dom, heat } = await openWide();
+    try {
+      expect(heat.getAttribute("aria-rowcount")).toBe("65");
+      expect(heat.getAttribute("aria-colcount")).toBe("3002");
+      const cells = drawn(heat);
+      expect(cells.length).toBeGreaterThan(64);
+      expect(cells.length).toBeLessThan(BOUND);
+      expect(heat.querySelectorAll('[role="columnheader"]').length).toBeLessThan(200);
+      expect(heat.querySelectorAll('[role="rowheader"]').length).toBeLessThanOrEqual(64);
+      // The highest is active on open, drawn, marked and said, and the window is around it.
+      const active = activeCell(heat)!;
+      expect(active).not.toBeNull();
+      expect(active.classList.contains("is-highest")).toBe(true);
+      expect(active.classList.contains("is-active")).toBe(true);
+      expect(active.getAttribute("aria-label")).toBe("partition 28, outputPartition=1500: 90000000ns · the highest");
+      expect([rowIndex(active), active.getAttribute("aria-colindex")])
+        .toEqual([String(HIGHEST.row + 2), String(HIGHEST.column + 2)]);
+      expect(Math.min(...indices(cells, "aria-colindex"))).toBeGreaterThan(1000);
+      // Every drawn row is a real row of the grid with its partition beside it.
+      const rows = [...heat.querySelectorAll<HTMLElement>('[role="row"]')].slice(1);
+      expect(rows.every((row) => row.querySelector('[role="rowheader"]') !== null)).toBe(true);
+      // Far from the grid's first columns, the window's head row still reads its label values.
+      expectHeadsRead(heat, heat.parentElement!);
+      expect(written(heat).map((head) => head.textContent)).toContain("1500");
+      expect(heads(heat).every((head) => head.title === `outputPartition=${Number(head.getAttribute("aria-colindex")) - 2}`)).toBe(true);
+    } finally { await dom.dispose(); }
+  }, LARGE_GRID_TIMEOUT);
+
+  test("a scroll draws the cells it brings into view; the active cell stays drawn wherever it is", async () => {
+    const { dom, heat, scroller } = await openWide();
+    try {
+      await act(async () => {
+        scroller.scrollLeft = 0;
+        scroller.scrollTop = 0;
+        scroller.dispatchEvent(new Event("scroll"));
+      });
+      const cells = drawn(heat);
+      expect(Math.min(...indices(cells, "aria-colindex"))).toBe(2);
+      expect(Math.min(...cells.map((cell) => Number(rowIndex(cell))))).toBe(2);
+      expect(cells.length).toBeLessThan(BOUND);
+      // The highest, far off to the right, is still the active cell, and still drawn.
+      expect(activeCell(heat)?.classList.contains("is-highest")).toBe(true);
+      // Its column head and its partition stay over and beside it.
+      const head = heat.querySelector<HTMLElement>('[role="row"]')!;
+      expect(head.getAttribute("aria-rowindex")).toBe("1");
+      expect(indices([...head.querySelectorAll('[role="columnheader"]')].slice(1), "aria-colindex")[0]).toBe(2);
+      expectHeadsRead(heat, scroller);
+      expect(written(heat).slice(0, 4).map((label) => label.textContent)).toEqual(["0", "3", "6", "9"]);
+      // Scrolled so column 999's head starts under the partition heads with 29 px of its
+      // span showing, it is drawn from their edge and still reads "999", never its last "9".
+      await act(async () => {
+        scroller.scrollLeft = 15_000;
+        scroller.dispatchEvent(new Event("scroll"));
+      });
+      expectHeadsRead(heat, scroller);
+      // The first words past the partition heads; those before them are drawn under them, out of sight.
+      const firstShown = () => written(heat).filter((head) => leftOf(head) >= scroller.scrollLeft + 41)
+        .sort((one, two) => leftOf(one) - leftOf(two))[0]!;
+      const first = firstShown();
+      expect([first.textContent, first.style.left, first.style.width]).toEqual(["999", "15041px", "29px"]);
+      // With only 19 px of it showing, "999" no longer fits: it is left blank, and "1002" reads next.
+      await act(async () => {
+        scroller.scrollLeft = 15_010;
+        scroller.dispatchEvent(new Event("scroll"));
+      });
+      expectHeadsRead(heat, scroller);
+      const blank = heads(heat).find((head) => head.getAttribute("aria-colindex") === String(999 + 2))!;
+      expect([blank.textContent, blank.style.left, blank.title]).toEqual(["", "15051px", "outputPartition=999"]);
+      expect(firstShown().textContent).toBe("1002");
+    } finally { await dom.dispose(); }
+  }, LARGE_GRID_TIMEOUT);
+
+  test("the keys walk the whole grid, the active cell always drawn and kept in view", async () => {
+    // A smaller grid of the same shape is enough for the keys: 240 label values
+    // over 6 partitions; the highest, position 123, is partition 3's.
+    const { dom, heat, scroller } = await openGrid(wideSendTimeRun(240, 6, 123));
+    try {
+      let active = activeCell(heat)!;
+      expect([rowIndex(active), active.getAttribute("aria-colindex")]).toEqual(["5", "125"]);
+      await press(heat, "End");
+      active = activeCell(heat)!;
+      expect(active.getAttribute("aria-colindex")).toBe("241");
+      expect(rowIndex(active)).toBe("5");
+      expect(active.classList.contains("is-active")).toBe(true);
+      expect(scroller.scrollLeft).toBeGreaterThan(2_000);
+      expect(Math.min(...indices(drawn(heat), "aria-colindex"))).toBeGreaterThan(150);
+      await press(heat, "Home");
+      active = activeCell(heat)!;
+      expect(active.getAttribute("aria-colindex")).toBe("2");
+      expect(scroller.scrollLeft).toBe(0);
+      for (let step = 0; step < 4; step += 1) await press(heat, "ArrowDown");
+      active = activeCell(heat)!;
+      expect(rowIndex(active)).toBe("7");
+      // At an edge an arrow moves nothing.
+      await press(heat, "ArrowDown");
+      expect(activeCell(heat)).toBe(active);
+      // An empty cell is reached, and Enter on it reads nothing.
+      expect(active.classList.contains("is-empty")).toBe(true);
+      await press(heat, "Enter");
+      expect(dom.container.querySelector(".profile-drawer")).toBeNull();
+      // The last label value is partition 5's (239 = 39 × 6 + 5): there Enter reads it.
+      await press(heat, "End");
+      expect(activeCell(heat)!.classList.contains("is-empty")).toBe(false);
+      await press(heat, "Enter");
+      expect(text(dom.container.querySelector(".profile-drawer"))).toContain("Partition 5 Labels outputPartition = 239");
+    } finally { await dom.dispose(); }
+  });
+
+  test("a head is written every column its values fit, at most every eight, a longer value cut in its middle", async () => {
+    expect(heatHeadCadence([])).toBe(1);
+    expect(heatHeadCadence(["0", "1", "7"])).toBe(1);
+    expect(heatHeadCadence(["12"])).toBe(2);
+    expect(heatHeadCadence(["0", "3000"])).toBe(3);
+    expect(heatHeadCadence(["report-2026-10-18.parquet"])).toBe(8);
+    expect(heatHeadCadence(["x".repeat(500)])).toBe(8);
+    // A head's words: whole where they fit, else cut in their middle, more of their end kept; none in under three characters.
+    expect(heatHeadText("999", 44)).toBe("999");
+    expect(heatHeadText("999", 29)).toBe("999");
+    expect(heatHeadText("999", 19)).toBe("");
+    expect(heatHeadText("report-2026-10-18-part-0000.parquet", 119)).toBe("rep…0000.parquet");
+    expect(heatHeadText("abcdefghij", 30)).toBe("…ij");
+    // One-character values: every head is written, each in its own column.
+    const small = await openGrid(sendTimeRun(Array.from({ length: 5 }, (_, position) => ({
+      labels: [["outputPartition", String(position)]] as const,
+    }))));
+    try {
+      expect(written(small.heat).map((head) => head.textContent)).toEqual(["0", "1", "2", "3", "4"]);
+      expect(written(small.heat).every((head) => head.style.width === "14px")).toBe(true);
+    } finally { await small.dom.dispose(); }
+    // File names sharing a long start: a head every eight columns, each cut in its middle so the part
+    // that differs reads, the last as long as the others, each whole in its hover.
+    const files = await openGrid(sendTimeRun(Array.from({ length: 20 }, (_, position) => ({
+      labels: [["filename", `report-2026-10-18-part-${String(position).padStart(4, "0")}.parquet`]] as const,
+    }))), "filename");
+    try {
+      const heat = files.heat;
+      expect(written(heat).map((head) => Number(head.getAttribute("aria-colindex")) - 2)).toEqual([0, 8, 16]);
+      expect(written(heat).map((head) => head.textContent)).toEqual(["rep…0000.parquet", "rep…0008.parquet", "rep…0016.parquet"]);
+      expect(written(heat).map((head) => head.style.width)).toEqual(["119px", "119px", "119px"]);
+      // The grid runs on past its 20th column for the last head's span: 40 + 24 × 15 px.
+      expect(heat.style.width).toBe(`${40 + 24 * 15}px`);
+      expect(heads(heat).map((head) => head.title)).toContain("filename=report-2026-10-18-part-0019.parquet");
+    } finally { await files.dom.dispose(); }
   });
 });
 

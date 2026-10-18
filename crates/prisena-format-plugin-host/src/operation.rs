@@ -1055,22 +1055,10 @@ impl WorkerConnection {
             self.fail_protocol();
             return Err(WorkerConnectionError::WorkerLost);
         }
-        if query_run.as_ref().is_some_and(|run: &QueryRunEnvelopeV1| {
-            let results_disagree = match &run.result_coverage {
-                Some(coverage) => {
-                    coverage.result_payload_bytes != reference.encoded_bytes
-                        || coverage.result_payload_bytes != bytes.len() as u64
-                }
-                // A failed or canceled Run's result holds no Results object.
-                None => reference.encoded_bytes != 0 || !bytes.is_empty(),
-            };
-            // The envelope states the segment the transport carries (ADR-0181).
-            let segment_disagrees = reference.evidence_segment.as_ref().is_none_or(|segment| {
-                segment.encoded_bytes != run.evidence_segment.bytes
-                    || segment.chunks != run.evidence_segment.chunks
-            });
-            results_disagree || segment_disagrees
-        }) {
+        if query_run
+            .as_ref()
+            .is_some_and(|run| !query_run_states_its_result(run, &reference, bytes.len()))
+        {
             self.fail_protocol();
             return Err(WorkerConnectionError::WorkerLost);
         }
@@ -2115,6 +2103,33 @@ fn valid_result_reference(result: &ResultReference, job_id: &str, context: &Call
         })
 }
 
+/// Whether a Query Run's envelope states the result the transport carries:
+/// its Results object of `results_bytes` (none for a failed or canceled
+/// Run) and its evidence segment (ADR-0181), or no segment — no byte, no
+/// chunk — when the Worker's staged evidence admitted nothing of it.
+fn query_run_states_its_result(
+    run: &QueryRunEnvelopeV1,
+    reference: &ResultReference,
+    results_bytes: usize,
+) -> bool {
+    let results_agree = match &run.result_coverage {
+        Some(coverage) => {
+            coverage.result_payload_bytes == reference.encoded_bytes
+                && coverage.result_payload_bytes == results_bytes as u64
+        }
+        // A failed or canceled Run's result holds no Results object.
+        None => reference.encoded_bytes == 0 && results_bytes == 0,
+    };
+    let segment_agrees = match reference.evidence_segment.as_ref() {
+        Some(segment) => {
+            segment.encoded_bytes == run.evidence_segment.bytes
+                && segment.chunks == run.evidence_segment.chunks
+        }
+        None => run.evidence_segment.bytes == 0 && run.evidence_segment.chunks == 0,
+    };
+    results_agree && segment_agrees
+}
+
 /// The SHA-256 of zero bytes: an evidence-only result's Results object.
 const EMPTY_OBJECT_SHA256: [u8; 32] = [
     0xe3, 0xb0, 0xc4, 0x42, 0x98, 0xfc, 0x1c, 0x14, 0x9a, 0xfb, 0xf4, 0xc8, 0x99, 0x6f, 0xb9, 0x24,
@@ -2651,6 +2666,7 @@ mod tests {
                 operator_instances: 0,
                 observations: 0,
                 summaries: 0,
+                plan_phases_not_kept: Vec::new(),
             },
             evidence: Vec::new(),
         })
@@ -2754,6 +2770,35 @@ mod tests {
             generation_result_envelope_json: None,
             evidence_segment: segment,
         }
+    }
+
+    /// A Query Run's envelope states the result the transport carries: its
+    /// Results object and its segment, or — when the Worker's staged
+    /// evidence admitted nothing of the segment — no segment at all, which
+    /// the envelope then states as no byte and no chunk (acceptance
+    /// finding 2). Any other pairing fails the connection.
+    #[test]
+    fn a_query_envelope_states_its_segment_or_its_absence() {
+        let run = serde_json::from_slice::<QueryRunEnvelopeV1>(&query_run_json()).unwrap();
+        let mut succeeded = evidence_only_reference(Some(evidence_segment(1, 1)));
+        succeeded.encoded_bytes = 2;
+        assert!(query_run_states_its_result(&run, &succeeded, 2));
+        assert!(!query_run_states_its_result(&run, &succeeded, 3));
+        let mut without_segment = succeeded.clone();
+        without_segment.evidence_segment = None;
+        assert!(!query_run_states_its_result(&run, &without_segment, 2));
+        let mut other_segment = succeeded.clone();
+        other_segment.evidence_segment = Some(evidence_segment(2, 1));
+        assert!(!query_run_states_its_result(&run, &other_segment, 2));
+
+        let mut absent = run.clone();
+        absent.evidence_segment.bytes = 0;
+        absent.evidence_segment.chunks = 0;
+        assert!(query_run_states_its_result(&absent, &without_segment, 2));
+        assert!(!query_run_states_its_result(&absent, &succeeded, 2));
+        let mut chunked = absent.clone();
+        chunked.evidence_segment.chunks = 1;
+        assert!(!query_run_states_its_result(&chunked, &without_segment, 2));
     }
 
     /// An evidence segment reference states its exact geometry beside a

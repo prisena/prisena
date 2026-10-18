@@ -16,7 +16,7 @@ import {
   type RunProfileModel,
 } from "../src/components/run/profile/profileModel";
 import { mockRunMetrics } from "./planEvidenceFixtures";
-import { join, metrics, onePartitionMetrics, repartition, scan } from "./profileFixtures";
+import { join, metrics, onePartitionMetrics, repartition, scan, sendTimeRun } from "./profileFixtures";
 
 /**
  * The Profile's reading model (#655): plan-tree order and time share, the
@@ -250,10 +250,13 @@ describe("the inspector's strips and heat cells (#655 Q2, D3)", () => {
     const grid = heatGrid(model, sendTime)!;
     expect(grid.rows).toEqual([0, 1]);
     expect(grid.columns).toEqual(["0", "1"]);
-    expect([...grid.cells]).toEqual([at(1, 2), at(1, 3), at(1, 4), at(1, 5)]);
+    expect([grid.cell(0, 0), grid.cell(0, 1), grid.cell(1, 0), grid.cell(1, 1)]).toEqual([at(1, 2), at(1, 3), at(1, 4), at(1, 5)]);
+    expect(grid.filled).toBe(4);
     expect(grid.highest).toBe(at(1, 4));
-    expect(grid.strength[2]).toBe(1);
-    expect(grid.strength[3]).toBe(0);
+    expect(grid.highestCell).toBe(2);
+    expect(grid.strength(1, 0)).toBe(1);
+    expect(grid.strength(1, 1)).toBe(0);
+    expect([grid.cell(2, 0), grid.cell(0, 2), grid.count(0, 0), grid.count(5, 5)]).toEqual([-1, -1, 1, 0]);
     expect(heatGrid(model, model.operatorMetrics(0)[0]!)).toBeNull();
   });
 
@@ -263,6 +266,89 @@ describe("the inspector's strips and heat cells (#655 Q2, D3)", () => {
     expect([...inspectorObservations(model, 1, sendTime, true)]).toEqual([at(1, 4), at(1, 3), at(1, 2), at(1, 5)]);
     // A metric of another operator does not narrow this one.
     expect(inspectorObservations(model, 0, sendTime, false)).toHaveLength(join.length);
+  });
+});
+
+describe("a label list is its ordered names and values, nothing else (#655 Q4, Q5, D3)", () => {
+  // Label names and values are the engine's text: any of them may hold ", ",
+  // "=", quotes, control characters or nothing at all.
+  const adversarial = runProfileModel(sendTimeRun([
+    { partition: 0, labels: [["a", "b\u0001c\u0000d"]] },
+    { partition: 0, labels: [["a", "b"], ["c", "d"]] },
+    { partition: 0, labels: [["a=b", "c"]] },
+    { partition: 0, labels: [["a", "b=c"]] },
+    { partition: 0, labels: [["q", "\"x\", y=1"]] },
+    { partition: 0, labels: [["q", "\"x\""], ["y", "1"]] },
+    { partition: 0, labels: [["", ""]] },
+    { partition: 0, labels: [["", ""], ["", ""]] },
+    { partition: 0, labels: [["", "="]] },
+    { partition: 0, labels: [["=", ""]] },
+    { partition: 0, labels: [] },
+    { partition: 0, labels: [["a", "b=c"]] },
+  ]));
+  const listed = (term: string) => [...profileListing(adversarial, filterWith({ search: profileSearch(adversarial, term) })).listed];
+
+  test("no two different label lists share an identity: only a true repeat reads 1 of 2", () => {
+    expect(Array.from({ length: 12 }, (_, position) => adversarial.repeat(position).count))
+      .toEqual([1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 2]);
+    expect(adversarial.repeat(11)).toEqual({ rank: 2, count: 2 });
+    expect(adversarial.flagCounts.repeated).toBe(2);
+    expect(adversarial.operatorRepeats(0)).toBe(1);
+  });
+
+  test("each label list is searched as its own text, whatever another list's text looks like", () => {
+    expect(listed("c=d")).toEqual([1]);
+    expect(listed("b\u0001c")).toEqual([0]);
+    expect(listed("\"x\", y=1")).toEqual([4, 5]);
+    expect(listed("q=\"x\"")).toEqual([4, 5]);
+  });
+
+  test("the label facet keeps names and values apart: `a=b` = `c` and `a` = `b=c` are two labels", () => {
+    // Both read `a=b=c`; the first is the one seen first.
+    const lookalikes = adversarial.labels.flatMap((text, id) => (text === "a=b=c" ? [id] : []));
+    expect(lookalikes).toHaveLength(2);
+    const all = profileListing(adversarial, NO_FILTER);
+    expect(lookalikes.map((id) => all.labelCounts[id])).toEqual([1, 2]);
+    expect([...profileListing(adversarial, filterWith({ labels: new Set([lookalikes[0]!]) })).listed]).toEqual([2]);
+    expect([...profileListing(adversarial, filterWith({ labels: new Set([lookalikes[1]!]) })).listed]).toEqual([3, 11]);
+    // An empty name or value is a label of its own: `=`, `==` twice.
+    expect(adversarial.labels.filter((text) => text === "==")).toHaveLength(2);
+    expect(all.labelCounts[adversarial.labels.indexOf("=")]).toBe(2);
+  });
+
+  test("an observation carrying one label twice counts once in that label's facet", () => {
+    const twice = runProfileModel(sendTimeRun([
+      { partition: 0, labels: [["k", "v"], ["k", "v"]] },
+      { partition: 0, labels: [["k", "v"]] },
+      { partition: 1, labels: [["k", "w"], ["k", "v"], ["k", "w"]] },
+    ]));
+    const label = (text: string) => twice.labels.indexOf(text);
+    const all = profileListing(twice, NO_FILTER);
+    expect(all.labelCounts[label("k=v")]).toBe(3);
+    expect(all.labelCounts[label("k=w")]).toBe(1);
+    expect([...profileListing(twice, filterWith({ labels: new Set([label("k=v")]) })).listed]).toEqual([0, 1, 2]);
+    // The search's admitted observations are counted the same way.
+    const searched = profileListing(twice, filterWith({ search: profileSearch(twice, "k=w") }));
+    expect([searched.labelCounts[label("k=v")], searched.labelCounts[label("k=w")]]).toEqual([1, 1]);
+    // Its labels stay as the engine ordered them, the repeat included.
+    expect(twice.observation(0).labels).toHaveLength(2);
+  });
+
+  test("heat cells head each column with the label values as the engine wrote them", () => {
+    const files = runProfileModel(sendTimeRun([
+      { partition: 0, labels: [["file", "report, draft=2.parquet"]] },
+      { partition: 0, labels: [["file", "plain.parquet"]] },
+      { partition: 1, labels: [["file", "=lead, x=y"]] },
+      { partition: 1, labels: [["file", "report, draft=2.parquet"]] },
+      { partition: 1, labels: [["file", "a"], ["part", "b=c, d"]] },
+    ]));
+    const grid = heatGrid(files, files.operatorMetrics(0)[0]!)!;
+    expect(grid.columns).toEqual(["report, draft=2.parquet", "plain.parquet", "=lead, x=y", "a, b=c, d"]);
+    expect(grid.columnLabels).toEqual([
+      "file=report, draft=2.parquet", "file=plain.parquet", "file==lead, x=y", "file=a, part=b=c, d",
+    ]);
+    expect(grid.cell(1, 0)).toBe(3);
+    expect(grid.cell(1, 1)).toBe(-1);
   });
 });
 

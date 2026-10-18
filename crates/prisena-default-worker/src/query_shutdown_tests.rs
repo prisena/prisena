@@ -385,3 +385,124 @@ fn query_success_failure_cancel_and_owner_close_drain_before_terminal_and_next_p
         other.shutdown().unwrap();
     }
 }
+
+/// Acceptance finding 3 through a real Worker and Host: a reader's cancel
+/// that reaches a succeeded Query while its terminal capture waits on a
+/// producer that outlives the root stream stops only the capture (ADR-0180
+/// decisions 10–11, #653 Q8). The producer lingers past the barrier's 2 s
+/// bound, so the cancel is tried twice: during the barrier itself, and
+/// during the wait for the runtime's last cleanup after the bound passed.
+/// Either way the Run succeeds with its Results and all four plan phases,
+/// and keeps no metrics: `notKept`, canceled while keeping.
+#[test]
+fn a_cancel_during_the_terminal_barrier_or_its_cleanup_wait_stops_only_the_capture() {
+    use prisena_format_plugin_contract::{QueryCaptureNotKeptReasonV1, QueryCaptureOutcomeV1};
+    for (moment, cancel_after) in [
+        ("barrier", Duration::from_millis(800)),
+        ("cleanup wait", Duration::from_millis(3_000)),
+    ] {
+        let control = Arc::new(Control {
+            once: AtomicBool::new(true),
+            tasks: AtomicUsize::new(0),
+            entered: AtomicUsize::new(0),
+            executions: AtomicUsize::new(0),
+            release: AtomicBool::new(false),
+            failure: false,
+            success: true,
+        });
+        let hosted = HostedPlugin::start_with_adapter("parquet", |inner| {
+            Arc::new(DrainAdapter {
+                inner,
+                control: Arc::clone(&control),
+            })
+        });
+        let _release = ReleaseOnDrop(Arc::clone(&control));
+        let session = hosted.open_demo();
+        let declaration = hosted
+            .workbench
+            .session_query_declaration("parquet.query", &session)
+            .unwrap();
+        let mut settings = default_query_settings_v1(&declaration);
+        for setting in &mut settings.values {
+            if let QuerySettingValueV1::Integer { key, value } = setting
+                && key == "queryEngine.executorThreads"
+            {
+                *value = 2;
+            }
+        }
+        let prepared = hosted
+            .workbench
+            .prepare_session_query_with_settings(
+                "parquet.query",
+                &session,
+                PrivateFormatPayload::new(br#"{"sql":"SELECT id FROM data","captureProfile":{"runtimeMetrics":"collect"}}"#.to_vec()).unwrap(),
+                settings,
+                HostedPlugin::policy(),
+            )
+            .unwrap();
+        let job = hosted.workbench.submit_prepared(prepared).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while control.entered.load(Ordering::SeqCst) < 2 {
+            assert!(Instant::now() < deadline, "nested tasks did not enter");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        // The root stream ends at once; its blocking producer lingers.
+        std::thread::sleep(cancel_after);
+        assert_eq!(
+            state(&hosted.workbench.poll_job(&job).unwrap().unwrap()),
+            JobState::Running,
+            "{moment}: the capture still waits"
+        );
+        hosted.workbench.cancel_job(&job).unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        control.release.store(true, Ordering::SeqCst);
+        let snapshot = hosted.wait_terminal(&job);
+        assert_eq!(state(&snapshot), JobState::Succeeded, "{moment}");
+        let (envelope, segment) = workbench_evidence_segment(&hosted.workbench, &job);
+        assert_eq!(
+            envelope.capture,
+            QueryCaptureOutcomeV1::NotKept {
+                reason: QueryCaptureNotKeptReasonV1::CanceledWhileKeeping,
+                budget: None,
+                budget_mib: None,
+                at_least_observations: None,
+            },
+            "{moment}"
+        );
+        let result = hosted.workbench.fetch_result(&job).unwrap().unwrap();
+        assert_eq!(decode_frame(&result.private_result).2[0].num_rows(), 1);
+        let records = segment
+            .split(|byte| *byte == b'\n')
+            .filter(|line| !line.is_empty())
+            .map(|line| serde_json::from_slice::<serde_json::Value>(line).unwrap())
+            .collect::<Vec<_>>();
+        let kinds = records
+            .iter()
+            .map(|record| record["record"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            kinds,
+            [
+                "head",
+                "planPhase",
+                "planPhase",
+                "planPhase",
+                "planPhase",
+                "end"
+            ],
+            "{moment}: the plan phases alone"
+        );
+        assert!(
+            records[4]["artifact"]["projections"][0]["nodes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|node| node.get("operatorInstanceId").is_none()),
+            "{moment}: no node names an operator instance"
+        );
+        hosted
+            .workbench
+            .accept_decoded_result(&job, snapshot.result.unwrap())
+            .unwrap();
+    }
+}

@@ -132,15 +132,23 @@
 .profile-heat { max-height: max(45%, 148px); flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; overflow: hidden; border-bottom: 1px solid var(--border-subtle); }
 .profile-heat__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: var(--font-size-xs); }
 .profile-heat__scroll { min-height: 0; overflow: auto; }
-.profile-heat__grid { width: max-content; display: flex; flex-direction: column; gap: 1px; outline: 0; }
-.profile-heat__grid:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.profile-heat__row { display: flex; gap: 1px; }
+/*
+ * The grid is laid out at its whole size, and only the rows and cells in and
+ * around the view are drawn, each where it falls (`HeatCells`); the cell,
+ * head sizes come from the grid's own geometry. Its focus ring is drawn
+ * round the scroller that shows it, outside the scroller's edge, so no
+ * sticky head covers it and no scroll position hides it.
+ */
+.profile-heat__grid { position: relative; outline: 0; }
+.profile-heat__scroll:has(> .profile-heat__grid:focus-visible) { border-radius: 2px; outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.profile-heat__row { position: absolute; left: 0; width: 100%; height: var(--heat-cell); }
 /* The label values over the cells and the partitions beside them stay put while the cells scroll. */
-.profile-heat__row:first-child { position: sticky; top: 0; z-index: 2; background: var(--surface-code); }
+.profile-heat__labels { position: sticky; top: 0; z-index: 2; width: 100%; height: var(--heat-column-head); background: var(--surface-code); }
 .profile-heat__corner,
-.profile-heat__rowhead { position: sticky; left: 0; z-index: 1; width: 40px; flex: none; padding-right: 6px; color: var(--text-muted); background: var(--surface-code); font: var(--font-size-2xs)/14px var(--font-mono); text-align: right; }
-.profile-heat__column { width: 14px; height: 14px; flex: none; overflow: visible; color: var(--text-muted); font: var(--font-size-2xs)/14px var(--font-mono); white-space: nowrap; }
-.profile-heat__cell { width: 14px; height: 14px; flex: none; background: var(--surface-raised); border-radius: 2px; cursor: pointer; }
+.profile-heat__rowhead { position: sticky; left: 0; z-index: 1; display: block; width: var(--heat-row-head); height: 100%; padding-right: 6px; color: var(--text-muted); background: var(--surface-code); font: var(--font-size-2xs)/14px var(--font-mono); text-align: right; }
+/* A written head spans the columns up to the next and is cut short there (`heatHeadCadence`). */
+.profile-heat__column { position: absolute; top: 0; width: var(--heat-cell); height: var(--heat-column-head); overflow: hidden; color: var(--text-muted); font: var(--font-size-2xs)/14px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+.profile-heat__cell { position: absolute; top: 0; width: var(--heat-cell); height: var(--heat-cell); background: var(--surface-raised); border-radius: 2px; cursor: pointer; }
 .profile-heat__cell.is-empty { background: transparent; cursor: default; }
 .profile-heat__cell.is-highest { box-shadow: inset 0 0 0 1px var(--text-heading); }
 

@@ -204,8 +204,10 @@ Both are checked in and never edited: `bun run wire:write` regenerates them and
 `bun run wire:check` fails on drift.
 
 `run_evidence` defines the additive ADR-0181 record contract: a head, the
-four plan phases in executor order (`RUN_PLAN_PHASES_V1`), operator instances,
-observations, engine summaries and an end record that states four phases.
+plan phases in executor order (`RUN_PLAN_PHASES_V1`; all four unless the
+Run's envelope names one its Worker could not keep, `planPhasesNotKept`),
+operator instances, observations, engine summaries and an end record that
+states how many phases the segment holds.
 Every engine metric value is a decimal string (ADR-0181 decision 7), as is an
 operator's partition count; partition IDs and in-Run ordinals are small
 integers that stay JSON numbers (#654 resolution Q7), bounded at 2^53 − 1 and
@@ -217,9 +219,9 @@ bound of their own: every string and collection in them has a static cap
 (the Results header's identity, SQL and engine-version caps, 512-character
 plan identities, 4,096-character warnings and the plan maxima as lengths).
 Observations are independent of their nodes. Every started Query writes one
-segment, and the Results frame (`prisena-query-run-result-v3`) carries no
-plan evidence: the WebView reads every plan phase and metric of a Run from
-its segment.
+segment unless the Worker's staged evidence admits nothing of it, and the
+Results frame (`prisena-query-run-result-v3`) carries no plan evidence: the
+WebView reads every plan phase and metric of a Run from its segment.
 
 Every reply passes its generated validator (`src/api/wire.ts`) and then the
 rules a schema cannot state, at its call site: UTF-8 byte bounds,
@@ -264,9 +266,18 @@ raw responses, one per 1 MiB chunk, each fetched once and in order; the Host
 verifies the joined segment against its reference and keeps none of it, and
 one acknowledgement settles both parts
 ([ADR-0181](decisions/0181-deliver-a-runs-complete-metric-evidence-to-the-workbench.md)).
-Every started Query stages one; a failed or canceled Query that kept partial
-evidence leaves an evidence-only result, which its terminal event names
-(`resultAvailable`). Once a Query's Results decoded, a chunk refused,
+Every started Query stages one, sealed whole within its per-Run budget, the
+plan phases' 16 MiB and the Worker's staged evidence, which counts every
+staged byte and is never passed
+([ADR-0183](decisions/0183-hold-a-runs-staged-evidence-to-its-limit.md)): a
+Run it cannot hold whole keeps its Results and less evidence — its plan
+phases without its metrics (`notKept`, staged evidence), then fewer phases,
+then no segment — and its envelope names each phase not kept and the bound
+it did not fit (`planPhasesNotKept`); evidence never fails a Run. The staged
+evidence stays at least 16 MiB above the per-Run budget, so an empty pool
+always holds one Run at its full budget. A failed or canceled
+Query that kept partial evidence leaves an evidence-only result, which its
+terminal event names (`resultAvailable`). Once a Query's Results decoded, a chunk refused,
 expired or invalid ends the delivery, and the Run keeps its Results and the
 plan phases that arrived whole but none of its observations (`notKept`,
 delivery interrupted); a cancel during delivery is `notKept` (canceled while
@@ -423,9 +434,14 @@ Its frozen `executorThreads` defaults to 1 (current-thread);
 of 512; the calling Job thread and main-runtime finalization are additional.
 Query runtime drop drains only its own tasks and joins its own worker/blocking
 threads before the adapter returns on the calling Job thread, including the
-barrier's thread. A reader's cancel that reaches a Query after its adapter
-returned the Results leaves the Job Succeeded (the runtime records why each
-Job is canceling: the reader's request, owner release or revocation). The common runtime checks the authoritative account after execute's blocking
+barrier's thread. A reader's cancel that reaches a Query after its Results
+are in leaves the Job Succeeded and stops only its capture (`notKept`,
+canceled while keeping), wherever it lands — the barrier, the wait for the
+runtime's last cleanup, the freeze or the segment's writing — until the
+capture is kept at one Worker-local claim the cancel races; every succeeded
+Run takes that claim, whatever its capture kept, and a cancel after it is
+too late (`AlreadyApplied`, `kept`), as for a published Generation (the runtime records why each Job is canceling: the reader's
+request, owner release or revocation). The common runtime checks the authoritative account after execute's blocking
 task returns, before result preparation, even when cancellation/error/unwind changes
 the outcome. It then prepares and finalizes the result as a separate step.
 A retained HashJoin plan can hold a reservation; nonzero registrations/reservations or accounting faults
@@ -499,14 +515,16 @@ Identity lookup applies only to the original live graph. Neither step stops
 producers or establishes a terminal barrier.
 `src/api/runEvidence.ts` incrementally validates the new segment against its
 generated schema, frozen request echoes, plan bounds and graph/reference/count
-coherence. A complete segment holds exactly the four plan phases in executor
-order. With operator records, every Executed node names an instance of its
+coherence. A complete segment holds exactly the plan phases its envelope
+does not name not kept, each in its executor place. With operator records, every Executed node names an instance of its
 kind (a prefix when the projection cut the kind) consistent with the
 executed graph's root and parent edges; without them, no node names one.
 Runtime observations are published only after the entire segment
 validates. Interrupted delivery may retain complete plan phases, fewer than
-four, after their plan-local checks; their runtime links remain unavailable
-without the complete operator records. A tracked Rust-emitted golden segment
+the segment holds, after their plan-local checks; their runtime links remain
+unavailable without the complete operator records. An envelope that states
+no segment leaves nothing to fetch, and the Plan view names the phases not
+kept and why. A tracked Rust-emitted golden segment
 (`tests/fixtures/run-evidence-golden.ndjson`) is compared byte for byte by
 the Rust suite and decoded by the Bun suite. A claim feeds it chunk by chunk
 (`RunEvidenceReader`), checks the end record's counts and the Capture Outcome
@@ -519,6 +537,22 @@ built once per Run's metrics and cached by them: per-observation typed-array
 columns (instance, metric, name, partition, label tuple, flags, repeat rank,
 value order) beside the plan-order tree, each instance's share of the Run's
 summed engine `elapsed_compute` summaries, partition strips and heat cells.
+A label list is numbered by its labels' names and values — one label by its
+name and then its value, several by the JSON of their [name, value] pairs —
+never by their `name=value` text, so no name or value holding `, `, `=`, a
+quote, a control character or nothing can make two lists one, or one a
+repeat of another; a facet counts an observation once per label it carries,
+and a heat cell column reads its values from the labels themselves. A heat
+grid keeps only its filled cells, never more than the metric's observations,
+and the inspector draws only the cells in and around its view (the active
+one always) under sticky label and partition heads, so thousands of label
+values over 64 partitions draw about a thousand cells, not 190,000. A label
+value is written over every few columns from the first (`heatHeadCadence`:
+as few as the longest value needs, at most eight), a longer value cut in its
+middle (`heatHeadText`), so any window's head row reads; the head the view
+starts inside is drawn from the partition heads' edge, and only where its
+words fit there whole. The grid's focus ring goes round its scroller, not
+round the whole laid-out grid.
 A search and its listing, facet counts and the three toggles are one pass
 over those columns, and a sort compares precomputed keys, exactly past 2^53
 on a tie; at the default budget's largest Run (about 380,000 observations)
@@ -745,12 +779,27 @@ Each window's Workbench installs one window-level, bubble-phase key listener
 as Back/Forward does, acting on that window's active Tab; an Editor Window has
 its own. It shares `keyboardShortcutYield` with Back/Forward: IME composition
 (`isComposing`, keyCode 229 or an open composition) and an event a component
-already handled win, then an open dialog, menu or popover
-(`src/components/workbench/workbenchOverlays.ts`). The overlay takes the key:
-⌘. dismisses it as Escape (a modal `<dialog>` receives its cancel, any other
-surface an Escape keydown at its focused element), and the other keys act on
-nothing behind it. The SQL editor's keymap omits CodeMirror's Mod-Enter, so ⌘↩
-reaches the listener unhandled and inserts no line; ⌘F stays CodeMirror's. A
+already handled win, then an open overlay
+(`src/components/workbench/workbenchOverlays.ts`): a dialog, menu or popover,
+or the SQL editor's open completion list, the first before the second. The
+overlay takes the key: ⌘. dismisses it as Escape (a modal `<dialog>` receives
+its cancel, any other surface an Escape keydown at its focused element, the
+completion list an Escape keydown at its own editor's content, focused or
+not), ⌘↩ dismisses the completion list too, and no key acts behind either. Back/Forward yield to a dialog, menu or
+popover only (#658 left them unchanged), so they keep working with the list
+open; an editor they put away retains no open list. The list counts only
+while its tooltip meets the viewport: with the caret scrolled out of view,
+CodeMirror keeps it open but parks it at top -10000px. The SQL editor's
+keymap omits CodeMirror's Mod-Enter, so ⌘↩ reaches the listener unhandled and
+inserts no line: with the list open the first ⌘↩ closes it and the next runs.
+Its completion sources (`withoutWordAsTyped`) never offer the word as typed —
+a keyword or unquoted name ignoring case, a quoted name exactly — and a word
+typed out in full as a keyword or a schema name offers only options that go
+on from what is typed before the caret (`DESC`, `DESCRIBE`; `"Fare`,
+`"Fare_Amount"`) or write it otherwise (a column `Open`, which unquoted SQL
+reads as `open`, as `"Open"`), also while the reader types on, so a finished
+word leaves no list open unless one of those remains. Ctrl-Space keeps every
+option but the word as typed. ⌘F stays CodeMirror's. A
 view marks its own search with `data-run-view-search` (the Plan Map's field),
 and ⌘F or `/` (outside a text field) focuses the one around the focus, else the
 first, in the active Run Tab's panel.

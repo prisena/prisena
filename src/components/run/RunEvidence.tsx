@@ -266,7 +266,9 @@ function RunEvidenceTabs({ id, view, run, evidence, profile, onSelect }: {
 }) {
   const { formats, t } = useI18n();
   const phases = offeredRunAddresses(run, evidence).phases.length;
-  const expected = evidence?.plan.expectedPhases ?? phases;
+  // The phases the segment holds, as the Plan view counts them: a phase its
+  // Worker could not keep is named there, never counted as undelivered.
+  const expected = evidence ? evidence.plan.expectedPhases - evidence.plan.notKept.length : phases;
   const profileTab = profileCount(profile, formats, t);
   const counts: Record<RunView, { readonly text: string | null; readonly label: string; readonly quiet: boolean }> = {
     results: run !== null

@@ -143,6 +143,14 @@ impl TerminalCapture {
             executed_instances: Vec::new(),
         }
     }
+
+    /// A capture its owner did not keep after all, though it was frozen:
+    /// for one, the reader canceled a succeeded Run during the wait for its
+    /// runtime's last cleanup, which can outlast the barrier's bound
+    /// (ADR-0180 decision 11). Its frozen records and links are dropped.
+    pub fn not_kept(cause: NotKeptCause) -> Self {
+        Self::not_kept_or(CaptureOutcome::NotKept(cause))
+    }
 }
 
 /// The bound for one attempt's barrier: at most [`TERMINAL_BARRIER`], and

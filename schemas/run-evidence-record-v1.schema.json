@@ -1686,10 +1686,10 @@
           "type": "integer"
         },
         "planPhases": {
-          "description": "Always [`RUN_PLAN_PHASE_COUNT_V1`]: a segment is complete only with every phase of [`RUN_PLAN_PHASES_V1`].",
+          "description": "The plan phases the segment holds: every phase of [`RUN_PLAN_PHASES_V1`] unless the Run's envelope names one its Worker could not keep (`planPhasesNotKept`).",
           "format": "uint32",
           "maximum": 4,
-          "minimum": 4,
+          "minimum": 0,
           "type": "integer"
         },
         "record": {

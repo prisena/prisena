@@ -6,7 +6,7 @@ import {
   installQueryCommandInput,
   runViewSearchField,
 } from "../src/components/workbench/queryCommandInput";
-import { dismissWorkbenchOverlay, workbenchOverlayOpen } from "../src/components/workbench/workbenchOverlays";
+import { dismissWorkbenchOverlay, workbenchOverlay, workbenchOverlayOpen } from "../src/components/workbench/workbenchOverlays";
 import { createCompleteFormatFrontendsForTest } from "../src/formats/frontend";
 import type { InspectionRoute, InspectionSessionBinding, RunRecord } from "../src/types";
 import { mockOverview } from "./documentFixtures";
@@ -183,6 +183,128 @@ describe("the window's Query keys", () => {
       // With the popover gone, the next ⌘. reaches the Run.
       w.press(CANCEL);
       expect(calls).toEqual(["escape", "cancel"]);
+    } finally { w.dispose(); }
+  });
+
+  /**
+   * A SQL editor as CodeMirror draws one with its completion list open: the
+   * list a listbox in the completion tooltip, inside the editor, laid out at
+   * `top` (happy-dom lays nothing out); Escape at the editor's content closes it.
+   */
+  function editorWithList(w: ReturnType<typeof windowWith>, top = 120) {
+    const editor = w.document.createElement("div");
+    editor.className = "cm-editor";
+    const content = w.document.createElement("div");
+    content.className = "cm-content";
+    content.contentEditable = "true";
+    const outside = w.document.createElement("button");
+    w.document.body.append(editor, outside);
+    editor.append(content);
+    const open = () => {
+      const tooltip = w.document.createElement("div");
+      tooltip.className = "cm-tooltip cm-tooltip-autocomplete";
+      tooltip.getBoundingClientRect = () => ({
+        top, left: 40, bottom: top + 160, right: 340, width: 300, height: 160, x: 40, y: top, toJSON: () => ({}),
+      }) as DOMRect;
+      const list = w.document.createElement("ul");
+      list.setAttribute("role", "listbox");
+      tooltip.append(list);
+      editor.append(tooltip);
+    };
+    content.addEventListener("keydown", (event) => {
+      const tooltip = editor.querySelector(".cm-tooltip-autocomplete");
+      if (event.key === "Escape" && tooltip) { event.preventDefault(); tooltip.remove(); w.calls.push("escape"); }
+    });
+    open();
+    content.focus();
+    return { content, outside, open };
+  }
+
+  test("the SQL editor's open completion list takes the keys; a listbox that is part of a page does not", () => {
+    const calls: string[] = [];
+    const w = windowWith(editorPage(calls), calls);
+    try {
+      // A Profile strip and the Command Center's results are listboxes of their page.
+      const strip = w.document.createElement("div");
+      strip.setAttribute("role", "listbox");
+      w.document.body.append(strip);
+      expect(workbenchOverlay(w.document)).toBeNull();
+      const { content, open } = editorWithList(w);
+      expect(workbenchOverlay(w.document)).toBe("completionList");
+      expect(workbenchOverlayOpen(w.document)).toBe(true);
+      // The first ⌘↩ closes the list as Escape does and runs nothing; the next runs.
+      expect(w.press(RUN, content).defaultPrevented).toBe(true);
+      expect(calls).toEqual(["escape"]);
+      expect(workbenchOverlay(w.document)).toBeNull();
+      w.press(RUN, content);
+      expect(calls).toEqual(["escape", "run:SELECT 2"]);
+      // ⌘. closes it as Escape too, and ⌘1 does nothing behind it.
+      open();
+      expect(w.press({ key: "1", code: "Digit1", metaKey: true }, content).defaultPrevented).toBe(true);
+      expect(w.press(CANCEL, content).defaultPrevented).toBe(true);
+      expect(calls).toEqual(["escape", "run:SELECT 2", "escape"]);
+    } finally { w.dispose(); }
+  });
+
+  test("the Query menu's Run closes the completion list first, then runs, as ⌘↩ does", () => {
+    const calls: string[] = [];
+    const w = windowWith(editorPage(calls), calls);
+    try {
+      editorWithList(w);
+      w.input.menuCommand("run");
+      expect(calls).toEqual(["escape"]);
+      w.input.menuCommand("run");
+      expect(calls).toEqual(["escape", "run:SELECT 2"]);
+    } finally { w.dispose(); }
+  });
+
+  test("the list's Escape goes to its own editor, wherever the focus is", () => {
+    const calls: string[] = [];
+    const w = windowWith(editorPage(calls), calls);
+    try {
+      const { outside } = editorWithList(w);
+      outside.focus();
+      expect(w.press(RUN, outside).defaultPrevented).toBe(true);
+      expect(calls).toEqual(["escape"]);
+      expect(workbenchOverlay(w.document)).toBeNull();
+    } finally { w.dispose(); }
+  });
+
+  test("a completion list parked off screen takes no key: ⌘↩ runs and ⌘. cancels the Run at once", () => {
+    const calls: string[] = [];
+    // With the caret scrolled out of view, CodeMirror keeps the list open at top -10000px.
+    const w = windowWith(editorPage(calls), calls);
+    try {
+      const { content } = editorWithList(w, -10_000);
+      expect(workbenchOverlay(w.document)).toBeNull();
+      expect(w.press(RUN, content).defaultPrevented).toBe(true);
+      expect(calls).toEqual(["run:SELECT 2"]);
+      w.show(editorPage(calls, { query: { runs: [pendingRun] } }));
+      w.press(CANCEL, content);
+      expect(calls).toEqual(["run:SELECT 2", "cancel"]);
+    } finally { w.dispose(); }
+  });
+
+  test("a dialog, menu or popover is above the completion list: ⌘↩ closes neither and ⌘. closes the surface", () => {
+    const calls: string[] = [];
+    const w = windowWith(editorPage(calls), calls);
+    try {
+      editorWithList(w);
+      const menu = w.document.createElement("div");
+      menu.setAttribute("role", "menu");
+      const item = w.document.createElement("button");
+      menu.append(item);
+      w.document.body.append(menu);
+      w.document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && menu.isConnected) { menu.remove(); calls.push("menu"); }
+      }, true);
+      item.focus();
+      expect(workbenchOverlay(w.document)).toBe("surface");
+      expect(w.press(RUN, item).defaultPrevented).toBe(true);
+      expect(calls).toEqual([]);
+      w.press(CANCEL, item);
+      expect(calls).toEqual(["menu"]);
+      expect(workbenchOverlay(w.document)).toBe("completionList");
     } finally { w.dispose(); }
   });
 

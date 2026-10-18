@@ -284,7 +284,7 @@ test("a plan phase refuses identities, names, warnings and node fields beyond th
   capped(CAP.attributeValue, (value) => capPhase({ node: (node) => ({ ...node, attributes: [{ name: "outputSchema", value }] }) }));
 });
 
-test("a plan phase carries exactly one projection and an end states exactly four phases", () => {
+test("a plan phase carries exactly one projection and an end states at most four phases", () => {
   const phase = capPhase();
   const projection = phase.artifact.projections[0];
   accepted(phase);
@@ -292,5 +292,8 @@ test("a plan phase carries exactly one projection and an end states exactly four
   expect(validateRunEvidenceRecordV1({ ...phase, artifact: { ...phase.artifact, projections: [projection, projection] } })).toBe(false);
   const end = { record: "end", planPhases: 4, operatorInstances: 0, observations: 0, summaries: 0 } as const;
   accepted(end);
-  for (const planPhases of [0, 3, 5]) expect(validateRunEvidenceRecordV1({ ...end, planPhases })).toBe(false);
+  // Fewer when the Run's envelope names a phase its Worker could not keep;
+  // the decoder holds the segment to exactly those it kept.
+  for (const planPhases of [0, 3]) accepted({ ...end, planPhases });
+  for (const planPhases of [5, -1]) expect(validateRunEvidenceRecordV1({ ...end, planPhases })).toBe(false);
 });

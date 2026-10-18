@@ -130,6 +130,101 @@ describe("a delivered segment", () => {
   });
 });
 
+/** `run` with the phase at `order` not kept: the segment without it, the envelope naming it with `budget`. */
+function withoutPhase(run: Recorded, order: number, budget: "planPhases" | "stagedEvidence" = "planPhases") {
+  const kept = rewritten(run, (records) => records
+    .filter((record) => record.record !== "planPhase" || record.artifact.phase.order !== order)
+    .map((record) => record.record === "end" ? { ...record, planPhases: 3 } : record));
+  const evidenceSegment = { ...kept.envelope.evidenceSegment, planPhases: 3,
+    planPhasesNotKept: [{ phase: order, budget, budgetMib: budget === "planPhases" ? 16 : 256 }] };
+  return { ...kept, envelope: { ...kept.envelope, evidenceSegment } };
+}
+
+/** An envelope that states no segment: the staged evidence admitted none of it. */
+function absent(run: Recorded): Pick<QueryRunEnvelopeV1, "capture" | "evidenceSegment"> {
+  return {
+    capture: { outcome: "notKept", reason: "exceedsBudget", budget: "stagedEvidence", budgetMib: 256, atLeastObservations: 5 },
+    evidenceSegment: { ...run.envelope.evidenceSegment, bytes: 0, chunks: 0, planPhases: 0, operatorInstances: 0,
+      observations: 0, summaries: 0,
+      planPhasesNotKept: [0, 1, 2, 3].map((phase) => ({ phase, budget: "stagedEvidence", budgetMib: 256 } as const)) },
+  };
+}
+
+describe("a segment its Worker could not keep whole (acceptance findings 1 and 2)", () => {
+  test("holds every other phase in its place, and names the one not kept with its bound", () => {
+    for (const order of [1, 3]) {
+      const run = withoutPhase(recorded(), order);
+      const target = reader(run);
+      expect(target.readable).toBe(true);
+      feed(target, run.segment, 65_521);
+      const evidence = target.complete();
+      expect(evidence.plan.artifacts.map((artifact) => artifact.phase.order)).toEqual([0, 1, 2, 3].filter((kept) => kept !== order));
+      expect(evidence.plan.notKept).toEqual([{
+        phase: { nativeId: order === 1 ? "logical.optimized" : "physical.executed",
+          nativeName: order === 1 ? "Optimized Logical Plan" : "Executed Physical Plan",
+          order, family: order === 1 ? "logical" : "runtime" },
+        budget: "planPhases", budgetMib: 16,
+      }]);
+      // The metrics stand without the phase: Profile reads its instances.
+      expect(evidence.capture).toEqual({ outcome: "complete" });
+      expect(evidence.metrics?.observations).toHaveLength(run.envelope.evidenceSegment.observations);
+      expect(evidence.plan.expectedPhases).toBe(4);
+    }
+  });
+
+  test("a segment holding the phase its envelope named not kept is another segment", () => {
+    const run = recorded();
+    const misnamed = { ...run.envelope, evidenceSegment: { ...run.envelope.evidenceSegment, planPhases: 3,
+      planPhasesNotKept: [{ phase: 2, budget: "planPhases", budgetMib: 16 } as const] } };
+    const target = reader(run, misnamed);
+    expect(target.readable).toBe(true);
+    expect(() => feed(target, run.segment)).toThrow(WireValidationError);
+    // Phases named out of order, or more than four in all, are no geometry to read.
+    for (const planPhasesNotKept of [
+      [{ phase: 2, budget: "planPhases", budgetMib: 16 }, { phase: 1, budget: "planPhases", budgetMib: 16 }],
+      [{ phase: 4, budget: "planPhases", budgetMib: 16 }],
+    ] as const) {
+      const evidenceSegment = { ...run.envelope.evidenceSegment, planPhases: 4 - planPhasesNotKept.length, planPhasesNotKept };
+      expect(reader(run, { ...run.envelope, evidenceSegment }).readable).toBe(false);
+    }
+    const five = { ...run.envelope.evidenceSegment, planPhasesNotKept: [{ phase: 3, budget: "planPhases", budgetMib: 16 } as const] };
+    expect(reader(run, { ...run.envelope, evidenceSegment: five }).readable).toBe(false);
+  });
+
+  test("a stop keeps the phases that arrived and still names those not kept", () => {
+    const run = withoutPhase(recorded(), 1, "stagedEvidence");
+    const target = reader(run);
+    feed(target, run.segment.subarray(0, afterLines(run.segment, 2)), 997);
+    const evidence = target.stopped({ kind: "interrupted", reason: "workerStopped" });
+    expect(evidence.plan.artifacts.map((artifact) => artifact.phase.order)).toEqual([0]);
+    expect(evidence.plan.notKept.map(({ phase, budget }) => [phase.order, budget])).toEqual([[1, "stagedEvidence"]]);
+    expect(evidence.capture).toEqual({ outcome: "notKept", reason: "deliveryInterrupted" });
+  });
+
+  test("an absent segment has nothing to fetch: the Run's evidence is its envelope's account", () => {
+    const run = recorded();
+    const target = reader(run, absent(run));
+    expect(target.readable).toBe(true);
+    expect([target.bytes, target.chunks]).toEqual([0, 0]);
+    const evidence = target.complete();
+    expect(evidence).toMatchObject({
+      capture: { outcome: "notKept", reason: "exceedsBudget", budget: "stagedEvidence" }, interruption: null, metrics: null,
+    });
+    expect(evidence.plan).toMatchObject({ artifacts: [], producer: null, expectedPhases: 4 });
+    expect(evidence.plan.notKept.map(({ phase }) => phase.nativeId)).toEqual([
+      "logical.unoptimized", "logical.optimized", "physical.planned", "physical.executed",
+    ]);
+    expect(target.complete()).toBe(evidence);
+    // A segment kept no metric it has no room for, and holds no phase.
+    const kept = absent(run);
+    expect(reader(run, { ...kept, capture: { outcome: "complete" } }).readable).toBe(false);
+    expect(reader(run, { ...kept, evidenceSegment: { ...kept.evidenceSegment, planPhases: 1,
+      planPhasesNotKept: kept.evidenceSegment.planPhasesNotKept!.slice(1) } }).readable).toBe(false);
+    // No byte yet a chunk is no geometry at all.
+    expect(reader(run, { ...kept, evidenceSegment: { ...kept.evidenceSegment, chunks: 1 } }).readable).toBe(false);
+  });
+});
+
 describe("a delivery that stopped (ADR-0181 decision 5)", () => {
   function stoppedAt(run: Recorded, bytes: number, stop: Parameters<RunEvidenceReader["stopped"]>[0]): RunEvidence {
     const target = reader(run);

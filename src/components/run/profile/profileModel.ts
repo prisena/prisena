@@ -1,4 +1,5 @@
 import type {
+  MetricLabel,
   RunEvidenceObservation,
   RunEvidenceOperator,
   RunEvidenceSummary,
@@ -110,7 +111,11 @@ export interface RunProfileModel {
   repeat(observation: number): { readonly rank: number; readonly count: number };
   readonly names: readonly string[];
   readonly partitions: readonly (number | null)[];
-  /** Every `name=value` label the observations carry. */
+  /**
+   * Every label the observations carry, as `name=value`, by facet id. A label
+   * is its name and value apart: two labels whose texts read alike
+   * (`a=b`=`c`, `a`=`b=c`) are two ids.
+   */
   readonly labels: readonly string[];
   readonly flagCounts: Readonly<Record<ProfileFlag, number>>;
   /** @internal per-observation columns read by the functions below. */
@@ -132,8 +137,12 @@ export interface ProfileColumns {
   readonly sortKey: Float64Array;
   readonly display: readonly string[];
   readonly nameRank: Int32Array;
+  /** Each label list's text, `name=value, …`, as searched. */
   readonly labelTupleText: readonly string[];
+  /** Each label list's labels by facet id, each once however often the list repeats it. */
   readonly labelTupleItems: readonly Int32Array[];
+  /** Each label list's labels as the engine ordered them, for what reads names and values apart. */
+  readonly labelTupleLabels: readonly (readonly MetricLabel[])[];
   readonly operatorText: readonly string[];
   readonly metricRank: Int32Array;
   readonly metricSortClass: Uint8Array;
@@ -187,16 +196,40 @@ function exactTie(left: MetricValue, right: MetricValue): number {
   return a < b ? -1 : 1;
 }
 
-/** An observation's ordered labels as one identity: names and values apart, so no value can pose as two labels. */
-function labelTupleKey(observation: RunEvidenceObservation): string {
-  let key = "";
-  for (const label of observation.labels) key += `${label.name}\u0000${label.value}\u0001`;
-  return key;
+/**
+ * Several ordered labels as one identity: the JSON of their [name, value]
+ * pairs. JSON quotes and escapes every name and value whole, so no text in
+ * one — ", ", "=", a quote, a control character, nothing at all — can make
+ * two different lists read alike. One label, the common case, is told apart
+ * by its name and value without any text (`LabelIds`).
+ */
+function labelListKey(labels: readonly MetricLabel[]): string {
+  return JSON.stringify(labels.map((label) => [label.name, label.value]));
+}
+
+/** A label as the Profile shows and searches it: `name=value`. Display only: identity is the name and value apart. */
+function labelText(label: MetricLabel): string {
+  return `${label.name}=${label.value}`;
 }
 
 /** The labels as the Profile shows and searches them: `name=value`, in the engine's order. */
-function labelTupleDisplay(observation: RunEvidenceObservation): string {
-  return observation.labels.map((label) => `${label.name}=${label.value}`).join(", ");
+function labelListText(labels: readonly MetricLabel[]): string {
+  return labels.map(labelText).join(", ");
+}
+
+/** Ids by a label's name, then its value: an exact identity, no text joined. */
+class LabelIds {
+  private readonly byName = new Map<string, Map<string, number>>();
+
+  get(label: MetricLabel): number | undefined {
+    return this.byName.get(label.name)?.get(label.value);
+  }
+
+  set(label: MetricLabel, id: number): void {
+    const values = this.byName.get(label.name);
+    if (values) values.set(label.value, id);
+    else this.byName.set(label.name, new Map([[label.value, id]]));
+  }
 }
 
 function buildModel(metrics: RunMetricsEvidence): RunProfileModel {
@@ -226,12 +259,25 @@ function buildModel(metrics: RunMetricsEvidence): RunProfileModel {
   const nameIds = new Map<string, number>();
   const partitionIds = new Map<number, number>();
   const partitionValues: (number | null)[] = [];
+  // Labels (the facet's values) and label lists (an observation's labels in
+  // order), each numbered by an exact identity: names and values apart, never
+  // their display text. No label is list 0.
   const labelItems: string[] = [];
-  const labelItemIds = new Map<string, number>();
+  const labelItemIds = new LabelIds();
   const labelTupleText: string[] = [""];
   const labelTupleItems: Int32Array[] = [EMPTY_POSITIONS];
-  const labelTupleIds = new Map<string, number>([["", 0]]);
-  const singleLabelTuples = new Map<string, Map<string, number>>();
+  const labelTupleLabels: (readonly MetricLabel[])[] = [[]];
+  const singleLabelTuples = new LabelIds();
+  const labelListTuples = new Map<string, number>();
+  const labelItem = (label: MetricLabel) => {
+    let itemId = labelItemIds.get(label);
+    if (itemId === undefined) {
+      itemId = labelItems.length;
+      labelItems.push(labelText(label));
+      labelItemIds.set(label, itemId);
+    }
+    return itemId;
+  };
 
   for (let position = 0; position < count; position += 1) {
     const observation = observations[position]!;
@@ -251,31 +297,20 @@ function buildModel(metrics: RunMetricsEvidence): RunProfileModel {
       partitionIds.set(partitionKey, partitionId);
     }
     partition[position] = partitionId;
-    // No label is tuple 0; one label, the common case, is found without building its text.
-    const single = observation.labels.length === 1 ? observation.labels[0]! : null;
-    const byValue = single === null ? undefined : singleLabelTuples.get(single.name);
-    let tupleId = observation.labels.length === 0 ? 0 : single !== null ? byValue?.get(single.value) : undefined;
-    const tupleKey = tupleId === undefined ? labelTupleKey(observation) : "";
-    if (tupleId === undefined) tupleId = labelTupleIds.get(tupleKey);
+    // One label, the common case, is found by its name and value; several by
+    // the JSON of their pairs (`labelListKey`).
+    const labels = observation.labels;
+    const single = labels.length === 1 ? labels[0]! : null;
+    const listKey = labels.length > 1 ? labelListKey(labels) : "";
+    let tupleId = labels.length === 0 ? 0 : single !== null ? singleLabelTuples.get(single) : labelListTuples.get(listKey);
     if (tupleId === undefined) {
       tupleId = labelTupleText.length;
-      labelTupleText.push(labelTupleDisplay(observation));
-      labelTupleIds.set(tupleKey, tupleId);
-      if (single !== null) {
-        const values = byValue ?? new Map<string, number>();
-        values.set(single.value, tupleId);
-        if (byValue === undefined) singleLabelTuples.set(single.name, values);
-      }
-      labelTupleItems.push(Int32Array.from(observation.labels, (label) => {
-        const item = `${label.name}=${label.value}`;
-        let itemId = labelItemIds.get(item);
-        if (itemId === undefined) {
-          itemId = labelItems.length;
-          labelItems.push(item);
-          labelItemIds.set(item, itemId);
-        }
-        return itemId;
-      }));
+      labelTupleText.push(labelListText(labels));
+      labelTupleLabels.push(labels);
+      if (single !== null) singleLabelTuples.set(single, tupleId);
+      else labelListTuples.set(listKey, tupleId);
+      // A facet counts an observation once per label, however often it carries that label.
+      labelTupleItems.push(Int32Array.from(new Set(labels.map(labelItem))));
     }
     labelTuple[position] = tupleId;
     const value = observation.value;
@@ -428,7 +463,7 @@ function buildModel(metrics: RunMetricsEvidence): RunProfileModel {
 
   const columns: ProfileColumns = {
     instance, metric, name, partition, labelTuple, flags, repeatRank, repeatGroup, repeatCount,
-    sortClass, sortKey, display, nameRank, labelTupleText, labelTupleItems,
+    sortClass, sortKey, display, nameRank, labelTupleText, labelTupleItems, labelTupleLabels,
     operatorText: operators.map((operator) => `#${operator.instance} ${operator.nativeKind} ${operator.nativeLabel}`.toLowerCase()),
     metricRank, metricSortClass, metricSortKey,
   };
@@ -873,19 +908,34 @@ function buildStrip(model: RunProfileModel, metric: ProfileMetric): ProfileStrip
   return Object.freeze({ cells: Object.freeze(cells), highest, labelled, labelValues, allZero });
 }
 
-/** A labelled metric's heat cells (#655 D3): partitions down, label values across. */
+/**
+ * A labelled metric's heat cells (#655 D3): partitions down, label values
+ * across. It lays out rows × columns cells but keeps only those that hold an
+ * observation — never more than the metric's own observations — so a wide,
+ * sparse metric (thousands of label values over 64 partitions) costs what it
+ * observed, not what it lays out.
+ */
 export interface ProfileHeatGrid {
   readonly rows: readonly (number | null)[];
-  /** Each column's label values, in the engine's order of first appearance. */
+  /**
+   * Each column's label values as the engine wrote them, ", " between a list
+   * of several, in the engine's order of first appearance: read from the
+   * labels themselves, never cut out of their text.
+   */
   readonly columns: readonly string[];
   /** Each column's labels whole, as the engine writes them: `outputPartition=3`; empty for none. */
   readonly columnLabels: readonly string[];
-  /** Row-major cells: the observation of that partition and label value, its highest if repeated; -1 for none. */
-  readonly cells: Int32Array;
-  /** How many observations each cell holds: more than one only for repeats. */
-  readonly counts: Int32Array;
-  readonly strength: Float32Array;
+  /** How many cells hold an observation. */
+  readonly filled: number;
+  /** One cell's observation — that partition's and label value's, its highest if repeated — or -1 for none. */
+  cell(row: number, column: number): number;
+  /** How many observations one cell holds: more than one only for repeats. */
+  count(row: number, column: number): number;
+  /** One cell's shade, 0–1, against the grid's highest: a shade, never a figure; 0 for none or not recorded. */
+  strength(row: number, column: number): number;
   readonly highest: number | null;
+  /** The highest's cell, row-major (`row × columns + column`); -1 without a highest. */
+  readonly highestCell: number;
 }
 
 const grids = new WeakMap<ProfileMetric, ProfileHeatGrid | null>();
@@ -904,7 +954,7 @@ export function heatGrid(model: RunProfileModel, metric: ProfileMetric): Profile
 }
 
 function buildGrid(model: RunProfileModel, metric: ProfileMetric): ProfileHeatGrid {
-  const { partition, labelTuple, labelTupleText } = model.columns;
+  const { partition, labelTuple, labelTupleText, labelTupleLabels } = model.columns;
   const rowIds: number[] = [];
   const rowIndex = new Map<number, number>();
   const columnIds: number[] = [];
@@ -916,42 +966,65 @@ function buildGrid(model: RunProfileModel, metric: ProfileMetric): ProfileHeatGr
     if (!columnIndex.has(column)) { columnIndex.set(column, columnIds.length); columnIds.push(column); }
   }
   rowIds.sort((left, right) => left - right).forEach((row, at) => rowIndex.set(row, at));
+  const height = rowIds.length;
   const width = columnIds.length;
-  const cells = new Int32Array(rowIds.length * width).fill(-1);
-  const counts = new Int32Array(rowIds.length * width);
+  // The filled cells only, each by its row-major index.
+  const slots = new Map<number, number>();
+  const slotPosition: number[] = [];
+  const slotCount: number[] = [];
   for (const position of metric.sources) {
     const cell = rowIndex.get(partition[position]!)! * width + columnIndex.get(labelTuple[position]!)!;
-    counts[cell] = counts[cell]! + 1;
-    const current = cells[cell]!;
-    if (current < 0 || higher(model, position, current)) cells[cell] = position;
+    const slot = slots.get(cell);
+    if (slot === undefined) {
+      slots.set(cell, slotPosition.length);
+      slotPosition.push(position);
+      slotCount.push(1);
+    } else {
+      slotCount[slot] = slotCount[slot]! + 1;
+      if (higher(model, position, slotPosition[slot]!)) slotPosition[slot] = position;
+    }
   }
+  // The highest is a real observation; on a tie, the first cell row by row.
   let maximum = 0n;
   let highest: number | null = null;
-  for (const position of cells) {
-    if (position < 0) continue;
-    const value = model.observation(position).value;
+  let highestCell = -1;
+  for (const [cell, slot] of slots) {
+    const value = model.observation(slotPosition[slot]!).value;
     const quantity = metricQuantity(value) ?? 0n;
-    if (metricRecorded(value) && quantity > maximum) { maximum = quantity; highest = position; }
+    if (!metricRecorded(value) || quantity <= 0n) continue;
+    if (quantity > maximum || (quantity === maximum && cell < highestCell)) {
+      maximum = quantity;
+      highest = slotPosition[slot]!;
+      highestCell = cell;
+    }
   }
-  const shade = Float32Array.from(cells, (position) => {
-    if (position < 0) return 0;
+  const slotStrength = Float32Array.from(slotPosition, (position) => {
     const value = model.observation(position).value;
     return metricRecorded(value) ? strength(metricQuantity(value) ?? 0n, maximum) : 0;
   });
+  const slotOf = (row: number, column: number) => (
+    row >= 0 && row < height && column >= 0 && column < width ? slots.get(row * width + column) : undefined
+  );
   return Object.freeze({
     rows: Object.freeze(rowIds.map((row) => model.partitions[row] ?? null)),
-    columns: Object.freeze(columnIds.map((column) => labelValuesText(labelTupleText[column]!))),
+    columns: Object.freeze(columnIds.map((column) => labelTupleLabels[column]!.map((label) => label.value).join(", "))),
     columnLabels: Object.freeze(columnIds.map((column) => labelTupleText[column]!)),
-    cells,
-    counts,
-    strength: shade,
+    filled: slotPosition.length,
+    cell(row: number, column: number) {
+      const slot = slotOf(row, column);
+      return slot === undefined ? -1 : slotPosition[slot]!;
+    },
+    count(row: number, column: number) {
+      const slot = slotOf(row, column);
+      return slot === undefined ? 0 : slotCount[slot]!;
+    },
+    strength(row: number, column: number) {
+      const slot = slotOf(row, column);
+      return slot === undefined ? 0 : slotStrength[slot]!;
+    },
     highest,
+    highestCell,
   });
-}
-
-/** A label tuple's values alone, for a heat grid column: `outputPartition=3` reads `3`. */
-function labelValuesText(tuple: string): string {
-  return tuple.split(", ").map((label) => label.slice(label.indexOf("=") + 1)).join(", ");
 }
 
 /** The label names a labelled metric's columns read, in order: `outputPartition`. */

@@ -13,7 +13,7 @@ import {
   runQueryCommand,
 } from "../../workbench/queryCommands";
 import { inspectionPanelId } from "./PaneNavigation";
-import { dismissWorkbenchOverlay, workbenchOverlayOpen } from "./workbenchOverlays";
+import { dismissWorkbenchOverlay, workbenchOverlay } from "./workbenchOverlays";
 
 /** One window's active Tab, and what its commands are carried out with. */
 export interface QueryCommandTarget {
@@ -43,7 +43,9 @@ export const RUN_VIEW_SEARCH_ATTRIBUTE = "data-run-view-search";
  * editors and the page's own handlers, so a key a component handled (the
  * SQL editor's own ⌘F, the Plan Map's / and ⌘F) stays that component's; the
  * SQL editor binds no ⌘↩ of its own, so ⌘↩ reaches this listener there too.
- * Every command acts on this window's active Tab (D3).
+ * Its open completion list takes the keys as a popover does, and ⌘↩ closes
+ * it, so the next ⌘↩ runs (`workbenchOverlays`). Every command acts on this
+ * window's active Tab (D3).
  */
 export function installQueryCommandInput(
   owner: Document,
@@ -64,7 +66,8 @@ export function installQueryCommandInput(
   const onKeyDown = (event: KeyboardEvent) => {
     const command = queryCommandOfKey(event);
     if (command === null) return;
-    const yielded = keyboardShortcutYield(event, { composing, overlayOpen: workbenchOverlayOpen(owner) });
+    const overlay = workbenchOverlay(owner);
+    const yielded = keyboardShortcutYield(event, { composing, overlayOpen: overlay !== null });
     const current = target();
     if (command === "find") {
       // `/` types itself wherever text is being entered.
@@ -76,7 +79,7 @@ export function installQueryCommandInput(
       return;
     }
     const decision = decideQueryKey(
-      command, yielded, queryCommandAvailability(current, current.formatCapabilities),
+      command, yielded, queryCommandAvailability(current, current.formatCapabilities), overlay,
     );
     if (decision.preventDefault) event.preventDefault();
     if (decision.dismissOverlay) dismissWorkbenchOverlay(owner);
@@ -93,7 +96,7 @@ export function installQueryCommandInput(
       const current = target();
       const decision = decideQueryMenuCommand(
         command,
-        { overlayOpen: workbenchOverlayOpen(owner), composing },
+        { overlay: workbenchOverlay(owner), composing },
         queryCommandAvailability(current, current.formatCapabilities),
       );
       if (decision.dismissOverlay) dismissWorkbenchOverlay(owner);

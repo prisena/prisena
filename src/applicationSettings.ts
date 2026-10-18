@@ -75,6 +75,13 @@ export interface SettingProjection<T> {
   readonly default: T;
 }
 
+/**
+ * What "Staged evidence" keeps beside one Run's full metrics budget, the
+ * margin of `run-metrics-fit-staged-evidence` (ADR-0183): the 16 MiB a Run's
+ * plan phases are held to, so a single Run at its full budget always fits.
+ */
+export const STAGED_EVIDENCE_HEADROOM_MIB = 16;
+
 export const WORKER_JOB_SETTINGS_CATALOG: WorkerJobSettingsCatalogV1 = {
   schemaVersion: "prisena-worker-job-settings-catalog-v1",
   settings: [
@@ -109,18 +116,21 @@ export const WORKER_JOB_SETTINGS_CATALOG: WorkerJobSettingsCatalogV1 = {
       kind: "lessThanOrEqual",
       leftKey: "queuedJobsPerWindow",
       rightKey: "queuedJobs",
+      margin: 0,
     },
     {
       id: "result-payload-fits-unclaimed-pool",
       kind: "lessThanOrEqual",
       leftKey: "resultPayloadMib",
       rightKey: "unclaimedResultMib",
+      margin: 0,
     },
     {
       id: "run-metrics-fit-staged-evidence",
       kind: "lessThanOrEqual",
       leftKey: "runMetricsMib",
       rightKey: "stagedEvidenceMib",
+      margin: STAGED_EVIDENCE_HEADROOM_MIB,
     },
   ],
 };
@@ -168,10 +178,26 @@ function validateDecodedWorkerJobs(workerJobs: ApplicationSettingsView["workerJo
   if (
     workerJobs.queuedJobsPerWindow.value > workerJobs.queuedJobs.value
     || workerJobs.resultPayloadMib.value > workerJobs.unclaimedResultMib.value
-    || workerJobs.runMetricsMib.value > workerJobs.stagedEvidenceMib.value
+    || !runMetricsBudgetCoherent(workerJobs)
   ) {
     throw invalidSettings("workerJobProjectionIncoherent");
   }
+}
+
+/**
+ * The metrics budget leaves Staged evidence its headroom (ADR-0183), or the
+ * native view states the budget Runs use instead: a document saved under the
+ * earlier rule may keep a budget at most the pool but past its headroom, and
+ * then Runs use exactly the pool less that headroom.
+ */
+function runMetricsBudgetCoherent(workerJobs: ApplicationSettingsView["workerJobs"]): boolean {
+  const budget = workerJobs.runMetricsMib.value;
+  const pool = workerJobs.stagedEvidenceMib.value;
+  const fits = budget + STAGED_EVIDENCE_HEADROOM_MIB <= pool;
+  const inEffect = workerJobs.runMetricsMibInEffect;
+  return inEffect === null
+    ? fits
+    : !fits && budget <= pool && inEffect === pool - STAGED_EVIDENCE_HEADROOM_MIB;
 }
 
 /** One Query switch a selected plugin declares (`querySettings`). */
@@ -272,6 +298,7 @@ export const DEFAULT_SETTINGS_VIEW: ApplicationSettingsView = {
     resultCellCharacters: projection(4096),
     resultPayloadMib: projection(8),
     runMetricsMib: projection(64),
+    runMetricsMibInEffect: null,
     stagedEvidenceMib: projection(256),
     unclaimedResultSeconds: projection(600),
     unclaimedResults: projection(64),
@@ -763,33 +790,38 @@ function validateMockValue(
   mutation: Exclude<PreferenceMutationRequest, { kind: "resetDomain" | "setPluginDefault" | "setPluginQuerySetting" }>,
   next: ApplicationSettingsView,
 ): string | null {
-  if (typeof mutation.value !== "number") return null;
-  if (!Number.isSafeInteger(mutation.value)) return "outOfRange:integer";
-  const field = MOCK_MUTATION_TARGETS[mutation.kind].field;
+  const target = MOCK_MUTATION_TARGETS[mutation.kind];
+  const field = target.field;
+  // The native rule: null restores the registered default, which must then
+  // meet the same cross-field rules as an assigned value.
+  const section = next[target.section] as unknown as Record<string, SettingProjection<unknown>>;
+  const value: unknown = mutation.value ?? section[field]!.default;
+  if (typeof value !== "number") return null;
+  if (!Number.isSafeInteger(value)) return "outOfRange:integer";
   const range = Reflect.get(SETTING_RANGES, field) as
     | { min: number; max: number | null }
     | undefined;
   if (!range) return null;
-  if (mutation.value < range.min) return `outOfRange:${field}`;
-  if (range.max !== null && mutation.value > range.max) {
+  if (value < range.min) return `outOfRange:${field}`;
+  if (range.max !== null && value > range.max) {
     return `outOfRange:${field}`;
   }
   if (
     mutation.kind === "setProcessRetainedMib" &&
-    mutation.value < next.openBudget.sessionRetainedMib.value
+    value < next.openBudget.sessionRetainedMib.value
   ) {
     return "incoherent:processRetainedMib";
   }
   if (
     mutation.kind === "setSessionRetainedMib" &&
-    mutation.value > next.openBudget.processRetainedMib.value
+    value > next.openBudget.processRetainedMib.value
   ) {
     return "incoherent:processRetainedMib";
   }
   const workerJobs = next.workerJobs;
   const nextValue = (fieldName: keyof typeof workerJobs): number | null =>
     field === fieldName
-      ? mutation.value as number | null
+      ? value
       : (workerJobs[fieldName] as SettingProjection<number | null>).value;
   if (
     (field === "queuedJobs" || field === "queuedJobsPerWindow") &&
@@ -805,7 +837,8 @@ function validateMockValue(
   }
   if (
     (field === "runMetricsMib" || field === "stagedEvidenceMib") &&
-    (nextValue("runMetricsMib") ?? 0) > (nextValue("stagedEvidenceMib") ?? 0)
+    (nextValue("runMetricsMib") ?? 0) + STAGED_EVIDENCE_HEADROOM_MIB
+      > (nextValue("stagedEvidenceMib") ?? 0)
   ) {
     return "incoherent:stagedEvidenceMib";
   }

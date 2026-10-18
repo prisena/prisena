@@ -279,7 +279,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Nothing of the runtime metrics was kept; the plan phases were.",
+          "description": "Nothing of the runtime metrics was kept; the segment holds the plan phases their bounds and the staged evidence admitted (ADR-0183).",
           "properties": {
             "atLeastObservations": {
               "description": "The observations the Run held at least; present exactly on `exceedsBudget`.",
@@ -460,7 +460,7 @@
     },
     "QueryEvidenceSegmentV1": {
       "additionalProperties": false,
-      "description": "The Run Evidence segment's geometry and record counts, as its Worker encoded it: fetched by ordinal in chunks of `chunkBytes`.",
+      "description": "The Run Evidence segment's geometry and record counts, as its Worker encoded it: fetched by ordinal in chunks of `chunkBytes`.\n\n`bytes` is 0, with no chunk, only when the Worker's staged evidence could not admit even the segment's head: the Run then keeps no plan phase and no runtime metric, and `planPhasesNotKept` names every phase.",
       "properties": {
         "bytes": {
           "format": "uint64",
@@ -493,10 +493,19 @@
           "type": "integer"
         },
         "planPhases": {
+          "description": "The plan phases the segment holds, in the executor's order.",
           "format": "uint32",
           "maximum": 4294967295,
           "minimum": 0,
           "type": "integer"
+        },
+        "planPhasesNotKept": {
+          "description": "The plan phases the Worker could not keep, by position, ascending (ADR-0183 decision 4); absent when it kept every one. The segment holds every other phase, so `planPhases` and these together are the Run's phases.",
+          "items": {
+            "$ref": "#/definitions/QueryPlanPhaseNotKeptV1"
+          },
+          "maxItems": 4,
+          "type": "array"
         },
         "summaries": {
           "format": "uint64",
@@ -522,6 +531,54 @@
         "computeEndpoint"
       ],
       "type": "string"
+    },
+    "QueryPlanPhaseBudgetV1": {
+      "description": "The bound a plan phase did not fit (ADR-0183 decision 4).",
+      "oneOf": [
+        {
+          "description": "The plan phases of one segment, held together to [`MAX_QUERY_EVIDENCE_PLAN_SECTION_BYTES`] besides each phase's own limits: the phases before it filled them.",
+          "enum": [
+            "planPhases"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "\"Staged evidence\" (`stagedEvidenceMib`): the Worker's segments waiting to be fetched filled it.",
+          "enum": [
+            "stagedEvidence"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "QueryPlanPhaseNotKeptV1": {
+      "additionalProperties": false,
+      "description": "A plan phase its Worker could not keep in the Run's segment: its position in the executor's order and the bound it did not fit. The Run's Results and its other phases stand; nothing of the phase is kept.",
+      "properties": {
+        "budget": {
+          "$ref": "#/definitions/QueryPlanPhaseBudgetV1"
+        },
+        "budgetMib": {
+          "description": "That bound in MiB.",
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "phase": {
+          "description": "The phase's position, the first phase 0.",
+          "format": "uint32",
+          "maximum": 3,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "budget",
+        "budgetMib",
+        "phase"
+      ],
+      "type": "object"
     },
     "QueryProfileIdentityV1": {
       "additionalProperties": false,

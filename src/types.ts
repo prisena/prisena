@@ -36,10 +36,12 @@ import type {
   QueryResourceSnapshotV1,
   QueryCaptureOutcomeV1,
   QueryCaptureProfileV1,
+  QueryPlanPhaseBudgetV1,
   RuntimeMetricsCapture,
   RunEvidenceRecordV1,
   RunPlanArtifactV1,
   RunPlanEvidenceLimitsV1,
+  RunPlanPhaseV1,
   RunPlanProducerV1,
   ObservedEngineOption,
   DocumentRowsAnnotation,
@@ -471,11 +473,25 @@ export interface OpeningTarget {
 }
 
 /**
+ * A plan phase its Worker could not keep in the Run's segment, as the Run's
+ * envelope names it (`planPhasesNotKept`): the phase, and the bound it did
+ * not fit — the plan phases' own (`planPhases`, 16 MiB together) or the
+ * Worker's staged evidence (`stagedEvidence`) — in MiB. The Run's Results
+ * and its other phases stand.
+ */
+export interface PlanPhaseNotKept {
+  readonly phase: RunPlanPhaseV1;
+  readonly budget: QueryPlanPhaseBudgetV1;
+  readonly budgetMib: number;
+}
+
+/**
  * The plan phases a Run delivered (ADR-0181 decision 3), as its segment's
  * head and `planPhase` records state them: each phase arrived whole and
- * passed its decoder, or it is not here. A phase the segment holds that did
- * not arrive is unavailable, never guessed: `artifacts` is shorter than
- * `expectedPhases`.
+ * passed its decoder, or it is not here. A phase its Worker could not keep
+ * is in `notKept`, with why; one the segment holds that did not arrive is
+ * unavailable, never guessed: `artifacts` and `notKept` together are then
+ * fewer than `expectedPhases`.
  */
 export interface PlanEvidence {
   readonly origin: "native" | "browserMock";
@@ -486,7 +502,9 @@ export interface PlanEvidence {
   readonly warnings: readonly string[];
   /** The phases that arrived complete, in the executor's order. */
   readonly artifacts: readonly RunPlanArtifactV1[];
-  /** The phases every segment holds: the executor's four. */
+  /** The phases the Worker could not keep, in the executor's order. */
+  readonly notKept: readonly PlanPhaseNotKept[];
+  /** The phases every Run has: the executor's four. */
   readonly expectedPhases: number;
 }
 

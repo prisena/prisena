@@ -445,11 +445,6 @@
   .run-page .profile-drawer--inspector { max-height: 30%; }
 }
 .run-page .profile-inspector__label:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-/* The heat cells' focus ring is drawn inside their grid, over its sticky
- * heads, so their scroller's edge never cuts it. */
-.run-page .profile-heat__grid { position: relative; }
-.run-page .profile-heat__grid:focus-visible { outline: 0; }
-.run-page .profile-heat__grid:focus-visible::after { position: absolute; inset: 0; z-index: 3; border: 2px solid var(--focus-ring); border-radius: 2px; content: ""; pointer-events: none; }
 /* A toggle wider than its narrow toolbar scrolls sideways in that toolbar's
  * own strip rather than draw past it, and no reading in it breaks a line. */
 .run-page :is(.profile-toolbar, .profile-inspector__bar) { overflow-x: auto; scrollbar-width: thin; white-space: nowrap; }

@@ -235,6 +235,7 @@ function mismatchedEvidence() {
     limits: null,
     artifacts: [leftArtifact, rightArtifact],
     warnings: [],
+    notKept: [],
     expectedPhases: 2,
   };
   return { evidence: runEvidenceFor(plan, null), leftArtifact };

@@ -238,10 +238,11 @@ function evidenceStop(why: FormatEvidenceInterruption) {
 /** A Run's segment reader as the format-neutral claim feeds it. */
 function evidenceSink(reader: RunEvidenceReader): FormatEvidenceSink<RunEvidence> {
   return {
-    // A geometry no chunk can follow reads as nothing to fetch, which the
-    // claim refuses as an invalid segment.
+    // A geometry no claim can follow — no byte yet a chunk — is refused by
+    // the claim as an invalid segment; an absent one (no byte, no chunk)
+    // leaves nothing to fetch.
     bytes: reader.readable ? reader.bytes : 0,
-    chunks: reader.chunks,
+    chunks: reader.readable ? reader.chunks : 1,
     chunk: (bytes) => reader.chunk(bytes),
     complete: () => reader.complete(),
     interrupted: (why) => reader.stopped(evidenceStop(why)),

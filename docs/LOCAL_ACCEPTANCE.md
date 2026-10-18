@@ -143,7 +143,14 @@ comparison use the off state.
    end Canceled within about 2 s, since the terminal barrier stops its
    producers before the Worker returns, and the Session's next Run must start
    normally. A Run that succeeds keeps its Results however late a cancel
-   arrives. With the Tool Panel closed,
+   arrives; a cancel that reaches it after its Results are in keeps no
+   metrics (Profile: not kept, canceled while keeping), unless the Run had
+   already kept them, when the cancel is refused as too late. Run
+   `SELECT repeat(chr(1), 1100000) AS v FROM data WHERE trip_id < 0`: the
+   optimizer folds a literal that every later plan phase draws, so the Run
+   succeeds with no rows, its Plan keeps three phases and names the Executed
+   Physical Plan not kept (it would pass the 16 MiB the plan phases are held
+   to), and Profile states the metrics budget for one Run. With the Tool Panel closed,
    check the Query editor at 400×270: three visible SQL lines and one Current
    Run line, no page or Window scrolling. Check 980×680 with both Side Bars
    open, an Editor Window and short/narrow splits. The page's own width
@@ -248,7 +255,12 @@ comparison use the off state.
    exceed it keeps its Results and Plan, and Profile says at least how many
    observations exceeded which budget and to raise it in Settings › Worker;
    a Run canceled while its evidence is delivered reads "metrics not kept"
-   and Profile "you canceled while they were being kept". Worker loss
+   and Profile "you canceled while they were being kept". In Settings ›
+   Worker, Staged evidence refuses 79 MiB beside the default 64 MiB budget
+   and takes 80 MiB (ADR-0183); with Prisena quit, an
+   `application-settings.json` whose `workerJobs` is
+   `{"stagedEvidenceMib": 64}` opens normally, its budget's row says Runs use
+   48 MiB, and both stored values stay until one is changed. Worker loss
    (scenarios 8 and 28): stop the Worker (`pkill -9 -f prisena-default-worker`)
    while a `/* prisena-test:hold */` Run waits — it fails as `workerLost`, and
    every ended Run keeps its Results, Plan and Profile; stopped while a large
@@ -316,10 +328,22 @@ comparison use the off state.
    runs. ⌘. cancels that held Run from the editor page and from its Run page,
    and moves no focus. With the Runs menu, the binding help or a Run Tab's
    close confirmation open, ⌘. closes it as Escape (the confirmation keeps the
-   Run running) and ⌘↩ starts nothing. During Japanese or Chinese IME
-   composition in the SQL editor, ⌘↩ and ⌘. go to the input method. On a
-   succeeded Run, ⌘1, ⌘2 and ⌘3 show Results, Plan and Profile as its evidence
-   Tabs do; ⌘F and / (/ outside a text field) focus the shown view's search
+   Run running) and ⌘↩ starts nothing. Type `SELECT d` so the SQL editor's
+   completion list opens: the first ⌘↩ (or **Query › Run**) closes the list,
+   starts no Run and inserts no line, and the next ⌘↩ runs `SELECT d`; ⌘. and
+   Escape close the list too. A word typed out in full leaves no list open:
+   `SELECT * FROM data` runs on the first ⌘↩, and
+   `SELECT * FROM data ORDER BY trip_id DESC`, whose `DESC` still offers
+   DESCRIBE, on the second. With the list open, ⌃- and ⌃⇧- and the mouse's
+   side buttons still go Back and Forward, and the list does not come back
+   with the editor. While the held Run runs, ⌘. or **Query › Cancel Run**
+   first closes an open list, then cancels the Run; with the caret scrolled
+   out of view the list is parked out of sight and takes no key, so ⌘. cancels
+   at once.
+   During Japanese or Chinese IME composition in the SQL editor, ⌘↩ and ⌘.
+   go to the input method. On a succeeded Run, ⌘1, ⌘2 and ⌘3 show Results,
+   Plan and Profile as its evidence Tabs do; ⌘F and / (/ outside a text
+   field) focus the shown view's search
    (the Plan Map's, or Profile's Operators or Observations search). The Query menu sits
    before Window; its entries follow the active Tab (Run only on an idle editor
    page with SQL, Cancel Run only while a Run waits or runs, Results/Plan,

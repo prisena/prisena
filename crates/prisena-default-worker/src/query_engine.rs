@@ -26,17 +26,19 @@ use datafusion::logical_expr::LogicalPlan;
 use datafusion::prelude::{SQLOptions, SessionConfig};
 use futures_util::FutureExt;
 use prisena_format_plugin_contract::{
+    MAX_QUERY_EVIDENCE_PLAN_SECTION_BYTES, MAX_QUERY_EVIDENCE_PLAN_SECTION_MIB,
     OperationDeclarationV1, QUERY_EVIDENCE_CHUNK_BYTES, QUERY_RUN_ENVELOPE_SCHEMA_V1,
     QueryCaptureIncompleteReasonV1, QueryCaptureNotKeptReasonV1, QueryCaptureOutcomeV1,
-    QueryEngineBindingV1, QueryEngineVersionV1, QueryEvidenceAvailabilityV1, QueryEvidenceBudgetV1,
-    QueryEvidenceKindV1, QueryEvidenceOutcomeV1, QueryEvidenceSegmentV1,
-    QueryImplementationDeclarationV1, QueryResultCoverageV1, QueryRunEnvelopeV1,
+    QueryEngineBindingV1, QueryEngineVersionV1, QueryEvidenceBudgetV1, QueryEvidenceKindV1,
+    QueryEvidenceOutcomeV1, QueryEvidenceSegmentV1, QueryImplementationDeclarationV1,
+    QueryPlanPhaseBudgetV1, QueryPlanPhaseNotKeptV1, QueryResultCoverageV1, QueryRunEnvelopeV1,
     QuerySettingValueV1, QuerySettingsSnapshotV1, QueryTargetBindingV1, QueryWorkerBindingV1,
-    runtime_evidence_availability_v1, validate_query_settings_v1,
+    plan_evidence_availability_v1, runtime_evidence_availability_v1, validate_query_settings_v1,
 };
 use prisena_format_worker_runtime::{
-    AdapterFailure, AdapterJob, AdapterResult, EvidenceSegmentWriter, EvidenceWriteError,
-    JobExecutionContext, QueryMemoryAccount, QueryRunEvidence, SealedEvidenceSegment,
+    AdapterFailure, AdapterJob, AdapterResult, EvidenceSegmentParts, EvidenceSegmentWriter,
+    EvidenceWriteError, JobExecutionContext, QueryMemoryAccount, QueryRunEvidence,
+    SealedEvidenceSegment,
 };
 use prisena_model::document::{MAX_QUERY_TABLES, valid_query_table_name};
 use prisena_model::query_result::{
@@ -55,6 +57,7 @@ use prisena_plugin_sdk::plugin::DeclaredQuerySetting;
 use prisena_plugin_sdk::plugin_support::current_thread_runtime;
 use prisena_plugin_sdk::plugin_support::{decode, query_profile_identity, query_runtime};
 use prisena_plugin_sdk::tabular_frame::{body_allowance, encode_frame, encode_header};
+use prisena_query::run_evidence::FrozenEvidenceCounts;
 use prisena_query::segment_plan::{RUN_PLAN_LIMITS, RUN_PLAN_PRODUCER, run_plan_phases};
 use prisena_query::terminal_capture::{
     CaptureOutcome, IncompleteReason, NotKeptCause, Quiescence, RunEnd, RuntimeStop,
@@ -312,18 +315,34 @@ pub(crate) fn execute_query_job(
     // and its operator, observation and summary records when its capture
     // kept them (ADR-0181 decision 3). The segment is staged beside the
     // Results of a succeeded Run, and alone for a failed or canceled one.
+    // Evidence never decides the Run: plan phases its bounds cannot hold
+    // are named not kept, and a segment the staged evidence admits nothing
+    // of is stated absent (ADR-0180 decision 11, ADR-0183).
     let writer = context
         .evidence_writer()
         .ok_or_else(|| AdapterFailure::new("runEvidenceUnavailable", "query"))?;
-    let evidence = write_run_evidence(writer, &head, &settled, job.job_policy.run_metrics_mib);
     let SettledQuery {
         verdict,
         execution,
+        segment_phases,
+        plan_warnings,
+        capture,
         observed_engine_options,
         tables,
-        capture,
-        ..
     } = settled;
+    let evidence = |keep: &dyn Fn() -> bool| {
+        write_run_evidence(
+            &writer,
+            &head,
+            &RunPlanEvidence {
+                phases: &segment_phases,
+                warnings: &plan_warnings,
+            },
+            &capture,
+            job.job_policy.run_metrics_mib,
+            keep,
+        )
+    };
     let ended = match verdict {
         DrainVerdict::Succeeded => None,
         DrainVerdict::Failed(failure) => Some(failure),
@@ -331,31 +350,24 @@ pub(crate) fn execute_query_job(
     };
     if let Some(failure) = ended {
         // A failed or canceled Run keeps its plan phases and any partial
-        // metrics as an evidence-only result; it still ends as it ended.
-        if let Ok(evidence) = evidence {
-            let envelope = run_envelope(
-                &job,
-                query,
-                target_kind,
-                &facts,
-                None,
-                evidence.capture,
-                evidence.counts,
-            );
-            context.stage_run_evidence(QueryRunEvidence {
-                segment: evidence.segment,
+        // metrics as an evidence-only result; it still ends as it ended,
+        // with or without them.
+        if let Ok(WrittenRunEvidence {
+            segment: Some(segment),
+            capture,
+            counts,
+        }) = evidence(&|| true)
+        {
+            let envelope = run_envelope(&job, query, target_kind, &facts, None, capture, counts);
+            let _ = context.stage_run_evidence(QueryRunEvidence {
+                segment,
                 interrupted_run: Some(envelope),
-            })?;
+            });
         }
         return Err(failure);
     }
-    let evidence = evidence.map_err(|error| match error {
-        // The plan phases keep their own bounded section; an executor whose
-        // phases overflow it cannot deliver them.
-        EvidenceWriteError::PlanTooLarge => AdapterFailure::new("resultTooLarge", "plan-evidence"),
-        _ => AdapterFailure::new("runEvidenceUnavailable", "query"),
-    })?;
-    drop(capture);
+    // The Results come first: what follows them only ever reports what
+    // became of the Run's evidence.
     let output = DataFusionQueryOutput {
         execution: execution
             .ok_or_else(|| AdapterFailure::new("queryExecutionFailed", "datafusion"))?,
@@ -382,6 +394,11 @@ pub(crate) fn execute_query_job(
         scope.finish(frame.is_err());
     }
     let frame = frame?;
+    // A succeeded Run keeps its runtime metrics only at its capture claim,
+    // which the reader's cancel races (ADR-0180 decision 11).
+    let evidence = evidence(&|| context.keep_run_capture())
+        .map_err(|_| AdapterFailure::new("runEvidenceUnavailable", "query"))?;
+    drop(capture);
     let query_run = run_envelope(
         &job,
         query,
@@ -391,10 +408,12 @@ pub(crate) fn execute_query_job(
         evidence.capture,
         evidence.counts,
     );
-    context.stage_run_evidence(QueryRunEvidence {
-        segment: evidence.segment,
-        interrupted_run: None,
-    })?;
+    if let Some(segment) = evidence.segment {
+        context.stage_run_evidence(QueryRunEvidence {
+            segment,
+            interrupted_run: None,
+        })?;
+    }
     context.report_progress("complete", 2, Some(2));
     Ok(AdapterResult {
         private_result: frame.bytes,
@@ -448,104 +467,297 @@ impl RunEvidenceHead<'_> {
     }
 }
 
-/// One sealed segment and what the Run's envelope states of it.
+/// A settled Run's plan phases, in the executor's order, and the plan
+/// evidence's own warnings, which the segment's head restates.
+struct RunPlanEvidence<'a> {
+    phases: &'a [RunPlanArtifactV1],
+    warnings: &'a [String],
+}
+
+/// One Run's evidence as its Worker keeps it: the segment the staged
+/// evidence admitted (none when it admitted not even the head), and what
+/// the Run's envelope states of it and of the capture.
 struct WrittenRunEvidence {
-    segment: SealedEvidenceSegment,
+    segment: Option<SealedEvidenceSegment>,
     capture: QueryCaptureOutcomeV1,
     counts: QueryEvidenceSegmentV1,
 }
 
-/// Write a settled Run's Run Evidence segment: its head, its operator,
-/// observation and summary records when its capture kept them, its four
-/// plan phases, then its end. A metric line the per-Run budget or the
-/// Worker's staged evidence refuses discards the whole metric section, never
-/// a subset (ADR-0181 decision 4), and the plan phases then name no operator
-/// instance.
+/// How many times a segment of the plan phases alone is composed against
+/// what the staged evidence admits when other Runs keep taking it first;
+/// past this the segment is stated absent.
+const MAX_STAGED_EVIDENCE_ATTEMPTS: usize = 8;
+
+/// One composition of a segment: the plan phases it keeps, by position,
+/// and why each other phase is not kept.
+struct PhaseSelection {
+    kept: Vec<usize>,
+    not_kept: Vec<QueryPlanPhaseNotKeptV1>,
+}
+
+/// Keep the phases of `bytes` (each with its line feed) in order while they
+/// fit: the plan phases' own bound (ADR-0183 decision 3) and `room`, what
+/// the staged evidence admits besides the rest of the segment. A phase that
+/// does not fit is skipped and a later, smaller one may still be kept.
+fn select_phases(bytes: &[u64], room: u64, staged_limit_mib: u64) -> PhaseSelection {
+    let mut selection = PhaseSelection {
+        kept: Vec::new(),
+        not_kept: Vec::new(),
+    };
+    let (mut section, mut staged) = (0_u64, 0_u64);
+    for (position, phase) in bytes.iter().enumerate() {
+        let budget = if section.saturating_add(*phase) > MAX_QUERY_EVIDENCE_PLAN_SECTION_BYTES {
+            Some((
+                QueryPlanPhaseBudgetV1::PlanPhases,
+                MAX_QUERY_EVIDENCE_PLAN_SECTION_MIB,
+            ))
+        } else if staged.saturating_add(*phase) > room {
+            Some((QueryPlanPhaseBudgetV1::StagedEvidence, staged_limit_mib))
+        } else {
+            None
+        };
+        match budget {
+            Some((budget, budget_mib)) => selection.not_kept.push(QueryPlanPhaseNotKeptV1 {
+                phase: position as u32,
+                budget,
+                budget_mib,
+            }),
+            None => {
+                section += phase;
+                staged += phase;
+                selection.kept.push(position);
+            }
+        }
+    }
+    selection
+}
+
+/// Write a settled Run's Run Evidence segment (ADR-0181 decision 3, ADR-0183):
+/// its head, the plan phases it keeps, its operator, observation and
+/// summary records when its capture kept them, then its end, sealed whole
+/// within the per-Run budget, the plan phases' bound and the Worker's
+/// staged evidence. Nothing here fails the Run:
+///
+/// 1. With the metrics its capture kept, every plan phase the plan phases'
+///    bound holds, the Executed one naming its operator instances. A
+///    succeeded Run then keeps its capture at its claim (`keep`); a cancel
+///    that came first leaves it `notKept` (canceled while keeping).
+/// 2. Otherwise — staged evidence too full for the metrics, or the cancel —
+///    the plan phases alone, no node naming an instance, each kept in order
+///    while the plan phases' bound and what the staged evidence admits hold
+///    it; a metric section the staged evidence refused is `notKept`
+///    (exceeds budget, `stagedEvidence`), never a subset.
+/// 3. When the staged evidence admits not even the head and the end, no
+///    segment: every phase is stated not kept for it.
+///
+/// Each phase not kept is named in the envelope's `planPhasesNotKept`. A
+/// succeeded Run takes its capture claim (`keep`) exactly once, on every
+/// path, once its segment is sealed or found absent: whether it kept
+/// metrics, kept none or collected none, a cancel after that claim is
+/// answered alike — too late — and one before it stops only the capture.
 fn write_run_evidence(
-    mut writer: EvidenceSegmentWriter,
+    writer: &EvidenceSegmentWriter,
     head: &RunEvidenceHead<'_>,
-    settled: &SettledQuery,
+    plan: &RunPlanEvidence<'_>,
+    capture: &TerminalCapture,
     run_metrics_mib: u64,
+    keep: &dyn Fn() -> bool,
 ) -> Result<WrittenRunEvidence, EvidenceWriteError> {
     let line = |record: &RunEvidenceRecordV1<'_>| {
         serde_json::to_vec(record).map_err(|_| EvidenceWriteError::Allocation)
     };
-    writer.write_head(&line(&head.record(&settled.plan_warnings))?)?;
-    let mut capture = query_capture_outcome(settled.capture.outcome, run_metrics_mib);
-    let mut counts = settled
-        .capture
+    let head_line = line(&head.record(plan.warnings))?;
+    let staged_mib = || writer.staged_limit_bytes() / BYTES_PER_MEBIBYTE as u64;
+    let mut outcome = query_capture_outcome(capture.outcome, run_metrics_mib);
+    // The claim, taken once whichever way the segment ends.
+    let claim = std::cell::Cell::new(None::<bool>);
+    let keep = || match claim.get() {
+        Some(kept) => kept,
+        None => {
+            let kept = keep();
+            claim.set(Some(kept));
+            kept
+        }
+    };
+    // Each phase as it is written beside the metric section: the Executed
+    // one's nodes name their operator instances.
+    let linked = plan
+        .phases
+        .iter()
+        .map(|artifact| line(&RunEvidenceRecordV1::PlanPhase { artifact }))
+        .collect::<Result<Vec<_>, _>>()?;
+    let sizes = |lines: &[Vec<u8>]| {
+        lines
+            .iter()
+            .map(|line| line.len() as u64 + 1)
+            .collect::<Vec<_>>()
+    };
+    let end = |plan_phases: usize, counts: FrozenEvidenceCounts| {
+        line(&RunEvidenceRecordV1::End {
+            plan_phases: plan_phases as u32,
+            operator_instances: counts.operator_instances,
+            observations: counts.observations,
+            summaries: counts.summaries,
+        })
+    };
+    let written = |segment: Option<SealedEvidenceSegment>,
+                   capture: QueryCaptureOutcomeV1,
+                   selection: PhaseSelection,
+                   counts: FrozenEvidenceCounts| WrittenRunEvidence {
+        counts: QueryEvidenceSegmentV1 {
+            bytes: segment
+                .as_ref()
+                .map_or(0, SealedEvidenceSegment::encoded_bytes),
+            chunk_bytes: QUERY_EVIDENCE_CHUNK_BYTES,
+            chunks: segment
+                .as_ref()
+                .map_or(0, SealedEvidenceSegment::chunk_count),
+            plan_phases: selection.kept.len() as u32,
+            operator_instances: counts.operator_instances,
+            observations: counts.observations,
+            summaries: counts.summaries,
+            plan_phases_not_kept: selection.not_kept,
+        },
+        segment,
+        capture,
+    };
+
+    // 1. The metric section beside every phase the plan phases' bound holds.
+    if let Some(runtime) = capture
         .runtime
         .as_ref()
-        .map(|runtime| runtime.counts())
-        .unwrap_or_default();
-    if let Some(runtime) = &settled.capture.runtime {
-        for record in runtime
-            .encoded_records()
-            .split(|byte| *byte == b'\n')
-            .filter(|record| !record.is_empty())
-        {
-            if let Err(error) = writer.write_metric_line(record) {
-                writer.discard_metrics();
-                capture = match error {
-                    EvidenceWriteError::StagingFull { limit_bytes } => not_kept_over_budget(
-                        QueryEvidenceBudgetV1::StagedEvidence,
-                        limit_bytes / BYTES_PER_MEBIBYTE as u64,
-                        counts.observations,
-                    ),
-                    EvidenceWriteError::RunBudget { .. } => not_kept_over_budget(
-                        QueryEvidenceBudgetV1::RunMetrics,
-                        run_metrics_mib,
-                        counts.observations,
-                    ),
-                    _ => QueryCaptureOutcomeV1::NotKept {
-                        reason: QueryCaptureNotKeptReasonV1::FreezeFailed,
-                        budget: None,
-                        budget_mib: None,
-                        at_least_observations: None,
-                    },
-                };
-                counts = Default::default();
-                break;
+        .filter(|_| outcome.keeps_runtime_metrics())
+    {
+        let counts = runtime.counts();
+        let selection = select_phases(&sizes(&linked), u64::MAX, staged_mib());
+        let end_line = end(selection.kept.len(), counts)?;
+        let phases = selection
+            .kept
+            .iter()
+            .map(|position| linked[*position].as_slice())
+            .collect::<Vec<_>>();
+        let sealed = writer.seal(&EvidenceSegmentParts {
+            head: &head_line,
+            plan_phases: &phases,
+            metrics: runtime.encoded_records(),
+            end: &end_line,
+        });
+        outcome = match sealed {
+            Ok(segment) if keep() => return Ok(written(Some(segment), outcome, selection, counts)),
+            Ok(segment) => {
+                drop(segment);
+                QueryCaptureOutcomeV1::NotKept {
+                    reason: QueryCaptureNotKeptReasonV1::CanceledWhileKeeping,
+                    budget: None,
+                    budget_mib: None,
+                    at_least_observations: None,
+                }
             }
-        }
+            Err(EvidenceWriteError::StagingFull { limit_bytes }) => not_kept_over_budget(
+                QueryEvidenceBudgetV1::StagedEvidence,
+                limit_bytes / BYTES_PER_MEBIBYTE as u64,
+                counts.observations,
+            ),
+            Err(EvidenceWriteError::RunBudget { .. }) => not_kept_over_budget(
+                QueryEvidenceBudgetV1::RunMetrics,
+                run_metrics_mib,
+                counts.observations,
+            ),
+            Err(_) => QueryCaptureOutcomeV1::NotKept {
+                reason: QueryCaptureNotKeptReasonV1::FreezeFailed,
+                budget: None,
+                budget_mib: None,
+                at_least_observations: None,
+            },
+        };
     }
-    let keeps = capture.keeps_runtime_metrics();
-    for phase in &settled.segment_phases {
-        if keeps {
-            writer.write_plan_line(&line(&RunEvidenceRecordV1::PlanPhase { artifact: phase })?)?;
-        } else {
-            // A capture not kept leaves no operator for a node to name.
-            let mut phase = phase.clone();
-            for projection in &mut phase.projections {
+
+    // A capture that kept observations has them to write; one that did
+    // not reach step 1 kept nothing after all.
+    if outcome.keeps_runtime_metrics() {
+        outcome = QueryCaptureOutcomeV1::NotKept {
+            reason: QueryCaptureNotKeptReasonV1::FreezeFailed,
+            budget: None,
+            budget_mib: None,
+            at_least_observations: None,
+        };
+    }
+
+    // 2. The plan phases alone, in what the staged evidence admits. A
+    // capture not kept leaves no operator for a node to name.
+    let unlinked = plan
+        .phases
+        .iter()
+        .zip(linked)
+        .map(|(artifact, linked)| {
+            let links = artifact.projections.iter().any(|projection| {
+                projection
+                    .nodes
+                    .iter()
+                    .any(|node| node.operator_instance_id.is_some())
+            });
+            if !links {
+                return Ok(linked);
+            }
+            let mut artifact = artifact.clone();
+            for projection in &mut artifact.projections {
                 for node in &mut projection.nodes {
                     node.operator_instance_id = None;
                 }
             }
-            writer.write_plan_line(&line(&RunEvidenceRecordV1::PlanPhase { artifact: &phase })?)?;
+            line(&RunEvidenceRecordV1::PlanPhase {
+                artifact: &artifact,
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let none = FrozenEvidenceCounts::default();
+    let end_line = end(0, none)?;
+    let base = head_line.len() as u64 + 1 + end_line.len() as u64 + 1;
+    let sizes = sizes(&unlinked);
+    for _ in 0..MAX_STAGED_EVIDENCE_ATTEMPTS {
+        let Some(room) = writer.staged_room_bytes().checked_sub(base) else {
+            break;
+        };
+        let selection = select_phases(&sizes, room, staged_mib());
+        // Every end of 0 to 4 phases is as long as the one budgeted.
+        let end_line = end(selection.kept.len(), none)?;
+        let phases = selection
+            .kept
+            .iter()
+            .map(|position| unlinked[*position].as_slice())
+            .collect::<Vec<_>>();
+        match writer.seal(&EvidenceSegmentParts {
+            head: &head_line,
+            plan_phases: &phases,
+            metrics: &[],
+            end: &end_line,
+        }) {
+            Ok(segment) => {
+                // Nothing kept is left to stop: the claim only answers a
+                // later cancel as it answers one for a Run with metrics.
+                keep();
+                return Ok(written(Some(segment), outcome, selection, none));
+            }
+            // Another Run took the room first: compose again in what is left.
+            Err(EvidenceWriteError::StagingFull { .. }) => continue,
+            Err(error) => return Err(error),
         }
     }
-    let plan_phases = settled.segment_phases.len() as u32;
-    let end = line(&RunEvidenceRecordV1::End {
-        plan_phases,
-        operator_instances: counts.operator_instances,
-        observations: counts.observations,
-        summaries: counts.summaries,
-    })?;
-    let segment = writer.finish(&end)?;
-    let counts = QueryEvidenceSegmentV1 {
-        bytes: segment.encoded_bytes(),
-        chunk_bytes: QUERY_EVIDENCE_CHUNK_BYTES,
-        chunks: segment.chunk_count(),
-        plan_phases,
-        operator_instances: counts.operator_instances,
-        observations: counts.observations,
-        summaries: counts.summaries,
+
+    // 3. Nothing admitted: no segment, every phase not kept for it.
+    keep();
+    let staged = staged_mib();
+    let selection = PhaseSelection {
+        kept: Vec::new(),
+        not_kept: (0..plan.phases.len())
+            .map(|position| QueryPlanPhaseNotKeptV1 {
+                phase: position as u32,
+                budget: QueryPlanPhaseBudgetV1::StagedEvidence,
+                budget_mib: staged,
+            })
+            .collect(),
     };
-    Ok(WrittenRunEvidence {
-        segment,
-        capture,
-        counts,
-    })
+    Ok(written(None, outcome, selection, none))
 }
 
 fn not_kept_over_budget(
@@ -779,11 +991,18 @@ fn settle_query_attempt(
     drop(context);
     drop(table);
     drop(runtime);
-    let capture = captured
+    let mut capture = captured
         .pending
         .finish(end, quiescence, settings.budget_bytes, stop);
     if let Some(runtime_stop) = runtime_stop {
         runtime_stop.finish();
+    }
+    // The wait for the runtime's last cleanup can outlast the barrier's
+    // bound. A succeeded Run's capture is not kept yet, so a reader's cancel
+    // during that wait still stops it (ADR-0180 decision 11, acceptance
+    // finding 3); the Run's state stays as decided.
+    if end == RunEnd::Succeeded && capture.outcome.keeps_observations() && stop() {
+        capture = TerminalCapture::not_kept(NotKeptCause::CanceledWhileKeeping);
     }
     diagnostics.observe(ExecutionTimingStage::Metrics, metrics_started.elapsed());
     diagnostics.boundary(ExecutionBoundary::End(ExecutionTimingStage::Metrics, true));
@@ -806,7 +1025,8 @@ fn settle_query_attempt(
 }
 
 /// One settled attempt: how it ended, the Results of a succeeded one, the
-/// four plan phases of its Run Evidence segment, and its terminal capture.
+/// four plan phases its Run Evidence segment keeps while their bounds hold
+/// them, and its terminal capture.
 struct SettledQuery {
     verdict: DrainVerdict,
     execution: Option<ExecutionRunOutput>,
@@ -1380,7 +1600,9 @@ fn run_envelope(
             retained_batch_summaries: frame.retained_batch_summaries,
             total_cells: frame.total_rows.saturating_mul(frame.columns),
             retained_cells: frame.retained_rows.saturating_mul(frame.columns),
-            total_plan_artifacts: u64::from(evidence_segment.plan_phases),
+            // The Run's phases, and those its segment kept.
+            total_plan_artifacts: u64::from(evidence_segment.plan_phases)
+                + evidence_segment.plan_phases_not_kept.len() as u64,
             retained_plan_artifacts: u64::from(evidence_segment.plan_phases),
             cell_character_limit: job.result_policy.cell_characters,
             result_payload_bytes: frame.bytes.len() as u64,
@@ -1392,12 +1614,13 @@ fn run_envelope(
             .iter()
             .map(|item| {
                 // Metrics and Profile are as available as the capture that
-                // feeds them; the plan evidence always is.
+                // feeds them, the plan evidence as the phases the segment
+                // kept.
                 let (availability, reason) = match item.kind {
                     QueryEvidenceKindV1::Metrics | QueryEvidenceKindV1::Profile => {
                         runtime_evidence_availability_v1(&capture)
                     }
-                    _ => (QueryEvidenceAvailabilityV1::Available, None),
+                    _ => plan_evidence_availability_v1(&evidence_segment),
                 };
                 QueryEvidenceOutcomeV1 {
                     kind: item.kind,
@@ -1895,6 +2118,441 @@ mod tests {
             assert_eq!(ledger.usage().registrations, 0);
             assert!(!ledger.usage().fault);
         }
+    }
+
+    /// A Run of `sql` over 64 numbers, settled as a Query Job settles it,
+    /// with runtime metrics collected: its four plan phases and its capture.
+    fn settled_run(sql: &str) -> SettledQuery {
+        settled_run_with(sql, RuntimeMetricsCapture::Collect)
+    }
+
+    /// [`settled_run`] with the Run Input's `runtime_metrics`.
+    fn settled_run_with(sql: &str, runtime_metrics: RuntimeMetricsCapture) -> SettledQuery {
+        let table = QueryTable {
+            provider: numbers(64),
+            metadata: vec![],
+            source_revision: "revision-1".into(),
+            revision_id: "revision-1".into(),
+            binding_profile_id: "target.test.v1",
+            guard: Arc::new(prisena_plugin_sdk::adapter::UnguardedTable),
+        };
+        let engine = DataFusionSettings::decode(&settings(), &[PUSHDOWN]).unwrap();
+        let runtime = query_runtime(engine.executor_threads).unwrap();
+        let (owner, verdict) = runtime
+            .block_on(execute_table_query_with_lifecycle(
+                &table,
+                sql,
+                "run-evidence",
+                engine,
+                ExecutionRetentionLimits::managed_defaults(8),
+                QueryExecutionResources {
+                    runtime_metrics,
+                    ..QueryExecutionResources::default()
+                },
+                None,
+            ))
+            .unwrap_or_else(|_| panic!("{sql} plans"));
+        settle_query_attempt(
+            owner,
+            verdict,
+            table,
+            runtime,
+            &CaptureSettings {
+                budget_bytes: DEFAULT_RUN_METRICS_BYTES,
+                cancel_drain: Duration::from_secs(30),
+                cancellation: None,
+            },
+        )
+        .unwrap_or_else(|_| panic!("{sql} settles"))
+    }
+
+    const EVIDENCE_HEAD: RunEvidenceHead<'static> = RunEvidenceHead {
+        run_id: "run-evidence",
+        sql: "select id, label from data where id > 3",
+        target_revision: "revision-1",
+        capture_profile: QueryCaptureProfileV1 {
+            runtime_metrics: RuntimeMetricsCapture::Collect,
+        },
+    };
+
+    /// Write `settled`'s segment with `phases` on `writer`, keeping the
+    /// capture as `keep` answers.
+    fn written(
+        writer: &EvidenceSegmentWriter,
+        settled: &SettledQuery,
+        phases: &[RunPlanArtifactV1],
+        keep: bool,
+    ) -> WrittenRunEvidence {
+        write_run_evidence(
+            writer,
+            &EVIDENCE_HEAD,
+            &RunPlanEvidence {
+                phases,
+                warnings: &settled.plan_warnings,
+            },
+            &settled.capture,
+            prisena_format_plugin_contract::DEFAULT_RUN_METRICS_MIB,
+            &|| keep,
+        )
+        .unwrap()
+    }
+
+    /// A sealed segment's records, its chunks joined and decoded.
+    fn records(segment: &SealedEvidenceSegment) -> Vec<serde_json::Value> {
+        let bytes = (0..segment.chunk_count())
+            .flat_map(|ordinal| segment.chunk(ordinal).unwrap().as_ref().clone())
+            .collect::<Vec<_>>();
+        bytes
+            .split(|byte| *byte == b'\n')
+            .filter(|line| !line.is_empty())
+            .map(|line| serde_json::from_slice(line).unwrap())
+            .collect()
+    }
+
+    /// The records of one kind, in segment order.
+    fn of_kind<'a>(records: &'a [serde_json::Value], kind: &str) -> Vec<&'a serde_json::Value> {
+        records
+            .iter()
+            .filter(|record| record["record"] == kind)
+            .collect()
+    }
+
+    fn not_kept(
+        phase: u32,
+        budget: QueryPlanPhaseBudgetV1,
+        budget_mib: u64,
+    ) -> QueryPlanPhaseNotKeptV1 {
+        QueryPlanPhaseNotKeptV1 {
+            phase,
+            budget,
+            budget_mib,
+        }
+    }
+
+    /// `artifact` with Raw text of `characters` control characters, each
+    /// six bytes once JSON-escaped, as a folded literal of them draws.
+    fn inflated(artifact: &RunPlanArtifactV1, characters: usize) -> RunPlanArtifactV1 {
+        let mut artifact = artifact.clone();
+        artifact.raw.text = "\u{1}".repeat(characters);
+        artifact.raw.captured_bytes = characters;
+        artifact.raw.original_bytes = characters;
+        artifact
+    }
+
+    /// Acceptance finding 1: plan phases that together pass the 16 MiB the
+    /// plan phases of one segment are held to never fail the Run. Each phase
+    /// is kept in order while it fits; one that does not is named not kept
+    /// (the plan phases' bound, 16 MiB) and a later one that fits is still
+    /// kept, Executed nodes naming their instances beside the kept metrics.
+    #[test]
+    fn plan_phases_past_their_bound_are_named_not_kept_and_the_rest_are_kept() {
+        let settled = settled_run("select id, label from data where id > 3");
+        assert_eq!(settled.capture.outcome, CaptureOutcome::Complete);
+        let mut phases = settled.segment_phases.clone();
+        // About 6 MiB and 12 MiB once escaped: the second pushes the plan
+        // phases past their bound; the small Executed phase still fits.
+        phases[1] = inflated(&phases[1], 1 << 20);
+        phases[2] = inflated(&phases[2], 2 << 20);
+        let writer = EvidenceSegmentWriter::standalone(DEFAULT_RUN_METRICS_BYTES, 256 << 20);
+        let evidence = written(&writer, &settled, &phases, true);
+        assert_eq!(evidence.capture, QueryCaptureOutcomeV1::Complete);
+        assert_eq!(
+            evidence.counts.plan_phases_not_kept,
+            [not_kept(
+                2,
+                QueryPlanPhaseBudgetV1::PlanPhases,
+                MAX_QUERY_EVIDENCE_PLAN_SECTION_MIB
+            )]
+        );
+        assert_eq!(evidence.counts.plan_phases, 3);
+        let counts = settled.capture.runtime.as_ref().unwrap().counts();
+        assert_eq!(evidence.counts.observations, counts.observations);
+        let segment = evidence.segment.as_ref().unwrap();
+        assert_eq!(evidence.counts.bytes, segment.encoded_bytes());
+        let records = records(segment);
+        let kept = of_kind(&records, "planPhase");
+        assert_eq!(
+            kept.iter()
+                .map(|phase| phase["artifact"]["phase"]["order"].as_u64().unwrap())
+                .collect::<Vec<_>>(),
+            [0, 1, 3]
+        );
+        let plan_bytes = kept
+            .iter()
+            .map(|phase| serde_json::to_vec(phase).unwrap().len() as u64 + 1)
+            .sum::<u64>();
+        assert!(plan_bytes <= MAX_QUERY_EVIDENCE_PLAN_SECTION_BYTES);
+        assert_eq!(
+            kept[2]["artifact"]["projections"][0]["nodes"][0]["operatorInstanceId"],
+            0
+        );
+        assert_eq!(
+            of_kind(&records, "observation").len() as u64,
+            counts.observations
+        );
+        assert_eq!(records.last().unwrap()["planPhases"], 3);
+        // A phase past the bound alone is not kept either; a Run of four
+        // such phases keeps its metrics and no phase.
+        let all = settled
+            .segment_phases
+            .iter()
+            .map(|phase| inflated(phase, 3 << 20))
+            .collect::<Vec<_>>();
+        let evidence = written(&writer, &settled, &all, true);
+        assert_eq!(evidence.counts.plan_phases, 0);
+        assert_eq!(evidence.counts.plan_phases_not_kept.len(), 4);
+        assert_eq!(evidence.capture, QueryCaptureOutcomeV1::Complete);
+        assert!(evidence.segment.is_some());
+    }
+
+    /// Acceptance finding 2: what the Worker's staged evidence admits decides
+    /// what a Run keeps, never whether it succeeds. With several segments
+    /// pending, a Run whose metrics do not fit keeps its plan phases alone
+    /// (`notKept`, staged evidence, at least its observations); one that
+    /// fits only some phases keeps those in order and names the others not
+    /// kept for staged evidence; one that fits not even its head and end
+    /// has no segment and names every phase. The ledger is never passed.
+    #[test]
+    fn staged_evidence_decides_what_a_run_keeps_and_is_never_passed() {
+        let settled = settled_run("select id, label from data where id > 3");
+        let limit = 4 << 20;
+        let writer = EvidenceSegmentWriter::standalone(DEFAULT_RUN_METRICS_BYTES, limit);
+        let phases = &settled.segment_phases;
+        // What the whole segment and its plan phases alone take.
+        let probe = EvidenceSegmentWriter::standalone(DEFAULT_RUN_METRICS_BYTES, limit);
+        let full = written(&probe, &settled, phases, true);
+        let full_bytes = full.counts.bytes;
+        drop(full);
+        let plan_only = written(&probe, &settled, phases, false);
+        let plan_bytes = plan_only.counts.bytes;
+        drop(plan_only);
+        assert!(plan_bytes < full_bytes);
+        // Other Runs' segments pending: a filler takes all but `room` (its
+        // head, phase and end with their line feeds are `fill` bytes).
+        let filler = |room: u64| {
+            let fill = writer.staged_room_bytes() - room;
+            let plan = vec![b'p'; fill as usize - 5];
+            writer
+                .seal(&EvidenceSegmentParts {
+                    head: b"h",
+                    plan_phases: &[&plan],
+                    metrics: &[],
+                    end: b"e",
+                })
+                .unwrap()
+        };
+        let observations = settled
+            .capture
+            .runtime
+            .as_ref()
+            .unwrap()
+            .counts()
+            .observations;
+        let staged_not_kept = QueryCaptureOutcomeV1::NotKept {
+            reason: QueryCaptureNotKeptReasonV1::ExceedsBudget,
+            budget: Some(QueryEvidenceBudgetV1::StagedEvidence),
+            budget_mib: Some(4),
+            at_least_observations: Some(observations),
+        };
+
+        // Room for the plan phases but not the metrics.
+        let first = filler(full_bytes - 1);
+        let evidence = written(&writer, &settled, phases, true);
+        assert_eq!(evidence.capture, staged_not_kept);
+        assert_eq!(evidence.counts.plan_phases, 4);
+        assert!(evidence.counts.plan_phases_not_kept.is_empty());
+        assert_eq!(
+            (
+                evidence.counts.operator_instances,
+                evidence.counts.observations,
+                evidence.counts.summaries
+            ),
+            (0, 0, 0)
+        );
+        let segment = evidence.segment.unwrap();
+        assert_eq!(segment.encoded_bytes(), plan_bytes);
+        let plan_records = records(&segment);
+        assert!(of_kind(&plan_records, "observation").is_empty());
+        assert!(
+            of_kind(&plan_records, "planPhase")[3]["artifact"]["projections"][0]["nodes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|node| node.get("operatorInstanceId").is_none())
+        );
+        assert_eq!(writer.staged_room_bytes(), full_bytes - 1 - plan_bytes);
+        drop((first, segment));
+
+        // Room for some of the phases: the rest are named not kept. Each
+        // phase as a segment without metrics holds it: no node naming an
+        // instance.
+        let sizes = phases
+            .iter()
+            .map(|artifact| {
+                let mut artifact = artifact.clone();
+                for node in &mut artifact.projections[0].nodes {
+                    node.operator_instance_id = None;
+                }
+                serde_json::to_vec(&RunEvidenceRecordV1::PlanPhase {
+                    artifact: &artifact,
+                })
+                .unwrap()
+                .len() as u64
+                    + 1
+            })
+            .collect::<Vec<_>>();
+        let head_and_end = plan_bytes - sizes.iter().sum::<u64>();
+        let second = filler(head_and_end + sizes[0] + sizes[1]);
+        let evidence = written(&writer, &settled, phases, true);
+        assert_eq!(evidence.capture, staged_not_kept);
+        assert_eq!(evidence.counts.plan_phases, 2);
+        assert_eq!(
+            evidence.counts.plan_phases_not_kept,
+            [
+                not_kept(2, QueryPlanPhaseBudgetV1::StagedEvidence, 4),
+                not_kept(3, QueryPlanPhaseBudgetV1::StagedEvidence, 4),
+            ]
+        );
+        assert_eq!(writer.staged_room_bytes(), 0);
+        let segment = evidence.segment.unwrap();
+        assert_eq!(records(&segment).last().unwrap()["planPhases"], 2);
+        drop((second, segment));
+
+        // Room for not even the head and the end: no segment.
+        let third = filler(head_and_end - 1);
+        let evidence = written(&writer, &settled, phases, true);
+        assert!(evidence.segment.is_none());
+        assert_eq!(evidence.capture, staged_not_kept);
+        assert_eq!(
+            evidence.counts,
+            QueryEvidenceSegmentV1 {
+                bytes: 0,
+                chunk_bytes: QUERY_EVIDENCE_CHUNK_BYTES,
+                chunks: 0,
+                plan_phases: 0,
+                operator_instances: 0,
+                observations: 0,
+                summaries: 0,
+                plan_phases_not_kept: (0..4)
+                    .map(|phase| not_kept(phase, QueryPlanPhaseBudgetV1::StagedEvidence, 4))
+                    .collect(),
+            }
+        );
+        assert_eq!(writer.staged_room_bytes(), head_and_end - 1);
+        drop(third);
+        assert_eq!(writer.staged_room_bytes(), limit);
+    }
+
+    /// Acceptance finding 3 at the capture claim: a succeeded Run whose
+    /// reader canceled before it kept its capture keeps its plan phases
+    /// alone, no node naming an instance, and states its capture `notKept`
+    /// (canceled while keeping); the segment it let go is released.
+    #[test]
+    fn a_cancel_before_the_capture_claim_keeps_the_plan_phases_alone() {
+        let settled = settled_run("select id, label from data where id > 3");
+        let writer = EvidenceSegmentWriter::standalone(DEFAULT_RUN_METRICS_BYTES, 256 << 20);
+        let evidence = written(&writer, &settled, &settled.segment_phases, false);
+        assert_eq!(
+            evidence.capture,
+            QueryCaptureOutcomeV1::NotKept {
+                reason: QueryCaptureNotKeptReasonV1::CanceledWhileKeeping,
+                budget: None,
+                budget_mib: None,
+                at_least_observations: None,
+            }
+        );
+        assert_eq!(evidence.counts.plan_phases, 4);
+        assert_eq!(evidence.counts.observations, 0);
+        let segment = evidence.segment.unwrap();
+        assert_eq!(
+            writer.staged_room_bytes(),
+            (256 << 20) - segment.encoded_bytes()
+        );
+        let records = records(&segment);
+        assert!(of_kind(&records, "operator").is_empty());
+        assert!(
+            of_kind(&records, "planPhase")
+                .iter()
+                .flat_map(|phase| phase["artifact"]["projections"][0]["nodes"]
+                    .as_array()
+                    .unwrap())
+                .all(|node| node.get("operatorInstanceId").is_none())
+        );
+    }
+
+    /// The capture claim is taken exactly once on every path a succeeded
+    /// Run's evidence takes — metrics kept, metrics the reader canceled
+    /// first, metrics off, metrics the staged evidence refused, no segment —
+    /// so the answer to a late cancel never depends on what was kept.
+    #[test]
+    fn a_succeeded_run_takes_its_capture_claim_once_whatever_it_kept() {
+        let collected = settled_run("select id, label from data where id > 3");
+        let off = settled_run_with(
+            "select id, label from data where id > 3",
+            RuntimeMetricsCapture::Off,
+        );
+        assert_eq!(off.capture.outcome, CaptureOutcome::NotCollected);
+        let claims = |writer: &EvidenceSegmentWriter, settled: &SettledQuery, answer: bool| {
+            let calls = std::cell::Cell::new(0);
+            let evidence = write_run_evidence(
+                writer,
+                &EVIDENCE_HEAD,
+                &RunPlanEvidence {
+                    phases: &settled.segment_phases,
+                    warnings: &settled.plan_warnings,
+                },
+                &settled.capture,
+                prisena_format_plugin_contract::DEFAULT_RUN_METRICS_MIB,
+                &|| {
+                    calls.set(calls.get() + 1);
+                    answer
+                },
+            )
+            .unwrap();
+            (calls.get(), evidence.capture, evidence.segment.is_some())
+        };
+        let roomy = || EvidenceSegmentWriter::standalone(DEFAULT_RUN_METRICS_BYTES, 256 << 20);
+        assert_eq!(
+            claims(&roomy(), &collected, true),
+            (1, QueryCaptureOutcomeV1::Complete, true)
+        );
+        let (calls, canceled, kept) = claims(&roomy(), &collected, false);
+        assert_eq!((calls, kept), (1, true));
+        assert!(matches!(
+            canceled,
+            QueryCaptureOutcomeV1::NotKept {
+                reason: QueryCaptureNotKeptReasonV1::CanceledWhileKeeping,
+                ..
+            }
+        ));
+        for answer in [true, false] {
+            assert_eq!(
+                claims(&roomy(), &off, answer),
+                (1, QueryCaptureOutcomeV1::NotCollected, true)
+            );
+        }
+        // Too little staged evidence for the metrics: the plan phases alone,
+        // and the claim still taken once.
+        let probe = roomy();
+        let plan_only = written(&probe, &collected, &collected.segment_phases, false)
+            .counts
+            .bytes;
+        let narrow = EvidenceSegmentWriter::standalone(DEFAULT_RUN_METRICS_BYTES, plan_only);
+        let (calls, staged, kept) = claims(&narrow, &collected, true);
+        assert_eq!((calls, kept), (1, true));
+        assert!(matches!(
+            staged,
+            QueryCaptureOutcomeV1::NotKept {
+                reason: QueryCaptureNotKeptReasonV1::ExceedsBudget,
+                ..
+            }
+        ));
+        // No room at all: no segment, and the claim still taken once.
+        let none = EvidenceSegmentWriter::standalone(DEFAULT_RUN_METRICS_BYTES, 1);
+        assert_eq!(
+            claims(&none, &off, true),
+            (1, QueryCaptureOutcomeV1::NotCollected, false)
+        );
     }
 
     #[test]

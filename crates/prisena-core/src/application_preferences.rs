@@ -737,7 +737,16 @@ pub struct WorkerJobsProjection {
     pub result_batch_summaries: SettingProjection<u64>,
     pub result_cell_characters: SettingProjection<u64>,
     pub result_payload_mib: SettingProjection<u64>,
+    /// The stored metrics budget for one Run; Runs use it unless
+    /// `runMetricsMibInEffect` states another.
     pub run_metrics_mib: SettingProjection<u64>,
+    /// The metrics budget new Query Jobs freeze when it is not
+    /// `runMetricsMib`'s value: the document keeps a budget and a staged pool
+    /// that the rule before ADR-0183 admitted (the budget at most the pool)
+    /// but that leave the pool less than its 16 MiB of headroom, so Runs use
+    /// the pool less that headroom. Null when the stored budget is in effect.
+    #[schemars(default)]
+    pub run_metrics_mib_in_effect: Option<u64>,
     pub staged_evidence_mib: SettingProjection<u64>,
     pub unclaimed_result_seconds: SettingProjection<u64>,
     pub unclaimed_results: SettingProjection<u64>,
@@ -1141,7 +1150,32 @@ impl WorkerJobsSection {
             && self.unclaimed_result_mib.is_none()
     }
 
+    /// The values in effect: the stored ones with every default resolved,
+    /// except that a stored metrics budget in conflict with the staged pool
+    /// runs as [`Self::run_metrics_mib_in_effect`] states (ADR-0183).
     pub fn effective(&self) -> WorkerJobSettingsV1 {
+        let mut settings = self.stored();
+        if let Some(run_metrics_mib) = run_metrics_mib_in_effect(&settings) {
+            settings.run_metrics_mib = run_metrics_mib;
+        }
+        settings
+    }
+
+    /// The metrics budget for one Run that new Query Jobs freeze when it is
+    /// not the stored one. A document saved under the rule before ADR-0183,
+    /// which admitted any budget up to the staged pool, may store a budget
+    /// that leaves the pool less than
+    /// [`STAGED_EVIDENCE_HEADROOM_MIB`](worker_contract::STAGED_EVIDENCE_HEADROOM_MIB)
+    /// beside it. The document keeps both values as stored, and Runs use the
+    /// pool less that headroom, so the pool the reader chose is never passed
+    /// and a Run at the budget in effect still fits it. `None` when the
+    /// stored budget is in effect.
+    pub fn run_metrics_mib_in_effect(&self) -> Option<u64> {
+        run_metrics_mib_in_effect(&self.stored())
+    }
+
+    /// The stored values with every absent one at its registered default.
+    fn stored(&self) -> WorkerJobSettingsV1 {
         let defaults = WorkerJobSettingsV1::default();
         WorkerJobSettingsV1 {
             open_concurrency: self.open_concurrency.unwrap_or(defaults.open_concurrency),
@@ -1280,6 +1314,7 @@ impl WorkerJobsSection {
                 defaults.result_payload_mib,
             ),
             run_metrics_mib: SettingProjection::new(self.run_metrics_mib, defaults.run_metrics_mib),
+            run_metrics_mib_in_effect: self.run_metrics_mib_in_effect(),
             staged_evidence_mib: SettingProjection::new(
                 self.staged_evidence_mib,
                 defaults.staged_evidence_mib,
@@ -1413,6 +1448,12 @@ impl WorkerJobsSection {
         }
     }
 
+    /// Admits a stored section: every value in its range and every catalog
+    /// constraint met by the values in effect. A metrics budget and staged
+    /// pool that the rule before ADR-0183 admitted therefore still read, and
+    /// run as [`Self::effective`] states; a budget past the pool is refused
+    /// under either rule. New input meets the current rule
+    /// ([`Self::validate_assignment`]).
     pub fn validate(&self) -> Result<(), PreferenceValidationError> {
         validate_worker_job_settings_v1(&self.effective()).map_err(|error| {
             let field = worker_job_field(&error.field);
@@ -1424,6 +1465,43 @@ impl WorkerJobsSection {
             }
         })
     }
+
+    /// [`Self::validate`] for the section a mutation assigned `setting` in.
+    /// Assigning the metrics budget or the staged pool is new input, which
+    /// meets the current rule: it may not leave the two in conflict
+    /// (ADR-0183), and is refused rather than lowered. Any other assignment
+    /// keeps a stored conflict as it is.
+    pub fn validate_assignment(
+        &self,
+        setting: WorkerJobSetting,
+    ) -> Result<(), PreferenceValidationError> {
+        self.validate()?;
+        if matches!(
+            setting,
+            WorkerJobSetting::RunMetricsMib(_) | WorkerJobSetting::StagedEvidenceMib(_)
+        ) && self.run_metrics_mib_in_effect().is_some()
+        {
+            return Err(PreferenceValidationError::Incoherent {
+                field: "workerJobs.stagedEvidenceMib",
+            });
+        }
+        Ok(())
+    }
+}
+
+/// The budget a stored metrics budget and staged pool run with when the
+/// rule before ADR-0183 admitted them (each in its range, the budget at most
+/// the pool) and the current one refuses them: the pool less its headroom.
+fn run_metrics_mib_in_effect(settings: &WorkerJobSettingsV1) -> Option<u64> {
+    let (budget, pool) = (settings.run_metrics_mib, settings.staged_evidence_mib);
+    let headroom = worker_contract::STAGED_EVIDENCE_HEADROOM_MIB;
+    let admitted_before = (worker_contract::MIN_RUN_METRICS_MIB
+        ..=worker_contract::MAX_RUN_METRICS_MIB)
+        .contains(&budget)
+        && (worker_contract::MIN_STAGED_EVIDENCE_MIB..=worker_contract::MAX_STAGED_EVIDENCE_MIB)
+            .contains(&pool)
+        && budget <= pool;
+    (admitted_before && budget + headroom > pool).then(|| pool - headroom)
 }
 
 fn assign(field: &mut Option<u64>, value: Option<u64>, default: Option<u64>) -> bool {
@@ -1888,21 +1966,175 @@ mod tests {
             })
         );
 
-        // The per-Run metrics budget never exceeds the staged pool.
+        // The per-Run metrics budget leaves the staged pool its 16 MiB of
+        // headroom (ADR-0183); an assignment that does not is refused, never
+        // lowered.
         let mut section = WorkerJobsSection::default();
-        assert!(section.set(WorkerJobSetting::RunMetricsMib(Some(512))));
+        let budget = WorkerJobSetting::RunMetricsMib(Some(512));
+        assert!(section.set(budget));
         assert_eq!(
-            section.validate(),
+            section.validate_assignment(budget),
             Err(PreferenceValidationError::Incoherent {
                 field: "workerJobs.stagedEvidenceMib"
             })
         );
-        assert!(section.set(WorkerJobSetting::StagedEvidenceMib(Some(512))));
-        assert!(section.validate().is_ok());
+        for staged_evidence_mib in [512, 527] {
+            let pool = WorkerJobSetting::StagedEvidenceMib(Some(staged_evidence_mib));
+            assert!(section.set(pool));
+            assert_eq!(
+                section.validate_assignment(pool),
+                Err(PreferenceValidationError::Incoherent {
+                    field: "workerJobs.stagedEvidenceMib"
+                }),
+                "{staged_evidence_mib} MiB"
+            );
+        }
+        let pool = WorkerJobSetting::StagedEvidenceMib(Some(528));
+        assert!(section.set(pool));
+        assert_eq!(section.validate_assignment(pool), Ok(()));
+        assert_eq!(section.validate_assignment(budget), Ok(()));
+        assert_eq!(section.run_metrics_mib_in_effect(), None);
         assert_eq!(section.effective().run_metrics_mib, 512);
-        assert_eq!(section.effective().staged_evidence_mib, 512);
-        assert_eq!(section.project().run_metrics_mib.value, 512);
-        assert!(section.project().staged_evidence_mib.modified);
+        assert_eq!(section.effective().staged_evidence_mib, 528);
+        let projection = section.project();
+        assert_eq!(projection.run_metrics_mib.value, 512);
+        assert!(projection.staged_evidence_mib.modified);
+        assert_eq!(projection.run_metrics_mib_in_effect, None);
+        assert!(
+            WorkerJobsSection::default()
+                .project()
+                .run_metrics_mib_in_effect
+                .is_none()
+        );
+    }
+
+    /// ADR-0183: a document saved while the metrics budget only had to fit
+    /// the staged pool still reads, keeps both values as stored and runs with
+    /// the budget the pool leaves room for; assigning either value meets the
+    /// current rule, and a budget past the pool is refused under either rule.
+    #[test]
+    fn a_stored_pair_the_earlier_rule_admitted_reads_and_runs_within_its_pool() {
+        for (stored, budget, pool, in_effect) in [
+            (r#"{"stagedEvidenceMib":64}"#, 64, 64, 48),
+            (r#"{"stagedEvidenceMib":79}"#, 64, 79, 63),
+            (r#"{"runMetricsMib":256}"#, 256, 256, 240),
+            (r#"{"runMetricsMib":80,"stagedEvidenceMib":80}"#, 80, 80, 64),
+            (
+                r#"{"runMetricsMib":512,"stagedEvidenceMib":512}"#,
+                512,
+                512,
+                496,
+            ),
+        ] {
+            let section: WorkerJobsSection = serde_json::from_str(stored).unwrap();
+            assert_eq!(section.validate(), Ok(()), "{stored}");
+            assert_eq!(section.run_metrics_mib_in_effect(), Some(in_effect));
+            // What the Host hands every Worker meets the current catalog.
+            let effective = section.effective();
+            validate_worker_job_settings_v1(&effective).unwrap();
+            assert_eq!(
+                (effective.run_metrics_mib, effective.staged_evidence_mib),
+                (in_effect, pool)
+            );
+            let projection = section.project();
+            assert_eq!(projection.run_metrics_mib.value, budget);
+            assert_eq!(projection.staged_evidence_mib.value, pool);
+            assert_eq!(projection.run_metrics_mib_in_effect, Some(in_effect));
+            // Nothing is rewritten on read.
+            assert_eq!(serde_json::to_string(&section).unwrap(), stored);
+            // Another assignment keeps the stored pair as it is.
+            let mut other = section.clone();
+            let rows = WorkerJobSetting::ResultRows(Some(600));
+            assert!(other.set(rows));
+            assert_eq!(other.validate_assignment(rows), Ok(()));
+            assert_eq!(other.run_metrics_mib, section.run_metrics_mib);
+            assert_eq!(other.staged_evidence_mib, section.staged_evidence_mib);
+            assert_eq!(other.run_metrics_mib_in_effect(), Some(in_effect));
+        }
+
+        let stored: WorkerJobsSection =
+            serde_json::from_str(r#"{"stagedEvidenceMib":64}"#).unwrap();
+        let refused = [
+            WorkerJobSetting::StagedEvidenceMib(Some(64)),
+            WorkerJobSetting::StagedEvidenceMib(Some(79)),
+            WorkerJobSetting::RunMetricsMib(Some(49)),
+            WorkerJobSetting::RunMetricsMib(Some(64)),
+            // Restoring the budget's default leaves the conflict too.
+            WorkerJobSetting::RunMetricsMib(None),
+        ];
+        for setting in refused {
+            let mut section = stored.clone();
+            section.set(setting);
+            assert_eq!(
+                section.validate_assignment(setting),
+                Err(PreferenceValidationError::Incoherent {
+                    field: "workerJobs.stagedEvidenceMib"
+                }),
+                "{setting:?}"
+            );
+        }
+        for (setting, budget, pool) in [
+            (WorkerJobSetting::StagedEvidenceMib(Some(80)), 64, 80),
+            (WorkerJobSetting::RunMetricsMib(Some(48)), 48, 64),
+            (WorkerJobSetting::StagedEvidenceMib(None), 64, 256),
+        ] {
+            let mut section = stored.clone();
+            section.set(setting);
+            assert_eq!(section.validate_assignment(setting), Ok(()), "{setting:?}");
+            assert_eq!(section.run_metrics_mib_in_effect(), None);
+            let effective = section.effective();
+            assert_eq!(
+                (effective.run_metrics_mib, effective.staged_evidence_mib),
+                (budget, pool)
+            );
+        }
+
+        // Every pair the earlier rule admitted and the current one refuses
+        // runs within its pool; a pair outside either range, or a budget past
+        // the pool, is refused as before.
+        let headroom = prisena_format_plugin_contract::STAGED_EVIDENCE_HEADROOM_MIB;
+        for budget in prisena_format_plugin_contract::MIN_RUN_METRICS_MIB
+            ..=prisena_format_plugin_contract::MAX_RUN_METRICS_MIB
+        {
+            let pools = budget.max(prisena_format_plugin_contract::MIN_STAGED_EVIDENCE_MIB)
+                ..budget + headroom;
+            for pool in pools {
+                let section = WorkerJobsSection {
+                    run_metrics_mib: Some(budget),
+                    staged_evidence_mib: Some(pool),
+                    ..WorkerJobsSection::default()
+                };
+                assert_eq!(section.validate(), Ok(()), "{budget}/{pool} MiB");
+                let effective = section.effective();
+                validate_worker_job_settings_v1(&effective).unwrap();
+                assert_eq!(effective.run_metrics_mib + headroom, pool);
+                assert!(effective.run_metrics_mib < budget);
+            }
+        }
+        for (stored, error) in [
+            (
+                r#"{"runMetricsMib":128,"stagedEvidenceMib":64}"#,
+                PreferenceValidationError::Incoherent {
+                    field: "workerJobs.stagedEvidenceMib",
+                },
+            ),
+            (
+                r#"{"runMetricsMib":513,"stagedEvidenceMib":520}"#,
+                PreferenceValidationError::OutOfRange {
+                    field: "workerJobs.runMetricsMib",
+                },
+            ),
+            (
+                r#"{"runMetricsMib":16,"stagedEvidenceMib":20}"#,
+                PreferenceValidationError::OutOfRange {
+                    field: "workerJobs.stagedEvidenceMib",
+                },
+            ),
+        ] {
+            let section: WorkerJobsSection = serde_json::from_str(stored).unwrap();
+            assert_eq!(section.validate(), Err(error), "{stored}");
+            assert_eq!(section.run_metrics_mib_in_effect(), None, "{stored}");
+        }
     }
 
     #[test]

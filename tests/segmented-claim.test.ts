@@ -134,6 +134,21 @@ describe("a Query Run's two-part claim", () => {
       receipt: { disposition: "claimed" } });
   });
 
+  test("a result that states no segment fetches no chunk: the acknowledgement settles its Results alone", async () => {
+    const { calls, transport } = host();
+    const fed = sink();
+    const claimed = await claimFormatJobSegmentedResult("job-1", claim({ ...fed.value, bytes: 0, chunks: 0 }), transport);
+    expect(calls).toEqual(["results", "acknowledge"]);
+    expect(fed.ended()).toBe("complete");
+    expect(claimed).toMatchObject({ value: "the Results frame", evidence: "complete", delivered: true });
+    // No byte yet a chunk is no geometry at all.
+    const unreadable = host();
+    const refused = sink();
+    await claimFormatJobSegmentedResult("job-1", claim({ ...refused.value, bytes: 0, chunks: 1 }), unreadable.transport);
+    expect(unreadable.calls).toEqual(["results", "acknowledge"]);
+    expect(refused.ended()).toEqual({ kind: "invalid" });
+  });
+
   test("a refused chunk ends the delivery; what arrived is kept and one acknowledgement settles it", async () => {
     for (const [refusal, code] of [
       ['{"code":"workerEpochFailed","subject":"worker-epoch"}', "workerEpochFailed"],

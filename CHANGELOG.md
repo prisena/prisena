@@ -5,6 +5,88 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- A Run's staged evidence holds to its limit (ADR-0183, the owner's answer to
+  the #649 review): "Staged evidence" is never passed, and a Run it cannot
+  hold gives up its metrics first, then plan phases, then its segment, never
+  its Results — where ADR-0181 had kept every plan phase. The pool now stays
+  at least 16 MiB above "Metrics budget for one Run"
+  (`run-metrics-fit-staged-evidence` is `runMetricsMib + 16 ≤
+  stagedEvidenceMib`, from the catalog constraint's new `margin`), so an
+  empty pool always holds one Run at its full budget: a 512 MiB budget needs
+  528 MiB, and the 64 MiB pool holds at most 48 MiB. Settings, the Host, the
+  Worker and the Browser Mock refuse a pair without that headroom, never
+  lowering it. A Settings Document or portable export saved under the
+  earlier rule still opens and keeps both values until one is changed; its
+  Runs use the pool less 16 MiB, which the view states
+  (`workerJobs.runMetricsMibInEffect`) and Settings shows on the budget's
+  row.
+
+- Acceptance fixes to a Query Run's evidence (#649 review), Worker side:
+  - A Run whose Results succeeded is never failed by its evidence. Plan
+    phases that together pass the 16 MiB they are held to are kept in order
+    while they fit; the one that does not is named not kept in the Run
+    envelope (`evidenceSegment.planPhasesNotKept`, `planPhases` 16 MiB) and
+    the Plan view says which phase and why, once. A Run that folds a
+    1.1-million-character literal used to fail `resultTooLarge`
+    (`plan-evidence`); it now succeeds with three phases.
+  - The Worker's staged evidence counts every byte of every pending segment —
+    head, plan phases, metrics and end — and no segment is staged past it: a
+    segment is sealed whole into exact chunks once the ledger admits it all.
+    A Run it cannot hold keeps its plan phases without its metrics
+    (`notKept`, staged evidence), then fewer phases (`stagedEvidence`), then
+    no segment, whose envelope states no byte and no chunk and whose claim
+    fetches none; submissions are still never turned away.
+  - A reader's cancel during a succeeded Run's wait for its runtime's last
+    cleanup — past the terminal barrier's bound — kept its metrics; it now
+    stops the capture as a cancel during the barrier does (`notKept`,
+    canceled while keeping). The capture is kept at one claim the cancel
+    races, which every succeeded Run takes whatever its capture kept, so a
+    cancel after it is answered too late (`AlreadyApplied`, `kept`) alike,
+    as for a published Generation.
+  - Plan's "N of M plan phases" and the Plan Tab count only the phases the
+    segment holds: a phase the Worker could not keep is named apart, never
+    counted as delivered.
+
+- Acceptance fixes to the Query work surface (#649 review), WebView side:
+  - The SQL editor's open completion list has the Query keys as a popover
+    does (#658 Q2, Q5), as the owner decided on 2026-10-18: the first ⌘↩ or
+    Query › Run closes it and runs nothing — no Run of a half-typed
+    `SELECT d`, no inserted line — and the next runs; ⌘. and the menu's
+    Cancel Run close it as Escape does. A word typed out in full no longer
+    keeps the list open: no completion source offers the word as typed, and
+    a keyword or schema name typed in full offers only options that go on
+    from it or write it otherwise, so `SELECT * FROM data` runs on the first
+    ⌘↩ and `… ORDER BY trip_id DESC`, which still offers DESCRIBE, on the
+    second, while a column `Open` typed so still offers `"Open"` (unquoted,
+    SQL reads `open`) and `"Fare` still offers `"Fare_Amount"`; Ctrl-Space
+    keeps every option but the word as typed.
+    Back and Forward keep working with the list open, as #658 left them, and
+    an editor they put away keeps no open list. A list CodeMirror parks out
+    of sight, with the caret scrolled away, takes no key.
+  - Profile's heat cells draw only the cells in and around their view, the
+    active one always, under sticky label and partition heads, and keep only
+    the cells that hold an observation: a metric of 3,001 label values over 64
+    partitions drew all 192,064 cells and now draws about a thousand, every
+    one still reachable by scrolling and by the keys. A label value is
+    written over every few columns from the first — as few as the longest
+    value needs, at most eight, a longer value cut in its middle so file
+    names sharing a start still differ (`rep…0008.parquet`) — so every view
+    of the grid reads its heads, where a wide grid had one every few
+    thousand pixels; a head the view starts inside is drawn from the
+    partition heads' edge, whole or not at all, never a stray last digit. The
+    focus ring goes round the cells' scroller, where the ring round the whole
+    45,000 px grid showed only at its far edges.
+  - A label list is its labels' names and values, never their `name=value`
+    text: names and values holding `, `, `=`, quotes, control characters or
+    nothing no longer make two lists one, which had marked false repeats
+    ("1 of 2") and hidden one of them from a search; the label facet keeps
+    `a=b`=`c` and `a`=`b=c` apart and counts an observation once however often
+    it carries a label; and heat cell columns read their values from the
+    labels, so `report, draft=2.parquet` is no longer shown as
+    `report, 2.parquet`. Re-measured over the generated Run of 393,216
+    observations, search and listing take 4.4 ms (median) and a sort by value
+    78 ms (93 ms with clustered timestamps), inside #656's budgets.
+
 - A Run's page gives way in a small Pane by its own size, as #651 and #659
   decided and #656 scenario 37 accepts: no line wraps and no word is cut at
   400×270, beside both Side Bars at 980×680, or in a split down to the

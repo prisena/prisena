@@ -320,6 +320,7 @@ fn query_run(
             operator_instances: 1,
             observations: 1,
             summaries: 0,
+            plan_phases_not_kept: Vec::new(),
         },
         evidence: declaration
             .evidence

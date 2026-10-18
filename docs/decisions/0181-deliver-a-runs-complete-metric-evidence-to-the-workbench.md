@@ -1,5 +1,16 @@
 # ADR-0181: Deliver a Run's complete metric evidence to the Workbench under a per-Run budget
 
+> [!NOTE]
+> **Superseded in part by
+> [ADR-0183](0183-hold-a-runs-staged-evidence-to-its-limit.md).** "Staged
+> evidence" is never passed: a Run it cannot hold whole gives up its metrics
+> first, then each plan phase that does not fit, then its whole segment,
+> each phase not kept being named in its Run envelope, and its Results are
+> never affected. A Run's plan phases are held together to 16 MiB, past which
+> a phase is not kept rather than the Run failed. The pool stays at least
+> 16 MiB above the per-Run budget (`runMetricsMib + 16 ≤ stagedEvidenceMib`).
+> Decisions 2–4 read with those changes; the rest stands.
+
 - **Status:** Accepted on 2026-10-16 by the repository owner through the
   Query redesign map ([#649](https://github.com/prisena/prisena/issues/649));
   implementation pending. The decisions are recorded in

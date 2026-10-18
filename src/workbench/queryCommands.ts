@@ -4,7 +4,7 @@ import type { QueryMenuCommand } from "../generated/wire/types";
 import type { InspectionSessionBinding, RunView, WorkspaceTabBinding } from "../types";
 import { projectEditorWindowState } from "./editorWindowState";
 import { getLeafPaneIds } from "./layoutTree";
-import type { KeyboardShortcutYield } from "./navigationInput";
+import type { KeyboardShortcutYield, ShortcutOverlay } from "./navigationInput";
 import { RUN_EVIDENCE_VIEWS, runEvidenceViewAvailable, selectRunEvidenceView } from "./runEvidenceViews";
 import { runStateIsPending, sqlDiffersBeyondWhitespace } from "./runRecords";
 import { projectWorkspacePanes } from "./workspaceSelectors";
@@ -167,20 +167,33 @@ export interface QueryKeyDecision {
 const YIELDED: QueryKeyDecision = Object.freeze({ preventDefault: false, dismissOverlay: false, command: null });
 
 /**
+ * Whether a command that meets an open overlay closes it. ⌘. closes any, as
+ * Escape does (Q2). Run closes the SQL editor's completion list (the owner's
+ * decision of 2026-10-18): a first ⌘↩ with the list open closes it, and the
+ * next runs the SQL as typed, so a half-typed word is never run by a press
+ * meant for the list.
+ */
+function closesOverlay(command: QueryMenuCommand, overlay: ShortcutOverlay | null): boolean {
+  return command === "cancelRun" || (command === "run" && overlay === "completionList");
+}
+
+/**
  * A Query menu command's key (#658 Q5). It yields to the IME's composition
  * and to a component that already handled it: it then neither acts nor
- * touches the key. An open dialog, menu or popover gets the key: ⌘. closes it
- * as Escape does (Q2), and every other key does nothing behind it. Otherwise
- * the key runs its command where the active Tab offers it and does nothing
- * elsewhere. Except when it yields, its default is always prevented.
+ * touches the key. An open overlay gets the key: ⌘. closes it as Escape does
+ * (Q2), ⌘↩ closes the SQL editor's completion list, and nothing acts behind
+ * either. Otherwise the key runs its command where the active Tab offers it
+ * and does nothing elsewhere. Except when it yields, its default is always
+ * prevented.
  */
 export function decideQueryKey(
   command: QueryMenuCommand,
   yielded: KeyboardShortcutYield | null,
   available: ReadonlySet<QueryMenuCommand>,
+  overlay: ShortcutOverlay | null = null,
 ): QueryKeyDecision {
   if (yielded === "composing" || yielded === "handled") return YIELDED;
-  if (yielded === "overlay") return { preventDefault: true, dismissOverlay: command === "cancelRun", command: null };
+  if (yielded === "overlay") return { preventDefault: true, dismissOverlay: closesOverlay(command, overlay), command: null };
   return { preventDefault: true, dismissOverlay: false, command: available.has(command) ? command : null };
 }
 
@@ -188,15 +201,16 @@ export function decideQueryKey(
  * A command chosen from the native Query menu, decided as its key would be
  * in the frontmost window (D1, D3). The IME's composition keeps it, as it
  * keeps the key: the accelerator of a key the input method took must not act
- * behind it. An open dialog, menu or popover takes it as it takes the key.
+ * behind it. An open overlay takes it as it takes the key: Run's first choice
+ * with the SQL editor's completion list open closes the list.
  */
 export function decideQueryMenuCommand(
   command: QueryMenuCommand,
-  window: { readonly overlayOpen: boolean; readonly composing: boolean },
+  window: { readonly overlay: ShortcutOverlay | null; readonly composing: boolean },
   available: ReadonlySet<QueryMenuCommand>,
 ): Omit<QueryKeyDecision, "preventDefault"> {
   if (window.composing) return { dismissOverlay: false, command: null };
-  if (window.overlayOpen) return { dismissOverlay: command === "cancelRun", command: null };
+  if (window.overlay !== null) return { dismissOverlay: closesOverlay(command, window.overlay), command: null };
   return { dismissOverlay: false, command: available.has(command) ? command : null };
 }
 

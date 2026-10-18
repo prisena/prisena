@@ -13,6 +13,7 @@ import { TABLE_HEIGHT } from "../table/tableGeometry";
 import type { ViewportHeight } from "../table/VirtualTable";
 import type {
   PlanArtifact,
+  PlanPhaseNotKept,
   RunEvidence,
 } from "../../types";
 import { PlanCaptureWarnings } from "./PlanCaptureWarnings";
@@ -39,6 +40,27 @@ import { WORKBENCH_PRESENTATION } from "../../workbenchState";
 import { cx } from "../../shared/classNames";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 
+/**
+ * Each plan phase the Run's Worker could not keep, said once with the bound
+ * it did not fit (acceptance findings 1 and 2): the plan phases' own, or the
+ * Worker's staged evidence. The phase keeps its engine-native name.
+ */
+export function PlanPhasesNotKept({ phases }: { phases: readonly PlanPhaseNotKept[] }) {
+  const { t, formats } = useI18n();
+  return (
+    <ul className="plan-pane__not-kept-list">
+      {phases.map(({ phase, budget, budgetMib }) => (
+        <li key={phase.nativeId} data-plan-phase={phase.nativeId}>
+          {t(budget === "planPhases" ? "plan.phaseNotKeptPlanPhases" : "plan.phaseNotKeptStaged", {
+            phase: phase.nativeName,
+            budget: formats.number(budgetMib),
+          })}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** The way from Plan to Profile: one Executed operator's Operator Instance, or Profile itself. */
 export interface PlanProfileLink {
   /** The phase whose nodes Profile's Operator Instances draw: the Executed phase. */
@@ -57,8 +79,9 @@ export interface PlanProfileLink {
  * a presentation choice, not an address — with the selected operator's quick
  * look beside the Map. The phases are the Run Evidence segment's (ADR-0181
  * decision 3); a phase that did not arrive is unavailable and the view says
- * so, `3 of 4` (#656 scenario 15). Metrics are read from the Run's metrics
- * index, only for the Executed phase.
+ * so, `3 of 4` (#656 scenario 15), and a phase its Worker could not keep is
+ * named with the bound it did not fit, once. Metrics are read from the Run's
+ * metrics index, only for the Executed phase.
  */
 export function PlanPane({
   runId,
@@ -165,8 +188,9 @@ function PopulatedPlanPane({
     () => [...plan.artifacts].sort((left, right) => left.phase.order - right.phase.order),
     [plan.artifacts],
   );
-  // The phases the segment holds that did not arrive whole (ADR-0181 decision 5).
-  const undelivered = Math.max(0, plan.expectedPhases - artifacts.length);
+  // The phases the segment holds that did not arrive whole (ADR-0181
+  // decision 5); those its Worker could not keep are named apart.
+  const undelivered = Math.max(0, plan.expectedPhases - artifacts.length - plan.notKept.length);
   const shownPhase = phase === undefined ? localPhase : phase;
   const artifact = artifacts.find((item) => item.phase.nativeId === shownPhase)
     ?? preferredArtifact(artifacts)
@@ -199,9 +223,20 @@ function PopulatedPlanPane({
     return (
       <div className="plan-pane plan-pane--unavailable" role="status">
         <div className="plan-pane__unavailable">
-          <p>{undelivered > 0
-            ? t("plan.phasesNotDelivered", { count: formats.number(undelivered) })
-            : t("plan.noArtifacts")}</p>
+          {plan.notKept.length > 0 ? (
+            <>
+              <PlanPhasesNotKept phases={plan.notKept} />
+              {undelivered > 0 && (
+                <p>{undelivered === 1
+                  ? t("plan.otherPhaseNotDelivered")
+                  : t("plan.otherPhasesNotDelivered", { count: formats.number(undelivered) })}</p>
+              )}
+            </>
+          ) : (
+            <p>{undelivered > 0
+              ? t("plan.phasesNotDelivered", { count: formats.number(undelivered) })
+              : t("plan.noArtifacts")}</p>
+          )}
         </div>
       </div>
     );
@@ -385,11 +420,20 @@ function PopulatedPlanPane({
           {undelivered > 0 && (
             <PlanEvidenceBadge completeness="truncated">
               {t("plan.phasesDelivered", {
+                // Of the phases the segment holds: a phase its Worker could
+                // not keep is named apart, never counted as delivered.
                 count: formats.number(artifacts.length),
-                total: formats.number(plan.expectedPhases),
+                total: formats.number(plan.expectedPhases - plan.notKept.length),
               })}
             </PlanEvidenceBadge>
           )}
+        </div>
+      )}
+
+      {plan.notKept.length > 0 && (
+        <div className="plan-pane__not-kept" role="note">
+          <WorkbenchIcon name="unavailable" />
+          <PlanPhasesNotKept phases={plan.notKept} />
         </div>
       )}
 
