@@ -100,7 +100,10 @@ export const sqlCompletionAcceptanceKeymap: readonly KeyBinding[] = [
  * ⌘↩ is Run (#658 Q1). The editor binds nothing to it: `defaultKeymap`'s
  * Mod-Enter, which inserts a blank line, is left out, so the key reaches the
  * Workbench's Query input unhandled and that input both runs and keeps the
- * newline out. ⌘F stays CodeMirror's own find.
+ * newline out. While the completion list is open it is a popover that has
+ * the keys (#658 Q2, Q5; `workbenchOverlays`): ⌘↩, and the Query menu's Run,
+ * do nothing behind it, and ⌘. closes it as Escape does. ⌘F stays
+ * CodeMirror's own find.
  */
 const RUN_KEY = "Mod-Enter";
 

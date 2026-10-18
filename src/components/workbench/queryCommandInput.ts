@@ -42,8 +42,10 @@ export const RUN_VIEW_SEARCH_ATTRIBUTE = "data-run-view-search";
  * Forward's. It listens on the window in the bubble phase, after focused
  * editors and the page's own handlers, so a key a component handled (the
  * SQL editor's own ⌘F, the Plan Map's / and ⌘F) stays that component's; the
- * SQL editor binds no ⌘↩ of its own, so ⌘↩ reaches this listener there too.
- * Every command acts on this window's active Tab (D3).
+ * SQL editor binds no ⌘↩ of its own, so ⌘↩ reaches this listener there too,
+ * and its open completion list is a popover that takes the keys as any other
+ * does (`workbenchOverlays`). Every command acts on this window's active Tab
+ * (D3).
  */
 export function installQueryCommandInput(
   owner: Document,

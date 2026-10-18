@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { completionStatus, startCompletion } from "@codemirror/autocomplete";
+import { EditorView } from "@codemirror/view";
 import { act } from "react";
 import { preloadSqlEditor } from "../src/components/sql-editor/LazyCodeMirrorEditor";
 import { sqlEditorKeymap } from "../src/components/sql-editor/SessionCodeMirrorEditor";
@@ -27,10 +29,14 @@ function workbench(session: InspectionSessionBinding, actions: InspectorWorkspac
   </ThemeProvider></FormatFrontendProvider></I18nProvider>;
 }
 
-function editorPage(calls: string[], query: NonNullable<Parameters<typeof sessionBinding>[0]>["query"] = {}): InspectionSessionBinding {
+function editorPage(
+  calls: string[],
+  query: NonNullable<Parameters<typeof sessionBinding>[0]>["query"] = {},
+  queryDraft = "SELECT 1",
+): InspectionSessionBinding {
   const route: InspectionRoute = { root: "query" };
   return sessionBinding({
-    route, tab: fileTabBinding(mockOverview, { route }), ui: { queryDraft: "SELECT 1" }, query,
+    route, tab: fileTabBinding(mockOverview, { route }), ui: { queryDraft }, query,
     actions: {
       updateQueryDraft(sql) { calls.push(`draft:${JSON.stringify(sql)}`); },
       async runQuery(sql) { calls.push(`run:${sql}`); },
@@ -71,6 +77,68 @@ test("⌘↩ in the SQL editor runs the draft once and inserts no line; Enter st
     await act(async () => { key(content!, { key: "Enter", code: "Enter", keyCode: 13 }); });
     expect(calls.at(-1)).toBe('draft:"\\nSELECT 1"');
     expect(calls.filter((call) => call.startsWith("run:"))).toHaveLength(1);
+  } finally { await dom.dispose(); }
+});
+
+/** Opens the SQL editor's completion list at the end of its draft and waits for it to be drawn. */
+async function openCompletion(content: HTMLElement): Promise<EditorView> {
+  const view = EditorView.findFromDOM(content)!;
+  await act(async () => {
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    startCompletion(view);
+    for (let wait = 0; wait < 40 && completionStatus(view.state) !== "active"; wait += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  });
+  return view;
+}
+
+test("an open completion list takes ⌘↩ and the Query menu's Run; ⌘. closes it as Escape (#658 Q2, Q5)", async () => {
+  await preloadSqlEditor();
+  const calls: string[] = [];
+  const dom = await mountReactDom(workbench(editorPage(calls, {}, "SELECT d")));
+  try {
+    const content = dom.container.querySelector<HTMLElement>(".cm-content")!;
+    content.focus();
+    const view = await openCompletion(content);
+    expect(completionStatus(view.state)).toBe("active");
+    expect(dom.container.querySelector('.cm-tooltip-autocomplete [role="listbox"]')).not.toBeNull();
+    let event!: KeyboardEvent;
+    await act(async () => { event = key(content, RUN_KEY); });
+    // The popover has the key: nothing runs behind it, no line is inserted, the list stays.
+    expect(event.defaultPrevented).toBe(true);
+    expect(calls).toEqual([]);
+    expect(view.state.doc.toString()).toBe("SELECT d");
+    expect(completionStatus(view.state)).toBe("active");
+    // The native Query menu's Run is held the same way while the list is open.
+    await act(async () => { deliverQueryMenuCommand("run"); });
+    expect(calls).toEqual([]);
+    // ⌘. closes it as Escape does, and cancels nothing.
+    await act(async () => { event = key(content, { key: ".", code: "Period", metaKey: true }); });
+    expect(event.defaultPrevented).toBe(true);
+    expect(completionStatus(view.state)).toBeNull();
+    expect(dom.container.querySelector(".cm-tooltip-autocomplete")).toBeNull();
+    expect(calls).toEqual([]);
+    // With the list closed, ⌘↩ runs the draft as typed.
+    await act(async () => { key(content, RUN_KEY); });
+    expect(calls).toEqual(["run:SELECT d"]);
+    expect(view.state.doc.toString()).toBe("SELECT d");
+  } finally { await dom.dispose(); }
+});
+
+test("the Query menu's Cancel Run closes an open completion list first, as ⌘. does", async () => {
+  await preloadSqlEditor();
+  const calls: string[] = [];
+  const dom = await mountReactDom(workbench(editorPage(calls, {}, "SELECT d")));
+  try {
+    const content = dom.container.querySelector<HTMLElement>(".cm-content")!;
+    content.focus();
+    const view = await openCompletion(content);
+    expect(completionStatus(view.state)).toBe("active");
+    await act(async () => { deliverQueryMenuCommand("cancelRun"); });
+    expect(completionStatus(view.state)).toBeNull();
+    await act(async () => { deliverQueryMenuCommand("run"); });
+    expect(calls).toEqual(["run:SELECT d"]);
   } finally { await dom.dispose(); }
 });
 

@@ -186,6 +186,40 @@ describe("the window's Query keys", () => {
     } finally { w.dispose(); }
   });
 
+  test("the SQL editor's open completion list is a popover; a listbox that is part of a page is not", () => {
+    const calls: string[] = [];
+    const w = windowWith(editorPage(calls));
+    try {
+      // A Profile strip and the Command Center's results are listboxes of their page.
+      const strip = w.document.createElement("div");
+      strip.setAttribute("role", "listbox");
+      w.document.body.append(strip);
+      expect(workbenchOverlayOpen(w.document)).toBe(false);
+      // CodeMirror draws its open list as a listbox in its completion tooltip.
+      const editor = w.document.createElement("div");
+      editor.contentEditable = "true";
+      const tooltip = w.document.createElement("div");
+      tooltip.className = "cm-tooltip cm-tooltip-autocomplete";
+      const list = w.document.createElement("ul");
+      list.setAttribute("role", "listbox");
+      tooltip.append(list);
+      w.document.body.append(editor, tooltip);
+      editor.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") { event.preventDefault(); tooltip.remove(); calls.push("escape"); }
+      });
+      editor.focus();
+      expect(workbenchOverlayOpen(w.document)).toBe(true);
+      expect(w.press(RUN, editor).defaultPrevented).toBe(true);
+      w.input.menuCommand("run");
+      expect(calls).toEqual([]);
+      // ⌘. reaches the editor as Escape, which closes the list; then ⌘↩ runs.
+      expect(w.press(CANCEL, editor).defaultPrevented).toBe(true);
+      expect(calls).toEqual(["escape"]);
+      w.press(RUN, editor);
+      expect(calls).toEqual(["escape", "run:SELECT 2"]);
+    } finally { w.dispose(); }
+  });
+
   test("Settings is not a modal block, and hidden or closed surfaces are not open", () => {
     const calls: string[] = [];
     const w = windowWith(editorPage(calls));

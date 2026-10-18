@@ -3,15 +3,21 @@
  * shortcuts read them: Back/Forward and the Query keys yield to one (#658 Q5).
  *
  * The existing Radix Popover seam emits role=dialog, Dropdown/Context Menu
- * emits role=menu, and a confirmation is a modal `<dialog>`. Settings
- * explicitly declares aria-modal=false and is not a modal block. Closed and
- * hidden surfaces do not count.
+ * emits role=menu, and a confirmation is a modal `<dialog>`. The SQL
+ * editor's completion list is a popover too: CodeMirror draws it as a
+ * listbox in its `.cm-tooltip-autocomplete` while it is open and removes it
+ * when it closes, and answers Escape for it at the editor's focused content.
+ * A listbox that is part of a page (a Profile strip, the Command Center's
+ * results inside its dialog) is not a popover of its own. Settings explicitly
+ * declares aria-modal=false and is not a modal block. Closed and hidden
+ * surfaces do not count.
  */
 const OVERLAY_SELECTOR = [
   '[role="dialog"]:not([aria-modal="false"])',
   '[role="alertdialog"]',
   '[role="menu"]',
   "dialog[open]",
+  '.cm-tooltip-autocomplete [role="listbox"]',
 ].join(", ");
 
 function openOverlays(owner: Document): Element[] {
