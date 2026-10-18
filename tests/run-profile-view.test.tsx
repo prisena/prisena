@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { act, useState } from "react";
 import { I18nProvider } from "../src/i18n";
-import { heatHeadCadence } from "../src/components/run/profile/ProfileOperators";
+import { heatHeadCadence, heatHeadText } from "../src/components/run/profile/ProfileOperators";
 import { RunProfileView } from "../src/components/run/profile/RunProfileView";
 import { FOLDED_PROFILE, INITIAL_PROFILE_PAGE, type ProfilePageState } from "../src/components/run/profile/profileState";
 import { RUN_VIEW_SEARCH_ATTRIBUTE, runViewSearchField } from "../src/components/workbench/queryCommandInput";
@@ -344,20 +344,27 @@ describe("heat cells of a wide, sparse metric (#655 D3)", () => {
   /** The label value heads the head row draws, by their column, and those written. */
   const heads = (heat: Element) => [...heat.querySelectorAll<HTMLElement>('[role="row"][aria-rowindex="1"] [role="columnheader"]')].slice(1);
   const written = (heat: Element) => heads(heat).filter((head) => head.textContent !== "");
+  /** Where a head is drawn, as its style places it (happy-dom lays nothing out). */
+  const leftOf = (head: HTMLElement) => Number.parseFloat(head.style.left);
   /**
    * Values of up to four characters are written every third column, each head
-   * spanning its three (44 px), and wherever the window starts, a written head
-   * covers its first column: the drawn head row never reads empty.
+   * spanning its three (44 px). Only the head the view starts inside may be
+   * narrower: drawn from the partition heads' edge, written there only when
+   * its value fits whole. The first words drawn are within one span of that
+   * edge, and none are a stray end of a value: the head row always reads.
    */
-  function expectHeadsRead(heat: Element) {
-    const columns = indices(heads(heat), "aria-colindex").map((index) => index - 2);
+  function expectHeadsRead(heat: Element, scroller: HTMLElement) {
+    const shownFrom = scroller.scrollLeft + 41;
     const writtenColumns = indices(written(heat), "aria-colindex").map((index) => index - 2);
     expect(writtenColumns.length).toBeGreaterThan(5);
     expect(writtenColumns.every((column) => column % 3 === 0)).toBe(true);
     expect(written(heat).map((head) => head.textContent)).toEqual(writtenColumns.map(String));
-    expect(written(heat).every((head) => head.style.width === "44px")).toBe(true);
-    expect(writtenColumns[0]).toBeLessThanOrEqual(Math.min(...columns));
-    for (const column of columns) expect(writtenColumns.some((head) => head <= column && column < head + 3)).toBe(true);
+    for (const head of heads(heat).filter((candidate) => candidate.classList.contains("is-written"))) {
+      if (leftOf(head) === shownFrom) expect(Number.parseFloat(head.style.width)).toBeLessThanOrEqual(44);
+      else expect(head.style.width).toBe("44px");
+    }
+    const firstWords = Math.min(...written(heat).map(leftOf).filter((left) => left >= shownFrom));
+    expect(firstWords - shownFrom).toBeLessThan(45);
   }
 
   test("lay out every row and column, and draw only a window of cells around the reader", async () => {
@@ -383,7 +390,7 @@ describe("heat cells of a wide, sparse metric (#655 D3)", () => {
       const rows = [...heat.querySelectorAll<HTMLElement>('[role="row"]')].slice(1);
       expect(rows.every((row) => row.querySelector('[role="rowheader"]') !== null)).toBe(true);
       // Far from the grid's first columns, the window's head row still reads its label values.
-      expectHeadsRead(heat);
+      expectHeadsRead(heat, heat.parentElement!);
       expect(written(heat).map((head) => head.textContent)).toContain("1500");
       expect(heads(heat).every((head) => head.title === `outputPartition=${Number(head.getAttribute("aria-colindex")) - 2}`)).toBe(true);
     } finally { await dom.dispose(); }
@@ -407,14 +414,29 @@ describe("heat cells of a wide, sparse metric (#655 D3)", () => {
       const head = heat.querySelector<HTMLElement>('[role="row"]')!;
       expect(head.getAttribute("aria-rowindex")).toBe("1");
       expect(indices([...head.querySelectorAll('[role="columnheader"]')].slice(1), "aria-colindex")[0]).toBe(2);
-      expectHeadsRead(heat);
+      expectHeadsRead(heat, scroller);
       expect(written(heat).slice(0, 4).map((label) => label.textContent)).toEqual(["0", "3", "6", "9"]);
-      // Scrolled to a column inside a head's span, that head is drawn to cover it.
+      // Scrolled so column 999's head starts under the partition heads with 29 px of its
+      // span showing, it is drawn from their edge and still reads "999", never its last "9".
       await act(async () => {
-        scroller.scrollLeft = 41 + 1000 * 15;
+        scroller.scrollLeft = 15_000;
         scroller.dispatchEvent(new Event("scroll"));
       });
-      expectHeadsRead(heat);
+      expectHeadsRead(heat, scroller);
+      // The first words past the partition heads; those before them are drawn under them, out of sight.
+      const firstShown = () => written(heat).filter((head) => leftOf(head) >= scroller.scrollLeft + 41)
+        .sort((one, two) => leftOf(one) - leftOf(two))[0]!;
+      const first = firstShown();
+      expect([first.textContent, first.style.left, first.style.width]).toEqual(["999", "15041px", "29px"]);
+      // With only 19 px of it showing, "999" no longer fits: it is left blank, and "1002" reads next.
+      await act(async () => {
+        scroller.scrollLeft = 15_010;
+        scroller.dispatchEvent(new Event("scroll"));
+      });
+      expectHeadsRead(heat, scroller);
+      const blank = heads(heat).find((head) => head.getAttribute("aria-colindex") === String(999 + 2))!;
+      expect([blank.textContent, blank.style.left, blank.title]).toEqual(["", "15051px", "outputPartition=999"]);
+      expect(firstShown().textContent).toBe("1002");
     } finally { await dom.dispose(); }
   }, LARGE_GRID_TIMEOUT);
 
@@ -454,13 +476,19 @@ describe("heat cells of a wide, sparse metric (#655 D3)", () => {
     } finally { await dom.dispose(); }
   });
 
-  test("a head is written every column its values fit, at most every eight, and cut short at the next", async () => {
+  test("a head is written every column its values fit, at most every eight, a longer value cut in its middle", async () => {
     expect(heatHeadCadence([])).toBe(1);
     expect(heatHeadCadence(["0", "1", "7"])).toBe(1);
     expect(heatHeadCadence(["12"])).toBe(2);
     expect(heatHeadCadence(["0", "3000"])).toBe(3);
     expect(heatHeadCadence(["report-2026-10-18.parquet"])).toBe(8);
     expect(heatHeadCadence(["x".repeat(500)])).toBe(8);
+    // A head's words: whole where they fit, else cut in their middle, more of their end kept; none in under three characters.
+    expect(heatHeadText("999", 44)).toBe("999");
+    expect(heatHeadText("999", 29)).toBe("999");
+    expect(heatHeadText("999", 19)).toBe("");
+    expect(heatHeadText("report-2026-10-18-part-0000.parquet", 119)).toBe("rep…0000.parquet");
+    expect(heatHeadText("abcdefghij", 30)).toBe("…ij");
     // One-character values: every head is written, each in its own column.
     const small = await openGrid(sendTimeRun(Array.from({ length: 5 }, (_, position) => ({
       labels: [["outputPartition", String(position)]] as const,
@@ -469,13 +497,15 @@ describe("heat cells of a wide, sparse metric (#655 D3)", () => {
       expect(written(small.heat).map((head) => head.textContent)).toEqual(["0", "1", "2", "3", "4"]);
       expect(written(small.heat).every((head) => head.style.width === "14px")).toBe(true);
     } finally { await small.dom.dispose(); }
-    // File names: a head every eight columns, cut short at the next, the last as long, each whole in its hover.
+    // File names sharing a long start: a head every eight columns, each cut in its middle so the part
+    // that differs reads, the last as long as the others, each whole in its hover.
     const files = await openGrid(sendTimeRun(Array.from({ length: 20 }, (_, position) => ({
       labels: [["filename", `report-2026-10-18-part-${String(position).padStart(4, "0")}.parquet`]] as const,
     }))), "filename");
     try {
       const heat = files.heat;
       expect(written(heat).map((head) => Number(head.getAttribute("aria-colindex")) - 2)).toEqual([0, 8, 16]);
+      expect(written(heat).map((head) => head.textContent)).toEqual(["rep…0000.parquet", "rep…0008.parquet", "rep…0016.parquet"]);
       expect(written(heat).map((head) => head.style.width)).toEqual(["119px", "119px", "119px"]);
       // The grid runs on past its 20th column for the last head's span: 40 + 24 × 15 px.
       expect(heat.style.width).toBe(`${40 + 24 * 15}px`);

@@ -462,8 +462,8 @@ registry, or detached window.
   label, and heat columns read their values from the labels. Heat cells keep
   only their filled cells and draw only those in and around their view, the
   active one always; a label value head is written every few columns from
-  the first (at most eight), so any window's head row reads, and the focus
-  ring goes round the cells' scroller.
+  the first (at most eight), a longer value cut in its middle, so any
+  window's head row reads, and the focus ring goes round the cells' scroller.
 
 ## Security surface
 

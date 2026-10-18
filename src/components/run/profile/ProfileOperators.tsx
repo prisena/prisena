@@ -606,14 +606,29 @@ const HEAT_HEAD_MOST_COLUMNS = 8;
  * every column for values of a character — and never more than eight, so
  * whatever stretch of the grid its window draws, its head row reads. A head
  * spans the columns up to the next, the last one as many past the grid's
- * last column, and is cut short there; every column's head holds its labels
- * whole in its hover.
+ * last column, and a longer value is cut in its middle to fit
+ * (`heatHeadText`); every column's head holds its labels whole in its hover.
  */
 export function heatHeadCadence(columns: readonly string[]): number {
   let longest = 0;
   for (const value of columns) longest = Math.max(longest, [...value].length);
   const needed = Math.ceil((longest * HEAT_HEAD_ADVANCE + HEAT_HEAD_ROOM + HEAT_GAP) / HEAT_PITCH);
   return Math.min(HEAT_HEAD_MOST_COLUMNS, Math.max(1, needed));
+}
+
+/**
+ * A label value's words in a head `width` px wide: whole where they fit,
+ * otherwise cut in their middle — a little of their start, more of their end,
+ * where file names and paths differ — around an ellipsis; nothing where
+ * fewer than three characters fit. The hover keeps the value whole.
+ */
+export function heatHeadText(value: string, width: number): string {
+  const characters = [...value];
+  const fit = Math.floor((width - HEAT_HEAD_ROOM) / HEAT_HEAD_ADVANCE);
+  if (characters.length <= fit) return value;
+  if (fit < 3) return "";
+  const end = Math.ceil((fit - 1) * 0.75);
+  return `${characters.slice(0, fit - 1 - end).join("")}…${characters.slice(characters.length - end).join("")}`;
 }
 
 const HEAT_GEOMETRY = {
@@ -737,6 +752,21 @@ function HeatCells({ model, metric, grid, picked, onPick }: {
   const headColumns = firstHead < columnWindow.start ? [firstHead, ...windowColumns] : windowColumns;
   const headWidth = cadence * HEAT_PITCH - HEAT_GAP;
   const headTail = (cadence - 1 - ((width - 1) % cadence)) * HEAT_PITCH;
+  // Where the cells show, past the partition heads that stay put over the scrolled cells.
+  const shownFrom = frame.view.left + HEAT_LEAD_X;
+  /**
+   * A written head's place and words. One that starts under the partition
+   * heads is drawn from their edge over what is left of its span, with its
+   * words only where they fit there as they do in the whole span — never a
+   * stray end of them — and the next head follows within the span.
+   */
+  const headOf = (column: number) => {
+    const left = leftOf(column);
+    const words = heatHeadText(grid.columns[column] ?? "", headWidth);
+    if (left >= shownFrom || left + headWidth <= shownFrom) return { left, width: headWidth, words };
+    const rest = left + headWidth - shownFrom;
+    return { left: shownFrom, width: rest, words: heatHeadText(words, rest) === words ? words : "" };
+  };
   return (
     <section className="profile-heat" aria-label={t("profile.heatAria", { metric: metric.name, labels })}>
       <header className="profile-heat__head">
@@ -759,12 +789,12 @@ function HeatCells({ model, metric, grid, picked, onPick }: {
           <div className="profile-heat__labels" role="row" aria-rowindex={1}>
             <span className="profile-heat__corner" role="columnheader" aria-colindex={1} aria-label={t("profile.columnPartition")} />
             {headColumns.map((column) => {
-              const written = column % cadence === 0;
+              const head = column % cadence === 0 ? headOf(column) : null;
               return (
-                <span key={column} className={cx("profile-heat__column", written && "is-written")} role="columnheader"
+                <span key={column} className={cx("profile-heat__column", head !== null && "is-written")} role="columnheader"
                   aria-colindex={column + 2} title={grid.columnLabels[column]}
-                  style={{ left: leftOf(column), ...(written ? { width: headWidth } : undefined) }}>
-                  {written ? grid.columns[column] : ""}
+                  style={head === null ? { left: leftOf(column) } : { left: head.left, width: head.width }}>
+                  {head?.words ?? ""}
                 </span>
               );
             })}

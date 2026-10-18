@@ -548,9 +548,11 @@ and the inspector draws only the cells in and around its view (the active
 one always) under sticky label and partition heads, so thousands of label
 values over 64 partitions draw about a thousand cells, not 190,000. A label
 value is written over every few columns from the first (`heatHeadCadence`:
-as few as the longest value needs, at most eight), each head cut short at the
-next, so any window's head row reads; the grid's focus ring goes round its
-scroller, not round the whole laid-out grid.
+as few as the longest value needs, at most eight), a longer value cut in its
+middle (`heatHeadText`), so any window's head row reads; the head the view
+starts inside is drawn from the partition heads' edge, and only where its
+words fit there whole. The grid's focus ring goes round its scroller, not
+round the whole laid-out grid.
 A search and its listing, facet counts and the three toggles are one pass
 over those columns, and a sort compares precomputed keys, exactly past 2^53
 on a tie; at the default budget's largest Run (about 380,000 observations)
@@ -793,8 +795,11 @@ inserts no line: with the list open the first ⌘↩ closes it and the next runs
 Its completion sources (`withoutWordAsTyped`) never offer the word as typed —
 a keyword or unquoted name ignoring case, a quoted name exactly — and a word
 typed out in full as a keyword or a schema name offers only options that go
-on from it, also while the reader types on, so a finished word leaves no list
-open unless one goes on from it (`DESC`, `DESCRIBE`). ⌘F stays CodeMirror's. A
+on from what is typed before the caret (`DESC`, `DESCRIBE`; `"Fare`,
+`"Fare_Amount"`) or write it otherwise (a column `Open`, which unquoted SQL
+reads as `open`, as `"Open"`), also while the reader types on, so a finished
+word leaves no list open unless one of those remains. Ctrl-Space keeps every
+option but the word as typed. ⌘F stays CodeMirror's. A
 view marks its own search with `data-run-view-search` (the Plan Map's field),
 and ⌘F or `/` (outside a text field) focuses the one around the focus, else the
 first, in the active Run Tab's panel.

@@ -131,7 +131,8 @@ Keys yield to IME composition and to a component that handled them; an open
 dialog, menu or popover — the SQL editor's completion list too, while it is
 in view — takes them and the Query menu's entries, ⌘. closing it as Escape;
 the first ⌘↩ or Run closes the completion list and the next runs, a word
-typed out in full leaves no list open unless an option goes on from it, and
+typed out in full leaves no list open unless an option goes on from it or
+quotes it (a column `Open` as `"Open"`), and
 Back/Forward keep working with the list open. The macOS Query
 menu lists the same commands with Edit SQL and Use this SQL, enabled or greyed
 by the frontmost window's active Tab; keys act in the window they are pressed

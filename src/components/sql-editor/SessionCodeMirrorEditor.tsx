@@ -286,9 +286,21 @@ function writesWordAsTyped(option: Completion, typed: string): boolean {
   return !/["`[\]]/u.test(written) && written.toLowerCase() === typed.toLowerCase();
 }
 
-/** An option that goes on from the typed word: `DESCRIBE` from `DESC`. */
-function continuesWord(option: Completion, typed: string): boolean {
-  return option.label.length > typed.length && option.label.toLowerCase().startsWith(typed.toLowerCase());
+/**
+ * An option that goes on from what is typed before the caret: `DESCRIBE`
+ * from `DESC`, `"Fare_Amount"` from `"Fare` (closing quote not counted).
+ */
+function continuesWord(option: Completion, before: string): boolean {
+  return option.label.length > before.length && option.label.toLowerCase().startsWith(before.toLowerCase());
+}
+
+/**
+ * An option that names the typed word but writes it otherwise: `Open`, a
+ * column that must be quoted, offered as `"Open"` where `Open` is typed —
+ * unquoted, SQL would read it as `open`.
+ */
+function rewritesWord(option: Completion, typed: string): boolean {
+  return option.label.toLowerCase() === typed.toLowerCase() && writtenText(option) !== typed;
 }
 
 /** Every option a source lists, asked explicitly where nothing is typed. */
@@ -331,30 +343,37 @@ function stillValid(validFor: CompletionResult["validFor"], state: EditorState, 
 
 /**
  * One source's result without the options that would leave the typed word
- * as it is and, once the word is finished, without those that do not go on
- * from it; narrowed again as the reader types on while the result still
- * holds, where CodeMirror would otherwise reuse its options as they were.
+ * as it is and, once the word is finished, without those that neither go on
+ * from it nor write it otherwise; narrowed again as the reader types on while
+ * the result still holds, where CodeMirror would otherwise reuse its options
+ * as they were. A request made explicitly (Ctrl-Space) keeps every option
+ * but the word as typed, for as long as its result holds.
  */
 function narrowedResult(
   original: CompletionResult,
   finished: (typed: string) => boolean,
+  explicit: boolean,
   state: EditorState,
-  from: number,
-  to: number,
+  span: { readonly from: number; readonly to: number; readonly caret: number },
 ): CompletionResult {
+  const { from, to, caret } = span;
+  // The word as completion replaces it, a closing quote after the caret
+  // included, and the part of it typed before the caret.
   const typed = state.sliceDoc(from, to);
-  const done = finished(typed);
+  const before = state.sliceDoc(from, Math.min(caret, to));
+  const done = !explicit && finished(typed);
   return {
     ...original,
     from,
     to: original.to === undefined ? undefined : to,
     options: original.options.filter((option) => (
-      !writesWordAsTyped(option, typed) && (!done || continuesWord(option, typed))
+      !writesWordAsTyped(option, typed)
+      && (!done || continuesWord(option, before) || rewritesWord(option, typed))
     )),
     validFor: undefined,
     update: (_current, nextFrom, nextTo, context) => (
       stillValid(original.validFor, context.state, nextFrom, nextTo)
-        ? narrowedResult(original, finished, context.state, nextFrom, nextTo)
+        ? narrowedResult(original, finished, explicit, context.state, { from: nextFrom, to: nextTo, caret: context.pos })
         : null
     ),
   };
@@ -364,10 +383,12 @@ function narrowedResult(
  * A completion source that never keeps the list open on a word as it is
  * already typed (the owner's decision of 2026-10-18 on #658). It never offers
  * the typed word itself, and a finished word (`sqlWordFinished`) offers only
- * what goes on from it: CodeMirror's matching keeps any option holding the
- * word's letters in order, so `data` in `SELECT * FROM data` would otherwise
- * keep `CURRENT_DEFAULT_TRANSFORM_GROUP` open, and `ASC` a `passenger_count`.
- * `DESC` still offers `DESCRIBE`; a half-typed `d` keeps every option it had.
+ * what goes on from it or writes it otherwise: CodeMirror's matching keeps
+ * any option holding the word's letters in order, so `data` in
+ * `SELECT * FROM data` would otherwise keep `CURRENT_DEFAULT_TRANSFORM_GROUP`
+ * open, and `ASC` a `passenger_count`. `DESC` still offers `DESCRIBE`, `Open`
+ * a column's `"Open"`, `"Fare` a `"Fare_Amount"`; a half-typed `d` keeps
+ * every option it had, and Ctrl-Space every option but the word as typed.
  * Every source of the editor is wrapped: the schema's, the keywords' and the
  * draft's own words.
  */
@@ -377,7 +398,9 @@ export function withoutWordAsTyped(
 ): CompletionSource {
   return (context) => {
     const narrow = (result: CompletionResult | null) => (
-      result && narrowedResult(result, finished, context.state, result.from, result.to ?? context.pos)
+      result && narrowedResult(result, finished, context.explicit, context.state, {
+        from: result.from, to: result.to ?? context.pos, caret: context.pos,
+      })
     );
     const result = source(context);
     return result instanceof Promise ? result.then(narrow) : narrow(result);

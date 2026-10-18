@@ -55,8 +55,11 @@ interfaces are still experimental.
     Cancel Run close it as Escape does. A word typed out in full no longer
     keeps the list open: no completion source offers the word as typed, and
     a keyword or schema name typed in full offers only options that go on
-    from it, so `SELECT * FROM data` runs on the first ⌘↩ and
-    `… ORDER BY trip_id DESC`, which still offers DESCRIBE, on the second.
+    from it or write it otherwise, so `SELECT * FROM data` runs on the first
+    ⌘↩ and `… ORDER BY trip_id DESC`, which still offers DESCRIBE, on the
+    second, while a column `Open` typed so still offers `"Open"` (unquoted,
+    SQL reads `open`) and `"Fare` still offers `"Fare_Amount"`; Ctrl-Space
+    keeps every option but the word as typed.
     Back and Forward keep working with the list open, as #658 left them, and
     an editor they put away keeps no open list. A list CodeMirror parks out
     of sight, with the caret scrolled away, takes no key.
@@ -66,10 +69,13 @@ interfaces are still experimental.
     partitions drew all 192,064 cells and now draws about a thousand, every
     one still reachable by scrolling and by the keys. A label value is
     written over every few columns from the first — as few as the longest
-    value needs, at most eight, each head cut short at the next — so every
-    view of the grid reads its heads, where a wide grid had one every few
-    thousand pixels; the focus ring goes round the cells' scroller, where the
-    ring round the whole 45,000 px grid showed only at its far edges.
+    value needs, at most eight, a longer value cut in its middle so file
+    names sharing a start still differ (`rep…0008.parquet`) — so every view
+    of the grid reads its heads, where a wide grid had one every few
+    thousand pixels; a head the view starts inside is drawn from the
+    partition heads' edge, whole or not at all, never a stray last digit. The
+    focus ring goes round the cells' scroller, where the ring round the whole
+    45,000 px grid showed only at its far edges.
   - A label list is its labels' names and values, never their `name=value`
     text: names and values holding `, `, `=`, quotes, control characters or
     nothing no longer make two lists one, which had marked false repeats

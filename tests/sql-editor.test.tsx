@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { acceptCompletion, CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
+import { acceptCompletion, CompletionContext, completionStatus, startCompletion, type CompletionResult } from "@codemirror/autocomplete";
 import { sql, StandardSQL } from "@codemirror/lang-sql";
 import { EditorState, type Transaction } from "@codemirror/state";
-import type { EditorView } from "@codemirror/view";
+import { EditorView } from "@codemirror/view";
+import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   SqlEditor,
@@ -22,6 +23,7 @@ import {
   type SqlCompletionSchema,
 } from "../src/components/sql-editor/sqlCompletionModel";
 import viteConfig from "../vite.config";
+import { mountReactDom } from "./reactDomFixture";
 
 describe("SQL editor", () => {
   test("tokenizes SQL for presentation without changing the submitted draft", () => {
@@ -182,5 +184,119 @@ describe("SQL editor", () => {
       "@codemirror/state",
       "@codemirror/view",
     ]);
+  });
+});
+
+/**
+ * The completion list on a word typed out in full (the owner's decision of
+ * 2026-10-18 on #658), in the real editor: a finished word keeps no list of
+ * its own, but never at the cost of a name it must be written otherwise, or
+ * of a quoted name that goes on from it, and Ctrl-Space keeps every option.
+ */
+describe("the completion list on a finished word", () => {
+  // Columns as OHLC- or CSV-derived Parquet names them: keyword names in mixed case.
+  const completion: SqlCompletionSchema = {
+    fields: ["Open", "Close", "Count", "count_total", "discount", "Fare", "Fare_Amount", "vendor_id"],
+    tables: [],
+  };
+  const until = async (done: () => boolean) => {
+    for (let wait = 0; wait < 80 && !done(); wait += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+  };
+
+  async function editorWith(draft: string) {
+    await preloadSqlEditor();
+    const dom = await mountReactDom(
+      <SqlEditor documentId="finished-word" ariaLabel="SQL query" value={draft} completion={completion} onChange={() => {}} />,
+    );
+    const view = EditorView.findFromDOM(dom.container.querySelector<HTMLElement>(".cm-content")!)!;
+    view.focus();
+    const options = () => [...dom.container.querySelectorAll(".cm-completionLabel")].map((label) => label.textContent);
+    /** Puts the caret at `caret` (the end by default) and types there as a reader does. */
+    const type = async (text: string, caret = view.state.doc.length) => {
+      await act(async () => { view.dispatch({ selection: { anchor: caret } }); });
+      for (const character of text) {
+        await act(async () => {
+          const at = view.state.selection.main.head;
+          view.dispatch({ changes: { from: at, insert: character }, selection: { anchor: at + 1 }, userEvent: "input.type" });
+        });
+      }
+      await act(async () => { await until(() => completionStatus(view.state) !== "pending"); });
+    };
+    /** Asks for completions at the end of the draft, as Ctrl-Space does. */
+    const askExplicitly = async () => {
+      await act(async () => {
+        view.dispatch({ selection: { anchor: view.state.doc.length } });
+        startCompletion(view);
+        await until(() => completionStatus(view.state) === "active");
+      });
+    };
+    return { dom, view, options, type, askExplicitly };
+  }
+
+  test("a keyword-named column typed out in full still offers the quoting its name needs", async () => {
+    const editor = await editorWith("SELECT Ope");
+    try {
+      await editor.type("n");
+      // Unquoted, `Open` is read as `open`: the list keeps the column, written `"Open"`.
+      expect(completionStatus(editor.view.state)).toBe("active");
+      expect(editor.options()).toEqual(["Open"]);
+      // CodeMirror takes no acceptance in a just-opened list's first 75 ms.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        expect(acceptCompletion(editor.view)).toBe(true);
+      });
+      expect(editor.view.state.doc.toString()).toBe('SELECT "Open"');
+    } finally { await editor.dom.dispose(); }
+  });
+
+  test("Ctrl-Space on a finished word keeps every option but the word as typed", async () => {
+    const editor = await editorWith("SELECT * FROM data WHERE count");
+    try {
+      await editor.askExplicitly();
+      const options = editor.options();
+      expect(options).toContain("Count");
+      expect(options).toContain("count_total");
+      expect(options).toContain("discount");
+      expect(options).not.toContain("COUNT");
+    } finally { await editor.dom.dispose(); }
+    // Typed, rather than asked for, the same word offers what goes on from it and the column it
+    // names otherwise, but not a name that merely holds its letters.
+    const typed = await editorWith("SELECT * FROM data WHERE coun");
+    try {
+      await typed.type("t");
+      expect(typed.options()).toEqual(expect.arrayContaining(["Count", "count_total"]));
+      expect(typed.options()).not.toContain("discount");
+      expect(typed.options()).not.toContain("COUNT");
+    } finally { await typed.dom.dispose(); }
+  });
+
+  test("a quoted name typed out in full still offers the quoted names that go on from it", async () => {
+    // The closing quote is already there, as closeBrackets puts it, after the caret.
+    const editor = await editorWith('SELECT "Far"');
+    try {
+      await editor.type("e", 'SELECT "Far'.length);
+      expect(editor.view.state.doc.toString()).toBe('SELECT "Fare"');
+      expect(completionStatus(editor.view.state)).toBe("active");
+      expect(editor.options()).toEqual(['"Fare_Amount"']);
+      await editor.askExplicitly();
+      expect(editor.options()).toContain('"Fare_Amount"');
+    } finally { await editor.dom.dispose(); }
+  });
+
+  test("a finished word with nothing to go on to or rewrite still leaves no list open", async () => {
+    const editor = await editorWith("SELECT * FROM dat");
+    try {
+      await editor.type("a");
+      expect(completionStatus(editor.view.state)).toBeNull();
+      // `close` is a keyword and `Close` a column: typed so, it is offered as `"Close"`, and only that.
+      await editor.type(" ORDER BY Clos");
+      expect(editor.options()).toContain("Close");
+      await editor.type("e");
+      expect(editor.options()).toEqual(["Close"]);
+      // Typed as the column is read unquoted, there is nothing left to offer.
+      await act(async () => { editor.view.dispatch({ changes: { from: 0, to: editor.view.state.doc.length, insert: "SELECT * FROM data ORDER BY vendor_i" } }); });
+      await editor.type("d");
+      expect(completionStatus(editor.view.state)).toBeNull();
+    } finally { await editor.dom.dispose(); }
   });
 });
