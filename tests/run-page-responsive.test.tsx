@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { act } from "react";
 import { RunPage } from "../src/components/run/RunPage";
+import { useVirtualWindow } from "../src/components/run/profile/ProfileGrid";
 import {
   RUN_HEAD_STEPS,
   RUN_SQL_STEPS,
@@ -132,6 +133,12 @@ describe("the Run page's bands are the page's own", () => {
     expect(origin).toMatch(new RegExp(`\\.plan-pane__origin-label \\{ ${visuallyHidden.source}`));
     const map = stylesheet.match(/@container plan-map \(max-width: 410px\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
     expect(map).toMatch(new RegExp(`\\.plan-map-path__title \\{ ${visuallyHidden.source}`));
+  });
+
+  test("a narrow Profile tree row drops whole, onto a hidden line, the id and repeat mark and then the share's percent", () => {
+    expect(rule(".run-page .profile-tree__kind")).toBe(" flex-wrap: wrap; align-content: flex-start; max-height: 18px; row-gap: 18px; ");
+    expect(rule(".run-page .profile-tree__reading > .profile-tree__share"))
+      .toBe(" flex-wrap: wrap; align-content: flex-start; row-gap: 15px; overflow: hidden; ");
   });
 
   test("a strip that scrolls its controls fades the edge with more beyond it, where the engine can say so", () => {
@@ -296,4 +303,41 @@ test("Use this SQL leaving the page hands keyboard focus to Edit SQL beside it",
     expect(layout.dataset.giveWay).toBe("use");
     expect(document.activeElement).toBe(buttonNamed(dom.container, "Edit SQL"));
   } finally { await dom.dispose(); }
+});
+
+test("Profile's virtual window keeps one reveal while its Pane resizes, so a selection is not revealed again", async () => {
+  const observers = resizeObservers();
+  const reveals: Array<(index: number) => void> = [];
+  function Probe() {
+    const frame = useVirtualWindow(100, 44);
+    reveals.push(frame.reveal);
+    return <div ref={frame.ref} className="probe" />;
+  }
+  const dom = await mountReactDom(<Probe />, { ResizeObserver: observers.ResizeObserver });
+  try {
+    const element = dom.container.querySelector<HTMLElement>(".probe")!;
+    let height = 300;
+    Object.defineProperty(element, "clientHeight", { configurable: true, get: () => height });
+    await observers.resize();
+    const settled = reveals.at(-1);
+    const renders = reveals.length;
+    height = 260;
+    await observers.resize();
+    // The window drew again for its new height, with the same reveal: the
+    // tree's effect that reveals its selection on `reveal` does not run again.
+    expect(reveals.length).toBeGreaterThan(renders);
+    expect(reveals.at(-1)).toBe(settled);
+  } finally { await dom.dispose(); }
+});
+
+test("a narrow page folds Profile's inspector: one-line bar and label, a lower tree and reading", () => {
+  const narrow = band("(width < 760px)");
+  expect(narrow).toContain(".run-page .profile-operators { grid-template-rows: minmax(96px, 34%) minmax(0, 1fr); }");
+  expect(narrow).toContain(".run-page .profile-operators__tree > .profile-toolbar { flex-wrap: nowrap; }");
+  expect(narrow).toContain(".run-page .profile-inspector__bar { flex-wrap: nowrap; }");
+  expect(narrow).toContain(".run-page .profile-inspector__label:not(:focus) { padding-block: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }");
+  expect(narrow).toContain(".run-page .profile-drawer--inspector { max-height: 30%; }");
+  // The heat cells' ring is drawn inside their grid, over its sticky heads.
+  expect(rule(".run-page .profile-heat__grid:focus-visible")).toContain("outline: 0");
+  expect(rule(".run-page .profile-heat__grid:focus-visible::after")).toContain("inset: 0; z-index: 3; border: 2px solid var(--focus-ring)");
 });

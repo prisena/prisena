@@ -927,11 +927,20 @@ Tabs and actions, keyboard focus scrolled clear of it, its view keeping
 100px; a page without evidence flows and scrolls with its actions first.
 Profile keeps a 240px reading surface, as Plan's Map and Raw do, scrolling
 inside its view on a shorter page, and an inspector shorter than its head and
-bar scrolls as a whole. Plan's toolbar follows its Pane, not the Window: four
-phases and the view's controls need about 1,040px on one row, so below a
-1,080px Plan Pane the phases take a row of their own and the controls the
-next; beside the phases the controls keep their width and the phases give the
-room first. Below 360px the evidence's origin is its dot, its words kept as
+bar scrolls as a whole. Below 760px, where the tree sits over the inspector,
+the tree's toolbar and the inspector's bar keep one line each, the
+operator's label folds to one line (whole on keyboard focus and in hover),
+and the tree takes 34% of the height and a reading 30% of the inspector's, so
+beside both Side Bars the inspector's body keeps 96px or more; a resized Pane
+no longer scrolls the tree back to its selection. A narrow tree row drops
+whole, onto a hidden line, what its label cannot hold: its reading's rows and
+summed time, then, once its name has ellipsized, the operator's id and repeat
+mark, and last its share's percent beside the bar, each kept in its row's
+hover; the heat cells' focus ring is drawn inside their grid. Plan's toolbar
+follows its Pane, not the Window: four phases and the view's controls need
+about 1,040px on one row, so below a 1,080px Plan Pane the phases take a row
+of their own and the controls the next; beside the phases the controls keep
+their width and the phases give the room first. Below 360px the evidence's origin is its dot, its words kept as
 its name and leading its hover, and below a 410px Map its path's title gives
 way, kept as the path's name and its hover. Readings that ellipsize keep
 their whole words in hover: phases, coverage lines, the Map's status, the

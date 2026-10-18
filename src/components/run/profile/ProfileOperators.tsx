@@ -216,7 +216,10 @@ function TreeRow({ id, model, row, top, selected, search, drawn, onSelect }: {
       <span className="profile-tree__indent" style={{ width: Math.min(row.depth, 16) * 14 }} aria-hidden="true" />
       <span className="plan-node-symbol" aria-hidden="true"><OperatorGlyph /></span>
       <span className="profile-tree__label">
-        <span className="profile-tree__kind">
+        {/* Narrow, the id and the repeat mark give way whole after the name ellipsizes. */}
+        <span className="profile-tree__kind"
+          title={[`${operator.nativeKind} #${operator.instance}`, row.repeat ? t("profile.treeRepeat") : null]
+            .filter((part) => part !== null).join(" · ")}>
           <span className="profile-tree__name">{operator.nativeKind}</span>
           <span className="profile-operator__id">{`#${operator.instance}`}</span>
           {row.repeat && <span className="profile-chip" title={t("profile.treeRepeatHint")}>{t("profile.treeRepeat")}</span>}
@@ -281,7 +284,8 @@ function Inspector({ model, instance, onShowInPlan, disclosure, onDisclosure, pa
           <button type="button" className="control-button" onClick={() => onShowInPlan(instance)}>{t("plan.showInPlan")}</button>
         )}
       </header>
-      <code className="profile-inspector__label">{operator.nativeLabel.trimEnd()}</code>
+      {/* A narrow page folds it to one line, whole on focus and in hover. */}
+      <code className="profile-inspector__label" tabIndex={0} title={operator.nativeLabel.trimEnd()}>{operator.nativeLabel.trimEnd()}</code>
       {operator.implicit && <p className="profile-inspector__note">{t("plan.profileImplicitOperator")}</p>}
       <div className="profile-inspector__bar">
         <div className="segmented-control" role="group" aria-label={t("profile.inspectorToggleAria")}>

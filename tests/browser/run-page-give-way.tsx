@@ -304,6 +304,13 @@ function readPage(pane: HTMLElement): PageReading {
       // A scroller holds what passes its edge; a clip may pass a glyph's slack.
       const above = /auto|scroll/.test(style.overflowY) ? beyond : box.top < top - GLYPH_SLACK || box.bottom > bottom + GLYPH_SLACK;
       if (!before && !after && !above) continue;
+      // Wholly outside a clip, a word gave way (a row that drops what does not
+      // fit onto its hidden next line): its whole must stay in hover.
+      const outside = box.right <= left + 0.5 || box.left >= right - 0.5 || box.bottom <= top + 0.5 || box.top >= bottom - 0.5;
+      if (outside && !/auto|scroll/.test(style.overflowX + style.overflowY)) {
+        if (!inHover(host, text)) reading.clipped.push(`${label} gave way with no hover`);
+        break;
+      }
       if (before || after) {
         if (/auto|scroll/.test(style.overflowX)) {
           // A grid, a tree, a map or a reading scrolls its data; that is no cut.
@@ -633,6 +640,60 @@ async function stuck() {
   check(problems.length === 0, `a failed Run's short page keeps focus clear of its stuck Tabs and actions, one surface${problems.length ? `\n  ${problems.join("\n  ")}` : ""}`);
 }
 
+/**
+ * Profile on a narrow page (#656 scenario 37 beside both Side Bars, and the
+ * minimum Window): the inspector's bar keeps one line, its label folds to
+ * one, and its body keeps at least 96px, a reading open or not.
+ */
+async function profileNarrow() {
+  const variant = VARIANTS.find((each) => each.key === "succeeded")!;
+  const sizes = [{ width: 278, height: 557 }, { width: 342, height: 147 }];
+  show(variant, "profile", sizes);
+  await settle();
+  const problems: string[] = [];
+  const read = (moment: string) => {
+    for (const size of sizes) {
+      const pane = fixture.querySelector<HTMLElement>(`[data-case="${size.width}x${size.height}"]`)!;
+      const height = (selector: string) => pane.querySelector(selector)?.getBoundingClientRect().height ?? 0;
+      const bar = pane.querySelector<HTMLElement>(".profile-inspector__bar")!;
+      const kids = [...bar.children].filter((child) => drawn(child, pane)).map((child) => child.getBoundingClientRect());
+      const top = Math.min(...kids.map((kid) => kid.top));
+      const shortest = Math.min(...kids.map((kid) => kid.height));
+      if (kids.some((kid) => kid.top - top > shortest * 0.6)) problems.push(`${size.width}×${size.height} ${moment}: the inspector's bar takes more than one row`);
+      if (height(".profile-inspector__label") > 30) problems.push(`${size.width}×${size.height} ${moment}: the label is ${Math.round(height(".profile-inspector__label"))}px`);
+      if (height(".profile-inspector__body") < 95.5) problems.push(`${size.width}×${size.height} ${moment}: the body is ${Math.round(height(".profile-inspector__body"))}px`);
+    }
+  };
+  read("closed");
+  for (const pane of fixture.querySelectorAll<HTMLElement>(".fixture-pane")) pane.querySelector<HTMLElement>(".profile-strip__cell")?.click();
+  await settle();
+  const opened = fixture.querySelectorAll(".profile-drawer--inspector").length;
+  read("with a reading");
+  check(opened === sizes.length && problems.length === 0,
+    `a narrow page's Profile inspector keeps one bar row, a folded label and a 96px body, a reading open or not${problems.length ? `\n  ${problems.join("\n  ")}` : ""}`);
+}
+
+/** A Pane that resizes leaves the Operators tree where the reader scrolled it. */
+async function treeStays() {
+  const variant = VARIANTS.find((each) => each.key === "succeeded")!;
+  show(variant, "profile", [{ width: 278, height: 557 }]);
+  await settle();
+  const pane = fixture.querySelector<HTMLElement>(".fixture-pane")!;
+  const tree = pane.querySelector<HTMLElement>(".profile-tree")!;
+  // Scrolled to the top, the hottest operator, selected on open, is out of view.
+  tree.scrollTop = 0;
+  await settle();
+  const selected = pane.querySelector<HTMLElement>(".profile-tree__row.is-selected");
+  const away = selected === null || selected.getBoundingClientRect().top >= tree.getBoundingClientRect().bottom;
+  const before = tree.scrollTop;
+  pane.style.height = "500px";
+  await settle();
+  pane.style.height = "557px";
+  await settle();
+  check(away && tree.scrollTop === before,
+    `a resized Pane leaves the Operators tree at the reader's scroll, its selection out of view (${before} → ${tree.scrollTop})`);
+}
+
 function summary(): string[] {
   const lines = [`Summary (W wrapped, C clipped, R a band rule broken; - - - is whole): ${TABLE_SIZES.join(" ")}`];
   for (const [key, row] of table) lines.push(`${key.padEnd(30)} ${TABLE_SIZES.map((size) => (row.get(size) ?? "   ").padEnd(size.length)).join(" ")}`);
@@ -682,6 +743,8 @@ if (params.has("visual")) {
     await givenBack();
     await halo();
     await stuck();
+    await profileNarrow();
+    await treeStays();
     report.dataset.result = failures.length === 0 ? "passed" : "failed";
     report.textContent = [...passed, ...failures, "", ...summary()].join("\n");
   } catch (error) {

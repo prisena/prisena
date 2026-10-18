@@ -38,7 +38,15 @@ interfaces are still experimental.
     own strip, as Plan's phases and Profile's facets did, and the edge with
     more beyond it now fades (an owner-visible assumption).
   - Profile keeps a 240px surface, as Plan's Map and Raw do, scrolling inside
-    its view rather than cutting its inspector's head and bar. Plan's toolbar
+    its view rather than cutting its inspector's head and bar. On a narrow
+    page the tree's toolbar and the inspector's bar keep one line each, the
+    operator's label folds to one line, whole on focus and in hover, and the
+    tree and a reading take less of the height, so the inspector's body keeps
+    room beside both Side Bars. A narrow tree row drops whole the operator's
+    id and repeat mark once its name has ellipsized, then its share's percent,
+    instead of cutting them; its hover keeps them. Resizing the Pane no longer
+    scrolls the tree back to its selected operator, and the heat cells' focus
+    ring is drawn inside their grid, never cut at its edge. Plan's toolbar
     follows its Pane rather than the Window: below a 1,080px Plan Pane, where
     four phases and the controls no longer fit one row, the phases take a row
     of their own; beside them the controls keep their width. Below 360px the
