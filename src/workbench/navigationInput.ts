@@ -46,6 +46,13 @@ export function navigationPointerDirection(button: number): NavigationDirection 
  */
 export type KeyboardShortcutYield = "composing" | "handled" | "overlay";
 
+/**
+ * What an open overlay is (#658 Q5): a dialog, menu or popover (`surface`),
+ * or the SQL editor's open completion list. Back/Forward yield to a surface
+ * only, as #658 kept them unchanged; the Query keys yield to both.
+ */
+export type ShortcutOverlay = "surface" | "completionList";
+
 export function keyboardShortcutYield(
   event: Pick<KeyboardEvent, "isComposing" | "keyCode" | "defaultPrevented">,
   state: Pick<NavigationInputState, "overlayOpen" | "composing">,

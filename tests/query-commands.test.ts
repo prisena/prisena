@@ -191,10 +191,25 @@ describe("Query key decisions", () => {
   });
 
   test("an open dialog, menu or popover takes the key: ⌘. closes it and nothing acts behind it", () => {
-    expect(decideQueryKey("cancelRun", "overlay", everything)).toEqual({ preventDefault: true, dismissOverlay: true, command: null });
-    for (const command of ["run", "results", "plan", "profile"] as const) {
-      expect(decideQueryKey(command, "overlay", everything)).toEqual({ preventDefault: true, dismissOverlay: false, command: null });
+    for (const overlay of ["surface", null] as const) {
+      expect(decideQueryKey("cancelRun", "overlay", everything, overlay)).toEqual({ preventDefault: true, dismissOverlay: true, command: null });
+      for (const command of ["run", "results", "plan", "profile"] as const) {
+        expect(decideQueryKey(command, "overlay", everything, overlay)).toEqual({ preventDefault: true, dismissOverlay: false, command: null });
+      }
     }
+  });
+
+  test("the SQL editor's open completion list takes the key: ⌘↩ and ⌘. close it, and nothing acts behind it", () => {
+    for (const command of ["run", "cancelRun"] as const) {
+      expect(decideQueryKey(command, "overlay", everything, "completionList"))
+        .toEqual({ preventDefault: true, dismissOverlay: true, command: null });
+    }
+    for (const command of ["results", "plan", "profile"] as const) {
+      expect(decideQueryKey(command, "overlay", everything, "completionList"))
+        .toEqual({ preventDefault: true, dismissOverlay: false, command: null });
+    }
+    // The IME's composition still keeps the key from the list.
+    expect(decideQueryKey("run", "composing", everything, "completionList")).toEqual({ preventDefault: false, dismissOverlay: false, command: null });
   });
 
   test("act where offered and keep the key from the native accelerator either way", () => {
@@ -203,16 +218,22 @@ describe("Query key decisions", () => {
   });
 
   test("a menu command follows its key's scope, the IME's composition and the overlay's claim", () => {
-    const idle = { overlayOpen: false, composing: false };
+    const idle = { overlay: null, composing: false };
     expect(decideQueryMenuCommand("editSql", idle, everything)).toEqual({ dismissOverlay: false, command: "editSql" });
     expect(decideQueryMenuCommand("editSql", idle, nothing)).toEqual({ dismissOverlay: false, command: null });
-    const overlay = { overlayOpen: true, composing: false };
-    expect(decideQueryMenuCommand("cancelRun", overlay, everything)).toEqual({ dismissOverlay: true, command: null });
-    expect(decideQueryMenuCommand("run", overlay, everything)).toEqual({ dismissOverlay: false, command: null });
+    const surface = { overlay: "surface", composing: false } as const;
+    expect(decideQueryMenuCommand("cancelRun", surface, everything)).toEqual({ dismissOverlay: true, command: null });
+    expect(decideQueryMenuCommand("run", surface, everything)).toEqual({ dismissOverlay: false, command: null });
+    // Run's first choice with the completion list open closes the list, as ⌘↩ does.
+    const list = { overlay: "completionList", composing: false } as const;
+    expect(decideQueryMenuCommand("run", list, everything)).toEqual({ dismissOverlay: true, command: null });
+    expect(decideQueryMenuCommand("cancelRun", list, everything)).toEqual({ dismissOverlay: true, command: null });
     // A key the input method took cannot act through its accelerator either.
     for (const command of ["run", "cancelRun"] as const) {
-      expect(decideQueryMenuCommand(command, { overlayOpen: true, composing: true }, everything))
-        .toEqual({ dismissOverlay: false, command: null });
+      for (const overlay of ["surface", "completionList"] as const) {
+        expect(decideQueryMenuCommand(command, { overlay, composing: true }, everything))
+          .toEqual({ dismissOverlay: false, command: null });
+      }
     }
   });
 });

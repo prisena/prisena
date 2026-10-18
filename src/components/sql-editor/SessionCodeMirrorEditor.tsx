@@ -4,8 +4,12 @@ import {
   autocompletion,
   closeBrackets,
   closeBracketsKeymap,
+  closeCompletion,
+  CompletionContext,
   completionKeymap,
   ifNotIn,
+  type Completion,
+  type CompletionResult,
   type CompletionSource,
 } from "@codemirror/autocomplete";
 import {
@@ -100,10 +104,11 @@ export const sqlCompletionAcceptanceKeymap: readonly KeyBinding[] = [
  * ⌘↩ is Run (#658 Q1). The editor binds nothing to it: `defaultKeymap`'s
  * Mod-Enter, which inserts a blank line, is left out, so the key reaches the
  * Workbench's Query input unhandled and that input both runs and keeps the
- * newline out. While the completion list is open it is a popover that has
- * the keys (#658 Q2, Q5; `workbenchOverlays`): ⌘↩, and the Query menu's Run,
- * do nothing behind it, and ⌘. closes it as Escape does. ⌘F stays
- * CodeMirror's own find.
+ * newline out. While the completion list is open it has the keys as a
+ * popover does (#658 Q2, Q5; `workbenchOverlays`): the first ⌘↩, or the
+ * Query menu's Run, closes it and runs nothing, the next runs, and ⌘. closes
+ * it as Escape does. A word typed out in full leaves no list open
+ * (`withoutWordAsTyped`). ⌘F stays CodeMirror's own find.
  */
 const RUN_KEY = "Mod-Enter";
 
@@ -169,6 +174,9 @@ export function SessionCodeMirrorEditor({
     views.set(documentId, view);
     focusPending(documentId);
     return () => {
+      // Put away — by Back or Forward too, which a completion list does not
+      // hold back — an editor keeps its draft and history, never an open list.
+      closeCompletion(view);
       if (releasedDocuments.has(documentId)) documents.delete(documentId);
       else documents.set(documentId, view.state);
       callbacks.delete(documentId);
@@ -258,6 +266,124 @@ export function sqlSchemaCompletionSource(completion: SqlCompletionSchema): Comp
   };
 }
 
+/** What accepting an option writes, or `null` when an apply function decides. */
+function writtenText(option: Completion): string | null {
+  if (typeof option.apply === "function") return null;
+  return option.apply ?? option.label;
+}
+
+const QUOTED = /^"(.*)"$/su;
+
+/**
+ * Whether accepting an option would leave the typed word as it is: it writes
+ * that word — a keyword or an unquoted name ignoring case, as SQL reads them;
+ * a quoted name exactly.
+ */
+function writesWordAsTyped(option: Completion, typed: string): boolean {
+  const written = writtenText(option);
+  if (written === null) return false;
+  if (written === typed) return true;
+  return !/["`[\]]/u.test(written) && written.toLowerCase() === typed.toLowerCase();
+}
+
+/** An option that goes on from the typed word: `DESCRIBE` from `DESC`. */
+function continuesWord(option: Completion, typed: string): boolean {
+  return option.label.length > typed.length && option.label.toLowerCase().startsWith(typed.toLowerCase());
+}
+
+/** Every option a source lists, asked explicitly where nothing is typed. */
+function everyOption(source: CompletionSource): readonly Completion[] {
+  const listed = source(new CompletionContext(EditorState.create(), 0, true));
+  return listed !== null && !(listed instanceof Promise) ? listed.options : [];
+}
+
+/** The keywords, types and functions the editor completes, folded as SQL reads them. */
+let sqlKeywordWords: ReadonlySet<string> | null = null;
+
+function sqlKeywords(): ReadonlySet<string> {
+  sqlKeywordWords ??= new Set(everyOption(keywordCompletionSource(PrisenaSQL, true))
+    .map((option) => option.label.toLowerCase()));
+  return sqlKeywordWords;
+}
+
+/**
+ * Whether a typed word is finished: typed out in full as a keyword, or as a
+ * name of the Session's schema — a table, a column or a member — as SQL reads
+ * it, an unquoted name folded to lower case and a quoted one exactly.
+ */
+export function sqlWordFinished(completion: SqlCompletionSchema): (typed: string) => boolean {
+  const names = new Set(sqlSchemaNames(completion).flatMap((name) => name.split(".")));
+  return (typed) => {
+    const quoted = QUOTED.exec(typed)?.[1];
+    if (quoted !== undefined) return names.has(quoted);
+    const folded = typed.toLowerCase();
+    return folded !== "" && (sqlKeywords().has(folded) || names.has(folded));
+  };
+}
+
+function stillValid(validFor: CompletionResult["validFor"], state: EditorState, from: number, to: number): boolean {
+  if (!validFor) return false;
+  const text = state.sliceDoc(from, to);
+  if (typeof validFor === "function") return validFor(text, from, to, state);
+  const { source, flags } = validFor;
+  return new RegExp(`${source.startsWith("^") ? "" : "^"}(?:${source})${source.endsWith("$") ? "" : "$"}`, flags).test(text);
+}
+
+/**
+ * One source's result without the options that would leave the typed word
+ * as it is and, once the word is finished, without those that do not go on
+ * from it; narrowed again as the reader types on while the result still
+ * holds, where CodeMirror would otherwise reuse its options as they were.
+ */
+function narrowedResult(
+  original: CompletionResult,
+  finished: (typed: string) => boolean,
+  state: EditorState,
+  from: number,
+  to: number,
+): CompletionResult {
+  const typed = state.sliceDoc(from, to);
+  const done = finished(typed);
+  return {
+    ...original,
+    from,
+    to: original.to === undefined ? undefined : to,
+    options: original.options.filter((option) => (
+      !writesWordAsTyped(option, typed) && (!done || continuesWord(option, typed))
+    )),
+    validFor: undefined,
+    update: (_current, nextFrom, nextTo, context) => (
+      stillValid(original.validFor, context.state, nextFrom, nextTo)
+        ? narrowedResult(original, finished, context.state, nextFrom, nextTo)
+        : null
+    ),
+  };
+}
+
+/**
+ * A completion source that never keeps the list open on a word as it is
+ * already typed (the owner's decision of 2026-10-18 on #658). It never offers
+ * the typed word itself, and a finished word (`sqlWordFinished`) offers only
+ * what goes on from it: CodeMirror's matching keeps any option holding the
+ * word's letters in order, so `data` in `SELECT * FROM data` would otherwise
+ * keep `CURRENT_DEFAULT_TRANSFORM_GROUP` open, and `ASC` a `passenger_count`.
+ * `DESC` still offers `DESCRIBE`; a half-typed `d` keeps every option it had.
+ * Every source of the editor is wrapped: the schema's, the keywords' and the
+ * draft's own words.
+ */
+export function withoutWordAsTyped(
+  source: CompletionSource,
+  finished: (typed: string) => boolean = () => false,
+): CompletionSource {
+  return (context) => {
+    const narrow = (result: CompletionResult | null) => (
+      result && narrowedResult(result, finished, context.state, result.from, result.to ?? context.pos)
+    );
+    const result = source(context);
+    return result instanceof Promise ? result.then(narrow) : narrow(result);
+  };
+}
+
 function editorExtensions(
   documentId: string,
   ariaLabel: string,
@@ -266,6 +392,7 @@ function editorExtensions(
   const sqlConfig = sqlConfiguration(completion);
   const schemaSource = sqlSchemaCompletionSource(completion);
   const schemaNames = sqlSchemaNames(completion);
+  const finished = sqlWordFinished(completion);
   const documentCompletionSource: CompletionSource = ifNotIn(
     ["String", "LineComment", "BlockComment"],
     (context) => {
@@ -273,8 +400,7 @@ function editorExtensions(
       if (!context.explicit && (!word || word.from === word.to)) return null;
       return {
         from: word?.from ?? context.pos,
-        options: sqlDocumentCompletions(context.state.doc.toString(), schemaNames)
-          .filter((completion) => completion.label !== word?.text),
+        options: sqlDocumentCompletions(context.state.doc.toString(), schemaNames),
         validFor: /^[\p{L}\p{N}_$]*$/u,
       };
     },
@@ -293,7 +419,7 @@ function editorExtensions(
         schemaSource,
         keywordCompletionSource(PrisenaSQL, true),
         documentCompletionSource,
-      ],
+      ].map((source) => withoutWordAsTyped(source, finished)),
     }),
     syntaxHighlighting(vscodeSqlHighlightStyle),
     sql(sqlConfig),

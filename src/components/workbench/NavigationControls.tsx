@@ -9,7 +9,7 @@ import {
   type NavigationInputState,
 } from "../../workbench/navigationInput";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
-import { workbenchOverlayOpen } from "./workbenchOverlays";
+import { workbenchOverlay } from "./workbenchOverlays";
 
 export interface NavigationControlsProps {
   backLabel: string | null;
@@ -67,8 +67,10 @@ type AvailableTargets = Pick<NavigationInputState, "backAvailable" | "forwardAva
 
 /**
  * Window adapter kept explicit so event ownership and cleanup can be verified.
- * Open dialogs, menus and popovers are `workbenchOverlayOpen`'s; native
- * File-menu shortcuts are not treated as navigation input.
+ * Open dialogs, menus and popovers are `workbenchOverlay`'s; native
+ * File-menu shortcuts are not treated as navigation input. The SQL editor's
+ * open completion list holds back no navigation: #658 left Back/Forward
+ * unchanged, and that list was never a surface they yield to.
  */
 export function installNavigationControlsInput(
   owner: Document,
@@ -79,10 +81,11 @@ export function installNavigationControlsInput(
   if (!view) return () => undefined;
   let composing = false;
   let sidePressBlocked = false;
+  const surfaceOpen = () => workbenchOverlay(owner) === "surface";
   const state = (): NavigationInputState => ({
     ...availableTargets(),
     composing,
-    overlayOpen: workbenchOverlayOpen(owner),
+    overlayOpen: surfaceOpen(),
   });
   const onKeyDown = (event: KeyboardEvent) => {
     if (navigationKeyboardDirection(event) === null) return;
@@ -94,7 +97,7 @@ export function installNavigationControlsInput(
   // this Window listener. Remember who owned the press before dismissal.
   const captureSidePress = (event: MouseEvent) => {
     if (navigationPointerDirection(event.button) === null) return;
-    const blocked = composing || workbenchOverlayOpen(owner);
+    const blocked = composing || surfaceOpen();
     sidePressBlocked = event.type === "pointerdown" ? blocked : sidePressBlocked || blocked;
   };
   const onMouseButton = (event: MouseEvent) => {
@@ -102,7 +105,7 @@ export function installNavigationControlsInput(
     if (event.type !== "mousedown" && event.type !== "mouseup" && event.type !== "auxclick") return;
     const decision = decideNavigationInput(
       { source: "pointer", event, phase: event.type },
-      { ...state(), overlayOpen: sidePressBlocked || workbenchOverlayOpen(owner) },
+      { ...state(), overlayOpen: sidePressBlocked || surfaceOpen() },
     );
     if (event.type === "mouseup") sidePressBlocked = false;
     if (decision.preventDefault) event.preventDefault();
