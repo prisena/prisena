@@ -1269,6 +1269,13 @@ export type QueryExecutionLocusV1 = ("workerProcess" | "computeEndpoint");
  * via the `definition` "QueryMenuCommand".
  */
 export type QueryMenuCommand = ("run" | "cancelRun" | "results" | "plan" | "profile" | "editSql" | "useRunSql");
+/**
+ * The bound a plan phase did not fit (ADR-0181 decision 4).
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "QueryPlanPhaseBudgetV1".
+ */
+export type QueryPlanPhaseBudgetV1 = ("planPhases" | "stagedEvidence");
 export type QuerySettingDescriptorV1 = ({
     readonly default: boolean;
     readonly displayName: string;
@@ -1555,7 +1562,7 @@ export type RunEvidenceRecordV1 = ({
     readonly observations: number;
     readonly operatorInstances: number;
     /**
-     * Always [`RUN_PLAN_PHASE_COUNT_V1`]: a segment is complete only with every phase of [`RUN_PLAN_PHASES_V1`].
+     * The plan phases the segment holds: every phase of [`RUN_PLAN_PHASES_V1`] unless the Run's envelope names one its Worker could not keep (`planPhasesNotKept`).
      */
     readonly planPhases: number;
     readonly record: "end";
@@ -3937,6 +3944,8 @@ export interface QueryEvidenceOutcomeV1 {
 /**
  * The Run Evidence segment's geometry and record counts, as its Worker encoded it: fetched by ordinal in chunks of `chunkBytes`.
  *
+ * `bytes` is 0, with no chunk, only when the Worker's staged evidence could not admit even the segment's head: the Run then keeps no plan phase and no runtime metric, and `planPhasesNotKept` names every phase.
+ *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "QueryEvidenceSegmentV1".
  */
@@ -3946,7 +3955,16 @@ export interface QueryEvidenceSegmentV1 {
     readonly chunks: number;
     readonly observations: number;
     readonly operatorInstances: number;
+    /**
+     * The plan phases the segment holds, in the executor's order.
+     */
     readonly planPhases: number;
+    /**
+     * The plan phases the Worker could not keep, by position, ascending (ADR-0181 decisions 3–4); absent when it kept every one. The segment holds every other phase, so `planPhases` and these together are the Run's phases.
+     *
+     * @maxItems 4
+     */
+    readonly planPhasesNotKept?: readonly QueryPlanPhaseNotKeptV1[];
     readonly summaries: number;
 }
 export interface QueryImplementationDeclarationV1 {
@@ -3982,6 +4000,23 @@ export interface QueryMenuStateRequest {
      * @maxItems 7
      */
     readonly enabled: readonly QueryMenuCommand[];
+}
+/**
+ * A plan phase its Worker could not keep in the Run's segment: its position in the executor's order and the bound it did not fit. The Run's Results and its other phases stand; nothing of the phase is kept.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "QueryPlanPhaseNotKeptV1".
+ */
+export interface QueryPlanPhaseNotKeptV1 {
+    readonly budget: QueryPlanPhaseBudgetV1;
+    /**
+     * That bound in MiB.
+     */
+    readonly budgetMib: number;
+    /**
+     * The phase's position, the first phase 0.
+     */
+    readonly phase: number;
 }
 export interface QueryProfileIdentityV1 {
     readonly profileId: string;

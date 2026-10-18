@@ -8,9 +8,11 @@
 //! serialize-only definitions. A Run's Results frame
 //! (`prisena-query-run-result-v3`) carries neither its plan nor its metrics.
 //!
-//! The segment holds, in byte order: one `head`, the four `planPhase`
-//! records of [`RUN_PLAN_PHASES_V1`] in that order, then — when the Run
-//! collected and kept its metrics — every `operator` instance of the executed
+//! The segment holds, in byte order: one `head`, the `planPhase` records of
+//! [`RUN_PLAN_PHASES_V1`] in that order — all four, unless the Run's
+//! envelope names a phase its Worker could not keep within the plan phases'
+//! bound or the staged evidence (`planPhasesNotKept`) — then, when the Run
+//! collected and kept its metrics, every `operator` instance of the executed
 //! graph, every `observation` the engine exposed and the engine-rule
 //! `summary` records derived from them, and finally one `end` stating the
 //! counts. Operator, observation and summary records have no collection or
@@ -86,7 +88,7 @@ pub const RUN_PLAN_PHASES_V1: [RunPlanPhaseV1; 4] = [
         family: PlanPhaseFamily::Runtime,
     },
 ];
-/// [`RUN_PLAN_PHASES_V1`]'s length, as `end.planPhases` states it.
+/// [`RUN_PLAN_PHASES_V1`]'s length: the most `end.planPhases` states.
 pub const RUN_PLAN_PHASE_COUNT_V1: u32 = RUN_PLAN_PHASES_V1.len() as u32;
 /// Projections one plan phase carries: the one operator graph the producer
 /// draws for it.
@@ -245,9 +247,10 @@ pub enum RunEvidenceRecordV1<'a> {
     /// The last record: how many of each kind the segment holds.
     #[serde(rename_all = "camelCase")]
     End {
-        /// Always [`RUN_PLAN_PHASE_COUNT_V1`]: a segment is complete only
-        /// with every phase of [`RUN_PLAN_PHASES_V1`].
-        #[schemars(range(min = "RUN_PLAN_PHASE_COUNT_V1", max = "RUN_PLAN_PHASE_COUNT_V1"))]
+        /// The plan phases the segment holds: every phase of
+        /// [`RUN_PLAN_PHASES_V1`] unless the Run's envelope names one its
+        /// Worker could not keep (`planPhasesNotKept`).
+        #[schemars(range(max = "RUN_PLAN_PHASE_COUNT_V1"))]
         plan_phases: u32,
         operator_instances: u32,
         observations: u64,
@@ -1305,9 +1308,16 @@ mod tests {
             .iter()
             .find(|variant| variant["properties"]["record"]["enum"] == json!(["end"]))
             .expect("the end variant");
-        for bound in ["minimum", "maximum"] {
-            assert_eq!(end["properties"]["planPhases"][bound].as_f64(), Some(4.0));
-        }
+        // A segment holds at most the four phases; one may hold fewer when
+        // its envelope names a phase not kept.
+        assert_eq!(
+            end["properties"]["planPhases"]["maximum"].as_f64(),
+            Some(4.0)
+        );
+        assert_eq!(
+            end["properties"]["planPhases"]["minimum"].as_f64(),
+            Some(0.0)
+        );
     }
 
     /// The longest identity the Query executor can draw fits the cap: a

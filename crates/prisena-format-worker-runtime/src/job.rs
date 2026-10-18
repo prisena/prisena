@@ -40,7 +40,7 @@ use crate::{
     descriptor_lane::DescriptorInbox,
     evidence::{
         DEFAULT_STAGED_EVIDENCE_LIMIT_BYTES, EvidenceSegmentWriter, QueryRunEvidence,
-        RunEvidenceSlot, SealedEvidenceSegment, StagedEvidenceLedger,
+        RunCaptureControl, RunEvidenceSlot, SealedEvidenceSegment, StagedEvidenceLedger,
     },
     generation::{AdapterOutputAuthority, GenerationPublicationControl, PublicationFenceOutcome},
     query_policy::{ProtectedHead, QueryLimits, QueryResourceState},
@@ -448,6 +448,8 @@ pub struct JobExecutionContext {
     diagnostic_generation: u64,
     /// A Query Job's evidence deposit (ADR-0181); `None` for every other class.
     run_evidence: Option<Arc<RunEvidenceSlot>>,
+    /// A Query Job's capture claim; `None` for every other class.
+    capture: Option<Arc<RunCaptureControl>>,
 }
 
 impl JobExecutionContext {
@@ -602,6 +604,17 @@ impl JobExecutionContext {
     /// Handed out once, and only to a Query Job.
     pub fn evidence_writer(&self) -> Option<EvidenceSegmentWriter> {
         self.run_evidence.as_ref()?.writer()
+    }
+
+    /// Keep this succeeded Query Run's runtime metrics capture: the one
+    /// claim at which keeping it and the reader's cancel race (ADR-0180
+    /// decision 11). True when the capture is now kept, after which the
+    /// reader's cancel is too late for it (`AlreadyApplied`, `kept`); false
+    /// when that cancel, or any other, came first, and the capture is then
+    /// not kept (canceled while keeping). A context without the claim keeps
+    /// it unless its Job was canceled.
+    pub fn keep_run_capture(&self) -> bool {
+        !self.is_cancelled() && self.capture.as_ref().is_none_or(|capture| capture.keep())
     }
 
     /// Stage this Query Run's sealed evidence, once, before `execute`
@@ -835,6 +848,9 @@ struct JobRecord {
     source: Option<AdapterSourceAuthority>,
     output_authority: Option<AdapterOutputAuthority>,
     publication: Option<Arc<GenerationPublicationControl>>,
+    /// A Query's claim at which keeping its runtime metrics and its
+    /// reader's cancel race (ADR-0180 decision 11); `None` for other classes.
+    capture: Option<Arc<RunCaptureControl>>,
     credential_generation: Option<String>,
     declaration: OperationDeclarationV1,
     class: ScheduleClass,
@@ -1081,6 +1097,8 @@ struct ExecutionLaunch {
     /// A Query's frozen per-Run metrics budget; its context then hands out an
     /// evidence writer.
     run_evidence_budget: Option<u64>,
+    /// A Query's capture claim, shared with its record's cancel.
+    capture: Option<Arc<RunCaptureControl>>,
 }
 
 impl JobRuntime {
@@ -1743,6 +1761,8 @@ impl JobRuntime {
                 source,
                 output_authority,
                 publication,
+                capture: (class == ScheduleClass::Query)
+                    .then(|| Arc::new(RunCaptureControl::default())),
                 credential_generation: None,
                 declaration,
                 class,
@@ -1823,6 +1843,14 @@ impl JobRuntime {
             }
             if job.state == JobState::Canceling {
                 return Ok(ack(AckDisposition::AlreadyApplied, "canceling"));
+            }
+            // A Query that already kept its Results and its runtime metrics
+            // capture has nothing left a cancel could stop: the cancel is
+            // too late, as for a Generation that published (ADR-0180
+            // decision 11). Otherwise the capture is fenced first, so the
+            // Run cannot keep it after this cancel.
+            if job.capture.as_ref().is_some_and(|capture| !capture.fence()) {
+                return Ok(ack(AckDisposition::AlreadyApplied, "kept"));
             }
             if let Some(publication) = &job.publication {
                 match publication.install_fence() {
@@ -3166,6 +3194,7 @@ impl JobRuntime {
                 .unwrap_or(0),
             diagnostic_generation: self.diagnostics.get().map_or(0, |s| s.generation()),
             run_evidence: run_evidence.clone(),
+            capture: launch.capture.clone(),
         };
         let execution_timeout = launch.execution_timeout;
         let cancel_drain = launch.cancel_drain;
@@ -3655,11 +3684,14 @@ impl JobRuntime {
                         coverage.result_payload_bytes != private_result.len() as u64
                             || coverage.result_payload_limit_bytes != result_payload_limit
                     })
-                    || staged_segment
-                        != Some((
+                    // The envelope states the segment staged beside the
+                    // Results, or none (no byte, no chunk) when the staged
+                    // evidence admitted nothing of it.
+                    || staged_segment.unwrap_or((0, 0))
+                        != (
                             envelope.evidence_segment.bytes,
                             envelope.evidence_segment.chunks,
-                        ))
+                        )
                 {
                     self.worker_shutdown.cancel();
                     self.finish_failure_locked(
@@ -4887,6 +4919,7 @@ fn take_execution_locked(
         // The Job policy froze this Run's `runMetricsMib` (ADR-0181 decision 4).
         run_evidence_budget: (job.class == ScheduleClass::Query)
             .then_some(job.policy.values.run_metrics_mib.saturating_mul(MIB)),
+        capture: job.capture.clone(),
     })
 }
 
@@ -5166,8 +5199,8 @@ fn unix_seconds() -> u64 {
 mod tests {
     use super::*;
     use crate::{
-        GenerationExecution, GenerationOutputIdentity, GenerationPlan, GenerationStaging,
-        GenerationWrittenOutput, execute_generation_job,
+        EvidenceSegmentParts, GenerationExecution, GenerationOutputIdentity, GenerationPlan,
+        GenerationStaging, GenerationWrittenOutput, execute_generation_job,
     };
     use prisena_format_plugin_contract::grpc::{
         CONTROL_ENCODED_MESSAGE_BYTES, MAX_RESULT_ENVELOPE_BYTES, RESULT_SNAPSHOT_RESERVE_BYTES,
@@ -5184,11 +5217,11 @@ mod tests {
         InspectionTargetKindV1, InspectionTargetShapeV1, MAX_GENERATION_RESULT_ENVELOPE_BYTES,
         MAX_PROCESS_EPOCH_BYTES, PlatformIdentity, QUERY_RUN_ENVELOPE_SCHEMA_V1,
         QueryCaptureNotKeptReasonV1, QueryCaptureOutcomeV1, QueryEngineBindingV1,
-        QueryEngineVersionV1, QueryEvidenceAvailabilityV1, QueryEvidenceBudgetV1,
-        QueryEvidenceKindV1, QueryEvidenceOutcomeV1, QueryEvidenceSegmentV1, QueryExecutionLocusV1,
-        QueryProfileIdentityV1, QueryResultCoverageV1, QueryRunEnvelopeV1, QueryTargetBindingV1,
-        QueryWorkerBindingV1, Sha256Digest, bound_job_snapshot_event, default_query_settings_v1,
-        lifecycle_test_operation_catalog_v1,
+        QueryEngineVersionV1, QueryEvidenceBudgetV1, QueryEvidenceKindV1, QueryEvidenceOutcomeV1,
+        QueryEvidenceSegmentV1, QueryExecutionLocusV1, QueryPlanPhaseBudgetV1,
+        QueryPlanPhaseNotKeptV1, QueryProfileIdentityV1, QueryResultCoverageV1, QueryRunEnvelopeV1,
+        QueryTargetBindingV1, QueryWorkerBindingV1, Sha256Digest, bound_job_snapshot_event,
+        default_query_settings_v1, lifecycle_test_operation_catalog_v1,
     };
     use std::os::{
         unix::ffi::{OsStrExt, OsStringExt},
@@ -5328,14 +5361,17 @@ mod tests {
         /// envelope beside a result; `evidence-forged-interruption` fails
         /// with an envelope of another Worker; `evidence-foreign` also tries
         /// a second writer and a segment of its own ledger before staging;
-        /// `evidence-panic` stages, then panics.
+        /// `evidence-panic` stages, then panics; `evidence-cancel-while-keeping`
+        /// has its Results in and holds until canceled before it keeps its
+        /// capture, as a cancel during a succeeded Run's terminal barrier
+        /// arrives.
         fn execute_with_evidence(
             &self,
             job: AdapterJob,
             context: &JobExecutionContext,
         ) -> Result<AdapterResult, AdapterFailure> {
             let mode = job.private_request["evidence".len()..].to_vec();
-            if mode == b"-cancel" {
+            if mode == b"-cancel" || mode == b"-cancel-while-keeping" {
                 while !context.is_cancelled() {
                     std::thread::sleep(Duration::from_millis(2));
                 }
@@ -5343,8 +5379,15 @@ mod tests {
             let writer = context
                 .evidence_writer()
                 .ok_or_else(|| AdapterFailure::new("missingEvidenceWriter", "query"))?;
-            let (segment, kept) = write_test_segment(writer, &self.evidence_events);
-            let staged = TestSegment::of(&segment, kept);
+            // A succeeded Run keeps its capture only unless the reader's
+            // cancel came first; an ended Run's partial capture is its own.
+            let succeeds = matches!(
+                mode.as_slice(),
+                b"" | b"-foreign" | b"-panic" | b"-cancel-while-keeping"
+            );
+            let (segment, staged) = write_test_segment(&writer, &self.evidence_events, || {
+                !succeeds || context.keep_run_capture()
+            });
             if mode == b"-foreign" {
                 self.evidence_events.lock().unwrap().push(format!(
                     "second writer: {}",
@@ -5372,10 +5415,20 @@ mod tests {
                 }
                 _ => None,
             };
-            context.stage_run_evidence(QueryRunEvidence {
-                segment,
-                interrupted_run,
-            })?;
+            // A segment the staged evidence admitted nothing of is not
+            // staged: a succeeded Run's envelope states it absent, and an
+            // ended Run keeps no evidence.
+            match segment {
+                Some(segment) => context.stage_run_evidence(QueryRunEvidence {
+                    segment,
+                    interrupted_run,
+                })?,
+                None => self
+                    .evidence_events
+                    .lock()
+                    .unwrap()
+                    .push("segment absent".into()),
+            }
             match mode.as_slice() {
                 b"-panic" => panic!("controlled adapter unwind after staging evidence"),
                 b"-fail" | b"-forged-interruption" => {
@@ -5694,7 +5747,7 @@ mod tests {
     }
 
     /// What a test Query's envelope states about the segment it staged.
-    #[derive(Clone, Copy, Debug)]
+    #[derive(Clone, Copy, Debug, Default)]
     struct TestSegment {
         bytes: u64,
         chunks: u32,
@@ -5702,6 +5755,11 @@ mod tests {
         observations: Option<u64>,
         /// The staged evidence limit that refused the metric lines.
         refused_by: Option<u64>,
+        /// The reader's cancel came before the capture was kept.
+        canceled_while_keeping: bool,
+        /// The staged evidence limit that refused even the head and the
+        /// plan phase: the segment is absent.
+        absent: Option<u64>,
     }
 
     impl TestSegment {
@@ -5711,19 +5769,29 @@ mod tests {
                 chunks: segment.chunk_count(),
                 observations: kept.ok().filter(|kept| *kept > 0),
                 refused_by: kept.err(),
+                ..Self::default()
             }
         }
 
         fn capture(self, interrupted: bool) -> (QueryCaptureOutcomeV1, QueryEvidenceSegmentV1) {
+            let staged_mib = |limit_bytes: u64| {
+                (limit_bytes / MIB).clamp(
+                    prisena_format_plugin_contract::MIN_STAGED_EVIDENCE_MIB,
+                    prisena_format_plugin_contract::MAX_STAGED_EVIDENCE_MIB,
+                )
+            };
             let kept = self.observations.unwrap_or(0);
             let capture = match (self.observations, self.refused_by) {
+                _ if self.canceled_while_keeping => QueryCaptureOutcomeV1::NotKept {
+                    reason: QueryCaptureNotKeptReasonV1::CanceledWhileKeeping,
+                    budget: None,
+                    budget_mib: None,
+                    at_least_observations: None,
+                },
                 (_, Some(limit_bytes)) => QueryCaptureOutcomeV1::NotKept {
                     reason: QueryCaptureNotKeptReasonV1::ExceedsBudget,
                     budget: Some(QueryEvidenceBudgetV1::StagedEvidence),
-                    budget_mib: Some((limit_bytes / MIB).clamp(
-                        prisena_format_plugin_contract::MIN_STAGED_EVIDENCE_MIB,
-                        prisena_format_plugin_contract::MAX_STAGED_EVIDENCE_MIB,
-                    )),
+                    budget_mib: Some(staged_mib(limit_bytes)),
                     at_least_observations: Some(TEST_METRIC_LINES as u64),
                 },
                 (Some(_), None) if interrupted => QueryCaptureOutcomeV1::Partial,
@@ -5735,10 +5803,19 @@ mod tests {
                 bytes: self.bytes,
                 chunk_bytes: prisena_format_plugin_contract::QUERY_EVIDENCE_CHUNK_BYTES,
                 chunks: self.chunks,
-                plan_phases: 1,
+                plan_phases: u32::from(self.absent.is_none()),
                 operator_instances: u32::from(keeps),
                 observations: if keeps { kept } else { 0 },
                 summaries: 0,
+                plan_phases_not_kept: self
+                    .absent
+                    .map(|limit_bytes| QueryPlanPhaseNotKeptV1 {
+                        phase: 0,
+                        budget: QueryPlanPhaseBudgetV1::StagedEvidence,
+                        budget_mib: staged_mib(limit_bytes),
+                    })
+                    .into_iter()
+                    .collect(),
             };
             (capture, segment)
         }
@@ -5820,7 +5897,7 @@ mod tests {
                 total_cells: 0,
                 retained_cells: 0,
                 total_plan_artifacts: 1,
-                retained_plan_artifacts: 1,
+                retained_plan_artifacts: u64::from(evidence_segment.plan_phases),
                 cell_character_limit: job.result_policy.cell_characters,
                 result_payload_bytes: job.private_request.len() as u64,
                 result_payload_limit_bytes: job.result_policy.payload_bytes,
@@ -5836,7 +5913,9 @@ mod tests {
                                 &capture,
                             )
                         }
-                        _ => (QueryEvidenceAvailabilityV1::Available, None),
+                        _ => prisena_format_plugin_contract::plan_evidence_availability_v1(
+                            &evidence_segment,
+                        ),
                     };
                     QueryEvidenceOutcomeV1 {
                         kind: item.kind,
@@ -5864,31 +5943,65 @@ mod tests {
     }
 
     /// The test segment's metric lines; past the staged evidence limit the
-    /// rest are refused and the metric section is discarded whole.
+    /// segment is sealed without them, never with a subset.
     const TEST_METRIC_LINES: usize = 8;
     const TEST_METRIC_LINE_BYTES: usize = 300_000;
 
-    /// The test segment: its metric lines first, then its head and plan
-    /// phase (which the segment still places first), then its end record —
-    /// three chunks.
+    /// The test segment, as the Query adapter composes one (ADR-0181
+    /// decision 4): its head, plan phase, metric lines and end — three
+    /// chunks — while the staged evidence admits them all and `keep` keeps
+    /// the capture; else its head, plan phase and end alone; else, when the
+    /// staged evidence admits not even those, none at all.
     fn write_test_segment(
-        mut writer: EvidenceSegmentWriter,
+        writer: &EvidenceSegmentWriter,
         events: &Mutex<Vec<String>>,
-    ) -> (SealedEvidenceSegment, Result<u64, u64>) {
-        let mut kept = Ok(TEST_METRIC_LINES as u64);
+        keep: impl Fn() -> bool,
+    ) -> (Option<SealedEvidenceSegment>, TestSegment) {
+        let head: &[u8] = br#"{"record":"head"}"#;
+        let plan = [b'p'; 1_000];
+        let end: &[u8] = br#"{"record":"end"}"#;
+        let mut metrics = Vec::new();
         for ordinal in 0..TEST_METRIC_LINES {
-            if let Err(error) =
-                writer.write_metric_line(&vec![b'a' + ordinal as u8; TEST_METRIC_LINE_BYTES])
-            {
+            metrics.extend(vec![b'a' + ordinal as u8; TEST_METRIC_LINE_BYTES]);
+            metrics.push(b'\n');
+        }
+        let phases: [&[u8]; 1] = [&plan];
+        let parts = |metrics| EvidenceSegmentParts {
+            head,
+            plan_phases: &phases,
+            metrics,
+            end,
+        };
+        let mut outcome = TestSegment::default();
+        match writer.seal(&parts(&metrics)) {
+            Ok(segment) if keep() => {
+                outcome.observations = Some(TEST_METRIC_LINES as u64);
+                outcome.bytes = segment.encoded_bytes();
+                outcome.chunks = segment.chunk_count();
+                return (Some(segment), outcome);
+            }
+            Ok(segment) => {
+                drop(segment);
+                outcome.canceled_while_keeping = true;
+                events.lock().unwrap().push("canceled while keeping".into());
+            }
+            Err(error) => {
                 events.lock().unwrap().push(format!("{error:?}"));
-                writer.discard_metrics();
-                kept = Err(writer.staged_limit_bytes());
-                break;
+                outcome.refused_by = Some(writer.staged_limit_bytes());
             }
         }
-        writer.write_head(br#"{"record":"head"}"#).unwrap();
-        writer.write_plan_line(&[b'p'; 1_000]).unwrap();
-        (writer.finish(br#"{"record":"end"}"#).unwrap(), kept)
+        match writer.seal(&parts(&[])) {
+            Ok(segment) => {
+                outcome.bytes = segment.encoded_bytes();
+                outcome.chunks = segment.chunk_count();
+                (Some(segment), outcome)
+            }
+            Err(error) => {
+                events.lock().unwrap().push(format!("{error:?}"));
+                outcome.absent = Some(writer.staged_limit_bytes());
+                (None, outcome)
+            }
+        }
     }
 
     /// The bytes of the test segment when its metrics were kept.
@@ -7391,6 +7504,101 @@ mod tests {
         assert!(!shutdown.is_cancelled());
     }
 
+    /// Acceptance finding 3, at the runtime's claim: a reader's cancel that
+    /// reaches a Query after its Results are in but before it kept its
+    /// runtime metrics — here during what stands for its terminal barrier —
+    /// fences the capture. The Run still succeeds with its Results and its
+    /// plan phase; its capture is `notKept` (canceled while keeping).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_cancel_before_a_query_kept_its_capture_stops_only_the_capture() {
+        let adapter = TestAdapter::new();
+        let (runtime, shutdown, catalog) =
+            runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
+        let session = open_session(&runtime, &catalog, 1, "window-1").await;
+        let id = submit(
+            &runtime,
+            query_request(&catalog, 2, &session, b"evidence-cancel-while-keeping"),
+        )
+        .unwrap();
+        wait_for_state(&runtime, &id, JobState::Running).await;
+        let acknowledged = runtime
+            .cancel(CancelJobRequest {
+                context: None,
+                job: Some(JobReference {
+                    job_id: Some(id.clone()),
+                }),
+                cancellation_nonce: Some("cancel-while-keeping".into()),
+            })
+            .unwrap();
+        assert_eq!(acknowledged.disposition, AckDisposition::Fenced as i32);
+        wait_for_state(&runtime, &id, JobState::Succeeded).await;
+        let reference = snapshot(&runtime, &id).result.unwrap();
+        let envelope = serde_json::from_slice::<QueryRunEnvelopeV1>(
+            reference.query_run_envelope_json.as_deref().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            envelope.capture,
+            QueryCaptureOutcomeV1::NotKept {
+                reason: QueryCaptureNotKeptReasonV1::CanceledWhileKeeping,
+                budget: None,
+                budget_mib: None,
+                at_least_observations: None,
+            }
+        );
+        assert_eq!(envelope.evidence_segment.observations, 0);
+        assert!(envelope.result_coverage.is_some());
+        let (results, segment) = fetch_evidence(&runtime, &reference);
+        assert_eq!(results, b"evidence-cancel-while-keeping");
+        let plan = br#"{"record":"head"}"#.len() + 1 + 1_001 + br#"{"record":"end"}"#.len() + 1;
+        assert_eq!(segment.len(), plan);
+        assert_eq!(adapter.evidence_events(), ["canceled while keeping"]);
+        assert!(!shutdown.is_cancelled());
+    }
+
+    /// A cancel that arrives after a succeeded Query kept its capture — its
+    /// result is being prepared — has nothing left to stop: it is too late,
+    /// as for a Generation that published, and the Run succeeds with every
+    /// metric it kept.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_cancel_after_a_query_kept_its_capture_is_too_late() {
+        let adapter = TestAdapter::new();
+        let (runtime, shutdown, catalog) =
+            runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
+        let session = open_session(&runtime, &catalog, 1, "window-1").await;
+        let hold = PreparationHold::install(&runtime);
+        let id = submit(&runtime, query_request(&catalog, 2, &session, b"evidence")).unwrap();
+        hold.entered().await;
+        let acknowledged = runtime
+            .cancel(CancelJobRequest {
+                context: None,
+                job: Some(JobReference {
+                    job_id: Some(id.clone()),
+                }),
+                cancellation_nonce: Some("cancel-after-keeping".into()),
+            })
+            .unwrap();
+        assert_eq!(
+            acknowledged.disposition,
+            AckDisposition::AlreadyApplied as i32
+        );
+        assert_eq!(
+            JobState::try_from(snapshot(&runtime, &id).state).unwrap(),
+            JobState::Running
+        );
+        hold.release();
+        wait_for_state(&runtime, &id, JobState::Succeeded).await;
+        let reference = snapshot(&runtime, &id).result.unwrap();
+        let envelope = serde_json::from_slice::<QueryRunEnvelopeV1>(
+            reference.query_run_envelope_json.as_deref().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(envelope.capture, QueryCaptureOutcomeV1::Complete);
+        assert_eq!(fetch_evidence(&runtime, &reference).1, test_segment_bytes());
+        assert!(adapter.evidence_events().is_empty());
+        assert!(!shutdown.is_cancelled());
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn closing_a_querys_owner_cancels_it_even_when_its_results_were_in() {
         let adapter = TestAdapter::new();
@@ -7755,6 +7963,7 @@ mod tests {
             output_authority: None,
             // A Query has no publication; stating one only widens it.
             publication: Some(publication),
+            capture: None,
             credential_generation: None,
             class: ScheduleClass::from_declaration(&declaration).unwrap(),
             declaration,
@@ -8755,6 +8964,7 @@ mod tests {
             diagnostic_job: 1,
             diagnostic_generation: 0,
             run_evidence: None,
+            capture: None,
         };
         let before = worker.counters();
         let stage = prisena_format_plugin_contract::worker_diagnostics::Stage::OpenRead;
@@ -8813,6 +9023,7 @@ mod tests {
             diagnostic_job: 0,
             diagnostic_generation: 0,
             run_evidence: None,
+            capture: None,
         };
 
         assert!(context.authorize_read_attempt().is_ok());
@@ -10179,47 +10390,115 @@ mod tests {
         }
     }
 
-    /// The staged evidence limit is checked only while metric pages are
-    /// allocated: it never turns a submission away, and lowering it evicts
-    /// nothing staged; a Run whose metric pages it refuses keeps its plan.
+    /// Acceptance finding 2, through the runtime: the staged evidence limit
+    /// counts every byte of every pending segment — head, plan phase,
+    /// metric lines and end — and no segment is staged past it, yet it never
+    /// turns a submission away and never fails a Run (ADR-0181 decision 4).
+    /// With one Run's segment pending, the next one's metrics do not fit:
+    /// it keeps its plan phase and states its capture `notKept` (staged
+    /// evidence). Lowered beneath what is staged, the limit evicts nothing
+    /// and admits nothing: a Run then keeps its Results and states its
+    /// segment absent and its plan phase not kept.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn staged_evidence_never_refuses_a_submission_and_a_lower_limit_evicts_nothing() {
+    async fn staged_evidence_is_never_passed_and_never_refuses_a_submission() {
         let adapter = TestAdapter::new();
+        let limit = 4 * MIB;
         let (runtime, shutdown, catalog) = runtime(
             JobRuntimePolicy {
-                staged_evidence_bytes: 4 * MIB,
+                staged_evidence_bytes: limit,
                 ..JobRuntimePolicy::default()
             },
             Arc::clone(&adapter),
         );
+        let envelope = |reference: &ResultReference| {
+            serde_json::from_slice::<QueryRunEnvelopeV1>(
+                reference.query_run_envelope_json.as_deref().unwrap(),
+            )
+            .unwrap()
+        };
+        let staged_not_kept = QueryCaptureOutcomeV1::NotKept {
+            reason: QueryCaptureNotKeptReasonV1::ExceedsBudget,
+            budget: Some(QueryEvidenceBudgetV1::StagedEvidence),
+            budget_mib: Some(prisena_format_plugin_contract::MIN_STAGED_EVIDENCE_MIB),
+            at_least_observations: Some(TEST_METRIC_LINES as u64),
+        };
         let session = open_session(&runtime, &catalog, 1, "window-1").await;
         let first = submit(&runtime, query_request(&catalog, 2, &session, b"evidence")).unwrap();
         wait_for_state(&runtime, &first, JobState::Succeeded).await;
         let kept = test_segment_bytes().len() as u64;
-        assert_eq!(staged_evidence_usage(&runtime), (kept, Some(4 * MIB)));
+        assert_eq!(staged_evidence_usage(&runtime), (kept, Some(limit)));
 
-        runtime.staged_evidence.set_limit(MIB);
+        // The first segment leaves less room than a second one's metrics.
         let second = submit(&runtime, query_request(&catalog, 3, &session, b"evidence")).unwrap();
         wait_for_state(&runtime, &second, JobState::Succeeded).await;
-        assert_eq!(
-            adapter.evidence_events(),
-            [format!(
-                "{:?}",
-                crate::EvidenceWriteError::StagingFull { limit_bytes: MIB }
-            )]
-        );
+        let plan =
+            (br#"{"record":"head"}"#.len() + 1 + 1_001 + br#"{"record":"end"}"#.len() + 1) as u64;
         let plan_only = snapshot(&runtime, &second).result.unwrap();
-        let plan = br#"{"record":"head"}"#.len() + 1 + 1_001 + br#"{"record":"end"}"#.len() + 1;
         assert_eq!(
             plan_only
                 .evidence_segment
                 .as_ref()
                 .map(|segment| (segment.encoded_bytes, segment.chunks)),
-            Some((plan as u64, 1))
+            Some((plan, 1))
         );
+        let stated = envelope(&plan_only);
+        assert_eq!(stated.capture, staged_not_kept);
+        assert_eq!(stated.evidence_segment.plan_phases, 1);
+        assert!(stated.evidence_segment.plan_phases_not_kept.is_empty());
+        assert_eq!(staged_evidence_usage(&runtime), (kept + plan, Some(limit)));
+        assert!(kept + plan <= limit);
+
+        // Lowered beneath what is staged: nothing is evicted, nothing more
+        // admitted, and the Run still succeeds with its Results.
+        runtime.staged_evidence.set_limit(MIB);
+        let third = submit(&runtime, query_request(&catalog, 4, &session, b"evidence")).unwrap();
+        wait_for_state(&runtime, &third, JobState::Succeeded).await;
+        let absent = snapshot(&runtime, &third).result.unwrap();
+        assert!(absent.evidence_segment.is_none());
+        let stated = envelope(&absent);
+        assert_eq!(stated.capture, staged_not_kept);
         assert_eq!(
-            staged_evidence_usage(&runtime),
-            (kept + plan as u64, Some(MIB))
+            stated.evidence_segment,
+            QueryEvidenceSegmentV1 {
+                bytes: 0,
+                chunk_bytes: prisena_format_plugin_contract::QUERY_EVIDENCE_CHUNK_BYTES,
+                chunks: 0,
+                plan_phases: 0,
+                operator_instances: 0,
+                observations: 0,
+                summaries: 0,
+                plan_phases_not_kept: vec![QueryPlanPhaseNotKeptV1 {
+                    phase: 0,
+                    budget: QueryPlanPhaseBudgetV1::StagedEvidence,
+                    budget_mib: prisena_format_plugin_contract::MIN_STAGED_EVIDENCE_MIB,
+                }],
+            }
+        );
+        assert_eq!(staged_evidence_usage(&runtime), (kept + plan, Some(MIB)));
+        let results = transfer(&runtime, &absent, ResultObject::Results).unwrap();
+        assert_eq!(results.as_ref().as_slice(), b"evidence");
+        assert_eq!(
+            refusal(&runtime, &absent, ResultObject::EvidenceChunk(0)).1,
+            "result has no evidence segment"
+        );
+        assert_eq!(settle(&runtime, &absent, true), AckDisposition::Claimed);
+        assert_eq!(
+            adapter.evidence_events(),
+            [
+                format!(
+                    "{:?}",
+                    crate::EvidenceWriteError::StagingFull { limit_bytes: limit }
+                ),
+                format!(
+                    "{:?}",
+                    crate::EvidenceWriteError::StagingFull { limit_bytes: MIB }
+                ),
+                format!(
+                    "{:?}",
+                    crate::EvidenceWriteError::StagingFull { limit_bytes: MIB }
+                ),
+                "segment absent".to_owned(),
+            ]
         );
         // The first Run's evidence is still served whole.
         let first_reference = snapshot(&runtime, &first).result.unwrap();
@@ -10227,6 +10506,12 @@ mod tests {
             fetch_evidence(&runtime, &first_reference).1,
             test_segment_bytes()
         );
+        assert_eq!(
+            settle(&runtime, &first_reference, true),
+            AckDisposition::Claimed
+        );
+        assert_eq!(settle(&runtime, &plan_only, true), AckDisposition::Claimed);
+        assert_eq!(staged_evidence_usage(&runtime), (0, Some(MIB)));
         assert!(!shutdown.is_cancelled());
     }
 

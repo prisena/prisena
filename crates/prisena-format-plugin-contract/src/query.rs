@@ -17,8 +17,9 @@ pub const QUERY_RUN_ENVELOPE_SCHEMA_V1: &str = "prisena-query-run-envelope-v3";
 /// this long (ADR-0181 decision 2). Equal to the model's
 /// `RUN_EVIDENCE_CHUNK_BYTES`.
 pub const QUERY_EVIDENCE_CHUNK_BYTES: u64 = 1 << 20;
-/// The plan section of a segment, never counted against the per-Run budget:
-/// the head record, the plan phases and the end record.
+/// The plan phases of one segment, together, which the per-Run budget never
+/// counts (the head and end records are the budget's). A phase that would
+/// pass it is not kept and is named in `planPhasesNotKept`.
 pub const MAX_QUERY_EVIDENCE_PLAN_SECTION_BYTES: u64 = 16 << 20;
 /// The longest segment any admitted Job policy allows.
 pub const MAX_QUERY_EVIDENCE_SEGMENT_BYTES: u64 =
@@ -33,6 +34,9 @@ pub const QUERY_EVIDENCE_NOT_COLLECTED_REASON: &str = "notCollected";
 /// The `reason` of a Metrics or Profile evidence outcome that is
 /// `notRetained` because the Run kept none of the runtime metrics it froze.
 pub const QUERY_EVIDENCE_NOT_KEPT_REASON: &str = "notKept";
+/// The `reason` of a plan evidence outcome (Raw, Map, Plan only) that is
+/// `notRetained` because the Run's segment kept none of its plan phases.
+pub const QUERY_EVIDENCE_PLAN_NOT_KEPT_REASON: &str = "planPhasesNotKept";
 
 fn query_run_envelope_schema(_: &mut schemars::r#gen::SchemaGenerator) -> schemars::schema::Schema {
     crate::constant_string_schema(QUERY_RUN_ENVELOPE_SCHEMA_V1)
@@ -450,17 +454,60 @@ pub enum QueryEvidenceBudgetV1 {
 
 /// The Run Evidence segment's geometry and record counts, as its Worker
 /// encoded it: fetched by ordinal in chunks of `chunkBytes`.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+///
+/// `bytes` is 0, with no chunk, only when the Worker's staged evidence could
+/// not admit even the segment's head: the Run then keeps no plan phase and
+/// no runtime metric, and `planPhasesNotKept` names every phase.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct QueryEvidenceSegmentV1 {
     pub bytes: u64,
     pub chunk_bytes: u64,
     pub chunks: u32,
+    /// The plan phases the segment holds, in the executor's order.
     pub plan_phases: u32,
     pub operator_instances: u32,
     pub observations: u64,
     pub summaries: u64,
+    /// The plan phases the Worker could not keep, by position, ascending
+    /// (ADR-0181 decisions 3–4); absent when it kept every one. The segment
+    /// holds every other phase, so `planPhases` and these together are the
+    /// Run's phases.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 4))]
+    pub plan_phases_not_kept: Vec<QueryPlanPhaseNotKeptV1>,
 }
+
+/// A plan phase its Worker could not keep in the Run's segment: its
+/// position in the executor's order and the bound it did not fit. The Run's
+/// Results and its other phases stand; nothing of the phase is kept.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct QueryPlanPhaseNotKeptV1 {
+    /// The phase's position, the first phase 0.
+    #[schemars(range(max = 3))]
+    pub phase: u32,
+    pub budget: QueryPlanPhaseBudgetV1,
+    /// That bound in MiB.
+    pub budget_mib: u64,
+}
+
+/// The bound a plan phase did not fit (ADR-0181 decision 4).
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum QueryPlanPhaseBudgetV1 {
+    /// The plan phases of one segment, held together to
+    /// [`MAX_QUERY_EVIDENCE_PLAN_SECTION_BYTES`] besides each phase's own
+    /// limits: the phases before it filled them.
+    PlanPhases,
+    /// "Staged evidence" (`stagedEvidenceMib`): the Worker's segments
+    /// waiting to be fetched filled it.
+    StagedEvidence,
+}
+
+/// [`MAX_QUERY_EVIDENCE_PLAN_SECTION_BYTES`] in MiB, as a plan phase that
+/// did not fit it states it.
+pub const MAX_QUERY_EVIDENCE_PLAN_SECTION_MIB: u64 = MAX_QUERY_EVIDENCE_PLAN_SECTION_BYTES / MIB;
 
 /// A Run's terminal state, which its envelope must agree with. Not a wire
 /// type: the Job's state carries it.
@@ -489,6 +536,22 @@ pub const fn runtime_evidence_availability_v1(
             QueryEvidenceAvailabilityV1::NotRetained,
             Some(QUERY_EVIDENCE_NOT_KEPT_REASON),
         ),
+    }
+}
+
+/// The availability and reason a plan evidence outcome (every kind but
+/// Metrics and Profile) states for `segment`: available when the segment
+/// holds at least one plan phase, else not retained, naming why.
+pub const fn plan_evidence_availability_v1(
+    segment: &QueryEvidenceSegmentV1,
+) -> (QueryEvidenceAvailabilityV1, Option<&'static str>) {
+    if segment.plan_phases > 0 {
+        (QueryEvidenceAvailabilityV1::Available, None)
+    } else {
+        (
+            QueryEvidenceAvailabilityV1::NotRetained,
+            Some(QUERY_EVIDENCE_PLAN_NOT_KEPT_REASON),
+        )
     }
 }
 
@@ -838,6 +901,8 @@ pub fn validate_query_run_envelope_v1(
     validate_capture(envelope, terminal)?;
     let (runtime_availability, runtime_reason) =
         runtime_evidence_availability_v1(&envelope.capture);
+    let (plan_availability, plan_reason) =
+        plan_evidence_availability_v1(&envelope.evidence_segment);
     let declared = declaration
         .evidence
         .iter()
@@ -868,6 +933,14 @@ pub fn validate_query_run_envelope_v1(
                 QueryEvidenceKindV1::Metrics | QueryEvidenceKindV1::Profile
             ) && (outcome.availability != runtime_availability
                 || outcome.reason.as_deref() != runtime_reason)
+            // A segment that holds no plan phase leaves no plan evidence.
+            || plan_availability != QueryEvidenceAvailabilityV1::Available
+                && !matches!(
+                    outcome.kind,
+                    QueryEvidenceKindV1::Metrics | QueryEvidenceKindV1::Profile
+                )
+                && (outcome.availability != plan_availability
+                    || outcome.reason.as_deref() != plan_reason)
         {
             return Err(error(
                 QueryContractErrorCodeV1::InvalidRunEnvelope,
@@ -888,7 +961,12 @@ pub fn validate_query_run_envelope_v1(
                 || coverage.retained_batch_summaries > coverage.total_batches
                 || coverage.retained_cells > coverage.total_cells
                 || coverage.retained_plan_artifacts > coverage.total_plan_artifacts
-                || coverage.total_plan_artifacts != u64::from(envelope.evidence_segment.plan_phases)
+                // The Run's phases, and those its segment kept.
+                || coverage.total_plan_artifacts
+                    != u64::from(envelope.evidence_segment.plan_phases)
+                        + envelope.evidence_segment.plan_phases_not_kept.len() as u64
+                || coverage.retained_plan_artifacts
+                    != u64::from(envelope.evidence_segment.plan_phases)
                 || coverage.cell_character_limit == 0
                 || coverage.result_payload_limit_bytes == 0
                 || coverage.result_payload_bytes > coverage.result_payload_limit_bytes
@@ -969,10 +1047,41 @@ fn validate_capture(
     } else {
         segment.operator_instances == 0 && segment.observations == 0 && segment.summaries == 0
     };
+    let not_kept = &segment.plan_phases_not_kept;
+    let phases = u64::from(segment.plan_phases) + not_kept.len() as u64;
+    // Each phase not kept is named once, in order, among the Run's phases,
+    // with the bound it did not fit.
+    let not_kept_agree = not_kept
+        .windows(2)
+        .all(|pair| pair[0].phase < pair[1].phase)
+        && not_kept.iter().all(|phase| {
+            u64::from(phase.phase) < phases
+                && match phase.budget {
+                    QueryPlanPhaseBudgetV1::PlanPhases => {
+                        phase.budget_mib == MAX_QUERY_EVIDENCE_PLAN_SECTION_MIB
+                    }
+                    QueryPlanPhaseBudgetV1::StagedEvidence => (MIN_STAGED_EVIDENCE_MIB
+                        ..=MAX_STAGED_EVIDENCE_MIB)
+                        .contains(&phase.budget_mib),
+                }
+        });
+    // A segment is absent only when the staged evidence could not admit
+    // even its head: then no phase and no runtime metric is kept.
+    let geometry_agrees = if segment.bytes == 0 {
+        segment.chunks == 0
+            && segment.plan_phases == 0
+            && !capture.keeps_runtime_metrics()
+            && not_kept
+                .iter()
+                .all(|phase| phase.budget == QueryPlanPhaseBudgetV1::StagedEvidence)
+    } else {
+        segment.bytes <= longest
+            && u64::from(segment.chunks) == segment.bytes.div_ceil(segment.chunk_bytes)
+    };
     if segment.chunk_bytes != QUERY_EVIDENCE_CHUNK_BYTES
-        || !(1..=longest).contains(&segment.bytes)
-        || u64::from(segment.chunks) != segment.bytes.div_ceil(segment.chunk_bytes)
-        || !(1..=MAX_QUERY_EVIDENCE_PLAN_PHASES).contains(&segment.plan_phases)
+        || !geometry_agrees
+        || !(1..=u64::from(MAX_QUERY_EVIDENCE_PLAN_PHASES)).contains(&phases)
+        || !not_kept_agree
         || !counts_agree
     {
         return Err(error(
@@ -1158,6 +1267,7 @@ mod tests {
                 operator_instances: 3,
                 observations: 10,
                 summaries: 6,
+                plan_phases_not_kept: Vec::new(),
             },
             evidence: evidence_for(declaration, &QueryCaptureOutcomeV1::Complete),
         }
@@ -1406,6 +1516,7 @@ mod tests {
                 operator_instances: 0,
                 observations: 0,
                 summaries: 0,
+                plan_phases_not_kept: Vec::new(),
             },
             evidence: declaration
                 .evidence
@@ -1462,9 +1573,16 @@ mod tests {
         assert!(serde_json::to_vec(&kept).unwrap().len() <= MAX_QUERY_RUN_ENVELOPE_BYTES);
 
         // Wider than any valid envelope: the widest notKept beside the widest
-        // counts still fits.
+        // counts and every plan phase named not kept still fits.
         let mut wider = envelope;
         wider.evidence_segment = kept.evidence_segment;
+        wider.evidence_segment.plan_phases_not_kept = (0..MAX_QUERY_EVIDENCE_PLAN_PHASES)
+            .map(|phase| QueryPlanPhaseNotKeptV1 {
+                phase,
+                budget: QueryPlanPhaseBudgetV1::StagedEvidence,
+                budget_mib: MAX_STAGED_EVIDENCE_MIB,
+            })
+            .collect();
         let bytes = serde_json::to_vec(&wider).unwrap().len();
         assert!(bytes <= MAX_QUERY_RUN_ENVELOPE_BYTES);
         println!("wider than any Run envelope: {bytes} of {MAX_QUERY_RUN_ENVELOPE_BYTES} bytes");
@@ -1542,7 +1660,7 @@ mod tests {
             operator_instances: 0,
             observations: 0,
             summaries: 0,
-            ..envelope.evidence_segment
+            ..envelope.evidence_segment.clone()
         };
         envelope.evidence = evidence_for(&declaration, &capture);
     }
@@ -1723,6 +1841,199 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A plan phase the Worker could not keep (acceptance finding 1 and 2):
+    /// named once, by position, in order, among the Run's phases, with the
+    /// bound it did not fit — the plan phases' 16 MiB or an admitted staged
+    /// evidence limit — and the Results' coverage counts it among the
+    /// Run's phases but not among those kept.
+    #[test]
+    fn a_plan_phase_not_kept_is_named_once_with_the_bound_it_did_not_fit() {
+        use QueryPlanPhaseBudgetV1::{PlanPhases, StagedEvidence};
+        let declaration = declaration();
+        let phase = |phase, budget, budget_mib| QueryPlanPhaseNotKeptV1 {
+            phase,
+            budget,
+            budget_mib,
+        };
+        let with = |kept: u32, not_kept: Vec<QueryPlanPhaseNotKeptV1>| {
+            let mut envelope = run_envelope(&declaration);
+            let coverage = envelope.result_coverage.as_mut().unwrap();
+            coverage.total_plan_artifacts = u64::from(kept) + not_kept.len() as u64;
+            coverage.retained_plan_artifacts = u64::from(kept);
+            envelope.evidence_segment.plan_phases = kept;
+            envelope.evidence_segment.plan_phases_not_kept = not_kept;
+            envelope
+        };
+        let subject_of = |envelope: &QueryRunEnvelopeV1| {
+            subject(envelope, &declaration, QueryRunTerminalV1::Succeeded)
+        };
+        let segment = Some("query-run-evidence-segment");
+        assert_eq!(subject_of(&with(3, vec![phase(1, PlanPhases, 16)])), None);
+        assert_eq!(
+            subject_of(&with(
+                2,
+                vec![phase(0, StagedEvidence, 256), phase(3, PlanPhases, 16)]
+            )),
+            None
+        );
+        for mib in [MIN_STAGED_EVIDENCE_MIB, MAX_STAGED_EVIDENCE_MIB] {
+            assert_eq!(
+                subject_of(&with(3, vec![phase(3, StagedEvidence, mib)])),
+                None
+            );
+        }
+        // The serialized form names the phase, the bound and its size, and
+        // an envelope that kept every phase states none.
+        assert_eq!(
+            serde_json::to_value(phase(2, StagedEvidence, 256)).unwrap(),
+            serde_json::json!({"phase": 2, "budget": "stagedEvidence", "budgetMib": 256})
+        );
+        assert!(
+            serde_json::to_value(run_envelope(&declaration).evidence_segment)
+                .unwrap()
+                .get("planPhasesNotKept")
+                .is_none()
+        );
+        for refused in [
+            // Out of order, repeated, past the Run's phases.
+            with(2, vec![phase(2, PlanPhases, 16), phase(1, PlanPhases, 16)]),
+            with(2, vec![phase(1, PlanPhases, 16), phase(1, PlanPhases, 16)]),
+            with(3, vec![phase(4, PlanPhases, 16)]),
+            // Five phases in all.
+            with(4, vec![phase(0, PlanPhases, 16)]),
+            // A bound the phase could not have met.
+            with(3, vec![phase(0, PlanPhases, 32)]),
+            with(
+                3,
+                vec![phase(0, StagedEvidence, MIN_STAGED_EVIDENCE_MIB - 1)],
+            ),
+            with(
+                3,
+                vec![phase(0, StagedEvidence, MAX_STAGED_EVIDENCE_MIB + 1)],
+            ),
+        ] {
+            assert_eq!(subject_of(&refused), segment, "{refused:?}");
+        }
+        // The coverage counts the Run's phases and those kept.
+        let mut uncounted = with(3, vec![phase(1, PlanPhases, 16)]);
+        uncounted
+            .result_coverage
+            .as_mut()
+            .unwrap()
+            .total_plan_artifacts = 3;
+        assert_eq!(subject_of(&uncounted), Some("query-run-coverage"));
+        let mut overcounted = with(3, vec![phase(1, PlanPhases, 16)]);
+        overcounted
+            .result_coverage
+            .as_mut()
+            .unwrap()
+            .retained_plan_artifacts = 4;
+        assert_eq!(subject_of(&overcounted), Some("query-run-coverage"));
+    }
+
+    /// A segment is absent — no byte, no chunk — only when the Worker's
+    /// staged evidence could not admit even its head: every phase is then
+    /// named not kept for that limit, no runtime metric is kept, and the
+    /// plan evidence kinds are not retained, naming why. The Results stand.
+    #[test]
+    fn a_segment_is_absent_only_when_staged_evidence_admitted_none_of_it() {
+        use QueryPlanPhaseBudgetV1::{PlanPhases, StagedEvidence};
+        let mut declaration = declaration();
+        declaration.evidence.push(QueryEvidenceDeclarationV1 {
+            kind: QueryEvidenceKindV1::Raw,
+            profile: profile("evidence.datafusion.raw.v1", '5'),
+            execution_binding: QueryEvidenceBindingV1::SameExecution,
+            required: false,
+        });
+        let absent = |capture: QueryCaptureOutcomeV1| {
+            let mut envelope = run_envelope(&declaration);
+            envelope.capture = capture;
+            envelope.evidence_segment = QueryEvidenceSegmentV1 {
+                bytes: 0,
+                chunk_bytes: QUERY_EVIDENCE_CHUNK_BYTES,
+                chunks: 0,
+                plan_phases: 0,
+                operator_instances: 0,
+                observations: 0,
+                summaries: 0,
+                plan_phases_not_kept: (0..4)
+                    .map(|phase| QueryPlanPhaseNotKeptV1 {
+                        phase,
+                        budget: StagedEvidence,
+                        budget_mib: 256,
+                    })
+                    .collect(),
+            };
+            let coverage = envelope.result_coverage.as_mut().unwrap();
+            coverage.retained_plan_artifacts = 0;
+            coverage.total_plan_artifacts = 4;
+            envelope.evidence = evidence_for(&declaration, &capture)
+                .into_iter()
+                .map(|mut outcome| {
+                    if !matches!(
+                        outcome.kind,
+                        QueryEvidenceKindV1::Metrics | QueryEvidenceKindV1::Profile
+                    ) {
+                        outcome.availability = QueryEvidenceAvailabilityV1::NotRetained;
+                        outcome.reason = Some(QUERY_EVIDENCE_PLAN_NOT_KEPT_REASON.into());
+                    }
+                    outcome
+                })
+                .collect();
+            envelope
+        };
+        let staged = QueryCaptureOutcomeV1::NotKept {
+            reason: QueryCaptureNotKeptReasonV1::ExceedsBudget,
+            budget: Some(QueryEvidenceBudgetV1::StagedEvidence),
+            budget_mib: Some(256),
+            at_least_observations: Some(12),
+        };
+        for capture in [QueryCaptureOutcomeV1::NotCollected, staged] {
+            let envelope = absent(capture);
+            validate(&envelope, &declaration, QueryRunTerminalV1::Succeeded).unwrap();
+            assert_eq!(
+                plan_evidence_availability_v1(&envelope.evidence_segment),
+                (
+                    QueryEvidenceAvailabilityV1::NotRetained,
+                    Some(QUERY_EVIDENCE_PLAN_NOT_KEPT_REASON)
+                )
+            );
+        }
+        let subject_of = |envelope: &QueryRunEnvelopeV1| {
+            subject(envelope, &declaration, QueryRunTerminalV1::Succeeded)
+        };
+        let segment = Some("query-run-evidence-segment");
+        let mut chunked = absent(staged);
+        chunked.evidence_segment.chunks = 1;
+        assert_eq!(subject_of(&chunked), segment);
+        let mut bounded = absent(staged);
+        bounded.evidence_segment.plan_phases_not_kept[3].budget = PlanPhases;
+        bounded.evidence_segment.plan_phases_not_kept[3].budget_mib =
+            MAX_QUERY_EVIDENCE_PLAN_SECTION_MIB;
+        assert_eq!(subject_of(&bounded), segment);
+        // A kept capture has a segment to keep it in.
+        let mut kept = absent(staged);
+        kept.capture = QueryCaptureOutcomeV1::Complete;
+        kept.evidence = evidence_for(&declaration, &QueryCaptureOutcomeV1::Complete)
+            .into_iter()
+            .zip(&absent(staged).evidence)
+            .map(|(runtime, plan)| match runtime.kind {
+                QueryEvidenceKindV1::Metrics | QueryEvidenceKindV1::Profile => runtime,
+                _ => plan.clone(),
+            })
+            .collect();
+        assert_eq!(subject_of(&kept), segment);
+        // Plan evidence of a Run that kept no phase is not retained.
+        let mut claimed = absent(staged);
+        for outcome in &mut claimed.evidence {
+            if outcome.reason.as_deref() == Some(QUERY_EVIDENCE_PLAN_NOT_KEPT_REASON) {
+                outcome.availability = QueryEvidenceAvailabilityV1::Available;
+                outcome.reason = None;
+            }
+        }
+        assert_eq!(subject_of(&claimed), Some("query-run-evidence"));
     }
 
     /// A `notKept` capture names its budget exactly when it exceeded one; a

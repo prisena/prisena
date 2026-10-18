@@ -20,8 +20,8 @@ pub use query_resources::{
 };
 
 pub use evidence::{
-    DEFAULT_RUN_METRICS_BUDGET_BYTES, DEFAULT_STAGED_EVIDENCE_LIMIT_BYTES, EvidenceSegmentWriter,
-    EvidenceWriteError, QueryRunEvidence, SealedEvidenceSegment,
+    DEFAULT_RUN_METRICS_BUDGET_BYTES, DEFAULT_STAGED_EVIDENCE_LIMIT_BYTES, EvidenceSegmentParts,
+    EvidenceSegmentWriter, EvidenceWriteError, QueryRunEvidence, SealedEvidenceSegment,
 };
 pub use generation::{
     AdapterOutputAuthority, GenerationExecution, GenerationExecutor, GenerationOutputIdentity,

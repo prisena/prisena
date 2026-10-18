@@ -5762,6 +5762,7 @@ mod tests {
             operator_instances: u32::from(metrics),
             observations: u64::from(metrics),
             summaries: 0,
+            plan_phases_not_kept: Vec::new(),
         };
         let catalog = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
             operating_system: std::env::consts::OS.into(),

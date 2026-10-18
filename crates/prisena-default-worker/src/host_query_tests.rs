@@ -639,7 +639,7 @@ fn workbench_evidence_segment(
 ) -> (prisena_format_plugin_contract::QueryRunEnvelopeV1, Vec<u8>) {
     let result = workbench.fetch_result(job_id).unwrap().unwrap();
     let envelope = result.query_run.expect("a Query states its Run envelope");
-    let segment = envelope.evidence_segment;
+    let segment = envelope.evidence_segment.clone();
     let mut bytes = Vec::new();
     for ordinal in 0..segment.chunks {
         let chunk = workbench
@@ -774,6 +774,107 @@ fn a_parquet_query_delivers_its_run_evidence_segment_in_chunks() {
         .workbench
         .accept_decoded_result(&job_id, reference)
         .unwrap();
+}
+
+/// A statement whose plan phases together pass the 16 MiB the plan phases
+/// of one segment are held to, though each keeps its own limits: the
+/// optimizer folds `repeat` into a literal of 1.1 million control
+/// characters, which every later phase draws, capped at its 1 MiB of Raw
+/// text, and each of them is six bytes once JSON-escaped. No row matches,
+/// so the Results are small.
+fn oversized_plan_sql() -> String {
+    "SELECT repeat(chr(1), 1100000) AS v FROM data WHERE trip_id < 0".to_owned()
+}
+
+/// Acceptance finding 1 through a real Worker and Host: a Run whose
+/// Results succeeded is never failed because its plan phases pass the
+/// 16 MiB they are held to together (ADR-0181 decisions 3–4). Its phases
+/// are kept in order while they fit; the one that does not is named not
+/// kept with that bound, and the Results' coverage counts it among the
+/// Run's phases but not among those kept. The engine's per-expression
+/// evaluation times quote the literal on every partition, so the per-Run
+/// budget keeps none of the metrics either — and that, too, leaves the
+/// Results and the plan phases as they are.
+#[cfg(all(feature = "plugin-parquet", feature = "query"))]
+#[test]
+fn a_succeeded_run_keeps_its_results_when_its_plan_phases_pass_their_bound() {
+    use prisena_format_plugin_contract::{
+        MAX_QUERY_EVIDENCE_PLAN_SECTION_BYTES, MAX_QUERY_EVIDENCE_PLAN_SECTION_MIB,
+        QueryCaptureNotKeptReasonV1, QueryCaptureOutcomeV1, QueryEvidenceBudgetV1,
+        QueryPlanPhaseBudgetV1, QueryPlanPhaseNotKeptV1,
+    };
+    let hosted = HostedPlugin::start("parquet");
+    let session = hosted.open_demo();
+    let claimed = hosted.claim_query(&session, &oversized_plan_sql());
+    let (header, _, batches) = decode_frame(&claimed.frame);
+    assert_eq!(rows(&batches), 0);
+    assert_eq!(header["coverage"]["totalRows"], 0);
+    assert_eq!(header["columns"][0]["name"], "v");
+    let envelope = &claimed.envelope;
+    assert!(
+        matches!(
+            envelope.capture,
+            QueryCaptureOutcomeV1::NotKept {
+                reason: QueryCaptureNotKeptReasonV1::ExceedsBudget,
+                budget: Some(QueryEvidenceBudgetV1::RunMetrics),
+                budget_mib: Some(64),
+                at_least_observations: Some(_),
+            }
+        ),
+        "{:?}",
+        envelope.capture
+    );
+    assert_eq!(
+        envelope.evidence_segment.plan_phases_not_kept,
+        [QueryPlanPhaseNotKeptV1 {
+            phase: 3,
+            budget: QueryPlanPhaseBudgetV1::PlanPhases,
+            budget_mib: MAX_QUERY_EVIDENCE_PLAN_SECTION_MIB,
+        }]
+    );
+    assert_eq!(envelope.evidence_segment.plan_phases, 3);
+    let coverage = envelope.result_coverage.as_ref().unwrap();
+    assert_eq!(
+        (
+            coverage.total_plan_artifacts,
+            coverage.retained_plan_artifacts
+        ),
+        (4, 3)
+    );
+    let records = claimed.records();
+    assert_eq!(
+        kinds(&records),
+        ["head", "planPhase", "planPhase", "planPhase", "end"]
+    );
+    let phases = claimed.plan_phases();
+    assert_eq!(
+        phases
+            .iter()
+            .map(|phase| phase["phase"]["nativeId"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        [
+            "logical.unoptimized",
+            "logical.optimized",
+            "physical.planned"
+        ]
+    );
+    // The phases kept hold within their bound, each within its own limits.
+    let plan_bytes = records
+        .iter()
+        .filter(|record| record["record"] == "planPhase")
+        .map(|record| serde_json::to_vec(record).unwrap().len() as u64 + 1)
+        .sum::<u64>();
+    assert!(plan_bytes <= MAX_QUERY_EVIDENCE_PLAN_SECTION_BYTES);
+    assert!(plan_bytes > MAX_QUERY_EVIDENCE_PLAN_SECTION_BYTES / 2);
+    for phase in &phases[1..] {
+        assert_eq!(
+            phase["raw"]["capturedBytes"], 1_048_576,
+            "{}",
+            phase["phase"]
+        );
+        assert_eq!(phase["raw"]["completeness"], "truncated");
+    }
+    assert_eq!(records.last().unwrap()["planPhases"], 3);
 }
 
 #[cfg(all(feature = "plugin-parquet", feature = "query"))]
