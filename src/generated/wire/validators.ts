@@ -1242,7 +1242,7 @@ validate52.errors = vErrors;
 return errors === 0;
 }
 
-const schema22 = {"additionalProperties":false,"properties":{"application":{"$ref":"#/definitions/WorkerJobApplicationProjection"},"cancelDrainSeconds":{"$ref":"#/definitions/Uint64Setting"},"catalog":{"$ref":"#/definitions/WorkerJobSettingsCatalogV1"},"controlTimeoutSeconds":{"$ref":"#/definitions/Uint64Setting"},"credentialWaitSeconds":{"$ref":"#/definitions/Uint64Setting"},"generateConcurrency":{"$ref":"#/definitions/Uint64Setting"},"generateExecutionSeconds":{"$ref":"#/definitions/NullableUint64Setting"},"liveReadConcurrency":{"$ref":"#/definitions/Uint64Setting"},"openConcurrency":{"$ref":"#/definitions/Uint64Setting"},"queryConcurrency":{"$ref":"#/definitions/Uint64Setting"},"queryExecutionSeconds":{"$ref":"#/definitions/NullableUint64Setting"},"queryExecutionUnits":{"$ref":"#/definitions/NullableUint64Setting"},"queryMemoryMib":{"$ref":"#/definitions/NullableUint64Setting"},"queryResources":{"items":{"$ref":"#/definitions/WorkerQueryResourceProjection"},"maxItems":32,"type":"array"},"queuedJobs":{"$ref":"#/definitions/Uint64Setting"},"queuedJobsPerWindow":{"$ref":"#/definitions/Uint64Setting"},"queuedParametersMib":{"$ref":"#/definitions/Uint64Setting"},"resultBatchSummaries":{"$ref":"#/definitions/Uint64Setting"},"resultCellCharacters":{"$ref":"#/definitions/Uint64Setting"},"resultPayloadMib":{"$ref":"#/definitions/Uint64Setting"},"resultRows":{"$ref":"#/definitions/Uint64Setting"},"runMetricsMib":{"$ref":"#/definitions/Uint64Setting"},"stagedEvidenceMib":{"$ref":"#/definitions/Uint64Setting"},"transferTimeoutSeconds":{"$ref":"#/definitions/Uint64Setting"},"unclaimedResultMib":{"$ref":"#/definitions/Uint64Setting"},"unclaimedResultSeconds":{"$ref":"#/definitions/Uint64Setting"},"unclaimedResults":{"$ref":"#/definitions/Uint64Setting"}},"required":["application","cancelDrainSeconds","catalog","controlTimeoutSeconds","credentialWaitSeconds","generateConcurrency","generateExecutionSeconds","liveReadConcurrency","openConcurrency","queryConcurrency","queryExecutionSeconds","queryExecutionUnits","queryMemoryMib","queryResources","queuedJobs","queuedJobsPerWindow","queuedParametersMib","resultBatchSummaries","resultCellCharacters","resultPayloadMib","resultRows","runMetricsMib","stagedEvidenceMib","transferTimeoutSeconds","unclaimedResultMib","unclaimedResultSeconds","unclaimedResults"],"type":"object"};
+const schema22 = {"additionalProperties":false,"properties":{"application":{"$ref":"#/definitions/WorkerJobApplicationProjection"},"cancelDrainSeconds":{"$ref":"#/definitions/Uint64Setting"},"catalog":{"$ref":"#/definitions/WorkerJobSettingsCatalogV1"},"controlTimeoutSeconds":{"$ref":"#/definitions/Uint64Setting"},"credentialWaitSeconds":{"$ref":"#/definitions/Uint64Setting"},"generateConcurrency":{"$ref":"#/definitions/Uint64Setting"},"generateExecutionSeconds":{"$ref":"#/definitions/NullableUint64Setting"},"liveReadConcurrency":{"$ref":"#/definitions/Uint64Setting"},"openConcurrency":{"$ref":"#/definitions/Uint64Setting"},"queryConcurrency":{"$ref":"#/definitions/Uint64Setting"},"queryExecutionSeconds":{"$ref":"#/definitions/NullableUint64Setting"},"queryExecutionUnits":{"$ref":"#/definitions/NullableUint64Setting"},"queryMemoryMib":{"$ref":"#/definitions/NullableUint64Setting"},"queryResources":{"items":{"$ref":"#/definitions/WorkerQueryResourceProjection"},"maxItems":32,"type":"array"},"queuedJobs":{"$ref":"#/definitions/Uint64Setting"},"queuedJobsPerWindow":{"$ref":"#/definitions/Uint64Setting"},"queuedParametersMib":{"$ref":"#/definitions/Uint64Setting"},"resultBatchSummaries":{"$ref":"#/definitions/Uint64Setting"},"resultCellCharacters":{"$ref":"#/definitions/Uint64Setting"},"resultPayloadMib":{"$ref":"#/definitions/Uint64Setting"},"resultRows":{"$ref":"#/definitions/Uint64Setting"},"runMetricsMib":{"$ref":"#/definitions/Uint64Setting"},"runMetricsMibInEffect":{"maximum":9007199254740991,"minimum":0,"type":["integer","null"]},"stagedEvidenceMib":{"$ref":"#/definitions/Uint64Setting"},"transferTimeoutSeconds":{"$ref":"#/definitions/Uint64Setting"},"unclaimedResultMib":{"$ref":"#/definitions/Uint64Setting"},"unclaimedResultSeconds":{"$ref":"#/definitions/Uint64Setting"},"unclaimedResults":{"$ref":"#/definitions/Uint64Setting"}},"required":["application","cancelDrainSeconds","catalog","controlTimeoutSeconds","credentialWaitSeconds","generateConcurrency","generateExecutionSeconds","liveReadConcurrency","openConcurrency","queryConcurrency","queryExecutionSeconds","queryExecutionUnits","queryMemoryMib","queryResources","queuedJobs","queuedJobsPerWindow","queuedParametersMib","resultBatchSummaries","resultCellCharacters","resultPayloadMib","resultRows","runMetricsMib","runMetricsMibInEffect","stagedEvidenceMib","transferTimeoutSeconds","unclaimedResultMib","unclaimedResultSeconds","unclaimedResults"],"type":"object"};
 const func2 = Object.prototype.hasOwnProperty;
 const schema23 = {"additionalProperties":false,"properties":{"appliedDocumentRevision":{"maximum":9007199254740991,"minimum":0,"type":["integer","null"]},"catalogState":{"$ref":"#/definitions/WorkerJobCatalogState"},"constraint":{"anyOf":[{"$ref":"#/definitions/WorkerJobPolicyConstraint"},{"type":"null"}]},"policyState":{"$ref":"#/definitions/WorkerJobPolicyState"}},"required":["appliedDocumentRevision","catalogState","constraint","policyState"],"type":"object"};
 const schema24 = {"enum":["verified","unresolved"],"type":"string"};
@@ -1439,7 +1439,7 @@ return errors === 0;
 }
 
 const schema27 = {"additionalProperties":false,"properties":{"constraints":{"items":{"$ref":"#/definitions/WorkerJobSettingConstraintV1"},"type":"array"},"schemaVersion":{"type":"string"},"settings":{"items":{"$ref":"#/definitions/WorkerJobSettingDeclarationV1"},"type":"array"}},"required":["constraints","schemaVersion","settings"],"type":"object"};
-const schema28 = {"additionalProperties":false,"properties":{"id":{"type":"string"},"kind":{"$ref":"#/definitions/WorkerJobSettingConstraintKindV1"},"leftKey":{"type":"string"},"rightKey":{"type":"string"}},"required":["id","kind","leftKey","rightKey"],"type":"object"};
+const schema28 = {"additionalProperties":false,"properties":{"id":{"type":"string"},"kind":{"$ref":"#/definitions/WorkerJobSettingConstraintKindV1"},"leftKey":{"type":"string"},"margin":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"rightKey":{"type":"string"}},"required":["id","kind","leftKey","margin","rightKey"],"type":"object"};
 const schema29 = {"enum":["lessThanOrEqual"],"type":"string"};
 
 function validate72(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -1464,14 +1464,14 @@ let errors = 0;
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
-if(((((data.id === undefined) && (missing0 = "id")) || ((data.kind === undefined) && (missing0 = "kind"))) || ((data.leftKey === undefined) && (missing0 = "leftKey"))) || ((data.rightKey === undefined) && (missing0 = "rightKey"))){
+if((((((data.id === undefined) && (missing0 = "id")) || ((data.kind === undefined) && (missing0 = "kind"))) || ((data.leftKey === undefined) && (missing0 = "leftKey"))) || ((data.margin === undefined) && (missing0 = "margin"))) || ((data.rightKey === undefined) && (missing0 = "rightKey"))){
 validate71.errors = [wireIssue(instancePath,"required",{missingProperty: missing0})];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((key0 === "id") || (key0 === "kind")) || (key0 === "leftKey")) || (key0 === "rightKey"))){
+if(!(((((key0 === "id") || (key0 === "kind")) || (key0 === "leftKey")) || (key0 === "margin")) || (key0 === "rightKey"))){
 validate71.errors = [wireIssue(instancePath,"additionalProperties",{additionalProperty: key0})];
 return false;
 break;
@@ -1514,16 +1514,44 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.rightKey !== undefined){
+if(data.margin !== undefined){
+let data3 = data.margin;
 const _errs7 = errors;
-if(typeof data.rightKey !== "string"){
-validate71.errors = [wireIssue(instancePath+"/rightKey","type",{type: "string"})];
+if(!(((typeof data3 == "number") && (!(data3 % 1) && !isNaN(data3))) && (isFinite(data3)))){
+validate71.errors = [wireIssue(instancePath+"/margin","type",{type: "integer"})];
 return false;
+}
+if(errors === _errs7){
+if((typeof data3 == "number") && (isFinite(data3))){
+if(data3 > 9007199254740991 || isNaN(data3)){
+validate71.errors = [wireIssue(instancePath+"/margin","maximum",{comparison: "<=", limit: 9007199254740991})];
+return false;
+}
+else {
+if(data3 < 0 || isNaN(data3)){
+validate71.errors = [wireIssue(instancePath+"/margin","minimum",{comparison: ">=", limit: 0})];
+return false;
+}
+}
+}
 }
 var valid0 = _errs7 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.rightKey !== undefined){
+const _errs9 = errors;
+if(typeof data.rightKey !== "string"){
+validate71.errors = [wireIssue(instancePath+"/rightKey","type",{type: "string"})];
+return false;
+}
+var valid0 = _errs9 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -2538,7 +2566,7 @@ let errors = 0;
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
-if((((((((((((((((((((((((((((data.application === undefined) && (missing0 = "application")) || ((data.cancelDrainSeconds === undefined) && (missing0 = "cancelDrainSeconds"))) || ((data.catalog === undefined) && (missing0 = "catalog"))) || ((data.controlTimeoutSeconds === undefined) && (missing0 = "controlTimeoutSeconds"))) || ((data.credentialWaitSeconds === undefined) && (missing0 = "credentialWaitSeconds"))) || ((data.generateConcurrency === undefined) && (missing0 = "generateConcurrency"))) || ((data.generateExecutionSeconds === undefined) && (missing0 = "generateExecutionSeconds"))) || ((data.liveReadConcurrency === undefined) && (missing0 = "liveReadConcurrency"))) || ((data.openConcurrency === undefined) && (missing0 = "openConcurrency"))) || ((data.queryConcurrency === undefined) && (missing0 = "queryConcurrency"))) || ((data.queryExecutionSeconds === undefined) && (missing0 = "queryExecutionSeconds"))) || ((data.queryExecutionUnits === undefined) && (missing0 = "queryExecutionUnits"))) || ((data.queryMemoryMib === undefined) && (missing0 = "queryMemoryMib"))) || ((data.queryResources === undefined) && (missing0 = "queryResources"))) || ((data.queuedJobs === undefined) && (missing0 = "queuedJobs"))) || ((data.queuedJobsPerWindow === undefined) && (missing0 = "queuedJobsPerWindow"))) || ((data.queuedParametersMib === undefined) && (missing0 = "queuedParametersMib"))) || ((data.resultBatchSummaries === undefined) && (missing0 = "resultBatchSummaries"))) || ((data.resultCellCharacters === undefined) && (missing0 = "resultCellCharacters"))) || ((data.resultPayloadMib === undefined) && (missing0 = "resultPayloadMib"))) || ((data.resultRows === undefined) && (missing0 = "resultRows"))) || ((data.runMetricsMib === undefined) && (missing0 = "runMetricsMib"))) || ((data.stagedEvidenceMib === undefined) && (missing0 = "stagedEvidenceMib"))) || ((data.transferTimeoutSeconds === undefined) && (missing0 = "transferTimeoutSeconds"))) || ((data.unclaimedResultMib === undefined) && (missing0 = "unclaimedResultMib"))) || ((data.unclaimedResultSeconds === undefined) && (missing0 = "unclaimedResultSeconds"))) || ((data.unclaimedResults === undefined) && (missing0 = "unclaimedResults"))){
+if(((((((((((((((((((((((((((((data.application === undefined) && (missing0 = "application")) || ((data.cancelDrainSeconds === undefined) && (missing0 = "cancelDrainSeconds"))) || ((data.catalog === undefined) && (missing0 = "catalog"))) || ((data.controlTimeoutSeconds === undefined) && (missing0 = "controlTimeoutSeconds"))) || ((data.credentialWaitSeconds === undefined) && (missing0 = "credentialWaitSeconds"))) || ((data.generateConcurrency === undefined) && (missing0 = "generateConcurrency"))) || ((data.generateExecutionSeconds === undefined) && (missing0 = "generateExecutionSeconds"))) || ((data.liveReadConcurrency === undefined) && (missing0 = "liveReadConcurrency"))) || ((data.openConcurrency === undefined) && (missing0 = "openConcurrency"))) || ((data.queryConcurrency === undefined) && (missing0 = "queryConcurrency"))) || ((data.queryExecutionSeconds === undefined) && (missing0 = "queryExecutionSeconds"))) || ((data.queryExecutionUnits === undefined) && (missing0 = "queryExecutionUnits"))) || ((data.queryMemoryMib === undefined) && (missing0 = "queryMemoryMib"))) || ((data.queryResources === undefined) && (missing0 = "queryResources"))) || ((data.queuedJobs === undefined) && (missing0 = "queuedJobs"))) || ((data.queuedJobsPerWindow === undefined) && (missing0 = "queuedJobsPerWindow"))) || ((data.queuedParametersMib === undefined) && (missing0 = "queuedParametersMib"))) || ((data.resultBatchSummaries === undefined) && (missing0 = "resultBatchSummaries"))) || ((data.resultCellCharacters === undefined) && (missing0 = "resultCellCharacters"))) || ((data.resultPayloadMib === undefined) && (missing0 = "resultPayloadMib"))) || ((data.resultRows === undefined) && (missing0 = "resultRows"))) || ((data.runMetricsMib === undefined) && (missing0 = "runMetricsMib"))) || ((data.runMetricsMibInEffect === undefined) && (missing0 = "runMetricsMibInEffect"))) || ((data.stagedEvidenceMib === undefined) && (missing0 = "stagedEvidenceMib"))) || ((data.transferTimeoutSeconds === undefined) && (missing0 = "transferTimeoutSeconds"))) || ((data.unclaimedResultMib === undefined) && (missing0 = "unclaimedResultMib"))) || ((data.unclaimedResultSeconds === undefined) && (missing0 = "unclaimedResultSeconds"))) || ((data.unclaimedResults === undefined) && (missing0 = "unclaimedResults"))){
 validate60.errors = [wireIssue(instancePath,"required",{missingProperty: missing0})];
 return false;
 }
@@ -2840,11 +2868,26 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.stagedEvidenceMib !== undefined){
+if(data.runMetricsMibInEffect !== undefined){
+let data23 = data.runMetricsMibInEffect;
 const _errs26 = errors;
-if(!(validate44(data.stagedEvidenceMib, {instancePath:instancePath+"/stagedEvidenceMib",parentData:data,parentDataProperty:"stagedEvidenceMib",rootData}))){
-vErrors = vErrors === null ? validate44.errors : vErrors.concat(validate44.errors);
-errors = vErrors.length;
+if((!(((typeof data23 == "number") && (!(data23 % 1) && !isNaN(data23))) && (isFinite(data23)))) && (data23 !== null)){
+validate60.errors = [wireIssue(instancePath+"/runMetricsMibInEffect","type",{type: schema22.properties.runMetricsMibInEffect.type})];
+return false;
+}
+if(errors === _errs26){
+if((typeof data23 == "number") && (isFinite(data23))){
+if(data23 > 9007199254740991 || isNaN(data23)){
+validate60.errors = [wireIssue(instancePath+"/runMetricsMibInEffect","maximum",{comparison: "<=", limit: 9007199254740991})];
+return false;
+}
+else {
+if(data23 < 0 || isNaN(data23)){
+validate60.errors = [wireIssue(instancePath+"/runMetricsMibInEffect","minimum",{comparison: ">=", limit: 0})];
+return false;
+}
+}
+}
 }
 var valid0 = _errs26 === errors;
 }
@@ -2852,21 +2895,9 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.transferTimeoutSeconds !== undefined){
-const _errs27 = errors;
-if(!(validate44(data.transferTimeoutSeconds, {instancePath:instancePath+"/transferTimeoutSeconds",parentData:data,parentDataProperty:"transferTimeoutSeconds",rootData}))){
-vErrors = vErrors === null ? validate44.errors : vErrors.concat(validate44.errors);
-errors = vErrors.length;
-}
-var valid0 = _errs27 === errors;
-}
-else {
-var valid0 = true;
-}
-if(valid0){
-if(data.unclaimedResultMib !== undefined){
+if(data.stagedEvidenceMib !== undefined){
 const _errs28 = errors;
-if(!(validate44(data.unclaimedResultMib, {instancePath:instancePath+"/unclaimedResultMib",parentData:data,parentDataProperty:"unclaimedResultMib",rootData}))){
+if(!(validate44(data.stagedEvidenceMib, {instancePath:instancePath+"/stagedEvidenceMib",parentData:data,parentDataProperty:"stagedEvidenceMib",rootData}))){
 vErrors = vErrors === null ? validate44.errors : vErrors.concat(validate44.errors);
 errors = vErrors.length;
 }
@@ -2876,9 +2907,9 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.unclaimedResultSeconds !== undefined){
+if(data.transferTimeoutSeconds !== undefined){
 const _errs29 = errors;
-if(!(validate44(data.unclaimedResultSeconds, {instancePath:instancePath+"/unclaimedResultSeconds",parentData:data,parentDataProperty:"unclaimedResultSeconds",rootData}))){
+if(!(validate44(data.transferTimeoutSeconds, {instancePath:instancePath+"/transferTimeoutSeconds",parentData:data,parentDataProperty:"transferTimeoutSeconds",rootData}))){
 vErrors = vErrors === null ? validate44.errors : vErrors.concat(validate44.errors);
 errors = vErrors.length;
 }
@@ -2888,9 +2919,9 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.unclaimedResults !== undefined){
+if(data.unclaimedResultMib !== undefined){
 const _errs30 = errors;
-if(!(validate44(data.unclaimedResults, {instancePath:instancePath+"/unclaimedResults",parentData:data,parentDataProperty:"unclaimedResults",rootData}))){
+if(!(validate44(data.unclaimedResultMib, {instancePath:instancePath+"/unclaimedResultMib",parentData:data,parentDataProperty:"unclaimedResultMib",rootData}))){
 vErrors = vErrors === null ? validate44.errors : vErrors.concat(validate44.errors);
 errors = vErrors.length;
 }
@@ -2898,6 +2929,31 @@ var valid0 = _errs30 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.unclaimedResultSeconds !== undefined){
+const _errs31 = errors;
+if(!(validate44(data.unclaimedResultSeconds, {instancePath:instancePath+"/unclaimedResultSeconds",parentData:data,parentDataProperty:"unclaimedResultSeconds",rootData}))){
+vErrors = vErrors === null ? validate44.errors : vErrors.concat(validate44.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs31 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.unclaimedResults !== undefined){
+const _errs32 = errors;
+if(!(validate44(data.unclaimedResults, {instancePath:instancePath+"/unclaimedResults",parentData:data,parentDataProperty:"unclaimedResults",rootData}))){
+vErrors = vErrors === null ? validate44.errors : vErrors.concat(validate44.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs32 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

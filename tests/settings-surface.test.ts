@@ -152,18 +152,22 @@ describe("Settings catalog", () => {
         kind: "lessThanOrEqual",
         leftKey: "queuedJobsPerWindow",
         rightKey: "queuedJobs",
+        margin: 0,
       },
       {
         id: "result-payload-fits-unclaimed-pool",
         kind: "lessThanOrEqual",
         leftKey: "resultPayloadMib",
         rightKey: "unclaimedResultMib",
+        margin: 0,
       },
       {
+        // ADR-0183: one Run at its full metrics budget always fits.
         id: "run-metrics-fit-staged-evidence",
         kind: "lessThanOrEqual",
         leftKey: "runMetricsMib",
         rightKey: "stagedEvidenceMib",
+        margin: 16,
       },
     ]);
   });

@@ -1270,7 +1270,7 @@ export type QueryExecutionLocusV1 = ("workerProcess" | "computeEndpoint");
  */
 export type QueryMenuCommand = ("run" | "cancelRun" | "results" | "plan" | "profile" | "editSql" | "useRunSql");
 /**
- * The bound a plan phase did not fit (ADR-0181 decision 4).
+ * The bound a plan phase did not fit (ADR-0183 decision 4).
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "QueryPlanPhaseBudgetV1".
@@ -3960,7 +3960,7 @@ export interface QueryEvidenceSegmentV1 {
      */
     readonly planPhases: number;
     /**
-     * The plan phases the Worker could not keep, by position, ascending (ADR-0181 decisions 3–4); absent when it kept every one. The segment holds every other phase, so `planPhases` and these together are the Run's phases.
+     * The plan phases the Worker could not keep, by position, ascending (ADR-0183 decision 4); absent when it kept every one. The segment holds every other phase, so `planPhases` and these together are the Run's phases.
      *
      * @maxItems 4
      */
@@ -4989,6 +4989,10 @@ export interface WorkerJobSettingConstraintV1 {
     readonly id: string;
     readonly kind: WorkerJobSettingConstraintKindV1;
     readonly leftKey: string;
+    /**
+     * How far `rightKey` must exceed `leftKey`, in their shared unit: the constraint holds when `leftKey + margin ≤ rightKey`, and 0 is a plain `≤` (ADR-0183).
+     */
+    readonly margin: number;
     readonly rightKey: string;
 }
 export interface WorkerJobSettingDeclarationV1 {
@@ -5037,7 +5041,14 @@ export interface WorkerJobsProjection {
     readonly resultCellCharacters: Uint64Setting;
     readonly resultPayloadMib: Uint64Setting;
     readonly resultRows: Uint64Setting;
+    /**
+     * The stored metrics budget for one Run; Runs use it unless `runMetricsMibInEffect` states another.
+     */
     readonly runMetricsMib: Uint64Setting;
+    /**
+     * The metrics budget new Query Jobs freeze when it is not `runMetricsMib`'s value: the document keeps a budget and a staged pool that the rule before ADR-0183 admitted (the budget at most the pool) but that leave the pool less than its 16 MiB of headroom, so Runs use the pool less that headroom. Null when the stored budget is in effect.
+     */
+    readonly runMetricsMibInEffect: (number | null);
     readonly stagedEvidenceMib: Uint64Setting;
     readonly transferTimeoutSeconds: Uint64Setting;
     readonly unclaimedResultMib: Uint64Setting;

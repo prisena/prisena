@@ -54,7 +54,13 @@ pub const DEFAULT_STAGED_EVIDENCE_LIMIT_BYTES: u64 =
 
 const _: () = {
     assert!(DEFAULT_RUN_METRICS_BUDGET_BYTES <= MAX_RUN_METRICS_BUDGET_BYTES);
-    assert!(DEFAULT_RUN_METRICS_BUDGET_BYTES <= DEFAULT_STAGED_EVIDENCE_LIMIT_BYTES);
+    // One Run at the default budget fits the default pool beside its plan
+    // phases (ADR-0183).
+    assert!(
+        DEFAULT_RUN_METRICS_BUDGET_BYTES
+            + prisena_format_plugin_contract::STAGED_EVIDENCE_HEADROOM_MIB * MIB
+            <= DEFAULT_STAGED_EVIDENCE_LIMIT_BYTES
+    );
 };
 
 /// Every staged evidence byte of one Worker: the chunks of sealed segments

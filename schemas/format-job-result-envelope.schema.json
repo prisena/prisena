@@ -279,7 +279,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Nothing of the runtime metrics was kept; the plan phases were.",
+          "description": "Nothing of the runtime metrics was kept; the segment holds the plan phases their bounds and the staged evidence admitted (ADR-0183).",
           "properties": {
             "atLeastObservations": {
               "description": "The observations the Run held at least; present exactly on `exceedsBudget`.",
@@ -500,7 +500,7 @@
           "type": "integer"
         },
         "planPhasesNotKept": {
-          "description": "The plan phases the Worker could not keep, by position, ascending (ADR-0181 decisions 3–4); absent when it kept every one. The segment holds every other phase, so `planPhases` and these together are the Run's phases.",
+          "description": "The plan phases the Worker could not keep, by position, ascending (ADR-0183 decision 4); absent when it kept every one. The segment holds every other phase, so `planPhases` and these together are the Run's phases.",
           "items": {
             "$ref": "#/definitions/QueryPlanPhaseNotKeptV1"
           },
@@ -533,7 +533,7 @@
       "type": "string"
     },
     "QueryPlanPhaseBudgetV1": {
-      "description": "The bound a plan phase did not fit (ADR-0181 decision 4).",
+      "description": "The bound a plan phase did not fit (ADR-0183 decision 4).",
       "oneOf": [
         {
           "description": "The plan phases of one segment, held together to [`MAX_QUERY_EVIDENCE_PLAN_SECTION_BYTES`] besides each phase's own limits: the phases before it filled them.",

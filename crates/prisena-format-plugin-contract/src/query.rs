@@ -5,8 +5,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    MAX_RUN_METRICS_MIB, MAX_STAGED_EVIDENCE_MIB, MIB, MIN_STAGED_EVIDENCE_MIB, Sha256Digest,
-    WorkerJobPolicyV1, grpc::valid_sha256_hex, grpc::valid_wire_id, validate_worker_job_policy_v1,
+    MAX_RUN_METRICS_MIB, MAX_STAGED_EVIDENCE_MIB, MIB, MIN_STAGED_EVIDENCE_MIB,
+    STAGED_EVIDENCE_HEADROOM_MIB, Sha256Digest, WorkerJobPolicyV1, grpc::valid_sha256_hex,
+    grpc::valid_wire_id, validate_worker_job_policy_v1,
 };
 
 /// The Run envelope's `schemaVersion`. The type keeps its `V1` name; v3 adds
@@ -21,6 +22,10 @@ pub const QUERY_EVIDENCE_CHUNK_BYTES: u64 = 1 << 20;
 /// counts (the head and end records are the budget's). A phase that would
 /// pass it is not kept and is named in `planPhasesNotKept`.
 pub const MAX_QUERY_EVIDENCE_PLAN_SECTION_BYTES: u64 = 16 << 20;
+// "Staged evidence" keeps exactly this bound beside one Run's full metrics
+// budget, so the longest segment a Job may stage fits an empty pool
+// (ADR-0183).
+const _: () = assert!(STAGED_EVIDENCE_HEADROOM_MIB * MIB == MAX_QUERY_EVIDENCE_PLAN_SECTION_BYTES);
 /// The longest segment any admitted Job policy allows.
 pub const MAX_QUERY_EVIDENCE_SEGMENT_BYTES: u64 =
     MAX_RUN_METRICS_MIB * MIB + MAX_QUERY_EVIDENCE_PLAN_SECTION_BYTES;
@@ -394,7 +399,8 @@ pub enum QueryCaptureOutcomeV1 {
     /// Frozen and kept up to the Run's cancel or failure; its terminal state
     /// says which.
     Partial,
-    /// Nothing of the runtime metrics was kept; the plan phases were.
+    /// Nothing of the runtime metrics was kept; the segment holds the plan
+    /// phases their bounds and the staged evidence admitted (ADR-0183).
     #[serde(rename_all = "camelCase")]
     NotKept {
         reason: QueryCaptureNotKeptReasonV1,
@@ -470,7 +476,7 @@ pub struct QueryEvidenceSegmentV1 {
     pub observations: u64,
     pub summaries: u64,
     /// The plan phases the Worker could not keep, by position, ascending
-    /// (ADR-0181 decisions 3–4); absent when it kept every one. The segment
+    /// (ADR-0183 decision 4); absent when it kept every one. The segment
     /// holds every other phase, so `planPhases` and these together are the
     /// Run's phases.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -492,7 +498,7 @@ pub struct QueryPlanPhaseNotKeptV1 {
     pub budget_mib: u64,
 }
 
-/// The bound a plan phase did not fit (ADR-0181 decision 4).
+/// The bound a plan phase did not fit (ADR-0183 decision 4).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum QueryPlanPhaseBudgetV1 {

@@ -39,6 +39,7 @@ import { PluginCapabilityMatrix } from "./PluginCapabilityMatrix";
 import { createSettingsViewSource } from "./settingsViewSource";
 import { WorkerQueryResources } from "./WorkerQueryResources";
 import { HighRefreshRateStatus } from "./HighRefreshRateStatus";
+import { RunMetricsBudgetInEffect } from "./RunMetricsBudgetInEffect";
 import {
   moveSettingsWindow,
   resizeSettingsWindow,
@@ -757,6 +758,9 @@ function SettingRow({
       ) : null}
       {descriptor.id === "appearance.highRefreshRate"
         ? <HighRefreshRateStatus appearance={view.appearance} onRefresh={onRefresh} />
+        : null}
+      {descriptor.id === "workerJobs.runMetricsMib"
+        ? <RunMetricsBudgetInEffect workerJobs={view.workerJobs} />
         : null}
     </article>
   );

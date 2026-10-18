@@ -317,23 +317,61 @@ describe("Application settings (Browser Mock)", () => {
     );
   });
 
-  test("keeps one Run's metrics budget within the staged evidence pool (ADR-0181 decision 4)", async () => {
+  test("keeps one Run's metrics budget 16 MiB within the staged evidence pool (ADR-0183)", async () => {
     expect(DEFAULT_SETTINGS_VIEW.workerJobs.runMetricsMib).toEqual({ value: 64, modified: false, default: 64 });
     expect(DEFAULT_SETTINGS_VIEW.workerJobs.stagedEvidenceMib).toEqual({ value: 256, modified: false, default: 256 });
-    const raised = await applyApplicationSettingsMutation(0, { kind: "setWorkerRunMetricsMib", value: 256 });
-    expect(raised.workerJobs.runMetricsMib).toEqual({ value: 256, modified: true, default: 64 });
-    await expect(applyApplicationSettingsMutation(1, { kind: "setWorkerRunMetricsMib", value: 512 }))
+    expect(DEFAULT_SETTINGS_VIEW.workerJobs.runMetricsMibInEffect).toBeNull();
+    expect(decodeApplicationSettingsView(DEFAULT_SETTINGS_VIEW)).toEqual(DEFAULT_SETTINGS_VIEW);
+    // The smallest pool holds a budget of at most 48 MiB.
+    await expect(applyApplicationSettingsMutation(0, { kind: "setWorkerStagedEvidenceMib", value: 64 }))
       .rejects.toThrow("incoherent:stagedEvidenceMib");
-    await expect(applyApplicationSettingsMutation(1, { kind: "setWorkerStagedEvidenceMib", value: 128 }))
+    const lowered = await applyApplicationSettingsMutation(0, { kind: "setWorkerRunMetricsMib", value: 48 });
+    const smallest = await applyApplicationSettingsMutation(lowered.documentRevision, { kind: "setWorkerStagedEvidenceMib", value: 64 });
+    expect(smallest.workerJobs.stagedEvidenceMib).toEqual({ value: 64, modified: true, default: 256 });
+    await expect(applyApplicationSettingsMutation(smallest.documentRevision, { kind: "setWorkerRunMetricsMib", value: 49 }))
       .rejects.toThrow("incoherent:stagedEvidenceMib");
-    await expect(applyApplicationSettingsMutation(1, { kind: "setWorkerRunMetricsMib", value: 15 }))
+    const least = await applyApplicationSettingsMutation(smallest.documentRevision, { kind: "setWorkerRunMetricsMib", value: 16 });
+    expect(least.workerJobs.runMetricsMib).toEqual({ value: 16, modified: true, default: 64 });
+    await expect(applyApplicationSettingsMutation(least.documentRevision, { kind: "setWorkerRunMetricsMib", value: 15 }))
       .rejects.toThrow("outOfRange:runMetricsMib");
-    await expect(applyApplicationSettingsMutation(1, { kind: "setWorkerStagedEvidenceMib", value: 2049 }))
+    await expect(applyApplicationSettingsMutation(least.documentRevision, { kind: "setWorkerStagedEvidenceMib", value: 63 }))
       .rejects.toThrow("outOfRange:stagedEvidenceMib");
-    const pooled = await applyApplicationSettingsMutation(1, { kind: "setWorkerStagedEvidenceMib", value: 1024 });
+    await expect(applyApplicationSettingsMutation(least.documentRevision, { kind: "setWorkerStagedEvidenceMib", value: 2049 }))
+      .rejects.toThrow("outOfRange:stagedEvidenceMib");
+    // The widest budget needs a pool of at least 528 MiB.
+    const short = await applyApplicationSettingsMutation(least.documentRevision, { kind: "setWorkerStagedEvidenceMib", value: 527 });
+    await expect(applyApplicationSettingsMutation(short.documentRevision, { kind: "setWorkerRunMetricsMib", value: 512 }))
+      .rejects.toThrow("incoherent:stagedEvidenceMib");
+    const pooled = await applyApplicationSettingsMutation(short.documentRevision, { kind: "setWorkerStagedEvidenceMib", value: 528 });
     const widest = await applyApplicationSettingsMutation(pooled.documentRevision, { kind: "setWorkerRunMetricsMib", value: 512 });
     expect(widest.workerJobs.runMetricsMib.value).toBe(512);
-    expect(widest.workerJobs.stagedEvidenceMib.value).toBe(1024);
+    expect(widest.workerJobs.stagedEvidenceMib.value).toBe(528);
+    expect(widest.workerJobs.runMetricsMibInEffect).toBeNull();
+    expect(decodeApplicationSettingsView(widest)).toEqual(widest);
+  });
+
+  test("reads a budget saved before the staged pool kept its headroom only with the budget Runs use (ADR-0183)", () => {
+    const saved = editableCopy(DEFAULT_SETTINGS_VIEW);
+    saved.workerJobs.stagedEvidenceMib = { value: 64, modified: true, default: 256 };
+    // The earlier rule admitted 64 MiB beside a 64 MiB pool; the native view
+    // must then state what Runs use, the pool less its 16 MiB.
+    expect(() => decodeApplicationSettingsView(saved)).toThrow("workerJobProjectionIncoherent");
+    saved.workerJobs.runMetricsMibInEffect = 48;
+    expect(decodeApplicationSettingsView(saved).workerJobs.runMetricsMibInEffect).toBe(48);
+    for (const inEffect of [47, 49, 64]) {
+      saved.workerJobs.runMetricsMibInEffect = inEffect;
+      expect(() => decodeApplicationSettingsView(saved)).toThrow("workerJobProjectionIncoherent");
+    }
+    // No statement where the saved budget fits, and none for a budget past
+    // the pool, which neither rule admits.
+    const fitting = editableCopy(DEFAULT_SETTINGS_VIEW);
+    fitting.workerJobs.runMetricsMibInEffect = 240;
+    expect(() => decodeApplicationSettingsView(fitting)).toThrow("workerJobProjectionIncoherent");
+    const past = editableCopy(DEFAULT_SETTINGS_VIEW);
+    past.workerJobs.runMetricsMib = { value: 128, modified: true, default: 64 };
+    past.workerJobs.stagedEvidenceMib = { value: 64, modified: true, default: 256 };
+    past.workerJobs.runMetricsMibInEffect = 48;
+    expect(() => decodeApplicationSettingsView(past)).toThrow("workerJobProjectionIncoherent");
   });
 
   test("keys plugin defaults by format, unsetting the registered default and refusing an unknown format", async () => {

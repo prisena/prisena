@@ -40,12 +40,18 @@ pub const DEFAULT_UNCLAIMED_RESULT_MIB: u64 = 64;
 pub const DEFAULT_RUN_METRICS_MIB: u64 = 64;
 pub const MIN_RUN_METRICS_MIB: u64 = 16;
 pub const MAX_RUN_METRICS_MIB: u64 = 512;
-/// "Staged evidence" (ADR-0181 decision 4): the evidence segments one Worker
-/// holds while they wait to be fetched. Checked when a Run freezes, never at
-/// submission; never below the per-Run budget.
+/// "Staged evidence" (ADR-0181 decision 4, ADR-0183): every byte of the
+/// evidence segments one Worker holds while they wait to be fetched, never
+/// passed. Checked when a Run's segment is sealed, never at submission; at
+/// least the per-Run budget plus [`STAGED_EVIDENCE_HEADROOM_MIB`].
 pub const DEFAULT_STAGED_EVIDENCE_MIB: u64 = 256;
 pub const MIN_STAGED_EVIDENCE_MIB: u64 = 64;
 pub const MAX_STAGED_EVIDENCE_MIB: u64 = 2_048;
+/// What "Staged evidence" keeps beside one Run's full metrics budget
+/// (ADR-0183): the plan phases of one segment, held together to 16 MiB, so
+/// a single Run at its full budget always fits an empty pool. The margin of
+/// the `run-metrics-fit-staged-evidence` constraint.
+pub const STAGED_EVIDENCE_HEADROOM_MIB: u64 = 16;
 
 pub const MIN_CONTROL_TIMEOUT_SECONDS: u64 = 1;
 pub const MAX_CONTROL_TIMEOUT_SECONDS: u64 = 60;
@@ -131,6 +137,10 @@ pub struct WorkerJobSettingConstraintV1 {
     pub kind: WorkerJobSettingConstraintKindV1,
     pub left_key: String,
     pub right_key: String,
+    /// How far `rightKey` must exceed `leftKey`, in their shared unit: the
+    /// constraint holds when `leftKey + margin ≤ rightKey`, and 0 is a plain
+    /// `≤` (ADR-0183).
+    pub margin: u64,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -617,18 +627,21 @@ pub fn managed_worker_job_settings_catalog_v1() -> WorkerJobSettingsCatalogV1 {
                 kind: WorkerJobSettingConstraintKindV1::LessThanOrEqual,
                 left_key: "queuedJobsPerWindow".into(),
                 right_key: "queuedJobs".into(),
+                margin: 0,
             },
             WorkerJobSettingConstraintV1 {
                 id: "result-payload-fits-unclaimed-pool".into(),
                 kind: WorkerJobSettingConstraintKindV1::LessThanOrEqual,
                 left_key: "resultPayloadMib".into(),
                 right_key: "unclaimedResultMib".into(),
+                margin: 0,
             },
             WorkerJobSettingConstraintV1 {
                 id: "run-metrics-fit-staged-evidence".into(),
                 kind: WorkerJobSettingConstraintKindV1::LessThanOrEqual,
                 left_key: "runMetricsMib".into(),
                 right_key: "stagedEvidenceMib".into(),
+                margin: STAGED_EVIDENCE_HEADROOM_MIB,
             },
         ],
     }
@@ -701,6 +714,7 @@ pub fn managed_worker_job_policy_catalog_v1() -> WorkerJobPolicyCatalogV1 {
             kind: WorkerJobSettingConstraintKindV1::LessThanOrEqual,
             left_key: "openBudget.sessionRetainedMib".into(),
             right_key: "openBudget.processRetainedMib".into(),
+            margin: 0,
         }],
     }
 }
@@ -761,7 +775,13 @@ pub fn validate_worker_job_settings_v1(
             "unclaimedResultMib",
         ));
     }
-    if settings.run_metrics_mib > settings.staged_evidence_mib {
+    // A single Run at its full metrics budget always fits an empty staged
+    // pool beside its plan phases (ADR-0183).
+    if settings
+        .run_metrics_mib
+        .saturating_add(STAGED_EVIDENCE_HEADROOM_MIB)
+        > settings.staged_evidence_mib
+    {
         return Err(WorkerJobSettingsErrorV1::new(
             WorkerJobSettingsErrorCodeV1::Incoherent,
             "stagedEvidenceMib",
@@ -1397,6 +1417,78 @@ mod tests {
         );
     }
 
+    /// ADR-0183: the staged pool keeps the plan phases' 16 MiB beside one
+    /// Run's full metrics budget, so a single Run at that budget always fits
+    /// an empty pool; every other constraint stays a plain `≤`.
+    #[test]
+    fn staged_evidence_keeps_the_plan_phases_headroom_beside_one_runs_budget() {
+        let catalog = managed_worker_job_settings_catalog_v1();
+        let margins = catalog
+            .constraints
+            .iter()
+            .map(|constraint| (constraint.id.as_str(), constraint.margin))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            margins,
+            [
+                ("queued-jobs-per-window-not-greater-than-worker", 0),
+                ("result-payload-fits-unclaimed-pool", 0),
+                (
+                    "run-metrics-fit-staged-evidence",
+                    STAGED_EVIDENCE_HEADROOM_MIB
+                ),
+            ]
+        );
+        assert_eq!(
+            STAGED_EVIDENCE_HEADROOM_MIB * MIB,
+            crate::MAX_QUERY_EVIDENCE_PLAN_SECTION_BYTES
+        );
+        assert!(
+            managed_worker_job_policy_catalog_v1()
+                .constraints
+                .iter()
+                .all(|constraint| constraint.margin == 0)
+        );
+        let pair = |run_metrics_mib, staged_evidence_mib| {
+            validate_worker_job_settings_v1(&WorkerJobSettingsV1 {
+                run_metrics_mib,
+                staged_evidence_mib,
+                ..WorkerJobSettingsV1::default()
+            })
+        };
+        for (run_metrics_mib, staged_evidence_mib) in [
+            (MIN_RUN_METRICS_MIB, MIN_STAGED_EVIDENCE_MIB),
+            (48, MIN_STAGED_EVIDENCE_MIB),
+            (DEFAULT_RUN_METRICS_MIB, DEFAULT_STAGED_EVIDENCE_MIB),
+            (240, DEFAULT_STAGED_EVIDENCE_MIB),
+            (MAX_RUN_METRICS_MIB, 528),
+            (MAX_RUN_METRICS_MIB, MAX_STAGED_EVIDENCE_MIB),
+        ] {
+            pair(run_metrics_mib, staged_evidence_mib).unwrap_or_else(|error| {
+                panic!("{run_metrics_mib}/{staged_evidence_mib} MiB: {error:?}")
+            });
+        }
+        // The rule before ADR-0183 admitted every pair below but the last.
+        for (run_metrics_mib, staged_evidence_mib) in [
+            (49, MIN_STAGED_EVIDENCE_MIB),
+            (DEFAULT_RUN_METRICS_MIB, MIN_STAGED_EVIDENCE_MIB),
+            (DEFAULT_RUN_METRICS_MIB, 79),
+            (241, DEFAULT_STAGED_EVIDENCE_MIB),
+            (MAX_RUN_METRICS_MIB, 512),
+            (MAX_RUN_METRICS_MIB, 527),
+            (128, MIN_STAGED_EVIDENCE_MIB),
+        ] {
+            assert_eq!(
+                pair(run_metrics_mib, staged_evidence_mib),
+                Err(WorkerJobSettingsErrorV1::new(
+                    WorkerJobSettingsErrorCodeV1::Incoherent,
+                    "stagedEvidenceMib"
+                )),
+                "{run_metrics_mib}/{staged_evidence_mib} MiB"
+            );
+        }
+    }
+
     /// A Job policy carries no staged pool, so a Job frozen at the widest
     /// per-Run budget validates although it exceeds the default pool.
     #[test]
@@ -1439,10 +1531,12 @@ mod tests {
                     settings.result_payload_mib = boundary.min(64);
                 }
                 if declaration.key == "runMetricsMib" {
-                    settings.staged_evidence_mib = boundary.max(DEFAULT_STAGED_EVIDENCE_MIB);
+                    settings.staged_evidence_mib =
+                        (boundary + STAGED_EVIDENCE_HEADROOM_MIB).max(DEFAULT_STAGED_EVIDENCE_MIB);
                 }
                 if declaration.key == "stagedEvidenceMib" {
-                    settings.run_metrics_mib = boundary.min(DEFAULT_RUN_METRICS_MIB);
+                    settings.run_metrics_mib =
+                        (boundary - STAGED_EVIDENCE_HEADROOM_MIB).min(DEFAULT_RUN_METRICS_MIB);
                 }
                 set_worker_setting_value(&mut settings, &declaration.key, Some(boundary));
                 validate_worker_job_settings_v1(&settings).unwrap_or_else(|error| {
@@ -1521,6 +1615,13 @@ mod tests {
         let mut changed = catalog.clone();
         changed.constraints.clear();
         assert!(validate_worker_job_settings_catalog_v1(&changed).is_err());
+        let mut changed = catalog.clone();
+        changed.constraints[2].margin = 0;
+        assert!(validate_worker_job_settings_catalog_v1(&changed).is_err());
+        assert_ne!(
+            worker_job_settings_catalog_sha256_v1(),
+            digest_bytes(&serde_json::to_vec(&changed).unwrap())
+        );
 
         let mut policy_catalog = managed_worker_job_policy_catalog_v1();
         policy_catalog.open_read[0].maximum -= 1;

@@ -81,7 +81,7 @@ pub struct JobRuntimePolicy {
     pub unclaimed_result_bytes: u64,
     pub staged_input_ttl: Duration,
     /// The Worker-wide bound on Query Run Evidence segments waiting to be
-    /// fetched (ADR-0181 decision 4): every byte of every sealed segment
+    /// fetched (ADR-0181 decision 4, ADR-0183): every byte of every sealed segment
     /// counts, and a segment is sealed only when it fits whole. Never
     /// checked at admission.
     pub staged_evidence_bytes: u64,
@@ -10490,7 +10490,7 @@ mod tests {
     /// Acceptance finding 2, through the runtime: the staged evidence limit
     /// counts every byte of every pending segment — head, plan phase,
     /// metric lines and end — and no segment is staged past it, yet it never
-    /// turns a submission away and never fails a Run (ADR-0181 decision 4).
+    /// turns a submission away and never fails a Run (ADR-0183).
     /// With one Run's segment pending, the next one's metrics do not fit:
     /// it keeps its plan phase and states its capture `notKept` (staged
     /// evidence). Lowered beneath what is staged, the limit evicts nothing

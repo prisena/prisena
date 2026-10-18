@@ -788,7 +788,7 @@ fn oversized_plan_sql() -> String {
 
 /// Acceptance finding 1 through a real Worker and Host: a Run whose
 /// Results succeeded is never failed because its plan phases pass the
-/// 16 MiB they are held to together (ADR-0181 decisions 3–4). Its phases
+/// 16 MiB they are held to together (ADR-0183 decisions 2–4). Its phases
 /// are kept in order while they fit; the one that does not is named not
 /// kept with that bound, and the Results' coverage counts it among the
 /// Run's phases but not among those kept. The engine's per-expression

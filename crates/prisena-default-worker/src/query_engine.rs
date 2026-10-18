@@ -317,7 +317,7 @@ pub(crate) fn execute_query_job(
     // Results of a succeeded Run, and alone for a failed or canceled one.
     // Evidence never decides the Run: plan phases its bounds cannot hold
     // are named not kept, and a segment the staged evidence admits nothing
-    // of is stated absent (ADR-0180 decision 11, ADR-0181 decisions 3–4).
+    // of is stated absent (ADR-0180 decision 11, ADR-0183).
     let writer = context
         .evidence_writer()
         .ok_or_else(|| AdapterFailure::new("runEvidenceUnavailable", "query"))?;
@@ -496,7 +496,7 @@ struct PhaseSelection {
 }
 
 /// Keep the phases of `bytes` (each with its line feed) in order while they
-/// fit: the plan phases' own bound (ADR-0181 decision 3) and `room`, what
+/// fit: the plan phases' own bound (ADR-0183 decision 3) and `room`, what
 /// the staged evidence admits besides the rest of the segment. A phase that
 /// does not fit is skipped and a later, smaller one may still be kept.
 fn select_phases(bytes: &[u64], room: u64, staged_limit_mib: u64) -> PhaseSelection {
@@ -532,7 +532,7 @@ fn select_phases(bytes: &[u64], room: u64, staged_limit_mib: u64) -> PhaseSelect
     selection
 }
 
-/// Write a settled Run's Run Evidence segment (ADR-0181 decisions 3–4):
+/// Write a settled Run's Run Evidence segment (ADR-0181 decision 3, ADR-0183):
 /// its head, the plan phases it keeps, its operator, observation and
 /// summary records when its capture kept them, then its end, sealed whole
 /// within the per-Run budget, the plan phases' bound and the Worker's

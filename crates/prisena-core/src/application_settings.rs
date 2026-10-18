@@ -1784,7 +1784,7 @@ fn apply_settings_mutation(
             let mut section = document.worker_jobs.clone().unwrap_or_default();
             let changed = section.set(setting);
             section
-                .validate()
+                .validate_assignment(setting)
                 .map_err(SettingsApplyError::InvalidPreference)?;
             document.worker_jobs = Some(section);
             prune_empty_preference_sections(document);
@@ -2905,6 +2905,123 @@ mod tests {
             primary_json(directory.path())["appearance"],
             backup["appearance"]
         );
+    }
+
+    /// ADR-0183: a V5 document saved while the metrics budget only had to fit
+    /// the staged pool opens Ready and unchanged, hands the Host the budget
+    /// the pool leaves room for, keeps both stored values through other
+    /// commits, and takes an assignment of either value only when it meets
+    /// the current rule. An older portable export reads the same way.
+    #[test]
+    fn a_staged_pool_saved_without_its_headroom_opens_and_keeps_its_values() {
+        let directory = tempfile::tempdir().expect("create isolated app config directory");
+        let path = directory.path().join(PRIMARY_FILE_NAME);
+        let mut document: serde_json::Value = serde_json::from_str(LEGACY_DOCUMENT).unwrap();
+        document["schemaVersion"] = 5.into();
+        document["workerJobs"] = serde_json::json!({"stagedEvidenceMib": 64});
+        let original = serde_json::to_vec(&document).unwrap();
+        std::fs::write(&path, &original).unwrap();
+
+        let mut settings = match NativeSettings::open(directory.path()).unwrap() {
+            SettingsStartup::Ready(settings) => settings,
+            other => panic!("expected the saved document to read, got {other:?}"),
+        };
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        let worker_jobs = settings.snapshot().worker_jobs();
+        assert_eq!(worker_jobs.run_metrics_mib_in_effect(), Some(48));
+        let effective = worker_jobs.effective();
+        assert_eq!(
+            (effective.run_metrics_mib, effective.staged_evidence_mib),
+            (48, 64)
+        );
+        prisena_format_plugin_contract::validate_worker_job_settings_v1(&effective)
+            .expect("the Host's policy meets the current catalog");
+        let view = settings.snapshot().application_settings_view(&[]);
+        assert_eq!(view.worker_jobs.run_metrics_mib.value, 64);
+        assert!(!view.worker_jobs.run_metrics_mib.modified);
+        assert_eq!(view.worker_jobs.staged_evidence_mib.value, 64);
+        assert!(view.worker_jobs.staged_evidence_mib.modified);
+        assert_eq!(view.worker_jobs.run_metrics_mib_in_effect, Some(48));
+
+        // Other commits keep the stored pool as it is.
+        settings
+            .apply(
+                4,
+                SettingsMutation::SetAppearanceMode {
+                    mode: Some(AppearanceMode::Dark),
+                },
+            )
+            .unwrap();
+        settings
+            .apply(
+                5,
+                SettingsMutation::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::ResultRows(Some(600)),
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            primary_json(directory.path())["workerJobs"],
+            serde_json::json!({"resultRows": 600, "stagedEvidenceMib": 64})
+        );
+        // Assigning the pool or the budget is new input: it meets the
+        // current rule or is refused, never lowered.
+        for setting in [
+            WorkerJobSetting::StagedEvidenceMib(Some(79)),
+            WorkerJobSetting::RunMetricsMib(Some(49)),
+        ] {
+            assert!(matches!(
+                settings.apply(6, SettingsMutation::SetWorkerJobSetting { setting }),
+                Err(SettingsApplyError::InvalidPreference(
+                    PreferenceValidationError::Incoherent {
+                        field: "workerJobs.stagedEvidenceMib"
+                    }
+                ))
+            ));
+        }
+        assert_eq!(settings.snapshot().document_revision(), 6);
+        settings
+            .apply(
+                6,
+                SettingsMutation::SetWorkerJobSetting {
+                    setting: WorkerJobSetting::StagedEvidenceMib(Some(80)),
+                },
+            )
+            .unwrap();
+        drop(settings);
+        let settings = open_ready(directory.path());
+        assert_eq!(
+            settings
+                .snapshot()
+                .worker_jobs()
+                .run_metrics_mib_in_effect(),
+            None
+        );
+        assert_eq!(
+            settings
+                .snapshot()
+                .worker_jobs()
+                .effective()
+                .run_metrics_mib,
+            64
+        );
+        assert_eq!(
+            primary_json(directory.path())["workerJobs"]["stagedEvidenceMib"],
+            80
+        );
+
+        let portable = serde_json::json!({
+            "format": PORTABLE_SETTINGS_FORMAT,
+            "schemaVersion": PORTABLE_SETTINGS_SCHEMA_VERSION,
+            "connections": [],
+            "workerJobs": {"runMetricsMib": 512, "stagedEvidenceMib": 512},
+        });
+        let decoded =
+            NativeSettings::decode_portable_settings(&serde_json::to_vec(&portable).unwrap())
+                .expect("an older export still imports");
+        let worker_jobs = decoded.worker_jobs.expect("its Worker Job section");
+        assert_eq!(worker_jobs.run_metrics_mib, Some(512));
+        assert_eq!(worker_jobs.run_metrics_mib_in_effect(), Some(496));
     }
 
     #[test]

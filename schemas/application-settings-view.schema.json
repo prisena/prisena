@@ -521,6 +521,13 @@
         "leftKey": {
           "type": "string"
         },
+        "margin": {
+          "description": "How far `rightKey` must exceed `leftKey`, in their shared unit: the constraint holds when `leftKey + margin ≤ rightKey`, and 0 is a plain `≤` (ADR-0183).",
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
         "rightKey": {
           "type": "string"
         }
@@ -529,6 +536,7 @@
         "id",
         "kind",
         "leftKey",
+        "margin",
         "rightKey"
       ],
       "type": "object"
@@ -724,7 +732,18 @@
           "$ref": "#/definitions/Uint64Setting"
         },
         "runMetricsMib": {
-          "$ref": "#/definitions/Uint64Setting"
+          "$ref": "#/definitions/Uint64Setting",
+          "description": "The stored metrics budget for one Run; Runs use it unless `runMetricsMibInEffect` states another."
+        },
+        "runMetricsMibInEffect": {
+          "description": "The metrics budget new Query Jobs freeze when it is not `runMetricsMib`'s value: the document keeps a budget and a staged pool that the rule before ADR-0183 admitted (the budget at most the pool) but that leave the pool less than its 16 MiB of headroom, so Runs use the pool less that headroom. Null when the stored budget is in effect.",
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "stagedEvidenceMib": {
           "$ref": "#/definitions/Uint64Setting"
@@ -765,6 +784,7 @@
         "resultPayloadMib",
         "resultRows",
         "runMetricsMib",
+        "runMetricsMibInEffect",
         "stagedEvidenceMib",
         "transferTimeoutSeconds",
         "unclaimedResultMib",
