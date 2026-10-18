@@ -111,11 +111,14 @@ its stop mark, and Edit SQL never goes. Below 240px of height a page with
 evidence gives its head and SQL to the evidence and sets its actions beside
 the evidence Tabs, which drop their counts below 576px (below 380px on a tall
 page) and their marks below 300px; at 400×270 with the editor's SQL changed,
-Use this SQL leaves that row. Each view keeps one compact toolbar row there,
-Profile a 240px surface and Plan's Map and Raw theirs, scrolling inside the
-view; a failed or canceled Run's reason scrolls its short page, Tabs and
-actions first. Nothing wraps and no text is cut at 400×270, beside both Side
-Bars at 980×680, or in a split down to the 218px narrowest Editor Group.
+Use this SQL leaves that row, and a step taken before it, such as the marks,
+comes back where it fits again. Each view keeps one compact toolbar row there, Profile a
+240px surface and Plan's Map and Raw theirs, scrolling inside the view; a
+toolbar that cannot hold its controls scrolls in its own strip, fading where
+more lies beyond. A failed or canceled Run's reason scrolls its short page
+under its stuck Tabs and actions. Nothing wraps and no word is cut at
+400×270, beside both Side Bars at 980×680, or in a split down to the 218px
+narrowest Editor Group.
 
 Keys reach the same Query actions as the buttons ([#658](https://github.com/prisena/prisena/issues/658)):
 ⌘↩ runs from the editor page, inside the SQL editor too (it no longer inserts

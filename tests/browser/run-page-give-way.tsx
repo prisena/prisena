@@ -72,6 +72,8 @@ interface Variant {
   /** What its evidence says of its metrics; `null` for a Run that left no evidence. */
   readonly capture: "complete" | "partial" | "notKept" | "off" | null;
   readonly cancelRequested?: boolean;
+  /** How long ago a pending Run was accepted; 83 s unless a check needs its clock to gain a digit. */
+  readonly elapsedMs?: number;
 }
 
 const VARIANTS: readonly Variant[] = [
@@ -118,7 +120,7 @@ function binding(variant: Variant, shown: Shown): { session: InspectionSessionBi
     : { root: "run", view: "profile", part: shown === "observations" ? "observations" : "operators" };
   const execution: QueryRunExecution = {
     runId: runIdOf(variant), displayOrdinal: variant.ordinal, state: variant.state, attemptId: `attempt-${variant.key}`,
-    acceptedAtMillis: variant.state === "queued" || variant.state === "running" ? performance.now() - 83_000 : null,
+    acceptedAtMillis: variant.state === "queued" || variant.state === "running" ? performance.now() - (variant.elapsedMs ?? 83_000) : null,
     durationMs: variant.state === "queued" || variant.state === "running" ? null : 1_840,
     failure: variant.state === "failed" ? PLANNING : null,
     cancelRequested: variant.cancelRequested,
@@ -154,7 +156,10 @@ const SIZES: readonly Size[] = [
   { width: 379, height: 420 }, { width: 380, height: 420 }, { width: 420, height: 420 },
   { width: 575, height: 420 }, { width: 576, height: 420 },
   { width: 278, height: 200 }, { width: 575, height: 239 }, { width: 576, height: 239 }, { width: 700, height: 200 },
-  { width: 900, height: 600 }, { width: 1382, height: 777 },
+  { width: 900, height: 600 },
+  // Either side of Plan's one-row toolbar (a 1,080px Plan Pane), a 1280px Window with one Side Bar among them.
+  { width: 950, height: 600 }, { width: 1000, height: 600 }, { width: 1050, height: 600 }, { width: 1100, height: 600 },
+  { width: 1120, height: 600 }, { width: 1382, height: 777 },
 ];
 
 function Pane({ variant, view, size }: { variant: Variant; view: Shown; size: Size }) {
@@ -208,15 +213,19 @@ const describe = (element: Element) => `${element.tagName.toLowerCase()}.${Strin
 const LINES = [".run-page__head", ".run-page__actions", ".run-page__tabs", ".run-page__sql-head", ".run-view__toolbar"];
 /** A view's own toolbars: one compact row on a short page; elsewhere their rows are their own. */
 const SHORT_LINES = [".profile-toolbar", ".plan-pane__toolbar"];
-/** Chrome inside a view: whole, never cut, its text never broken. */
-const INNER = [".plan-map-controls", ".profile-inspector__head", ".profile-inspector__bar"];
-/** Chrome whose prose may take several lines, never cut. */
-const PROSE = [".run-page__outcome", ".run-page__waiting", ".run-view__note", ".run-view--empty", ".run-view__surface--empty", ".plan-pane__map-limit", ".plan-pane__evidence-bar"];
+/** Words that stay on one line wherever they are drawn. */
+const ONE_LINE = `${LINES.join(", ")}, button, [role="tab"], .segmented-control, .plan-evidence-badge, .profile-chip, .profile-filter-chip, .run-page__capture`;
+/** The views' strips of controls: each scrolls sideways where it cannot hold them, and must fade where it cuts. */
+const STRIPS = ".run-page__tabs, .plan-phase-tabs, .plan-pane__view-controls, .plan-pane__toolbar, .plan-pane__evidence-bar, .plan-map-path__nav ol, .profile-toolbar, .profile-inspector__bar";
+/** A glyph's content area may pass a tight line box by this much without a visible cut. */
+const GLYPH_SLACK = 2;
 
 interface PageReading {
   readonly wrapped: string[];
   readonly clipped: string[];
   readonly other: string[];
+  /** Words a strip scrolled out of view at rest, behind its fade. */
+  readonly scrolled: number;
 }
 
 /** A short page's: its head gave way to its evidence. */
@@ -225,78 +234,99 @@ function shortPage(page: HTMLElement): boolean {
   return page.querySelector(".run-page__layout.has-evidence") !== null && head !== null && getComputedStyle(head).display === "none";
 }
 
+/** Whether `text` is whole in the hover or the name of `element` or an ancestor. */
+function inHover(element: Element, text: string): boolean {
+  for (let node: Element | null = element; node; node = node.parentElement) {
+    if ((node.getAttribute("title") ?? "").includes(text) || (node.getAttribute("aria-label") ?? "").includes(text)) return true;
+  }
+  return false;
+}
+
+/**
+ * Reads one page's every drawn word, its views' included. A word is cut when
+ * an ancestor that does not scroll clips it, when an ellipsis hides part of
+ * it without its whole in hover, or when a strip of controls scrolls it out
+ * of view with no fade at that edge. A taller scroller holds data whose words
+ * scroll; that is not a cut. Lines and one-line controls never break a word.
+ */
 function readPage(pane: HTMLElement): PageReading {
   const page = pane.querySelector<HTMLElement>(".run-page")!;
-  const reading: PageReading = { wrapped: [], clipped: [], other: [] };
+  const reading = { wrapped: [] as string[], clipped: [] as string[], other: [] as string[], scrolled: 0 };
   const pageBox = page.getBoundingClientRect();
   const scroller = pane.querySelector<HTMLElement>(".session-page-scroll")!;
   if (scroller.scrollWidth > scroller.clientWidth + 0.5) reading.other.push(`the page scrolls sideways ${scroller.scrollWidth - scroller.clientWidth}px`);
   const short = shortPage(page);
-  // [selector, element, one row, single-line text]
-  const parts: Array<[string, HTMLElement, boolean, boolean]> = [];
-  const collect = (selectors: readonly string[], row: boolean, single: boolean) => {
-    for (const selector of selectors) for (const element of page.querySelectorAll<HTMLElement>(selector)) {
-      if (drawn(element, page)) parts.push([selector, element, row, single]);
-    }
-  };
-  collect(LINES, true, true);
-  collect(SHORT_LINES, short, true);
-  collect(INNER, false, true);
-  collect(PROSE, false, false);
-  for (const [selector, part, row, line] of parts) {
+  const rows: Array<[string, HTMLElement]> = [];
+  for (const selector of [...LINES, ...(short ? SHORT_LINES : [])]) {
+    for (const element of page.querySelectorAll<HTMLElement>(selector)) if (drawn(element, page)) rows.push([selector, element]);
+  }
+  for (const [selector, part] of rows) {
     const box = part.getBoundingClientRect();
     if (box.left < pageBox.left - 0.5 || box.right > pageBox.right + 0.5) reading.clipped.push(`${selector} leaves the page`);
     // A line's parts stay inside it, unless it scrolls them in its own strip.
-    if (line && !/auto|scroll/.test(getComputedStyle(part).overflowX)) {
+    if (!/auto|scroll/.test(getComputedStyle(part).overflowX)) {
       for (const child of part.children) {
         if (!drawn(child, page)) continue;
         const inner = child.getBoundingClientRect();
         if (inner.left < box.left - 0.5 || inner.right > box.right + 0.5) reading.clipped.push(`${describe(child)} sticks out of ${selector}`);
       }
     }
-    if (row) {
-      const kids = [...part.children].filter((child) => drawn(child, page)).map((child) => child.getBoundingClientRect());
-      if (kids.length > 1) {
-        const top = Math.min(...kids.map((kid) => kid.top));
-        const shortest = Math.min(...kids.map((kid) => kid.height));
-        if (kids.some((kid) => kid.top - top > shortest * 0.6)) reading.wrapped.push(`${selector} lays its parts in more than one row`);
-      }
+    const kids = [...part.children].filter((child) => drawn(child, page)).map((child) => child.getBoundingClientRect());
+    if (kids.length > 1) {
+      const top = Math.min(...kids.map((kid) => kid.top));
+      const shortest = Math.min(...kids.map((kid) => kid.height));
+      if (kids.some((kid) => kid.top - top > shortest * 0.6)) reading.wrapped.push(`${selector} lays its parts in more than one row`);
     }
-    const walker = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const text = (node.textContent ?? "").trim();
-      const host = node.parentElement;
-      if (!text || !host || !drawn(host, page)) continue;
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      const rects = [...range.getClientRects()].filter((rect) => rect.width > 0.5);
-      if (rects.length === 0) continue;
-      if (line && new Set(rects.map((rect) => Math.round(rect.top))).size > 1) reading.wrapped.push(`"${text.slice(0, 32)}" (${describe(host)}) wraps`);
-      let textBox = range.getBoundingClientRect();
-      for (let ancestor: HTMLElement | null = host; ancestor && ancestor !== page.parentElement; ancestor = ancestor.parentElement) {
-        const style = getComputedStyle(ancestor);
-        if (style.overflowX === "visible" && style.overflowY === "visible") continue;
-        const outer = ancestor.getBoundingClientRect();
-        const left = outer.left + ancestor.clientLeft;
-        const right = left + ancestor.clientWidth;
-        const top = outer.top + ancestor.clientTop;
-        const bottom = top + ancestor.clientHeight;
-        const outside = textBox.left < left - 0.5 || textBox.right > right + 0.5 || textBox.top < top - 0.5 || textBox.bottom > bottom + 0.5;
-        if (!outside) continue;
-        const scrolls = /auto|scroll/.test(style.overflowX + style.overflowY);
+  }
+  const walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = (node.textContent ?? "").trim();
+    const host = node.parentElement;
+    if (!text || !host || !drawn(host, page)) continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const rects = [...range.getClientRects()].filter((rect) => rect.width > 0.5);
+    if (rects.length === 0) continue;
+    const label = `"${text.slice(0, 32)}" (${describe(host)})`;
+    if (host.closest(ONE_LINE) !== null && new Set(rects.map((rect) => Math.round(rect.top))).size > 1) reading.wrapped.push(`${label} wraps`);
+    let box = range.getBoundingClientRect();
+    for (let ancestor: HTMLElement | null = host; ancestor && ancestor !== page.parentElement; ancestor = ancestor.parentElement) {
+      const style = getComputedStyle(ancestor);
+      if (style.overflowX === "visible" && style.overflowY === "visible") continue;
+      const outer = ancestor.getBoundingClientRect();
+      const left = outer.left + ancestor.clientLeft;
+      const right = left + ancestor.clientWidth;
+      const top = outer.top + ancestor.clientTop;
+      const bottom = top + ancestor.clientHeight;
+      const before = box.left < left - 0.5;
+      const after = box.right > right + 0.5;
+      const beyond = box.top < top - 0.5 || box.bottom > bottom + 0.5;
+      // A scroller holds what passes its edge; a clip may pass a glyph's slack.
+      const above = /auto|scroll/.test(style.overflowY) ? beyond : box.top < top - GLYPH_SLACK || box.bottom > bottom + GLYPH_SLACK;
+      if (!before && !after && !above) continue;
+      if (before || after) {
+        if (/auto|scroll/.test(style.overflowX)) {
+          // A grid, a tree, a map or a reading scrolls its data; that is no cut.
+          if (!ancestor.matches(STRIPS)) break;
+          // A strip scrolled at rest: the edge it cuts must fade.
+          const fades = (!before || style.getPropertyValue("--run-strip-start").trim() !== "0px")
+            && (!after || style.getPropertyValue("--run-strip-end").trim() !== "0px");
+          if (!fades) reading.clipped.push(`${label} is scrolled out of ${describe(ancestor)} with no fade`);
+          else reading.scrolled += 1;
+          break;
+        }
         if (style.textOverflow === "ellipsis") {
-          // An ellipsis cuts only text whose whole stays in its hover.
-          const whole = ancestor.closest("[title]")?.getAttribute("title") ?? "";
-          if (!whole.includes(text) && !(ancestor.getAttribute("aria-label") ?? "").includes(text)) {
-            reading.clipped.push(`"${text.slice(0, 32)}" (${describe(host)}) is ellipsized with no hover`);
-          }
-          textBox = outer;
+          // An ellipsis cuts only words whose whole stays in hover.
+          if (!inHover(ancestor, text)) reading.clipped.push(`${label} is ellipsized with no hover`);
+          box = outer;
           continue;
         }
-        if (scrolls && style.scrollbarWidth !== "none") { textBox = outer; continue; }
-        reading.clipped.push(`"${text.slice(0, 32)}" (${describe(host)}) is cut by ${describe(ancestor)}`);
+        reading.clipped.push(`${label} is cut by ${describe(ancestor)}`);
         break;
       }
+      if (/auto|scroll/.test(style.overflowY)) break;
+      reading.clipped.push(`${label} is cut by ${describe(ancestor)}'s height`);
+      break;
     }
   }
   return reading;
@@ -318,10 +348,47 @@ const table = new Map<string, Map<string, string>>();
 const center = (box: DOMRect) => box.top + box.height / 2;
 const stepsOf = (page: HTMLElement) => new Set((page.querySelector<HTMLElement>(".run-page__layout")!.dataset.giveWay ?? "").split(" ").filter(Boolean));
 
-/** Whether `taken` is the first steps of `order`, as a ladder takes them. */
-function prefix(order: readonly string[], taken: ReadonlySet<string>): boolean {
-  const last = Math.max(-1, ...order.map((step, index) => (taken.has(step) ? index : -1)));
-  return order.slice(0, last + 1).every((step) => taken.has(step));
+const right = (element: Element) => element.getBoundingClientRect().right;
+const innerRight = (element: Element) => right(element) - parseFloat(getComputedStyle(element).paddingRight || "0");
+
+/** Whether a line draws every part inside its own content box (a status's parts counted one by one). */
+function holds(line: HTMLElement | null, page: HTMLElement): boolean {
+  if (line === null || !drawn(line, page)) return true;
+  let end = line.getBoundingClientRect().left;
+  for (const part of line.children) {
+    if (!drawn(part, page)) continue;
+    const parts = part.classList.contains("run-page__status") ? [...part.children].filter((each) => drawn(each, page)) : [part];
+    for (const each of parts) end = Math.max(end, right(each));
+  }
+  return end <= innerRight(line) + 0.5;
+}
+
+/**
+ * Whether giving back any one step the page took, beyond its band's floor,
+ * would still fit: a ladder takes a step only where it must, and gives back
+ * what a later step made room for.
+ */
+function spareSteps(page: HTMLElement, short: boolean): string[] {
+  const layout = page.querySelector<HTMLElement>(".run-page__layout")!;
+  const floor = new Set(getComputedStyle(layout).getPropertyValue("--run-page-give-way").trim().split(/\s+/));
+  const taken = (layout.dataset.giveWay ?? "").split(" ").filter(Boolean);
+  const actionsInside = () => right(layout.querySelector(".run-page__actions")!) <= innerRight(layout) + 0.5;
+  const fits = (step: string) => {
+    const tabs = layout.querySelector<HTMLElement>(".run-page__tabs");
+    if (step === "sql") return holds(layout.querySelector<HTMLElement>(".run-page__sql-head"), page);
+    if (step === "counts" || step === "marks" || (step === "use" && short)) {
+      return tabs === null || (tabs.scrollWidth <= tabs.clientWidth + 0.5 && actionsInside());
+    }
+    return holds(layout.querySelector<HTMLElement>(".run-page__head"), page) && actionsInside();
+  };
+  const spare: string[] = [];
+  for (const step of taken) {
+    if (floor.has(step)) continue;
+    layout.dataset.giveWay = taken.filter((each) => each !== step).join(" ");
+    if (fits(step)) spare.push(step);
+    layout.dataset.giveWay = taken.join(" ");
+  }
+  return spare;
 }
 
 /**
@@ -383,12 +450,16 @@ function pageRules(pane: HTMLElement, variant: Variant, size: Size): string[] {
       if (!tab.title.startsWith(tab.getAttribute("aria-label") ?? "\u0000")) problems.push("a Tab's hover lost its count");
     }
   }
-  if (!prefix(RUN_HEAD_STEPS, new Set([...steps].filter((step) => step !== "use" || !short)))) problems.push(`the head's steps skip one: ${[...steps].join(" ")}`);
-  if (!prefix(RUN_TABS_STEPS, new Set([...steps].filter((step) => step !== "use" || short)))) problems.push(`the Tabs' steps skip one: ${[...steps].join(" ")}`);
+  for (const step of steps) {
+    if (![...RUN_HEAD_STEPS, ...RUN_TABS_STEPS, "sql"].includes(step)) problems.push(`an unknown step ${step}`);
+  }
+  const spare = spareSteps(page, short);
+  if (spare.length > 0) problems.push(`gave way ${spare.join(", ")} with room to keep it (${[...steps].join(" ")})`);
   if (size.width >= 900 && steps.size > 0) problems.push(`a wide page takes ${[...steps].join(" ")}`);
   return problems;
 }
 
+let scrolledWords = 0;
 async function pages() {
   const problems: string[] = [];
   let drawnPages = 0;
@@ -404,6 +475,7 @@ async function pages() {
         const reading = readPage(pane);
         const label = `${variant.key}/${variant.capture === null ? "page" : view} at ${size.width}×${size.height}`;
         const rules = pageRules(pane, variant, size);
+        scrolledWords += reading.scrolled;
         const row = table.get(`${variant.key}/${variant.capture === null ? "page" : view}`) ?? new Map<string, string>();
         row.set(key, `${reading.wrapped.length ? "W" : "-"}${reading.clipped.length ? "C" : "-"}${rules.length ? "R" : "-"}`);
         table.set(`${variant.key}/${variant.capture === null ? "page" : view}`, row);
@@ -412,7 +484,7 @@ async function pages() {
     }
   }
   const shown = params.has("all") ? problems : problems.slice(0, 40);
-  check(problems.length === 0, `${drawnPages} Run pages keep one row per line, cut nothing and keep their bands${problems.length ? `\n  ${problems.length} problems, first: ${shown.join("\n  ")}` : ""}`);
+  check(problems.length === 0, `${drawnPages} Run pages keep one row per line, cut no word and keep their bands (${scrolledWords} words scrolled in strips behind a fade)${problems.length ? `\n  ${problems.length} problems, first: ${shown.join("\n  ")}` : ""}`);
 }
 
 /** A Pane that crosses its bands takes and gives back its steps (ResizeObserver, not a remount). */
@@ -485,6 +557,82 @@ async function scrolling() {
   `a failed Run's short page scrolls its reason, its Tabs and Edit SQL stuck at the top, its view ${Math.round(view.getBoundingClientRect().height)}px`);
 }
 
+/** A running Run's clock gains a digit ("99.00 s" to "100.00 s") while its Pane keeps its size. */
+async function clock() {
+  const variant: Variant = { key: "clock", state: "running", ordinal: 1_234, differs: true, capture: null, elapsedMs: 99_300 };
+  const sizes = [438, 440, 442, 444, 446, 448].map((width) => ({ width, height: 300 }));
+  show(variant, "results", sizes);
+  await settle();
+  const before = fixture.querySelector(".run-page__clock")?.textContent ?? "";
+  await new Promise((resolve) => setTimeout(resolve, 1_400));
+  await settle();
+  const problems: string[] = [];
+  for (const size of sizes) {
+    const pane = fixture.querySelector<HTMLElement>(`[data-case="${size.width}x${size.height}"]`)!;
+    const reading = readPage(pane);
+    for (const problem of [...reading.wrapped, ...reading.clipped, ...pageRules(pane, variant, size)]) problems.push(`${size.width}px: ${problem}`);
+  }
+  const after = fixture.querySelector(".run-page__clock")?.textContent ?? "";
+  check(before !== after && problems.length === 0, `a running Run's clock going from ${before} to ${after} still fits its head at 438–448px${problems.length ? `\n  ${problems.join("\n  ")}` : ""}`);
+}
+
+/** A ladder gives back what a later step made room for: Run 1,234's name beside Cancel and Edit SQL. */
+async function givenBack() {
+  const variant = VARIANTS.find((each) => each.key === "running-use")!;
+  const sizes = [218, 230, 240].map((width) => ({ width, height: 420 }));
+  show(variant, "results", sizes);
+  await settle();
+  const shown = sizes.map((size) => {
+    const page = fixture.querySelector<HTMLElement>(`[data-case="${size.width}x${size.height}"] .run-page`)!;
+    return `${size.width}px: ${[...stepsOf(page)].join(" ")} name ${drawn(page.querySelector(".run-page__title")!, page) ? "drawn" : "gone"}`;
+  });
+  check(shown.every((line) => line.endsWith("drawn") && line.includes("use")),
+    `a 218–240px running page gives Use this SQL away and its name back (${shown.join("; ")})`);
+}
+
+/** The light's 3px halo is drawn whole at the head's edge once the name gave way. */
+async function halo() {
+  const variant = VARIANTS.find((each) => each.key === "succeeded-use")!;
+  show(variant, "results", [{ width: 218, height: 420 }]);
+  await settle();
+  const page = fixture.querySelector<HTMLElement>(".run-page")!;
+  const head = page.querySelector(".run-page__head")!.getBoundingClientRect();
+  const light = page.querySelector(".run-page__status > .run-state-light")!.getBoundingClientRect();
+  check(stepsOf(page).has("name") && light.left - 3 >= head.left - 0.25 && light.right + 3 <= head.right + 0.25,
+    `a 218px head that gave way its name draws the light's halo whole (${Math.round(light.left - head.left)}px from its edge)`);
+}
+
+/**
+ * A failed Run's short page scrolls under one stuck surface: the actions cover
+ * the gap beside the Tabs, and keyboard focus never lands under them (WCAG 2.4.11).
+ */
+async function stuck() {
+  const failed = VARIANTS.find((each) => each.key === "failed-partial")!;
+  show(failed, "results", [{ width: 342, height: 147 }, { width: 278, height: 200 }]);
+  await settle();
+  const problems: string[] = [];
+  for (const pane of fixture.querySelectorAll<HTMLElement>(".fixture-pane")) {
+    const layout = pane.querySelector<HTMLElement>(".run-page__layout")!;
+    const tabs = pane.querySelector<HTMLElement>(".run-page__tabs")!;
+    const actions = pane.querySelector<HTMLElement>(".run-page__actions")!;
+    const summary = pane.querySelector<HTMLElement>(".run-page__outcome summary")!;
+    const top = layout.getBoundingClientRect().top + layout.clientTop;
+    layout.scrollTop = 0;
+    // The reason's details 4px under the scrollport's top: inside it, under the stuck row.
+    layout.scrollTop = summary.getBoundingClientRect().top - top - 4;
+    await settle();
+    summary.focus();
+    await settle();
+    const stuckBottom = Math.max(tabs.getBoundingClientRect().bottom, actions.getBoundingClientRect().bottom);
+    if (summary.getBoundingClientRect().top < stuckBottom - 0.5) problems.push(`${pane.dataset.case}: focus lands ${Math.round(stuckBottom - summary.getBoundingClientRect().top)}px under the stuck row`);
+    const gap = parseFloat(getComputedStyle(layout).columnGap);
+    const shadow = getComputedStyle(actions).boxShadow;
+    if (!shadow.includes(`-${gap}px 0px 0px`)) problems.push(`${pane.dataset.case}: the gap beside the Tabs is open (${shadow})`);
+    if (actions.getBoundingClientRect().height < tabs.getBoundingClientRect().height - 0.5) problems.push(`${pane.dataset.case}: the actions are lower than the stuck row`);
+  }
+  check(problems.length === 0, `a failed Run's short page keeps focus clear of its stuck Tabs and actions, one surface${problems.length ? `\n  ${problems.join("\n  ")}` : ""}`);
+}
+
 function summary(): string[] {
   const lines = [`Summary (W wrapped, C clipped, R a band rule broken; - - - is whole): ${TABLE_SIZES.join(" ")}`];
   for (const [key, row] of table) lines.push(`${key.padEnd(30)} ${TABLE_SIZES.map((size) => (row.get(size) ?? "   ").padEnd(size.length)).join(" ")}`);
@@ -530,6 +678,10 @@ if (params.has("visual")) {
     await crossing();
     await reachable();
     await scrolling();
+    await clock();
+    await givenBack();
+    await halo();
+    await stuck();
     report.dataset.result = failures.length === 0 ? "passed" : "failed";
     report.textContent = [...passed, ...failures, "", ...summary()].join("\n");
   } catch (error) {

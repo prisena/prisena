@@ -214,14 +214,20 @@ comparison use the off state.
    lists nothing under a queued or running Run. Check the Run page with the
    Tool Panel closed at 400×270 — below 240px tall the head and SQL give way,
    Edit SQL sits beside the Tabs, which show no counts, and each view keeps
-   one compact toolbar row; with the editor's SQL changed Use this SQL leaves
-   that row — at 980×680 with both Side Bars open, where the head stays one
-   line ("Run N ●" beside Use this SQL and Edit SQL, the state and duration in
-   the status's hover), and in a split narrowed until the Editor group stops
-   shrinking (about a 218px page), with a queued or running Run (Cancel as its
-   stop mark), a failed one and a canceled one: nothing wraps and no text is
-   cut. Check it in an Editor Window, and in light, dark and system
-   appearance.
+   one compact toolbar row; with the editor's SQL changed Use this SQL
+   leaves that row and the Tabs keep their marks — at 980×680 with both Side
+   Bars open, where the head stays one line ("Run N ●" beside Use this SQL
+   and Edit SQL, the state and duration in the status's hover), and in a
+   split narrowed until the Editor group stops shrinking (about a 218px
+   page), with a queued or running Run (Cancel as its stop mark, "Run 1,234"
+   kept once Use this SQL gave way), a failed one and a canceled one: nothing
+   wraps and no word is cut. A toolbar strip that scrolls fades at the edge with more beyond
+   it. Scroll a failed Run's 400×270 page to its end: Tab and Shift+Tab never
+   leave focus under the stuck Tabs and Edit SQL. In a Pane about 440px wide,
+   let a running Run with the SQL changed pass 100 s: its head still fits.
+   At a 1280px Window with one Side Bar, Plan's phases take their own row and
+   its producer reads whole. Check it in an Editor Window, and in light, dark
+   and system appearance.
 
    Then read Runs' Run Evidence (ADR-0181; #656 scenarios 8, 18, 26, 28, 32
    and 33; not yet accepted natively). With Collect metrics on, run the

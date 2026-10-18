@@ -80,7 +80,7 @@ describe("the Run page's bands are the page's own", () => {
     expect(short).toContain('grid-template-areas: "tabs actions" "view view"');
     expect(short).toContain(".run-page__layout.has-evidence > :is(.run-page__head, .run-page__sql) { display: none; }");
     // A failed or canceled Run's reason scrolls, the view keeping the minimum page's height.
-    expect(short).toMatch(/\.run-page__layout\.has-evidence\.has-outcome \{ overflow-y: auto; grid-template-rows: auto auto minmax\(100px, 1fr\)/);
+    expect(short).toMatch(/\.run-page__layout\.has-evidence\.has-outcome \{ overflow-y: auto; scroll-padding-top: 32px; grid-template-rows: auto auto minmax\(100px, 1fr\)/);
     expect(short).toMatch(/:is\(\.run-page__tabs, \.run-page__actions\) \{ position: sticky; top: -6px;/);
     // Each view keeps one compact toolbar row.
     expect(short).toContain(".run-page .run-view__toolbar { min-height: 26px;");
@@ -94,8 +94,8 @@ describe("the Run page's bands are the page's own", () => {
     expect(band("(height < 240px) and (width < 576px)")).toContain(".run-page__layout { --run-page-give-way: counts; }");
     expect(band("(width < 380px)")).toContain(".run-page__layout { --run-page-give-way: counts; }");
     expect(band("(width < 300px)")).toContain(".run-page__layout { --run-page-give-way: counts marks; }");
-    // A narrow page's insets narrow before anything gives way.
-    expect(band("(width < 320px)")).toContain(".run-page .run-page__layout { padding-inline: 10px; column-gap: 8px; }");
+    // Below 320px the page's own insets and gaps narrow.
+    expect(band("(width < 320px)")).toContain(".run-page .run-page__layout { --run-page-gap-x: 8px; padding-inline: 10px; }");
   });
 
   test("each step is a rule; facts leave the line but stay words, and the state's light never goes", () => {
@@ -121,12 +121,35 @@ describe("the Run page's bands are the page's own", () => {
     expect(rule(".run-page .run-profile-view .run-view__surface")).toContain("overflow-y: auto");
     expect(rule(".run-page .profile-inspector")).toContain("overflow-y: auto");
     expect(rule(".run-page :is(.profile-toolbar, .profile-inspector__bar)")).toContain("overflow-x: auto");
-    const plan = stylesheet.match(/@container plan-pane \(max-width: 940px\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
+    // One row needs about 1,040px; below 1,080px the phases and the controls take a row each.
+    const plan = stylesheet.match(/@container plan-pane \(max-width: 1080px\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
     expect(plan).toContain(".plan-pane__toolbar { flex-wrap: wrap;");
+    expect(plan).toContain(".plan-pane__view-controls { flex: 0 1 auto; margin-left: auto; overflow-x: auto;");
     expect(stylesheet).not.toMatch(/@media \(max-width: 1180px\) \{[^}]*\.plan-pane__toolbar/);
-    expect(rule(".plan-pane__view-controls")).toContain("overflow-x: auto");
+    // Beside the phases the controls keep their width; the phases give the room first.
+    expect(rule(".plan-pane__view-controls")).toContain("flex: 0 0 auto");
     const origin = stylesheet.match(/@container plan-pane \(max-width: 360px\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
     expect(origin).toMatch(new RegExp(`\\.plan-pane__origin-label \\{ ${visuallyHidden.source}`));
+    const map = stylesheet.match(/@container plan-map \(max-width: 410px\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
+    expect(map).toMatch(new RegExp(`\\.plan-map-path__title \\{ ${visuallyHidden.source}`));
+  });
+
+  test("a strip that scrolls its controls fades the edge with more beyond it, where the engine can say so", () => {
+    const strips = ".run-page :is(.plan-phase-tabs, .plan-pane__view-controls, .plan-pane__toolbar, .plan-pane__evidence-bar, .plan-map-path__nav ol, .profile-toolbar, .profile-inspector__bar)";
+    expect(rule(strips)).toContain("scroll-padding-inline: 24px");
+    const fade = stylesheet.match(/@supports \(animation-timeline: scroll\(self inline\)\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
+    expect(fade).toContain(strips);
+    expect(fade).toContain("mask-image: linear-gradient(to right, transparent, #000 var(--run-strip-start), #000 calc(100% - var(--run-strip-end)), transparent)");
+    expect(fade).toContain("animation-timeline: scroll(self inline)");
+    expect(stylesheet).toContain("@property --run-strip-end { syntax: \"<length>\"; inherits: false; initial-value: 0px; }");
+  });
+
+  test("a failed Run's short page scrolls under one stuck row, keyboard focus clear of it", () => {
+    const short = band("(height < 240px)");
+    expect(short).toContain("scroll-padding-top: 32px");
+    expect(short).toContain("box-shadow: calc(-1 * var(--run-page-gap-x)) 0 0 var(--surface-workbench)");
+    // The head's inline padding holds the state light's halo, outside the measured line.
+    expect(rule(".run-page__head")).toContain("margin-inline: -3px; padding-inline: 3px;");
   });
 });
 
@@ -135,6 +158,21 @@ describe("the ladders", () => {
     expect(RUN_HEAD_STEPS).toEqual(["duration", "capture", "state", "name", "use"]);
     expect(RUN_TABS_STEPS).toEqual(["counts", "marks", "use"]);
     expect(RUN_SQL_STEPS).toEqual(["sql"]);
+  });
+
+  test("a later step's room gives back the earlier steps that fit again, the latest first, never the floor", () => {
+    const tried: string[] = [];
+    // Only "c" makes the line fit; "a" and "b" were needed on the way but not after it.
+    const steps = chooseGiveWaySteps(["a", "b", "c"], new Set(), (taken) => {
+      tried.push(taken.join(" "));
+      return taken.includes("c");
+    });
+    expect(steps).toEqual(["c"]);
+    expect(tried).toEqual(["", "a", "a b", "a b c", "a c", "c"]);
+    // A floor step is the band's: it is never given back.
+    expect(chooseGiveWaySteps(["a", "b", "c"], new Set(["a"]), (taken) => taken.includes("c"))).toEqual(["a", "c"]);
+    // A step that still matters stays.
+    expect(chooseGiveWaySteps(["a", "b", "c"], new Set(), (taken) => taken.includes("c") && taken.includes("a"))).toEqual(["a", "c"]);
   });
 
   test("steps are taken from the band's floor, in order, only until the line fits", () => {
@@ -151,17 +189,18 @@ describe("the ladders", () => {
   });
 });
 
-/** A ResizeObserver the test fires, standing in for a Pane crossing a band. */
+/** A ResizeObserver the test fires, standing in for a Pane crossing a band; it keeps what it watches. */
 function resizeObservers() {
   const callbacks = new Set<() => void>();
+  const observed: Element[] = [];
   class TestResizeObserver {
     private readonly fire: () => void;
     constructor(callback: ResizeObserverCallback) { this.fire = () => callback([], this as unknown as ResizeObserver); }
-    observe() { callbacks.add(this.fire); }
+    observe(element: Element) { callbacks.add(this.fire); observed.push(element); }
     unobserve() {}
     disconnect() { callbacks.delete(this.fire); }
   }
-  return { ResizeObserver: TestResizeObserver, resize: () => act(async () => { for (const fire of callbacks) fire(); }) };
+  return { ResizeObserver: TestResizeObserver, observed, resize: () => act(async () => { for (const fire of callbacks) fire(); }) };
 }
 
 function page(execution: QueryRunExecution, { draft = "SELECT * FROM data", capture }: { draft?: string; capture?: QueryCaptureOutcomeV1 } = {}) {
@@ -193,8 +232,13 @@ test("the head's status keeps every fact it may give way in its words and its ho
 });
 
 test("a pending Run's Cancel keeps its words as its name and ⌘. in its title, and its clock is the head's duration", async () => {
-  const dom = await mountReactDom(page(runExecution({ runId: "run-held", state: "running", durationMs: null, acceptedAtMillis: 0 })));
+  const observers = resizeObservers();
+  const dom = await mountReactDom(page(runExecution({ runId: "run-held", state: "running", durationMs: null, acceptedAtMillis: 0 })),
+    { ResizeObserver: observers.ResizeObserver });
   try {
+    // The clock gains a digit while the page keeps its size, so it is watched as well as the page.
+    expect(observers.observed).toContain(dom.container.querySelector(".run-page__clock")!);
+    expect(observers.observed).toContain(dom.container.querySelector(".run-page")!);
     const cancel = buttonNamed(dom.container, "Cancel query");
     expect(cancel.title).toBe("Cancel this Run (⌘.)");
     expect(cancel.getAttribute("aria-keyshortcuts")).toBe("Meta+.");
@@ -229,9 +273,14 @@ test("metrics off reads SQL · metrics off, with its short label ready and its w
     expect(label.title).toBe("SQL · metrics off");
     expect(label.querySelector(".run-page__sql-label-full")?.textContent).toBe("SQL · metrics off");
     expect(label.querySelector(".run-page__sql-label-short")?.getAttribute("aria-hidden")).toBe("true");
-    // Unfolding re-measures the line it changes.
+    // Unfolding re-measures the line it changes: a floor declared since the
+    // last fit is taken without the page changing size.
+    const layout = dom.container.querySelector<HTMLElement>(".run-page__layout")!;
+    layout.style.setProperty("--run-page-give-way", "sql");
+    expect(layout.dataset.giveWay).toBe("");
     await dom.click(buttonNamed(dom.container, "Show SQL"));
     expect(dom.container.querySelector(".run-page__sql")?.classList.contains("is-open")).toBe(true);
+    expect(layout.dataset.giveWay).toBe("sql");
   } finally { await dom.dispose(); }
 });
 

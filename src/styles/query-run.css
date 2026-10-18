@@ -252,7 +252,8 @@
   grid-template-rows: auto auto auto;
   grid-template-areas: "head actions" "sql sql" "body body";
   align-content: start;
-  gap: 8px 12px;
+  --run-page-gap-x: 12px;
+  gap: 8px var(--run-page-gap-x);
   padding: 14px 15px 20px;
 }
 .run-page__layout.has-outcome { grid-template-areas: "head actions" "sql sql" "outcome outcome"; }
@@ -269,8 +270,9 @@
   grid-template-areas: "head actions" "sql sql" "outcome outcome" "tabs tabs" "view view";
 }
 /* The head line never wraps: each part shows whole or gives way whole, and
- * the line never draws past its own box onto the actions. */
-.run-page__head { grid-area: head; min-width: 0; min-height: 28px; display: flex; flex-wrap: nowrap; align-items: center; gap: 12px; overflow: hidden; }
+ * the line never draws past its own box onto the actions. Its inline padding,
+ * outside the measured line, holds the state light's 3px halo. */
+.run-page__head { grid-area: head; min-width: 0; min-height: 28px; display: flex; flex-wrap: nowrap; align-items: center; gap: 12px; margin-inline: -3px; padding-inline: 3px; overflow: hidden; }
 .run-page__head > *,
 .run-page__status > * { flex: none; }
 .run-page__title { margin: 0; color: var(--text-heading); font-size: var(--font-size-base); font-weight: 650; white-space: nowrap; }
@@ -380,8 +382,11 @@
   /* A failed or canceled Run's reason does not fit beside its views: the page
    * scrolls, its Tabs and actions first, the view keeping the minimum page's
    * height. */
-  .run-page__layout.has-evidence.has-outcome { overflow-y: auto; grid-template-rows: auto auto minmax(100px, 1fr); grid-template-areas: "tabs actions" "outcome outcome" "view view"; }
+  .run-page__layout.has-evidence.has-outcome { overflow-y: auto; scroll-padding-top: 32px; grid-template-rows: auto auto minmax(100px, 1fr); grid-template-areas: "tabs actions" "outcome outcome" "view view"; }
+  /* The stuck row is one surface: the actions take its height and cover the
+   * gap beside the Tabs, and keyboard focus scrolls clear of it. */
   .run-page__layout.has-evidence.has-outcome > :is(.run-page__tabs, .run-page__actions) { position: sticky; top: -6px; z-index: 2; background: var(--surface-workbench); }
+  .run-page__layout.has-evidence.has-outcome > .run-page__actions { align-self: stretch; align-content: center; box-shadow: calc(-1 * var(--run-page-gap-x)) 0 0 var(--surface-workbench); }
   .run-page__layout.has-evidence > :is(.run-page__head, .run-page__sql) { display: none; }
   .run-page__layout.has-evidence .run-page__tab { height: 26px; padding: 0 9px; font-size: var(--font-size-xs); }
   .run-page__layout.has-evidence .run-page__actions > button { min-width: 0; }
@@ -397,7 +402,7 @@
   .run-page__layout { --run-page-give-way: counts; }
 }
 @container run-page (width < 320px) {
-  .run-page .run-page__layout { padding-inline: 10px; column-gap: 8px; }
+  .run-page .run-page__layout { --run-page-gap-x: 8px; padding-inline: 10px; }
   .run-page__head { gap: 8px; }
   .run-page__sql { padding-inline: 6px; }
   .run-page__sql-head { gap: 6px; }
@@ -422,6 +427,29 @@
 /* A toggle wider than its narrow toolbar scrolls sideways in that toolbar's
  * own strip rather than draw past it. */
 .run-page :is(.profile-toolbar, .profile-inspector__bar) { overflow-x: auto; scrollbar-width: thin; }
+
+/* A view's toolbar that cannot hold its controls scrolls sideways in its own
+ * strip — Plan's phases and controls, Profile's toolbars and facets — and
+ * the edge with more beyond it fades, since an overlay scrollbar shows
+ * nothing at rest. Keyboard focus scrolls a control clear of the fade. The
+ * fade follows the strip's own scroll position (a scroll-driven animation);
+ * an engine without one draws no fade rather than a wrong one. */
+@property --run-strip-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --run-strip-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes run-page-strip-more {
+  0% { --run-strip-start: 0px; --run-strip-end: 24px; }
+  1%, 99% { --run-strip-start: 24px; --run-strip-end: 24px; }
+  100% { --run-strip-start: 24px; --run-strip-end: 0px; }
+}
+.run-page :is(.plan-phase-tabs, .plan-pane__view-controls, .plan-pane__toolbar, .plan-pane__evidence-bar, .plan-map-path__nav ol, .profile-toolbar, .profile-inspector__bar) { scroll-padding-inline: 24px; }
+@supports (animation-timeline: scroll(self inline)) {
+  .run-page :is(.plan-phase-tabs, .plan-pane__view-controls, .plan-pane__toolbar, .plan-pane__evidence-bar, .plan-map-path__nav ol, .profile-toolbar, .profile-inspector__bar) {
+    mask-image: linear-gradient(to right, transparent, #000 var(--run-strip-start), #000 calc(100% - var(--run-strip-end)), transparent);
+    animation: run-page-strip-more linear both;
+    animation-duration: auto;
+    animation-timeline: scroll(self inline);
+  }
+}
 
 /* A short page keeps each view's toolbars to one compact row, so the
  * evidence keeps the height: a row that cannot hold its controls scrolls

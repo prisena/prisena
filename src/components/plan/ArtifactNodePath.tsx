@@ -52,7 +52,8 @@ export function ArtifactNodePath({
 
   return (
     <div className="plan-map-path" data-plan-map-path="capturedPath">
-      <span className="plan-map-path__meta">
+      {/* A narrow Map gives way the row's title; it stays the meta's hover and the path's name. */}
+      <span className="plan-map-path__meta" title={t("plan.mapPathTitle")}>
         <strong className="plan-map-path__title">{t("plan.mapPathTitle")}</strong>
         <span
           className={`plan-map-path__completeness is-${path.completeness}`}

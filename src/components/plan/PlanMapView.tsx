@@ -472,7 +472,9 @@ function PlanMapDocument({
         />
       </div>
 
-      <output id={statusId} className="plan-map-status" aria-live="polite" aria-atomic="true">
+      {/* A narrow Map ellipsizes the summary; its hover keeps the whole. */}
+      <output id={statusId} className="plan-map-status" aria-live="polite" aria-atomic="true"
+        title={viewportSummary ? `${statusSummary} · ${viewportSummary}` : statusSummary}>
         <span>{statusSummary}</span>
         {viewportSummary && <span aria-hidden="true"> · {viewportSummary}</span>}
       </output>

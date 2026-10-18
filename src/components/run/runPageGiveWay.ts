@@ -1,4 +1,4 @@
-import { useLayoutEffect, type RefObject } from "react";
+import { useLayoutEffect, useRef, type RefObject } from "react";
 
 /*
  * What a Run's page gives way when its own size cannot hold everything
@@ -48,7 +48,10 @@ export const RUN_PAGE_FLOOR_PROPERTY = "--run-page-give-way";
 
 /**
  * The steps one ladder takes: the band's floor, then each further step in
- * order until `fits` holds. When none does, every step is taken.
+ * order until `fits` holds. A later step can make room for an earlier one —
+ * Use this SQL leaving a 218px head leaves room for the name — so the steps
+ * taken beyond the floor are then offered back, the latest first, and each
+ * that still fits returns. When nothing fits, every step is taken.
  */
 export function chooseGiveWaySteps<Step extends string>(
   order: readonly Step[],
@@ -57,11 +60,24 @@ export function chooseGiveWaySteps<Step extends string>(
 ): readonly Step[] {
   let taken: readonly Step[] = order.filter((step) => floor.has(step));
   if (fits(taken)) return taken;
+  let fitted = false;
   for (const step of order) {
     if (taken.includes(step)) continue;
     const next = taken;
     taken = order.filter((each) => each === step || next.includes(each));
-    if (fits(taken)) return taken;
+    if (fits(taken)) {
+      fitted = true;
+      break;
+    }
+  }
+  if (!fitted) return taken;
+  // Give back, the latest first: never the floor, and never the step that made it fit.
+  const last = taken.at(-1);
+  for (let index = order.length - 1; index >= 0; index -= 1) {
+    const step = order[index]!;
+    if (step === last || floor.has(step) || !taken.includes(step)) continue;
+    const without = taken.filter((each) => each !== step);
+    if (fits(without)) taken = without;
   }
   return taken;
 }
@@ -105,12 +121,13 @@ function contentRight(element: HTMLElement): number {
 
 /**
  * Whether the head line holds its parts: every part the head draws inside
- * the head's own box, and the actions beside it inside the page.
+ * the head's content box (its inline padding is the state light's halo), and
+ * the actions beside it inside the page.
  */
 function headFits(layout: HTMLElement): boolean {
   const head = child(layout, "run-page__head");
   if (head === null || !inLine(head)) return true;
-  if (drawnEnd(head) > head.getBoundingClientRect().right + EDGE) return false;
+  if (drawnEnd(head) > contentRight(head) + EDGE) return false;
   const actions = child(layout, "run-page__actions");
   return actions === null || actions.getBoundingClientRect().right <= contentRight(layout) + EDGE;
 }
@@ -190,6 +207,7 @@ export function fitRunPage(page: HTMLElement): readonly RunPageStep[] {
  * the Run's state, its facts, its actions and its evidence.
  */
 export function useRunPageGiveWay(ref: RefObject<HTMLElement | null>, content: string): void {
+  const observerRef = useRef<ResizeObserver | null>(null);
   useLayoutEffect(() => {
     const page = ref.current;
     if (page === null || typeof ResizeObserver === "undefined") return;
@@ -198,15 +216,24 @@ export function useRunPageGiveWay(ref: RefObject<HTMLElement | null>, content: s
     // decide its bands.
     const observer = new ResizeObserver(() => { fitRunPage(page); });
     observer.observe(page);
+    observerRef.current = observer;
     // An icon font that loads later widens the parts, not the page.
     let live = true;
     void document.fonts?.ready.then(() => { if (live) fitRunPage(page); });
     return () => {
       live = false;
       observer.disconnect();
+      observerRef.current = null;
     };
   }, [ref]);
   useLayoutEffect(() => {
-    if (ref.current !== null) fitRunPage(ref.current);
+    const page = ref.current;
+    if (page === null) return;
+    // A pending Run's clock gains a digit ("99.00 s" to "100.00 s") while the
+    // page keeps its size: its own box is watched too. The fit it starts ends
+    // where it began when nothing else changed, so it cannot loop either.
+    const clock = page.querySelector(".run-page__clock");
+    if (clock !== null) observerRef.current?.observe(clock);
+    fitRunPage(page);
   }, [ref, content]);
 }

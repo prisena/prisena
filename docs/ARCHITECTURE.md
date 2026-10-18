@@ -898,39 +898,46 @@ insets in both its flowing and its filling form, so its bands are the page's
 576px, 380px, 320px and 300px of width and 240px of height in any Pane, Editor
 Window or split. Its head line — the name, the status (the state's light and
 word, the duration or a pending Run's clock, the Capture Outcome's word) and
-the actions beside it — never wraps and never draws past its box. Below 576px
-Cancel draws only its stop mark, its words kept as its accessible name and
-its title naming ⌘.; Edit SQL never gives way. Below 320px the page's side
-insets and gaps narrow before anything else does. A band declares its floor
-as `--run-page-give-way` on the page's layout, and
-`src/components/run/runPageGiveWay.ts` measures three lines and takes further
-steps in order until each holds whole, as `data-give-way`: the head gives way
-its duration, then the capture word, then the state's word (the light stays),
-then the name, and last Use this SQL; the evidence Tabs give way their counts
-(the floor below 380px, and on a short page below 576px), then their marks
-(the floor below 300px), then, where the actions sit beside them, Use this
-SQL; the folded SQL's line reads SQL for "SQL · metrics off". What gives way
-stays reachable: the facts in the status's live-region words and its title
+the actions beside it — never wraps and never draws past its box; its inline
+padding holds the light's halo. Below 576px Cancel draws only its stop mark,
+its words kept as its accessible name and its title naming ⌘.; Edit SQL never
+gives way. Below 320px the page's side insets narrow to 10px and its gaps
+tighten. A band declares its floor as `--run-page-give-way` on the page's
+layout, and `src/components/run/runPageGiveWay.ts` measures three lines and
+takes further steps in order until each holds whole, as `data-give-way`, then
+gives back, latest first, every earlier step the last one made room for (a
+218px running page that gives way Use this SQL keeps its name): the head
+gives way its duration, then the capture word, then the state's word (the
+light stays), then the name, and last Use this SQL; the evidence Tabs give
+way their counts (the floor below 380px, and on a short page below 576px),
+then their marks (the floor below 300px), then, where the actions sit beside
+them, Use this SQL; the folded SQL's line reads SQL for "SQL · metrics off".
+It measures again when the page's size, its Run or its fold changes, when
+fonts load, and when a pending Run's clock gains a digit. What gives way stays
+reachable: the facts in the status's live-region words and its title
 (`Run 3 · Succeeded · 1.84 s · metrics not kept`), the capture again on
 Profile's Tab, the state and name on the Run Tab and the name as the page's
 heading for assistive technology, the counts in each Tab's name and hover,
 and Use this SQL in the Run Tab's menu, the Query menu and the editor's Runs
 menu. Below 240px of height a page with evidence gives its head and folded
 SQL to the evidence and sets its actions beside the Tabs; each view keeps its
-toolbars to one compact row, scrolling sideways in its own strip where its
-controls do not fit, as Profile's facets already did. A failed or canceled
-Run's reason does not fit beside its views there, so that short page scrolls,
-its Tabs and actions stuck at the top and its view keeping 100px; a page
-without evidence flows and scrolls with its actions first. Profile keeps a
-240px reading surface, as Plan's Map and Raw do, scrolling inside its view on
-a shorter page, and an inspector shorter than its head and bar scrolls as a
-whole. Plan's toolbar follows its Pane, not the Window: below 940px the phases
-take a row of their own, a row of controls that cannot fit scrolls in its
-strip, and below 360px the evidence's origin is its dot, its words kept as
-its name and leading its hover. Phase and coverage readings that ellipsize
-keep their whole words in hover. The browser regression
-`tests/browser/run-page-give-way.html` draws the production page at these
-sizes and states.
+toolbars to one compact row. A failed or canceled Run's reason does not fit
+beside its views there, so that short page scrolls under one stuck row of
+Tabs and actions, keyboard focus scrolled clear of it, its view keeping
+100px; a page without evidence flows and scrolls with its actions first.
+Profile keeps a 240px reading surface, as Plan's Map and Raw do, scrolling
+inside its view on a shorter page, and an inspector shorter than its head and
+bar scrolls as a whole. Plan's toolbar follows its Pane, not the Window: four
+phases and the view's controls need about 1,040px on one row, so below a
+1,080px Plan Pane the phases take a row of their own and the controls the
+next; beside the phases the controls keep their width and the phases give the
+room first. Below 360px the evidence's origin is its dot, its words kept as
+its name and leading its hover, and below a 410px Map its path's title gives
+way, kept as the path's name and its hover. Readings that ellipsize keep
+their whole words in hover: phases, coverage lines, the Map's status, the
+quick look's operator and attribute names and Profile's count. The browser
+regression `tests/browser/run-page-give-way.html` draws the production page
+at these sizes and states and reads every word it draws.
 
 Owner-visible assumption, correctable at acceptance under #659 D3, which lets
 the values move while the order holds: the first width boundary is 576px, not
@@ -942,10 +949,20 @@ and a short page's Tabs dropping their counts where #651 said 420px. Run and
 Cancel drawn as their marks below 576px and the Runs count below 320px go
 beyond #659's table; they were taken as recommendations in the review of
 #669. The Run page's own measured steps, Use this SQL leaving a line that
-cannot hold it (at 400×270 with the editor's SQL changed), its 380px and
-300px Tab floors kept from #678, and its views' strips and 240px Profile
-surface go beyond #651's defaults by the same rule: nothing wraps, nothing is
-cut, and what gives way stays reachable.
+cannot hold it (at 400×270 with the editor's SQL changed, the Tabs' marks
+coming back once it has gone), its 380px and 300px Tab floors kept from
+#678, and its 240px Profile surface go beyond #651's defaults by the same
+rule: nothing wraps, nothing is cut, and what gives way stays reachable.
+
+Owner-visible assumption, correctable at acceptance: where a narrow or short
+page cannot hold a view's toolbar, the toolbar scrolls sideways in its own
+strip rather than give way its controls — Plan's phases, its controls below
+1,080px and its Map path, Profile's toolbars, facets and inspector bar, and
+on a short page every view toolbar — as Plan's phases and Profile's facets
+already did. A strip cuts the words at its edge at rest, so that edge fades
+while more lies beyond it (a scroll-driven animation; an engine without one
+draws no fade rather than a wrong one), and keyboard focus scrolls a control
+clear of the fade.
 
 ### Panel Tool Tab presentation
 
