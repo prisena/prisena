@@ -39,6 +39,10 @@ export function RunResultsView({
     : run.totalBatches === 0 ? t("run.batchesNoneProduced")
       : run.totalBatches === 1 ? t("run.batchesNotRetainedOne")
         : t("run.batchesNotRetained", { total: formats.number(run.totalBatches) });
+  const coverage = part === "rows"
+    ? batchesReason === null ? rowsCoverage(run, formats, t)
+      : `${rowsCoverage(run, formats, t)} · ${batchesReason}`
+    : batchesCoverage(run, formats, t);
   return (
     <div className="run-view run-results-view">
       <RunViewToolbar>
@@ -52,13 +56,9 @@ export function RunResultsView({
           onSelect={onSelectPart}
         />
         {/* The coverage line: what this second view holds of the Run's whole
-          * result. Where Batches is unavailable, Rows says why, once. */}
-        <span className="run-view__coverage">
-          {part === "rows"
-            ? batchesReason === null ? rowsCoverage(run, formats, t)
-              : `${rowsCoverage(run, formats, t)} · ${batchesReason}`
-            : batchesCoverage(run, formats, t)}
-        </span>
+          * result. Where Batches is unavailable, Rows says why, once. A narrow
+          * view ellipsizes it, and its hover keeps it whole. */}
+        <span className="run-view__coverage" title={coverage}>{coverage}</span>
       </RunViewToolbar>
       {part === "rows" ? (
         <div className="run-view__surface">

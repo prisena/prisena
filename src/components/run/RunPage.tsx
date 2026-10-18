@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { pluginRenderPerformance } from "../../api/pluginRenderPerformance";
 import { useI18n } from "../../i18n";
 import type {
@@ -26,6 +26,7 @@ import {
   runReadingLabel,
   runStateLabel,
 } from "./RunStatus";
+import { fitRunPage, useRunPageGiveWay } from "./runPageGiveWay";
 
 /**
  * One accepted Run's page (ADR-0180, layout E of #651). It exists from the
@@ -37,7 +38,9 @@ import {
  * Results, Plan and Profile, one view at a time behind its evidence Tabs; the
  * Run's own facts the page does not state are its Properties. A short page
  * gives its heading and folded SQL to the evidence and keeps its actions
- * beside the Tabs; the Run's name and state stay on its Tab.
+ * beside the Tabs; the Run's name and state stay on its Tab. Its head line
+ * and its Tabs never wrap and never clip: they give way by its bands and
+ * measures (`runPageGiveWay.ts`).
  */
 export function RunPage({ session, execution, route, onNavigate, onSelectView, onProfileDisclosure }: {
   session: InspectionSessionBinding;
@@ -58,6 +61,18 @@ export function RunPage({ session, execution, route, onNavigate, onSelectView, o
   // What became of the Run's metrics, in one word beside its state (#655
   // Q6); the reason is Profile's to say. Metrics off is the SQL line's.
   const captureWord = delivered?.evidence ? runCaptureWord(delivered.evidence.capture) : null;
+  const state = t(runStateLabel(execution.state));
+  // Whatever the head gives way stays in its status's words and its title.
+  const status = execution.durationMs === null
+    ? t("query.runStatusTitle", { name, state })
+    : t("query.runStatusTitleWithDuration", { name, state, duration: formats.duration(execution.durationMs) });
+  const statusTitle = captureWord ? t("run.statusTitleWithCapture", { status, capture: t(captureWord.label) }) : status;
+  const useSql = differs && actions.useRunSql !== undefined;
+  const pageRef = useRef<HTMLElement>(null);
+  useRunPageGiveWay(pageRef, [
+    execution.runId, execution.displayOrdinal, execution.state, execution.durationMs, execution.cancelRequested === true,
+    captureWord?.label, useSql, delivered?.run?.totalRows, delivered?.evidence?.capture.outcome, metricsOff,
+  ].join(" "));
   // A failed or canceled Run states why first; partial evidence such a Run
   // delivers is read under it, as a succeeded Run's is (#653 D1).
   const outcome = execution.state === "failed" && execution.failure ? (
@@ -76,6 +91,7 @@ export function RunPage({ session, execution, route, onNavigate, onSelectView, o
   ) : null;
   return (
     <section
+      ref={pageRef}
       className={cx("run-page", `is-${execution.state}`)}
       aria-label={name}
       data-run-state={execution.state}
@@ -83,9 +99,9 @@ export function RunPage({ session, execution, route, onNavigate, onSelectView, o
       <div className={cx("run-page__layout", delivered !== null && "has-evidence", outcome !== null && "has-outcome")}>
         <header className="run-page__head">
           <h2 className="run-page__title" title={execution.runId}>{name}</h2>
-          <span className={cx("run-page__status", `is-${execution.state}`)} role="status" aria-live="polite">
+          <span className={cx("run-page__status", `is-${execution.state}`)} role="status" aria-live="polite" title={statusTitle}>
             <RunStateLight state={execution.state} />
-            <span className="run-page__state">{t(runStateLabel(execution.state))}</span>
+            <span className="run-page__state">{state}</span>
             <RunStatusFacts durationMs={execution.durationMs} />
             {captureWord && (
               <span className={cx("run-page__capture", `is-${captureWord.tone}`)} data-capture-outcome={delivered?.evidence?.capture.outcome}>
@@ -95,7 +111,7 @@ export function RunPage({ session, execution, route, onNavigate, onSelectView, o
           </span>
           {/* The clock ticks outside the live region, so it is never re-announced. */}
           {pending && (
-            <span className="run-status-fact" aria-hidden="true">
+            <span className="run-status-fact run-page__clock" aria-hidden="true">
               <RunElapsedTime startedAtMillis={execution.acceptedAtMillis} />
             </span>
           )}
@@ -107,13 +123,14 @@ export function RunPage({ session, execution, route, onNavigate, onSelectView, o
               onCancel={() => void actions.cancelQuery?.()}
             />
           )}
-          {differs && actions.useRunSql && (
-            <button type="button" title={t("run.useThisSqlHint")} onClick={() => actions.useRunSql?.(execution.runId)}>
+          {useSql && (
+            <button type="button" className="run-page__use-sql" title={t("run.useThisSqlHint")}
+              onClick={() => actions.useRunSql?.(execution.runId)}>
               {t("run.useThisSql")}
             </button>
           )}
           {actions.editSql && (
-            <button type="button" title={t("run.editSqlHint")} onClick={() => actions.editSql?.()}>
+            <button type="button" className="run-page__edit-sql" title={t("run.editSqlHint")} onClick={() => actions.editSql?.()}>
               {t("run.editSql")}
             </button>
           )}
@@ -164,16 +181,28 @@ function runEvidenceOf(
   return run === null && evidence === null ? null : { run, evidence };
 }
 
-/** The frozen SQL, folded to its first line; Show SQL unfolds it. */
+/**
+ * The frozen SQL, folded to its first line; Show SQL unfolds it. Where its
+ * line cannot hold "SQL · metrics off" beside Show SQL, the label reads SQL,
+ * its whole words kept for assistive technology and in its hover.
+ */
 function RunSqlFold({ sql, metricsOff }: { sql: string; metricsOff: boolean }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
+  const foldRef = useRef<HTMLDivElement>(null);
+  // Folding and unfolding change what the line holds, not the page's size.
+  useLayoutEffect(() => {
+    const page = foldRef.current?.closest<HTMLElement>(".run-page");
+    if (page) fitRunPage(page);
+  }, [open]);
   const first = sql.trim().split(/\r?\n/u)[0] ?? "";
+  const label = t(metricsOff ? "run.ranWithoutMetrics" : "run.ranThisSql");
   return (
-    <div className={cx("run-page__sql", open && "is-open")} role="group" aria-label={t("run.statementTitle")}>
+    <div ref={foldRef} className={cx("run-page__sql", open && "is-open")} role="group" aria-label={t("run.statementTitle")}>
       <div className="run-page__sql-head">
-        <span className="run-page__sql-label">
-          {t(metricsOff ? "run.ranWithoutMetrics" : "run.ranThisSql")}
+        <span className="run-page__sql-label" title={metricsOff ? label : undefined}>
+          <span className="run-page__sql-label-full">{label}</span>
+          {metricsOff && <span className="run-page__sql-label-short" aria-hidden="true">{t("run.ranThisSql")}</span>}
         </span>
         {!open && <code className="run-page__sql-line" title={sql}>{first}</code>}
         <button type="button" className="control-button" aria-expanded={open} onClick={() => setOpen((value) => !value)}>

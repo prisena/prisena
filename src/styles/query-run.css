@@ -228,14 +228,23 @@
 
 /* ---- Run page ---------------------------------------------------------- */
 
-/* The page is its own container (ADR-0182, layout E of #651): a Run with
- * evidence fills the Pane and measures its own height, so a short page gives
- * its heading and folded SQL to the evidence; a page without evidence yet
- * flows and scrolls, so its actions stay reachable. */
+/* The page is its own container (ADR-0182, layout E of #651) and owns its
+ * insets, so its size queries measure the whole page, as the editor page's
+ * do. A Run with evidence fills the Pane and measures its own height, so a
+ * short page gives its heading and folded SQL to the evidence; a page without
+ * evidence yet flows and scrolls, so its actions stay reachable.
+ *
+ * Its bands are 576px, 380px, 320px and 300px of width and 240px of height
+ * (#651, #659 D3; 576px, 320px and 240px are the editor page's too). A band
+ * hides what it always hides and declares, as `--run-page-give-way`, the
+ * steps the page always takes in it; `runPageGiveWay.ts` measures the head
+ * line, the evidence Tabs and the folded SQL's line and takes further steps,
+ * in order, until each holds its parts on one row, whole. */
 .run-page { min-width: 0; min-height: 0; container: run-page / inline-size; }
-.session-page-content.is-fill:has(.run-page) { padding: 0; }
+.session-page-content:has(> * > .run-page) { padding: 0; }
 .session-page-content.is-fill .run-page { height: 100%; container-type: size; }
 .run-page__layout {
+  --run-page-give-way: none;
   min-width: 0;
   min-height: 0;
   display: grid;
@@ -244,6 +253,7 @@
   grid-template-areas: "head actions" "sql sql" "body body";
   align-content: start;
   gap: 8px 12px;
+  padding: 14px 15px 20px;
 }
 .run-page__layout.has-outcome { grid-template-areas: "head actions" "sql sql" "outcome outcome"; }
 .run-page__layout.has-evidence {
@@ -258,9 +268,13 @@
   grid-template-rows: auto auto auto auto minmax(0, 1fr);
   grid-template-areas: "head actions" "sql sql" "outcome outcome" "tabs tabs" "view view";
 }
-.run-page__head { grid-area: head; min-width: 0; min-height: 28px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+/* The head line never wraps: each part shows whole or gives way whole, and
+ * the line never draws past its own box onto the actions. */
+.run-page__head { grid-area: head; min-width: 0; min-height: 28px; display: flex; flex-wrap: nowrap; align-items: center; gap: 12px; overflow: hidden; }
+.run-page__head > *,
+.run-page__status > * { flex: none; }
 .run-page__title { margin: 0; color: var(--text-heading); font-size: var(--font-size-base); font-weight: 650; white-space: nowrap; }
-.run-page__status { min-width: 0; display: inline-flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: var(--font-size-xs); white-space: nowrap; }
+.run-page__status { display: inline-flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: var(--font-size-xs); white-space: nowrap; }
 .run-page__status.is-failed .run-page__state { color: var(--status-danger-fg); font-weight: 600; }
 /* What became of the Run's metrics, one word beside its state (#655 Q6): its
  * reason is Profile's to say. A cancel the reader made reads neutral; metrics
@@ -269,14 +283,36 @@
 .run-page__capture.is-warning { color: var(--status-warning-fg); background: var(--status-warning-soft); border-color: var(--status-warning-border); }
 .run-page__actions { grid-area: actions; align-self: center; }
 .run-page__actions > button { min-width: 74px; }
+/* The Run page's own container decides when Cancel becomes its mark; the
+ * shared Workspace Pane rule must not hide its words at another width. */
+.run-page__actions.control-row > button > span:last-child { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: nowrap; }
+
+/* The steps `runPageGiveWay.ts` takes (`RUN_HEAD_STEPS`, `RUN_TABS_STEPS`,
+ * `RUN_SQL_STEPS`). A fact that leaves the head stays in the status's
+ * live-region words and in its title; the name stays the page's heading for
+ * assistive technology. A pending Run's clock is the waiting card's Elapsed
+ * too. Use this SQL leaves the page, kept in the Run Tab's menu, the Query
+ * menu and the Runs menu; "SQL · metrics off" reads SQL, whole in its hover. */
+.run-page__layout[data-give-way~="duration"] .run-page__status > .run-status-fact,
+.run-page__layout[data-give-way~="capture"] .run-page__capture,
+.run-page__layout[data-give-way~="state"] .run-page__state,
+.run-page__layout[data-give-way~="name"] .run-page__title,
+.run-page__layout[data-give-way~="sql"] .run-page__sql-label-full:has(+ .run-page__sql-label-short) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.run-page__layout[data-give-way~="sql"] .run-page__sql-label-short { display: inline; }
+.run-page__layout[data-give-way~="duration"] .run-page__clock,
+.run-page__layout[data-give-way~="use"] .run-page__use-sql,
+.run-page__layout[data-give-way~="counts"] .run-page__tab-count,
+.run-page__layout[data-give-way~="marks"] .run-page__tab > .workbench-icon { display: none; }
+.run-page__layout[data-give-way~="counts"] .run-page__tab { padding: 0 9px; }
 
 .run-page__sql { grid-area: sql; min-width: 0; display: grid; gap: 6px; padding: 4px 8px; background: var(--surface-panel); border: 1px solid var(--border-subtle); border-radius: var(--radius-control); }
 .run-page__sql.is-open { padding: 6px 8px 8px; }
 .run-page__sql-head { min-width: 0; display: flex; align-items: center; gap: 8px; color: var(--text-muted); font-size: var(--font-size-xs); }
 .run-page__sql-label { flex: none; font-size: var(--font-size-2xs); font-weight: 720; letter-spacing: .065em; text-transform: uppercase; }
+.run-page__sql-label-short { display: none; }
 .run-page__sql-line { min-width: 0; flex: 1 1 auto; overflow: hidden; color: var(--text-code); font: 11px/1.5 var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
 .run-page__sql.is-open .run-page__sql-head > button { margin-left: auto; }
-.run-page__sql-head > .control-button { min-height: 22px; }
+.run-page__sql-head > .control-button { min-height: 22px; flex: none; }
 .run-page__sql-code { max-height: 168px; margin: 0; overflow: auto; }
 
 .run-page__body { grid-area: body; min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
@@ -292,7 +328,8 @@
 .run-page__facts dd { margin: 2px 0 0; color: var(--text-secondary); font: 11px var(--font-mono); font-variant-numeric: tabular-nums; }
 
 /* The evidence Tabs: Results, Plan and Profile, one shown at a time, each
- * with the count it reads, drawn as the Panel's Tool Tabs are. */
+ * with the count it reads, drawn as the Panel's Tool Tabs are. Every Tab is
+ * always whole: the strip never scrolls them out of view. */
 .run-page__tabs { grid-area: tabs; min-width: 0; display: flex; align-items: stretch; gap: 2px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--border-subtle); }
 .run-page__tab { position: relative; flex: none; height: 30px; display: inline-flex; align-items: center; gap: 7px; padding: 0 12px; color: var(--panel-title-inactive-fg); background: transparent; border: 0; font-size: var(--font-size-sm); white-space: nowrap; isolation: isolate; }
 .run-page__tab::before { position: absolute; inset: 4px 2px; z-index: -1; border-radius: var(--radius-control); content: ""; }
@@ -304,7 +341,8 @@
 /* Metrics off is a choice the reader made, read as neutral (#653 Q12). */
 .run-page__tab-count.is-off { font-style: italic; }
 
-/* One view: its toolbar of second views and readings, then its surface. */
+/* One view: its toolbar of second views and readings, then its surface. A
+ * reading that ellipsizes keeps its whole words in its hover. */
 .run-page__view { grid-area: view; min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
 .run-page__view > * { min-width: 0; min-height: 0; }
 .run-view { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; border: 1px solid var(--border-subtle); border-radius: var(--radius-inner); }
@@ -323,24 +361,83 @@
 .run-view--empty p { max-width: 420px; margin: 0; line-height: 1.5; }
 .run-page__view > .plan-pane { border: 1px solid var(--border-subtle); border-radius: var(--radius-inner); overflow: hidden; }
 
+/* Below 576px Cancel draws only its stop mark (as the editor page's does):
+ * its words stay its accessible name, and its title names ⌘. too. Its box is
+ * its mark's, while Use this SQL and Edit SQL keep one width. */
+@container run-page (width < 576px) {
+  .run-page__actions:has(> .run-cancel-button) { grid-template-columns: auto; }
+  .run-page__actions.control-row > .run-cancel-button { min-width: 26px; padding: 0 6px; }
+  .run-page__actions.control-row > .run-cancel-button > span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+
 /* A short page (the 400×270 minimum window): the heading and the folded SQL
- * give way, and the actions move up beside the evidence Tabs. The Run's name
- * and state stay on its Tab, its SQL in the Tab's hover. */
+ * give way, and the actions move up beside the evidence Tabs (#651). The
+ * Run's name and state stay on its Tab, its SQL in the Tab's hover, and the
+ * head's words in the Tab's and the status's. Each view's toolbar keeps one
+ * compact row, so the evidence keeps the height. */
 @container run-page (height < 240px) {
   .run-page__layout.has-evidence { padding: 6px 10px 8px; row-gap: 6px; grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "tabs actions" "view view"; }
-  .run-page__layout.has-evidence.has-outcome { grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: "tabs actions" "outcome outcome" "view view"; }
+  /* A failed or canceled Run's reason does not fit beside its views: the page
+   * scrolls, its Tabs and actions first, the view keeping the minimum page's
+   * height. */
+  .run-page__layout.has-evidence.has-outcome { overflow-y: auto; grid-template-rows: auto auto minmax(100px, 1fr); grid-template-areas: "tabs actions" "outcome outcome" "view view"; }
+  .run-page__layout.has-evidence.has-outcome > :is(.run-page__tabs, .run-page__actions) { position: sticky; top: -6px; z-index: 2; background: var(--surface-workbench); }
   .run-page__layout.has-evidence > :is(.run-page__head, .run-page__sql) { display: none; }
   .run-page__layout.has-evidence .run-page__tab { height: 26px; padding: 0 9px; font-size: var(--font-size-xs); }
   .run-page__layout.has-evidence .run-page__actions > button { min-width: 0; }
 }
-/* A narrow page keeps all three Tabs in view: their counts give way first
- * (each Tab's name and hover keep its count), then their marks. */
-@container run-page (width < 380px) or ((height < 240px) and (width < 420px)) {
-  .run-page__tab-count { display: none; }
-  .run-page__tab { padding: 0 9px; }
+
+/* A narrow page: the page's own insets and gaps narrow before anything gives
+ * way. Its counts (each Tab's name and hover keep its count) and then its
+ * marks are the bands' floors; a short page drops its counts below 576px. */
+@container run-page (height < 240px) and (width < 576px) {
+  .run-page__layout { --run-page-give-way: counts; }
+}
+@container run-page (width < 380px) {
+  .run-page__layout { --run-page-give-way: counts; }
+}
+@container run-page (width < 320px) {
+  .run-page .run-page__layout { padding-inline: 10px; column-gap: 8px; }
+  .run-page__head { gap: 8px; }
+  .run-page__sql { padding-inline: 6px; }
+  .run-page__sql-head { gap: 6px; }
+  .run-page__sql-head > .control-button { padding: 0 6px; }
 }
 @container run-page (width < 300px) {
-  .run-page__tab > .workbench-icon { display: none; }
+  .run-page__layout { --run-page-give-way: counts marks; }
+}
+
+/* ---- Run page views: give-way ----------------------------------------- */
+
+/* A view gives way as its page does: nothing in it is ever cut. Like Plan's
+ * Map and Raw, which keep 240px in their scrolling artifact, Profile keeps a
+ * 240px reading surface, and a shorter view scrolls it in its own region. An
+ * inspector shorter than its head and bar scrolls as a whole rather than cut
+ * them; a taller one still scrolls only its body under them. These rules sit
+ * here, beside the page's bands, and outrank Profile's and Plan's own. */
+.run-page .run-profile-view .run-view__surface { overflow-x: hidden; overflow-y: auto; }
+.run-page .run-profile-view .run-view__surface > * { min-height: 240px; }
+.run-page .profile-inspector { overflow-x: hidden; overflow-y: auto; }
+.run-page .profile-inspector__body { min-height: 96px; }
+/* A toggle wider than its narrow toolbar scrolls sideways in that toolbar's
+ * own strip rather than draw past it. */
+.run-page :is(.profile-toolbar, .profile-inspector__bar) { overflow-x: auto; scrollbar-width: thin; }
+
+/* A short page keeps each view's toolbars to one compact row, so the
+ * evidence keeps the height: a row that cannot hold its controls scrolls
+ * sideways in its own strip, as Profile's facets do, and a Plan phase keeps
+ * its native id in its hover and its name. */
+@container run-page (height < 240px) {
+  .run-page .run-view__toolbar { min-height: 26px; padding: 1px 6px; gap: 8px; }
+  .run-page :is(.run-view__toolbar, .profile-toolbar) .segmented-control > button { min-height: 20px; }
+  .run-page .profile-toolbar { min-height: 26px; padding-block: 1px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+  .run-page .profile-toolbar > :not(.profile-search, .profile-spacer) { flex-shrink: 0; }
+  .run-page .profile-search { height: 22px; }
+  .run-page .plan-pane__toolbar { min-height: 28px; flex-wrap: nowrap; justify-content: flex-start; gap: 6px; padding: 2px 6px; overflow-x: auto; scrollbar-width: thin; }
+  .run-page .plan-phase-tabs { flex: none; width: auto; overflow: visible; }
+  .run-page .plan-phase-tabs button { min-width: 0; height: 22px; }
+  .run-page .plan-phase-tabs button small { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .run-page .plan-pane__view-controls { flex: none; margin-left: 0; overflow: visible; }
 }
 
 /* ---- Confirm dialog ---------------------------------------------------- */

@@ -280,7 +280,7 @@ describe("scenario 40: Results' two views (ADR-0182 decision 2)", () => {
     } finally { await dom.dispose(); }
     const batches = results(mockQueryRun, "batches");
     expect(mockQueryRun.totalBatches).toBe(1);
-    expect(batches).toContain('<span class="run-view__coverage">1 batch</span>');
+    expect(batches).toContain('<span class="run-view__coverage" title="1 batch">1 batch</span>');
     expect(batches).toContain('aria-label="Arrow batch summaries"');
     // Only some of the total retained: the line says how many of it.
     const partial = results({ ...mockQueryRun, totalBatches: 3 }, "batches");

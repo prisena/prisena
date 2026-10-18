@@ -132,9 +132,6 @@
 @media (max-width: 1180px) {
   .app-chrome { gap: 8px; }
   .app-chrome__identity > div { gap: 0; }
-  .plan-pane__toolbar { flex-wrap: wrap; gap: var(--space-1); }
-  .plan-phase-tabs { flex: 1 1 100%; width: 100%; }
-  .plan-pane__view-controls { margin-left: auto; }
   .plan-node-inspector { padding: 10px; }
   .pane-file-tab { flex-basis: 205px; }
   .session-revision-badge { max-width: 112px; }

@@ -91,6 +91,11 @@ export function ProfileObservations({ model, disclosure, onDisclosure, page, onP
     partitions: new Set(), labels: new Set(), tableMetric: null,
   }));
   const metricCount = summaryRows?.length ?? null;
+  // A narrow toolbar ellipsizes its count; its hover keeps it whole (#659 D2).
+  const countTitle = [
+    t("profile.listedObservations", { listed: formats.number(listing.listed.length), total: formats.number(model.observationCount) }),
+    metricCount === null ? null : t(metricCount === 1 ? "profile.listedMetricsOne" : "profile.listedMetrics", { count: formats.number(metricCount) }),
+  ].filter((part) => part !== null).join(" ");
   const operatorColumn: ProfileGridColumn = {
     key: "operator", label: t("profile.columnOperator"), sort: "plan",
     render: (position) => <OperatorLabel operator={model.operator(model.observation(position).instance)!} />,
@@ -184,7 +189,7 @@ export function ProfileObservations({ model, disclosure, onDisclosure, page, onP
           controls={tableId}
         />
         <span className="profile-spacer" />
-        <span className="profile-muted profile-toolbar__count">
+        <span className="profile-muted profile-toolbar__count" title={countTitle}>
           {t("profile.listedObservations", { listed: formats.number(listing.listed.length), total: formats.number(model.observationCount) })}
           {metricCount !== null && <> {t(metricCount === 1 ? "profile.listedMetricsOne" : "profile.listedMetrics", { count: formats.number(metricCount) })}</>}
         </span>

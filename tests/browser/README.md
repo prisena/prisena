@@ -69,6 +69,36 @@ page, a lost Session's editor, focus and the accessibility tree across the
 This is presentation evidence for the editor page only; it runs no Query and
 does not prove native WKWebView or Editor Window behaviour.
 
+## Run page give-way
+
+Open `/tests/browser/run-page-give-way.html` on the local development server
+in a viewport of at least 1280×900, then again at 400×270. Each report must
+have `data-result="passed"` and five `PASS` lines; repeat with `?theme=dark`.
+The page mounts the production Run page in Pane-sized boxes (inside the shared
+Workspace Pane container) over the Browser Mock's recorded Run, decoded as a
+native claim decodes it, with illustrative states (#651, #659 D1–D3, #656
+scenario 37). It draws 522 pages — succeeded with and without Use this SQL,
+metrics not kept and metrics off, queued, running and cancel-requested with
+Cancel, failed and canceled with and without partial evidence, Runs 1 to
+1,234, each delivered Run's Results, Plan, Profile Operators and Observations
+— at 18 sizes from the 342×147 minimum-Window page, 278×557 beside both Side
+Bars and the 218px narrowest Editor Group to 1,382px, the 576px, 380px,
+320px, 300px and 240px band edges included. On every page it requires each
+of the page's own lines (head, actions, evidence Tabs, folded SQL, view
+toolbar) on one row, a short page's view toolbars on one row, no text cut by
+an ancestor that does not scroll and no ellipsis without its whole words in
+hover, and no part drawn past its line; it checks the bands' rules (Cancel's
+mark below 576px with ⌘. in its title, counts and marks by their floors, a
+short page's actions beside its Tabs, Edit SQL always), that steps are taken
+in order, and that the state, the name and what gave way stay reachable. It
+also crosses a Pane between bands, reads a given-way status's hover, and
+scrolls a waiting page and a failed Run's short page. The report ends with a
+summary table of states and views by size (W wrapped, C clipped, R a rule
+broken). `?all` lists every problem; `?visual` draws a gallery instead, and
+`?visual=<state>,…&view=<view>,…&sizes=342x147,…` a chosen one. This is
+presentation evidence for the Run page only; it runs no Query and does not
+prove native WKWebView or Editor Window behaviour.
+
 ## Virtual table pointer and keyboard focus
 
 Open `/tests/browser/virtual-table-focus.html` on the local development server.

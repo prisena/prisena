@@ -211,10 +211,17 @@ comparison use the off state.
    it has no Tool for a Run Tab and offers Hide Panel, and no Region opens or
    hides when a Run ends or a view changes. The Outline lists only the Run's
    addresses, marks the current one, shows a row's view when activated and
-   lists nothing under a queued or running Run. Check the Run page at
-   400×270 — below 240px tall the head and SQL give way and its actions sit
-   beside the Tabs — and at 980×680 with both Side Bars open, in an Editor
-   Window, and in light, dark and system appearance.
+   lists nothing under a queued or running Run. Check the Run page with the
+   Tool Panel closed at 400×270 — below 240px tall the head and SQL give way,
+   Edit SQL sits beside the Tabs, which show no counts, and each view keeps
+   one compact toolbar row; with the editor's SQL changed Use this SQL leaves
+   that row — at 980×680 with both Side Bars open, where the head stays one
+   line ("Run N ●" beside Use this SQL and Edit SQL, the state and duration in
+   the status's hover), and in a split narrowed until the Editor group stops
+   shrinking (about a 218px page), with a queued or running Run (Cancel as its
+   stop mark), a failed one and a canceled one: nothing wraps and no text is
+   cut. Check it in an Editor Window, and in light, dark and system
+   appearance.
 
    Then read Runs' Run Evidence (ADR-0181; #656 scenarios 8, 18, 26, 28, 32
    and 33; not yet accepted natively). With Collect metrics on, run the

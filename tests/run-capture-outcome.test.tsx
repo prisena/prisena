@@ -138,7 +138,7 @@ describe("the Capture Outcome on a Run's page", () => {
     expect(budget.split("Raise Metrics budget for one Run in Settings › Worker").length).toBe(2);
     // The head names metrics off on its SQL line, never as a capture word.
     const off = page(evidenceUnder({ outcome: "notCollected" }), RESULTS);
-    expect(off).toContain('<span class="run-page__sql-label">SQL · metrics off</span>');
+    expect(off).toContain('<span class="run-page__sql-label-full">SQL · metrics off</span>');
     expect(headWord(off)).toBeNull();
   });
 });

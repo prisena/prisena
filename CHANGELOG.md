@@ -5,6 +5,44 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- A Run's page gives way in a small Pane by its own size, as #651 and #659
+  decided and #656 scenario 37 accepts: no line wraps and no text is cut at
+  400×270, beside both Side Bars at 980×680, or in a split down to the
+  narrowest Editor Group.
+  - The head is one line. Where it cannot hold everything, it gives way the
+    duration (a pending Run's clock), then the capture word, then the state's
+    word — its light stays — then the name, and last Use this SQL, only as far
+    as it must. The status keeps every fact in its words and its hover
+    ("Run 3 · Succeeded · 1.84 s · metrics not kept"); the capture stays on
+    Profile's Tab, the name and state on the Run Tab, and Use this SQL in the
+    Run Tab's menu, the Query menu and the Runs menu. "Run 3" no longer sits
+    over "● Succeeded 1.50 s" beside both Side Bars.
+  - The Run page shares the editor page's 576px: below it Cancel shows only its
+    stop mark, its words still its name and its hover naming ⌘., and a short
+    page's evidence Tabs drop their counts (where #651 said 420px). Edit SQL
+    never gives way. Below 320px the page's insets narrow first.
+  - The evidence Tabs are always whole: their counts and then their marks give
+    way as their bands say and as far as they must ("not kept" no longer pushes
+    Profile out of view), and at 400×270 with the editor's SQL changed Use this
+    SQL leaves the short page's row beside them. "SQL · metrics off" reads SQL
+    where its line cannot hold it, whole in its hover.
+  - A short page keeps each view's toolbar to one compact row, scrolling
+    sideways in its own strip where it cannot hold its controls, so the
+    evidence keeps the height; Results shows its first row at 400×270. A
+    failed or canceled Run's reason scrolls its short page, the Tabs and Edit
+    SQL stuck at the top.
+  - Profile keeps a 240px surface, as Plan's Map and Raw do, scrolling inside
+    its view rather than cutting its inspector's head and bar. Plan's toolbar
+    follows its Pane rather than the Window: below 940px the phases take a row
+    of their own, controls that do not fit scroll in their strip instead of
+    cutting the last of them, and below 360px the evidence's origin is its dot,
+    its words its name and hover. Phase names, coverage lines and Profile's
+    count that ellipsize keep their whole words in hover.
+  - `tests/browser/run-page-give-way.html` draws the production Run page over
+    the recorded Run in eleven states and four views at 18 Pane sizes and
+    checks every line on one row, nothing cut, the bands' rules and what gave
+    way still reachable.
+
 - The Run page's Profile reads as #655 decided. **Operators** draws the
   executed tree in plan order — an instance with two parents under each — each
   operator with its share of the Run's summed engine `elapsed_compute`

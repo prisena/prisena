@@ -43,7 +43,10 @@
 .plan-phase-tabs button { min-width: 126px; height: 32px; display: grid; align-content: center; justify-content: stretch; gap: 1px; padding: 0 8px; text-align: left; }
 .plan-phase-tabs button span { overflow: hidden; font-size: 11px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
 .plan-phase-tabs button small { overflow: hidden; color: var(--text-faint); font:  11px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
-.plan-pane__view-controls { min-width: 0; flex: 0 0 auto; align-self: center; display: flex; align-items: center; gap: 6px; }
+/* The phases scroll sideways in their strip; so do the view's controls, where
+ * a narrow Pane cannot hold them, rather than cut the last of them. */
+.plan-pane__view-controls { min-width: 0; flex: 0 1 auto; align-self: center; display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: thin; }
+.plan-pane__view-controls > * { flex: none; }
 .plan-view-tabs { flex: 0 0 auto; align-self: center; display: flex; }
 .plan-view-tabs button { min-width: 48px; }
 .plan-view-tabs button:disabled { text-decoration: line-through; text-decoration-thickness: 1px; }
@@ -202,6 +205,19 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 
 @container plan-pane (max-width: 620px) {
   .plan-pane .plan-structured-view { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+}
+/* The Pane decides, never the Window (#659 Q5): below 940px the phases take
+ * a row of their own and the view's controls the next. */
+@container plan-pane (max-width: 940px) {
+  .plan-pane__toolbar { flex-wrap: wrap; gap: var(--space-1); }
+  .plan-phase-tabs { flex: 1 1 100%; width: 100%; }
+  .plan-pane__view-controls { margin-left: auto; }
+}
+/* Narrower still, the evidence's origin is its dot: its words stay the badge's
+ * accessible name and lead the origin's hover. */
+@container plan-pane (max-width: 360px) {
+  .plan-pane__origin-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .plan-pane__origin > .plan-evidence-badge { min-height: 19px; }
 }
 @container plan-pane (max-width: 760px) {
   .plan-pane .plan-structured-view.has-quick-look { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 3fr) minmax(96px, 2fr); }
