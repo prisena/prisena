@@ -16,7 +16,7 @@ test("states the budget Runs use while the saved one leaves the staged pool shor
     const note = dom.container.querySelector("[data-run-metrics-in-effect]");
     expect(note?.getAttribute("role")).toBe("status");
     expect(note?.textContent).toBe(
-      "Runs use 48 MiB: the saved 64 MiB does not leave Staged evidence (64 MiB) the 16 MiB one Run's plan phases need beside it. Lower it to 48 MiB or raise Staged evidence to 80 MiB.",
+      "Runs use 48 MiB: a budget of 64 MiB does not leave Staged evidence (64 MiB) the 16 MiB one Run's plan phases need beside it. Lower this budget to 48 MiB or raise Staged evidence to 80 MiB.",
     );
     // The saved budget in effect needs no statement.
     await dom.update(

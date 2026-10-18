@@ -1072,7 +1072,7 @@ export const en = {
   "settings.workerJobs.resultPayloadMibDescription": "Maximum complete encoded result for one job, including a query run's plans and summaries. Other operations stay within their own smaller fixed limit.",
   "settings.workerJobs.runMetricsMib": "Metrics budget for one Run",
   "settings.workerJobs.runMetricsMibDescription": "The most one Query Run's complete metric evidence may take. Past it the Run keeps its Results and plan phases, keeps none of its metrics, and says so.",
-  "settings.workerJobs.runMetricsMibInEffect": "Runs use {inEffect} MiB: the saved {saved} MiB does not leave Staged evidence ({staged} MiB) the {headroom} MiB one Run's plan phases need beside it. Lower it to {inEffect} MiB or raise Staged evidence to {needed} MiB.",
+  "settings.workerJobs.runMetricsMibInEffect": "Runs use {inEffect} MiB: a budget of {budget} MiB does not leave Staged evidence ({staged} MiB) the {headroom} MiB one Run's plan phases need beside it. Lower this budget to {inEffect} MiB or raise Staged evidence to {needed} MiB.",
   "settings.workerJobs.stagedEvidenceMib": "Staged evidence",
   "settings.workerJobs.stagedEvidenceMibDescription": "Run Evidence the worker holds at once while it waits to be fetched, never exceeded. A Run it cannot hold keeps its Results and gives up its metrics first, then any plan phase that does not fit; a Query is never turned away. At least 16 MiB above the metrics budget for one Run, so one Run at that budget always fits.",
   "settings.workerJobs.unclaimedResultSeconds": "Unclaimed result lifetime",

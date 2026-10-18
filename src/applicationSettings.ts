@@ -790,33 +790,38 @@ function validateMockValue(
   mutation: Exclude<PreferenceMutationRequest, { kind: "resetDomain" | "setPluginDefault" | "setPluginQuerySetting" }>,
   next: ApplicationSettingsView,
 ): string | null {
-  if (typeof mutation.value !== "number") return null;
-  if (!Number.isSafeInteger(mutation.value)) return "outOfRange:integer";
-  const field = MOCK_MUTATION_TARGETS[mutation.kind].field;
+  const target = MOCK_MUTATION_TARGETS[mutation.kind];
+  const field = target.field;
+  // The native rule: null restores the registered default, which must then
+  // meet the same cross-field rules as an assigned value.
+  const section = next[target.section] as unknown as Record<string, SettingProjection<unknown>>;
+  const value: unknown = mutation.value ?? section[field]!.default;
+  if (typeof value !== "number") return null;
+  if (!Number.isSafeInteger(value)) return "outOfRange:integer";
   const range = Reflect.get(SETTING_RANGES, field) as
     | { min: number; max: number | null }
     | undefined;
   if (!range) return null;
-  if (mutation.value < range.min) return `outOfRange:${field}`;
-  if (range.max !== null && mutation.value > range.max) {
+  if (value < range.min) return `outOfRange:${field}`;
+  if (range.max !== null && value > range.max) {
     return `outOfRange:${field}`;
   }
   if (
     mutation.kind === "setProcessRetainedMib" &&
-    mutation.value < next.openBudget.sessionRetainedMib.value
+    value < next.openBudget.sessionRetainedMib.value
   ) {
     return "incoherent:processRetainedMib";
   }
   if (
     mutation.kind === "setSessionRetainedMib" &&
-    mutation.value > next.openBudget.processRetainedMib.value
+    value > next.openBudget.processRetainedMib.value
   ) {
     return "incoherent:processRetainedMib";
   }
   const workerJobs = next.workerJobs;
   const nextValue = (fieldName: keyof typeof workerJobs): number | null =>
     field === fieldName
-      ? mutation.value as number | null
+      ? value
       : (workerJobs[fieldName] as SettingProjection<number | null>).value;
   if (
     (field === "queuedJobs" || field === "queuedJobsPerWindow") &&

@@ -5,11 +5,11 @@ import {
 } from "../../applicationSettings";
 
 /**
- * States the metrics budget Runs use when it is not the saved one
+ * States the metrics budget Runs use when it is not the one the view shows
  * (ADR-0183): a document saved before Staged evidence had to keep its
  * headroom beside one Run's budget keeps both values, and Runs use the pool
- * less that headroom until either is changed. Nothing when the saved budget
- * is in effect.
+ * less that headroom until either is changed. The budget may be stored or
+ * the default. Nothing when the shown budget is in effect.
  */
 export function RunMetricsBudgetInEffect({
   workerJobs,
@@ -19,7 +19,7 @@ export function RunMetricsBudgetInEffect({
   const { formats, t } = useI18n();
   const inEffect = workerJobs.runMetricsMibInEffect;
   if (inEffect === null) return null;
-  const saved = workerJobs.runMetricsMib.value;
+  const budget = workerJobs.runMetricsMib.value;
   return (
     <p
       className="settings-row__note settings-editor__notice"
@@ -28,10 +28,10 @@ export function RunMetricsBudgetInEffect({
     >
       {t("settings.workerJobs.runMetricsMibInEffect", {
         inEffect: formats.number(inEffect),
-        saved: formats.number(saved),
+        budget: formats.number(budget),
         staged: formats.number(workerJobs.stagedEvidenceMib.value),
         headroom: formats.number(STAGED_EVIDENCE_HEADROOM_MIB),
-        needed: formats.number(saved + STAGED_EVIDENCE_HEADROOM_MIB),
+        needed: formats.number(budget + STAGED_EVIDENCE_HEADROOM_MIB),
       })}
     </p>
   );

@@ -350,6 +350,36 @@ describe("Application settings (Browser Mock)", () => {
     expect(decodeApplicationSettingsView(widest)).toEqual(widest);
   });
 
+  test("restoring a default meets the same cross-field rules, as natively (ADR-0183)", async () => {
+    const lowered = await applyApplicationSettingsMutation(0, { kind: "setWorkerRunMetricsMib", value: 48 });
+    const smallest = await applyApplicationSettingsMutation(lowered.documentRevision, { kind: "setWorkerStagedEvidenceMib", value: 64 });
+    // The 64 MiB default budget would leave the 64 MiB pool no headroom.
+    await expect(applyApplicationSettingsMutation(smallest.documentRevision, { kind: "setWorkerRunMetricsMib", value: null }))
+      .rejects.toThrow("incoherent:stagedEvidenceMib");
+    const pooled = await applyApplicationSettingsMutation(smallest.documentRevision, { kind: "setWorkerStagedEvidenceMib", value: 528 });
+    const widest = await applyApplicationSettingsMutation(pooled.documentRevision, { kind: "setWorkerRunMetricsMib", value: 512 });
+    // The 256 MiB default pool would put the 512 MiB budget past it.
+    await expect(applyApplicationSettingsMutation(widest.documentRevision, { kind: "setWorkerStagedEvidenceMib", value: null }))
+      .rejects.toThrow("incoherent:stagedEvidenceMib");
+    const restored = await applyApplicationSettingsMutation(widest.documentRevision, { kind: "setWorkerRunMetricsMib", value: null });
+    expect(restored.workerJobs.runMetricsMib).toEqual({ value: 64, modified: false, default: 64 });
+    const defaults = await applyApplicationSettingsMutation(restored.documentRevision, { kind: "setWorkerStagedEvidenceMib", value: null });
+    expect(defaults.workerJobs.stagedEvidenceMib).toEqual({ value: 256, modified: false, default: 256 });
+    // Every view the Mock published decodes as a native one would.
+    for (const view of [lowered, smallest, pooled, widest, restored, defaults]) {
+      expect(decodeApplicationSettingsView(view)).toEqual(view);
+    }
+    // The other pairs hold for a restored default too.
+    const perWindow = await applyApplicationSettingsMutation(defaults.documentRevision, { kind: "setWorkerQueuedJobsPerWindow", value: 5 });
+    const queue = await applyApplicationSettingsMutation(perWindow.documentRevision, { kind: "setWorkerQueuedJobs", value: 10 });
+    await expect(applyApplicationSettingsMutation(queue.documentRevision, { kind: "setWorkerQueuedJobsPerWindow", value: null }))
+      .rejects.toThrow("incoherent:queuedJobsPerWindow");
+    const session = await applyApplicationSettingsMutation(queue.documentRevision, { kind: "setSessionRetainedMib", value: 192 });
+    const processPool = await applyApplicationSettingsMutation(session.documentRevision, { kind: "setProcessRetainedMib", value: 200 });
+    await expect(applyApplicationSettingsMutation(processPool.documentRevision, { kind: "setSessionRetainedMib", value: null }))
+      .rejects.toThrow("incoherent:processRetainedMib");
+  });
+
   test("reads a budget saved before the staged pool kept its headroom only with the budget Runs use (ADR-0183)", () => {
     const saved = editableCopy(DEFAULT_SETTINGS_VIEW);
     saved.workerJobs.stagedEvidenceMib = { value: 64, modified: true, default: 256 };
