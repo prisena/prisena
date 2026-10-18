@@ -80,9 +80,10 @@ pub struct JobRuntimePolicy {
     pub unclaimed_results: usize,
     pub unclaimed_result_bytes: u64,
     pub staged_input_ttl: Duration,
-    /// Every Query Run Evidence segment being frozen or waiting to be
-    /// fetched, Worker-wide (ADR-0181 decision 4). Checked when a metric page
-    /// is allocated, never at admission.
+    /// The Worker-wide bound on Query Run Evidence segments waiting to be
+    /// fetched (ADR-0181 decision 4): every byte of every sealed segment
+    /// counts, and a segment is sealed only when it fits whole. Never
+    /// checked at admission.
     pub staged_evidence_bytes: u64,
 }
 
@@ -2521,8 +2522,8 @@ impl JobRuntime {
                     state.query_resources.protected = None;
                 }
                 state.policy = policy;
-                // A lowered limit evicts nothing staged; later metric pages
-                // are admitted against it.
+                // A lowered limit evicts nothing staged; later segments are
+                // admitted against it.
                 self.staged_evidence
                     .set_limit(state.policy.staged_evidence_bytes);
                 state.managed_settings = settings;
@@ -5835,6 +5836,9 @@ mod tests {
             .unwrap();
         let segment = writer.finish(br#"{"record":"end"}"#).unwrap();
         let staged = TestSegment::of(&segment, Ok(0));
+        // As the Query adapter does, a succeeded Run takes its capture claim
+        // though it kept no metrics: a later cancel is answered alike.
+        context.keep_run_capture();
         context.stage_run_evidence(QueryRunEvidence {
             segment,
             interrupted_run: None,
@@ -6907,7 +6911,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn cohort_activation_waits_for_main_runtime_preparation_and_cancel_finalization() {
+    async fn cohort_activation_waits_for_main_runtime_preparation_through_a_late_cancel() {
         let (runtime, shutdown, catalog) = runtime(JobRuntimePolicy::default(), TestAdapter::new());
         let session = open_session(&runtime, &catalog, 1, "a").await;
         let old = WorkerJobSettingsV1 {
@@ -6932,16 +6936,30 @@ mod tests {
         assert_eq!(status.draining_queries, 1);
         assert_eq!(status.execution_units_in_use, 4);
         assert_eq!(status.memory_reserved_bytes, 0);
-        resource_cancel(&runtime, &job);
-        assert_eq!(snapshot(&runtime, &job).state, JobState::Canceling as i32);
+        // The adapter had already returned the Query's Results, and taken
+        // its capture claim, when the cancel arrived during their
+        // preparation: the cancel is too late and the Run stays running
+        // (ADR-0180 decision 11).
+        let acknowledged = runtime
+            .cancel(CancelJobRequest {
+                context: None,
+                job: Some(JobReference {
+                    job_id: Some(job.clone()),
+                }),
+                cancellation_nonce: Some(format!("cancel-{job}")),
+            })
+            .unwrap();
+        assert_eq!(
+            acknowledged.disposition,
+            AckDisposition::AlreadyApplied as i32
+        );
+        assert_eq!(snapshot(&runtime, &job).state, JobState::Running as i32);
         assert_eq!(
             resource_policy(&runtime, 2, target).effective_memory_mib,
             Some(256)
         );
         hold.release.store(true, Ordering::Release);
-        // The adapter had already returned the Query's Results when the
-        // cancel arrived during their preparation: the Run succeeds with them
-        // (ADR-0180 decision 11), and its resources are released all the same.
+        // The Run succeeds with its Results, and its resources are released.
         wait_for_state(&runtime, &job, JobState::Succeeded).await;
         let fresh = resource_policy(&runtime, 2, target);
         assert_eq!(fresh.draining_queries, 0);
@@ -7597,6 +7615,85 @@ mod tests {
         assert_eq!(fetch_evidence(&runtime, &reference).1, test_segment_bytes());
         assert!(adapter.evidence_events().is_empty());
         assert!(!shutdown.is_cancelled());
+    }
+
+    /// The answer to a late cancel does not depend on what the Run's
+    /// capture kept (acceptance review): a Run with metrics (`evidence`) and
+    /// one with none (`plain`, metrics off) both take their capture claim,
+    /// so a cancel after it is too late for either and the Run succeeds as
+    /// it was kept, while a cancel before it is fenced for either and the
+    /// Run still succeeds with its Results.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_late_cancel_is_answered_alike_whatever_the_capture_kept() {
+        for (request, kept) in [
+            (&b"evidence"[..], QueryCaptureOutcomeV1::Complete),
+            (&b"plain"[..], QueryCaptureOutcomeV1::NotCollected),
+        ] {
+            let adapter = TestAdapter::new();
+            let (runtime, shutdown, catalog) =
+                runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
+            let session = open_session(&runtime, &catalog, 1, "window-1").await;
+            let hold = PreparationHold::install(&runtime);
+            let id = submit(&runtime, query_request(&catalog, 2, &session, request)).unwrap();
+            hold.entered().await;
+            let acknowledged = runtime
+                .cancel(CancelJobRequest {
+                    context: None,
+                    job: Some(JobReference {
+                        job_id: Some(id.clone()),
+                    }),
+                    cancellation_nonce: Some("cancel-after-the-claim".into()),
+                })
+                .unwrap();
+            assert_eq!(
+                (
+                    acknowledged.disposition,
+                    acknowledged.state_revision.as_deref()
+                ),
+                (AckDisposition::AlreadyApplied as i32, Some("kept")),
+                "{}",
+                String::from_utf8_lossy(request)
+            );
+            hold.release();
+            wait_for_state(&runtime, &id, JobState::Succeeded).await;
+            let reference = snapshot(&runtime, &id).result.unwrap();
+            let envelope = serde_json::from_slice::<QueryRunEnvelopeV1>(
+                reference.query_run_envelope_json.as_deref().unwrap(),
+            )
+            .unwrap();
+            assert_eq!(envelope.capture, kept);
+            assert!(!shutdown.is_cancelled());
+        }
+        // Before the claim: fenced alike, and the Run succeeds either way.
+        for request in [
+            &b"evidence-cancel-while-keeping"[..],
+            &b"publish-after-cancel"[..],
+        ] {
+            let adapter = TestAdapter::new();
+            let (runtime, shutdown, catalog) =
+                runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
+            let session = open_session(&runtime, &catalog, 1, "window-1").await;
+            let id = submit(&runtime, query_request(&catalog, 2, &session, request)).unwrap();
+            wait_for_state(&runtime, &id, JobState::Running).await;
+            let acknowledged = runtime
+                .cancel(CancelJobRequest {
+                    context: None,
+                    job: Some(JobReference {
+                        job_id: Some(id.clone()),
+                    }),
+                    cancellation_nonce: Some("cancel-before-the-claim".into()),
+                })
+                .unwrap();
+            assert_eq!(
+                acknowledged.disposition,
+                AckDisposition::Fenced as i32,
+                "{}",
+                String::from_utf8_lossy(request)
+            );
+            adapter.release();
+            wait_for_state(&runtime, &id, JobState::Succeeded).await;
+            assert!(!shutdown.is_cancelled());
+        }
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

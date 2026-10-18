@@ -172,6 +172,21 @@ describe("the Plan view and its quick look (ADR-0182 decision 4)", () => {
     expect(renderPlan(mockQueryRun, mixed)).toContain("The other plan phase was not delivered.");
   });
 
+  test("a phase not kept is never counted as delivered: the badge counts the phases the segment holds", () => {
+    // The Optimized phase not kept; the Unoptimized and Executed ones
+    // arrived; delivery stopped before the Planned one.
+    const optimized = mockPlanArtifactFor("logical.optimized");
+    const arrived = mockQueryRun.evidence.plan.artifacts.filter((artifact) =>
+      artifact.phase.nativeId === "logical.unoptimized" || artifact.phase.nativeId === "physical.executed");
+    const evidence: RunEvidence = { ...mockQueryRun.evidence, interruption: "workerStopped",
+      capture: { outcome: "notKept", reason: "deliveryInterrupted" }, metrics: null,
+      plan: { ...mockQueryRun.evidence.plan, artifacts: arrived,
+        notKept: [{ phase: optimized.phase, budget: "planPhases", budgetMib: 16 }] } };
+    const markup = renderPlan(mockQueryRun, evidence);
+    expect(markup.match(/\d+ of \d+ plan phases[^<]*/g)).toEqual(["2 of 3 plan phases · the others were not delivered"]);
+    expect(markup.match(/was not kept/g)).toHaveLength(1);
+  });
+
   test("a cut Raw text of the Executed phase points to Profile, where every metric is", async () => {
     const executed = mockPlanArtifactFor("physical.executed");
     const cut: PlanArtifact = { ...executed, raw: { ...executed.raw, completeness: "truncated" } };

@@ -24,8 +24,12 @@ interfaces are still experimental.
     cleanup — past the terminal barrier's bound — kept its metrics; it now
     stops the capture as a cancel during the barrier does (`notKept`,
     canceled while keeping). The capture is kept at one claim the cancel
-    races, so a cancel after it is answered too late (`AlreadyApplied`,
-    `kept`), as for a published Generation.
+    races, which every succeeded Run takes whatever its capture kept, so a
+    cancel after it is answered too late (`AlreadyApplied`, `kept`) alike,
+    as for a published Generation.
+  - Plan's "N of M plan phases" and the Plan Tab count only the phases the
+    segment holds: a phase the Worker could not keep is named apart, never
+    counted as delivered.
 
 - Acceptance fixes to the Query work surface (#649 review), WebView side:
   - The SQL editor's open completion list is a popover that has the Query

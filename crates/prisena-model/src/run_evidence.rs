@@ -61,7 +61,9 @@ pub const RUN_EVIDENCE_CHUNK_BYTES: u64 = 1024 * 1024;
 /// decision 3), exactly as the Query executor names them. The logical phases
 /// are plan-only; the Planned and Executed phases draw the same execution
 /// instance, and only the Executed phase links its nodes to operator
-/// instances. Every segment's `end` states this count.
+/// instances. A segment holds them in this order — every one unless its
+/// Run's envelope names a phase its Worker could not keep
+/// (`planPhasesNotKept`) — and its `end` states how many it holds.
 pub const RUN_PLAN_PHASES_V1: [RunPlanPhaseV1; 4] = [
     RunPlanPhaseV1 {
         native_id: "logical.unoptimized",

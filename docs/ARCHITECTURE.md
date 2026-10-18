@@ -435,9 +435,9 @@ barrier's thread. A reader's cancel that reaches a Query after its Results
 are in leaves the Job Succeeded and stops only its capture (`notKept`,
 canceled while keeping), wherever it lands — the barrier, the wait for the
 runtime's last cleanup, the freeze or the segment's writing — until the
-capture is kept at one Worker-local claim the cancel races; a cancel after
-that claim is too late (`AlreadyApplied`, `kept`), as for a published
-Generation (the runtime records why each Job is canceling: the reader's
+capture is kept at one Worker-local claim the cancel races; every succeeded
+Run takes that claim, whatever its capture kept, and a cancel after it is
+too late (`AlreadyApplied`, `kept`), as for a published Generation (the runtime records why each Job is canceling: the reader's
 request, owner release or revocation). The common runtime checks the authoritative account after execute's blocking
 task returns, before result preparation, even when cancellation/error/unwind changes
 the outcome. It then prepares and finalizes the result as a separate step.

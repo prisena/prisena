@@ -347,10 +347,12 @@ is frozen and its segment written. The Run stays Succeeded with its Results
 and plan phases, and its capture is `notKept` (canceled while keeping). A
 succeeded Run keeps its capture at one Worker-local claim that the reader's
 cancel races (`JobExecutionContext::keep_run_capture`), as a Generation's
-publication races its cancel: a cancel that arrives after that claim has
-nothing left to stop and is answered `AlreadyApplied` (`kept`), so the Run
-succeeds with every metric it kept and the WebView reads the cancel as too
-late. The runtime keeps a Query Succeeded when the reader's own cancel
+publication races its cancel. Every succeeded Run takes that claim once its
+segment is sealed or found absent, whether its capture kept metrics, kept
+none or collected none, so a late cancel is answered alike: one that
+arrives after the claim has nothing left to stop and is answered
+`AlreadyApplied` (`kept`), the Run succeeding as it was kept and the WebView
+reading the cancel as too late. The runtime keeps a Query Succeeded when the reader's own cancel
 arrived after its adapter had its Results (closing the owner, revocation and
 shutdown still cancel it). With `off` nothing traverses or freezes runtime
 metrics and the Query runtime is dropped after the plan and providers, as

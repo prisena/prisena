@@ -164,6 +164,25 @@ describe("a failed or canceled Run that left evidence (#656 scenario 10)", () =>
     expect(page(evidence, { root: "run", view: "profile", part: "observations" }, state)).toContain('role="grid" aria-label="Metrics"');
   });
 
+  test("the Plan Tab counts the phases the segment holds, as the Plan view does: a phase not kept is no phase missing", () => {
+    const executed = mockPlanEvidence.artifacts.find((artifact) => artifact.phase.nativeId === "physical.executed")!;
+    const notKept = [{ phase: executed.phase, budget: "planPhases", budgetMib: 16 } as const];
+    // Every phase the segment holds arrived: the Tab reads them whole.
+    const whole: RunEvidence = runEvidenceFor({ ...mockPlanEvidence, notKept,
+      artifacts: mockPlanEvidence.artifacts.filter((artifact) => artifact !== executed) }, null,
+    { outcome: "notKept", reason: "exceedsBudget", budget: "runMetrics", budgetMib: 64, atLeastObservations: 9 });
+    const kept = page(whole, RESULTS);
+    expect(kept).toContain('aria-label="Plan, 3 plan phases"');
+    expect(kept).not.toContain("plan phases delivered");
+    // Delivery stopped after the first: 1 of the 3 it holds, never 2 of 4.
+    const stopped: RunEvidence = { ...whole, interruption: "workerStopped",
+      capture: { outcome: "notKept", reason: "deliveryInterrupted" },
+      plan: { ...whole.plan, artifacts: whole.plan.artifacts.slice(0, 1) } };
+    const markup = page(stopped, RESULTS);
+    expect(markup).toContain('aria-label="Plan, 1 of 3 plan phases delivered"');
+    expect(markup).toContain('<span class="run-page__tab-count is-off" aria-hidden="true">1 of 3</span>');
+  });
+
   test("a Run whose delivery stopped part way says which phases arrived: 3 of 4", () => {
     const evidence: RunEvidence = {
       ...runEvidenceFor({ ...mockPlanEvidence, artifacts: mockPlanEvidence.artifacts.slice(0, 3) }, null,

@@ -550,7 +550,11 @@ fn select_phases(bytes: &[u64], room: u64, staged_limit_mib: u64) -> PhaseSelect
 /// 3. When the staged evidence admits not even the head and the end, no
 ///    segment: every phase is stated not kept for it.
 ///
-/// Each phase not kept is named in the envelope's `planPhasesNotKept`.
+/// Each phase not kept is named in the envelope's `planPhasesNotKept`. A
+/// succeeded Run takes its capture claim (`keep`) exactly once, on every
+/// path, once its segment is sealed or found absent: whether it kept
+/// metrics, kept none or collected none, a cancel after that claim is
+/// answered alike — too late — and one before it stops only the capture.
 fn write_run_evidence(
     writer: &EvidenceSegmentWriter,
     head: &RunEvidenceHead<'_>,
@@ -565,6 +569,16 @@ fn write_run_evidence(
     let head_line = line(&head.record(plan.warnings))?;
     let staged_mib = || writer.staged_limit_bytes() / BYTES_PER_MEBIBYTE as u64;
     let mut outcome = query_capture_outcome(capture.outcome, run_metrics_mib);
+    // The claim, taken once whichever way the segment ends.
+    let claim = std::cell::Cell::new(None::<bool>);
+    let keep = || match claim.get() {
+        Some(kept) => kept,
+        None => {
+            let kept = keep();
+            claim.set(Some(kept));
+            kept
+        }
+    };
     // Each phase as it is written beside the metric section: the Executed
     // one's nodes name their operator instances.
     let linked = plan
@@ -718,7 +732,12 @@ fn write_run_evidence(
             metrics: &[],
             end: &end_line,
         }) {
-            Ok(segment) => return Ok(written(Some(segment), outcome, selection, none)),
+            Ok(segment) => {
+                // Nothing kept is left to stop: the claim only answers a
+                // later cancel as it answers one for a Run with metrics.
+                keep();
+                return Ok(written(Some(segment), outcome, selection, none));
+            }
             // Another Run took the room first: compose again in what is left.
             Err(EvidenceWriteError::StagingFull { .. }) => continue,
             Err(error) => return Err(error),
@@ -726,6 +745,7 @@ fn write_run_evidence(
     }
 
     // 3. Nothing admitted: no segment, every phase not kept for it.
+    keep();
     let staged = staged_mib();
     let selection = PhaseSelection {
         kept: Vec::new(),
@@ -1005,7 +1025,8 @@ fn settle_query_attempt(
 }
 
 /// One settled attempt: how it ended, the Results of a succeeded one, the
-/// four plan phases of its Run Evidence segment, and its terminal capture.
+/// four plan phases its Run Evidence segment keeps while their bounds hold
+/// them, and its terminal capture.
 struct SettledQuery {
     verdict: DrainVerdict,
     execution: Option<ExecutionRunOutput>,
@@ -2102,6 +2123,11 @@ mod tests {
     /// A Run of `sql` over 64 numbers, settled as a Query Job settles it,
     /// with runtime metrics collected: its four plan phases and its capture.
     fn settled_run(sql: &str) -> SettledQuery {
+        settled_run_with(sql, RuntimeMetricsCapture::Collect)
+    }
+
+    /// [`settled_run`] with the Run Input's `runtime_metrics`.
+    fn settled_run_with(sql: &str, runtime_metrics: RuntimeMetricsCapture) -> SettledQuery {
         let table = QueryTable {
             provider: numbers(64),
             metadata: vec![],
@@ -2119,7 +2145,10 @@ mod tests {
                 "run-evidence",
                 engine,
                 ExecutionRetentionLimits::managed_defaults(8),
-                QueryExecutionResources::default(),
+                QueryExecutionResources {
+                    runtime_metrics,
+                    ..QueryExecutionResources::default()
+                },
                 None,
             ))
             .unwrap_or_else(|_| panic!("{sql} plans"));
@@ -2448,6 +2477,81 @@ mod tests {
                     .as_array()
                     .unwrap())
                 .all(|node| node.get("operatorInstanceId").is_none())
+        );
+    }
+
+    /// The capture claim is taken exactly once on every path a succeeded
+    /// Run's evidence takes — metrics kept, metrics the reader canceled
+    /// first, metrics off, metrics the staged evidence refused, no segment —
+    /// so the answer to a late cancel never depends on what was kept.
+    #[test]
+    fn a_succeeded_run_takes_its_capture_claim_once_whatever_it_kept() {
+        let collected = settled_run("select id, label from data where id > 3");
+        let off = settled_run_with(
+            "select id, label from data where id > 3",
+            RuntimeMetricsCapture::Off,
+        );
+        assert_eq!(off.capture.outcome, CaptureOutcome::NotCollected);
+        let claims = |writer: &EvidenceSegmentWriter, settled: &SettledQuery, answer: bool| {
+            let calls = std::cell::Cell::new(0);
+            let evidence = write_run_evidence(
+                writer,
+                &EVIDENCE_HEAD,
+                &RunPlanEvidence {
+                    phases: &settled.segment_phases,
+                    warnings: &settled.plan_warnings,
+                },
+                &settled.capture,
+                prisena_format_plugin_contract::DEFAULT_RUN_METRICS_MIB,
+                &|| {
+                    calls.set(calls.get() + 1);
+                    answer
+                },
+            )
+            .unwrap();
+            (calls.get(), evidence.capture, evidence.segment.is_some())
+        };
+        let roomy = || EvidenceSegmentWriter::standalone(DEFAULT_RUN_METRICS_BYTES, 256 << 20);
+        assert_eq!(
+            claims(&roomy(), &collected, true),
+            (1, QueryCaptureOutcomeV1::Complete, true)
+        );
+        let (calls, canceled, kept) = claims(&roomy(), &collected, false);
+        assert_eq!((calls, kept), (1, true));
+        assert!(matches!(
+            canceled,
+            QueryCaptureOutcomeV1::NotKept {
+                reason: QueryCaptureNotKeptReasonV1::CanceledWhileKeeping,
+                ..
+            }
+        ));
+        for answer in [true, false] {
+            assert_eq!(
+                claims(&roomy(), &off, answer),
+                (1, QueryCaptureOutcomeV1::NotCollected, true)
+            );
+        }
+        // Too little staged evidence for the metrics: the plan phases alone,
+        // and the claim still taken once.
+        let probe = roomy();
+        let plan_only = written(&probe, &collected, &collected.segment_phases, false)
+            .counts
+            .bytes;
+        let narrow = EvidenceSegmentWriter::standalone(DEFAULT_RUN_METRICS_BYTES, plan_only);
+        let (calls, staged, kept) = claims(&narrow, &collected, true);
+        assert_eq!((calls, kept), (1, true));
+        assert!(matches!(
+            staged,
+            QueryCaptureOutcomeV1::NotKept {
+                reason: QueryCaptureNotKeptReasonV1::ExceedsBudget,
+                ..
+            }
+        ));
+        // No room at all: no segment, and the claim still taken once.
+        let none = EvidenceSegmentWriter::standalone(DEFAULT_RUN_METRICS_BYTES, 1);
+        assert_eq!(
+            claims(&none, &off, true),
+            (1, QueryCaptureOutcomeV1::NotCollected, false)
         );
     }
 

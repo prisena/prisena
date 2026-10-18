@@ -420,8 +420,10 @@ function PopulatedPlanPane({
           {undelivered > 0 && (
             <PlanEvidenceBadge completeness="truncated">
               {t("plan.phasesDelivered", {
-                count: formats.number(plan.expectedPhases - undelivered),
-                total: formats.number(plan.expectedPhases),
+                // Of the phases the segment holds: a phase its Worker could
+                // not keep is named apart, never counted as delivered.
+                count: formats.number(artifacts.length),
+                total: formats.number(plan.expectedPhases - plan.notKept.length),
               })}
             </PlanEvidenceBadge>
           )}
