@@ -69,6 +69,47 @@ page, a lost Session's editor, focus and the accessibility tree across the
 This is presentation evidence for the editor page only; it runs no Query and
 does not prove native WKWebView or Editor Window behaviour.
 
+## Run page give-way
+
+Open `/tests/browser/run-page-give-way.html` on the local development server
+in a viewport of at least 1280×900, then again at 400×270. Each report must
+have `data-result="passed"` and twelve `PASS` lines; repeat with `?theme=dark`.
+The page mounts the production Run page in Pane-sized boxes (inside the shared
+Workspace Pane container) over the Browser Mock's recorded Run, decoded as a
+native claim decodes it, with illustrative states (#651, #659 D1–D3, #656
+scenario 37). It draws 667 pages — succeeded with and without Use this SQL,
+metrics not kept and metrics off, queued, running and cancel-requested with
+Cancel, failed and canceled with and without partial evidence, Runs 1 to
+1,234, each delivered Run's Results, Plan, Profile Operators and Observations
+— at 23 sizes from the 342×147 minimum-Window page, 278×557 beside both Side
+Bars and the 218px narrowest Editor Group to 1,382px, the 576px, 380px,
+320px, 300px and 240px band edges and either side of Plan's 1,080px one-row
+toolbar included. On every page it reads every word drawn, the views'
+included: no word may be cut by an ancestor that does not scroll, ellipsized
+(only where a block box can draw the ellipsis) or dropped whole onto a hidden
+line without its whole in hover, scrolled out of a strip of controls without
+a fade at that edge, or broken across lines in a line, a strip or a control;
+a grid, a tree, a map or a reading may scroll its data. It requires each of the page's
+own lines (head, actions, evidence Tabs, folded SQL, view toolbar) and a short
+page's view toolbars on one row, checks the bands' rules (Cancel's mark below
+576px with ⌘. in its title, counts and marks by their floors, a short page's
+actions beside its Tabs, Edit SQL always), that no step stays taken where
+giving it back would fit, and that the state, the name and what gave way stay
+reachable. It also crosses a Pane between bands, reads a given-way status's
+hover, scrolls a waiting page and a failed Run's short page (keyboard focus
+clear of its stuck row, one surface), lets a running Run's clock pass 100 s
+at 438–448px, gives a 218–240px running page its name back, draws the
+light's halo whole, keeps a narrow page's Profile inspector to one bar row, a
+folded label and a 96px body with a reading open or not, resizes a Pane
+without scrolling the Operators tree back to its selection, and takes 24
+fits a frame apart on pending pages near their boundaries, which must agree
+however the spinner has turned. The report ends with a summary table of states and views
+by size (W wrapped, C cut, R a rule broken). `?all` lists every problem;
+`?visual` draws a gallery instead, and
+`?visual=<state>,…&view=<view>,…&sizes=342x147,…` a chosen one. This is
+presentation evidence for the Run page only; it runs no Query and does not
+prove native WKWebView or Editor Window behaviour.
+
 ## Virtual table pointer and keyboard focus
 
 Open `/tests/browser/virtual-table-focus.html` on the local development server.

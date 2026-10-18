@@ -52,7 +52,8 @@ export function ArtifactNodePath({
 
   return (
     <div className="plan-map-path" data-plan-map-path="capturedPath">
-      <span className="plan-map-path__meta">
+      {/* A narrow Map gives way the row's title; it stays the meta's hover and the path's name. */}
+      <span className="plan-map-path__meta" title={t("plan.mapPathTitle")}>
         <strong className="plan-map-path__title">{t("plan.mapPathTitle")}</strong>
         <span
           className={`plan-map-path__completeness is-${path.completeness}`}
@@ -99,7 +100,8 @@ export function ArtifactNodePath({
                   data-plan-path-current="true"
                   title={`${token.nativeKind} · ${token.nativeLabel}`}
                 >
-                  {token.nativeKind}
+                  {/* Its own box, so a long kind ellipsizes rather than being cut. */}
+                  <span className="plan-map-path__name">{token.nativeKind}</span>
                 </span>
               ) : (
                 <button
@@ -115,7 +117,7 @@ export function ArtifactNodePath({
                   title={`${token.nativeKind} · ${token.nativeLabel}`}
                   onClick={() => onNavigate(token.nodeId)}
                 >
-                  {token.nativeKind}
+                  <span className="plan-map-path__name">{token.nativeKind}</span>
                 </button>
               )}
             </li>

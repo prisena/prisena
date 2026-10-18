@@ -439,6 +439,10 @@ function RunProfile({
   }
   const { source } = reading;
   const note = captureNote(source.capture, execution, t);
+  const coverage = t("run.profileCoverage", {
+    observations: formats.number(source.observationCount),
+    operators: formats.number(source.operatorCount),
+  });
   return (
     <div className="run-view run-profile-view">
       <RunViewToolbar>
@@ -451,12 +455,8 @@ function RunProfile({
           ]}
           onSelect={onSelectPart}
         />
-        <span className="run-view__coverage">
-          {t("run.profileCoverage", {
-            observations: formats.number(source.observationCount),
-            operators: formats.number(source.operatorCount),
-          })}
-        </span>
+        {/* A narrow view ellipsizes it, and its hover keeps it whole. */}
+        <span className="run-view__coverage" title={coverage}>{coverage}</span>
       </RunViewToolbar>
       {note !== null && <p className="run-view__note" role="note" data-capture-outcome={source.capture.outcome}>{note}</p>}
       <div className="run-view__surface">

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="UTF-8" /><title>Run page give-way client regression</title></head>
+  <body>
+    <h1>Run page give-way client regression</h1>
+    <p>Development-only. It renders the production Run page over the Browser Mock's recorded Run with illustrative states; it reads no source and runs no Query.</p>
+    <pre id="report" role="status">Running…</pre>
+    <div id="fixture"></div>
+    <style>
+      body { margin: 0; padding: 12px; overflow: auto; color: var(--text-primary); background: var(--surface-shell, Canvas); font-size: 12px; }
+      h1 { margin: 0 0 4px; font-size: 15px; }
+      p { margin: 0 0 6px; }
+      #report { max-height: 30vh; margin: 0 0 8px; overflow: auto; white-space: pre-wrap; }
+      #fixture { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; }
+      /* A Pane: the shared Workspace Pane container a page sits in. */
+      .fixture-pane { position: relative; flex: none; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); overflow: hidden; background: var(--surface-workbench); outline: 1px dashed var(--border-strong); container-name: workspace-pane; container-type: inline-size; }
+      .fixture-pane > figcaption { position: absolute; z-index: 1; right: 2px; bottom: 2px; color: var(--text-faint); font: 10px var(--font-mono); pointer-events: none; }
+    </style>
+    <script type="module" src="./run-page-give-way.tsx"></script>
+  </body>
+</html>

@@ -60,7 +60,7 @@ export function PlanNodeInspector({
         </span>
         <div>
           <span>{t("plan.nativeOperator")}</span>
-          <h3>{node.nativeKind}</h3>
+          <h3 title={node.nativeKind}>{node.nativeKind}</h3>
         </div>
       </header>
       <p className="plan-node-inspector__label">{node.nativeLabel}</p>
@@ -76,7 +76,7 @@ export function PlanNodeInspector({
                 className={attribute.name === "outputSchema" ? "is-output-schema" : undefined}
                 key={`${attribute.name}-${index}`}
               >
-                <dt>{attribute.name}</dt>
+                <dt title={attribute.name}>{attribute.name}</dt>
                 {attribute.name === "outputSchema" ? (
                   <dd title={attribute.value}>
                     <pre>{attribute.value}</pre>

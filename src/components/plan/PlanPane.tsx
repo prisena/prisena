@@ -267,6 +267,7 @@ function PopulatedPlanPane({
   const activePhaseIndex = artifacts.findIndex((item) => item.artifactId === artifact.artifactId);
   const profileLink = onShowInProfile !== null && onShowInProfile.artifactId === artifact.artifactId
     ? onShowInProfile : null;
+  const origin = plan.origin === "browserMock" ? t("plan.browserMock") : t("plan.nativeEvidence");
   const producer = t("plan.producedBy", {
     producer: plan.producer?.namespace ?? t("plan.producerUnknown"),
     version: plan.producer?.engineVersion ?? "",
@@ -305,6 +306,8 @@ function PopulatedPlanPane({
               tabIndex={item.artifactId === artifact.artifactId ? 0 : -1}
               className={item.artifactId === artifact.artifactId ? "is-active" : ""}
               key={item.artifactId}
+              // A narrow strip ellipsizes the phase's names; hover keeps them whole.
+              title={t("plan.phaseTitle", { name: item.phase.nativeName, id: item.phase.nativeId })}
               onClick={() => selectArtifact(item)}
               onKeyDown={(event) => handleTabKey(
                 event,
@@ -349,11 +352,11 @@ function PopulatedPlanPane({
           >
             {t("plan.comparePhases")}
           </button>
-          <span className="plan-pane__origin" title={`${producer} · ${runId}`}>
+          {/* A narrow Pane draws the origin as its dot; its words stay the
+            * badge's and lead the hover (#659 D2). */}
+          <span className="plan-pane__origin" title={`${origin} · ${producer} · ${runId}`}>
             <PlanEvidenceBadge provenance={plan.origin === "browserMock" ? "mock" : "native"}>
-              {plan.origin === "browserMock"
-                ? t("plan.browserMock")
-                : t("plan.nativeEvidence")}
+              <span className="plan-pane__origin-label">{origin}</span>
             </PlanEvidenceBadge>
             <span className="plan-pane__producer">{producer}</span>
           </span>

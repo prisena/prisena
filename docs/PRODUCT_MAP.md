@@ -101,6 +101,25 @@ with Run and Cancel in view. Run/Cancel and the checkbox stay available;
 full binding and refusal details have keyboard-accessible help. A still
 shorter Pane scrolls the page and remembers its position.
 
+A Run's page gives way by its own size too, sharing the editor page's 576px
+and 240px (#651, #659 D3, #656 scenario 37). Its head line never wraps: the
+duration, the capture word, the state's word (its light stays), the name and
+last Use this SQL leave it in that order and only as far as they must, each
+kept in the status's words and hover, on Profile's Tab or the Run Tab, or in
+the Run Tab's menu, the Query menu and the Runs menu; below 576px Cancel shows
+its stop mark, and Edit SQL never goes. Below 240px of height a page with
+evidence gives its head and SQL to the evidence and sets its actions beside
+the evidence Tabs, which drop their counts below 576px (below 380px on a tall
+page) and their marks below 300px; at 400×270 with the editor's SQL changed,
+Use this SQL leaves that row, and a step taken before it, such as the marks,
+comes back where it fits again. Each view keeps one compact toolbar row there, Profile a
+240px surface and Plan's Map and Raw theirs, scrolling inside the view; a
+toolbar that cannot hold its controls scrolls in its own strip, fading where
+more lies beyond. A failed or canceled Run's reason scrolls its short page
+under its stuck Tabs and actions. Nothing wraps and no word is cut at
+400×270, beside both Side Bars at 980×680, or in a split down to the 218px
+narrowest Editor Group.
+
 Keys reach the same Query actions as the buttons ([#658](https://github.com/prisena/prisena/issues/658)):
 ⌘↩ runs from the editor page, inside the SQL editor too (it no longer inserts
 a line), and does nothing on a Run page or while the Session's Run waits or

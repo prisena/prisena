@@ -1435,6 +1435,8 @@ export const en = {
   // The Run head's one word for its Capture Outcome (#655 Q6).
   "run.capturePartialWord": "partial metrics",
   "run.captureNotKeptWord": "metrics not kept",
+  // The Run head's status in hover: whatever its line gave way.
+  "run.statusTitleWithCapture": "{status} · {capture}",
   "run.closeRunningTitle": "Cancel {name} and close its Tab?",
   "run.closeRunningBody": "{name} is still {state}. Closing its Tab cancels it; a Run that finishes first still closes.",
   "run.closeRunningConfirm": "Cancel Run and Close",
@@ -1668,6 +1670,7 @@ export const en = {
   "plan.browserMock": "Browser mock",
   "plan.nativeEvidence": "Native evidence",
   "plan.phaseSelectorAria": "Native Plan phase",
+  "plan.phaseTitle": "{name} · {id}",
   "plan.viewSelectorAria": "Plan representation",
   "plan.map": "Map",
   "plan.raw": "Raw",

@@ -45,12 +45,18 @@ export function useVirtualWindow(count: number, rowHeight: number, headerHeight 
   const geometry = virtualGeometry(count, rowHeight, viewport);
   // A scroll offset past what fewer rows reach shows their end until the list's own reset lands.
   const rows = virtualRows(geometry, view.top, overscan);
+  // `reveal` keeps its identity while the window resizes or its rows change:
+  // a caller's effect that reveals its selection on `reveal` must not scroll
+  // back to it whenever the Pane resizes (it reads them when called).
+  const latest = useRef({ count, headerHeight, rowHeight, viewport });
+  latest.current = { count, headerHeight, rowHeight, viewport };
   const reveal = useCallback((index: number) => {
     if (!element) return;
-    const visible = element.clientHeight - headerHeight;
-    const next = revealScrollTop(virtualGeometry(count, rowHeight, visible > 0 ? visible : viewport), element.scrollTop, index);
+    const { count: rowCount, headerHeight: header, rowHeight: height, viewport: fallback } = latest.current;
+    const visible = element.clientHeight - header;
+    const next = revealScrollTop(virtualGeometry(rowCount, height, visible > 0 ? visible : fallback), element.scrollTop, index);
     if (next !== element.scrollTop) element.scrollTop = next;
-  }, [count, element, headerHeight, rowHeight, viewport]);
+  }, [element]);
   return {
     ref: setElement,
     element,
