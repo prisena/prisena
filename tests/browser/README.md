@@ -17,7 +17,12 @@ report must have `data-result="passed"` and 27 `PASS` lines. It replays the
 recorded Worker document and Query the Browser Mock uses, and covers actual
 File (Inspection Document) and Run render failures, Tool contribution callbacks, independent
 controls, stable/reset identities, explicit display retry and a short Tool
-body whose error card must scroll to expose Retry.
+body whose error card must scroll to expose Retry. Tools sit where the
+default layout docks them (ADR-0173, ADR-0182): the failing Tool is the
+Panel's Preview beside Physical entries, Properties stays in the Secondary
+Side Bar, and a Run Tab offers the Panel no Tool. Every fixture action is
+recorded and returns a Promise that never settles, so a renderer's own read,
+such as the Parquet Quick Look's projection, waits instead of throwing.
 
 For visual checks, use:
 

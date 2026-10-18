@@ -30,7 +30,7 @@ import { SessionRoute } from "../../src/components/workbench/SessionRoute";
 import { WorkbenchDockHost } from "../../src/components/workbench/WorkbenchDockHost";
 import { sessionPresentationResetKey } from "../../src/components/workbench/WorkbenchSurfaceBoundary";
 import { WorkbenchPaneProjectionProvider, WorkbenchProjectionProvider } from "../../src/components/workbench/WorkbenchProjectionContext";
-import { createWorkbenchLayout, projectWorkbenchLayout, transitionWorkbenchLayout } from "../../src/workbenchLayout";
+import { createWorkbenchLayout, projectWorkbenchLayout, transitionWorkbenchLayout, type WorkbenchViewId } from "../../src/workbenchLayout";
 import "../../src/styles.css";
 
 const report = document.querySelector<HTMLPreElement>("#report")!;
@@ -49,19 +49,35 @@ const root = createRoot(fixture, {
 });
 const seed = await loadBrowserMockSeed();
 if (seed === null || seed.run === undefined) throw new Error("The Browser Mock records no document and Query to replay");
-const recordedRun: QueryRun = seed.run;
-// Producer-less, so the reduced test directory below decides Callability.
+// Producer-less, so the reduced test directory below decides Callability; so
+// is its Run, since a Run Tab reads only a Run of the producer it froze.
+const recordedRun: QueryRun = { ...seed.run, providerId: null };
 const { worker: _producer, ...producerless } = seed.overview;
 const overview: typeof seed.overview = producerless;
 const capabilities = createReducedFormatFrontendsForTest({ declared: ["parquet.recognize", "parquet.open", "parquet.schema"] });
 const store = createFixedFormatCapabilityStore(capabilities);
-const sourceAction = (name: string) => () => { sourceActions.push(name); };
+// Every Session and Workspace action is recorded and returns a Promise that
+// never settles, as an asynchronous action does on a read the fixture never
+// performs: a renderer that reads on its own (the Parquet Quick Look projects
+// its account a tick after it mounts) waits instead of throwing outside every
+// boundary.
+const sourceAction = (name: string) => () => {
+  sourceActions.push(name);
+  return new Promise<never>(() => {});
+};
 const actions = new Proxy({}, {
   get(_target, name) { return sourceAction(String(name)); },
 }) as SessionActions;
 const workspaceActions = new Proxy({}, {
   get(_target, name) { return sourceAction(String(name)); },
 }) as InspectorWorkspaceActions;
+// The Tools a Tab offers (activeTabTools) in the default layout: Properties
+// docks in the Secondary Side Bar and the Panel holds the data Tools (ADR-0173,
+// ADR-0182). A File Tab offers Preview beside Physical entries, as on a page
+// with physical entries, so the injected Tool failure, the Panel's active
+// Preview, has a peer Tab in its strip. A Run Tab offers the Panel no Tool.
+const FILE_TAB_TOOLS = ["workspaceExplorer", "activeTabOutline", "properties", "preview", "physicalEntries"] as const satisfies readonly WorkbenchViewId[];
+const RUN_TAB_TOOLS = ["workspaceExplorer", "activeTabOutline", "properties"] as const satisfies readonly WorkbenchViewId[];
 
 const landingRoute = overviewFileRoute(overview.targetKind);
 let state = inspectorWorkspaceReducer(createInspectorWorkspaceState(), {
@@ -132,7 +148,7 @@ function Harness() {
   const projectedLayout = projectWorkbenchLayout(effectiveLayout, manualVisualMode
     ? { width: fixture.clientWidth, height: fixture.clientHeight }
     : { width: 1280, height: 720 },
-    ["workspaceExplorer", "activeTabOutline", "properties", "preview"]);
+    session.tab.kind === "run" ? RUN_TAB_TOOLS : FILE_TAB_TOOLS);
   if (!projectedLayout.ok) throw new Error("Invalid test layout");
   return (
     <I18nProvider>
@@ -149,7 +165,7 @@ function Harness() {
               return outcome.state;
             })}
             renderView={(view) => {
-              if (view === "properties") {
+              if (view === "preview") {
                 toolAttempts += 1;
                 if (failTool) throw new Error(privateMarker);
               }
@@ -211,13 +227,15 @@ try {
 
   failTool = true;
   render();
-  check(failure("tool"), "Tool contribution callback throwing before JSX is confined to its frame");
-  check(fixture.querySelector('[data-tool="preview"]') && fixture.querySelector("[data-navigation]"),
-    "Tool failure preserves other Tools and the Editor");
-  click('[data-workbench-dock-tab-view="preview"]');
-  check(fixture.querySelector('[data-workbench-dock-tab-view="preview"]')?.getAttribute("aria-selected") === "true",
+  check(failure("tool")?.closest('[data-workbench-tool-view="preview"]'),
+    "Tool contribution callback throwing before JSX is confined to its frame");
+  check(fixture.querySelector('[data-tool="physicalEntries"]') && fixture.querySelector('[data-tool="properties"]')
+    && fixture.querySelector("[data-navigation]"),
+  "Tool failure preserves other Tools and the Editor");
+  click('[data-workbench-dock-tab-view="physicalEntries"]');
+  check(fixture.querySelector('[data-workbench-dock-tab-view="physicalEntries"]')?.getAttribute("aria-selected") === "true",
     "Tool tabs remain interactive after a Tool failure");
-  click('[data-workbench-dock-tab-view="properties"]');
+  click('[data-workbench-dock-tab-view="preview"]');
   const previousToolAttempts = toolAttempts;
   render();
   check(toolAttempts === previousToolAttempts, "unchanged Tool identity does not automatically retry");
@@ -260,12 +278,14 @@ try {
   // The minimum admitted Panel is 120px, leaving an 86px Tool body after its
   // own frame and tab strip. The fallback, not an ancestor or the whole page,
   // must scroll to make Retry reachable when its natural content is taller.
+  // A Run Tab offers the Panel no Tool, so this is the File Tab's Preview.
+  session = fileSession;
   const previousFixtureHeight = fixture.style.height;
   fixture.style.height = `${Math.max(200, Math.min(440, window.innerHeight - fixture.getBoundingClientRect().top - 16))}px`;
   testPanelHeight = 120;
   failTool = true;
   render();
-  const shortBody = fixture.querySelector<HTMLElement>("#workbench-tool-view-file")!;
+  const shortBody = fixture.querySelector<HTMLElement>("#workbench-tool-view-preview")!;
   const shortFailure = failure("tool") as HTMLElement;
   const shortRetry = shortFailure.querySelector<HTMLButtonElement>("button")!;
   const bodyBounds = shortBody.getBoundingClientRect();
@@ -331,7 +351,7 @@ function showFailure(surface: "file" | "run" | "tool") {
   manualStatus.textContent = `${surface} failure · injected exception remains active`;
   sizeManualFixture();
   render();
-  if (surface === "tool") click('[data-workbench-dock-tab-view="properties"]');
+  if (surface === "tool") click('[data-workbench-dock-tab-view="preview"]');
 }
 function setFixtureTheme(theme: "light" | "dark") {
   document.documentElement.dataset.theme = theme;
