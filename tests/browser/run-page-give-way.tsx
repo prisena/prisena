@@ -10,7 +10,7 @@ import "@vscode/codicons/dist/codicon.css";
 import "../../src/styles.css";
 import { browserMockDocumentOverview, browserMockDocumentQueryRun, browserMockRecordedQuery } from "../../src/api/browserMockDocuments";
 import { RunPage } from "../../src/components/run/RunPage";
-import { RUN_HEAD_STEPS, RUN_TABS_STEPS } from "../../src/components/run/runPageGiveWay";
+import { RUN_HEAD_STEPS, RUN_TABS_STEPS, fitRunPage } from "../../src/components/run/runPageGiveWay";
 import { preloadDeferredPresentations } from "../../src/components/workbench/deferredPresentations";
 import {
   createCompleteFormatFrontendsForTest,
@@ -213,10 +213,10 @@ const describe = (element: Element) => `${element.tagName.toLowerCase()}.${Strin
 const LINES = [".run-page__head", ".run-page__actions", ".run-page__tabs", ".run-page__sql-head", ".run-view__toolbar"];
 /** A view's own toolbars: one compact row on a short page; elsewhere their rows are their own. */
 const SHORT_LINES = [".profile-toolbar", ".plan-pane__toolbar"];
-/** Words that stay on one line wherever they are drawn. */
-const ONE_LINE = `${LINES.join(", ")}, button, [role="tab"], .segmented-control, .plan-evidence-badge, .profile-chip, .profile-filter-chip, .run-page__capture`;
 /** The views' strips of controls: each scrolls sideways where it cannot hold them, and must fade where it cuts. */
 const STRIPS = ".run-page__tabs, .plan-phase-tabs, .plan-pane__view-controls, .plan-pane__toolbar, .plan-pane__evidence-bar, .plan-map-path__nav ol, .profile-toolbar, .profile-inspector__bar";
+/** Words that stay on one line wherever they are drawn: in a line, a strip or a control. */
+const ONE_LINE = `${LINES.join(", ")}, ${STRIPS}, button, [role="tab"], .segmented-control, .plan-evidence-badge, .profile-chip, .profile-filter-chip, .run-page__capture`;
 /** A glyph's content area may pass a tight line box by this much without a visible cut. */
 const GLYPH_SLACK = 2;
 
@@ -232,6 +232,15 @@ interface PageReading {
 function shortPage(page: HTMLElement): boolean {
   const head = page.querySelector(".run-page__head");
   return page.querySelector(".run-page__layout.has-evidence") !== null && head !== null && getComputedStyle(head).display === "none";
+}
+
+/**
+ * Whether an ellipsis can be drawn where an element asks for one: a block
+ * container's own line of text. A flex or grid box draws none, so the words
+ * it overflows are cut however its text-overflow reads.
+ */
+function ellipsisRenders(element: Element, node: Node): boolean {
+  return node.parentElement === element && !/flex|grid/.test(getComputedStyle(element).display);
 }
 
 /** Whether `text` is whole in the hover or the name of `element` or an ancestor. */
@@ -322,7 +331,7 @@ function readPage(pane: HTMLElement): PageReading {
           else reading.scrolled += 1;
           break;
         }
-        if (style.textOverflow === "ellipsis") {
+        if (style.textOverflow === "ellipsis" && ellipsisRenders(ancestor, node)) {
           // An ellipsis cuts only words whose whole stays in hover.
           if (!inHover(ancestor, text)) reading.clipped.push(`${label} is ellipsized with no hover`);
           box = outer;
@@ -355,7 +364,12 @@ const table = new Map<string, Map<string, string>>();
 const center = (box: DOMRect) => box.top + box.height / 2;
 const stepsOf = (page: HTMLElement) => new Set((page.querySelector<HTMLElement>(".run-page__layout")!.dataset.giveWay ?? "").split(" ").filter(Boolean));
 
-const right = (element: Element) => element.getBoundingClientRect().right;
+/** An element's right edge as laid out: a turning spinner is measured about its centre, by its own width. */
+const right = (element: Element) => {
+  const box = element.getBoundingClientRect();
+  if (!(element instanceof HTMLElement) || getComputedStyle(element).transform === "none") return box.right;
+  return box.left + box.width / 2 + element.offsetWidth / 2;
+};
 const innerRight = (element: Element) => right(element) - parseFloat(getComputedStyle(element).paddingRight || "0");
 
 /** Whether a line draws every part inside its own content box (a status's parts counted one by one). */
@@ -694,6 +708,34 @@ async function treeStays() {
     `a resized Pane leaves the Operators tree at the reader's scroll, its selection out of view (${before} → ${tree.scrollTop})`);
 }
 
+/**
+ * A fit is the same however often it is taken: a pending Run's turning
+ * spinner, measured by its laid-out box, never tips a page near a boundary
+ * one way on one frame and the other way on the next.
+ */
+async function deterministic() {
+  const variants = VARIANTS.filter((each) => each.key === "cancel-requested" || each.key === "running-use" || each.key === "queued");
+  const sizes = [286, 288, 290, 292, 294, 614, 616, 618, 620, 622].map((width) => ({ width, height: 300 }));
+  const unsettled: string[] = [];
+  for (const variant of variants) {
+    show(variant, "results", sizes);
+    await settle();
+    const seen = new Map<string, Set<string>>();
+    for (let round = 0; round < 24; round += 1) {
+      await frame();
+      for (const size of sizes) {
+        const page = fixture.querySelector<HTMLElement>(`[data-case="${size.width}x${size.height}"] .run-page`)!;
+        const key = `${variant.key} at ${size.width}px`;
+        const steps = seen.get(key) ?? new Set<string>();
+        steps.add(fitRunPage(page).join(" "));
+        seen.set(key, steps);
+      }
+    }
+    for (const [key, steps] of seen) if (steps.size > 1) unsettled.push(`${key}: ${[...steps].join(" | ")}`);
+  }
+  check(unsettled.length === 0, `24 fits a frame apart agree on 30 pending pages near their boundaries${unsettled.length ? `\n  ${unsettled.join("\n  ")}` : ""}`);
+}
+
 function summary(): string[] {
   const lines = [`Summary (W wrapped, C clipped, R a band rule broken; - - - is whole): ${TABLE_SIZES.join(" ")}`];
   for (const [key, row] of table) lines.push(`${key.padEnd(30)} ${TABLE_SIZES.map((size) => (row.get(size) ?? "   ").padEnd(size.length)).join(" ")}`);
@@ -745,6 +787,7 @@ if (params.has("visual")) {
     await stuck();
     await profileNarrow();
     await treeStays();
+    await deterministic();
     report.dataset.result = failures.length === 0 ? "passed" : "failed";
     report.textContent = [...passed, ...failures, "", ...summary()].join("\n");
   } catch (error) {

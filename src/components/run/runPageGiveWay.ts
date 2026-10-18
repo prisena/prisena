@@ -102,13 +102,25 @@ function inLine(element: Element): boolean {
   return box.width > 0 || box.height > 0;
 }
 
-/** The right edge of what a line draws, its parts' own; a turning spinner is measured by its box. */
+/**
+ * An element's right edge as laid out. A transform does not count: a turning
+ * spinner's bounding box turns with it, 13px to 18px by frame, and a fit that
+ * read it would settle by chance. Its centre stays put, so its laid-out width
+ * is measured about it.
+ */
+function layoutRight(element: Element): number {
+  const box = element.getBoundingClientRect();
+  if (!(element instanceof HTMLElement) || getComputedStyle(element).transform === "none") return box.right;
+  return box.left + box.width / 2 + element.offsetWidth / 2;
+}
+
+/** The right edge of what a line draws, its parts' own (a status's counted one by one). */
 function drawnEnd(line: HTMLElement): number {
   let end = line.getBoundingClientRect().left;
   for (const part of line.children) {
     if (!inLine(part)) continue;
     const nested = part.classList.contains("run-page__status") ? [...part.children].filter(inLine) : [];
-    for (const each of nested.length > 0 ? nested : [part]) end = Math.max(end, each.getBoundingClientRect().right);
+    for (const each of nested.length > 0 ? nested : [part]) end = Math.max(end, layoutRight(each));
   }
   return end;
 }

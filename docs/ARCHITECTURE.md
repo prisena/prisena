@@ -929,9 +929,10 @@ Profile keeps a 240px reading surface, as Plan's Map and Raw do, scrolling
 inside its view on a shorter page, and an inspector shorter than its head and
 bar scrolls as a whole. Below 760px, where the tree sits over the inspector,
 the tree's toolbar and the inspector's bar keep one line each, the
-operator's label folds to one line (whole on keyboard focus and in hover),
-and the tree takes 34% of the height and a reading 30% of the inspector's, so
-beside both Side Bars the inspector's body keeps 96px or more; a resized Pane
+operator's label folds to one line (keyboard focus unfolds its scrolling
+three-line block, and its hover holds it whole), and the tree takes 34% of
+the height and a reading 30% of the inspector's, so beside both Side Bars
+the inspector's body keeps 96px or more; a resized Pane
 no longer scrolls the tree back to its selection. A narrow tree row drops
 whole, onto a hidden line, what its label cannot hold: its reading's rows and
 summed time, then, once its name has ellipsized, the operator's id and repeat

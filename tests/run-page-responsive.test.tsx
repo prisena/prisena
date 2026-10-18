@@ -148,6 +148,12 @@ describe("the Run page's bands are the page's own", () => {
     expect(fade).toContain(strips);
     expect(fade).toContain("mask-image: linear-gradient(to right, transparent, #000 var(--run-strip-start), #000 calc(100% - var(--run-strip-end)), transparent)");
     expect(fade).toContain("animation-timeline: scroll(self inline)");
+    // Only the content fades; the strip's border and padding stay whole.
+    expect(fade).toContain("mask-clip: content-box, content-box, border-box;");
+    expect(fade).toContain("mask-composite: add, exclude;");
+    // No reading in a strip breaks a line; a Plan path's name ellipsizes in a box of its own.
+    expect(rule(".run-page :is(.profile-toolbar, .profile-inspector__bar)")).toContain("white-space: nowrap");
+    expect(rule(".plan-map-path__name")).toContain("text-overflow: ellipsis");
     expect(stylesheet).toContain("@property --run-strip-end { syntax: \"<length>\"; inherits: false; initial-value: 0px; }");
   });
 

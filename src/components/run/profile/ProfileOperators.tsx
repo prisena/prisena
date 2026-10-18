@@ -284,7 +284,7 @@ function Inspector({ model, instance, onShowInPlan, disclosure, onDisclosure, pa
           <button type="button" className="control-button" onClick={() => onShowInPlan(instance)}>{t("plan.showInPlan")}</button>
         )}
       </header>
-      {/* A narrow page folds it to one line, whole on focus and in hover. */}
+      {/* A narrow page folds it to one line: focus unfolds its scrolling block, its hover holds it whole. */}
       <code className="profile-inspector__label" tabIndex={0} title={operator.nativeLabel.trimEnd()}>{operator.nativeLabel.trimEnd()}</code>
       {operator.implicit && <p className="profile-inspector__note">{t("plan.profileImplicitOperator")}</p>}
       <div className="profile-inspector__bar">

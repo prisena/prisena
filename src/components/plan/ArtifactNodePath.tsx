@@ -100,7 +100,8 @@ export function ArtifactNodePath({
                   data-plan-path-current="true"
                   title={`${token.nativeKind} · ${token.nativeLabel}`}
                 >
-                  {token.nativeKind}
+                  {/* Its own box, so a long kind ellipsizes rather than being cut. */}
+                  <span className="plan-map-path__name">{token.nativeKind}</span>
                 </span>
               ) : (
                 <button
@@ -116,7 +117,7 @@ export function ArtifactNodePath({
                   title={`${token.nativeKind} · ${token.nativeLabel}`}
                   onClick={() => onNavigate(token.nodeId)}
                 >
-                  {token.nativeKind}
+                  <span className="plan-map-path__name">{token.nativeKind}</span>
                 </button>
               )}
             </li>

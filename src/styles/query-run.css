@@ -433,9 +433,9 @@
 /* Profile on a narrow page, the tree over the inspector (#655 D5): the
  * tree's toolbar and the inspector's bar keep one line each, the tree's search
  * narrowing before the line scrolls in its strip; the operator's label folds
- * to one line, whole on keyboard focus and in hover; the tree gives the
- * inspector more of the height and a reading takes less of it, so both keep
- * room to read. */
+ * to one line — keyboard focus unfolds its usual three-line block, which
+ * scrolls, and its hover holds it whole; the tree gives the inspector more of
+ * the height and a reading takes less of it, so both keep room to read. */
 @container run-page (width < 760px) {
   .run-page .profile-operators { grid-template-rows: minmax(96px, 34%) minmax(0, 1fr); }
   .run-page .profile-operators__tree > .profile-toolbar { flex-wrap: nowrap; }
@@ -451,8 +451,8 @@
 .run-page .profile-heat__grid:focus-visible { outline: 0; }
 .run-page .profile-heat__grid:focus-visible::after { position: absolute; inset: 0; z-index: 3; border: 2px solid var(--focus-ring); border-radius: 2px; content: ""; pointer-events: none; }
 /* A toggle wider than its narrow toolbar scrolls sideways in that toolbar's
- * own strip rather than draw past it. */
-.run-page :is(.profile-toolbar, .profile-inspector__bar) { overflow-x: auto; scrollbar-width: thin; }
+ * own strip rather than draw past it, and no reading in it breaks a line. */
+.run-page :is(.profile-toolbar, .profile-inspector__bar) { overflow-x: auto; scrollbar-width: thin; white-space: nowrap; }
 
 /* A view's toolbar that cannot hold its controls scrolls sideways in its own
  * strip — Plan's phases and controls, Profile's toolbars and facets — and
@@ -469,8 +469,14 @@
 }
 .run-page :is(.plan-phase-tabs, .plan-pane__view-controls, .plan-pane__toolbar, .plan-pane__evidence-bar, .plan-map-path__nav ol, .profile-toolbar, .profile-inspector__bar) { scroll-padding-inline: 24px; }
 @supports (animation-timeline: scroll(self inline)) {
+  /* The fade takes the content alone: the strip's border and padding stay
+   * whole (the ring the last two layers leave), where an engine composites
+   * masks; elsewhere the layers simply add and nothing fades. */
   .run-page :is(.plan-phase-tabs, .plan-pane__view-controls, .plan-pane__toolbar, .plan-pane__evidence-bar, .plan-map-path__nav ol, .profile-toolbar, .profile-inspector__bar) {
-    mask-image: linear-gradient(to right, transparent, #000 var(--run-strip-start), #000 calc(100% - var(--run-strip-end)), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 var(--run-strip-start), #000 calc(100% - var(--run-strip-end)), transparent), linear-gradient(#000 0 0), linear-gradient(#000 0 0);
+    mask-origin: content-box, content-box, border-box;
+    mask-clip: content-box, content-box, border-box;
+    mask-composite: add, exclude;
     animation: run-page-strip-more linear both;
     animation-duration: auto;
     animation-timeline: scroll(self inline);
