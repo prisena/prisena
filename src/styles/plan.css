@@ -87,6 +87,12 @@
  * one is among them, and leads to Profile (#655 Q3). */
 .plan-pane__map-limit { min-width: 0; flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 5px 9px; color: var(--text-secondary); background: var(--surface-panel); border-bottom: 1px dashed color-mix(in srgb, var(--coverage-fill) 55%, transparent); font-size: var(--font-size-xs); line-height: 1.45; }
 .plan-pane__map-limit > .control-button { min-height: 22px; flex: none; }
+/* A plan phase the Worker could not keep is named once, with the bound it
+ * did not fit: a coverage shortfall, never a warning. */
+.plan-pane__not-kept { min-width: 0; flex: 0 0 auto; display: flex; align-items: flex-start; gap: 6px 8px; padding: 5px 9px; color: var(--text-secondary); background: var(--surface-panel); border-bottom: 1px dashed color-mix(in srgb, var(--coverage-fill) 55%, transparent); font-size: var(--font-size-xs); line-height: 1.45; }
+.plan-pane__not-kept > .workbench-icon { width: 13px; height: 13px; flex: none; margin-top: 2px; color: var(--coverage-fill); font-size: 13px; }
+.plan-pane__not-kept-list { min-width: 0; margin: 0; padding: 0; list-style: none; }
+.plan-pane__unavailable .plan-pane__not-kept-list { max-width: 420px; display: grid; gap: 4px; text-align: center; }
 
 /* A value the engine did not record says so, muted, and keeps its exact value. */
 .plan-metric-not-recorded { color: var(--text-faint); font-style: italic; font-weight: normal; }

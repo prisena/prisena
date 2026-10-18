@@ -189,6 +189,66 @@ describe("a succeeded Run's two-part result", () => {
   });
 });
 
+/**
+ * `run` with its Optimized phase not kept for the plan phases' bound: its
+ * segment without that phase, its envelope naming it.
+ */
+function withoutOptimized(run: Recorded): Recorded {
+  const records = new TextDecoder().decode(run.segment).split("\n").filter((line) => line.length > 0)
+    .map((line) => JSON.parse(line) as RunEvidenceRecordV1)
+    .filter((record) => record.record !== "planPhase" || record.artifact.phase.nativeId !== "logical.optimized")
+    .map((record) => record.record === "end" ? { ...record, planPhases: 3 } : record);
+  const segment = new TextEncoder().encode(records.map((record) => JSON.stringify(record)).join("\n") + "\n");
+  const envelope = { ...run.envelope, evidenceSegment: { ...run.envelope.evidenceSegment,
+    bytes: segment.byteLength, chunks: Math.ceil(segment.byteLength / (1024 * 1024)), planPhases: 3,
+    planPhasesNotKept: [{ phase: 1, budget: "planPhases", budgetMib: 16 } as const] } };
+  return { ...run, segment, envelope, framed: { ...run.framed, queryRun: envelope } };
+}
+
+describe("a succeeded Run its Worker could not keep whole (acceptance findings 1 and 2)", () => {
+  test("keeps its Results and its other phases, and names the phase not kept", async () => {
+    const run = withoutOptimized(recorded());
+    const { host, native, sessionId } = await session(() => succeeded(run), run);
+    const query = await native.runQuery(sessionId, runInput(run.head.sql));
+    expect(claimCommands(host)).toEqual(["results", "chunk 0", "acknowledge"]);
+    expect(query.coverage.retainedRows).toBeGreaterThan(0);
+    expect(query.evidence.plan.artifacts.map((artifact) => artifact.phase.nativeId)).toEqual([
+      "logical.unoptimized", "physical.planned", "physical.executed",
+    ]);
+    expect(query.evidence.plan.notKept).toEqual([{
+      phase: { nativeId: "logical.optimized", nativeName: "Optimized Logical Plan", order: 1, family: "logical" },
+      budget: "planPhases", budgetMib: 16,
+    }]);
+    expect(query.evidence.capture).toEqual({ outcome: "complete" });
+    expect(query.evidence.metrics?.observations).toHaveLength(run.envelope.evidenceSegment.observations);
+  });
+
+  test("whose segment its staged evidence admitted none of keeps its Results and fetches no chunk", async () => {
+    const run = recorded();
+    const queryRun = { ...run.envelope,
+      capture: { outcome: "notKept", reason: "exceedsBudget", budget: "stagedEvidence", budgetMib: 256,
+        atLeastObservations: run.envelope.evidenceSegment.observations } as const,
+      evidenceSegment: { ...run.envelope.evidenceSegment, bytes: 0, chunks: 0, planPhases: 0,
+        operatorInstances: 0, observations: 0, summaries: 0,
+        planPhasesNotKept: [0, 1, 2, 3].map((phase) => ({ phase, budget: "stagedEvidence", budgetMib: 256 } as const)) },
+      evidence: run.envelope.evidence.map((outcome) => outcome.kind === "metrics" || outcome.kind === "profile"
+        ? { ...outcome, availability: "notRetained", reason: "notKept" } as const
+        : { ...outcome, availability: "notRetained", reason: "planPhasesNotKept" } as const),
+    };
+    const { host, native, sessionId } = await session(() => succeeded(run, { queryRun, evidence: new Uint8Array() }), run);
+    const query = await native.runQuery(sessionId, runInput(run.head.sql));
+    // The Results, and the one acknowledgement that settles them.
+    expect(claimCommands(host)).toEqual(["results", "acknowledge"]);
+    expect(query.coverage.retainedRows).toBeGreaterThan(0);
+    expect(query.evidence).toMatchObject({ capture: { outcome: "notKept", budget: "stagedEvidence" }, interruption: null, metrics: null });
+    expect(query.evidence.plan.artifacts).toEqual([]);
+    expect(query.evidence.plan.notKept.map(({ phase, budget }) => [phase.nativeId, budget])).toEqual([
+      ["logical.unoptimized", "stagedEvidence"], ["logical.optimized", "stagedEvidence"],
+      ["physical.planned", "stagedEvidence"], ["physical.executed", "stagedEvidence"],
+    ]);
+  });
+});
+
 describe("a failed or canceled Run that left evidence (ADR-0181 decision 3)", () => {
   test("is read like a succeeded one, without Results", async () => {
     const { host, native, sessionId, run } = await session(() => leftEvidence(recorded(), { failureCode: "queryExecutionFailed" }));

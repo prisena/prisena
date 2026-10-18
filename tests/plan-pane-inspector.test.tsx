@@ -135,6 +135,43 @@ describe("the Plan view and its quick look (ADR-0182 decision 4)", () => {
     expect(renderPlan(mockQueryRun, none)).toContain("None of this Run&#x27;s 4 plan phases was delivered.");
   });
 
+  test("a phase its Worker could not keep is named once, with the bound it did not fit (acceptance findings 1 and 2)", () => {
+    const optimized = mockPlanArtifactFor("logical.optimized");
+    const kept = mockQueryRun.evidence.plan.artifacts.filter((artifact) => artifact.phase.nativeId !== "logical.optimized");
+    const notKeptFor = (budget: "planPhases" | "stagedEvidence", budgetMib: number): RunEvidence => ({
+      ...mockQueryRun.evidence,
+      plan: { ...mockQueryRun.evidence.plan, artifacts: kept, notKept: [{ phase: optimized.phase, budget, budgetMib }] },
+    });
+    const bound = renderPlan(mockQueryRun, notKeptFor("planPhases", 16));
+    expect(bound.match(/was not kept/g)).toHaveLength(1);
+    expect(bound).toContain(
+      `${optimized.phase.nativeName} was not kept: it would have passed the 16 MiB the plan phases of one Run are held to together.`);
+    expect(bound).toContain('class="plan-pane__not-kept" role="note"');
+    // A phase not kept is not one that failed to arrive.
+    expect(bound).not.toContain("the others were not delivered");
+    // The Run's other phases are read as ever, the Executed one first.
+    expect(selectedPhase(bound)).toBe("physical.executed");
+    expect(bound).not.toContain("<small>logical.optimized</small>");
+    const staged = renderPlan(mockQueryRun, notKeptFor("stagedEvidence", 256));
+    expect(staged).toContain(`${optimized.phase.nativeName} was not kept: the Worker&#x27;s 256 MiB of staged evidence was full.`);
+
+    // A Run whose segment the staged evidence admitted nothing of: every
+    // phase named, nothing to draw, and no claim that a phase went missing.
+    const absent: RunEvidence = {
+      ...runEvidenceFor({ ...mockQueryRun.evidence.plan, artifacts: [],
+        notKept: mockQueryRun.evidence.plan.artifacts.map((artifact) => ({ phase: artifact.phase, budget: "stagedEvidence", budgetMib: 256 })) },
+      null, { outcome: "notKept", reason: "exceedsBudget", budget: "stagedEvidence", budgetMib: 256, atLeastObservations: 12 }),
+    };
+    const none = renderPlan(mockQueryRun, absent);
+    expect(none.match(/was not kept: the Worker&#x27;s 256 MiB of staged evidence was full\./g)).toHaveLength(4);
+    expect(none).not.toContain("plan phases was delivered");
+    expect(none).not.toContain('role="tablist"');
+    // Some phases not kept and the rest not delivered: each is said.
+    const mixed: RunEvidence = { ...absent, interruption: "workerStopped",
+      plan: { ...absent.plan, notKept: absent.plan.notKept.slice(0, 3) } };
+    expect(renderPlan(mockQueryRun, mixed)).toContain("The other plan phase was not delivered.");
+  });
+
   test("a cut Raw text of the Executed phase points to Profile, where every metric is", async () => {
     const executed = mockPlanArtifactFor("physical.executed");
     const cut: PlanArtifact = { ...executed, raw: { ...executed.raw, completeness: "truncated" } };

@@ -178,6 +178,7 @@ export const mockPlanEvidence: PlanEvidence = {
     maxWarningsPerScope: 16,
   },
   expectedPhases: 4,
+  notKept: [],
   artifacts: [
     mockPlanArtifact({ artifactId: "mock.logical.unoptimized", nativeId: "logical.unoptimized", nativeName: "Unoptimized logical", order: 0, family: "logical", raw: mockUnoptimizedLogicalPlan, nodes: logicalNodes.filter((node) => node.nativeKind !== "Projection") }),
     mockPlanArtifact({ artifactId: "mock.logical.optimized", nativeId: "logical.optimized", nativeName: "Optimized logical", order: 1, family: "logical", raw: mockLogicalPlan, nodes: logicalNodes }),

@@ -3,6 +3,7 @@ import type {
   PlanPhaseFamily,
   QueryCaptureOutcomeV1,
   QueryCaptureProfileV1,
+  QueryEvidenceSegmentV1,
   QueryRunEnvelopeV1,
   RunEvidenceRecordV1,
   RunPlanArtifactV1,
@@ -14,8 +15,8 @@ import type {
 import { validateRunEvidenceRecordV1 } from "../generated/wire/validators";
 import { freezeWire, utf8ByteLength, validateWire, WireValidationError } from "./wire";
 import type {
-  PlanEvidence, RunEvidence, RunEvidenceInterruption, RunEvidenceSegment, RunEvidenceHead, RunEvidenceOperator,
-  RunEvidenceObservation, RunEvidenceSummary, RunEvidenceEnd,
+  PlanEvidence, PlanPhaseNotKept, RunEvidence, RunEvidenceInterruption, RunEvidenceSegment, RunEvidenceHead,
+  RunEvidenceOperator, RunEvidenceObservation, RunEvidenceSummary, RunEvidenceEnd,
 } from "../types";
 
 export type {
@@ -28,6 +29,12 @@ export interface RunEvidenceDecoderOptions {
   readonly maxBytes: number;
   /** Frozen request/producer facts, copied at construction to fence later caller edits. */
   readonly expected: Pick<RunEvidenceHead, "runId" | "sql" | "targetRevision" | "captureProfile" | "engineVersion">;
+  /**
+   * The positions of the plan phases the segment holds, ascending: all four
+   * unless its Run's envelope named a phase its Worker could not keep
+   * (`planPhasesNotKept`).
+   */
+  readonly planPhases?: readonly number[];
 }
 
 const RECORD_ORDER = { head: 0, planPhase: 1, operator: 2, observation: 3, summary: 4, end: 5 } as const;
@@ -40,15 +47,17 @@ const RECORD_ORDER = { head: 0, planPhase: 1, operator: 2, observation: 3, summa
  */
 const PLAN_PHASES: readonly {
   readonly nativeId: string;
+  readonly nativeName: string;
   readonly family: PlanPhaseFamily;
   readonly executionBinding: ExecutionBinding;
 }[] = [
-  { nativeId: "logical.unoptimized", family: "logical", executionBinding: "planOnly" },
-  { nativeId: "logical.optimized", family: "logical", executionBinding: "planOnly" },
-  { nativeId: "physical.planned", family: "physical", executionBinding: "sameExecutionInstance" },
-  { nativeId: "physical.executed", family: "runtime", executionBinding: "sameExecutionInstance" },
+  { nativeId: "logical.unoptimized", nativeName: "Unoptimized Logical Plan", family: "logical", executionBinding: "planOnly" },
+  { nativeId: "logical.optimized", nativeName: "Optimized Logical Plan", family: "logical", executionBinding: "planOnly" },
+  { nativeId: "physical.planned", nativeName: "Planned Physical Plan", family: "physical", executionBinding: "sameExecutionInstance" },
+  { nativeId: "physical.executed", nativeName: "Executed Physical Plan", family: "runtime", executionBinding: "sameExecutionInstance" },
 ];
 const EXECUTED_PHASE = PLAN_PHASES.length - 1;
+const EVERY_PHASE: readonly number[] = Object.freeze(PLAN_PHASES.map((_, order) => order));
 
 function requireEvidence(condition: unknown, detail: string): asserts condition {
   if (!condition) throw new WireValidationError("Run Evidence", detail);
@@ -163,6 +172,8 @@ function summaryRule(value: RunEvidenceSummary["value"]): SummaryRuleV1 {
 export class RunEvidenceDecoder {
   private readonly maxBytes: number;
   private expected: RunEvidenceDecoderOptions["expected"] | null;
+  /** The positions of the phases the segment holds, ascending. */
+  private readonly keptPhases: readonly number[];
   private decoder: TextDecoder | null = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
   private fragments: string[] = [];
   private bytes = 0;
@@ -181,9 +192,13 @@ export class RunEvidenceDecoder {
   private summarized = new Set<string>();
   private result: RunEvidenceSegment | null = null;
 
-  constructor({ maxBytes, expected }: RunEvidenceDecoderOptions) {
+  constructor({ maxBytes, expected, planPhases = EVERY_PHASE }: RunEvidenceDecoderOptions) {
     requireEvidence(Number.isSafeInteger(maxBytes) && maxBytes > 0, "requires a positive, exact byte allowance");
+    requireEvidence(planPhases.every((order, index) => Number.isSafeInteger(order) && order >= 0
+      && order < PLAN_PHASES.length && (index === 0 || order > planPhases[index - 1]!)),
+    "names plan phases out of the executor's order");
     this.maxBytes = maxBytes;
+    this.keptPhases = Object.freeze([...planPhases]);
     this.expected = freezeWire({ runId: expected.runId, sql: expected.sql, targetRevision: expected.targetRevision,
       engineVersion: expected.engineVersion, captureProfile: { ...expected.captureProfile } });
   }
@@ -290,8 +305,8 @@ export class RunEvidenceDecoder {
     const order = RECORD_ORDER[record.record];
     requireEvidence(this.end === null && order >= this.order, "records are out of order or follow the end");
     requireEvidence(this.head !== null || record.record === "head", "does not start with its head record");
-    requireEvidence(order <= RECORD_ORDER.planPhase || this.plans.length === PLAN_PHASES.length,
-      "does not hold all four plan phases before its runtime and end records");
+    requireEvidence(order <= RECORD_ORDER.planPhase || this.plans.length === this.keptPhases.length,
+      "does not hold every plan phase it keeps before its runtime and end records");
     this.order = order;
     if (record.record === "head") {
       requireEvidence(this.head === null && this.expected !== null, "repeats its head record");
@@ -339,11 +354,14 @@ export class RunEvidenceDecoder {
   private consumePlan(artifact: RunPlanArtifactV1, head: RunEvidenceHead): void {
     const limits = head.plan.limits;
     const position = this.plans.length;
-    const expected = PLAN_PHASES[position];
-    requireEvidence(expected !== undefined && position < limits.maxArtifacts, "exceeds its declared plan-phase limit");
+    // The phase at this place of the segment: the next one it keeps.
+    const order = this.keptPhases[position];
+    const expected = order === undefined ? undefined : PLAN_PHASES[order];
+    requireEvidence(order !== undefined && expected !== undefined && position < limits.maxArtifacts,
+      "exceeds its declared plan-phase limit");
     requireEvidence(artifact.artifactId.startsWith(`${head.runId}/`)
       && !this.plans.some((plan) => plan.artifactId === artifact.artifactId)
-      && artifact.phase.nativeId === expected.nativeId && artifact.phase.order === position
+      && artifact.phase.nativeId === expected.nativeId && artifact.phase.order === order
       && artifact.phase.family === expected.family && artifact.executionBinding === expected.executionBinding,
     "plan phase identity or order is invalid");
     const raw = artifact.raw;
@@ -351,7 +369,7 @@ export class RunEvidenceDecoder {
       && raw.capturedBytes <= limits.maxRawBytes
       && (raw.completeness !== "complete" || raw.capturedBytes === raw.originalBytes), "Raw plan byte counts or limits are inconsistent");
     requireEvidence(artifact.warnings.length <= limits.maxWarningsPerScope, "plan phase exceeds its declared warning limit");
-    const mayLink = position === EXECUTED_PHASE && head.captureProfile.runtimeMetrics !== "off";
+    const mayLink = order === EXECUTED_PHASE && head.captureProfile.runtimeMetrics !== "off";
     for (const projection of artifact.projections) {
       checkProjection(projection, artifact, limits);
       requireEvidence(mayLink || projection.nodes.every((node) => node.operatorInstanceId === undefined),
@@ -387,8 +405,8 @@ export class RunEvidenceDecoder {
 
   private checkComplete(): void {
     const end = this.end!;
-    requireEvidence(this.plans.length === PLAN_PHASES.length && end.planPhases === PLAN_PHASES.length,
-      "does not hold all four plan phases");
+    requireEvidence(this.plans.length === this.keptPhases.length && end.planPhases === this.keptPhases.length,
+      "does not hold every plan phase it keeps");
     requireEvidence(end.operatorInstances === this.operators.length
       && end.observations === this.observations.length && end.summaries === this.summaries.length,
     "end counts differ from the delivered records");
@@ -413,7 +431,9 @@ export class RunEvidenceDecoder {
     for (const operator of this.operators) {
       for (const slot of operator.parents) graphEdges.add(`${slot.parent}>${operator.instance}`);
     }
-    for (const projection of this.plans[EXECUTED_PHASE].projections) {
+    // An Executed phase its Worker could not keep links nothing.
+    const executed = this.plans.find((plan) => plan.phase.order === EXECUTED_PHASE);
+    for (const projection of executed?.projections ?? []) {
       const instances = new Map<string, number>();
       for (const node of projection.nodes) {
         if (!linked) {
@@ -510,6 +530,29 @@ function keepsRuntimeMetrics(capture: QueryCaptureOutcomeV1): boolean {
 }
 
 /**
+ * The phases a Run's envelope names not kept (acceptance findings 1 and 2),
+ * each with its executor identity, or `null` when they are not one ascending
+ * run of distinct positions that, with the phases the segment holds, are
+ * the executor's four.
+ */
+function phasesNotKept(segment: QueryEvidenceSegmentV1): readonly PlanPhaseNotKept[] | null {
+  const named = segment.planPhasesNotKept ?? [];
+  const ordered = named.every((phase, index) => index === 0 || phase.phase > named[index - 1]!.phase);
+  if (!ordered || segment.planPhases + named.length !== PLAN_PHASE_COUNT) return null;
+  const phases: PlanPhaseNotKept[] = [];
+  for (const { phase: order, budget, budgetMib } of named) {
+    const phase = PLAN_PHASES[order];
+    if (phase === undefined) return null;
+    phases.push(freezeWire({
+      phase: freezeWire({ nativeId: phase.nativeId, nativeName: phase.nativeName, order, family: phase.family }),
+      budget,
+      budgetMib,
+    }));
+  }
+  return Object.freeze(phases);
+}
+
+/**
  * One Run's segment as its claim reads it (ADR-0181 decisions 2, 5 and 7):
  * every chunk in ordinal order through the strict [`RunEvidenceDecoder`],
  * then either the whole segment, checked against the counts its envelope
@@ -521,11 +564,21 @@ function keepsRuntimeMetrics(capture: QueryCaptureOutcomeV1): boolean {
  * Capture Outcome becomes `notKept` (`deliveryInterrupted`, or
  * `canceledWhileKeeping` for the reader's cancel), except where nothing was
  * kept to lose: a `notCollected` or already `notKept` capture stands.
+ *
+ * The phases the Worker could not keep are the envelope's
+ * (`planPhasesNotKept`); the segment holds every other one, in order. A
+ * segment of no byte and no chunk is absent: the Worker's staged evidence
+ * admitted nothing of it, so there is nothing to fetch and the Run's
+ * evidence is its envelope's account alone.
  */
 export class RunEvidenceReader {
   readonly bytes: number;
   readonly chunks: number;
   private readonly expected: RunEvidenceExpectation;
+  /** The phases the Worker could not keep; `null` for an envelope that names them incoherently. */
+  private readonly notKept: readonly PlanPhaseNotKept[] | null;
+  /** No byte and no chunk: the envelope states no segment. */
+  private readonly absent: boolean;
   private decoder: RunEvidenceDecoder | null;
   private result: RunEvidence | null = null;
 
@@ -534,33 +587,45 @@ export class RunEvidenceReader {
     const segment = expected.envelope.evidenceSegment;
     this.bytes = segment.bytes;
     this.chunks = segment.chunks;
+    this.notKept = phasesNotKept(segment);
+    this.absent = segment.bytes === 0 && segment.chunks === 0;
+    const notKept = new Set(this.notKept?.map(({ phase }) => phase.order) ?? []);
     let decoder: RunEvidenceDecoder | null = null;
     try {
       // The decoder's allowance is the envelope's exact segment length.
-      decoder = new RunEvidenceDecoder({
-        maxBytes: segment.bytes,
-        expected: {
-          runId: expected.runId,
-          sql: expected.sql,
-          targetRevision: expected.targetRevision,
-          engineVersion: expected.engineVersion,
-          captureProfile: expected.captureProfile,
-        },
-      });
+      if (!this.absent) {
+        decoder = new RunEvidenceDecoder({
+          maxBytes: segment.bytes,
+          expected: {
+            runId: expected.runId,
+            sql: expected.sql,
+            targetRevision: expected.targetRevision,
+            engineVersion: expected.engineVersion,
+            captureProfile: expected.captureProfile,
+          },
+          planPhases: EVERY_PHASE.filter((order) => !notKept.has(order)),
+        });
+      }
     } catch {
       // A segment no allowance admits is read as one that failed validation.
     }
     this.decoder = decoder;
   }
 
-  /** Whether the envelope states a segment a claim can fetch: whole 1 MiB chunks but the last. */
+  /**
+   * Whether the envelope states a segment a claim can follow: whole 1 MiB
+   * chunks but the last, or — absent — none at all, its every phase named
+   * not kept and no metric kept.
+   */
   get readable(): boolean {
     const segment = this.expected.envelope.evidenceSegment;
+    if (segment.chunkBytes !== RUN_EVIDENCE_CHUNK_BYTES || this.notKept === null) return false;
+    if (this.absent) {
+      return segment.planPhases === 0 && !keepsRuntimeMetrics(this.expected.envelope.capture);
+    }
     return this.decoder !== null
-      && segment.chunkBytes === RUN_EVIDENCE_CHUNK_BYTES
       && Number.isSafeInteger(segment.bytes) && segment.bytes > 0
-      && segment.chunks === Math.ceil(segment.bytes / RUN_EVIDENCE_CHUNK_BYTES)
-      && segment.planPhases === PLAN_PHASE_COUNT;
+      && segment.chunks === Math.ceil(segment.bytes / RUN_EVIDENCE_CHUNK_BYTES);
   }
 
   /** Admit the next chunk; a refusal is a `WireValidationError`. */
@@ -574,10 +639,24 @@ export class RunEvidenceReader {
   /** The whole segment, once its last chunk arrived; a refusal is a `WireValidationError`. */
   complete(): RunEvidence {
     if (this.result) return this.result;
-    if (this.decoder === null) throw new WireValidationError("Run Evidence", "is no longer being read");
+    const capture = this.expected.envelope.capture;
+    const notKept = this.notKept;
+    if (this.absent) {
+      // Nothing to read: the envelope's account is the Run's evidence.
+      requireEvidence(this.readable && notKept !== null, "states an absent segment it cannot have");
+      const evidence: RunEvidence = Object.freeze({
+        origin: this.expected.origin,
+        capture,
+        interruption: null,
+        plan: planEvidence(this.expected.origin, null, [], notKept),
+        metrics: null,
+      });
+      this.result = evidence;
+      return evidence;
+    }
+    if (this.decoder === null || notKept === null) throw new WireValidationError("Run Evidence", "is no longer being read");
     const segment = this.decoder.finish();
     const stated = this.expected.envelope.evidenceSegment;
-    const capture = this.expected.envelope.capture;
     // The envelope stated these counts before a byte arrived (ADR-0181
     // decision 2); a segment that disagrees is another segment.
     requireEvidence(segment.end.planPhases === stated.planPhases
@@ -593,7 +672,7 @@ export class RunEvidenceReader {
       origin: this.expected.origin,
       capture,
       interruption: null,
-      plan: planEvidence(this.expected.origin, segment.head, segment.planPhases),
+      plan: planEvidence(this.expected.origin, segment.head, segment.planPhases, notKept),
       metrics: keeps
         ? Object.freeze({ operators: segment.operators, observations: segment.observations, summaries: segment.summaries })
         : null,
@@ -620,7 +699,7 @@ export class RunEvidenceReader {
       origin: this.expected.origin,
       capture,
       interruption: stop.kind === "interrupted" ? stop.reason : null,
-      plan: planEvidence(this.expected.origin, decoder?.completeHead ?? null, phases),
+      plan: planEvidence(this.expected.origin, decoder?.completeHead ?? null, phases, this.notKept ?? []),
       metrics: null,
     });
     this.release();
@@ -647,11 +726,15 @@ function withoutInstanceLinks(artifact: RunPlanArtifactV1): RunPlanArtifactV1 {
   return freezeWire({ ...artifact, projections: [strip(projection), ...rest.map(strip)] });
 }
 
-/** The plan phases a Run delivered, with the head's facts when the head arrived. */
+/**
+ * The plan phases a Run delivered, with the head's facts when the head
+ * arrived, and the phases its Worker could not keep.
+ */
 function planEvidence(
   origin: RunEvidence["origin"],
   head: RunEvidenceHead | null,
   phases: readonly RunPlanArtifactV1[],
+  notKept: readonly PlanPhaseNotKept[],
 ): PlanEvidence {
   return Object.freeze({
     origin,
@@ -659,6 +742,7 @@ function planEvidence(
     limits: head?.plan.limits ?? null,
     warnings: head?.plan.warnings ?? Object.freeze([]),
     artifacts: Object.freeze([...phases]),
+    notKept,
     expectedPhases: PLAN_PHASE_COUNT,
   });
 }

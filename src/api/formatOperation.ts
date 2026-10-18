@@ -61,10 +61,12 @@ import { beginNativePluginFramePerformance } from "./pluginFramePerformance";
  * A Query Run's result has two parts (ADR-0181 decision 2): its Results
  * frame, then one Run Evidence segment fetched by ordinal in fixed 1 MiB
  * chunks, each exactly once and in order, after which one acknowledgement
- * settles both (`claimFormatJobSegmentedResult`). A failed or canceled Query
- * whose terminal event states `resultAvailable` leaves an evidence-only
- * result: an empty Results frame and its segment. Nothing refetches a chunk;
- * a chunk that cannot be delivered ends the delivery.
+ * settles both (`claimFormatJobSegmentedResult`). A result that states no
+ * segment — its Worker's staged evidence admitted none of it — has only its
+ * Results to fetch. A failed or canceled Query whose terminal event states
+ * `resultAvailable` leaves an evidence-only result: an empty Results frame
+ * and its segment. Nothing refetches a chunk; a chunk that cannot be
+ * delivered ends the delivery.
  *
  * Nothing here knows a format: private requests are JSON objects the caller
  * builds, private JSON results are parsed from their UTF-8 bytes, and tabular
@@ -950,7 +952,11 @@ export type FormatEvidenceInterruption =
 
 /** Where a claim feeds one segment, and what it makes of it. */
 export interface FormatEvidenceSink<E> {
-  /** The segment's byte length and chunk count, as the result states them. */
+  /**
+   * The segment's byte length and chunk count, as the result states them:
+   * both 0 when the result states no segment, which leaves nothing to
+   * fetch.
+   */
   readonly bytes: number;
   readonly chunks: number;
   /** The next chunk, in ordinal order; a throw refuses it. */
@@ -1052,8 +1058,12 @@ export async function claimFormatJobSegmentedResult<T, E>(
   }
   claim.onDelivering?.();
   const sink = claim.evidence(value, result);
-  let why: FormatEvidenceInterruption | null = Number.isSafeInteger(sink.bytes) && sink.bytes > 0
-    && sink.chunks === Math.ceil(sink.bytes / EVIDENCE_CHUNK_BYTES) ? null : { kind: "invalid" };
+  // No byte and no chunk: the result states no segment, and nothing is
+  // fetched before the acknowledgement settles the Results alone.
+  const geometry = sink.bytes > 0
+    ? sink.chunks === Math.ceil(sink.bytes / EVIDENCE_CHUNK_BYTES)
+    : sink.bytes === 0 && sink.chunks === 0;
+  let why: FormatEvidenceInterruption | null = Number.isSafeInteger(sink.bytes) && geometry ? null : { kind: "invalid" };
   let released = false;
   for (let ordinal = 0; why === null && ordinal < sink.chunks; ordinal += 1) {
     const stop = claim.stopped?.() ?? null;

@@ -274,11 +274,12 @@ test("a complete segment holds exactly the four plan phases in the executor's or
     const after = rest.slice(4);
     for (const kept of [0, 1, 2, 3]) {
       // The end record still states four phases; the decoder counts them.
-      expect(refusal([head, ...phases.slice(0, kept), ...after])).toContain("four plan phases");
+      expect(refusal([head, ...phases.slice(0, kept), ...after])).toContain("every plan phase it keeps");
     }
     const end = after.at(-1)!;
     if (end.record !== "end") throw new Error("Expected end");
-    // An end stating fewer phases is refused by the generated validator.
+    // An end stating fewer phases fits the schema, but a segment that keeps
+    // all four must hold them.
     expect(decodes([head, ...phases.slice(0, 3), ...after.slice(0, -1), { ...end, planPhases: 3 }])).toBe(false);
     expect(refusal([head, phases[1], phases[0], phases[2], phases[3], ...after])).toContain("identity or order");
     expect(refusal([head, ...phases, phases[3], ...after])).toContain("plan-phase limit");
@@ -305,6 +306,59 @@ test("a complete segment holds exactly the four plan phases in the executor's or
   expect(refusal(logical)).toContain("identity or order");
 });
 
+/**
+ * Acceptance findings 1 and 2: a segment holds only the plan phases its
+ * Worker kept, as its Run's envelope names them — each in its executor
+ * place, the others skipped — and its end counts exactly those.
+ */
+test("a segment that kept fewer phases holds exactly those, each in its own place", () => {
+  for (const off of [false, true]) {
+    const records = fixture({ off });
+    const [head, ...rest] = records;
+    const phases = rest.slice(0, 4);
+    const after = rest.slice(4);
+    const end = after.at(-1)!;
+    if (end.record !== "end" || head.record !== "head") throw new Error("Expected head and end");
+    const keeping = (planPhases: readonly number[], kept: readonly RunEvidenceRecordV1[]) => {
+      const segment = [head, ...kept, ...after.slice(0, -1), { ...end, planPhases: kept.length }];
+      const reader = new RunEvidenceDecoder({ maxBytes: encoded(segment).length, expected: head, planPhases });
+      try {
+        reader.push(encoded(segment));
+        return reader.finish();
+      } catch (error) {
+        if (!(error instanceof WireValidationError)) throw error;
+        return error.message;
+      }
+    };
+    // The Optimized phase not kept: the others, in order, and the Executed
+    // one still links its instance.
+    const skipped = keeping([0, 2, 3], [phases[0], phases[2], phases[3]]);
+    if (typeof skipped === "string") throw new Error(skipped);
+    expect(skipped.planPhases.map((phase) => phase.phase.order)).toEqual([0, 2, 3]);
+    expect(skipped.end.planPhases).toBe(3);
+    // The Executed phase not kept: the metrics stand without it.
+    const unlinked = keeping([0, 1, 2], phases.slice(0, 3));
+    if (typeof unlinked === "string") throw new Error(unlinked);
+    expect(unlinked.operators).toHaveLength(off ? 0 : 1);
+    // No phase kept at all.
+    const none = keeping([], []);
+    if (typeof none === "string") throw new Error(none);
+    expect(none.planPhases).toEqual([]);
+    // A phase the envelope named not kept, or one out of its place, is another segment.
+    expect(keeping([0, 2, 3], [phases[0], phases[1], phases[3]])).toContain("identity or order");
+    expect(keeping([0, 2, 3], [phases[0], phases[3], phases[2]])).toContain("identity or order");
+    expect(keeping([0, 2, 3], phases)).toContain("identity or order");
+    expect(keeping([0, 2, 3], [phases[0], phases[2], phases[3], phases[3]])).toContain("plan-phase limit");
+    expect(keeping([0, 2, 3], [phases[0], phases[2]])).toContain("every plan phase it keeps");
+  }
+  // Positions out of the executor's order are no expectation at all.
+  const [head] = fixture();
+  if (head.record !== "head") throw new Error("Expected head");
+  for (const planPhases of [[1, 0], [0, 0], [4], [-1]]) {
+    expect(() => new RunEvidenceDecoder({ maxBytes: 1, expected: head, planPhases })).toThrow("executor's order");
+  }
+});
+
 test("an interrupted segment keeps the plan phases that arrived complete, fewer than four", () => {
   const records = fixture();
   const reader = decoder(records);
@@ -313,7 +367,7 @@ test("an interrupted segment keeps the plan phases that arrived complete, fewer 
   expect(() => reader.finish()).toThrow(WireValidationError);
   expect(reader.completePlanPhases).toHaveLength(2);
   const early = decoder(records);
-  expect(() => early.push(encoded([...records.slice(0, 4), ...records.slice(5)]))).toThrow("four plan phases");
+  expect(() => early.push(encoded([...records.slice(0, 4), ...records.slice(5)]))).toThrow("every plan phase it keeps");
   expect(early.completePlanPhases).toHaveLength(3);
 });
 
