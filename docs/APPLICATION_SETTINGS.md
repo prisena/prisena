@@ -191,9 +191,13 @@ Run's complete metric evidence (ADR-0181 decision 4). A capture past it keeps
 nothing: the Run keeps its Results and plan phases and its Capture Outcome is
 `notKept`, stating the budget and at least how many observations existed.
 "Staged evidence" (`stagedEvidenceMib`, `nextAdmission`) bounds the Run
-Evidence a Worker holds at once while it waits to be fetched; overflow at
-freeze time is the same `notKept` and never turns a submission away. Lowering
-it does not evict evidence already staged. The constraint
+Evidence a Worker holds at once while it waits to be fetched. It counts every
+byte of every pending segment — head, plan phases, metrics and end — and is
+never passed: a Run it cannot hold whole keeps its plan phases without its
+metrics (the same `notKept`), then fewer plan phases, then no segment, and
+its envelope names each plan phase not kept. It never turns a submission away
+and never fails a Run. Lowering it does not evict evidence already staged;
+later Runs keep only what fits beneath it. The constraint
 `run-metrics-fit-staged-evidence` keeps the first within the second. Both have
 `queryJobs` scope. A Job's frozen policy (and so its Query Run envelope)
 restates `runMetricsMib`; the staged pool is Worker admission state.

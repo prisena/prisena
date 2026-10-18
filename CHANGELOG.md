@@ -5,6 +5,28 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Acceptance fixes to a Query Run's evidence (#649 review), Worker side:
+  - A Run whose Results succeeded is never failed by its evidence. Plan
+    phases that together pass the 16 MiB they are held to are kept in order
+    while they fit; the one that does not is named not kept in the Run
+    envelope (`evidenceSegment.planPhasesNotKept`, `planPhases` 16 MiB) and
+    the Plan view says which phase and why, once. A Run that folds a
+    1.1-million-character literal used to fail `resultTooLarge`
+    (`plan-evidence`); it now succeeds with three phases.
+  - The Worker's staged evidence counts every byte of every pending segment —
+    head, plan phases, metrics and end — and no segment is staged past it: a
+    segment is sealed whole into exact chunks once the ledger admits it all.
+    A Run it cannot hold keeps its plan phases without its metrics
+    (`notKept`, staged evidence), then fewer phases (`stagedEvidence`), then
+    no segment, whose envelope states no byte and no chunk and whose claim
+    fetches none; submissions are still never turned away.
+  - A reader's cancel during a succeeded Run's wait for its runtime's last
+    cleanup — past the terminal barrier's bound — kept its metrics; it now
+    stops the capture as a cancel during the barrier does (`notKept`,
+    canceled while keeping). The capture is kept at one claim the cancel
+    races, so a cancel after it is answered too late (`AlreadyApplied`,
+    `kept`), as for a published Generation.
+
 - Acceptance fixes to the Query work surface (#649 review), WebView side:
   - The SQL editor's open completion list is a popover that has the Query
     keys, as #658 Q2 and Q5 decided: ⌘↩ and the Query menu's Run do nothing

@@ -143,7 +143,14 @@ comparison use the off state.
    end Canceled within about 2 s, since the terminal barrier stops its
    producers before the Worker returns, and the Session's next Run must start
    normally. A Run that succeeds keeps its Results however late a cancel
-   arrives. With the Tool Panel closed,
+   arrives; a cancel that reaches it after its Results are in keeps no
+   metrics (Profile: not kept, canceled while keeping), unless the Run had
+   already kept them, when the cancel is refused as too late. Run
+   `SELECT repeat(chr(1), 1100000) AS v FROM data WHERE trip_id < 0`: the
+   optimizer folds a literal that every later plan phase draws, so the Run
+   succeeds with no rows, its Plan keeps three phases and names the Executed
+   Physical Plan not kept (it would pass the 16 MiB the plan phases are held
+   to), and Profile states the metrics budget for one Run. With the Tool Panel closed,
    check the Query editor at 400×270: three visible SQL lines and one Current
    Run line, no page or Window scrolling. Check 980×680 with both Side Bars
    open, an Editor Window and short/narrow splits. The page's own width
