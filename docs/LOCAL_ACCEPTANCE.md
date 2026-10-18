@@ -255,7 +255,12 @@ comparison use the off state.
    exceed it keeps its Results and Plan, and Profile says at least how many
    observations exceeded which budget and to raise it in Settings › Worker;
    a Run canceled while its evidence is delivered reads "metrics not kept"
-   and Profile "you canceled while they were being kept". Worker loss
+   and Profile "you canceled while they were being kept". In Settings ›
+   Worker, Staged evidence refuses 79 MiB beside the default 64 MiB budget
+   and takes 80 MiB (ADR-0183); with Prisena quit, an
+   `application-settings.json` whose `workerJobs` is
+   `{"stagedEvidenceMib": 64}` opens normally, its budget's row says Runs use
+   48 MiB, and both stored values stay until one is changed. Worker loss
    (scenarios 8 and 28): stop the Worker (`pkill -9 -f prisena-default-worker`)
    while a `/* prisena-test:hold */` Run waits — it fails as `workerLost`, and
    every ended Run keeps its Results, Plan and Profile; stopped while a large

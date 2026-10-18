@@ -359,24 +359,29 @@ metrics and the Query runtime is dropped after the plan and providers, as
 before. The runtime's shutdown is always joined before the adapter returns.
 
 Every started Run then writes its Run Evidence segment through its Job
-context's writer (ADR-0181 decision 3), a succeeded Run's after its Results
-frame is encoded: the head, the plan phases it keeps as operator graph v2
-(`prisena-query::segment_plan`; the Executed phase's nodes name the operator
-instances they draw), the operator, observation and summary records its
-capture kept, and the end record with the counts. The writer seals a
-segment whole or not at all. The frozen `runMetricsMib` bounds the head,
-metric section and end; the freeze leaves room for the head and end. The
-plan phases are held together to 16 MiB besides each phase's own limits:
-each is kept in the executor's order while it fits, one that would pass the
-bound is not kept, and a later one that fits still is. The Worker's staged
-evidence (`stagedEvidenceMib`) counts every byte of every pending segment —
-head, plan phases, metric section and end — and no segment is staged past
-it: when it cannot admit the metric section beside the plan phases, the
-capture is `notKept` (exceeds budget, `stagedEvidence`, never a subset) and
-the segment holds the plan phases alone, naming no instance; when it cannot
-admit every phase either, each is kept in order while it fits; and when it
-admits not even the head and the end, the Run has no segment. Evidence never
-decides a Run's state: each phase not kept is named in the envelope's
+context's writer (ADR-0181 decision 3, held to its bounds by
+[ADR-0183](decisions/0183-hold-a-runs-staged-evidence-to-its-limit.md)), a
+succeeded Run's after its Results frame is encoded: the head, the plan phases
+it keeps as operator graph v2 (`prisena-query::segment_plan`; the Executed
+phase's nodes name the operator instances they draw), the operator,
+observation and summary records its capture kept, and the end record with the
+counts. The writer seals a segment whole or not at all. The frozen
+`runMetricsMib` bounds the head, metric section and end; the freeze leaves
+room for the head and end. The plan phases are held together to 16 MiB
+besides each phase's own limits: each is kept in the executor's order while
+it fits, one that would pass the bound is not kept, and a later one that fits
+still is. The Worker's staged evidence (`stagedEvidenceMib`) counts every
+byte of every pending segment — head, plan phases, metric section and end —
+and no segment is staged past it: when it cannot admit the metric section
+beside the plan phases, the capture is `notKept` (exceeds budget,
+`stagedEvidence`, never a subset) and the segment holds the plan phases
+alone, naming no instance; when it cannot admit every phase either, each is
+kept in order while it fits; and when it admits not even the head and the
+end, the Run has no segment. The pool stays at least 16 MiB above the per-Run
+budget (`runMetricsMib + 16 ≤ stagedEvidenceMib`), so an empty pool always
+holds a Run at its full budget beside its plan phases, unless the pool was
+lowered after the Run's Job froze that budget. Evidence never decides a Run's
+state: each phase not kept is named in the envelope's
 `evidenceSegment.planPhasesNotKept` with the bound it did not fit
 (`planPhases`, 16 MiB, or `stagedEvidence` and its limit); the Results'
 coverage counts it among the Run's phases (`totalPlanArtifacts`) but not
@@ -387,12 +392,12 @@ it absent (no byte, no chunk); a failed or canceled one stages it with an
 envelope that has no `resultCoverage`, as an evidence-only result, or with
 none ends with its failure alone. The Run envelope
 (`prisena-query-run-envelope-v3`) states the Capture Outcome (`capture`) and
-the segment's byte length, chunk count and record counts
-(`evidenceSegment`); Metrics and Profile are available exactly when the
-capture keeps observations. The Results frame (`prisena-query-run-result-v3`)
-carries no plan evidence: the WebView reads every plan phase and metric of a
-Run from its segment, a failed or canceled Run's evidence-only result
-included ([Results and acknowledgement](#results-and-acknowledgement)).
+the segment's byte length, chunk count and record counts (`evidenceSegment`);
+Metrics and Profile are available exactly when the capture keeps
+observations. The Results frame (`prisena-query-run-result-v3`) carries no
+plan evidence: the WebView reads every plan phase and metric of a Run from
+its segment, a failed or canceled Run's evidence-only result included
+([Results and acknowledgement](#results-and-acknowledgement)).
 
 Each Query owns a Tokio runtime for the complete adapter execute call.
 `queryEngine.executorThreads` is frozen in its settings profile
@@ -2016,12 +2021,18 @@ evidence.
   chunk at its exact length — and a segment is sealed only when the ledger
   admits all of it at once, so nothing staged passes the limit: a Run it
   refuses keeps less (its plan phases without its metrics, then fewer
-  phases, then no segment), stated in its envelope. Nothing is reserved at
-  admission, so the limit never turns a submission away and never fails a
-  Run; lowering it evicts nothing staged, and nothing more is admitted until
-  enough is released. The resource report states the staged bytes as
-  `staged-evidence-bytes`. A staged segment goes with its result's
-  acknowledgement, discard, owner release, revocation or unclaimed expiry.
+  phases, then no segment), stated in its envelope (ADR-0183). Nothing is
+  reserved at admission, so the limit never turns a submission away and
+  never fails a Run; lowering it evicts nothing staged, and nothing more is
+  admitted until enough is released. The settings constraint
+  `run-metrics-fit-staged-evidence` keeps the limit at least 16 MiB above
+  the per-Run budget, so a segment at its full budget always fits an empty
+  pool; a Settings Document saved before that rule still reads, its Jobs
+  freezing the pool less 16 MiB as their budget
+  ([Application Settings](APPLICATION_SETTINGS.md#run-evidence-budgets)).
+  The resource report states the staged bytes as `staged-evidence-bytes`.
+  A staged segment goes with its result's acknowledgement, discard, owner
+  release, revocation or unclaimed expiry.
 
 A Window forgets a Job once nothing about it is left to settle: it finished
 without a result, its result was acknowledged, discarded or attached, or the

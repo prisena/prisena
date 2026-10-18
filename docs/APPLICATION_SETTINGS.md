@@ -139,7 +139,8 @@ The verified Rust catalog is authoritative for defaults and operation scopes.
 [ADR-0142](decisions/0142-run-worker-operations-as-asynchronous-jobs.md#worker-scheduling-and-configurable-defaults)
 records the original 20 settings; ADR-0169 adds the two shared Query settings
 and [ADR-0181](decisions/0181-deliver-a-runs-complete-metric-evidence-to-the-workbench.md)
-the two Run Evidence budgets.
+the two Run Evidence budgets, whose constraint
+[ADR-0183](decisions/0183-hold-a-runs-staged-evidence-to-its-limit.md) tightens.
 Nullable whole-Job execution
 timeouts default to no timeout. No runtime Job/result state is persisted.
 
@@ -157,7 +158,7 @@ timeouts default to no timeout. No runtime Job/result state is persisted.
 | `queryExecutionSeconds` / `generateExecutionSeconds` | null or 1..=86400 s |
 | `resultRows` | 1..=100000 rows |
 | `runMetricsMib` | 16..=512 MiB, default 64; frozen with each Query Job |
-| `stagedEvidenceMib` | 64..=2048 MiB, default 256, and at least `runMetricsMib` |
+| `stagedEvidenceMib` | 64..=2048 MiB, default 256, and at least `runMetricsMib` + 16 MiB |
 | `resultBatchSummaries` | 1..=4096 |
 | `resultCellCharacters` | 64..=65536 Unicode scalar values |
 | `resultPayloadMib` | 1..=64 MiB |
@@ -191,16 +192,32 @@ Run's complete metric evidence (ADR-0181 decision 4). A capture past it keeps
 nothing: the Run keeps its Results and plan phases and its Capture Outcome is
 `notKept`, stating the budget and at least how many observations existed.
 "Staged evidence" (`stagedEvidenceMib`, `nextAdmission`) bounds the Run
-Evidence a Worker holds at once while it waits to be fetched. It counts every
-byte of every pending segment — head, plan phases, metrics and end — and is
-never passed: a Run it cannot hold whole keeps its plan phases without its
-metrics (the same `notKept`), then fewer plan phases, then no segment, and
-its envelope names each plan phase not kept. It never turns a submission away
-and never fails a Run. Lowering it does not evict evidence already staged;
-later Runs keep only what fits beneath it. The constraint
-`run-metrics-fit-staged-evidence` keeps the first within the second. Both have
-`queryJobs` scope. A Job's frozen policy (and so its Query Run envelope)
-restates `runMetricsMib`; the staged pool is Worker admission state.
+Evidence a Worker holds at once while it waits to be fetched
+([ADR-0183](decisions/0183-hold-a-runs-staged-evidence-to-its-limit.md)). It
+counts every byte of every pending segment — head, plan phases, metrics and
+end — and is never passed: a Run it cannot hold whole keeps its plan phases
+without its metrics (the same `notKept`), then fewer plan phases, then no
+segment, and its envelope names each plan phase not kept. It never turns a
+submission away and never fails a Run. Lowering it does not evict evidence
+already staged; later Runs keep only what fits beneath it. The constraint
+`run-metrics-fit-staged-evidence` keeps the pool at least 16 MiB above the
+budget (`runMetricsMib + 16 ≤ stagedEvidenceMib`, the catalog constraint's
+`margin`), so an empty pool always holds one Run at its full budget beside
+the 16 MiB its plan phases are held to: the widest budget, 512 MiB, needs a
+528 MiB pool, and the smallest pool, 64 MiB, holds a budget of at most
+48 MiB. Both have `queryJobs` scope. A Job's frozen policy (and so its Query
+Run envelope) restates `runMetricsMib`; the staged pool is Worker admission
+state.
+
+A local document or portable export saved under the earlier rule, which only
+kept the budget within the pool, may store a budget less than 16 MiB below
+the pool. It reads as before, never as damaged, and keeps both stored values
+through every commit until one of them is changed. New Query Jobs freeze the
+pool less 16 MiB as their budget, so the chosen pool is never passed; the
+view states that budget (`workerJobs.runMetricsMibInEffect`, otherwise null)
+and Settings shows it on the budget's row with the two ways out. Committing
+either value, a restored default included, is new input: one that does not
+meet the constraint is refused, never lowered.
 
 ### Shared Query resources
 
@@ -449,7 +466,8 @@ Required automated coverage includes strict current/legacy/future documents,
 real V1 migration, legacy credential retirement, V4→V5 preservation, portable
 V1–V4 exchange, default/reset rules, OCC conflicts, mirror failure/recovery,
 Connection/Mount/tombstone limits, every Worker setting boundary and cross-field
-constraint, per-producer acknowledgements and drain-down, frozen Job/call/Run
+constraint, a saved Run Evidence pair the current constraint refuses,
+per-producer acknowledgements and drain-down, frozen Job/call/Run
 settings, whole-plugin selection and unchanged existing producer bindings.
 Frontend coverage includes typed controls, modified/search/filter behavior,
 guard disclosure, capability absence, unavailable inventory and multi-Window

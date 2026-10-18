@@ -5,6 +5,22 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- A Run's staged evidence holds to its limit (ADR-0183, the owner's answer to
+  the #649 review): "Staged evidence" is never passed, and a Run it cannot
+  hold gives up its metrics first, then plan phases, then its segment, never
+  its Results — where ADR-0181 had kept every plan phase. The pool now stays
+  at least 16 MiB above "Metrics budget for one Run"
+  (`run-metrics-fit-staged-evidence` is `runMetricsMib + 16 ≤
+  stagedEvidenceMib`, from the catalog constraint's new `margin`), so an
+  empty pool always holds one Run at its full budget: a 512 MiB budget needs
+  528 MiB, and the 64 MiB pool holds at most 48 MiB. Settings, the Host, the
+  Worker and the Browser Mock refuse a pair without that headroom, never
+  lowering it. A Settings Document or portable export saved under the
+  earlier rule still opens and keeps both values until one is changed; its
+  Runs use the pool less 16 MiB, which the view states
+  (`workerJobs.runMetricsMibInEffect`) and Settings shows on the budget's
+  row.
+
 - Acceptance fixes to a Query Run's evidence (#649 review), Worker side:
   - A Run whose Results succeeded is never failed by its evidence. Plan
     phases that together pass the 16 MiB they are held to are kept in order

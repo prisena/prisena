@@ -268,11 +268,14 @@ one acknowledgement settles both parts
 ([ADR-0181](decisions/0181-deliver-a-runs-complete-metric-evidence-to-the-workbench.md)).
 Every started Query stages one, sealed whole within its per-Run budget, the
 plan phases' 16 MiB and the Worker's staged evidence, which counts every
-staged byte and is never passed: a Run it cannot hold whole keeps its
-Results and less evidence — its plan phases without its metrics (`notKept`,
-staged evidence), then fewer phases, then no segment — and its envelope
-names each phase not kept and the bound it did not fit
-(`planPhasesNotKept`); evidence never fails a Run. A failed or canceled
+staged byte and is never passed
+([ADR-0183](decisions/0183-hold-a-runs-staged-evidence-to-its-limit.md)): a
+Run it cannot hold whole keeps its Results and less evidence — its plan
+phases without its metrics (`notKept`, staged evidence), then fewer phases,
+then no segment — and its envelope names each phase not kept and the bound
+it did not fit (`planPhasesNotKept`); evidence never fails a Run. The staged
+evidence stays at least 16 MiB above the per-Run budget, so an empty pool
+always holds one Run at its full budget. A failed or canceled
 Query that kept partial evidence leaves an evidence-only result, which its
 terminal event names (`resultAvailable`). Once a Query's Results decoded, a chunk refused,
 expired or invalid ends the delivery, and the Run keeps its Results and the
