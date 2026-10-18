@@ -343,7 +343,10 @@ test("a narrow page folds Profile's inspector: one-line bar and label, a lower t
   expect(narrow).toContain(".run-page .profile-inspector__bar { flex-wrap: nowrap; }");
   expect(narrow).toContain(".run-page .profile-inspector__label:not(:focus) { padding-block: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }");
   expect(narrow).toContain(".run-page .profile-drawer--inspector { max-height: 30%; }");
-  // The heat cells' ring is drawn inside their grid, over its sticky heads.
-  expect(rule(".run-page .profile-heat__grid:focus-visible")).toContain("outline: 0");
-  expect(rule(".run-page .profile-heat__grid:focus-visible::after")).toContain("inset: 0; z-index: 3; border: 2px solid var(--focus-ring)");
+  // The heat cells' ring goes round the scroller that shows them, at any
+  // scroll position and over no sticky head; the grid, laid out whole, draws none.
+  expect(rule(".profile-heat__scroll:has(> .profile-heat__grid:focus-visible)"))
+    .toContain("outline: 2px solid var(--focus-ring); outline-offset: 1px;");
+  expect(rule(".profile-heat__grid")).toContain("outline: 0");
+  expect(stylesheet).not.toMatch(/\.profile-heat__grid:focus-visible(?:::after)?\s*\{/u);
 });

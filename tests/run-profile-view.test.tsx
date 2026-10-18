@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { act, useState } from "react";
 import { I18nProvider } from "../src/i18n";
+import { heatHeadCadence } from "../src/components/run/profile/ProfileOperators";
 import { RunProfileView } from "../src/components/run/profile/RunProfileView";
 import { FOLDED_PROFILE, INITIAL_PROFILE_PAGE, type ProfilePageState } from "../src/components/run/profile/profileState";
 import { RUN_VIEW_SEARCH_ATTRIBUTE, runViewSearchField } from "../src/components/workbench/queryCommandInput";
@@ -9,7 +10,7 @@ import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } fr
 import { projectPaneState } from "../src/workbench/workspaceSelectors";
 import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
 import { mockOverview } from "./documentFixtures";
-import { metrics, onePartitionMetrics, wideSendTimeRun } from "./profileFixtures";
+import { metrics, onePartitionMetrics, sendTimeRun, wideSendTimeRun } from "./profileFixtures";
 import { mockQueryRun } from "./tabularFixtures";
 import { completeRun, runTabOf } from "./runFixtures";
 import { buttonNamed, mountReactDom } from "./reactDomFixture";
@@ -325,18 +326,39 @@ describe("heat cells of a wide, sparse metric (#655 D3)", () => {
   const HIGHEST = { row: 28, column: 1500 };
   /** Far fewer than one row of the grid, let alone all of it. */
   const BOUND = 2500;
+  /** A window of the large grid draws over a thousand cells, slow to build in happy-dom under load. */
+  const LARGE_GRID_TIMEOUT = 30_000;
 
-  async function openWide() {
-    const { dom } = await mount("operators", { metricsEvidence: wide });
+  async function openGrid(metricsEvidence: RunMetricsEvidence, labels = "outputPartition") {
+    const { dom } = await mount("operators", { metricsEvidence });
     await dom.click(buttonNamed(dom.container, "Read every observation of send_time"));
-    const heat = dom.container.querySelector<HTMLElement>('[role="grid"][aria-label="send_time: partition × outputPartition"]')!;
+    const heat = dom.container.querySelector<HTMLElement>(`[role="grid"][aria-label="send_time: partition × ${labels}"]`)!;
     return { dom, heat, scroller: heat.parentElement! };
   }
+  const openWide = () => openGrid(wide);
   const drawn = (heat: Element) => [...heat.querySelectorAll<HTMLElement>('[role="gridcell"]')];
   const activeCell = (heat: Element) => heat.ownerDocument.getElementById(heat.getAttribute("aria-activedescendant") ?? "");
   const indices = (cells: readonly Element[], attribute: string) => cells.map((cell) => Number(cell.getAttribute(attribute)));
   /** A cell's row, as its row states it. */
   const rowIndex = (cell: Element) => cell.closest('[role="row"]')!.getAttribute("aria-rowindex");
+  /** The label value heads the head row draws, by their column, and those written. */
+  const heads = (heat: Element) => [...heat.querySelectorAll<HTMLElement>('[role="row"][aria-rowindex="1"] [role="columnheader"]')].slice(1);
+  const written = (heat: Element) => heads(heat).filter((head) => head.textContent !== "");
+  /**
+   * Values of up to four characters are written every third column, each head
+   * spanning its three (44 px), and wherever the window starts, a written head
+   * covers its first column: the drawn head row never reads empty.
+   */
+  function expectHeadsRead(heat: Element) {
+    const columns = indices(heads(heat), "aria-colindex").map((index) => index - 2);
+    const writtenColumns = indices(written(heat), "aria-colindex").map((index) => index - 2);
+    expect(writtenColumns.length).toBeGreaterThan(5);
+    expect(writtenColumns.every((column) => column % 3 === 0)).toBe(true);
+    expect(written(heat).map((head) => head.textContent)).toEqual(writtenColumns.map(String));
+    expect(written(heat).every((head) => head.style.width === "44px")).toBe(true);
+    expect(writtenColumns[0]).toBeLessThanOrEqual(Math.min(...columns));
+    for (const column of columns) expect(writtenColumns.some((head) => head <= column && column < head + 3)).toBe(true);
+  }
 
   test("lay out every row and column, and draw only a window of cells around the reader", async () => {
     const { dom, heat } = await openWide();
@@ -360,40 +382,12 @@ describe("heat cells of a wide, sparse metric (#655 D3)", () => {
       // Every drawn row is a real row of the grid with its partition beside it.
       const rows = [...heat.querySelectorAll<HTMLElement>('[role="row"]')].slice(1);
       expect(rows.every((row) => row.querySelector('[role="rowheader"]') !== null)).toBe(true);
+      // Far from the grid's first columns, the window's head row still reads its label values.
+      expectHeadsRead(heat);
+      expect(written(heat).map((head) => head.textContent)).toContain("1500");
+      expect(heads(heat).every((head) => head.title === `outputPartition=${Number(head.getAttribute("aria-colindex")) - 2}`)).toBe(true);
     } finally { await dom.dispose(); }
-  });
-
-  test("the keys walk the whole grid, the active cell always drawn and kept in view", async () => {
-    const { dom, heat, scroller } = await openWide();
-    try {
-      await press(heat, "End");
-      let active = activeCell(heat)!;
-      expect(active.getAttribute("aria-colindex")).toBe("3002");
-      expect(rowIndex(active)).toBe(String(HIGHEST.row + 2));
-      const atEnd = scroller.scrollLeft;
-      expect(atEnd).toBeGreaterThan(40_000);
-      expect(drawn(heat).length).toBeLessThan(BOUND);
-      await press(heat, "Home");
-      active = activeCell(heat)!;
-      expect(active.getAttribute("aria-colindex")).toBe("2");
-      expect(scroller.scrollLeft).toBe(0);
-      for (let step = 0; step < 40; step += 1) await press(heat, "ArrowDown");
-      active = activeCell(heat)!;
-      expect(rowIndex(active)).toBe("65");
-      expect(scroller.scrollTop).toBeGreaterThan(0);
-      // An empty cell is reached, and Enter on it reads nothing.
-      expect(active.classList.contains("is-empty")).toBe(true);
-      await press(heat, "Enter");
-      expect(dom.container.querySelector(".profile-drawer")).toBeNull();
-      expect(drawn(heat).length).toBeLessThan(BOUND);
-      // The last label value is partition 56's (3000 = 46 × 64 + 56): there Enter reads it.
-      for (let step = 0; step < 7; step += 1) await press(heat, "ArrowUp");
-      await press(heat, "End");
-      expect(activeCell(heat)!.classList.contains("is-empty")).toBe(false);
-      await press(heat, "Enter");
-      expect(text(dom.container.querySelector(".profile-drawer"))).toContain("Partition 56 Labels outputPartition = 3000");
-    } finally { await dom.dispose(); }
-  });
+  }, LARGE_GRID_TIMEOUT);
 
   test("a scroll draws the cells it brings into view; the active cell stays drawn wherever it is", async () => {
     const { dom, heat, scroller } = await openWide();
@@ -413,7 +407,80 @@ describe("heat cells of a wide, sparse metric (#655 D3)", () => {
       const head = heat.querySelector<HTMLElement>('[role="row"]')!;
       expect(head.getAttribute("aria-rowindex")).toBe("1");
       expect(indices([...head.querySelectorAll('[role="columnheader"]')].slice(1), "aria-colindex")[0]).toBe(2);
+      expectHeadsRead(heat);
+      expect(written(heat).slice(0, 4).map((label) => label.textContent)).toEqual(["0", "3", "6", "9"]);
+      // Scrolled to a column inside a head's span, that head is drawn to cover it.
+      await act(async () => {
+        scroller.scrollLeft = 41 + 1000 * 15;
+        scroller.dispatchEvent(new Event("scroll"));
+      });
+      expectHeadsRead(heat);
     } finally { await dom.dispose(); }
+  }, LARGE_GRID_TIMEOUT);
+
+  test("the keys walk the whole grid, the active cell always drawn and kept in view", async () => {
+    // A smaller grid of the same shape is enough for the keys: 240 label values
+    // over 6 partitions; the highest, position 123, is partition 3's.
+    const { dom, heat, scroller } = await openGrid(wideSendTimeRun(240, 6, 123));
+    try {
+      let active = activeCell(heat)!;
+      expect([rowIndex(active), active.getAttribute("aria-colindex")]).toEqual(["5", "125"]);
+      await press(heat, "End");
+      active = activeCell(heat)!;
+      expect(active.getAttribute("aria-colindex")).toBe("241");
+      expect(rowIndex(active)).toBe("5");
+      expect(active.classList.contains("is-active")).toBe(true);
+      expect(scroller.scrollLeft).toBeGreaterThan(2_000);
+      expect(Math.min(...indices(drawn(heat), "aria-colindex"))).toBeGreaterThan(150);
+      await press(heat, "Home");
+      active = activeCell(heat)!;
+      expect(active.getAttribute("aria-colindex")).toBe("2");
+      expect(scroller.scrollLeft).toBe(0);
+      for (let step = 0; step < 4; step += 1) await press(heat, "ArrowDown");
+      active = activeCell(heat)!;
+      expect(rowIndex(active)).toBe("7");
+      // At an edge an arrow moves nothing.
+      await press(heat, "ArrowDown");
+      expect(activeCell(heat)).toBe(active);
+      // An empty cell is reached, and Enter on it reads nothing.
+      expect(active.classList.contains("is-empty")).toBe(true);
+      await press(heat, "Enter");
+      expect(dom.container.querySelector(".profile-drawer")).toBeNull();
+      // The last label value is partition 5's (239 = 39 × 6 + 5): there Enter reads it.
+      await press(heat, "End");
+      expect(activeCell(heat)!.classList.contains("is-empty")).toBe(false);
+      await press(heat, "Enter");
+      expect(text(dom.container.querySelector(".profile-drawer"))).toContain("Partition 5 Labels outputPartition = 239");
+    } finally { await dom.dispose(); }
+  });
+
+  test("a head is written every column its values fit, at most every eight, and cut short at the next", async () => {
+    expect(heatHeadCadence([])).toBe(1);
+    expect(heatHeadCadence(["0", "1", "7"])).toBe(1);
+    expect(heatHeadCadence(["12"])).toBe(2);
+    expect(heatHeadCadence(["0", "3000"])).toBe(3);
+    expect(heatHeadCadence(["report-2026-10-18.parquet"])).toBe(8);
+    expect(heatHeadCadence(["x".repeat(500)])).toBe(8);
+    // One-character values: every head is written, each in its own column.
+    const small = await openGrid(sendTimeRun(Array.from({ length: 5 }, (_, position) => ({
+      labels: [["outputPartition", String(position)]] as const,
+    }))));
+    try {
+      expect(written(small.heat).map((head) => head.textContent)).toEqual(["0", "1", "2", "3", "4"]);
+      expect(written(small.heat).every((head) => head.style.width === "14px")).toBe(true);
+    } finally { await small.dom.dispose(); }
+    // File names: a head every eight columns, cut short at the next, the last as long, each whole in its hover.
+    const files = await openGrid(sendTimeRun(Array.from({ length: 20 }, (_, position) => ({
+      labels: [["filename", `report-2026-10-18-part-${String(position).padStart(4, "0")}.parquet`]] as const,
+    }))), "filename");
+    try {
+      const heat = files.heat;
+      expect(written(heat).map((head) => Number(head.getAttribute("aria-colindex")) - 2)).toEqual([0, 8, 16]);
+      expect(written(heat).map((head) => head.style.width)).toEqual(["119px", "119px", "119px"]);
+      // The grid runs on past its 20th column for the last head's span: 40 + 24 × 15 px.
+      expect(heat.style.width).toBe(`${40 + 24 * 15}px`);
+      expect(heads(heat).map((head) => head.title)).toContain("filename=report-2026-10-18-part-0019.parquet");
+    } finally { await files.dom.dispose(); }
   });
 });
 

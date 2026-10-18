@@ -591,6 +591,30 @@ const HEAT_OVERSCAN = 6;
 /** The view assumed before layout, and where nothing is laid out. */
 const HEAT_FALLBACK_ROWS = 20;
 const HEAT_FALLBACK_COLUMNS = 40;
+/**
+ * A label value's head is 11 px monospace: a character about 6.7 px wide,
+ * with a space's room kept before the next head, and never more than eight
+ * columns from it.
+ */
+const HEAT_HEAD_ADVANCE = 6.7;
+const HEAT_HEAD_ROOM = 6;
+const HEAT_HEAD_MOST_COLUMNS = 8;
+
+/**
+ * Every how many columns a label value's head is written (#655 D3): as few
+ * as the grid's longest value needs to be read whole before the next one —
+ * every column for values of a character — and never more than eight, so
+ * whatever stretch of the grid its window draws, its head row reads. A head
+ * spans the columns up to the next, the last one as many past the grid's
+ * last column, and is cut short there; every column's head holds its labels
+ * whole in its hover.
+ */
+export function heatHeadCadence(columns: readonly string[]): number {
+  let longest = 0;
+  for (const value of columns) longest = Math.max(longest, [...value].length);
+  const needed = Math.ceil((longest * HEAT_HEAD_ADVANCE + HEAT_HEAD_ROOM + HEAT_GAP) / HEAT_PITCH);
+  return Math.min(HEAT_HEAD_MOST_COLUMNS, Math.max(1, needed));
+}
 
 const HEAT_GEOMETRY = {
   "--heat-cell": `${HEAT_CELL}px`,
@@ -617,7 +641,8 @@ function including(items: readonly number[], item: number): number[] {
  * it draws only those in and around the view, with their label and partition
  * heads, and always the active cell, so the keys reach every cell and the
  * active one is always there to be read. The heads stay put over and beside
- * the cells; nothing is paged or capped.
+ * the cells, a label value written every few columns wherever the view is
+ * (`heatHeadCadence`); nothing is paged or capped.
  */
 function HeatCells({ model, metric, grid, picked, onPick }: {
   model: RunProfileModel;
@@ -635,7 +660,7 @@ function HeatCells({ model, metric, grid, picked, onPick }: {
   const activeColumn = active % width;
   const labels = metricLabelNames(model, metric);
   const operator = model.operator(metric.instance)!;
-  const step = Math.max(1, Math.ceil(width / 16));
+  const cadence = useMemo(() => heatHeadCadence(grid.columns), [grid]);
   const frame = useScrollView();
   const rowAxis = axisGeometry(height, HEAT_PITCH, HEAT_LEAD_Y, frame.view.height, HEAT_FALLBACK_ROWS);
   const columnAxis = axisGeometry(width, HEAT_PITCH, HEAT_LEAD_X, frame.view.width, HEAT_FALLBACK_COLUMNS);
@@ -706,9 +731,12 @@ function HeatCells({ model, metric, grid, picked, onPick }: {
   const windowColumns = range(columnWindow.start, columnWindow.end);
   const drawnRows = exact ? including(windowRows, activeRow) : windowRows;
   const activeDrawn = drawnRows.includes(activeRow) && (exact || windowColumns.includes(activeColumn));
-  // A label value's head runs on past its own column: the last one before the window is drawn too.
-  const labelBefore = columnWindow.start - (columnWindow.start % step) - (columnWindow.start % step === 0 ? step : 0);
-  const headColumns = labelBefore >= 0 ? [labelBefore, ...windowColumns] : windowColumns;
+  // A written head spans the columns up to the next: the one the window starts inside is drawn too.
+  // The last one keeps its whole span, the grid running on past its last column for it.
+  const firstHead = columnWindow.start - (columnWindow.start % cadence);
+  const headColumns = firstHead < columnWindow.start ? [firstHead, ...windowColumns] : windowColumns;
+  const headWidth = cadence * HEAT_PITCH - HEAT_GAP;
+  const headTail = (cadence - 1 - ((width - 1) % cadence)) * HEAT_PITCH;
   return (
     <section className="profile-heat" aria-label={t("profile.heatAria", { metric: metric.name, labels })}>
       <header className="profile-heat__head">
@@ -726,16 +754,20 @@ function HeatCells({ model, metric, grid, picked, onPick }: {
           aria-activedescendant={activeDrawn ? `${id}-${active}` : undefined}
           tabIndex={0}
           onKeyDown={onKeyDown}
-          style={{ ...HEAT_GEOMETRY, width: HEAT_ROW_HEAD + columnAxis.bodyHeight, height: HEAT_COLUMN_HEAD + rowAxis.bodyHeight }}
+          style={{ ...HEAT_GEOMETRY, width: HEAT_ROW_HEAD + columnAxis.bodyHeight + headTail, height: HEAT_COLUMN_HEAD + rowAxis.bodyHeight }}
         >
           <div className="profile-heat__labels" role="row" aria-rowindex={1}>
             <span className="profile-heat__corner" role="columnheader" aria-colindex={1} aria-label={t("profile.columnPartition")} />
-            {headColumns.map((column) => (
-              <span key={column} className="profile-heat__column" role="columnheader" aria-colindex={column + 2}
-                title={grid.columnLabels[column]} style={{ left: leftOf(column) }}>
-                {column % step === 0 ? grid.columns[column] : ""}
-              </span>
-            ))}
+            {headColumns.map((column) => {
+              const written = column % cadence === 0;
+              return (
+                <span key={column} className={cx("profile-heat__column", written && "is-written")} role="columnheader"
+                  aria-colindex={column + 2} title={grid.columnLabels[column]}
+                  style={{ left: leftOf(column), ...(written ? { width: headWidth } : undefined) }}>
+                  {written ? grid.columns[column] : ""}
+                </span>
+              );
+            })}
           </div>
           {drawnRows.map((row) => {
             const partition = grid.rows[row] ?? null;
