@@ -203,6 +203,7 @@ export function noopWorkspaceActions(
     async closeRunningRunTab() {},
     async closeRunTabs() {},
     setRunTabPinned() {},
+    setRunProfileDisclosure() {},
     useRunSql() {},
     moveTab() {},
     splitTab() {},

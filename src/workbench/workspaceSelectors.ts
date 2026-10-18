@@ -598,6 +598,7 @@ export function projectInspectionTab(
         runId: tab.execution.runId,
         displayOrdinal: tab.execution.displayOrdinal,
         pinned: tab.pinned,
+        ...(tab.profileDisclosure ? { profileDisclosure: tab.profileDisclosure } : {}),
         execution: tab.execution,
         producer: tab.producer,
         closeHeld,

@@ -1554,6 +1554,7 @@ const workspaceActions: InspectorWorkspaceActions = {
   async closeTab() {},
   async closeRunningRunTab() {},
   setRunTabPinned() {},
+  setRunProfileDisclosure() {},
   async closeRunTabs() {},
   useRunSql() {},
   moveTab() {},

@@ -433,6 +433,9 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
     setRunTabPinned(tabId, pinned) {
       dispatch({ type: "tab/set-run-pinned", tabId, pinned });
     },
+    setRunProfileDisclosure(tabId, disclosure) {
+      dispatch({ type: "run/profile-disclosure", tabId, disclosure });
+    },
     useRunSql(tabId) {
       const tab = getTabState(workspaceRef.current, tabId);
       if (tab?.kind === "run") makeSessionActions(tab.sessionId, tabId).useRunSql?.(tab.execution.runId);

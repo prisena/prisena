@@ -129,7 +129,7 @@ describe("the Capture Outcome on a Run's page", () => {
         expect(results).not.toContain(reason);
       }
       // Profile reads the metrics a kept capture holds, and nothing otherwise.
-      expect(profile.includes("plan-profile-operators")).toBe(evidence.metrics !== null);
+      expect(profile.includes('class="profile-operators"')).toBe(evidence.metrics !== null);
     });
 
   test("a capture not kept for its budget says what to do once; metrics off offers its SQL with metrics", () => {
@@ -159,9 +159,9 @@ describe("a failed or canceled Run that left evidence (#656 scenario 10)", () =>
     }
     const profile = page(evidence, PROFILE, state);
     expect(profile).toContain(state === "failed" ? "frozen at the failure" : "frozen at the cancel");
-    expect(profile).toContain("plan-profile-operators");
-    // A failed or canceled Run has no Results to total.
-    expect(page(evidence, { root: "run", view: "profile", part: "observations" }, state)).toContain("no Results");
+    expect(profile).toContain('class="profile-operators"');
+    // Its observations are read as a succeeded Run's are, in one table.
+    expect(page(evidence, { root: "run", view: "profile", part: "observations" }, state)).toContain('role="grid" aria-label="Metrics"');
   });
 
   test("a Run whose delivery stopped part way says which phases arrived: 3 of 4", () => {

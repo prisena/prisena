@@ -42,7 +42,7 @@ function pluginDirectoryOwner(source: string): string | null {
 const deferredPresentationSources = [
   "src/components/plan/PlanPane.tsx",
   "src/components/plan/PlanComparePane.tsx",
-  "src/components/plan/MetricProfileView.tsx",
+  "src/components/run/profile/RunProfileView.tsx",
   "src/components/plan/PlanMapView.tsx",
   "src/components/generator/GenerationTabPage.tsx",
 ];

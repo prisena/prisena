@@ -17,6 +17,7 @@ import type {
   OpeningTarget,
   RunEvidence,
   RunInput,
+  RunProfileDisclosure,
   RuntimeMetricsCapture,
   RunView,
   WorkspaceEntryPage,
@@ -285,6 +286,7 @@ export type InspectorWorkspaceAction =
    */
   | { type: "tab/close"; tabId: string; cancelingRun?: true }
   | { type: "tab/set-run-pinned"; tabId: string; pinned: boolean }
+  | { type: "run/profile-disclosure"; tabId: string; disclosure: RunProfileDisclosure }
   | {
       type: "pane/move";
       sourcePaneId: PaneId;

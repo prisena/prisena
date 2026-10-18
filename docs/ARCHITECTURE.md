@@ -458,10 +458,11 @@ sixteen retained projection warnings; every kind names the projection's own
 graph or text, since a Run's metrics are never cut (ADR-0180 decision 14).
 Counts remain located on real artifact-local operators; unvisited subtree
 roots are lower bounds. The exact executed `Arc` is unchanged. [The plugin guide](PLUGINS.md#query-plan-evidence-and-shortfalls)
-states the bounds, warning-scope aggregation and Profile's key-metric reading.
-Expanded warning evidence scrolls separately at 128 CSS pixels; the focusable
-artifact scroll region preserves a 240-pixel minimum Map/Raw/Profile surface
-without changing the Dock's requested region sizes.
+states the bounds, warning-scope aggregation and how Plan and Profile read
+a Run's metrics. Expanded warning evidence scrolls separately at 128 CSS
+pixels; the focusable artifact scroll region preserves a 240-pixel minimum
+Map/Raw surface without changing the Dock's requested region sizes. Profile
+is no longer inside that region: it is the Run page's own view (#655 D6).
 
 ADR-0181's evidence path rests on two steps the Worker's terminal capture
 calls. `inventory_runtime_evidence` copies one actual graph's
@@ -512,6 +513,22 @@ against the Run envelope, and keeps the result as the Run Tab's one Run
 Evidence: `src/workbench/runMetrics.ts` indexes its metrics by Operator
 Instance and reads each value exactly (a BigInt only for display
 arithmetic), and `src/workbench/runProfile.ts` says what Profile reads.
+Profile's reading model, `src/components/run/profile/profileModel.ts`, is
+built once per Run's metrics and cached by them: per-observation typed-array
+columns (instance, metric, name, partition, label tuple, flags, repeat rank,
+value order) beside the plan-order tree, each instance's share of the Run's
+summed engine `elapsed_compute` summaries, partition strips and heat cells.
+A search and its listing, facet counts and the three toggles are one pass
+over those columns, and a sort compares precomputed keys, exactly past 2^53
+on a tie; at the default budget's largest Run (about 380,000 observations)
+both stay inside #656's 50 ms and 250 ms on JavaScriptCore, so they run on
+the WebView's main thread (`scripts/measure-profile-reading.ts`). Its long
+lists lay their rows out in at most 15 million pixels, past which a scroll
+position stands for its share of them (`virtualWindow.ts`), so no engine's
+layout limit caps them. It merges nothing: every figure it shows is an
+engine summary or a real observation, beside each operator's share of the
+summed summaries and a cell's shade against its strip's highest (#655 Q1,
+Q2).
 
 ## Workspace, Session and Run lifetime
 

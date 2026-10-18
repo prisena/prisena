@@ -221,11 +221,11 @@ comparison use the off state.
    Browser Mock's recorded statement (`test-data/mock/documents/parquet/index.json`,
    `query.sql`) against `prisena-demo.parquet` (scenario 18): Profile's
    Operators lists every Operator Instance, including the RepartitionExec that
-   reports more than the 64 observations the retired header kept per node; each
-   instance's other observations open behind its disclosure; the DataSourceExec
-   keeps its repeated `output_rows` of partition 0 as two rows; a Time the
+   reports more than the 64 observations the retired header kept per node,
+   whose "All" lists every one; the DataSourceExec keeps its repeated
+   `output_rows` of partition 0 as two rows, `1 of 2` and `2 of 2`; a Time the
    engine did not record reads "not recorded" with its exact 0 in the hover;
-   and Observations reaches every sequence by search. Then the Capture
+   and Observations reaches every observation by search. Then the Capture
    Outcomes (scenario 26), none of which changes the Run's state: a succeeded
    Run is complete (no head word; Profile's Tab its count); with metrics off
    Profile's Tab reads `off`; a long real Query canceled with metrics on ends
@@ -250,6 +250,52 @@ comparison use the off state.
    the Worker stopped, move a Run Tab to an Editor Window and back — its Plan
    and Profile still read, since nothing is fetched again.
 
+   Then read the Profile ([#655](https://github.com/prisena/prisena/issues/655);
+   #656 scenarios 11–14; not yet accepted natively) on that Run. Operators
+   opens on the operator with the highest Σ `elapsed_compute`, its share bar
+   and time on the tree;
+   By share of time reorders the tree, and a search such as `send` marks the
+   RepartitionExecs and dims the rest without changing the tree (scenario 11).
+   The inspector reads one line per metric: the engine summary with its rule
+   (Σ, min, max, Σ each, or a ratio's Σ/Σ, Σ/set or set/Σ —
+   `scan_efficiency_ratio` reads Σ/set), "recorded M of N" beside a time some
+   partitions did not record, and a strip with one cell per partition, the
+   highest marked; a cell's hover and "highest" name its partition and
+   labels, choosing either reads that observation, and choosing a summary
+   reads every observation it merged. All N observations lists every one of
+   the operator's observations, sortable by value; choosing `send_time` on
+   the hash RepartitionExec opens it under a removable chip with heat cells,
+   partition × `outputPartition`, and no reading over them; the arrow keys
+   keep the active cell in view, and the chip's summary reads it in full.
+   Switch to another view and back, to another Tab and back, and move the Run
+   Tab to an Editor Window: the toggle stays as it was left; close the Run Tab
+   and open the next Run's Profile: it starts folded. Observations (scenario 12) opens
+   one row per metric with "listed n / N" once a search or facet narrows it;
+   All observations lists every observation in one scrolling table whose foot
+   reads "Observations a–b of N"; the search, the operator, metric, partition
+   and label facets with their counts, the Not recorded, Repeated and Native
+   only toggles and the four orders each narrow or order what is listed and
+   never change an engine summary. A value (scenario 13) reads by its type,
+   its exact digits in its hover, its details and the Exact column; not
+   recorded is italic with an Exact 0; a picked observation states its
+   operator instance, its position in that instance's metrics, its labels in
+   order, variant, MetricType and category and the summary it belongs to.
+   ⌘F and `/` (outside a text field) focus the shown view's search. Then
+   Plan and Profile (scenario 14): Show in Plan selects the same operator on
+   the Executed Map, and its quick look's "See all N in Profile" selects it
+   in Profile again; on a Run whose Executed Map is cut at its node limit
+   (more than 2,048 operators), the Map says how many operators it did not
+   draw, an operator past the limit is marked "not in Map" in Profile, and
+   its Show in Plan reaches Plan, which says it did not draw it; on a Run
+   whose Executed Raw text passes 1 MiB, the end of Raw states its limit, its
+   full length and the operator it was cut in, and leads to Profile. Check
+   Profile at 980×680 with both Side Bars open, at 400×270 and in a split
+   Pane below 760px (the tree over the inspector; tables scroll sideways in
+   their own scrollers, never the page; a tree row's reading gives way whole,
+   its rows first, then its summed time, keeping its share, and the tree's
+   foot keeps its count; no text is cut, and each keeps all of it in its
+   hover), in light, dark and system appearance.
+
    Then the keys and the **Query** menu ([#658](https://github.com/prisena/prisena/issues/658);
    not yet accepted natively): with the caret in the SQL editor, ⌘↩ starts
    exactly one Run per press (one Run Tab, one number) and inserts no line; it
@@ -260,7 +306,8 @@ comparison use the off state.
    Run running) and ⌘↩ starts nothing. During Japanese or Chinese IME
    composition in the SQL editor, ⌘↩ and ⌘. go to the input method. On a
    succeeded Run, ⌘1, ⌘2 and ⌘3 show Results, Plan and Profile as its evidence
-   Tabs do; ⌘F and / (/ outside a text field) focus the Plan Map's search. The Query menu sits
+   Tabs do; ⌘F and / (/ outside a text field) focus the shown view's search
+   (the Plan Map's, or Profile's Operators or Observations search). The Query menu sits
    before Window; its entries follow the active Tab (Run only on an idle editor
    page with SQL, Cancel Run only while a Run waits or runs, Results/Plan,
    Edit SQL and Use this SQL only on a Run page that offers them; Results,

@@ -452,7 +452,7 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).toMatch(/\.segmented-control \{[^}]*background: var\(--surface-raised\)/);
     expect(styles).toMatch(/\.segmented-control > button:is\(\.is-active, \[aria-pressed="true"\], \[aria-selected="true"\]\) \{[^}]*background: var\(--surface-workbench\);[^}]*border-color: var\(--border-strong\)/);
     expect(styles).toMatch(/\.control-button,\s*\.control-row > button \{[^}]*background: var\(--surface-workbench\);[^}]*border: 1px solid var\(--border-strong\)/);
-    const controls = /\.segmented-control|\.control-button|\.control-row|\.quick-look-(?:segmented|expand-columns)|\.document-tree-table__controls|\.document-page-actions?\b|\.data-action-button|\.generation-page__actions?\b|\.plan-(?:phase-tabs|view-tabs|profile-sort|map-control-group|phase-pair__view-control|phase-pair__close|phase-pair__toolbar|pane__phase-pair-button)/;
+    const controls = /\.segmented-control|\.control-button|\.control-row|\.quick-look-(?:segmented|expand-columns)|\.document-tree-table__controls|\.document-page-actions?\b|\.data-action-button|\.generation-page__actions?\b|\.plan-(?:phase-tabs|view-tabs|map-control-group|phase-pair__view-control|phase-pair__close|phase-pair__toolbar|pane__phase-pair-button)|\.profile-(?:toggle|facet)\b/;
     expect(accentRules(controls, /var\(--accent[a-z-]*\)/)).toEqual([]);
     // Every choice and action group, and every lone action, wears the shared
     // classes rather than a look of its own.
@@ -466,7 +466,10 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(markup("PlanPane.tsx")).toContain('"plan-phase-tabs segmented-control"');
     expect(markup("PlanPane.tsx")).toContain('"plan-view-tabs segmented-control"');
     expect(markup("PlanPane.tsx")).toContain('"plan-pane__phase-pair-button control-button"');
-    expect(markup("MetricProfileSequenceView.tsx")).toContain('"plan-profile-sort segmented-control"');
+    // Profile's two-state toggles and its view choices are shared choices too.
+    expect(markup("ProfileOperators.tsx").match(/className="segmented-control"/g)).toHaveLength(2);
+    expect(markup("ProfileObservations.tsx")).toContain('className="segmented-control"');
+    expect(markup("ProfileObservations.tsx")).toContain('"control-button profile-toggle"');
     expect(markup("PlanMapControls.tsx").match(/plan-map-control-group[^"]* segmented-control"/g)).toHaveLength(2);
     expect(markup("PlanComparePane.tsx")).toContain('"plan-phase-pair__view-control segmented-control"');
     expect(markup("PlanComparePane.tsx").match(/className="(?:plan-phase-pair__close )?control-button"/g)).toHaveLength(4);

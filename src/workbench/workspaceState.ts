@@ -16,6 +16,7 @@ import type {
   QueryRunExecution,
   RunInput,
   RunRecord,
+  RunProfileDisclosure,
   RunTabRoute,
   RuntimeMetricsCapture,
   SessionLiveness,
@@ -132,6 +133,8 @@ export type InspectionSessionTabState =
       route: RunTabRoute;
       /** Presentation state that follows this Tab across Panes and Editor Windows. */
       pinned: boolean;
+      /** How its Profile's two lists read (#655 D1); absent, both folded. Presentation only. */
+      profileDisclosure?: RunProfileDisclosure;
       /** The accepted Run, from acceptance; immutable once it ended (ADR-0180). */
       execution: QueryRunExecution;
       /** A succeeded Run's delivered Results; `null` before and for any other end. */

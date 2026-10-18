@@ -992,6 +992,19 @@ export type RunResultsPart = "rows" | "batches";
 export type RunProfilePart = "operators" | "observations";
 
 /**
+ * How one Run Tab's Profile reads (#655 D1): each of its two long lists has
+ * exactly two states, the folded overview or everything after one toggle —
+ * the inspector one line per metric of the selected operator or all its
+ * observations, the Observations table one row per metric or every
+ * observation. Presentation only: it follows the Tab across Panes and Editor
+ * Windows, ends when the Tab closes and is never persisted.
+ */
+export interface RunProfileDisclosure {
+  readonly inspector: "metrics" | "observations";
+  readonly table: "metrics" | "observations";
+}
+
+/**
  * A Run page's address (ADR-0182 decision 2): its Results (Rows or Batches),
  * one plan phase by the engine's own phase id, or its Profile (Operators or
  * Observations). Plan's Map or Raw is a presentation choice, never an
@@ -1122,6 +1135,8 @@ export type InspectionTabBinding = InspectionSessionReference & {
       displayOrdinal: number;
       /** Tab-local Pin state, retained when the Tab moves and dropped when it closes. */
       pinned: boolean;
+      /** How its Profile's two lists read; absent, both folded (#655 D1). */
+      profileDisclosure?: RunProfileDisclosure;
       /** The accepted Run this Tab holds, from acceptance to its end. */
       execution: QueryRunExecution;
       /** Exact producer retained by this immutable Run Tab. */
@@ -1292,6 +1307,8 @@ export interface InspectorWorkspaceActions {
   closeRunningRunTab(tabId: string): Promise<void>;
   /** Pin a Run Tab in place; every batch close skips pinned Run Tabs. */
   setRunTabPinned(tabId: string, pinned: boolean): void;
+  /** How a Run Tab's Profile lists read (#655 D1): Tab state, gone with the Tab. */
+  setRunProfileDisclosure(tabId: string, disclosure: RunProfileDisclosure): void;
   /** Close a menu's snapshot of Run Tabs, rechecking batch-close eligibility before each close. */
   closeRunTabs(tabIds: readonly string[]): Promise<void>;
   /** Use one open Run Tab's SQL through its Session's editor and successor rules. */

@@ -5,6 +5,59 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- The Run page's Profile reads as #655 decided. **Operators** draws the
+  executed tree in plan order — an instance with two parents under each — each
+  operator with its share of the Run's summed engine `elapsed_compute`
+  summaries and its rows; it opens on the hottest operator, orders by share of
+  time on request, and a search marks the operators with a match and dims the
+  rest without changing the tree. Its inspector reads the chosen operator one
+  line per metric: the engine summary with the rule it was merged by (Σ, min,
+  max, Σ each, or a ratio's own strategy: Σ/Σ, Σ/set or set/Σ), "recorded M
+  of N" for a time some of whose sources recorded nothing, and a strip of one
+  real observation per partition (a labelled metric's highest per partition)
+  with the highest marked and named, with its partition and labels, beside
+  it and in each cell's name. Its one toggle lists all of the operator's
+  observations instead; a metric's name does so for that metric alone under a
+  removable chip that also reads its summary, a labelled metric — more than
+  one label value in some partition, on one partition or many — with heat
+  cells (partition × label value) whose highest is named and whose active
+  cell stays in view. **Observations** is one table of every observation of
+  the Run: one row per metric — its engine summary and how many of its
+  observations are listed, `2 / 4` — or, after its one toggle, every
+  observation, virtualized, `a–b of N`, never paged or capped (past 15
+  million pixels of rows a scroll position stands for its share of them, so
+  millions of rows stay reachable in every engine); a search over
+  operators, metrics, labels and the engine's display, facets with counts
+  (operator, metric, partition, label), three toggles (not recorded, repeated,
+  native only), and plan, value, metric or partition order (one row per
+  metric reads a partition order as plan order, and says so). A filter changes
+  what is listed, never what a summary covers. A value reads by its type
+  through the formatters, its exact digits in its hover, its details and the
+  Exact column; not recorded is muted italics with an exact 0; a Custom metric
+  is its native display only, never summed; repeats each keep a row, `1 of 2`.
+  A picked observation states its operator instance, its position in that
+  instance's metrics, its ordered labels, variant, MetricType and category and
+  the summary it belongs to, which leads back to every observation it merged.
+  The two toggles are the Run Tab's own state and go with it; ⌘F and `/` focus
+  the shown view's own search; below 760px the tree sits over the inspector
+  and the tables scroll sideways in their own scrollers, and narrow, a tree
+  row's reading gives way whole — its rows, then its summed time; its share
+  stays — as does what the foot's count is of, each under a title that holds
+  all of it (#656 scenario 37). Plan and Profile lead to each other with the
+  same Operator Instance selected: Show in Plan reaches Plan even for an
+  operator past the Map's node limit, which Plan says it did not draw; the
+  Map states how many operators it did not draw, and a cut Raw text states
+  where it ends its limit, its full length and the operator it was cut in or
+  stopped before, each pointing to Profile; the quick look lists
+  every `summary`-type engine summary, then "See all N in Profile" and "Show
+  in Raw". The interim key-metric reading, its eight-operator pages and the
+  metric-sequence explorer are gone. Over a generated Run of 393,216
+  observations, Bun (JavaScriptCore) searches and lists in 3.7 ms (median;
+  7.9 ms at most) and sorts every observation by value in 75 ms — 84 ms (91 ms
+  at most) with every timestamp inside the same four milliseconds — inside
+  #656's 50 ms and 250 ms budgets, so both stay on the main thread
+  (`scripts/measure-profile-reading.ts`, `spread` and `clustered`).
+
 - The WebView now reads every Run's Run Evidence segment (ADR-0181). A Query
   Run's claim fetches its Results frame, then each 1 MiB chunk of its segment
   once, in order, then acknowledges both once; a failed or canceled Run that

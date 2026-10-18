@@ -1,6 +1,7 @@
 import { useI18n } from "../../i18n";
 import type { PlanCompleteness, RunEvidenceSummary } from "../../types";
 import { metricExactText } from "../../workbench/runMetrics";
+import { summaryRuleMark } from "../run/profile/metricText";
 import {
   formatPlanMetricDisplayValue,
   formatPlanMetricExactValue,
@@ -62,7 +63,7 @@ export function PlanMapMetricObservation({
       </strong>
       <span className="plan-map-node__metric-context">
         <small>{summary.name}</small>
-        <code>{t(RULE_LABELS[summary.rule])}</code>
+        <code>{t(summaryRuleMark(summary))}</code>
         {outputRows && outputRowsExact !== undefined && (
           <strong className="plan-map-node__output-rows" title={`${outputRows.name}: ${outputRowsExact}`}>
             <small>{outputRows.name}</small>
@@ -78,15 +79,6 @@ export function PlanMapMetricObservation({
     </span>
   );
 }
-
-/** The engine rule a summary names (ADR-0181 decision 8), as Profile also states it. */
-export const RULE_LABELS = {
-  sum: "plan.metricRuleSum",
-  earliest: "plan.metricRuleEarliest",
-  latest: "plan.metricRuleLatest",
-  pruningSum: "plan.metricRulePruningSum",
-  ratio: "plan.metricRuleRatio",
-} as const satisfies Record<RunEvidenceSummary["rule"], Parameters<Translate>[0]>;
 
 export function describePlanMapMetricPreview(
   preview: PlanMapMetricPreview,
@@ -114,7 +106,7 @@ function describeSummary(
     metric: summary.name,
     value: exact ?? summary.nativeDisplay,
     display: summary.nativeDisplay,
-    rule: t(RULE_LABELS[summary.rule]),
+    rule: t(summaryRuleMark(summary)),
     sources: formats.number(summary.sources.length),
     observations: formats.number(preview.observationCount),
   });
@@ -130,7 +122,7 @@ export function summarizePlanMapMetricPreview(
   const summarize = (summary: RunEvidenceSummary) => t("plan.mapMetricPreviewAria", {
     metric: summary.name,
     display: summary.nativeDisplay,
-    rule: t(RULE_LABELS[summary.rule]),
+    rule: t(summaryRuleMark(summary)),
   });
   return preview.outputRows
     ? `${summarize(preview.summary)} ${summarize(preview.outputRows.summary)}`

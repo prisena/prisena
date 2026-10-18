@@ -3,11 +3,14 @@ import { I18nProvider } from "../src/i18n";
 import { PhasePairNodeEvidence, PlanComparePane } from "../src/components/plan/PlanComparePane";
 import { PlanPane } from "../src/components/plan/PlanPane";
 import { PlanNodeInspector } from "../src/components/plan/PlanNodeInspector";
-import type { PlanArtifact, QueryRun, RunEvidence } from "../src/types";
+import type { PlanArtifact, QueryRun, RunEvidence, RunMetricsEvidence } from "../src/types";
 import { runMetricsIndex } from "../src/workbench/runMetrics";
 import {
   mockPlanArtifactFor,
   mockRunMetrics,
+  planObservation,
+  planOperator,
+  planSummary,
   requiredOperatorProjection,
   runEvidenceFor,
 } from "./planEvidenceFixtures";
@@ -54,13 +57,35 @@ describe("the Plan view and its quick look (ADR-0182 decision 4)", () => {
   test("offers Profile only for the phase whose operators Profile reads", () => {
     const executed = mockPlanArtifactFor("physical.executed");
     const shown: string[] = [];
-    const link = { artifactId: executed.artifactId, show: (nodeId: string) => { shown.push(nodeId); }, showProfile: () => {} };
+    const link = { artifactId: executed.artifactId, show: (nodeId: string) => { shown.push(nodeId); }, showInstance: () => {}, showProfile: () => {} };
     const markup = render(<PlanPane runId={mockQueryRun.runId} evidence={mockQueryRun.evidence} onShowInProfile={link} />);
-    expect(markup).toMatch(/>All [\d,]+ in Profile<\/button>/);
+    expect(markup).toMatch(/>See all [\d,]+ in Profile<\/button>/);
     const logical = render(<PlanPane runId={mockQueryRun.runId} evidence={mockQueryRun.evidence} phase="logical.optimized" onSelectPhase={() => {}}
       onShowInProfile={link} />);
     expect(logical).not.toMatch(/in Profile<\/button>/);
     expect(logical).toContain(">Show in Raw</button>");
+  });
+
+  test("the quick look reads only the summary-type engine summaries, every one, by their rule (#655 Q3)", () => {
+    const artifact = mockPlanArtifactFor("physical.executed");
+    const node = requiredOperatorProjection(artifact).nodes[0]!;
+    const sources = Array.from({ length: 12 }, (_, position) => planObservation({
+      instance: 0, position, name: `metric_${position}`, metricType: position < 10 ? "summary" : "dev",
+      value: { variant: "count", count: String(position) },
+    }));
+    const metrics: RunMetricsEvidence = {
+      operators: [planOperator({ instance: 0, observations: sources.length })],
+      observations: sources,
+      summaries: sources.map((source) => planSummary(source, [source])),
+    };
+    const markup = render(<PlanNodeInspector artifact={artifact} node={{ ...node, operatorInstanceId: 0 }}
+      metrics={runMetricsIndex(metrics)} onShowInProfile={() => {}} onShowInRaw={() => {}} />);
+    for (let position = 0; position < 10; position += 1) expect(markup).toContain(`<code>metric_${position}</code>`);
+    expect(markup).not.toContain("metric_10");
+    expect(markup).not.toContain("metric_11");
+    // Two states: these summaries, or every observation in Profile; no window between them.
+    expect(markup).not.toContain("Next window");
+    expect(markup).toContain(">See all 12 in Profile</button>");
   });
 
   test("Show in Raw draws the phase's Raw text with the operator's line marked", async () => {
@@ -114,14 +139,17 @@ describe("the Plan view and its quick look (ADR-0182 decision 4)", () => {
     const executed = mockPlanArtifactFor("physical.executed");
     const cut: PlanArtifact = { ...executed, raw: { ...executed.raw, completeness: "truncated" } };
     let shown = 0;
-    const link = { artifactId: cut.artifactId, show: () => {}, showProfile: () => { shown += 1; } };
+    const link = { artifactId: cut.artifactId, show: () => {}, showInstance: () => {}, showProfile: () => { shown += 1; } };
     const run = queryWithArtifact(cut);
     const dom = await mountReactDom(<I18nProvider><PlanPane runId={run.runId} evidence={run.evidence} height={480}
       onShowInProfile={link} /></I18nProvider>);
     try {
       await dom.click(buttonNamed(dom.container, "Raw"));
       expect(dom.container.textContent).toContain("Capture budget reached");
-      await dom.click(buttonNamed(dom.container, "Every metric is in Profile"));
+      // Where the text ends, it says so and points to Profile (#655 Q3).
+      expect(dom.container.textContent).toContain("Raw ends here at its 1.00 MiB limit");
+      expect(dom.container.textContent).toContain("Every operator and every metric is in Profile.");
+      await dom.click(buttonNamed(dom.container, "Show in Profile"));
       expect(shown).toBe(1);
     } finally { await dom.dispose(); }
     // A complete Raw text needs no pointer.
@@ -129,7 +157,8 @@ describe("the Plan view and its quick look (ADR-0182 decision 4)", () => {
       height={480} onShowInProfile={{ ...link, artifactId: executed.artifactId }} /></I18nProvider>);
     try {
       await whole.click(buttonNamed(whole.container, "Raw"));
-      expect(whole.container.textContent).not.toContain("Every metric is in Profile");
+      expect(whole.container.textContent).not.toContain("Raw ends here");
+      expect(whole.container.textContent).not.toContain("in Profile");
     } finally { await whole.dispose(); }
   });
 

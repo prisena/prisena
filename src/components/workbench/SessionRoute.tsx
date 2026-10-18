@@ -267,6 +267,7 @@ function SessionRouteView({
         route={route}
         onNavigate={onNavigate}
         onSelectView={(view) => { workspaceActions.selectRunView(sessionReference.tabId, view); }}
+        onProfileDisclosure={(disclosure) => workspaceActions.setRunProfileDisclosure(sessionReference.tabId, disclosure)}
       />
     );
   }
