@@ -461,7 +461,9 @@ registry, or detached window.
   alike are different identities, a facet counts an observation once per
   label, and heat columns read their values from the labels. Heat cells keep
   only their filled cells and draw only those in and around their view, the
-  active one always.
+  active one always; a label value head is written every few columns from
+  the first (at most eight), so any window's head row reads, and the focus
+  ring goes round the cells' scroller.
 
 ## Security surface
 

@@ -48,16 +48,28 @@ interfaces are still experimental.
     counted as delivered.
 
 - Acceptance fixes to the Query work surface (#649 review), WebView side:
-  - The SQL editor's open completion list is a popover that has the Query
-    keys, as #658 Q2 and Q5 decided: ⌘↩ and the Query menu's Run do nothing
-    behind it — no Run of a half-typed `SELECT d`, no inserted line — and ⌘.
-    or the menu's Cancel Run closes it as Escape does. Back and Forward yield
-    to it as to any popover.
+  - The SQL editor's open completion list has the Query keys as a popover
+    does (#658 Q2, Q5), as the owner decided on 2026-10-18: the first ⌘↩ or
+    Query › Run closes it and runs nothing — no Run of a half-typed
+    `SELECT d`, no inserted line — and the next runs; ⌘. and the menu's
+    Cancel Run close it as Escape does. A word typed out in full no longer
+    keeps the list open: no completion source offers the word as typed, and
+    a keyword or schema name typed in full offers only options that go on
+    from it, so `SELECT * FROM data` runs on the first ⌘↩ and
+    `… ORDER BY trip_id DESC`, which still offers DESCRIBE, on the second.
+    Back and Forward keep working with the list open, as #658 left them, and
+    an editor they put away keeps no open list. A list CodeMirror parks out
+    of sight, with the caret scrolled away, takes no key.
   - Profile's heat cells draw only the cells in and around their view, the
     active one always, under sticky label and partition heads, and keep only
     the cells that hold an observation: a metric of 3,001 label values over 64
     partitions drew all 192,064 cells and now draws about a thousand, every
-    one still reachable by scrolling and by the keys.
+    one still reachable by scrolling and by the keys. A label value is
+    written over every few columns from the first — as few as the longest
+    value needs, at most eight, each head cut short at the next — so every
+    view of the grid reads its heads, where a wide grid had one every few
+    thousand pixels; the focus ring goes round the cells' scroller, where the
+    ring round the whole 45,000 px grid showed only at its far edges.
   - A label list is its labels' names and values, never their `name=value`
     text: names and values holding `, `, `=`, quotes, control characters or
     nothing no longer make two lists one, which had marked false repeats

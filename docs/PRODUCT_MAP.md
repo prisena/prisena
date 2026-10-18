@@ -128,8 +128,11 @@ or running Run page's Run; ⌘1–⌘3 show a delivered Run's Results, Plan and
 Profile, as its page's evidence Tabs do; ⌘F and / focus the shown view's own
 search: the Plan Map's, or Profile's Operators or Observations search.
 Keys yield to IME composition and to a component that handled them; an open
-dialog, menu or popover — the SQL editor's completion list too — takes them
-and the Query menu's entries, ⌘. closing it as Escape. The macOS Query
+dialog, menu or popover — the SQL editor's completion list too, while it is
+in view — takes them and the Query menu's entries, ⌘. closing it as Escape;
+the first ⌘↩ or Run closes the completion list and the next runs, a word
+typed out in full leaves no list open unless an option goes on from it, and
+Back/Forward keep working with the list open. The macOS Query
 menu lists the same commands with Edit SQL and Use this SQL, enabled or greyed
 by the frontmost window's active Tab; keys act in the window they are pressed
 in. Run, Cancel and the Run page's evidence Tabs name their key in hover and

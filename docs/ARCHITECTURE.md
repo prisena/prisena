@@ -546,7 +546,11 @@ and a heat cell column reads its values from the labels themselves. A heat
 grid keeps only its filled cells, never more than the metric's observations,
 and the inspector draws only the cells in and around its view (the active
 one always) under sticky label and partition heads, so thousands of label
-values over 64 partitions draw about a thousand cells, not 190,000.
+values over 64 partitions draw about a thousand cells, not 190,000. A label
+value is written over every few columns from the first (`heatHeadCadence`:
+as few as the longest value needs, at most eight), each head cut short at the
+next, so any window's head row reads; the grid's focus ring goes round its
+scroller, not round the whole laid-out grid.
 A search and its listing, facet counts and the three toggles are one pass
 over those columns, and a sort compares precomputed keys, exactly past 2^53
 on a tie; at the default budget's largest Run (about 380,000 observations)
@@ -773,15 +777,24 @@ Each window's Workbench installs one window-level, bubble-phase key listener
 as Back/Forward does, acting on that window's active Tab; an Editor Window has
 its own. It shares `keyboardShortcutYield` with Back/Forward: IME composition
 (`isComposing`, keyCode 229 or an open composition) and an event a component
-already handled win, then an open dialog, menu or popover — the SQL editor's
-open completion list among them (`src/components/workbench/workbenchOverlays.ts`).
-The overlay takes the key:
-⌘. dismisses it as Escape (a modal `<dialog>` receives its cancel, any other
-surface an Escape keydown at its focused element), and the other keys act on
-nothing behind it. The SQL editor's keymap omits CodeMirror's Mod-Enter, so ⌘↩
-reaches the listener unhandled and inserts no line; while the editor's
-completion list is open, ⌘↩ and the Query menu's Run do nothing behind it and
-⌘. closes it as Escape. ⌘F stays CodeMirror's. A
+already handled win, then an open overlay
+(`src/components/workbench/workbenchOverlays.ts`): a dialog, menu or popover,
+or the SQL editor's open completion list, the first before the second. The
+overlay takes the key: ⌘. dismisses it as Escape (a modal `<dialog>` receives
+its cancel, any other surface an Escape keydown at its focused element, the
+completion list an Escape keydown at its own editor's content, focused or
+not), ⌘↩ dismisses the completion list too, and no key acts behind either. Back/Forward yield to a dialog, menu or
+popover only (#658 left them unchanged), so they keep working with the list
+open; an editor they put away retains no open list. The list counts only
+while its tooltip meets the viewport: with the caret scrolled out of view,
+CodeMirror keeps it open but parks it at top -10000px. The SQL editor's
+keymap omits CodeMirror's Mod-Enter, so ⌘↩ reaches the listener unhandled and
+inserts no line: with the list open the first ⌘↩ closes it and the next runs.
+Its completion sources (`withoutWordAsTyped`) never offer the word as typed —
+a keyword or unquoted name ignoring case, a quoted name exactly — and a word
+typed out in full as a keyword or a schema name offers only options that go
+on from it, also while the reader types on, so a finished word leaves no list
+open unless one goes on from it (`DESC`, `DESCRIBE`). ⌘F stays CodeMirror's. A
 view marks its own search with `data-run-view-search` (the Plan Map's field),
 and ⌘F or `/` (outside a text field) focuses the one around the focus, else the
 first, in the active Run Tab's panel.

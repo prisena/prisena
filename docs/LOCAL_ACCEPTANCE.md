@@ -329,8 +329,17 @@ comparison use the off state.
    and moves no focus. With the Runs menu, the binding help or a Run Tab's
    close confirmation open, ⌘. closes it as Escape (the confirmation keeps the
    Run running) and ⌘↩ starts nothing. Type `SELECT d` so the SQL editor's
-   completion list opens: ⌘↩ and **Query › Run** start no Run and insert no
-   line, ⌘. (or **Query › Cancel Run**) closes the list, and ⌘↩ then runs.
+   completion list opens: the first ⌘↩ (or **Query › Run**) closes the list,
+   starts no Run and inserts no line, and the next ⌘↩ runs `SELECT d`; ⌘. and
+   Escape close the list too. A word typed out in full leaves no list open:
+   `SELECT * FROM data` runs on the first ⌘↩, and
+   `SELECT * FROM data ORDER BY trip_id DESC`, whose `DESC` still offers
+   DESCRIBE, on the second. With the list open, ⌃- and ⌃⇧- and the mouse's
+   side buttons still go Back and Forward, and the list does not come back
+   with the editor. While the held Run runs, ⌘. or **Query › Cancel Run**
+   first closes an open list, then cancels the Run; with the caret scrolled
+   out of view the list is parked out of sight and takes no key, so ⌘. cancels
+   at once.
    During Japanese or Chinese IME composition in the SQL editor, ⌘↩ and ⌘.
    go to the input method. On a succeeded Run, ⌘1, ⌘2 and ⌘3 show Results,
    Plan and Profile as its evidence Tabs do; ⌘F and / (/ outside a text
