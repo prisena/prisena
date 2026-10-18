@@ -1,67 +1,93 @@
 import { expect, test } from "bun:test";
-import { decodeTabularFrame } from "../src/api/tabularPayload";
-import { presentPlanEvidence } from "../src/api/planEvidence";
-import { validateWire } from "../src/api/wire";
-import { validateQueryRunResultHeaderV2 } from "../src/generated/wire/validators";
-import type { PlanEvidence, PlanNodeShortfall } from "../src/generated/wire/types";
-import { recordedQueryBytes } from "./tabularFixtures";
+import { RunEvidenceDecoder, type RunEvidenceHead } from "../src/api/runEvidence";
+import { WireValidationError } from "../src/api/wire";
+import type { RunEvidenceRecordV1, RunPlanNodeShortfallV1 } from "../src/generated/wire/types";
+import { parquetDocument } from "./documentFixtures";
+import { recordedRunEvidence } from "./tabularFixtures";
 
-function wireEvidence() {
-  return validateWire(decodeTabularFrame(recordedQueryBytes()).header, validateQueryRunResultHeaderV2, "test Query").planEvidence;
-}
-const warning = "Operator metrics were truncated at 64 items per node.";
-const fact: PlanNodeShortfall = { kind: "metrics", limit: 64, omitted: 41, atLeast: false, warningIndices: [0] };
-function withFacts(facts: readonly PlanNodeShortfall[], completeness: "complete" | "truncated" = "truncated"): PlanEvidence {
-  const evidence = wireEvidence();
-  return { ...evidence, artifacts: evidence.artifacts.map((artifact, index) => index !== 3 ? artifact : {
-    ...artifact, projections: artifact.projections.map(projection => ({ ...projection, completeness, warnings: [warning],
-      nodes: projection.nodes.map((node, i) => i === 0 ? { ...node, shortfalls: facts } : { ...node, shortfalls: [] }),
-    })),
-  }) };
+/**
+ * A plan phase's node shortfalls, as the recorded Worker segment carries
+ * them: a projection cuts only its own graph, so no kind names a metric
+ * (ADR-0180 decision 14), and a fact that breaks its projection's rules
+ * refuses the phase rather than being normalized away.
+ */
+
+const encoder = new TextEncoder();
+
+function recordedRecords(): RunEvidenceRecordV1[] {
+  return new TextDecoder().decode(parquetDocument.queryEvidence()).split("\n")
+    .filter((line) => line.length > 0).map((line) => JSON.parse(line) as RunEvidenceRecordV1);
 }
 
-test("generated Query validator admits the real re-recorded, bounded node shortfalls", () => {
-  const evidence = wireEvidence();
-  const projection = evidence.artifacts[3].projections[0];
-  expect(projection.nodes.some(node => node.shortfalls?.some(f => f.kind === "metrics"))).toBe(true);
-  const normalized = presentPlanEvidence(evidence);
-  expect(normalized.normalizationDiagnostics ?? []).toEqual([]);
-  expect(normalized.artifacts[3].projections[0].nodes).toEqual(projection.nodes);
+const PLANNED = 3; // head, two logical phases, then physical.planned
+const warning = "Physical operator label was truncated from 5000 to 4096 UTF-8 bytes.";
+
+/** The recorded segment with the Planned phase's first node stating `facts`. */
+function withFacts(facts: readonly RunPlanNodeShortfallV1[], completeness: "complete" | "truncated" = "truncated"): RunEvidenceRecordV1[] {
+  const records = recordedRecords();
+  const phase = records[PLANNED];
+  if (phase?.record !== "planPhase" || phase.artifact.phase.nativeId !== "physical.planned") throw new Error("the recorded Planned phase");
+  const [projection] = phase.artifact.projections;
+  records[PLANNED] = { ...phase, artifact: { ...phase.artifact, projections: [{
+    ...projection, completeness, warnings: [warning],
+    nodes: projection.nodes.map((node, index) => index === 0 ? { ...node, shortfalls: facts } : node),
+  }] } };
+  return records;
+}
+
+/** Decode `records` whole: the refusal, or `null`, and the phases admitted before it. */
+function decode(records: readonly RunEvidenceRecordV1[]) {
+  const head = records[0] as RunEvidenceHead;
+  const bytes = encoder.encode(records.map((record) => JSON.stringify(record)).join("\n") + "\n");
+  const reader = new RunEvidenceDecoder({ maxBytes: bytes.byteLength, expected: head });
+  try {
+    reader.push(bytes);
+    reader.finish();
+    return { refusal: null, phases: reader.completePlanPhases.length };
+  } catch (error) {
+    if (!(error instanceof WireValidationError)) throw error;
+    return { refusal: error.message, phases: reader.completePlanPhases.length };
+  }
+}
+
+const fact: RunPlanNodeShortfallV1 = { kind: "nodeLabelBytes", limit: 4096, omitted: 904, atLeast: false, warningIndices: [0] };
+
+test("the recorded segment's plan phases decode with projection-only shortfall kinds", () => {
+  const evidence = recordedRunEvidence();
+  expect(evidence.plan.artifacts).toHaveLength(4);
+  for (const artifact of evidence.plan.artifacts) {
+    for (const node of artifact.projections[0].nodes) {
+      for (const shortfall of node.shortfalls ?? []) expect(shortfall.kind.startsWith("metric")).toBe(false);
+    }
+  }
+  expect(decode(withFacts([fact])).refusal).toBeNull();
 });
 
-test("node facts reject foreign warning indices, repeated kinds and inconsistent applied limits", () => {
+test("node facts with foreign warning indices, repeated kinds or another limit refuse their phase", () => {
   for (const facts of [
     [{ ...fact, warningIndices: [1] }], [fact, fact],
-    [{ ...fact, limit: 65 }], [{ ...fact, omitted: 0 }],
+    [{ ...fact, limit: 4097 }], [{ ...fact, omitted: 0 }],
     [{ ...fact, warningIndices: [0, 0] }],
   ]) {
-    const evidence = presentPlanEvidence(withFacts(facts));
-    expect(evidence.normalizationDiagnostics?.some(d => d.code === "lossyProjection")).toBe(true);
-    const kept = evidence.artifacts[3].projections[0].nodes[0].shortfalls ?? [];
-    expect(kept.length).toBeLessThan(facts.length);
+    const decoded = decode(withFacts(facts));
+    expect(decoded.refusal).toContain("node shortfall is inconsistent with its projection");
+    // The phases before it stay admitted; it and those after it do not.
+    expect(decoded.phases).toBe(2);
   }
 });
 
-test("shortfalls cannot be presented as a complete projection even if its flag claims that", () => {
-  const evidence = presentPlanEvidence(withFacts([fact], "complete"));
-  expect(evidence.artifacts[3].projections[0].completeness).toBe("truncated");
-  expect(evidence.normalizationDiagnostics?.some(d => d.code === "lossyProjection")).toBe(true);
+test("a shortfall cannot stand on a projection that claims to be complete", () => {
+  expect(decode(withFacts([fact], "complete")).refusal).toContain("complete projection carries a shortfall");
 });
 
-test("unvisited node roots cannot claim an exact omitted subtree count", () => {
-  const nodeFact: PlanNodeShortfall = { kind: "nodes", limit: 2048, omitted: 1, atLeast: false, warningIndices: [] };
-  const rejected = presentPlanEvidence(withFacts([nodeFact]));
-  expect(rejected.artifacts[3].projections[0].nodes[0].shortfalls).toEqual([]);
-  expect(rejected.normalizationDiagnostics?.some(d => d.code === "lossyProjection")).toBe(true);
-  const retained = presentPlanEvidence(withFacts([{ ...nodeFact, atLeast: true }]));
-  expect(retained.artifacts[3].projections[0].nodes[0].shortfalls).toEqual([{ ...nodeFact, atLeast: true }]);
-  expect(retained.normalizationDiagnostics ?? []).toEqual([]);
+test("an unvisited node root cannot claim an exact omitted subtree count", () => {
+  const nodeFact: RunPlanNodeShortfallV1 = { kind: "nodes", limit: 2048, omitted: 1, atLeast: false, warningIndices: [] };
+  expect(decode(withFacts([nodeFact])).refusal).toContain("node shortfall is inconsistent with its projection");
+  expect(decode(withFacts([{ ...nodeFact, atLeast: true }])).refusal).toBeNull();
 });
 
-test("the absence of optional facts does not fabricate a location or omission count", () => {
-  const evidence = withFacts([]);
-  const clean: PlanEvidence = { ...evidence, artifacts: evidence.artifacts.map(a => ({ ...a,
-    projections: a.projections.map(p => ({ ...p, nodes: p.nodes.map(({ shortfalls: _, ...node }) => node) })),
-  })) };
-  expect(presentPlanEvidence(clean).artifacts[3].projections[0].nodes.every(node => node.shortfalls === undefined)).toBe(true);
+test("a node without facts states none, and a metric kind is no shortfall at all", () => {
+  expect(recordedRunEvidence().plan.artifacts[2].projections[0].nodes.every((node) => node.shortfalls === undefined)).toBe(true);
+  const metricFact = { ...fact, kind: "metrics" } as unknown as RunPlanNodeShortfallV1;
+  expect(decode(withFacts([metricFact])).refusal).toContain("Run Evidence record");
 });

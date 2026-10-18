@@ -362,10 +362,11 @@ canceled one stages it with an envelope that has no `resultCoverage`, as an
 evidence-only result. The Run envelope (`prisena-query-run-envelope-v3`)
 states the Capture Outcome (`capture`) and the segment's byte length, chunk
 count and record counts (`evidenceSegment`); Metrics and Profile are
-available exactly when the capture keeps observations. Until the WebView
-reads the segment, the Results frame still carries the bounded V2 plan
-evidence, drawn after the barrier, and the WebView discards a failed or
-canceled Run's evidence-only result.
+available exactly when the capture keeps observations. The Results frame
+(`prisena-query-run-result-v3`) carries no plan evidence: the WebView reads
+every plan phase and metric of a Run from its segment, a failed or canceled
+Run's evidence-only result included
+([Results and acknowledgement](#results-and-acknowledgement)).
 
 Each Query owns a Tokio runtime for the complete adapter execute call.
 `queryEngine.executorThreads` is frozen in its settings profile
@@ -501,7 +502,7 @@ without decoding them (it checks only that a JSON payload is JSON).
 | Custom block account | a retained projection the producer's renderer names | the plugin's private JSON, decoded only by that renderer |
 | Rows window | the live read a `rows` block or link names, requested as `{request, offset, limit}` (limit 1–100) | tabular frame with header `prisena-document-rows-v1` |
 | Byte window | the live read a `bytes` block's view names, requested as `{request, window}`: the view's own request object and a window ordinal of the fixed 16 KiB grid, never an offset ([ADR-0178](decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md)) | JSON `prisena-document-bytes-v1`: the window, the view's length as the read found it, and exactly that window's bytes in hexadecimal |
-| Query Run | the shared executor | tabular frame with header `prisena-query-run-result-v2` |
+| Query Run | the shared executor | tabular frame with header `prisena-query-run-result-v3` |
 | Run Evidence segment | a Query adapter, through its Job context's evidence writer: every started Query stages one | NDJSON records `prisena-run-evidence-v1` ([the record contract](#query-plan-evidence-and-shortfalls)), fetched in 1 MiB chunks after the Results ([Results and acknowledgement](#results-and-acknowledgement)) |
 
 A tabular frame is `[u32 big-endian header length][UTF-8 JSON header][Arrow
@@ -509,7 +510,7 @@ IPC stream]`: the header at most 16 MiB, header and stream together within the
 Job's result allowance, the stream written by Arrow's `StreamWriter` with its
 end marker even for zero rows (the SDK's `tabular_frame.rs`; decoded by
 `src/api/tabularPayload.ts`). A Query header restates `runId`, `sql` and
-`targetRevision` and carries the engine version, plan evidence, columns (name,
+`targetRevision` and carries the engine version, columns (name,
 exact type label and family per Arrow field), batch summaries, observed engine
 options and coverage (`totalRows`, `retainedRows`, `totalBatches`,
 `retainedBatchSummaries`, `rowLimit` (default 500), `cellCharacterLimit`
@@ -536,27 +537,30 @@ schema and end marker, alone exceeds the allowance fails the Job
 
 `prisena-query` captures four immutable native artifacts from typed DataFusion
 objects; terminal metrics still use the exact physical-plan `Arc` that executed
-and drained. Raw text remains authoritative; operator-graph v1 is a derived,
-artifact-local projection, with no cross-phase node correspondence (ADR-0007/0008).
-The existing `PlanEvidenceLimits` stay fixed: four artifacts; 1 MiB Raw UTF-8
-per artifact; 2,048 nodes and 4,096 edges per projection; 256-byte kinds and
-4,096-byte labels; 16 attributes per node (128-byte names, 4,096-byte values);
-64 metrics per node (256-byte names, 512-byte values); 16 labels per metric
-(128-byte names, 512-byte values); and 16 warnings per evidence/artifact/projection
-scope. These are capture/transport bounds, never execution or complete-query bounds.
+and drained. They travel as the segment's four `planPhase` records. Raw text
+remains authoritative; operator graph v2 is a derived, artifact-local
+projection, with no cross-phase node correspondence (ADR-0007/0008); only the
+Executed phase's nodes name the Operator Instance they draw. The plan limits
+(`RunPlanEvidenceLimitsV1`, in the segment's head) are four artifacts; 1 MiB
+Raw UTF-8 per artifact; 2,048 nodes and 4,096 edges per projection; 256-byte
+kinds and 4,096-byte labels; 16 attributes per node (128-byte names,
+4,096-byte values); and 16 warnings per evidence/artifact/projection scope.
+These are capture/transport bounds, never execution or complete-query bounds.
+No plan limit bounds a metric: every observation the engine exposed is in the
+segment's metric records, bounded by the per-Run budget alone (ADR-0180
+decision 14).
 
-A captured node may additionally carry `shortfalls`: at most **14** facts, one
-per closed `PlanNodeShortfallKind`. Each states `limit`, positive `omitted`,
-`atLeast`, and at most **16** `warningIndices` into its own projection's retained
-verbatim warnings. Thus a projection carries at most 28,672 node facts; indices
-never name another artifact or projection. Empty facts are omitted from the wire,
-so older v1 evidence remains readable. No `PlanEvidenceLimits` value changes.
-Counts come from rejected attributes, retained metrics' label lengths, actual
-UTF-8 cuts, and DataFusion 55's slice-iterator size hint for metrics; counting
-metrics adds no traversal of omitted values. Label omissions count only labels
-of retained metrics, not unseen labels on omitted metrics. Bytes are summed by
-field kind and the limit still applies per individual field. Omitted graph
-roots are located on their captured parent and marked **at least**, counting
+A captured node may additionally carry `shortfalls`: at most **8** facts, one
+per closed `RunPlanNodeShortfallKindV1` (nodes, edges, attributes, kind and
+label bytes, attribute name and value bytes, embedded subqueries), each of
+the projection's own graph or text. Each states `limit`, positive `omitted`,
+`atLeast`, and at most **16** `warningIndices` into its own projection's
+retained verbatim warnings. Thus a projection carries at most 16,384 node
+facts; indices never name another artifact or projection. Empty facts are
+omitted from the wire. Counts come from rejected attributes and actual UTF-8
+cuts. Bytes are summed by field kind and the limit still applies per
+individual field. Omitted graph roots are located on their captured parent
+and marked **at least**, counting
 only observed pending roots (at most `maxNodes` frontier entries inspected),
 never their unvisited descendants; omitted input
 edges are located on the captured child. Embedded expression subqueries count
@@ -571,7 +575,7 @@ The capture summary groups exact retained warning strings across Run, Artifact
 and Projection, states their occurrence count and contributing scopes, links
 the actual affected operators in windows of eight, and keeps the original strings in disclosures.
 The total counts retained warning entries, including copies across scopes; it
-is neither a unique-warning count nor a count of omitted metrics. Compact Map
+is not a unique-warning count. Compact Map
 and sequence rows use their secondary line for a shortfall; the full native
 label stays in title/ARIA and the quick look.
 
@@ -580,17 +584,24 @@ Raw and Profile retain at least 240 CSS pixels of surface height. The labeled
 capture-warning region independently scrolls at its existing 128-pixel cap,
 so original strings remain reachable without shrinking or hiding the Panel.
 
-Profile leads each operator with this fixed, ordered set of verbatim DataFusion
-names, **only when captured**: `output_rows`, `elapsed_compute`, `bytes_scanned`,
-`output_bytes`, `peak_mem_used`, `spill_count`, `spilled_bytes`. Qualified values,
-units, modes, scopes, partitions and ordered labels are not combined or renamed.
-Other captured metrics sit behind each operator's native disclosure. The new
-reading pages eight operators, four observations per key name, and eight other
-observations; moving to another operator window starts at its top. These are
-presentation windows, not larger capture allowances.
-The full metric-sequence explorer retains its existing virtual window,
-qualification and keyboard navigation. Incomplete projections still suppress
-relative magnitudes; no missing metric, ratio or timing is filled in.
+The interim Profile (ADR-0182; the full #655 Profile replaces it) reads every
+Operator Instance of the segment, in its pre-order, whatever any projection
+drew. It leads each with this fixed, ordered set of verbatim DataFusion names,
+**only when the instance observed them**: `output_rows`, `elapsed_compute`,
+`bytes_scanned`, `output_bytes`, `peak_mem_used`, `spill_count`,
+`spilled_bytes`; every other observation sits behind the instance's
+disclosure. Observations that repeat a name, partition and labels each keep
+their row, and nothing is combined, renamed or derived: the Map card and the
+quick look read the Worker's engine summaries. The reading pages eight
+instances, four observations per key name, and eight other observations;
+moving to another window starts at its top. These are presentation windows,
+not capture allowances. The metric-sequence explorer keeps its virtual
+window, qualification (name, variant, partition and ordered labels) and
+keyboard navigation; it compares values by value, and draws relative marks,
+only for a complete capture, and then exactly, as BigInts. A Time of zero and
+a timestamp of `null` read as not recorded and keep their exact value; a
+Custom metric reads only as its native display. No missing metric, ratio or
+timing is filled in.
 
 The additive ADR-0181 record contract is defined in
 `prisena-model/src/run_evidence.rs` and exported as
@@ -607,12 +618,12 @@ schema admits them up to 2^53 − 1, and the freezer refuses a capture rather
 than emit a larger partition ID. A segment holds exactly the four plan phases
 `logical.unoptimized`, `logical.optimized`, `physical.planned` and
 `physical.executed`, in that order (`RUN_PLAN_PHASES_V1`), and its `end`
-states four. Its separate plan-only types use `prisena.operator-graph`
-version 2, one projection per phase, and retain plan bounds and up to eight
-plan-shortfall facts per node, without the current frame's metric fields or
-metric shortfalls. The head and plan phases sit outside the per-Run budget,
-so each of their strings and collections has a static cap: the V2 header's
-256-character identities, 1 MiB SQL and 96-character engine version, 512
+states four. Its plan-only types use `prisena.operator-graph` version 2, one
+projection per phase, and retain plan bounds and up to eight plan-shortfall
+facts per node, without metric fields or metric shortfalls. The head and plan
+phases sit outside the per-Run budget, so each of their strings and
+collections has a static cap: the Results header's 256-character identities,
+1 MiB SQL and 96-character engine version, 512
 characters for an artifact, node or edge identity, 4,096 characters per
 warning, and the plan maxima above stated as lengths. Summaries exclude
 Custom values and name their engine rule and source observations.
@@ -632,8 +643,7 @@ input through a temporary `CoalescePartitionsExec` that no plan reaches, one
 `CoalescePartitionsExec` that preparation places over each such input before
 the Planned phase is drawn. That wrapper is what executes, so both physical
 phases draw it, it is the same instance in both, and its operator record is
-`implicit`; current V2 Runs show it in their Planned and Executed artifacts
-too. The inventory step reads each instance's `MetricsSet` membership
+`implicit`; a Run's Planned and Executed phases both draw it. The inventory step reads each instance's `MetricsSet` membership
 as its walk reaches it, copies native operator metadata and every parent
 edge and keeps the exposed handles, without directly retaining a strong plan
 reference. Membership is fixed at inventory: an inventory is a registration
@@ -681,9 +691,16 @@ collections only after full validation; complete plan phases remain available
 after interruption with runtime links unavailable.
 The Worker's terminal capture (above) takes this inventory after its
 barrier, freezes it once the plan is released, and writes the records into
-every Query's segment. The WebView does not read the segment yet: the V2
-capture and frame limits above remain what it presents until the reader's
-adoption follows.
+every Query's segment. A claim feeds the segment to `RunEvidenceReader` one
+chunk at a time and checks its end record's counts, and its Capture Outcome
+against its capture profile, with the Run envelope. The Workbench keeps the
+result as the Run Tab's one Run Evidence and reads its metrics through
+`src/workbench/runMetrics.ts`: an index per Run (each Operator Instance's
+observations in MetricsSet order and its engine summaries, the summary an
+observation merged into, the nodes an Executed projection draws an instance
+by) and readers of one value (its exact text, its unit by variant, whether it
+was recorded, and a BigInt quantity for counts, gauges and times only), pure
+and cached by the immutable evidence.
 
 The SDK's `document_support.rs` holds the adapter helpers: `encode_open_document`,
 `encode_document_page` and `encode_outline_children` validate and encode,
@@ -1432,12 +1449,17 @@ The Browser Mock replays recorded Worker responses, never hand-written ones.
 `test-data/mock/documents/<plugin-id>/` holds the Open result, every page,
 listing and custom-block projection a bounded crawl reaches, the first
 50-row window of every `rows` block it meets (and of up to four `rows`
-links) and, with Query, one Query frame, named by `index.json` (the Rust
+links) and, with Query, two Runs of one statement — metrics collected and
+metrics off — each its Results frame, its framed-result envelope and its Run
+Evidence segment (`RecordedQuery`), named by `index.json` (the Rust
 `BrowserMockDocumentIndexV1`) with each recorded Function's operation class,
 so a live read waits for the same explicit action. A page's detail read is
 recorded with the page it completes, and each byte view's first window rides
 in that page; no other byte window is recorded, and the Browser Mock says so
-rather than read one. Only Vite's dev server and
+rather than read one. A Run is replayed through the production decoders a
+native claim uses, the segment fed to the reader in 1 MiB chunks; a mock
+cancel or failure leaves no evidence, as the recording holds none. Only
+Vite's dev server and
 the `bun test` preload serve them (under `/__prisena-mock/`);
 `scripts/check-dist-assets.ts` fails a build that carries one
 ([Building Prisena](BUILD.md#browser-mock-recordings)). A plugin
@@ -1884,11 +1906,35 @@ stages a segment.
   canceled by its owner's release, a revoked source or shutdown keeps
   nothing. The Host refuses a failed or canceled Job's result of any other
   shape, and evidence from any class but a Query.
+- **The WebView's claim.** `claimFormatJobSegmentedResult`
+  (`src/api/formatOperation.ts`) fetches the Results frame once, decodes it,
+  then fetches chunks 0 to n − 1 once each, in order, and settles both parts
+  with one acknowledgement; a failed or canceled Job whose event states
+  `resultAvailable` is claimed the same way, its empty Results object first.
+  Nothing is polled or refetched. A Results frame that does not decode is
+  discarded and the Run fails as before. Once it decoded — or, for an
+  evidence-only result, once the terminal event named it — a chunk the Host
+  refuses or one that fails validation ends the delivery, the plan phases
+  that arrived whole are kept, every observation is dropped and the capture
+  is `notKept` (delivery interrupted, stating whether the Worker stopped, a
+  chunk could not be fetched or one failed validation); a cancel during
+  delivery is `notKept` (canceled while keeping) and reaches no Host
+  command; closing the Run Tab releases the Job, fetching nothing more,
+  discarding it and publishing nothing of it — the Run ends as its Worker
+  reported it, a record only. The acknowledgement still decides (ADR-0163):
+  a refusal, such as `permissionDenied` for a revoked Connection, or a
+  disposition that does not confirm fails the claim, and the Run with it;
+  only a Worker lost before it confirmed — refused as `workerEpochFailed`, or
+  answered `unavailable` once the delivery met that refusal — installs the
+  Run without a receipt (#654 Q5). Every other result — an Open, a page, a
+  rows window, a generation — keeps the strict rule: it is installed only
+  when its acknowledgement confirms (ADR-0163).
 - **Staging.** The per-Run metrics budget counts every byte of a segment but
   its plan phases (the head, the operator, observation and summary records,
   and the end) and refuses a line whole, never a truncated part. The plan
   phases are bounded together at 16 MiB (`MAX_EVIDENCE_PLAN_SECTION_BYTES`,
-  the V2 Results header's bound) besides each phase's own limits. A
+  the bound the retired V2 Results header held its plan evidence to) besides
+  each phase's own limits. A
   Worker-wide staged evidence limit is checked only when a metric page is
   allocated, so it never turns a submission away, always admits the head,
   the plan phases and the end, and evicts nothing when lowered. Until the

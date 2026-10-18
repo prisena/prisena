@@ -127,28 +127,18 @@ impl Watched<'_> {
             "state":format!("{:?}",state(snapshot)), "failure_code":snapshot.failure.as_ref().and_then(|f|f.code.as_deref()), "worker_execution_micros":snapshot.worker_timing.as_ref().and_then(|t|t.execution_micros), "worker_finalization_micros":snapshot.worker_timing.as_ref().and_then(|t|t.finalization_micros) });
         if state(snapshot) == JobState::Succeeded {
             let frame = self.window.fetch_result(&self.id).unwrap().unwrap();
-            let (header, _, batches) = decode_frame(&frame.private_result);
-            let mut spill_metrics = Vec::new();
-            for artifact in header["planEvidence"]["artifacts"].as_array().unwrap() {
-                if let Some(projections) = artifact["projections"].as_array() {
-                    for projection in projections {
-                        if let Some(nodes) = projection["nodes"].as_array() {
-                            for node in nodes {
-                                if let Some(metrics) = node["metrics"].as_array() {
-                                    for metric in metrics {
-                                        if metric["name"]
-                                            .as_str()
-                                            .is_some_and(|name| name.contains("spill"))
-                                        {
-                                            spill_metrics.push(json!({"artifact_kind":artifact["kind"],"node_id":node["id"],"metric":metric}));
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            let (_, _, batches) = decode_frame(&frame.private_result);
+            // The Run's spill observations, from its Run Evidence segment.
+            let (_, segment) = super::workbench_evidence_segment(self.window, &self.id);
+            let spill_metrics = super::segment_records(&segment)
+                .into_iter()
+                .filter(|record| {
+                    record["record"] == "observation"
+                        && record["name"]
+                            .as_str()
+                            .is_some_and(|name| name.contains("spill"))
+                })
+                .collect::<Vec<_>>();
             result["spill_metrics"] = json!(spill_metrics);
             result["total_rows"] = json!(
                 frame

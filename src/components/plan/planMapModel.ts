@@ -2,9 +2,19 @@ import type {
   PlanCompleteness,
   PlanProjection,
   PlanProjectionNode,
-  RunMetric,
+  RunEvidenceSummary,
 } from "../../types";
 import { clamp } from "../../shared/math";
+import {
+  metricExactText,
+  metricRecorded,
+  metricUnit,
+  nodeObservations,
+  nodeSummaries,
+  type MetricUnit,
+  type MetricValue,
+  type RunMetricsIndex,
+} from "../../workbench/runMetrics";
 import { orderPlanNodes, type OrderedPlanNode } from "./planModel";
 
 export const PLAN_MAP_CARD_WIDTH = 540;
@@ -18,6 +28,8 @@ export interface CompiledPlanMapItem extends OrderedPlanNode {
   positionInSet: number;
   setSize: number;
   searchText: string;
+  /** The card's metric reading, computed once when the Map compiles. */
+  metricPreview: PlanMapMetricPreview;
 }
 
 export interface CompiledPlanMap {
@@ -83,23 +95,25 @@ export interface PlanMapOverview {
   selectedRatio: number | null;
 }
 
+/**
+ * What a Map card states of its operator's metrics: nothing where its phase
+ * reads none (every phase but the Executed one, and a Run that kept no
+ * metrics), that its Operator Instance reported none, or one engine Metric
+ * Summary of it (ADR-0182 decision 4) with its first `output_rows`.
+ */
 export type PlanMapMetricPreview =
+  | { kind: "absent" }
+  | { kind: "none"; observationCount: number }
   | {
-      kind: "none";
-      observationCount: 0;
-    }
-  | {
-      kind: "capturedObservation";
-      metric: RunMetric;
-      observationIndex: number;
+      kind: "summary";
+      summary: RunEvidenceSummary;
+      summaryIndex: number;
+      summaryCount: number;
       observationCount: number;
-      outputRows: PlanMapMetricObservation | null;
+      outputRows: { summary: RunEvidenceSummary; summaryIndex: number } | null;
     };
 
-export interface PlanMapMetricObservation {
-  metric: RunMetric;
-  observationIndex: number;
-}
+const ABSENT_PREVIEW: PlanMapMetricPreview = Object.freeze({ kind: "absent" });
 
 export interface DerivedPlanMap {
   visibleItems: CompiledPlanMapItem[];
@@ -133,7 +147,7 @@ export interface PlanMapWindow {
   maxScrollTop: number;
 }
 
-export function compilePlanMap(projection: PlanProjection): CompiledPlanMap {
+export function compilePlanMap(projection: PlanProjection, metrics: RunMetricsIndex | null = null): CompiledPlanMap {
   const ordered = orderPlanNodes(projection);
   const siblingGroups = new Map<string, OrderedPlanNode[]>();
 
@@ -164,6 +178,8 @@ export function compilePlanMap(projection: PlanProjection): CompiledPlanMap {
       descendantCount: descendantCounts[index] ?? 0,
       ...siblingPosition,
       searchText: planNodeSearchText(item.node),
+      metricPreview: metrics === null ? ABSENT_PREVIEW
+        : planMapMetricPreview(nodeSummaries(metrics, item.node), nodeObservations(metrics, item.node).length),
     };
   });
   const foldable = isFoldableTreeProjection(projection);
@@ -380,41 +396,34 @@ export function derivePlanMapOverview({
 }
 
 /**
- * Select one captured metric observation for a compact Map-card preview.
- *
- * The unit preference preserves the existing presentation policy and capture
- * order breaks ties. The result retains the complete typed RunMetric; it does
- * not parse, rank, aggregate, or otherwise rewrite metric evidence.
+ * Select one engine Metric Summary for a compact Map-card preview: among the
+ * summary-type metrics (the developer ones only when there are none), the
+ * first in nanoseconds, else bytes, else rows, else the first at all, the
+ * segment's order breaking ties; and beside it the first `output_rows`
+ * summary. Nothing is merged, ranked by value or derived here; the summaries
+ * are the Worker's, by the engine's own rule.
  */
 export function planMapMetricPreview(
-  node: Pick<PlanProjectionNode, "metrics">,
+  summaries: readonly RunEvidenceSummary[],
+  observationCount: number,
 ): PlanMapMetricPreview {
-  if (node.metrics.length === 0) {
-    return { kind: "none", observationCount: 0 };
-  }
-
-  const preferredUnits: RunMetric["unit"][] = ["nanoseconds", "bytes", "rows"];
-  let observationIndex = -1;
-  for (const unit of preferredUnits) {
-    observationIndex = node.metrics.findIndex((metric) => metric.unit === unit);
-    if (observationIndex >= 0) break;
-  }
-  if (observationIndex < 0) observationIndex = 0;
-
-  // A compact Map card may expose the first captured output_rows observation
-  // alongside its preferred observation. It remains a distinct, typed native
-  // observation: no partition values are merged and no row total is inferred.
-  const outputRowsIndex = node.metrics.findIndex((metric) => metric.name === "output_rows");
-  const outputRows = outputRowsIndex >= 0 && outputRowsIndex !== observationIndex
-    ? { metric: node.metrics[outputRowsIndex], observationIndex: outputRowsIndex }
-    : null;
-
+  if (summaries.length === 0) return { kind: "none", observationCount };
+  const preferredUnits: MetricUnit[] = ["nanoseconds", "bytes", "rows"];
+  const summaryType = summaries.filter((summary) => summary.metricType === "summary");
+  const pool = summaryType.length > 0 ? summaryType : summaries;
+  const chosen = preferredUnits.map((unit) => pool.find((summary) => metricUnit(summary.value) === unit))
+    .find((summary) => summary !== undefined) ?? pool[0]!;
+  const summaryIndex = summaries.indexOf(chosen);
+  const outputRowsIndex = summaries.findIndex((summary) => summary.name === "output_rows");
   return {
-    kind: "capturedObservation",
-    metric: node.metrics[observationIndex],
-    observationIndex,
-    observationCount: node.metrics.length,
-    outputRows,
+    kind: "summary",
+    summary: chosen,
+    summaryIndex,
+    summaryCount: summaries.length,
+    observationCount,
+    outputRows: outputRowsIndex >= 0 && outputRowsIndex !== summaryIndex
+      ? { summary: summaries[outputRowsIndex]!, summaryIndex: outputRowsIndex }
+      : null,
   };
 }
 
@@ -430,12 +439,24 @@ export function formatPlanMetricExactValue(value: string) {
   return `${sign}${integer.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}${fraction}${exponent}`;
 }
 
-export function formatPlanMetricDisplayValue(metric: Pick<RunMetric, "value" | "unit">) {
-  if (metric.unit !== "nanoseconds") {
-    return { value: formatPlanMetricExactValue(metric.value), unit: metric.unit };
+/**
+ * A value's compact display: nanoseconds in milliseconds and other decimals
+ * grouped, each from its exact digits without a JavaScript number, or `null`
+ * where the value reads as not recorded (ADR-0180 decision 13) and its exact
+ * value stays the evidence. A ratio, pruning parts and timestamps keep their
+ * exact text; Custom has none of its own.
+ */
+export function formatPlanMetricDisplayValue(
+  value: MetricValue,
+): { value: string; unit: string } | null {
+  if (!metricRecorded(value)) return null;
+  const unit = metricUnit(value);
+  const exact = metricExactText(value) ?? "";
+  if (unit !== "nanoseconds") {
+    return { value: unit === "timestamp" ? exact : formatPlanMetricExactValue(exact), unit };
   }
-  const match = /^([+-]?)(\d+)$/.exec(metric.value);
-  if (!match) return { value: metric.value, unit: metric.unit };
+  const match = /^([+-]?)(\d+)$/.exec(exact);
+  if (!match) return { value: exact, unit };
   const [, sign, digits] = match;
   const padded = digits.padStart(7, "0");
   const integer = padded.slice(0, -6).replace(/^0+(?=\d)/, "");

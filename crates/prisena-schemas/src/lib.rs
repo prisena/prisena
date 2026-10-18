@@ -583,8 +583,8 @@ mod tests {
             "format-job-ack-response"
         );
         assert_eq!(
-            kebab_case("QueryRunResultHeaderV2"),
-            "query-run-result-header-v2"
+            kebab_case("QueryRunResultHeaderV3"),
+            "query-run-result-header-v3"
         );
         assert_eq!(kebab_case("SQLDraft"), "sql-draft");
     }

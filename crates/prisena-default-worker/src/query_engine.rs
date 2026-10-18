@@ -7,7 +7,8 @@
 //! admit only read-only single statements, execute under the Job's
 //! row/batch/cell/payload bounds with cooperative cancellation, let the
 //! plugin validate its source Revision after the plan drained, and encode one
-//! tabular frame plus the common Run envelope. A plugin supplies only
+//! tabular frame of the Results, one Run Evidence segment of the plan phases
+//! and metrics, and the common Run envelope. A plugin supplies only
 //! [`DefaultFormatAdapter::table_provider`]; it never sees SQL. The Host sees
 //! only the engine-neutral catalog and Run envelope.
 
@@ -39,8 +40,8 @@ use prisena_format_worker_runtime::{
 };
 use prisena_model::document::{MAX_QUERY_TABLES, valid_query_table_name};
 use prisena_model::query_result::{
-    ObservedEngineOption, PlanArtifact, QUERY_RUN_RESULT_SCHEMA_V2, QueryCaptureProfileV1,
-    QueryRequestV1, QueryRunCoverage, QueryRunResultHeaderV2, RuntimeMetricsCapture,
+    ObservedEngineOption, QUERY_RUN_RESULT_SCHEMA_V3, QueryCaptureProfileV1, QueryRequestV1,
+    QueryRunCoverage, QueryRunResultHeaderV3, RuntimeMetricsCapture,
 };
 use prisena_model::run_evidence::{
     PlanEvidenceHeadV1, RUN_EVIDENCE_SCHEMA_V1, RUN_PLAN_PHASE_COUNT_V1, RunEvidenceRecordV1,
@@ -774,7 +775,6 @@ fn settle_query_attempt(
         ..
     } = planned;
     let spill = captured.spill;
-    let segment_artifact = captured.segment_artifact;
     let output = run.into_output(captured.artifact, spill);
     drop(context);
     drop(table);
@@ -802,14 +802,7 @@ fn settle_query_attempt(
         );
     }
     drop(diagnostics);
-    SettledQuery::new(
-        verdict,
-        output,
-        &segment_artifact,
-        capture,
-        observed_engine_options,
-        tables,
-    )
+    SettledQuery::new(verdict, output, capture, observed_engine_options, tables)
 }
 
 /// One settled attempt: how it ended, the Results of a succeeded one, the
@@ -829,7 +822,6 @@ impl SettledQuery {
     fn new(
         verdict: DrainVerdict,
         output: Result<RunOutput, prisena_query::ExecutionRunError>,
-        segment_artifact: &PlanArtifact,
         capture: TerminalCapture,
         observed_engine_options: Vec<ObservedEngineOption>,
         tables: Vec<String>,
@@ -840,8 +832,7 @@ impl SettledQuery {
             RunOutput::Succeeded(execution) => &execution.plan_evidence,
             RunOutput::Ended(plan) => plan,
         };
-        let mut phases = plan.artifacts.iter().take(3).collect::<Vec<_>>();
-        phases.push(segment_artifact);
+        let phases = plan.artifacts.iter().collect::<Vec<_>>();
         let segment_phases =
             run_plan_phases(&phases, &capture.executed_instances).ok_or_else(defect)?;
         let plan_warnings = plan.warnings.clone();
@@ -902,21 +893,12 @@ fn settle_in_place(
         tables,
         ..
     } = planned;
-    let segment_artifact = captured.segment_artifact;
     let output = run.into_output(captured.artifact, captured.spill);
     let capture =
         captured
             .pending
             .finish(end, Quiescence::Unproven, DEFAULT_RUN_METRICS_BYTES, &never);
-    SettledQuery::new(
-        verdict,
-        output,
-        &segment_artifact,
-        capture,
-        observed_engine_options,
-        tables,
-    )?
-    .into_output()
+    SettledQuery::new(verdict, output, capture, observed_engine_options, tables)?.into_output()
 }
 
 fn unwrap_engine_panic<T>(
@@ -1275,25 +1257,25 @@ pub(crate) struct QueryFrame {
     total_batches: u64,
     retained_batch_summaries: u64,
     columns: u64,
-    plan_artifacts: u64,
 }
 
 /// Build the header, trim trailing rows until header and rows fit the Job's
-/// payload allowance together, and assemble the frame.
+/// payload allowance together, and assemble the frame. The header describes
+/// the Results alone (`prisena-query-run-result-v3`): the plan phases travel
+/// in the Run Evidence segment, so the allowance serves the rows.
 fn encode_query_frame(
     mut output: DataFusionQueryOutput,
     facts: QueryFrameFacts<'_>,
 ) -> Result<QueryFrame, AdapterFailure> {
     let header = |output: &DataFusionQueryOutput| {
         let execution = &output.execution;
-        encode_header(&QueryRunResultHeaderV2 {
-            schema_version: QUERY_RUN_RESULT_SCHEMA_V2,
+        encode_header(&QueryRunResultHeaderV3 {
+            schema_version: QUERY_RUN_RESULT_SCHEMA_V3,
             run_id: facts.run_id,
             sql: facts.sql,
             target_revision: facts.target_revision,
             tables: &output.tables,
             engine_version: datafusion::DATAFUSION_VERSION,
-            plan_evidence: &execution.plan_evidence,
             columns: &execution.columns,
             batches: &execution.batches,
             observed_engine_options: &output.observed_engine_options,
@@ -1339,7 +1321,6 @@ fn encode_query_frame(
         total_batches: execution.total_batches as u64,
         retained_batch_summaries: execution.batches.len() as u64,
         columns: execution.columns.len() as u64,
-        plan_artifacts: execution.retained_plan_artifacts() as u64,
     })
 }
 
@@ -1351,7 +1332,9 @@ struct QueryTableFacts {
 
 /// The Run's terminal envelope (`prisena-query-run-envelope-v3`): the
 /// Results coverage of a succeeded Run's `frame`, none for a failed or
-/// canceled one, and its Capture Outcome and evidence segment.
+/// canceled one, and its Capture Outcome and evidence segment. The
+/// coverage's plan counts are the segment's plan phases, which the Run
+/// retains whole.
 fn run_envelope(
     job: &AdapterJob,
     query: &QueryImplementationDeclarationV1,
@@ -1397,8 +1380,8 @@ fn run_envelope(
             retained_batch_summaries: frame.retained_batch_summaries,
             total_cells: frame.total_rows.saturating_mul(frame.columns),
             retained_cells: frame.retained_rows.saturating_mul(frame.columns),
-            total_plan_artifacts: frame.plan_artifacts,
-            retained_plan_artifacts: frame.plan_artifacts,
+            total_plan_artifacts: u64::from(evidence_segment.plan_phases),
+            retained_plan_artifacts: u64::from(evidence_segment.plan_phases),
             cell_character_limit: job.result_policy.cell_characters,
             result_payload_bytes: frame.bytes.len() as u64,
             result_payload_limit_bytes: job.result_policy.payload_bytes,
@@ -2182,7 +2165,11 @@ mod tests {
         assert!(frame.bytes.len() as u64 <= limit);
         let (header, schema, batches) =
             prisena_plugin_sdk::tabular_frame::decode_frame(&frame.bytes);
-        assert_eq!(header["schemaVersion"], QUERY_RUN_RESULT_SCHEMA_V2);
+        assert_eq!(header["schemaVersion"], QUERY_RUN_RESULT_SCHEMA_V3);
+        // The header describes the Results alone (scenario 30): the plan
+        // phases are the Run Evidence segment's, so the rows get the whole
+        // allowance after a header of columns, batches and coverage.
+        assert!(header.get("planEvidence").is_none());
         assert_eq!(header["coverage"]["totalRows"], 5_000);
         assert_eq!(header["coverage"]["byteLimited"], true);
         let retained = batches.iter().map(RecordBatch::num_rows).sum::<usize>() as u64;

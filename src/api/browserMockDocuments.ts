@@ -7,15 +7,21 @@ import type {
   DocumentOperationRef,
   DocumentOverview,
   DocumentRowsWindow,
+  QueryCaptureProfileV1,
   QueryRun,
+  RunEvidence,
   TargetKind,
 } from "../types";
+import type { FormatJobResultEnvelope, QueryRunEnvelopeV1, RecordedQueryRun } from "../generated/wire/types";
+import { validateFormatJobResultEnvelope } from "../generated/wire/validators";
 import {
   fetchRecordedFixture,
   recordedDocumentIndex,
   recordedOperation,
   type RecordedQuery,
 } from "./browserMockRecordings";
+import { RUN_EVIDENCE_CHUNK_BYTES, RunEvidenceReader } from "./runEvidence";
+import { freezeWire, validateWire } from "./wire";
 import { runTargetBindingForOverview } from "./runTargetBinding";
 import {
   decodeDocumentRowsPayload,
@@ -30,7 +36,11 @@ import {
  * (`browserMockRecordings.ts`): a target's Open is its producer's recorded
  * Open, and every page, listing, custom block account, rows window and Query
  * Run the Session asks for is the recorded reply to the same operation. An
- * operation the recording does not hold is refused, saying so.
+ * operation the recording does not hold is refused, saying so. A Query Run
+ * is replayed as native claims one: its recorded Results frame, envelope
+ * and Run Evidence segment, the segment fed to the production reader in
+ * 1 MiB chunks. Nothing here fabricates evidence: a mock cancel or failure
+ * leaves none, as the recording holds none.
  */
 
 /** The mock producer of one target: its format's Browser Mock default plugin. */
@@ -141,17 +151,71 @@ export async function browserMockDocumentRows(
   return replayDocumentRows(window, offset, limit);
 }
 
-const queries = new Map<string, Promise<TabularResult<QueryRunHeader>>>();
+/** One recorded Run, decoded once per realm: its Results, envelope and Run Evidence. */
+interface RecordedRun {
+  readonly result: TabularResult<QueryRunHeader>;
+  readonly envelope: QueryRunEnvelopeV1;
+  readonly evidence: RunEvidence;
+}
 
-function recordedQueryResult(pluginId: string, recorded: RecordedQuery): Promise<TabularResult<QueryRunHeader>> {
-  let result = queries.get(pluginId);
-  if (!result) {
-    result = fetchRecordedFixture(pluginId, recorded.file)
-      .then(async (response) => decodeQueryRunPayload(new Uint8Array(await response.arrayBuffer()), null, "browserMock"));
-    result.catch(() => queries.delete(pluginId));
-    queries.set(pluginId, result);
+const queries = new Map<string, Promise<RecordedRun>>();
+
+async function fixtureBytes(pluginId: string, file: string): Promise<Uint8Array> {
+  return new Uint8Array(await (await fetchRecordedFixture(pluginId, file)).arrayBuffer());
+}
+
+/**
+ * Decode one recorded Run through the production decoders: the frame and its
+ * envelope as a native claim checks them, then the segment one 1 MiB chunk
+ * at a time. A recording that does not decode is refused, never repaired.
+ */
+async function decodeRecordedRun(
+  pluginId: string,
+  recorded: RecordedQueryRun,
+  captureProfile: QueryCaptureProfileV1,
+): Promise<RecordedRun> {
+  const [frame, envelopeJson, segment] = await Promise.all([
+    fixtureBytes(pluginId, recorded.file),
+    fetchRecordedFixture(pluginId, recorded.envelope).then((response) => response.json() as Promise<unknown>),
+    fixtureBytes(pluginId, recorded.evidence),
+  ]);
+  const result = decodeQueryRunPayload(frame, null);
+  const header = result.header;
+  const framed: FormatJobResultEnvelope = validateWire(envelopeJson, validateFormatJobResultEnvelope,
+    "Browser Mock Query envelope", { check: (candidate) => {
+      if (candidate.payloadKind !== "binary" || candidate.payloadBytes !== frame.byteLength
+        || candidate.workerJobId !== header.runId || candidate.queryRun?.runId !== header.runId) {
+        throw new Error(`Browser Mock document fixture ${pluginId}/${recorded.envelope} does not frame its Run`);
+      }
+    } });
+  const envelope = freezeWire(framed.queryRun!);
+  const reader = new RunEvidenceReader({
+    origin: "browserMock",
+    runId: header.runId,
+    sql: header.sql,
+    targetRevision: header.targetRevision,
+    captureProfile,
+    engineVersion: header.engineVersion,
+    envelope,
+  });
+  if (!reader.readable || reader.bytes !== segment.byteLength) {
+    throw new Error(`Browser Mock document fixture ${pluginId}/${recorded.evidence} disagrees with its envelope`);
   }
-  return result;
+  for (let offset = 0; offset < segment.byteLength; offset += RUN_EVIDENCE_CHUNK_BYTES) {
+    reader.chunk(segment.subarray(offset, offset + RUN_EVIDENCE_CHUNK_BYTES));
+  }
+  return Object.freeze({ result, envelope, evidence: reader.complete() });
+}
+
+function recordedRun(pluginId: string, recorded: RecordedQuery, captureProfile: QueryCaptureProfileV1): Promise<RecordedRun> {
+  const key = `${pluginId}\u0000${captureProfile.runtimeMetrics}`;
+  let run = queries.get(key);
+  if (!run) {
+    run = decodeRecordedRun(pluginId, captureProfile.runtimeMetrics === "off" ? recorded.off : recorded.collect, captureProfile);
+    run.catch(() => queries.delete(key));
+    queries.set(key, run);
+  }
+  return run;
 }
 
 /** The statement the recorder ran for one target's producer, when it recorded one. */
@@ -161,24 +225,30 @@ export async function browserMockRecordedQuery(targetKind: TargetKind): Promise<
 
 /**
  * The Query Run the recorder ran for the Session's producer, replayed as that
- * producer would publish it: evidence and rows from the recording, the
- * envelope (identity, statement, duration, target and producer) from this
- * mock Run. A producer without a recorded Query refuses, as the real Worker
- * would refuse a Function it does not compile.
+ * producer would publish it: rows and Run Evidence from the recording of the
+ * same capture profile, the envelope (identity, statement, duration, target
+ * and producer) from this mock Run. A producer without a recorded Query
+ * refuses, as the real Worker would refuse a Function it does not compile.
  */
 export async function browserMockDocumentQueryRun(
   overview: DocumentOverview,
-  envelope: { readonly runId: string; readonly sql: string; readonly durationMs: number },
+  envelope: {
+    readonly runId: string;
+    readonly sql: string;
+    readonly durationMs: number;
+    readonly captureProfile: QueryCaptureProfileV1;
+  },
 ): Promise<QueryRun> {
   const producer = pluginOf(overview);
   const index = await recordedDocumentIndex(producer.id);
   if (index.query === null) throw new Error(`Browser Mock document fixture ${producer.id} has no recorded Query`);
-  const result = await recordedQueryResult(producer.id, index.query);
-  return queryRunFromPayload(result, {
+  const recorded = await recordedRun(producer.id, index.query, envelope.captureProfile);
+  return queryRunFromPayload(recorded.result, {
     runId: envelope.runId,
     durationMs: envelope.durationMs,
     sql: envelope.sql,
     targetBinding: runTargetBindingForOverview(overview),
     providerId: overview.worker?.workerGroupId ?? null,
+    evidence: recorded.evidence,
   });
 }

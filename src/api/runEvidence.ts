@@ -1,6 +1,9 @@
 import type {
   ExecutionBinding,
   PlanPhaseFamily,
+  QueryCaptureOutcomeV1,
+  QueryCaptureProfileV1,
+  QueryRunEnvelopeV1,
   RunEvidenceRecordV1,
   RunPlanArtifactV1,
   RunPlanEvidenceLimitsV1,
@@ -11,11 +14,13 @@ import type {
 import { validateRunEvidenceRecordV1 } from "../generated/wire/validators";
 import { freezeWire, utf8ByteLength, validateWire, WireValidationError } from "./wire";
 import type {
-  RunEvidence, RunEvidenceHead, RunEvidenceOperator, RunEvidenceObservation, RunEvidenceSummary, RunEvidenceEnd,
+  PlanEvidence, RunEvidence, RunEvidenceInterruption, RunEvidenceSegment, RunEvidenceHead, RunEvidenceOperator,
+  RunEvidenceObservation, RunEvidenceSummary, RunEvidenceEnd,
 } from "../types";
 
 export type {
-  RunEvidence, RunEvidenceHead, RunEvidenceOperator, RunEvidenceObservation, RunEvidenceSummary, RunEvidenceEnd,
+  RunEvidence, RunEvidenceInterruption, RunEvidenceSegment, RunEvidenceHead, RunEvidenceOperator,
+  RunEvidenceObservation, RunEvidenceSummary, RunEvidenceEnd,
 } from "../types";
 
 export interface RunEvidenceDecoderOptions {
@@ -149,10 +154,11 @@ function summaryRule(value: RunEvidenceSummary["value"]): SummaryRuleV1 {
 }
 
 /**
- * Incremental ADR-0181 NDJSON admission. No current Job uses this helper yet.
- * Records and UTF-8 sequences may cross any chunk boundary. Line fragments
- * are joined once, so one large record does not cause quadratic concatenation.
- * Runtime collections become visible only after the entire segment validates.
+ * Incremental ADR-0181 NDJSON admission of one Run Evidence segment; a Run's
+ * claim feeds it every chunk ([`RunEvidenceReader`]). Records and UTF-8
+ * sequences may cross any chunk boundary. Line fragments are joined once, so
+ * one large record does not cause quadratic concatenation. Runtime
+ * collections become visible only after the entire segment validates.
  */
 export class RunEvidenceDecoder {
   private readonly maxBytes: number;
@@ -163,6 +169,8 @@ export class RunEvidenceDecoder {
   private state: "reading" | "finished" | "failed" | "disposed" = "reading";
   private order = -1;
   private head: RunEvidenceHead | null = null;
+  /** The admitted head, kept when a later record fails, so an interrupted claim keeps its plan facts. */
+  private admittedHead: RunEvidenceHead | null = null;
   private plans: RunPlanArtifactV1[] = [];
   private operators: RunEvidenceOperator[] = [];
   private observations: RunEvidenceObservation[] = [];
@@ -171,7 +179,7 @@ export class RunEvidenceDecoder {
   private byOperator: RunEvidenceObservation[][] = [];
   private groups = new Map<string, RunEvidenceObservation[]>();
   private summarized = new Set<string>();
-  private result: RunEvidence | null = null;
+  private result: RunEvidenceSegment | null = null;
 
   constructor({ maxBytes, expected }: RunEvidenceDecoderOptions) {
     requireEvidence(Number.isSafeInteger(maxBytes) && maxBytes > 0, "requires a positive, exact byte allowance");
@@ -186,6 +194,9 @@ export class RunEvidenceDecoder {
    * arrive; an interrupted-delivery caller must leave those links unavailable.
    */
   get completePlanPhases(): readonly RunPlanArtifactV1[] { return Object.freeze([...this.plans]); }
+
+  /** The head record once it arrived and validated, also after a later refusal; `null` once disposed. */
+  get completeHead(): RunEvidenceHead | null { return this.admittedHead; }
 
   push(chunk: Uint8Array): void {
     this.requireReading();
@@ -205,7 +216,7 @@ export class RunEvidenceDecoder {
     } catch (error) { this.fail(error); }
   }
 
-  finish(): RunEvidence {
+  finish(): RunEvidenceSegment {
     if (this.state === "finished") return this.result!;
     this.requireReading();
     try {
@@ -227,6 +238,7 @@ export class RunEvidenceDecoder {
     this.state = "disposed";
     this.releaseBuffers();
     this.head = null;
+    this.admittedHead = null;
     this.plans = [];
     this.operators = [];
     this.observations = [];
@@ -291,6 +303,7 @@ export class RunEvidenceDecoder {
       requireEvidence(record.plan.producer.engineVersion === record.engineVersion, "plan producer names another engine version");
       requireEvidence(record.plan.warnings.length <= record.plan.limits.maxWarningsPerScope, "head exceeds its declared warning limit");
       this.head = record;
+      this.admittedHead = record;
       return;
     }
     const head = this.head!;
@@ -458,4 +471,194 @@ export class RunEvidenceDecoder {
     }
     requireEvidence(seen.size === this.operators.length, "operator graph is disconnected");
   }
+}
+
+/** The fixed length of every Run Evidence chunk but a segment's last (ADR-0181 decision 2). */
+export const RUN_EVIDENCE_CHUNK_BYTES = 1024 * 1024;
+
+/**
+ * What a Run's claim knows of its segment before the first chunk: the frozen
+ * Run Input, the binding its Results (or, without them, its envelope)
+ * restated, and its Run envelope, which states the Capture Outcome and the
+ * segment's geometry and counts. The Host validated the envelope's own
+ * coherence; the reader checks the segment against it.
+ */
+export interface RunEvidenceExpectation {
+  readonly origin: "native" | "browserMock";
+  /** The Worker-local Job identity the Run's envelope names. */
+  readonly runId: string;
+  readonly sql: string;
+  readonly targetRevision: string;
+  /** The Run Input's, frozen at acceptance. */
+  readonly captureProfile: QueryCaptureProfileV1;
+  /** The engine version the Run's Results header or envelope states. */
+  readonly engineVersion: string;
+  readonly envelope: Pick<QueryRunEnvelopeV1, "capture" | "evidenceSegment">;
+}
+
+/** Why a claim stopped reading a segment before it ended. */
+export type RunEvidenceStop =
+  /** The reader canceled while the evidence was being kept (ADR-0181 decision 5). */
+  | { readonly kind: "canceled" }
+  /** Delivery failed: the Worker stopped, a chunk was refused or one failed validation. */
+  | { readonly kind: "interrupted"; readonly reason: RunEvidenceInterruption };
+
+const PLAN_PHASE_COUNT = PLAN_PHASES.length;
+
+function keepsRuntimeMetrics(capture: QueryCaptureOutcomeV1): boolean {
+  return capture.outcome === "complete" || capture.outcome === "incomplete" || capture.outcome === "partial";
+}
+
+/**
+ * One Run's segment as its claim reads it (ADR-0181 decisions 2, 5 and 7):
+ * every chunk in ordinal order through the strict [`RunEvidenceDecoder`],
+ * then either the whole segment, checked against the counts its envelope
+ * states, or — when delivery stopped — what arrived complete. The result is
+ * the Run Tab's [`RunEvidence`]; nothing here computes a metric value.
+ *
+ * On a stop the plan phases that arrived whole are kept and every
+ * observation is dropped: observations arrive whole or not at all. The
+ * Capture Outcome becomes `notKept` (`deliveryInterrupted`, or
+ * `canceledWhileKeeping` for the reader's cancel), except where nothing was
+ * kept to lose: a `notCollected` or already `notKept` capture stands.
+ */
+export class RunEvidenceReader {
+  readonly bytes: number;
+  readonly chunks: number;
+  private readonly expected: RunEvidenceExpectation;
+  private decoder: RunEvidenceDecoder | null;
+  private result: RunEvidence | null = null;
+
+  constructor(expected: RunEvidenceExpectation) {
+    this.expected = expected;
+    const segment = expected.envelope.evidenceSegment;
+    this.bytes = segment.bytes;
+    this.chunks = segment.chunks;
+    let decoder: RunEvidenceDecoder | null = null;
+    try {
+      // The decoder's allowance is the envelope's exact segment length.
+      decoder = new RunEvidenceDecoder({
+        maxBytes: segment.bytes,
+        expected: {
+          runId: expected.runId,
+          sql: expected.sql,
+          targetRevision: expected.targetRevision,
+          engineVersion: expected.engineVersion,
+          captureProfile: expected.captureProfile,
+        },
+      });
+    } catch {
+      // A segment no allowance admits is read as one that failed validation.
+    }
+    this.decoder = decoder;
+  }
+
+  /** Whether the envelope states a segment a claim can fetch: whole 1 MiB chunks but the last. */
+  get readable(): boolean {
+    const segment = this.expected.envelope.evidenceSegment;
+    return this.decoder !== null
+      && segment.chunkBytes === RUN_EVIDENCE_CHUNK_BYTES
+      && Number.isSafeInteger(segment.bytes) && segment.bytes > 0
+      && segment.chunks === Math.ceil(segment.bytes / RUN_EVIDENCE_CHUNK_BYTES)
+      && segment.planPhases === PLAN_PHASE_COUNT;
+  }
+
+  /** Admit the next chunk; a refusal is a `WireValidationError`. */
+  chunk(bytes: Uint8Array): void {
+    if (this.decoder === null || this.result !== null) {
+      throw new WireValidationError("Run Evidence", "is no longer being read");
+    }
+    this.decoder.push(bytes);
+  }
+
+  /** The whole segment, once its last chunk arrived; a refusal is a `WireValidationError`. */
+  complete(): RunEvidence {
+    if (this.result) return this.result;
+    if (this.decoder === null) throw new WireValidationError("Run Evidence", "is no longer being read");
+    const segment = this.decoder.finish();
+    const stated = this.expected.envelope.evidenceSegment;
+    const capture = this.expected.envelope.capture;
+    // The envelope stated these counts before a byte arrived (ADR-0181
+    // decision 2); a segment that disagrees is another segment.
+    requireEvidence(segment.end.planPhases === stated.planPhases
+      && segment.end.operatorInstances === stated.operatorInstances
+      && segment.end.observations === stated.observations
+      && segment.end.summaries === stated.summaries, "end counts differ from the Run envelope");
+    requireEvidence((capture.outcome === "notCollected") === (segment.head.captureProfile.runtimeMetrics === "off"),
+      "Capture Outcome disagrees with the Run Input's capture profile");
+    const keeps = keepsRuntimeMetrics(capture);
+    requireEvidence(keeps ? segment.operators.length > 0 : segment.operators.length === 0,
+      "runtime records disagree with the Capture Outcome");
+    const evidence: RunEvidence = Object.freeze({
+      origin: this.expected.origin,
+      capture,
+      interruption: null,
+      plan: planEvidence(this.expected.origin, segment.head, segment.planPhases),
+      metrics: keeps
+        ? Object.freeze({ operators: segment.operators, observations: segment.observations, summaries: segment.summaries })
+        : null,
+    });
+    this.release();
+    this.result = evidence;
+    return evidence;
+  }
+
+  /** What arrived complete before `stop`; never throws. */
+  stopped(stop: RunEvidenceStop): RunEvidence {
+    if (this.result) return this.result;
+    const decoder = this.decoder;
+    // Links to operator instances are validated only against a whole
+    // segment's operators; with every observation dropped, no node keeps one.
+    const phases = (decoder?.completePlanPhases ?? []).map(withoutInstanceLinks);
+    const reported = this.expected.envelope.capture;
+    const lost = reported.outcome !== "notCollected" && reported.outcome !== "notKept";
+    const capture: QueryCaptureOutcomeV1 = !lost ? reported
+      : stop.kind === "canceled"
+        ? { outcome: "notKept", reason: "canceledWhileKeeping" }
+        : { outcome: "notKept", reason: "deliveryInterrupted" };
+    const evidence: RunEvidence = Object.freeze({
+      origin: this.expected.origin,
+      capture,
+      interruption: stop.kind === "interrupted" ? stop.reason : null,
+      plan: planEvidence(this.expected.origin, decoder?.completeHead ?? null, phases),
+      metrics: null,
+    });
+    this.release();
+    this.result = evidence;
+    return evidence;
+  }
+
+  private release(): void {
+    this.decoder?.dispose();
+    this.decoder = null;
+  }
+}
+
+/** One phase without operator-instance links, the same object when it has none. */
+function withoutInstanceLinks(artifact: RunPlanArtifactV1): RunPlanArtifactV1 {
+  if (artifact.projections.every((projection) => projection.nodes.every((node) => node.operatorInstanceId === undefined))) {
+    return artifact;
+  }
+  const [projection, ...rest] = artifact.projections;
+  const strip = (candidate: RunPlanProjectionV1): RunPlanProjectionV1 => freezeWire({
+    ...candidate,
+    nodes: candidate.nodes.map(({ operatorInstanceId: _instance, ...node }) => node),
+  });
+  return freezeWire({ ...artifact, projections: [strip(projection), ...rest.map(strip)] });
+}
+
+/** The plan phases a Run delivered, with the head's facts when the head arrived. */
+function planEvidence(
+  origin: RunEvidence["origin"],
+  head: RunEvidenceHead | null,
+  phases: readonly RunPlanArtifactV1[],
+): PlanEvidence {
+  return Object.freeze({
+    origin,
+    producer: head?.plan.producer ?? null,
+    limits: head?.plan.limits ?? null,
+    warnings: head?.plan.warnings ?? Object.freeze([]),
+    artifacts: Object.freeze([...phases]),
+    expectedPhases: PLAN_PHASE_COUNT,
+  });
 }

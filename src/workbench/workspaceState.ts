@@ -10,6 +10,7 @@ import type {
   OpeningTarget,
   PaneId,
   QueryRun,
+  RunEvidence,
   QueryFailure,
   QueryExecutionReading,
   QueryRunExecution,
@@ -94,6 +95,14 @@ export interface SessionQueryInFlight {
   readonly reading?: QueryExecutionReading;
   /** The accepted Run's cancel was asked for and not refused. */
   readonly cancelRequested?: boolean;
+  /**
+   * The Run ended and the Workbench is claiming what it left: its Results
+   * were decoded, or a failed or canceled Run's evidence is being fetched
+   * (ADR-0181 decision 5). From here its claim settles the Run, so Worker
+   * loss no longer fails it as `workerLost`; the Session still starts no
+   * other Run (#654 D1).
+   */
+  readonly delivering?: boolean;
 }
 
 /** A Session accepts new Worker I/O only while live and not closing. */
@@ -125,8 +134,16 @@ export type InspectionSessionTabState =
       pinned: boolean;
       /** The accepted Run, from acceptance; immutable once it ended (ADR-0180). */
       execution: QueryRunExecution;
-      /** A succeeded Run's delivered evidence; `null` before and for any other end. */
+      /** A succeeded Run's delivered Results; `null` before and for any other end. */
       run: QueryRun | null;
+      /**
+       * The Run Evidence the Run delivered (ADR-0181 decision 1): beside a
+       * succeeded Run's Results (`run.evidence`, the same object), or alone
+       * for a failed or canceled Run that left some; `null` before the Run
+       * ended and when it left none (a planning failure, Worker loss, a
+       * cancel before it started).
+       */
+      evidence: RunEvidence | null;
       /** Exact producer captured with this Run, independent of later Session state. */
       producer: WorkerPresentationBinding | null;
     });

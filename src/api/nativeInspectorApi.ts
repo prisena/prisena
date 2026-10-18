@@ -28,6 +28,7 @@ import type {
   OpenAttemptPhase,
   OpenAttemptSnapshot,
   QueryRun,
+  RunEvidence,
   RunInput,
   RemoteGuardStrength,
   RunTargetBinding,
@@ -75,8 +76,8 @@ import {
   FormatJobFailure,
   claimFormatJobBinaryResult,
   claimFormatJobResult,
+  claimFormatJobSegmentedResult,
   cancelFormatJob,
-  discardFormatJobResult,
   closeFormatSession,
   dispatchFormatGeneration,
   dispatchFormatOperation,
@@ -87,18 +88,31 @@ import {
   tauriJobChannel,
   type FormatDispatchResponse,
   type FormatAckDisposition,
+  type FormatEvidenceInterruption,
+  type FormatEvidenceSink,
+  type FormatEvidenceStop,
   type FormatJobChannelFactory,
+  type FormatJobOutcome,
   type FormatJobReading,
   type FormatOperationTransport,
   type PublishedGenerationBinding,
 } from "./formatOperation";
-import { QueryCanceledError, queryJobReading, type QueryCancelDisposition, type QueryOperationObserver } from "./queryOperation";
+import {
+  QueryCanceledError,
+  QueryFailedWithEvidence,
+  QueryReleasedError,
+  queryJobReading,
+  type QueryCancelDisposition,
+  type QueryOperationObserver,
+} from "./queryOperation";
+import { RunEvidenceReader, type RunEvidenceExpectation } from "./runEvidence";
 import {
   enabledPluginPerformanceContext,
   measurePluginPerformance,
   observePluginPerformance,
   pluginPerformanceNow,
   safePluginPerformanceId,
+  openPluginPayloadPerformance,
   withPluginPayloadPerformance,
   type PluginPayloadPerformance,
   type PluginPerformanceContext,
@@ -191,6 +205,47 @@ interface QueryRecord {
   cancelPromise: Promise<FormatAckDisposition> | null;
   cancelStartedAt: number | null;
   cancelControlRecorded: boolean;
+  /**
+   * `running` until the Job's terminal event, then `claiming` while its
+   * Results and Run Evidence are fetched (ADR-0181 decision 5). The Session
+   * starts no other Run until the claim settles (#654 D1).
+   */
+  phase: "running" | "claiming";
+  /**
+   * How the reader stopped the claim: a cancel keeps what arrived, closing
+   * the Run Tab releases the Job, fetching nothing more and publishing
+   * nothing (#654 D9).
+   */
+  stop: FormatEvidenceStop | null;
+}
+
+/** Whether the Query's Run ended and its claim is under way; read afresh after an await. */
+function claiming(record: QueryRecord): boolean {
+  return record.phase === "claiming";
+}
+
+/** Why a claim's delivery stopped short, as a Run's evidence states it. */
+function evidenceStop(why: FormatEvidenceInterruption) {
+  if (why.kind === "stopped") return { kind: "canceled" } as const;
+  return {
+    kind: "interrupted",
+    reason: why.kind === "invalid" ? "chunkInvalid"
+      // The Host maps a lost Worker to its epoch failure.
+      : why.code === "workerEpochFailed" ? "workerStopped" : "chunkUnavailable",
+  } as const;
+}
+
+/** A Run's segment reader as the format-neutral claim feeds it. */
+function evidenceSink(reader: RunEvidenceReader): FormatEvidenceSink<RunEvidence> {
+  return {
+    // A geometry no chunk can follow reads as nothing to fetch, which the
+    // claim refuses as an invalid segment.
+    bytes: reader.readable ? reader.bytes : 0,
+    chunks: reader.chunks,
+    chunk: (bytes) => reader.chunk(bytes),
+    complete: () => reader.complete(),
+    interrupted: (why) => reader.stopped(evidenceStop(why)),
+  };
 }
 
 interface WorkspaceCache {
@@ -1207,71 +1262,137 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         cancelPromise: null,
         cancelStartedAt: null,
         cancelControlRecorded: false,
+        phase: "running",
+        stop: null,
+      };
+      const targetBinding: RunTargetBinding = runTargetBindingForOverview(owner.overview);
+      const declaresQuery = producerModule(owner).descriptor.capabilities.includes("query");
+      // The segment's head restates the accepted statement, the Session's
+      // Revision and the Run Input; a segment of another Run is refused.
+      const reader = (runId: string, engineVersion: string, envelope: RunEvidenceExpectation["envelope"]) =>
+        new RunEvidenceReader({
+          origin: "native", runId, sql, targetRevision: targetBinding.sourceRevision,
+          captureProfile: input.captureProfile, engineVersion, envelope,
+        });
+      /**
+       * A failed or canceled Run's evidence-only result: its envelope and
+       * segment, claimed once; `null` when it cannot be read or the Run Tab
+       * released it. The Run then ends as its Worker reported it.
+       */
+      const claimLeftEvidence = async (jobId: string): Promise<RunEvidence | null> => {
+        active.phase = "claiming";
+        // The Run's state is already known: from here it settles as its
+        // Worker reported it, whatever happens to that Worker (#654 Q5).
+        if (active.stop !== "release") observer?.onDelivering?.();
+        try {
+          const claimed = await claimFormatJobSegmentedResult(jobId, {
+            results: false,
+            decode(result) {
+              const queryRun = result.queryRun;
+              if (queryRun === undefined || queryRun.runId !== result.workerJobId || queryRun.resultCoverage !== undefined) {
+                throw new Error("Query Run envelope does not name this Job's evidence");
+              }
+              if (!declaresQuery) throw new Error("This plugin does not provide Query results");
+              if (queryRun.engine.version.availability !== "available") {
+                throw new Error("Query Run envelope names no engine version");
+              }
+              return { queryRun, engineVersion: queryRun.engine.version.version };
+            },
+            evidence: ({ queryRun, engineVersion }, result) => evidenceSink(reader(result.workerJobId, engineVersion, queryRun)),
+            stopped: () => active.stop,
+          }, transport, performanceContext);
+          // Released: the Run Tab closed and nothing it left is read.
+          return claimed?.evidence ?? null;
+        } catch {
+          // Unreadable evidence leaves the Run as its Worker reported it.
+          return null;
+        }
       };
       queries.set(sessionId, active);
       let settlement: "completed" | "canceled" | "failed" = "failed";
       try {
-        const targetBinding: RunTargetBinding = runTargetBindingForOverview(owner.overview);
         const startedAt = now();
-        const outcome = await runFormatJob(
-          (events) => dispatchFormatQuery(functionId, owner.handle, {
-            sql, captureProfile: input.captureProfile,
-          } satisfies QueryRequestV1, events, transport),
-          {
-            channel, performance: performanceContext,
-            onJob(jobId) {
-              active.jobId = jobId;
-              if (active.cancelRequested) requestQueryCancel(active);
-              active.resolveJobReady(jobId);
-              observer?.onAccepted?.(jobId);
+        let outcome: FormatJobOutcome;
+        try {
+          outcome = await runFormatJob(
+            (events) => dispatchFormatQuery(functionId, owner.handle, {
+              sql, captureProfile: input.captureProfile,
+            } satisfies QueryRequestV1, events, transport),
+            {
+              channel, performance: performanceContext,
+              onJob(jobId) {
+                active.jobId = jobId;
+                if (active.cancelRequested) requestQueryCancel(active);
+                active.resolveJobReady(jobId);
+                observer?.onAccepted?.(jobId);
+              },
+              onReading(reading) {
+                const progress = queryJobReading(reading);
+                if (progress) observer?.onProgress(progress);
+              },
             },
-            onReading(reading) {
-              const progress = queryJobReading(reading);
-              if (progress) observer?.onProgress(progress);
-            },
-          },
-        );
+          );
+        } catch (error) {
+          if (!(error instanceof FormatJobFailure) || error.jobId !== active.jobId) throw error;
+          // A failed or canceled Run that kept partial evidence leaves it to
+          // claim (ADR-0181 decision 3): its state is the Worker's, and its
+          // plan phases and metrics are read as a succeeded Run's are.
+          const evidence = error.resultAvailable ? await claimLeftEvidence(error.jobId) : null;
+          if (error.state === "canceled") throw new QueryCanceledError(evidence);
+          throw evidence ? new QueryFailedWithEvidence(error, evidence) : error;
+        }
         // A cancel that reached the Query after its Results were in stopped
         // only its capture: the Worker kept the Run Succeeded, and so does
         // the Workbench (ADR-0180 decision 11, #653 Q8).
         const durationMs = Math.max(0, Math.round(now() - startedAt));
-        const declaresQuery = producerModule(owner).descriptor.capabilities.includes("query");
-        const claimed = await claimFormatJobBinaryResult(outcome.jobId, (payload, result) => {
-          const queryRun = result.queryRun;
-          if (queryRun === undefined || queryRun.runId !== result.workerJobId) {
-            throw new Error("Query Run envelope does not name this Job");
-          }
-          if (!declaresQuery) throw new Error("This plugin does not provide Query results");
-          // The Worker restates the accepted statement and Session Revision; a
-          // result computed for another Job, statement or Revision is refused.
-          return withPluginPayloadPerformance(
-            performanceContext && { context: performanceContext, jobId: outcome.jobId },
-            (performance) => {
-              const decoded = decodeQueryRunPayload(payload, {
+        active.phase = "claiming";
+        // The header's projection and the Run built from it are one model
+        // reading, though the segment's delivery comes between them.
+        const payloadScope = openPluginPayloadPerformance(
+          performanceContext && { context: performanceContext, jobId: outcome.jobId });
+        try {
+          const claimed = await claimFormatJobSegmentedResult(outcome.jobId, {
+            results: true,
+            decode(result) {
+              const queryRun = result.queryRun;
+              if (queryRun === undefined || queryRun.runId !== result.workerJobId) {
+                throw new Error("Query Run envelope does not name this Job");
+              }
+              if (!declaresQuery) throw new Error("This plugin does not provide Query results");
+              // The Worker restates the accepted statement and Session Revision; a
+              // result computed for another Job, statement or Revision is refused.
+              const frame = decodeQueryRunPayload(result.payload, {
                 runId: result.workerJobId,
                 sql,
                 targetRevision: targetBinding.sourceRevision,
-              }, "native", performance);
-              return measurePluginPerformance(performance, "pluginModel", () => queryRunFromPayload(decoded, {
-                runId: outcome.jobId,
-                durationMs,
-                sql,
-                targetBinding,
-                providerId: owner.worker.workerGroupId,
-                settings: queryRun.settings,
-                resources: queryRun.resources,
-              }, result.encodedPayloadBytes));
+              }, payloadScope.sample);
+              return { frame, queryRun, bytes: result.encodedPayloadBytes };
             },
-          );
-        }, transport, performanceContext);
-        settlement = "completed";
-        return claimed.value;
-      } catch (error) {
-        // A failed or canceled Run's partial Run Evidence is not read yet:
-        // release it rather than leave it staged until it expires.
-        if (error instanceof FormatJobFailure && error.resultAvailable) {
-          void discardFormatJobResult(error.jobId, transport).catch(() => undefined);
+            evidence: ({ frame, queryRun }, result) => evidenceSink(reader(result.workerJobId, frame.header.engineVersion, queryRun)),
+            stopped: () => active.stop,
+            // The Results decoded: from here its Worker's loss no longer
+            // fails the Run (#654 Q5); a refused acknowledgement still does.
+            onDelivering: () => observer?.onDelivering?.(),
+          }, transport, performanceContext);
+          settlement = "completed";
+          // The Run Tab closed: the Job was released and nothing of it is
+          // published; the Run ends Succeeded, a record only (#654 D9).
+          if (claimed === null) throw new QueryReleasedError(outcome.jobId, durationMs);
+          const { frame, queryRun, bytes } = claimed.value;
+          return measurePluginPerformance(payloadScope.sample, "pluginModel", () => queryRunFromPayload(frame, {
+            runId: outcome.jobId,
+            durationMs,
+            sql,
+            targetBinding,
+            providerId: owner.worker.workerGroupId,
+            settings: queryRun.settings,
+            resources: queryRun.resources,
+            evidence: claimed.evidence,
+          }, bytes));
+        } finally {
+          payloadScope.close();
         }
+      } catch (error) {
         if (error instanceof FormatJobFailure && error.state === "canceled") {
           settlement = "canceled";
           throw new QueryCanceledError();
@@ -1295,6 +1416,12 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     async cancelQuery(sessionId: string, attemptId: string): Promise<QueryCancelDisposition> {
       const active = queries.get(sessionId);
       if (!active || active.attemptId !== attemptId) return "notRegistered";
+      // The Run ended: a cancel now stops only its evidence's delivery, which
+      // keeps what arrived (ADR-0181 decision 5). Nothing reaches the Host.
+      if (active.phase === "claiming") {
+        active.stop ??= "keep";
+        return "accepted";
+      }
       active.cancelStartedAt ??= pluginPerformanceNow(active.performanceContext);
       const controlStartedAt = active.cancelStartedAt;
       const recordControl = (accepted: boolean) => {
@@ -1317,7 +1444,22 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       }
       const accepted = queryCancelAccepted(await pending);
       recordControl(accepted);
+      if (!accepted && claiming(active) && queries.get(sessionId) === active) {
+        // Too late for the execution, in time for its delivery.
+        active.stop ??= "keep";
+        return "accepted";
+      }
       return accepted ? "accepted" : "tooLate";
+    },
+
+    /**
+     * The Run's Tab closed (ADR-0180 decision 6): whatever the Query's phase,
+     * its claim fetches nothing more and discards the Job's result instead
+     * of acknowledging it (ADR-0181 decision 5, #654 D9).
+     */
+    releaseQuery(sessionId: string, attemptId: string): void {
+      const active = queries.get(sessionId);
+      if (active?.attemptId === attemptId) active.stop = "release";
     },
   };
 }

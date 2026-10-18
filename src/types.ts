@@ -28,18 +28,19 @@ import type {
   DocumentPageDescriptor,
   DocumentLinkTarget,
   InspectionDocument,
-  PlanEvidence as WirePlanEvidence,
-  PlanEvidenceLimits,
   RemoteReadSummary,
   ResultColumn,
   ArrowBatchSummary,
   QueryRunCoverage,
   QuerySettingsSnapshotV1,
   QueryResourceSnapshotV1,
+  QueryCaptureOutcomeV1,
   QueryCaptureProfileV1,
   RuntimeMetricsCapture,
   RunEvidenceRecordV1,
   RunPlanArtifactV1,
+  RunPlanEvidenceLimitsV1,
+  RunPlanProducerV1,
   ObservedEngineOption,
   DocumentRowsAnnotation,
   WorkerPresentationBinding,
@@ -93,29 +94,40 @@ export type {
   DocumentValue,
   DocumentValueKind,
   InspectionDocument,
+  MetricCategoryV1 as MetricCategory,
+  MetricLabelV1 as MetricLabel,
+  MetricTypeV1 as MetricType,
   ObservedEngineOption,
-  PlanArtifact,
+  ObservedValueV1 as ObservedValue,
   PlanCompleteness,
-  PlanEvidenceLimits,
-  PlanMetricLabel,
-  PlanMetricUnit,
-  PlanNodeAttribute,
-  PlanNodeShortfall,
-  PlanNodeShortfallKind,
-  PlanPhase,
   PlanPhaseFamily,
-  PlanProducer,
-  PlanProjection,
-  PlanProjectionEdge,
-  PlanProjectionNode,
+  QueryCaptureIncompleteReasonV1,
+  QueryCaptureNotKeptReasonV1,
+  QueryCaptureOutcomeV1,
   QueryCaptureProfileV1,
+  QueryEvidenceBudgetV1,
   QueryRunCoverage,
+  RatioMergeStrategyV1 as RatioMergeStrategy,
   RawPlanEvidence,
   RemoteReadLimitingAxis,
   RemoteReadSummary,
   ResultColumn,
-  RunMetric,
+  // A Run's plan phases as its Run Evidence segment delivers them (ADR-0181
+  // decision 3), under the Workbench's names: operator graph v2, whose nodes
+  // carry no metrics and, on the Executed phase, name their operator instance.
+  RunPlanArtifactV1 as PlanArtifact,
+  RunPlanEvidenceLimitsV1 as PlanEvidenceLimits,
+  RunPlanNodeAttributeV1 as PlanNodeAttribute,
+  RunPlanNodeShortfallKindV1 as PlanNodeShortfallKind,
+  RunPlanNodeShortfallV1 as PlanNodeShortfall,
+  RunPlanPhaseV1 as PlanPhase,
+  RunPlanProducerV1 as PlanProducer,
+  RunPlanProjectionEdgeV1 as PlanProjectionEdge,
+  RunPlanProjectionNodeV1 as PlanProjectionNode,
+  RunPlanProjectionV1 as PlanProjection,
   RuntimeMetricsCapture,
+  SummaryRuleV1 as SummaryRule,
+  SummaryValueV1 as SummaryValue,
   WorkerPresentationBinding,
   WorkspaceEntry,
   WorkspaceEntryPage,
@@ -178,19 +190,83 @@ export type RemoteReadOperation =
 export type SessionResourceReportState = "current" | "lastReported" | "notReported";
 
 export type RunEvidenceHead = Extract<RunEvidenceRecordV1, { record: "head" }>;
+/** One Operator Instance of a Run's executed graph (ADR-0181 decision 6). */
 export type RunEvidenceOperator = Extract<RunEvidenceRecordV1, { record: "operator" }>;
+/** One Metric Observation, exactly as the engine exposed it (ADR-0181 decision 7). */
 export type RunEvidenceObservation = Extract<RunEvidenceRecordV1, { record: "observation" }>;
+/** One Metric Summary, merged by the Worker with the engine's own rule (ADR-0181 decision 8). */
 export type RunEvidenceSummary = Extract<RunEvidenceRecordV1, { record: "summary" }>;
 export type RunEvidenceEnd = Extract<RunEvidenceRecordV1, { record: "end" }>;
 
-/** Frontend delivery state over generated records, never a second wire schema. */
-export interface RunEvidence {
+/**
+ * One whole Run Evidence segment as its decoder admitted it: generated
+ * records only, never a second wire schema. A Run Tab holds the
+ * {@link RunEvidence} made from it.
+ */
+export interface RunEvidenceSegment {
   readonly head: RunEvidenceHead;
   readonly planPhases: readonly RunPlanArtifactV1[];
   readonly operators: readonly RunEvidenceOperator[];
   readonly observations: readonly RunEvidenceObservation[];
   readonly summaries: readonly RunEvidenceSummary[];
   readonly end: RunEvidenceEnd;
+}
+
+/**
+ * Why the Workbench stopped a Run Evidence segment's delivery before it all
+ * arrived (ADR-0181 decision 5; #654 Q5): its capture then reads `notKept`
+ * (`deliveryInterrupted`), whatever the Worker stated.
+ */
+export type RunEvidenceInterruption =
+  /** The Worker stopped before every chunk arrived. */
+  | "workerStopped"
+  /** A chunk could not be fetched: refused, expired or no longer held. */
+  | "chunkUnavailable"
+  /** A chunk, or a record it completed, failed validation. */
+  | "chunkInvalid";
+
+/**
+ * A Run's evidence as the Workbench holds it (ADR-0181 decision 1): what its
+ * Run Evidence segment delivered — the plan phases that arrived complete
+ * and, when the capture kept them and every one arrived, its Operator
+ * Instances, Metric Observations and Metric Summaries — with what became of
+ * its metrics capture. A succeeded Run's lies beside its Results, a failed
+ * or canceled Run's alone. Immutable: the Run Tab holds it, Editor Windows
+ * project the owner's copy and closing the Tab releases it.
+ */
+export interface RunEvidence {
+  readonly origin: "native" | "browserMock";
+  /**
+   * The Run's Capture Outcome (ADR-0180 decision 10): its envelope's, or
+   * `notKept` stated by the Workbench — `deliveryInterrupted` when delivery
+   * stopped short, `canceledWhileKeeping` when the reader canceled it. It
+   * never changes the Run's state.
+   */
+  readonly capture: QueryCaptureOutcomeV1;
+  /**
+   * Why the segment's delivery stopped short, whenever it was interrupted
+   * (not by the reader's cancel): the capture then reads `notKept`
+   * (`deliveryInterrupted`), unless it had kept nothing to lose — metrics
+   * off, or a capture the Worker already did not keep — when it stands and
+   * this alone says why phases are missing. `null` for a whole delivery.
+   */
+  readonly interruption: RunEvidenceInterruption | null;
+  readonly plan: PlanEvidence;
+  /**
+   * The Run's metrics, exactly when its capture kept them (complete,
+   * incomplete or partial) and they all arrived: every observation whole,
+   * never a subset.
+   */
+  readonly metrics: RunMetricsEvidence | null;
+}
+
+/** A Run's metrics, as its segment delivered them; no other figure is derived. */
+export interface RunMetricsEvidence {
+  /** In the deterministic pre-order of the executed graph; `operators[n].instance === n`. */
+  readonly operators: readonly RunEvidenceOperator[];
+  /** By instance, then by position in that instance's MetricsSet; repeats are kept. */
+  readonly observations: readonly RunEvidenceObservation[];
+  readonly summaries: readonly RunEvidenceSummary[];
 }
 
 /**
@@ -394,38 +470,25 @@ export interface OpeningTarget {
   replay: OpeningReplay | null;
 }
 
-export type PlanEvidenceDiagnostic =
-  | { code: "invalidStructuredEnvelope" }
-  | { code: "invalidPlanLimits" }
-  | { code: "lossyStructuredEnvelope" }
-  | { code: "droppedArtifact"; artifactIndex: number }
-  | { code: "lossyArtifact"; artifactIndex: number }
-  | {
-      code: "droppedProjection";
-      artifactIndex: number;
-      projectionIndex: number;
-    }
-  | {
-      code: "lossyProjection";
-      artifactIndex: number;
-      projectionIndex: number;
-    }
-  | { code: "noReadablePlanEvidence" };
-
 /**
- * The plan evidence a Run presents: the Worker's `PlanEvidence` as its Query
- * header restated it, held to its own stated limits, plus where it came from
- * and what the frontend could read of it. `origin`, `contract` and the
- * diagnostics are assigned here, never by the Worker.
+ * The plan phases a Run delivered (ADR-0181 decision 3), as its segment's
+ * head and `planPhase` records state them: each phase arrived whole and
+ * passed its decoder, or it is not here. A phase the segment holds that did
+ * not arrive is unavailable, never guessed: `artifacts` is shorter than
+ * `expectedPhases`.
  */
-export type PlanEvidence = Omit<WirePlanEvidence, "limits" | "schemaVersion"> & {
-  schemaVersion: 1;
-  origin: "native" | "browserMock";
-  contract: "structured" | "legacyText" | "unavailable";
-  limits: PlanEvidenceLimits | null;
-  /** Frontend validation outcomes; never backend capture evidence. */
-  normalizationDiagnostics?: PlanEvidenceDiagnostic[];
-};
+export interface PlanEvidence {
+  readonly origin: "native" | "browserMock";
+  /** The engine that drew the phases; `null` when the segment's head never arrived. */
+  readonly producer: RunPlanProducerV1 | null;
+  readonly limits: RunPlanEvidenceLimitsV1 | null;
+  /** The head's evidence-scope warnings. */
+  readonly warnings: readonly string[];
+  /** The phases that arrived complete, in the executor's order. */
+  readonly artifacts: readonly RunPlanArtifactV1[];
+  /** The phases every segment holds: the executor's four. */
+  readonly expectedPhases: number;
+}
 
 /**
  * What a Run read. A Run Tab is decoupled from the Session that produced it, so
@@ -448,10 +511,11 @@ export interface QueryFailure {
 }
 
 /**
- * One immutable Query Run, the same for every plugin (ADR-0155): the
- * Workbench's envelope facts, the engine evidence the Worker restated in the
- * result header, and the retained rows as an Arrow table. A Run is renderable
- * after its Worker or Session is gone and holds no live lease.
+ * One succeeded Query Run's delivered Results, the same for every plugin
+ * (ADR-0155): the Workbench's envelope facts, what the Results header
+ * restated, the retained rows as an Arrow table, and the Run Evidence its
+ * segment delivered beside them (ADR-0181). A Run is renderable after its
+ * Worker or Session is gone and holds no live lease.
  */
 export interface QueryRun {
   readonly runId: string;
@@ -466,7 +530,8 @@ export interface QueryRun {
   /** The producing plugin; null for a producer-less Browser Mock or test Session. */
   readonly providerId: string | null;
   readonly engineVersion: string;
-  readonly planEvidence: PlanEvidence;
+  /** Its Run Evidence; the Run Tab holds the same object. */
+  readonly evidence: RunEvidence;
   readonly columns: readonly ResultColumn[];
   readonly batches: readonly ArrowBatchSummary[];
   readonly totalRows: number;
@@ -945,13 +1010,15 @@ export type RunRoute =
  * or canceled — has none, and its page states its outcome instead.
  */
 export interface RunAddresses {
-  /** The Run delivered evidence its page reads. */
+  /** The Run delivered Results or Run Evidence its page reads. */
   readonly delivered: boolean;
+  /** It delivered Results: Results has its Rows. A failed or canceled Run's say why it has none. */
+  readonly results: boolean;
   /** It retained batch summaries: Results has its Batches. */
   readonly batches: boolean;
-  /** The plan phases it retained, in the engine's order: each phase's id and its engine name. */
+  /** The plan phases its Run Evidence delivered, in the engine's order: each phase's id and its engine name. */
   readonly phases: readonly { readonly id: string; readonly name: string }[];
-  /** It captured metrics: Profile has its Operators and Observations. */
+  /** Its capture kept metrics: Profile has its Operators and Observations. */
   readonly profile: boolean;
 }
 
@@ -1123,8 +1190,13 @@ export interface InspectionSessionBinding {
   route: InspectionRoute;
   /** The Session's document, its projected pages and this Tab's windows. */
   document: DocumentSessionView;
-  /** A succeeded Run's delivered evidence, owned by its Run Tab. */
+  /** A succeeded Run's delivered Results, owned by its Run Tab. */
   runSnapshot?: QueryRun | null;
+  /**
+   * The Run Evidence its Run delivered, owned by its Run Tab (ADR-0181):
+   * a succeeded Run's (its Results' own), or a failed or canceled Run's.
+   */
+  runEvidence?: RunEvidence | null;
   /** The accepted Run a Run Tab holds, whatever its state. */
   runExecution?: QueryRunExecution | null;
   /** The addresses this Run's own evidence offers its page (ADR-0182). */

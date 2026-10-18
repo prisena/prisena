@@ -20,8 +20,11 @@ import { parquetDocument } from "./documentFixtures";
  * terminal event on the dispatch's Channel (`submitted` before the dispatch
  * replies, the rest on later turns), results are fetched as framed raw
  * responses and acknowledged, retained projections answer synchronously with
- * the same framing. Every command and its arguments are kept in order so a
- * test can assert the exact wire the frontend produced.
+ * the same framing. A Query's Run Evidence segment is served after its result
+ * by ordinal, 1 MiB a chunk, each once and in order (ADR-0181); a failed or
+ * canceled Query that left evidence says so on its terminal event and serves
+ * an empty Results object beside it. Every command and its arguments are kept
+ * in order so a test can assert the exact wire the frontend produced.
  */
 
 export type FakeHostCall = { command: string; args: Record<string, unknown> | undefined };
@@ -159,7 +162,26 @@ export interface FakeJobOutcome {
   progress?: Array<Partial<FakeReading>>;
   /** Keep the Job running after its progress until `release` or a cancel. */
   hold?: boolean;
+  /** A Query's Run Evidence segment, fetched by ordinal after its result. */
+  evidence?: Uint8Array;
+  /**
+   * A failed or canceled Query left its evidence to claim: its terminal
+   * event states `resultAvailable`, and its result is an empty Results
+   * object beside the Run's envelope.
+   */
+  leavesEvidence?: boolean;
+  /** Refuse chunk `ordinal` with this Host refusal, as an expired result or a lost Worker would. */
+  refuseEvidenceChunk?: { ordinal: number; refusal: string };
+  /** Refuse every acknowledgement with this Host refusal. */
+  refuseAcknowledgement?: string;
+  /** Answer the acknowledgement with this disposition instead of `claimed`. */
+  acknowledgementDisposition?: "unavailable" | "discarded" | "notFound";
+  /** Refuse fetching the result with this Host refusal, as a Host that lost the Worker's epoch does. */
+  refuseResult?: string;
 }
+
+/** The Host's fixed evidence chunk size (ADR-0181). */
+const EVIDENCE_CHUNK_BYTES = 1024 * 1024;
 
 /** One nonterminal reading a `progress` event states. */
 export interface FakeReading {
@@ -211,6 +233,8 @@ export interface FakeHostScript {
   projection?(operationKey: string, sessionHandle: string, payload: unknown): unknown;
   /** Any other command; throw to reject it. */
   command?(command: string, args: Record<string, unknown> | undefined): unknown;
+  /** Awaited before chunk `ordinal` of a Job's segment is served, so a test can act mid-delivery. */
+  beforeEvidenceChunk?(jobId: string, ordinal: number): Promise<void> | void;
 }
 
 interface FakeJob {
@@ -226,6 +250,9 @@ interface FakeJob {
   terminal: boolean;
   fetched: boolean;
   acknowledged: boolean;
+  discarded: boolean;
+  /** The ordinals of the segment's chunks served so far, in order. */
+  chunks: number[];
   release(): void;
 }
 
@@ -309,9 +336,10 @@ export function createFakeHost(script: FakeHostScript) {
       await released;
     }
     await nextTurn();
-    if (job.canceled) push(job, { kind: "canceled", jobId: job.jobId });
+    const left = job.outcome.leavesEvidence ? { resultAvailable: true } : {};
+    if (job.canceled) push(job, { kind: "canceled", jobId: job.jobId, ...left });
     else if (job.outcome.failureCode !== undefined) {
-      push(job, { kind: "failed", jobId: job.jobId, code: job.outcome.failureCode, subject: "source" });
+      push(job, { kind: "failed", jobId: job.jobId, code: job.outcome.failureCode, subject: "source", ...left });
     } else push(job, { kind: "completed", jobId: job.jobId });
   }
 
@@ -327,7 +355,7 @@ export function createFakeHost(script: FakeHostScript) {
     const released = new Promise<void>((resolve) => { release = resolve; });
     const job: FakeJob = {
       jobId, kind, outcome, channel, events: [],
-      canceled: false, terminal: false, fetched: false, acknowledged: false, release,
+      canceled: false, terminal: false, fetched: false, acknowledged: false, discarded: false, chunks: [], release,
       openRequestId: ids.openRequestId ?? null,
       generationId: ids.generationId ?? null,
     };
@@ -341,8 +369,31 @@ export function createFakeHost(script: FakeHostScript) {
 
   const transport: FormatOperationTransport = async <T,>(command: string, args?: Record<string, unknown>): Promise<T> => {
     calls.push({ command, args });
+    const chunk = command === "fetch_format_job_result" ? request(args).evidenceChunk : undefined;
+    if (typeof chunk === "number") await script.beforeEvidenceChunk?.(String(request(args).jobId), chunk);
     return handle(command, args) as T;
   };
+
+  /** One chunk of a fetched result's segment, as the Host frames it. */
+  function evidenceChunk(job: FakeJob | undefined, ordinal: number): ArrayBuffer {
+    if (!job || !job.fetched || job.acknowledged || job.discarded) throw "formatPluginResultUnavailable";
+    if (ordinal !== job.chunks.length) throw '{"code":"requestConflict","subject":"evidence-chunk-order"}';
+    const refusal = job.outcome.refuseEvidenceChunk;
+    if (refusal?.ordinal === ordinal) throw refusal.refusal;
+    const segment = job.outcome.evidence ?? new Uint8Array();
+    const offset = ordinal * EVIDENCE_CHUNK_BYTES;
+    if (offset >= segment.byteLength) throw "formatPluginResultUnavailable";
+    const bytes = segment.subarray(offset, offset + EVIDENCE_CHUNK_BYTES);
+    job.chunks.push(ordinal);
+    return framedResponse({
+      workerJobId: job.outcome.workerJobId ?? job.jobId,
+      payloadKind: "binary",
+      payloadBytes: bytes.byteLength,
+      ordinal,
+      offset,
+      finalChunk: offset + bytes.byteLength === segment.byteLength,
+    }, bytes);
+  }
 
   function handle(command: string, args: Record<string, unknown> | undefined): unknown {
     switch (command) {
@@ -398,12 +449,17 @@ export function createFakeHost(script: FakeHostScript) {
       case "fetch_format_job_result": {
         const r = request(args);
         const job = jobs.get(String(r.jobId));
-        if (!job || !job.terminal || job.outcome.failureCode !== undefined || job.canceled) {
+        if (typeof r.evidenceChunk === "number") return evidenceChunk(job, r.evidenceChunk);
+        const ended = job !== undefined && (job.outcome.failureCode !== undefined || job.canceled);
+        if (!job || !job.terminal || job.discarded || (ended && !job.outcome.leavesEvidence)) {
           throw "formatPluginResultUnavailable";
         }
+        if (job.outcome.refuseResult !== undefined) throw job.outcome.refuseResult;
         job.fetched = true;
-        // Like the Host, the bytes are the Worker's: JSON text or a tabular frame.
-        const payload = job.outcome.privatePayloadBytes
+        // Like the Host, the bytes are the Worker's: JSON text or a tabular
+        // frame, and nothing beside the evidence a failed Query left.
+        const payload = ended ? new Uint8Array()
+          : job.outcome.privatePayloadBytes
           ?? new TextEncoder().encode(JSON.stringify(job.outcome.privatePayload ?? {}));
         return framedResponse({
           workerJobId: job.outcome.workerJobId ?? job.jobId,
@@ -417,6 +473,8 @@ export function createFakeHost(script: FakeHostScript) {
       case "acknowledge_format_job_result": {
         const job = jobs.get(String(request(args).jobId));
         if (!job || !job.fetched) throw '{"code":"ownerMismatch","subject":"result-not-fetched"}';
+        if (job.outcome.refuseAcknowledgement !== undefined) throw job.outcome.refuseAcknowledgement;
+        if (job.outcome.acknowledgementDisposition !== undefined) return { disposition: job.outcome.acknowledgementDisposition };
         job.acknowledged = true;
         if (job.kind === "opening") {
           handles += 1;
@@ -462,6 +520,7 @@ export function createFakeHost(script: FakeHostScript) {
       case "discard_format_job_result": {
         const job = jobs.get(String(request(args).jobId));
         if (!job) throw '{"code":"ownerMismatch","subject":"job"}';
+        job.discarded = true;
         return { disposition: "discarded" };
       }
       case "project_retained_format_evidence": {

@@ -1,21 +1,20 @@
 import { tableFromIPC, type Table } from "apache-arrow";
-import type { DocumentRowsHeaderV1, QueryRunResultHeaderV2, QuerySettingsSnapshotV1, QueryResourceSnapshotV1 } from "../generated/wire/types";
+import type { DocumentRowsHeaderV1, QueryRunResultHeaderV3, QuerySettingsSnapshotV1, QueryResourceSnapshotV1 } from "../generated/wire/types";
 import {
   validateDocumentRowsHeaderV1,
-  validateQueryRunResultHeaderV2,
+  validateQueryRunResultHeaderV3,
 } from "../generated/wire/validators";
 import type {
   ArrowBatchSummary,
   DocumentRowsWindow,
   ObservedEngineOption,
-  PlanEvidence,
   QueryRun,
   QueryRunCoverage,
   ResultColumn,
+  RunEvidence,
   RunTargetBinding,
   RemoteReadSummary,
 } from "../types";
-import { presentPlanEvidence } from "./planEvidence";
 import { checkDocumentPageDescriptor, DOCUMENT_BOUNDS } from "../formats/frontend/documentModel";
 import { freezeWire, utf8ByteLength, validateWire } from "./wire";
 import {
@@ -36,14 +35,16 @@ import {
  * ```
  *
  * The header is one closed JSON object whose Rust type (`prisena-model`'s
- * `QueryRunResultHeaderV2` or `DocumentRowsHeaderV1`) generated its validator;
+ * `QueryRunResultHeaderV3` or `DocumentRowsHeaderV1`) generated its validator;
  * this module adds only what the header's schema cannot state: agreement with
  * the Arrow body and with the request it answers. The body is decoded once
  * with `tableFromIPC` and kept as the immutable Arrow table the grid reads.
- * There is no per-format decoder.
+ * There is no per-format decoder. A Query Run's header describes its Results
+ * alone; its plan phases and metrics arrive in its Run Evidence segment
+ * (`./runEvidence`, ADR-0181).
  */
 
-export const QUERY_RUN_RESULT_SCHEMA = "prisena-query-run-result-v2";
+export const QUERY_RUN_RESULT_SCHEMA = "prisena-query-run-result-v3";
 export const DOCUMENT_ROWS_SCHEMA = "prisena-document-rows-v1";
 /** The host bound of one private result. */
 export const MAX_TABULAR_PAYLOAD_BYTES = 64 * 1024 * 1024;
@@ -199,7 +200,6 @@ export interface QueryRunHeader {
   readonly targetRevision: string;
   readonly tables: readonly string[];
   readonly engineVersion: string;
-  readonly planEvidence: PlanEvidence;
   readonly columns: readonly ResultColumn[];
   readonly batches: readonly ArrowBatchSummary[];
   readonly observedEngineOptions: readonly ObservedEngineOption[];
@@ -221,22 +221,20 @@ export interface QueryRunExpectation {
 export function decodeQueryRunPayload(
   payload: ArrayBuffer | Uint8Array,
   expected: QueryRunExpectation | null,
-  origin: PlanEvidence["origin"] = "native",
   performance?: PluginPayloadPerformance,
 ): TabularResult<QueryRunHeader> {
-  return withPluginPayloadPerformance(performance, (sample) => decodeQueryRunWithTiming(payload, expected, origin, sample));
+  return withPluginPayloadPerformance(performance, (sample) => decodeQueryRunWithTiming(payload, expected, sample));
 }
 
 function decodeQueryRunWithTiming(
   payload: ArrayBuffer | Uint8Array,
   expected: QueryRunExpectation | null,
-  origin: PlanEvidence["origin"],
   performance: PluginPayloadPerformance | undefined,
 ): TabularResult<QueryRunHeader> {
   const tabularTiming = performance && new TabularDecodeTiming(performance);
   try {
     const frame = decodeTabularFrameWithTiming(payload, MAX_TABULAR_PAYLOAD_BYTES, performance, tabularTiming);
-    const raw: QueryRunResultHeaderV2 = validateWire(frame.header, validateQueryRunResultHeaderV2,
+    const raw: QueryRunResultHeaderV3 = validateWire(frame.header, validateQueryRunResultHeaderV3,
       "Tabular result Query header", {}, performance && { ...performance, stage: "pluginValidate" });
     measurePhase(tabularTiming, () => {
       checkColumns(raw.columns, frame.table);
@@ -257,7 +255,6 @@ function decodeQueryRunWithTiming(
         targetRevision: raw.targetRevision,
         tables: raw.tables,
         engineVersion: raw.engineVersion,
-        planEvidence: presentPlanEvidence(raw.planEvidence, origin),
         columns: raw.columns,
         batches: raw.batches,
         observedEngineOptions: raw.observedEngineOptions,
@@ -270,7 +267,7 @@ function decodeQueryRunWithTiming(
   }
 }
 
-/** The Workbench's own facts of one delivered Run. */
+/** The Workbench's own facts of one delivered Run, and the Run Evidence delivered beside its Results. */
 export interface QueryRunEnvelope {
   readonly runId: string;
   readonly durationMs: number;
@@ -280,6 +277,7 @@ export interface QueryRunEnvelope {
   readonly remoteReadSummary?: RemoteReadSummary;
   readonly settings?: QuerySettingsSnapshotV1;
   readonly resources?: QueryResourceSnapshotV1;
+  readonly evidence: RunEvidence;
 }
 
 /** One immutable shared Run from a decoded Query frame. */
@@ -298,7 +296,7 @@ export function queryRunFromPayload(
     targetBinding: envelope.targetBinding,
     providerId: envelope.providerId,
     engineVersion: header.engineVersion,
-    planEvidence: header.planEvidence,
+    evidence: envelope.evidence,
     columns: header.columns,
     batches: header.batches,
     totalRows: header.coverage.totalRows,

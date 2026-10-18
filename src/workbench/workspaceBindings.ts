@@ -321,6 +321,7 @@ function sameSessionBinding(
     route: leftRoute,
     document: leftDocument,
     runSnapshot: leftRunSnapshot,
+    runEvidence: leftRunEvidence,
     runExecution: leftRunExecution,
     runAddresses: leftRunAddresses,
     producer: leftProducer,
@@ -334,6 +335,7 @@ function sameSessionBinding(
     route: rightRoute,
     document: rightDocument,
     runSnapshot: rightRunSnapshot,
+    runEvidence: rightRunEvidence,
     runExecution: rightRunExecution,
     runAddresses: rightRunAddresses,
     producer: rightProducer,
@@ -352,6 +354,7 @@ function sameSessionBinding(
     && leftRoute === rightRoute
     && leftDocument === rightDocument
     && leftRunSnapshot === rightRunSnapshot
+    && leftRunEvidence === rightRunEvidence
     && leftRunExecution === rightRunExecution
     && leftRunAddresses === rightRunAddresses
     && leftProducer === rightProducer

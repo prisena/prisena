@@ -1,24 +1,63 @@
 import { tableToIPC, type Table } from "apache-arrow";
+import { RUN_EVIDENCE_CHUNK_BYTES, RunEvidenceReader } from "../src/api/runEvidence";
 import { decodeQueryRunPayload, queryRunFromPayload } from "../src/api/tabularPayload";
-import type { QueryRun } from "../src/types";
-import { mockOverview, parquetDocument } from "./documentFixtures";
-import { mockExecutedSql, mockPlanEvidence } from "./planEvidenceFixtures";
+import type { FormatJobResultEnvelope } from "../src/generated/wire/types";
+import type { QueryRun, RunEvidence } from "../src/types";
+import { mockOverview, parquetDocument, type RecordedDocument } from "./documentFixtures";
+import { mockExecutedSql, mockRunEvidence } from "./planEvidenceFixtures";
 
 /**
- * Tabular fixtures for frontend tests. Rows always come from the frames the
- * real Parquet Worker recorded under `test-data/mock/documents/parquet/`
- * (decoded by the same decoder as native results); only plan-presentation
- * tests substitute the illustrative plan evidence of `planEvidenceFixtures.ts`.
+ * Tabular fixtures for frontend tests. Rows and Run Evidence always come
+ * from what the real Parquet Worker recorded under
+ * `test-data/mock/documents/parquet/` — the Results frame, its envelope and
+ * its Run Evidence segment — decoded by the same decoders as native results;
+ * only plan-presentation tests substitute the illustrative evidence of
+ * `planEvidenceFixtures.ts`.
  */
 
 /** The recorded Query frame's bytes. */
-export function recordedQueryBytes(): Uint8Array {
-  return parquetDocument.queryFrame();
+export function recordedQueryBytes(runtimeMetrics: "collect" | "off" = "collect"): Uint8Array {
+  return parquetDocument.queryFrame(runtimeMetrics);
 }
 
-const recordedQuery = decodeQueryRunPayload(recordedQueryBytes(), null, "native");
+/** One recorded Run's framed-result envelope, exactly as the Host framed it. */
+export function recordedQueryEnvelope(
+  recorded: RecordedDocument = parquetDocument,
+  runtimeMetrics: "collect" | "off" = "collect",
+): FormatJobResultEnvelope {
+  return recorded.queryEnvelope(runtimeMetrics) as FormatJobResultEnvelope;
+}
 
-/** The recorded Run exactly as its frame decoded, with a producer-less envelope. */
+/**
+ * One recorded Run's Run Evidence, read as a claim reads it: its segment fed
+ * in 1 MiB chunks (or `chunkBytes`) to the production reader, checked against
+ * its recorded envelope and Results header.
+ */
+export function recordedRunEvidence(
+  recorded: RecordedDocument = parquetDocument,
+  runtimeMetrics: "collect" | "off" = "collect",
+  chunkBytes = RUN_EVIDENCE_CHUNK_BYTES,
+): RunEvidence {
+  const header = decodeQueryRunPayload(recorded.queryFrame(runtimeMetrics), null).header;
+  const reader = new RunEvidenceReader({
+    origin: "native",
+    runId: header.runId,
+    sql: header.sql,
+    targetRevision: header.targetRevision,
+    captureProfile: { runtimeMetrics },
+    engineVersion: header.engineVersion,
+    envelope: recordedQueryEnvelope(recorded, runtimeMetrics).queryRun!,
+  });
+  const segment = recorded.queryEvidence(runtimeMetrics);
+  for (let offset = 0; offset < segment.byteLength; offset += chunkBytes) {
+    reader.chunk(segment.subarray(offset, offset + chunkBytes));
+  }
+  return reader.complete();
+}
+
+const recordedQuery = decodeQueryRunPayload(recordedQueryBytes(), null);
+
+/** The recorded Run exactly as its frame and segment decoded, with a producer-less envelope. */
 export const recordedQueryRun: QueryRun = queryRunFromPayload(recordedQuery, {
   runId: "run · 01JQ4Q7B",
   durationMs: 1_842,
@@ -30,13 +69,14 @@ export const recordedQueryRun: QueryRun = queryRunFromPayload(recordedQuery, {
     sourceAccess: { kind: "local" },
   },
   providerId: null,
+  evidence: recordedRunEvidence(),
 });
 
-/** A producer-less shared Run: recorded rows and batches, illustrative plan. */
+/** A producer-less shared Run: recorded rows and batches, illustrative plan and metrics. */
 export const mockQueryRun: QueryRun = Object.freeze({
   ...recordedQueryRun,
   sql: mockExecutedSql,
-  planEvidence: mockPlanEvidence,
+  evidence: mockRunEvidence,
 });
 
 /** Frame one header over one Arrow table, as the Worker's framing does. */

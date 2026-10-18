@@ -53,7 +53,7 @@ function runPage(
       runSnapshot: succeeded ? mockQueryRun : null,
       ui: { queryDraft: draft },
     }),
-    runAddresses: offeredRunAddresses(succeeded ? mockQueryRun : null),
+    runAddresses: offeredRunAddresses(succeeded ? mockQueryRun : null, succeeded ? mockQueryRun.evidence : null),
   };
 }
 

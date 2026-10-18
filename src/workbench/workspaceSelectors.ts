@@ -13,6 +13,7 @@ import type {
   QueryRun,
   QueryRunExecution,
   RunAddresses,
+  RunEvidence,
   RunTabCloseCandidate,
   SessionActions,
   SessionBusy,
@@ -52,6 +53,7 @@ export interface ProjectedInspectionSession {
   route: InspectionRoute;
   document: DocumentSessionView;
   runSnapshot: QueryRun | null;
+  runEvidence: RunEvidence | null;
   runExecution: QueryRunExecution | null;
   runAddresses: RunAddresses | null;
   producer: InspectionSessionBinding["producer"];
@@ -315,8 +317,9 @@ export function projectSessionState(
     route: tab.route,
     document,
     runSnapshot: tab.kind === "run" ? tab.run : null,
+    runEvidence: tab.kind === "run" ? tab.evidence : null,
     runExecution: tab.kind === "run" ? tab.execution : null,
-    runAddresses: tab.kind === "run" ? offeredRunAddresses(tab.run) : null,
+    runAddresses: tab.kind === "run" ? offeredRunAddresses(tab.run, tab.evidence) : null,
     producer: tab.kind === "run" ? tab.producer : session.overview.worker,
     query: projectSessionQuery(state, session),
     ui: {

@@ -214,12 +214,12 @@ displays and ordered labels stay verbatim. Plan-only projections use
 `prisena.operator-graph` version 2, one per phase, with no embedded metrics.
 The head and plan phases lie outside the per-Run budget and so have a total
 bound of their own: every string and collection in them has a static cap
-(the V2 header's identity, SQL and engine-version caps, 512-character plan
-identities, 4,096-character warnings and the plan maxima as lengths).
-Observations are independent of their nodes and metric limits. This schema
-and its generated validator are a foundation for the separate evidence
-segment. Current Query Jobs still emit the V2 result frame; capture, budget
-enforcement and segmented delivery have not yet adopted this contract.
+(the Results header's identity, SQL and engine-version caps, 512-character
+plan identities, 4,096-character warnings and the plan maxima as lengths).
+Observations are independent of their nodes. Every started Query writes one
+segment, and the Results frame (`prisena-query-run-result-v3`) carries no
+plan evidence: the WebView reads every plan phase and metric of a Run from
+its segment.
 
 Every reply passes its generated validator (`src/api/wire.ts`) and then the
 rules a schema cannot state, at its call site: UTF-8 byte bounds,
@@ -264,8 +264,21 @@ raw responses, one per 1 MiB chunk, each fetched once and in order; the Host
 verifies the joined segment against its reference and keeps none of it, and
 one acknowledgement settles both parts
 ([ADR-0181](decisions/0181-deliver-a-runs-complete-metric-evidence-to-the-workbench.md)).
-No current Query stages one yet. Requests carry private payloads as
-nested JSON objects. Cancellation, acknowledgement and discard remain
+Every started Query stages one; a failed or canceled Query that kept partial
+evidence leaves an evidence-only result, which its terminal event names
+(`resultAvailable`). Once a Query's Results decoded, a chunk refused,
+expired or invalid ends the delivery, and the Run keeps its Results and the
+plan phases that arrived whole but none of its observations (`notKept`,
+delivery interrupted); a cancel during delivery is `notKept` (canceled while
+keeping); closing the Run Tab discards the result, fetches nothing more and
+publishes nothing — the Run ends as its Worker reported it, a record only.
+The acknowledgement still decides, as ADR-0163 requires: a refused or
+unconfirmed acknowledgement fails the Run (a revoked source fences late
+results), except where the Worker was lost before it confirmed, when the
+Run installs without a receipt (#654 Q5). Every other result keeps the same
+strict rule: a result its decoder refused, or whose acknowledgement failed,
+is not installed (ADR-0163). Requests carry
+private payloads as nested JSON objects. Cancellation, acknowledgement and discard remain
 commands. The event vocabulary, the watch, the framing and when a Window
 forgets a settled Job are specified in the plugin guide's
 [Jobs and events](PLUGINS.md#jobs-and-events) and
@@ -377,7 +390,8 @@ frozen settings, row and byte bounds, cancellation and result encoding. The
 result is one framed payload, a JSON header followed by an Arrow IPC stream,
 delivered as the payload of one framed raw response (`fetch_format_job_result`)
 and decoded once by `src/api/tabularPayload.ts`; Data Preview rows use the
-same framing. The frontend renders every Run with one shared page whose
+same framing. Its plan phases and metrics follow as the Run Evidence
+segment, read chunk by chunk by `src/api/runEvidence.ts`. The frontend renders every Run with one shared page whose
 views are its addresses (ADR-0182): Results (Rows in the virtualized
 `ArrowGrid`, or the retained Arrow batch summaries), Plan (one retained phase)
 and Profile.
@@ -438,18 +452,19 @@ so it is visible in the Planned phase too, both physical phases draw the same
 instance, and the freezer marks its operator record `implicit`. Subquery
 inputs with one partition are left exactly as planned.
 DataFusion 55's named peak-memory metrics retain their byte unit; arbitrary
-operator gauges retain their native unit. Nodes optionally retain up to fourteen
-producer-measured shortfall kinds, each referencing at most sixteen retained
-projection warnings. Counts remain located on real artifact-local operators;
-unvisited subtree roots are lower bounds. Capture limits and the exact executed
-`Arc` are unchanged. [The plugin guide](PLUGINS.md#query-plan-evidence-and-shortfalls)
+operator gauges retain their native unit. A plan phase's nodes optionally
+retain up to eight producer-measured shortfall kinds, each referencing at most
+sixteen retained projection warnings; every kind names the projection's own
+graph or text, since a Run's metrics are never cut (ADR-0180 decision 14).
+Counts remain located on real artifact-local operators; unvisited subtree
+roots are lower bounds. The exact executed `Arc` is unchanged. [The plugin guide](PLUGINS.md#query-plan-evidence-and-shortfalls)
 states the bounds, warning-scope aggregation and Profile's key-metric reading.
 Expanded warning evidence scrolls separately at 128 CSS pixels; the focusable
 artifact scroll region preserves a 240-pixel minimum Map/Raw/Profile surface
 without changing the Dock's requested region sizes.
 
-ADR-0181's separate evidence path has two prerequisites, not yet called by
-current Query Jobs. `inventory_runtime_evidence` copies one actual graph's
+ADR-0181's evidence path rests on two steps the Worker's terminal capture
+calls. `inventory_runtime_evidence` copies one actual graph's
 identity, native labels, partitions and parent edges and retains the
 `MetricsSet` handles exposed at that moment, reading each instance's
 membership as the walk reaches it. It directly retains no strong
@@ -491,9 +506,12 @@ validates. Interrupted delivery may retain complete plan phases, fewer than
 four, after their plan-local checks; their runtime links remain unavailable
 without the complete operator records. A tracked Rust-emitted golden segment
 (`tests/fixtures/run-evidence-golden.ndjson`) is compared byte for byte by
-the Rust suite and decoded by the Bun suite. The current V2 payload and
-bounded metric capture above remain active until the Worker, transport and
-reader adopt these helpers.
+the Rust suite and decoded by the Bun suite. A claim feeds it chunk by chunk
+(`RunEvidenceReader`), checks the end record's counts and the Capture Outcome
+against the Run envelope, and keeps the result as the Run Tab's one Run
+Evidence: `src/workbench/runMetrics.ts` indexes its metrics by Operator
+Instance and reads each value exactly (a BigInt only for display
+arithmetic), and `src/workbench/runProfile.ts` says what Profile reads.
 
 ## Workspace, Session and Run lifetime
 
@@ -565,8 +583,13 @@ Workspace-wide number and its own Run Tab at once, queued or running with its
 Cancel, and the Tab keeps its outcome when it ends. A successful Run publishes a
 complete immutable Run into its Tab: common identity, provenance and coverage
 envelope plus the shared framed result, presented for every plugin by the
-shared Run page, its Properties and the Outline (ADR-0182). A failed or canceled Run keeps its own
-page, number and record; a submission refused before acceptance is not a Run
+shared Run page, its Properties and the Outline (ADR-0182). Its Run Evidence
+lives in one place, its Run Tab (`evidence`, the same object as the Run's):
+the Run page's views, the Outline and the offered addresses read it through
+`runEvidenceOf`, `offeredRunAddresses` and `runProfileReading`. A failed or
+canceled Run keeps its own page, number and record, and the partial evidence
+it left, when it left any: it offers Plan and Profile, and its Results say it
+has no rows; a submission refused before acceptance is not a Run
 and stays beside Run on the editor page. The Session's Current Run is its most
 recently accepted Run, whatever its state, retained separately even when its
 closed record ages out of the Runs menu; its Run Records (open Tabs and at
@@ -577,8 +600,10 @@ producer.
 
 Worker loss invalidates live scopes and late replies. File Tabs retain labelled
 last-delivered evidence and become lost; a queued or running Run fails as
-`workerLost` on its own Run Tab; delivered Runs remain readable without live
-Session I/O. Retry alone restores no File. Explicit Reopen obtains a fresh
+`workerLost` on its own Run Tab, unless its claim already passed the point of
+no return (its Results, or a failed or canceled Run's state, decoded): such a
+Run is delivering, and its claim settles it with what arrived; delivered Runs
+remain readable without live Session I/O. Retry alone restores no File. Explicit Reopen obtains a fresh
 Session carrying the SQL draft, the metrics checkbox and validated route intent,
 with an empty Runs menu, and links the old Session to it so the old Run pages'
 Edit SQL and Use this SQL reach the new editor. Open Latest creates a new
@@ -1029,7 +1054,8 @@ snapshot. A file renamed over the path leaves the Session on its object; an
 in-place rewrite that restores length and modification time evades the
 check. Evidence already retained remains attributable to its old Revision;
 live reads fail when the object changed in place. Query fully drains execution while
-retaining bounded rows, batches and plan evidence. Counts, captured collections
+retaining bounded rows and batches; its plan phases and metrics are its Run
+Evidence segment's, bounded by the per-Run budget. Counts, captured collections
 and unavailable/truncated evidence stay distinct.
 
 Source paths enter through native pickers or authorized discovery. The frontend

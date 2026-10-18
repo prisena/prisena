@@ -37,11 +37,15 @@
     },
     "RecordedQuery": {
       "additionalProperties": false,
-      "description": "The one Query the recorder ran against the recorded Session.",
+      "description": "The one Query statement the recorder ran against the recorded Session, once with runtime metrics collected and once with them off (ADR-0180 decision 9), so the Browser Mock replays either Run Input as recorded.",
       "properties": {
-        "file": {
-          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
-          "type": "string"
+        "collect": {
+          "$ref": "#/definitions/RecordedQueryRun",
+          "description": "The Run with runtime metrics collected, a newly opened file's default."
+        },
+        "off": {
+          "$ref": "#/definitions/RecordedQueryRun",
+          "description": "The same statement with metrics off: its plan phases alone."
         },
         "sql": {
           "maxLength": 4096,
@@ -50,8 +54,36 @@
         }
       },
       "required": [
-        "file",
+        "collect",
+        "off",
         "sql"
+      ],
+      "type": "object"
+    },
+    "RecordedQueryRun": {
+      "additionalProperties": false,
+      "description": "One Run of the recorded statement, claimed as the WebView claims one (ADR-0181 decision 2): its Results frame, the envelope the Host framed it with, and its whole Run Evidence segment.",
+      "properties": {
+        "envelope": {
+          "description": "The result's envelope (`FormatJobResultEnvelope`) as JSON: its Run envelope states the Capture Outcome and the segment's geometry.",
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "type": "string"
+        },
+        "evidence": {
+          "description": "The Run Evidence segment's bytes, its chunks joined in order.",
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "type": "string"
+        },
+        "file": {
+          "description": "The Results frame's bytes.",
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "envelope",
+        "evidence",
+        "file"
       ],
       "type": "object"
     },

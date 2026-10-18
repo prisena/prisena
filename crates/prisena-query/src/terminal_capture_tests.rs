@@ -253,16 +253,15 @@ fn settle(
         stop,
         spill: false,
     });
-    let segment_artifact = captured.segment_artifact;
     let output = planned.into_output(captured.artifact, None).unwrap();
     drop(context);
     let capture = captured.pending.finish(end, quiescence, budget_bytes, stop);
     runtime_stop.finish();
-    let prepared = match &output {
-        RunOutput::Succeeded(output) => &output.plan_evidence.artifacts[..3],
-        RunOutput::Ended(plan) => &plan.artifacts[..3],
+    let drawn = match &output {
+        RunOutput::Succeeded(output) => &output.plan_evidence.artifacts,
+        RunOutput::Ended(plan) => &plan.artifacts,
     };
-    let phases = [&prepared[0], &prepared[1], &prepared[2], &segment_artifact];
+    let phases = drawn.iter().collect::<Vec<_>>();
     let segment_phases = crate::segment_plan::run_plan_phases(&phases, &capture.executed_instances)
         .expect("the executor's four phases");
     Settled {
@@ -485,11 +484,12 @@ fn metrics_off_collects_nothing_and_keeps_every_phase() {
     assert!(settled.capture.runtime.is_none());
     assert!(settled.capture.executed_instances.is_empty());
     let executed = executed_phase(&settled.output);
+    assert!(!executed.raw.text.contains("output_rows"));
     assert!(
-        executed.projections[0]
+        settled.segment_phases[3].projections[0]
             .nodes
             .iter()
-            .all(|node| node.metrics.is_empty())
+            .all(|node| node.operator_instance_id.is_none())
     );
 }
 

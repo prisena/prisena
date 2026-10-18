@@ -49,7 +49,7 @@ function runPage(calls: string[], execution = runExecution(), tabId = "run-tab")
       tab: runTabBinding(execution.runId, { tabId, route, execution }),
       runSnapshot: succeeded ? mockQueryRun : null,
     }),
-    runAddresses: offeredRunAddresses(succeeded ? mockQueryRun : null),
+    runAddresses: offeredRunAddresses(succeeded ? mockQueryRun : null, succeeded ? mockQueryRun.evidence : null),
     actions: recordingActions(calls),
   };
 }

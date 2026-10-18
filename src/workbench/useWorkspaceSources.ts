@@ -41,7 +41,13 @@ import {
   type SessionOpenPlacement,
 } from "./workspaceState";
 import type { WorkspaceDispatch } from "./useWorkspaceReducer";
-import { cancelSessionQuery, executeSessionQuery, SELECT_ALL_SQL, sessionQuerySettled } from "./queryExecution";
+import {
+  cancelSessionQuery,
+  executeSessionQuery,
+  releaseSessionQuery,
+  SELECT_ALL_SQL,
+  sessionQuerySettled,
+} from "./queryExecution";
 import { runStateIsPending } from "./runRecords";
 import { notePriorSqlDraft } from "../components/sql-editor/sqlDraftHistory";
 import { isRequestableCallability, useFormatCapabilities } from "../formats/frontend";
@@ -855,7 +861,9 @@ export function useWorkspaceSources({
 
   /**
    * Cancel a queued or running Run and close its Tab (ADR-0180 decision 6),
-   * after the reader confirmed. A late cancel still closes it. The Session's
+   * after the reader confirmed. A late cancel still closes it, and a Run
+   * whose result is being claimed stops fetching it, releases its Job and
+   * publishes nothing of it (ADR-0181 decision 5, #654 D9). The Session's
    * last Tab waits for the Run to settle, then closes the Session.
    */
   const closeRunningRunTab = useCallback(async (tabId: string) => {
@@ -866,6 +874,10 @@ export function useWorkspaceSources({
       return;
     }
     const sessionId = tab.sessionId;
+    // Nobody will read what the Run leaves: its claim fetches nothing more
+    // and publishes nothing. Released first, so the cancel below can never
+    // turn the closed Tab's Run into a kept, canceled-while-keeping one.
+    releaseSessionQuery(workspaceRef.current, sessionId, tab.execution.runId);
     await cancelSessionQuery(workspaceRef, dispatch, sessionId, tabId);
     if (sessionTabReferenceCount(workspaceRef.current, sessionId) > 1) {
       dispatch({ type: "tab/close", tabId, cancelingRun: true });

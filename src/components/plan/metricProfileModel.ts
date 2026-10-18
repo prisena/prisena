@@ -1,12 +1,26 @@
 import type {
-  PlanMetricLabel,
-  PlanMetricUnit,
-  PlanProjection,
-  PlanProjectionNode,
-  RunMetric,
+  MetricLabel,
+  RunEvidenceObservation,
+  RunEvidenceOperator,
+  RunMetricsEvidence,
 } from "../../types";
 import { clamp } from "../../shared/math";
-import { orderPlanNodes } from "./planModel";
+import {
+  metricQuantity,
+  metricQuantityKind,
+  metricUnit,
+  type MetricUnit,
+  type MetricVariant,
+} from "../../workbench/runMetrics";
+
+/**
+ * The interim Profile's model (ADR-0182; replaced by the full #655 Profile):
+ * a Run's Metric Observations over its Operator Instances, read from its Run
+ * Evidence segment (ADR-0181) — every observation of every instance,
+ * whatever any projection drew, repeats of a name, partition and labels each
+ * kept. Relative magnitudes compare one metric's observations only when the
+ * capture was complete; nothing here merges or derives a figure.
+ */
 
 /** Exact DataFusion names, in reading order; no inferred aliases or totals. */
 export const PROFILE_KEY_METRICS = [
@@ -14,33 +28,37 @@ export const PROFILE_KEY_METRICS = [
   "peak_mem_used", "spill_count", "spilled_bytes",
 ] as const;
 
-export function operatorProfileMetrics(node: PlanProjectionNode) {
-  const keyMetrics = PROFILE_KEY_METRICS.flatMap(name => node.metrics.filter(metric => metric.name === name));
+/** One instance's observations: its key metrics by name, in reading order, then every other one. */
+export function operatorProfileObservations(observations: readonly RunEvidenceObservation[]) {
+  const keyMetrics = PROFILE_KEY_METRICS.flatMap(name => observations.filter(observation => observation.name === name));
   const names = new Set<string>(PROFILE_KEY_METRICS);
-  const otherMetrics = node.metrics.filter(metric => !names.has(metric.name));
+  const otherMetrics = observations.filter(observation => !names.has(observation.name));
   return { keyMetrics, otherMetrics };
 }
 
 export type MetricProfileSort = "planOrder" | "valueDescending";
 
+/** One metric sequence: the observations of one name, variant, partition and ordered labels, across instances. */
 export interface MetricKeyOption {
   id: string;
   name: string;
-  unit: PlanMetricUnit;
-  mode: RunMetric["mode"];
-  scope: RunMetric["scope"];
-  aggregation: RunMetric["aggregation"];
-  partition?: number;
-  labels: readonly PlanMetricLabel[];
+  variant: MetricVariant;
+  unit: MetricUnit;
+  /** The engine's partition; `null` reads as all of an operator's partitions. */
+  partition: number | null;
+  labels: readonly MetricLabel[];
   observationCount: number;
-  reportedNodeCount: number;
+  reportedOperatorCount: number;
 }
 
 export interface MetricProfileObservation {
+  /** `obs:{instance}:{position}`: unique within the Run. */
   id: string;
-  node: PlanProjectionNode;
-  metric: RunMetric;
+  operator: RunEvidenceOperator;
+  observation: RunEvidenceObservation;
+  /** The instance's pre-order number. */
   planOrder: number;
+  /** Its position in the instance's MetricsSet. */
   metricOrder: number;
   quantitativeValue: bigint | null;
 }
@@ -56,11 +74,9 @@ export type MetricProfileScale =
   | {
       kind: "unavailable";
       reason:
-        | "incompleteProjection"
+        | "incompleteCapture"
         | "nonQuantitativeUnit"
-        | "insufficientObservations"
-        | "nonNumericValues"
-        | "negativeValues";
+        | "insufficientObservations";
     };
 
 export interface MetricProfileRow {
@@ -72,7 +88,7 @@ export interface MetricProfileRow {
 
 export interface MetricProfileNavigationTarget {
   id: string;
-  nodeId: string;
+  instance: number;
   index: number;
   centeredScrollTop: number;
 }
@@ -105,7 +121,7 @@ export interface MetricProfileFrame {
 
 export interface MetricProfileModel {
   readonly summary: {
-    capturedNodeCount: number;
+    operatorCount: number;
     observationCount: number;
     metricKeyCount: number;
   };
@@ -115,7 +131,7 @@ export interface MetricProfileModel {
     metricId: string | null;
     sort: MetricProfileSort;
     selectedObservationId: string | null;
-    selectedNodeId: string | null;
+    selectedInstance: number | null;
     activeObservationId: string | null;
     scrollTop: number;
     viewportHeight: number;
@@ -129,7 +145,7 @@ interface InternalMetricGroup {
   option: MetricKeyOption;
   observations: MetricProfileObservation[];
   planIndexById: Map<string, number> | null;
-  firstObservationIdByNodeId: Map<string, string> | null;
+  firstObservationIdByInstance: Map<number, string> | null;
   valueOrder: MetricProfileObservation[] | null;
   valueIndexById: Map<string, number> | null;
   scale: MetricProfileScale;
@@ -137,96 +153,105 @@ interface InternalMetricGroup {
 }
 
 /**
- * Compiles one immutable Projection into a deep, in-process Profile module.
- * Qualified metric identity, comparison safety, cached ordering, navigation,
- * and the virtual window stay behind this small interface.
+ * Compiles one Run's metrics into a deep, in-process Profile module, once
+ * per evidence. Qualified metric identity, comparison safety, cached
+ * ordering, navigation and the virtual window stay behind this small
+ * interface. `comparable` is whether the capture was complete: a partial or
+ * incomplete capture's running totals keep exact values only.
  */
 export function createMetricProfileModel(
-  projection: PlanProjection,
+  metrics: RunMetricsEvidence,
+  comparable: boolean,
+): MetricProfileModel {
+  const cache = comparable ? comparableModels : exactModels;
+  const cached = cache.get(metrics);
+  if (cached) return cached;
+  const model = compileMetricProfileModel(metrics, comparable);
+  cache.set(metrics, model);
+  return model;
+}
+
+const comparableModels = new WeakMap<RunMetricsEvidence, MetricProfileModel>();
+const exactModels = new WeakMap<RunMetricsEvidence, MetricProfileModel>();
+
+function compileMetricProfileModel(
+  metrics: RunMetricsEvidence,
+  comparable: boolean,
 ): MetricProfileModel {
   const groups: InternalMetricGroup[] = [];
   const groupsByIdentityBucket = new Map<number, InternalMetricGroup[]>();
   const groupsById = new Map<string, InternalMetricGroup>();
-  let observationCount = 0;
 
-  for (const { node, order: planOrder } of orderPlanNodes(projection)) {
-    node.metrics.forEach((metric, metricOrder) => {
-      const identityBucketId = qualifiedMetricBucket(metric);
-      const identityBucket = groupsByIdentityBucket.get(identityBucketId) ?? [];
-      let group = identityBucket.find((candidate) => (
-        isSameQualifiedMetric(candidate.option, metric)
-      ));
-      if (!group) {
-        const metricId = `metric:${groups.length}`;
-        group = {
-          option: {
-            id: metricId,
-            name: metric.name,
-            unit: metric.unit,
-            mode: metric.mode,
-            scope: metric.scope,
-            aggregation: metric.aggregation,
-            ...(metric.partition === undefined ? {} : { partition: metric.partition }),
-            labels: metric.labels,
-            observationCount: 0,
-            reportedNodeCount: 0,
-          },
-          observations: [],
-          planIndexById: null,
-          firstObservationIdByNodeId: null,
-          valueOrder: null,
-          valueIndexById: null,
-          scale: { kind: "unavailable", reason: "insufficientObservations" },
-          canSortByValue: false,
-        };
-        groups.push(group);
-        identityBucket.push(group);
-        groupsByIdentityBucket.set(identityBucketId, identityBucket);
-        groupsById.set(metricId, group);
-      }
-
-      const observation: MetricProfileObservation = {
-        id: `observation:${observationCount}`,
-        node,
-        metric,
-        planOrder,
-        metricOrder,
-        quantitativeValue: quantitativeMetricValue(metric),
+  for (const observation of metrics.observations) {
+    const operator = metrics.operators[observation.instance]!;
+    const identityBucketId = qualifiedMetricBucket(observation);
+    const identityBucket = groupsByIdentityBucket.get(identityBucketId) ?? [];
+    let group = identityBucket.find((candidate) => (
+      isSameQualifiedMetric(candidate.option, observation)
+    ));
+    if (!group) {
+      const metricId = `metric:${groups.length}`;
+      group = {
+        option: {
+          id: metricId,
+          name: observation.name,
+          variant: observation.value.variant,
+          unit: metricUnit(observation.value),
+          partition: observation.partition ?? null,
+          labels: observation.labels,
+          observationCount: 0,
+          reportedOperatorCount: 0,
+        },
+        observations: [],
+        planIndexById: null,
+        firstObservationIdByInstance: null,
+        valueOrder: null,
+        valueIndexById: null,
+        scale: { kind: "unavailable", reason: "insufficientObservations" },
+        canSortByValue: false,
       };
-      group.observations.push(observation);
-      observationCount += 1;
+      groups.push(group);
+      identityBucket.push(group);
+      groupsByIdentityBucket.set(identityBucketId, identityBucket);
+      groupsById.set(metricId, group);
+    }
+    group.observations.push({
+      id: `obs:${observation.instance}:${observation.position}`,
+      operator,
+      observation,
+      planOrder: observation.instance,
+      metricOrder: observation.position,
+      quantitativeValue: metricQuantity(observation.value),
     });
   }
 
   for (const group of groups) {
     group.option.observationCount = group.observations.length;
-    group.option.reportedNodeCount = group.observations.length === 1
+    group.option.reportedOperatorCount = group.observations.length === 1
       ? 1
-      : new Set(group.observations.map((observation) => observation.node.id)).size;
+      : new Set(group.observations.map((observation) => observation.operator.instance)).size;
     if (group.observations.length > 1) {
       group.planIndexById = new Map(
         group.observations.map((observation, index) => [observation.id, index]),
       );
-      group.firstObservationIdByNodeId = new Map();
+      group.firstObservationIdByInstance = new Map();
       for (const observation of group.observations) {
-        if (!group.firstObservationIdByNodeId.has(observation.node.id)) {
-          group.firstObservationIdByNodeId.set(observation.node.id, observation.id);
+        if (!group.firstObservationIdByInstance.has(observation.operator.instance)) {
+          group.firstObservationIdByInstance.set(observation.operator.instance, observation.id);
         }
       }
     }
-    group.scale = metricScale(projection, group.option.unit, group.observations);
-    group.canSortByValue = projection.completeness === "complete"
-      && group.observations.length >= 2
-      && isQuantitativeUnit(group.option.unit)
-      && group.observations.every((observation) => observation.quantitativeValue !== null);
+    const quantitative = group.observations.length > 0 && metricQuantityKind(group.observations[0]!.observation.value) !== null;
+    group.scale = metricScale(comparable, quantitative, group.observations);
+    group.canSortByValue = comparable && quantitative && group.observations.length >= 2;
   }
 
   const metricKeys = groups.map((group) => group.option);
 
   return {
     summary: {
-      capturedNodeCount: projection.nodes.length,
-      observationCount,
+      operatorCount: metrics.operators.length,
+      observationCount: metrics.observations.length,
       metricKeyCount: groups.length,
     },
     metricKeys,
@@ -252,7 +277,7 @@ export function createMetricProfileModel(
       const selectedObservationId = resolveSelection(
         group,
         request.selectedObservationId,
-        request.selectedNodeId,
+        request.selectedInstance,
       );
       const selectedIndex = orderedIndexFor(
         group,
@@ -310,7 +335,7 @@ export function createMetricProfileModel(
   };
 }
 
-function qualifiedMetricBucket(metric: RunMetric) {
+function qualifiedMetricBucket(observation: RunEvidenceObservation) {
   let hash = 2_166_136_261;
   const add = (value: string) => {
     for (let index = 0; index < value.length; index += 1) {
@@ -320,29 +345,23 @@ function qualifiedMetricBucket(metric: RunMetric) {
     hash ^= 0xff;
     hash = Math.imul(hash, 16_777_619);
   };
-  add(metric.name);
-  add(metric.unit);
-  add(metric.mode);
-  add(metric.scope);
-  add(metric.aggregation);
-  add(metric.partition === undefined ? "partition:absent" : `partition:${metric.partition}`);
-  for (const label of metric.labels) {
+  add(observation.name);
+  add(observation.value.variant);
+  add(observation.partition === undefined ? "partition:all" : `partition:${observation.partition}`);
+  for (const label of observation.labels) {
     add(label.name);
     add(label.value);
   }
   return hash >>> 0;
 }
 
-function isSameQualifiedMetric(option: MetricKeyOption, metric: RunMetric) {
-  return option.name === metric.name
-    && option.unit === metric.unit
-    && option.mode === metric.mode
-    && option.scope === metric.scope
-    && option.aggregation === metric.aggregation
-    && option.partition === metric.partition
-    && option.labels.length === metric.labels.length
+function isSameQualifiedMetric(option: MetricKeyOption, observation: RunEvidenceObservation) {
+  return option.name === observation.name
+    && option.variant === observation.value.variant
+    && option.partition === (observation.partition ?? null)
+    && option.labels.length === observation.labels.length
     && option.labels.every((label, index) => (
-      label.name === metric.labels[index].name && label.value === metric.labels[index].value
+      label.name === observation.labels[index].name && label.value === observation.labels[index].value
     ));
 }
 
@@ -350,53 +369,29 @@ function metricSearchFields(metric: MetricKeyOption) {
   return [
     metric.name,
     metric.unit,
-    metric.mode,
-    metric.scope,
-    metric.aggregation,
-    metric.partition === undefined ? "" : String(metric.partition),
+    metric.variant,
+    metric.partition === null ? "" : String(metric.partition),
+    ...metric.labels.flatMap((label) => [label.name, label.value]),
   ];
 }
 
-function quantitativeMetricValue(metric: RunMetric): bigint | null {
-  if (!isQuantitativeUnit(metric.unit)) return null;
-  const value = metric.value.trim();
-  if (!/^-?\d+$/.test(value)) return null;
-  try {
-    return BigInt(value);
-  } catch {
-    return null;
-  }
-}
-
-function isQuantitativeUnit(unit: PlanMetricUnit) {
-  return unit === "rows"
-    || unit === "bytes"
-    || unit === "nanoseconds"
-    || unit === "count";
-}
-
 function metricScale(
-  projection: PlanProjection,
-  unit: PlanMetricUnit,
+  comparable: boolean,
+  quantitative: boolean,
   observations: MetricProfileObservation[],
 ): MetricProfileScale {
-  if (projection.completeness !== "complete") {
-    return { kind: "unavailable", reason: "incompleteProjection" };
+  if (!comparable) {
+    return { kind: "unavailable", reason: "incompleteCapture" };
   }
-  if (!isQuantitativeUnit(unit)) {
+  if (!quantitative) {
     return { kind: "unavailable", reason: "nonQuantitativeUnit" };
   }
   if (observations.length < 2) {
     return { kind: "unavailable", reason: "insufficientObservations" };
   }
-  const values = observations.map((observation) => observation.quantitativeValue);
-  if (values.some((value) => value === null)) {
-    return { kind: "unavailable", reason: "nonNumericValues" };
-  }
-  const quantitativeValues = values as bigint[];
-  if (quantitativeValues.some((value) => value < 0n)) {
-    return { kind: "unavailable", reason: "negativeValues" };
-  }
+  // A count, gauge or time is a non-negative integer by its wire schema, and
+  // one sequence shares one variant: each of these values is a quantity.
+  const quantitativeValues = observations.map((observation) => observation.quantitativeValue!);
   const maximum = quantitativeValues.reduce(
     (current, value) => value > current ? value : current,
     0n,
@@ -407,7 +402,7 @@ function metricScale(
   const maximumIndex = quantitativeValues.findIndex((value) => value === maximum);
   return {
     kind: "relativeMaximum",
-    maximumRaw: observations[maximumIndex].metric.value,
+    maximumRaw: maximum.toString(),
     maximumObservationId: observations[maximumIndex].id,
     comparableObservationCount: observations.length,
   };
@@ -424,9 +419,6 @@ function relativeMagnitude(
     return { relativeFraction: null, belowResolution: false };
   }
   const maximum = BigInt(scale.maximumRaw.trim());
-  if (maximum <= 0n || observation.quantitativeValue < 0n) {
-    return { relativeFraction: null, belowResolution: false };
-  }
   if (observation.quantitativeValue === 0n) {
     return { relativeFraction: 0, belowResolution: false };
   }
@@ -462,18 +454,18 @@ function valueOrder(group: InternalMetricGroup) {
 function resolveSelection(
   group: InternalMetricGroup,
   selectedObservationId: string | null,
-  selectedNodeId: string | null,
+  selectedInstance: number | null,
 ) {
   if (selectedObservationId && planIndexFor(group, selectedObservationId) >= 0) {
     return selectedObservationId;
   }
-  if (!selectedNodeId) return null;
+  if (selectedInstance === null) return null;
   if (group.observations.length === 1) {
-    return group.observations[0].node.id === selectedNodeId
+    return group.observations[0].operator.instance === selectedInstance
       ? group.observations[0].id
       : null;
   }
-  return group.firstObservationIdByNodeId!.get(selectedNodeId) ?? null;
+  return group.firstObservationIdByInstance!.get(selectedInstance) ?? null;
 }
 
 function planIndexFor(group: InternalMetricGroup, observationId: string) {
@@ -548,7 +540,7 @@ function navigationFor({
     const maxScrollTop = Math.max(0, ordered.length * PROFILE_ROW_HEIGHT - viewportHeight);
     return {
       id: ordered[index].id,
-      nodeId: ordered[index].node.id,
+      instance: ordered[index].operator.instance,
       index,
       centeredScrollTop: clamp(
         index * PROFILE_ROW_HEIGHT - (viewportHeight - PROFILE_ROW_HEIGHT) / 2,

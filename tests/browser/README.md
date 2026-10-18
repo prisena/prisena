@@ -158,20 +158,20 @@ menu, WKWebView transport, NSSavePanel or filesystem claim follows from it.
 ## Recorded Plan Map / Raw / Profile
 
 Open `/tests/browser/plan-profile.html?theme=light` (also `dark` / `system`)
-at 1440×920 and 1080×700. It decodes the canonical real Worker Query frame and
-mounts the production Plan Pane and the artifact-local Outline Inspector.
-`frame=<local served frame URL>` selects another real recorded Query, such as
-the COUNT and multi-operator frames produced by the ignored
-`spawned_worker_query_locates_bounded_plan_shortfalls_on_real_operators` test
-with `PRISENA_PLAN_EVIDENCE_OUTPUT`. Keep phase files under the main checkout's
-`target/ui-audit-evidence/phase-5/`, and serve them only on the local test server.
-The development server's default filesystem allow-list does not include that
-external evidence path; the audit uses a disposable Vite config that explicitly
-allows that directory. No recording is imported into a production bundle.
+at 1440×920 and 1080×700. It replays the real Worker Run the Browser Mock
+replays, through the production decoders a native claim uses: the Results
+frame, its framed-result envelope and the Run Evidence segment, fed to the
+reader in 1 MiB chunks (ADR-0181). It mounts the production Plan Pane beside
+the interim Profile. `metrics=off` replays the recorded metrics-off Run,
+whose Profile has nothing to read. The ignored
+`spawned_worker_query_keeps_every_observation_beyond_the_old_per_node_caps`
+test writes the frames and segments of its own Runs under
+`PRISENA_PLAN_EVIDENCE_OUTPUT` for offline inspection; the page replays only
+the recording. No recording is imported into a production bundle.
 
-Check each representation, warning disclosures and operator links, per-node
-key/other observations and their paging, and the existing virtual sequence
-explorer's keyboard access. Incomplete projections must show no relative bars.
-This is browser presentation of real recorded metrics, **not native GUI
+Check each representation, warning disclosures and operator links, per-operator
+key/other observations and their paging, and the virtual sequence explorer's
+keyboard access. A capture that is not complete shows no relative bars. This
+is browser presentation of real recorded metrics, **not native GUI
 acceptance**. Its Run duration is an explicitly labeled illustrative zero;
-operator values are untouched frame evidence.
+operator values are untouched segment evidence.

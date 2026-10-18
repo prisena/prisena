@@ -6,10 +6,17 @@ import { PlanEvidenceBadge } from "./PlanEvidenceBadge";
 import { rawLineOfNode } from "./planModel";
 import { cx } from "../../shared/classNames";
 
+/**
+ * One phase's authoritative Raw text, bounded at its stated byte limit. When
+ * the text is cut, it says so and — where the Run's Profile reads its
+ * metrics — points there, since every observation is in Profile and no
+ * metric is ever parsed from Raw (ADR-0180 decision 14).
+ */
 export function PlanRawView({
   artifact,
   height,
   markedNodeId = null,
+  onShowProfile = null,
 }: {
   artifact: PlanArtifact;
   height: ViewportHeight;
@@ -18,6 +25,8 @@ export function PlanRawView({
    * is brought into view and marked, or the text says it cannot locate it.
    */
   markedNodeId?: string | null;
+  /** Show the Run's Profile, which holds every metric a cut Raw text lacks. */
+  onShowProfile?: (() => void) | null;
 }) {
   const { formats, t } = useI18n();
   const markedLine = useMemo(
@@ -43,6 +52,11 @@ export function PlanRawView({
         </span>
         {artifact.raw.completeness === "truncated" && (
           <strong>{t("plan.truncatedEvidence")}</strong>
+        )}
+        {artifact.raw.completeness === "truncated" && onShowProfile !== null && (
+          <button type="button" className="control-button plan-raw-view__profile" onClick={onShowProfile}>
+            {t("plan.rawCutShowProfile")}
+          </button>
         )}
         {markedNodeId !== null && markedLine === null && (
           <span className="plan-raw-view__unlocated" role="status">{t("plan.rawLineUnlocated")}</span>

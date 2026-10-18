@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { PlanProjectionNode } from "../src/types";
+import type { ObservedValue, PlanProjectionNode } from "../src/types";
+import { runMetricsIndex } from "../src/workbench/runMetrics";
 import {
   calculateFitWidthScale,
   calculatePlanMapWindow,
@@ -15,134 +16,89 @@ import {
   revealPlanMapNodeScrollLeft,
 } from "../src/components/plan/planMapModel";
 import {
+  mockPlanArtifactFor,
+  mockRunMetrics,
   planChainProjection,
   planEdge as edge,
-  planMetric as metric,
   planNode as node,
+  planObservation,
   planProjection as projection,
+  planSummary,
+  requiredOperatorProjection,
 } from "./planEvidenceFixtures";
 
 describe("Plan Map model", () => {
-  test("does not invent a metric preview when no observation was captured", () => {
-    expect(planMapMetricPreview(node("empty"))).toEqual({
-      kind: "none",
-      observationCount: 0,
-    });
+  test("does not invent a metric preview: absent without metrics, none when the instance reported none", () => {
+    expect(planMapMetricPreview([], 0)).toEqual({ kind: "none", observationCount: 0 });
+    const map = compilePlanMap(projection([node("root")]));
+    expect(map.items.map((item) => item.metricPreview)).toEqual([{ kind: "absent" }]);
+    // A node that draws no Operator Instance reads none even beside kept metrics.
+    const index = runMetricsIndex(mockRunMetrics);
+    expect(compilePlanMap(projection([node("root")]), index).items[0]!.metricPreview).toEqual({ kind: "none", observationCount: 0 });
   });
 
-  test("preserves exact metric evidence beyond JavaScript's safe integer range", () => {
-    const captured = metric({
-      name: "output_rows",
-      value: "9007199254740993",
-      unit: "rows",
-      scope: "operatorPartition",
-      partition: 0,
-      labels: [
-        { name: "stage", value: "input" },
-        { name: "stage", value: "output" },
-      ],
-    });
-    const preview = planMapMetricPreview({ metrics: [captured] });
-
-    expect(preview.kind).toBe("capturedObservation");
-    if (preview.kind !== "capturedObservation") {
-      throw new Error("expected a captured metric observation");
-    }
-    expect(preview.metric).toBe(captured);
-    expect(preview.metric).toMatchObject({
-      value: "9007199254740993",
-      scope: "operatorPartition",
-      partition: 0,
-      labels: [
-        { name: "stage", value: "input" },
-        { name: "stage", value: "output" },
-      ],
-    });
-    expect(preview).toMatchObject({ observationIndex: 0, observationCount: 1 });
-    expect(formatPlanMetricExactValue(captured.value)).toBe("9,007,199,254,740,993");
-    expect(formatPlanMetricExactValue("-12400000.50")).toBe("-12,400,000.50");
-    expect(formatPlanMetricExactValue("native:ready/unknown")).toBe("native:ready/unknown");
-    expect(formatPlanMetricDisplayValue({ value: "3800000", unit: "nanoseconds" })).toEqual({ value: "3.8", unit: "ms" });
-    expect(formatPlanMetricDisplayValue({ value: "42", unit: "nanoseconds" })).toEqual({ value: "0.000042", unit: "ms" });
-    expect(formatPlanMetricDisplayValue({ value: "not-reported", unit: "nanoseconds" })).toEqual({ value: "not-reported", unit: "nanoseconds" });
-  });
-
-  test("keeps the existing unit preference and capture-order tie break", () => {
-    const metrics = [
-      metric({ name: "ratio", value: "0.125", unit: "ratio" }),
-      metric({ name: "output_rows", value: "8", unit: "rows" }),
-      metric({ name: "bytes", value: "16", unit: "bytes" }),
-      metric({ name: "elapsed", value: "not-reported", unit: "nanoseconds" }),
-      metric({ name: "elapsed", value: "42", unit: "nanoseconds" }),
-    ];
-
-    const preview = planMapMetricPreview({ metrics });
-    expect(preview).toMatchObject({
-      kind: "capturedObservation",
-      metric: metrics[3],
-      observationIndex: 3,
-      observationCount: 5,
-      outputRows: { metric: metrics[1], observationIndex: 1 },
-    });
-    expect(planMapMetricPreview({ metrics: metrics.slice(0, 3) })).toMatchObject({
-      metric: metrics[2],
-      observationIndex: 2,
-      outputRows: { metric: metrics[1], observationIndex: 1 },
-    });
-    expect(planMapMetricPreview({ metrics: metrics.slice(0, 2) })).toMatchObject({
-      metric: metrics[1],
-      observationIndex: 1,
-      outputRows: null,
-    });
-  });
-
-  test("does not merge same-name observations with different qualifiers", () => {
-    const first = metric({
-      name: "output_rows",
-      value: "3",
-      unit: "rows",
-      scope: "operatorPartition",
-      partition: 3,
-      labels: [{ name: "stage", value: "left" }],
-    });
-    const second = metric({
-      name: "output_rows",
-      value: "7",
-      unit: "rows",
-      scope: "operatorPartition",
-      partition: 7,
-      labels: [{ name: "stage", value: "right" }],
-    });
-
-    const preview = planMapMetricPreview({ metrics: [first, second] });
-    expect(preview).toMatchObject({
-      kind: "capturedObservation",
-      metric: first,
-      observationIndex: 0,
-      observationCount: 2,
-    });
-  });
-
-  test("falls back to the first captured native observation without parsing it", () => {
-    const first = metric({
-      name: "engine_state",
-      value: "native:ready/unknown",
-      unit: "native",
-    });
-    const preview = planMapMetricPreview({
-      metrics: [
-        first,
-        metric({ name: "ratio", value: "1.25e-3", unit: "ratio" }),
-        metric({ name: "count", value: "12", unit: "count" }),
-      ],
-    });
-
-    expect(preview).toMatchObject({
-      kind: "capturedObservation",
-      metric: first,
-      observationIndex: 0,
+  test("an Executed card reads its instance's engine summaries and counts its observations", () => {
+    const executed = requiredOperatorProjection(mockPlanArtifactFor("physical.executed"));
+    const map = compilePlanMap(executed, runMetricsIndex(mockRunMetrics));
+    const scan = map.items.find((item) => item.node.operatorInstanceId === 8)!;
+    expect(scan.metricPreview).toMatchObject({
+      kind: "summary",
+      summary: { instance: 8, name: "elapsed_compute" },
+      summaryIndex: 0,
+      summaryCount: 3,
       observationCount: 3,
+      outputRows: { summary: { instance: 8, name: "output_rows" }, summaryIndex: 1 },
     });
+    expect(map.items.every((item) => item.metricPreview.kind === "summary")).toBe(true);
+  });
+
+  test("keeps exact values beyond JavaScript's safe integer range, and reads an unrecorded value as such", () => {
+    const rows = planObservation({ instance: 0, position: 0, name: "output_rows", value: { variant: "outputRows", count: "9007199254740993" } });
+    const summary = planSummary(rows, [rows]);
+    const preview = planMapMetricPreview([summary], 1);
+    expect(preview).toMatchObject({ kind: "summary", summary, summaryIndex: 0, summaryCount: 1, observationCount: 1, outputRows: null });
+    expect(formatPlanMetricDisplayValue(summary.value)).toEqual({ value: "9,007,199,254,740,993", unit: "rows" });
+    expect(formatPlanMetricExactValue("9007199254740993")).toBe("9,007,199,254,740,993");
+    expect(formatPlanMetricExactValue("native:ready/unknown")).toBe("native:ready/unknown");
+    expect(formatPlanMetricDisplayValue({ variant: "time", nanos: "3800000" })).toEqual({ value: "3.8", unit: "ms" });
+    expect(formatPlanMetricDisplayValue({ variant: "elapsedCompute", nanos: "42" })).toEqual({ value: "0.000042", unit: "ms" });
+    expect(formatPlanMetricDisplayValue({ variant: "time", nanos: "0" })).toBeNull();
+    expect(formatPlanMetricDisplayValue({ variant: "startTimestamp", timestamp: null })).toBeNull();
+    expect(formatPlanMetricDisplayValue({ variant: "endTimestamp", timestamp: "2026-10-18T01:02:03.000000004Z" }))
+      .toEqual({ value: "2026-10-18T01:02:03.000000004Z", unit: "timestamp" });
+  });
+
+  test("prefers a summary-type metric, then nanoseconds, bytes and rows, in the segment's order", () => {
+    const observation = (position: number, name: string, value: ObservedValue, metricType: "summary" | "dev" = "summary") =>
+      planObservation({ instance: 0, position, name, value, metricType });
+    const observations = [
+      observation(0, "ratio", { variant: "ratio", part: "1", total: "8", mergeStrategy: "addPartAddTotal", displayRawValues: false }),
+      observation(1, "output_rows", { variant: "outputRows", count: "8" }),
+      observation(2, "bytes", { variant: "outputBytes", count: "16" }),
+      observation(3, "elapsed", { variant: "time", nanos: "0" }),
+      observation(4, "dev_elapsed", { variant: "time", nanos: "42" }, "dev"),
+    ];
+    const summaries = observations.map((source) => planSummary(source, [source]));
+    expect(planMapMetricPreview(summaries, 5)).toMatchObject({
+      kind: "summary", summary: summaries[3], summaryIndex: 3, summaryCount: 5, observationCount: 5,
+      outputRows: { summary: summaries[1], summaryIndex: 1 },
+    });
+    expect(planMapMetricPreview(summaries.slice(0, 3), 3)).toMatchObject({
+      summary: summaries[2], summaryIndex: 2, outputRows: { summary: summaries[1], summaryIndex: 1 },
+    });
+    expect(planMapMetricPreview(summaries.slice(0, 2), 2)).toMatchObject({ summary: summaries[1], summaryIndex: 1, outputRows: null });
+    // A developer metric is read only when no summary-type one exists.
+    expect(planMapMetricPreview([summaries[1]!, summaries[4]!], 2)).toMatchObject({ summary: summaries[1] });
+    expect(planMapMetricPreview([summaries[4]!], 1)).toMatchObject({ summary: summaries[4] });
+  });
+
+  test("falls back to the first summary without parsing it", () => {
+    const observations = [
+      planObservation({ instance: 0, position: 0, name: "start", value: { variant: "startTimestamp", timestamp: null } }),
+      planObservation({ instance: 0, position: 1, name: "count", value: { variant: "count", count: "12" } }),
+    ];
+    const summaries = observations.map((source) => planSummary(source, [source]));
+    expect(planMapMetricPreview(summaries, 2)).toMatchObject({ kind: "summary", summary: summaries[0], summaryIndex: 0 });
   });
 
   test("compiles tree ancestry, sibling metadata, and descendant counts", () => {
@@ -374,10 +330,6 @@ describe("Plan Map model", () => {
       ...node("leaf"),
       nativeLabel: "FilterExec: visible_label",
       attributes: [{ name: "predicate", value: "attribute_only_target" }],
-      metrics: [metric({
-        name: "metric_only_target",
-        value: "metric_value_only_target",
-      })],
     };
     const map = compilePlanMap(projection(
       [node("root"), node("branch"), hiddenEvidenceNode],
@@ -385,7 +337,7 @@ describe("Plan Map model", () => {
       ["root"],
     ));
 
-    for (const query of ["   ", "attribute_only_target", "metric_only_target"]) {
+    for (const query of ["   ", "attribute_only_target"]) {
       const derived = derivePlanMap(map, new Set(["branch"]), query);
       expect(derived.matchIds).toEqual([]);
       expect(derived.hiddenCapturedMatchCount).toBe(0);

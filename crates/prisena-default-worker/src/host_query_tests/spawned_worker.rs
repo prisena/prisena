@@ -481,7 +481,11 @@ fn spawned_worker_reports_real_open_and_query_phase_timings() {
 #[cfg(all(feature = "plugin-parquet", feature = "query"))]
 #[test]
 #[ignore = "spawns the built Worker binary; run `bun run worker:build` first"]
-fn spawned_worker_query_locates_bounded_plan_shortfalls_on_real_operators() {
+fn spawned_worker_query_keeps_every_observation_beyond_the_old_per_node_caps() {
+    // Scenario 18 through the built Worker: an operator that reports more
+    // than the 64 metrics the retired V2 header kept per node keeps every
+    // observation in the Run Evidence segment, and the projection's own
+    // shortfalls name only the graph they cut (ADR-0180 decision 14).
     let _serial = one_spawned_worker_at_a_time();
     let hosted = HostedPlugin::spawn("parquet");
     let session = hosted.open_demo();
@@ -489,70 +493,65 @@ fn spawned_worker_query_locates_bounded_plan_shortfalls_on_real_operators() {
         ("count", "SELECT COUNT(*) AS row_count FROM data"),
         ("multi", BROWSER_MOCK_QUERY),
     ] {
-        let frame = hosted.query(&session, sql);
-        let (header, _, batches) = decode_frame(&frame);
+        let claimed = hosted.claim_query(&session, sql);
+        let (header, _, batches) = decode_frame(&claimed.frame);
         assert!(rows(&batches) > 0);
         if name == "count" {
-            assert_eq!(first_count(&frame), 6_000);
+            assert_eq!(first_count(&claimed.frame), 6_000);
         }
-        let evidence = &header["planEvidence"];
-        assert_eq!(evidence["limits"]["maxMetricsPerNode"], 64);
-        assert_eq!(evidence["limits"]["maxAttributesPerNode"], 16);
-        assert_eq!(evidence["limits"]["maxMetricLabels"], 16);
-        assert_eq!(evidence["limits"]["maxWarningsPerScope"], 16);
-        let executed = evidence["artifacts"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|a| a["phase"]["nativeId"] == "physical.executed")
-            .unwrap();
+        assert!(header.get("planEvidence").is_none());
+        let records = claimed.records();
+        let head = &records[0];
+        assert_eq!(head["record"], "head");
+        assert_eq!(head["plan"]["limits"]["maxAttributesPerNode"], 16);
+        assert_eq!(head["plan"]["limits"]["maxWarningsPerScope"], 16);
+        assert!(head["plan"]["limits"].get("maxMetricsPerNode").is_none());
+        let phases = claimed.plan_phases();
+        assert_eq!(phases.len(), 4);
+        let executed = &phases[3];
+        assert_eq!(executed["phase"]["nativeId"], "physical.executed");
         assert_eq!(executed["executionBinding"], "sameExecutionInstance");
         let projection = &executed["projections"][0];
-        assert_eq!(projection["completeness"], "truncated");
-        let mut located = 0;
         for node in projection["nodes"].as_array().unwrap() {
-            let metrics = node["metrics"].as_array().unwrap();
-            assert!(metrics.len() <= 64);
+            assert!(node.get("metrics").is_none());
+            assert!(node["operatorInstanceId"].is_u64(), "{node}");
             if let Some(facts) = node["shortfalls"].as_array() {
                 assert!(facts.len() <= prisena_model::query_result::MAX_NODE_SHORTFALLS);
                 for fact in facts {
                     assert!(fact["omitted"].as_u64().unwrap() > 0);
-                    for index in fact["warningIndices"].as_array().unwrap() {
-                        assert!(
-                            (index.as_u64().unwrap() as usize)
-                                < projection["warnings"].as_array().unwrap().len()
-                        );
-                    }
-                    if fact["kind"] == "metrics" {
-                        located += 1;
-                        assert_eq!(metrics.len(), 64);
-                        assert_eq!(fact["limit"], 64);
-                        assert_eq!(fact["atLeast"], false);
-                        let index = fact["warningIndices"][0].as_u64().unwrap() as usize;
-                        assert_eq!(
-                            projection["warnings"][index],
-                            "Operator metrics were truncated at 64 items per node."
-                        );
-                        assert!(node["id"].as_str().unwrap().starts_with(&format!(
-                            "{}/node/",
-                            executed["artifactId"].as_str().unwrap()
-                        )));
-                        println!(
-                            "{name}: {} ({}) omitted {} metrics at limit 64",
-                            node["nativeKind"], node["id"], fact["omitted"]
-                        );
-                    }
+                    assert!(!fact["kind"].as_str().unwrap().starts_with("metric"));
                 }
             }
         }
-        assert!(located > 0, "{name} must exercise real metric shortfalls");
+        let segment = claimed.envelope.evidence_segment;
+        let observations = records
+            .iter()
+            .filter(|record| record["record"] == "observation")
+            .count() as u64;
+        assert_eq!(observations, segment.observations);
+        let widest = records
+            .iter()
+            .filter(|record| record["record"] == "operator")
+            .map(|operator| operator["observations"].as_u64().unwrap())
+            .max()
+            .unwrap();
+        if name == "multi" {
+            assert!(
+                widest > 64,
+                "{name} must exercise an operator past the retired 64-metric cap"
+            );
+        }
+        println!(
+            "{name}: {observations} observations on {} operators; the widest reports {widest}",
+            segment.operator_instances
+        );
         if let Some(directory) = std::env::var_os("PRISENA_PLAN_EVIDENCE_OUTPUT") {
             let directory = PathBuf::from(directory);
             std::fs::create_dir_all(&directory).unwrap();
-            std::fs::write(directory.join(format!("{name}.frame")), &frame).unwrap();
+            std::fs::write(directory.join(format!("{name}.frame")), &claimed.frame).unwrap();
             std::fs::write(
-                directory.join(format!("{name}-header.json")),
-                serde_json::to_vec_pretty(&header).unwrap(),
+                directory.join(format!("{name}-evidence.ndjson")),
+                &claimed.segment,
             )
             .unwrap();
         }

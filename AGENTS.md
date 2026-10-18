@@ -153,8 +153,12 @@ native lifecycle contracts.
 - Worker Jobs go through `src/api/formatOperation.ts`: a dispatch carries a
   Tauri Channel and resolves on the Host's terminal Job event
   (`runFormatJob`), and a result or retained projection arrives as one framed
-  raw response. Never add a polling loop or a second payload fetch, and never
-  carry a payload as JSON text inside JSON (ADR-0155 decision 7).
+  raw response. A Query Run's result has a second part, its Run Evidence
+  segment: fetched after the Results by ordinal in 1 MiB chunks, each once
+  and in order, then settled with them by one acknowledgement
+  (`claimFormatJobSegmentedResult`, ADR-0181). Never add a polling loop or
+  refetch a payload or chunk, and never carry a payload as JSON text inside
+  JSON (ADR-0155 decision 7).
 - Keep frontend-only state types in `src/types.ts`, which re-exports the wire
   types; keep plugin-private state in the producing plugin module.
 - Keep `src/mockData.ts` structurally compatible with decoded native data. The

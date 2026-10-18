@@ -15,7 +15,6 @@ import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import {
   PLAN_MAP_CARD_WIDTH,
   PLAN_MAP_INDENT,
-  planMapMetricPreview,
   type CompiledPlanMapItem,
 } from "./planMapModel";
 import { nodeDomId } from "./planMapViewGeometry";
@@ -77,7 +76,7 @@ export const PlanMapNode = memo(function PlanMapNode({
       )
     : null;
   const shortfalls = item.node.shortfalls?.map(fact => describePlanShortfall(fact, t, formats.number)).join(". ") ?? "";
-  const metricPreview = planMapMetricPreview(item.node);
+  const metricPreview = item.metricPreview;
   const metricSummary = summarizePlanMapMetricPreview(metricPreview, t, formats);
   const metricDescription = describePlanMapMetricPreview(metricPreview, t, formats);
 
@@ -98,7 +97,7 @@ export const PlanMapNode = memo(function PlanMapNode({
       aria-posinset={foldable ? item.positionInSet : undefined}
       aria-setsize={foldable ? item.setSize : undefined}
       aria-expanded={hasChildren ? !collapsed : undefined}
-      aria-label={`${item.node.nativeKind} · ${item.node.nativeLabel}. ${metricSummary}${metricSummary.endsWith(".") ? "" : "."}${collapsedBranchDescription ? ` ${collapsedBranchDescription}` : ""}${shortfalls ? ` ${shortfalls}` : ""}`}
+      aria-label={`${item.node.nativeKind} · ${item.node.nativeLabel}.${metricSummary ? ` ${metricSummary}${metricSummary.endsWith(".") ? "" : "."}` : ""}${collapsedBranchDescription ? ` ${collapsedBranchDescription}` : ""}${shortfalls ? ` ${shortfalls}` : ""}`}
       data-plan-node-index={index}
       data-plan-collapsed-descendants={collapsed ? item.descendantCount : undefined}
       data-plan-collapsed-matches={hiddenCapturedMatchCount || undefined}

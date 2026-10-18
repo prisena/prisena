@@ -41,16 +41,17 @@ test("Run ordinal presentation uses the i18n number formatter", () => {
 
 test("the Plan view keeps its producer and exact handle; the Phase Pair header names the Run", () => {
   // The Run page names the Run; its Plan view states where the plan came from.
-  const plan = renderToStaticMarkup(<I18nProvider><PlanPane query={run} /></I18nProvider>);
-  expect(plan).toContain(`${run.planEvidence.producer.namespace} ${run.planEvidence.producer.engineVersion} · ${run.runId}`);
+  const producer = run.evidence.plan.producer!;
+  const plan = renderToStaticMarkup(<I18nProvider><PlanPane runId={run.runId} evidence={run.evidence} /></I18nProvider>);
+  expect(plan).toContain(`${producer.namespace} ${producer.engineVersion} · ${run.runId}`);
   expect(plan).not.toContain(name);
   const pair = renderToStaticMarkup(<I18nProvider>
-    <PlanComparePane runId={run.runId} displayName={name} evidence={run.planEvidence} height="fill" onClose={() => {}} />
+    <PlanComparePane runId={run.runId} displayName={name} evidence={run.evidence} height="fill" onClose={() => {}} />
   </I18nProvider>);
   expect(pair).toContain(`title="${run.runId}"`);
   expect(pair).toContain(name);
-  expect(pair).toContain(run.planEvidence.producer.namespace);
-  expect(pair).toContain(run.planEvidence.producer.engineVersion);
+  expect(pair).toContain(producer.namespace);
+  expect(pair).toContain(producer.engineVersion);
 });
 
 test("the Run page names the Run by its number, retaining the exact handle in its hover", () => {

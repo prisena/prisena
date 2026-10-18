@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { measureUiAction } from "../../performance/uiActionPerformance";
 import { useI18n, type MessageKey } from "../../i18n";
-import type { QueryExecutionReading, RunState } from "../../types";
+import type { QueryCaptureOutcomeV1, QueryExecutionReading, RunState } from "../../types";
 import { runStateIsPending } from "../../workbench/runRecords";
 import { cx } from "../../shared/classNames";
 import { titleWithShortcut } from "../primitives/controlShortcut";
@@ -29,6 +29,27 @@ const STATE_LABELS: Record<RunState, MessageKey> = {
 
 export function runStateLabel(state: RunState): MessageKey {
   return STATE_LABELS[state];
+}
+
+/**
+ * The one word a Run's head says of its Capture Outcome (#655 Q6), apart
+ * from its state, which it never changes (ADR-0180 decision 11): partial
+ * metrics, or metrics not kept — a warning when keeping them failed,
+ * neutral when the reader canceled it (#653 Q12). A complete or incomplete
+ * capture is the rest state here (its Profile states an incomplete one's
+ * reason), and metrics off is the Run's SQL line's.
+ */
+export function runCaptureWord(
+  capture: QueryCaptureOutcomeV1,
+): { readonly label: MessageKey; readonly tone: "neutral" | "warning" } | null {
+  switch (capture.outcome) {
+    case "partial":
+      return { label: "run.capturePartialWord", tone: "neutral" };
+    case "notKept":
+      return { label: "run.captureNotKeptWord", tone: capture.reason === "canceledWhileKeeping" ? "neutral" : "warning" };
+    default:
+      return null;
+  }
 }
 
 /** The words for a pending Run's latest native reading, never a percentage. */

@@ -11,6 +11,12 @@ import type { PlanArtifact } from "../src/types";
 import { mockPlanArtifactFor as artifactFor } from "./planEvidenceFixtures";
 import { recordedQueryRun } from "./tabularFixtures";
 
+/** `artifact` with a projection that draws no operator: only its Raw text reads it. */
+function drawsNothing(artifact: PlanArtifact): PlanArtifact {
+  const [projection] = artifact.projections;
+  return { ...artifact, projections: [{ ...projection, nodes: [], edges: [], roots: [] }] };
+}
+
 describe("Artifact-local Plan representation", () => {
   test("a Plan phase is drawn as its Map or its Raw text; Profile is the Run page's own view (ADR-0182)", () => {
     expect(PLAN_REPRESENTATIONS).toEqual(["map", "raw"]);
@@ -19,7 +25,7 @@ describe("Artifact-local Plan representation", () => {
   test("derives the best available default for each Artifact", () => {
     const logical = artifactFor("logical.optimized");
     const executed = artifactFor("physical.executed");
-    const rawOnly = { ...logical, projections: [] };
+    const rawOnly = drawsNothing(logical);
 
     // Captured metrics no longer make an Artifact open on Profile.
     expect(resolvePlanRepresentation(executed)).toBe("map");
@@ -30,7 +36,7 @@ describe("Artifact-local Plan representation", () => {
 
   test("fails unavailable requests closed to the Artifact's own default", () => {
     const logical = artifactFor("logical.optimized");
-    const rawOnly = { ...logical, projections: [] };
+    const rawOnly = drawsNothing(logical);
 
     expect(resolvePlanRepresentation(rawOnly, "map")).toBe("raw");
     expect(resolvePlanRepresentation(rawOnly, "raw")).toBe("raw");
@@ -56,7 +62,7 @@ describe("Artifact-local Plan representation", () => {
 
   test("rejects unavailable writes and updates valid choices immutably", () => {
     const logical = artifactFor("logical.optimized");
-    const rawOnly = { ...logical, projections: [] };
+    const rawOnly = drawsNothing(logical);
     const initial: ReadonlyMap<string, PlanRepresentation> = new Map([
       ["other-artifact", "raw"],
     ]);
@@ -76,7 +82,7 @@ describe("Artifact-local Plan representation", () => {
     // remembered preference — Map or Raw since ADR-0182 — then the default.
     const logical = artifactFor("logical.optimized");
     const executed = artifactFor("physical.executed");
-    const rawOnly = { ...logical, projections: [] };
+    const rawOnly = drawsNothing(logical);
     const none: ReadonlyMap<string, PlanRepresentation> = new Map();
 
     expect(selectedPlanRepresentation(executed, none, "map")).toBe("map");
@@ -93,7 +99,7 @@ describe("an operator's line in Raw (ADR-0182 decision 4)", () => {
     const base = artifactFor("physical.executed");
     const projection = base.projections[0]!;
     const nodes = labels.map((label, index) => ({
-      ...projection.nodes[0]!, id: `${base.artifactId}/node/${index}`, nativeLabel: label, metrics: [],
+      ...projection.nodes[0]!, id: `${base.artifactId}/node/${index}`, nativeLabel: label,
     }));
     return {
       ...base,
@@ -133,7 +139,7 @@ describe("an operator's line in Raw (ADR-0182 decision 4)", () => {
   });
 
   test("locates every operator of a recorded DataFusion phase, whose labels end in a line break", () => {
-    for (const artifact of recordedQueryRun.planEvidence.artifacts) {
+    for (const artifact of recordedQueryRun.evidence.plan.artifacts) {
       const projection = artifact.projections.find((candidate) => candidate.schema.name === "prisena.operator-graph");
       if (!projection) continue;
       const lines = artifact.raw.text.split("\n");

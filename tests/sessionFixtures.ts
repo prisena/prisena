@@ -6,6 +6,7 @@ import type {
   InspectionTabBinding,
   InspectorWorkspaceActions,
   QueryRun,
+  RunEvidence,
   QueryRunExecution,
   RunRecord,
   RunTabCloseCandidate,
@@ -148,6 +149,7 @@ export function sessionBinding({
   document,
   query,
   runSnapshot = null,
+  runEvidence = runSnapshot?.evidence ?? null,
   ui,
   actions,
 }: {
@@ -157,6 +159,8 @@ export function sessionBinding({
   document?: Partial<Omit<DocumentSessionView, "overview">>;
   query?: Partial<SessionQueryState>;
   runSnapshot?: QueryRun | null;
+  /** The Tab's Run Evidence; a succeeded Run's own by default, as the reducer keeps it. */
+  runEvidence?: RunEvidence | null;
   ui?: Partial<SessionUiState>;
   actions?: Partial<SessionActions>;
 } = {}): InspectionSessionBinding {
@@ -166,8 +170,9 @@ export function sessionBinding({
     route: route ?? boundTab.route,
     document: documentView(overview, document),
     runSnapshot: boundTab.kind === "run" ? runSnapshot : null,
+    runEvidence: boundTab.kind === "run" ? runEvidence : null,
     runExecution: boundTab.kind === "run" ? boundTab.execution : null,
-    runAddresses: boundTab.kind === "run" ? offeredRunAddresses(runSnapshot) : null,
+    runAddresses: boundTab.kind === "run" ? offeredRunAddresses(runSnapshot, runEvidence) : null,
     producer: boundTab.producer,
     query: sessionQuery(query),
     ui: sessionUi(ui),

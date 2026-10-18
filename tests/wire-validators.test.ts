@@ -6,10 +6,12 @@ import {
   validateDocumentOutlineResultV1,
   validateDocumentPageResultV1,
   validateDocumentRowsHeaderV1,
+  validateFormatJobResultEnvelope,
   validateOpenDocumentResultV1,
-  validateQueryRunResultHeaderV2,
+  validateQueryRunResultHeaderV3,
   validateQuickLookAccount,
   validateQuickLookSeedV1,
+  validateRunEvidenceRecordV1,
   type WireValidator,
 } from "../src/generated/wire/validators";
 
@@ -93,7 +95,17 @@ describe("the recorded Worker payloads are instances of their Rust types", () =>
         accepts(validateDocumentRowsHeaderV1, frameHeader(recorded(plugin, rows.file)), `${plugin}/${rows.file}`);
       }
       if (index.query !== null) {
-        accepts(validateQueryRunResultHeaderV2, frameHeader(recorded(plugin, index.query.file)), `${plugin}/query`);
+        // Each recorded Run as a claim receives it: its Results frame's
+        // header, its framed-result envelope and every line of its segment.
+        for (const run of [index.query.collect, index.query.off]) {
+          accepts(validateQueryRunResultHeaderV3, frameHeader(recorded(plugin, run.file)), `${plugin}/${run.file}`);
+          accepts(validateFormatJobResultEnvelope, json(recorded(plugin, run.envelope)), `${plugin}/${run.envelope}`);
+          const lines = readFileSync(recorded(plugin, run.evidence), "utf8").split("\n");
+          expect(lines.at(-1)).toBe("");
+          for (const [index, line] of lines.slice(0, -1).entries()) {
+            accepts(validateRunEvidenceRecordV1, JSON.parse(line), `${plugin}/${run.evidence} line ${index}`);
+          }
+        }
       }
       for (const seed of seeds) accepts(validateQuickLookSeedV1, seed, `${plugin} Quick Look seed`);
       expect(seeds.length > 0).toBe(plugin === "parquet");
@@ -111,7 +123,7 @@ describe("a payload one field or one item away from its Rust type is refused", (
       .toMatchObject({ instancePath: "/overview", keyword: "additionalProperties", params: { additionalProperty: "rowCount" } });
     const header = frameHeader(recorded("parquet", "query-run.bin"));
     (header.coverage as JsonObject).sampled = true;
-    expect(refusal(validateQueryRunResultHeaderV2, header))
+    expect(refusal(validateQueryRunResultHeaderV3, header))
       .toMatchObject({ instancePath: "/coverage", keyword: "additionalProperties" });
     const index = json(recorded("csv", "index.json"));
     (index.projections as JsonObject[])[0]!.checksum = "x";
@@ -145,7 +157,7 @@ describe("a payload one field or one item away from its Rust type is refused", (
     expect(refusal(validateDocumentRowsHeaderV1, rows)).toMatchObject({ instancePath: "/limit", keyword: "maximum" });
     const query = frameHeader(recorded("parquet", "query-run.bin"));
     (query.coverage as JsonObject).retainedRows = 100_001;
-    expect(refusal(validateQueryRunResultHeaderV2, query))
+    expect(refusal(validateQueryRunResultHeaderV3, query))
       .toMatchObject({ instancePath: "/coverage/retainedRows", keyword: "maximum", params: { limit: 100_000 } });
   });
 

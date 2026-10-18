@@ -25,6 +25,15 @@
   ],
   "query": {
     "sql": "SELECT * FROM data LIMIT 100",
-    "file": "query-run.bin"
+    "collect": {
+      "file": "query-run.bin",
+      "envelope": "query-envelope.json",
+      "evidence": "query-evidence.bin"
+    },
+    "off": {
+      "file": "query-off-run.bin",
+      "envelope": "query-off-envelope.json",
+      "evidence": "query-off-evidence.bin"
+    }
   }
 }

@@ -25,6 +25,7 @@ import { PARQUET_PAGES, mockOverview, parquetDocument, recordedListing, recorded
 import { buttonsNamed, elementWith, elements, elementsWith, escapeAttribute, labelled, openingTag, textOf } from "./markupQueries";
 import { completeNativeCapabilities } from "./nativeHostFake";
 import { mockParquetPluginRun, twoParquetPluginStore } from "./pluginRunFixtures";
+import { runEvidenceFor } from "./planEvidenceFixtures";
 import { mockRemoteSourceAccess } from "../src/mockData";
 import { documentView, fileTabBinding, noopSessionActions, parquetPageRoute, runExecution, sessionQuery, sessionUi } from "./sessionFixtures";
 import { mockQueryRun } from "./tabularFixtures";
@@ -540,8 +541,8 @@ describe("Inspector Workbench shell", () => {
     expect(elements(tabs, (tag) => tag.includes('role="tab"')).map((tag) => tag.match(/aria-label="([^"]+)"/)?.[1]))
       .toEqual([
         `Results, ${mockQueryRun.totalRows.toLocaleString("en")} rows`,
-        `Plan, ${mockQueryRun.planEvidence.artifacts.length} plan phases`,
-        expect.stringMatching(/^Profile, [\d,]+ captured metric observations$/),
+        `Plan, ${mockQueryRun.evidence.plan.artifacts.length} plan phases`,
+        expect.stringMatching(/^Profile, [\d,]+ metric observations$/),
       ]);
     // The Outline lists the Run, its views (expanded on the current one) and
     // its current address; nothing under it is an operator. Every view and
@@ -806,7 +807,7 @@ describe("Inspector Workbench shell", () => {
     // evidence page is an Account Grid, whose cards declare coverage instead,
     // and a Run page's views sit under its evidence Tabs (ADR-0182).
     const markup = renderToStaticMarkup(<I18nProvider><PlanComparePane runId={mockQueryRun.runId}
-      evidence={mockQueryRun.planEvidence} height="fill" onClose={() => {}} /></I18nProvider>);
+      evidence={mockQueryRun.evidence} height="fill" onClose={() => {}} /></I18nProvider>);
     const headerCount = markup.match(/class="panel__header(?: |")/g)?.length ?? 0;
     const disclosureCount = markup.match(/data-panel-disclosure="true"/g)?.length ?? 0;
 
@@ -1193,10 +1194,10 @@ describe("a delivered Run stays readable through its own snapshot", () => {
 
   test("a Run without retained Plan or batch evidence says why, and lists only what it has", () => {
     const run = mockParquetPluginRun("run-bounded", {
-      planEvidence: { ...mockQueryRun.planEvidence, artifacts: [] },
+      evidence: runEvidenceFor({ ...mockQueryRun.evidence.plan, artifacts: [] }, null),
       batches: [], totalBatches: 2,
     });
-    expect(offeredRunAddresses(run)).toEqual({ delivered: true, batches: false, phases: [], profile: false });
+    expect(offeredRunAddresses(run, run.evidence)).toEqual({ delivered: true, results: true, batches: false, phases: [], profile: false });
     const markup = renderOne(runTabSession("session-bounded", run, { root: "run", view: "results", part: "rows" }));
     const editor = editorOf(markup);
     // Batches states the batch total and why it is unavailable (ADR-0182).
@@ -1567,7 +1568,8 @@ function session(
     document: documentView(overview),
     runSnapshot: route.root === "run" ? query : null,
     runExecution: route.root === "run" ? execution : null,
-    runAddresses: route.root === "run" ? offeredRunAddresses(query) : null,
+    runEvidence: route.root === "run" ? query?.evidence ?? null : null,
+    runAddresses: route.root === "run" ? offeredRunAddresses(query, query?.evidence ?? null) : null,
     producer: null,
     query: sessionQuery(),
     ui: sessionUi({ queryDraft: "SELECT * FROM data LIMIT 10" }),

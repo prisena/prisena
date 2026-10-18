@@ -472,12 +472,13 @@ fn scans_json(scans: &[ScanRecord], origin: Instant) -> Vec<Value> {
         .collect()
 }
 
-/// The planned physical operators of a Run's evidence.
-fn planned_operators(header: &Value) -> Vec<Value> {
-    header["planEvidence"]["artifacts"]
-        .as_array()
+/// The planned physical operators of a Run's evidence, from its Run
+/// Evidence segment's plan phases.
+fn planned_operators(segment: &[u8]) -> Vec<Value> {
+    super::segment_records(segment)
         .into_iter()
-        .flatten()
+        .filter(|record| record["record"] == "planPhase")
+        .map(|record| record["artifact"].clone())
         .filter(|artifact| artifact["phase"]["nativeId"] == "physical.planned")
         .flat_map(|artifact| {
             artifact["projections"]
@@ -547,6 +548,7 @@ fn runtime_probe_metadata_queries() {
                     settings_facts = serde_json::to_value(&run.settings).unwrap();
                 }
                 let (header, _, batches) = decode_frame(&result.private_result);
+                let (_, segment) = super::run_evidence_segment(&hosted, &job);
                 hosted
                     .workbench
                     .accept_decoded_result(&job, snapshot.result.clone().unwrap())
@@ -579,7 +581,7 @@ fn runtime_probe_metadata_queries() {
                     "builds": scans_json(&probe.scans, submitted),
                     "tables_read": header["tables"],
                     "total_rows": header["coverage"]["totalRows"],
-                    "planned_operators": planned_operators(&header),
+                    "planned_operators": planned_operators(&segment),
                 }));
             }
             // The same statement through the executor's steps one at a time.

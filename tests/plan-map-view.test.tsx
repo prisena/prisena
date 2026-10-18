@@ -1,12 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { PlanMapView } from "../src/components/plan/PlanMapView";
-import type { PlanProjection } from "../src/types";
+import type { ObservedValue, PlanProjection } from "../src/types";
+import { runMetricsIndex, type RunMetricsIndex } from "../src/workbench/runMetrics";
 import {
   planChainProjection,
   planEdge as edge,
-  planMetric as metric,
   planNode as node,
+  planObservation,
+  planOperator,
   planProjection as projection,
+  planSummary,
 } from "./planEvidenceFixtures";
 import { englishMarkup, openingTag } from "./markupQueries";
 
@@ -80,63 +83,71 @@ describe("PlanMapView", () => {
     expect(selectedNode).toContain('data-plan-node-index="2047"');
   });
 
-  test("renders native time and output-row observations without losing exact values", () => {
-    const markup = renderMap(projection(
-      [node("root", "root", [
-        metric({ name: "ratio", value: "0.125", unit: "ratio" }),
-        metric({ name: "spill_count", value: "2", unit: "count" }),
-        metric({ name: "engine_state", value: "ready", unit: "native" }),
-        metric({
-          name: "output_rows",
-          value: "9007199254740993",
-          unit: "rows",
-        }),
-        metric({
-          name: "elapsed_compute",
-          value: "12400000",
-          unit: "nanoseconds",
-          scope: "operatorPartition",
-          partition: 0,
-          labels: [{ name: "stage", value: "input" }],
-        }),
-      ])],
-      [],
-      ["root"],
-    ), "root");
+  test("renders an Executed operator's engine summaries without losing exact values", () => {
+    const observation = (position: number, name: string, value: ObservedValue) =>
+      planObservation({ instance: 0, position, name, value });
+    const observations = [
+      observation(0, "ratio", { variant: "ratio", part: "1", total: "8", mergeStrategy: "addPartAddTotal", displayRawValues: false }),
+      observation(1, "spill_count", { variant: "spillCount", count: "2" }),
+      observation(2, "engine_state", { variant: "custom" }),
+      observation(3, "output_rows", { variant: "outputRows", count: "9007199254740993" }),
+      observation(4, "elapsed_compute", { variant: "elapsedCompute", nanos: "12400000" }),
+      observation(5, "elapsed_compute", { variant: "elapsedCompute", nanos: "0" }),
+    ];
+    // The Worker's summaries: one per name and variant, Custom never summarized.
+    const summaries = [
+      planSummary(observations[0]!, [observations[0]!]),
+      planSummary(observations[1]!, [observations[1]!]),
+      planSummary(observations[3]!, [observations[3]!]),
+      { ...planSummary(observations[4]!, [observations[4]!, observations[5]!], { variant: "elapsedCompute", nanos: "12400001" }), recorded: 1 },
+    ];
+    const metrics = runMetricsIndex({
+      operators: [planOperator({ instance: 0, observations: observations.length })], observations, summaries,
+    });
+    const markup = renderMap(projection([node("root", "root", 0)], [], ["root"]), "root", metrics);
 
-    expect(markup).toContain('data-plan-metric-preview="captured-observation"');
-    expect(markup).toContain('data-plan-metric-value="12400000"');
-    expect(markup).toContain('data-plan-metric-unit="nanoseconds"');
-    expect(markup).toContain('data-plan-metric-mode="actual"');
-    expect(markup).toContain('data-plan-metric-scope="operatorPartition"');
-    expect(markup).toContain('data-plan-metric-aggregation="engineDefined"');
-    expect(markup).toContain('data-plan-metric-partition="0"');
-    expect(markup).toContain('data-plan-metric-labels="stage=input"');
-    expect(markup).toContain('data-plan-metric-observation-index="4"');
-    expect(markup).toContain('data-plan-metric-observation-count="5"');
+    expect(markup).toContain('data-plan-metric-preview="summary"');
+    expect(markup).toContain('data-plan-metric-value="12400001"');
+    expect(markup).toContain('data-plan-metric-variant="elapsedCompute"');
+    expect(markup).toContain('data-plan-metric-rule="sum"');
+    expect(markup).toContain('data-plan-metric-summary-index="3"');
+    expect(markup).toContain('data-plan-metric-summary-count="4"');
+    expect(markup).toContain('data-plan-metric-observation-count="6"');
     expect(markup).toContain('data-plan-output-rows-value="9007199254740993"');
-    expect(markup).toContain('data-plan-output-rows-unit="rows"');
-    expect(markup).toContain('data-plan-output-rows-observation-index="3"');
-    expect(markup).toContain(">12.4<");
+    expect(markup).toContain(">12.400001<");
     expect(markup).toContain(">ms<");
     expect(markup).toContain("9,007,199,254,740,993");
-    expect(markup).toContain("Captured metric observation preview 5 of 5");
-    expect(markup).toContain("Captured metric observation preview 4 of 5");
-    expect(markup).toContain("Captured metric observation 5 of 5");
-    expect(markup).toContain("Captured metric observation 4 of 5");
-    expect(markup).toContain("scope operatorPartition · partition 0");
-    expect(markup).toContain("aggregation engineDefined");
-    expect(markup).toContain("labels stage=input");
-    expect(markup).toContain("+3 captured");
-    expect(markup).toContain("output_rows: 9007199254740993 rows");
+    expect(markup).toContain("Engine summary 4 of 4: elapsed_compute; exact value 12400001");
+    expect(markup).toContain("Σ of 2 observations; 6 observations on this operator.");
+    expect(markup).toContain("Engine summary 3 of 4: output_rows; exact value 9007199254740993");
+    expect(markup).toContain("+2 more");
+    expect(markup).toContain("output_rows: 9007199254740993");
     expect(markup).not.toContain("9007199254740992");
+  });
+
+  test("a phase that reads no metrics draws no metric, and a silent instance says it reported none", () => {
+    const plan = projection([node("root", "root", 0)], [], ["root"]);
+    expect(renderMap(plan, "root")).not.toContain("plan-map-node__metric");
+    const silent = runMetricsIndex({ operators: [planOperator({ instance: 0 })], observations: [], summaries: [] });
+    expect(renderMap(plan, "root", silent)).toContain("No metrics");
+  });
+
+  test("a time summary none of whose sources recorded one reads as not recorded and keeps its exact value", () => {
+    const zero = planObservation({ instance: 0, position: 0, name: "elapsed_compute", value: { variant: "elapsedCompute", nanos: "0" } });
+    const metrics = runMetricsIndex({
+      operators: [planOperator({ instance: 0, observations: 1 })], observations: [zero], summaries: [planSummary(zero, [zero])],
+    });
+    const markup = renderMap(projection([node("root", "root", 0)], [], ["root"]), "root", metrics);
+    expect(markup).toContain("not recorded");
+    expect(markup).toContain('data-plan-metric-value="0"');
   });
 });
 
-function renderMap(plan: PlanProjection, selectedNodeId: string) {
+function renderMap(plan: PlanProjection, selectedNodeId: string, metrics: RunMetricsIndex | null = null) {
   return englishMarkup(
     <PlanMapView
       projection={plan}
+      metrics={metrics}
       selectedNodeId={selectedNodeId}
       onSelectNode={() => {}}
     />,

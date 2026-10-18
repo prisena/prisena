@@ -927,8 +927,9 @@ export const inspectorApi = {
           truncated: false,
         }, false);
       }
-      const envelope = { runId, sql: input.sql, durationMs: 1500 };
-      // The Session's producer replays its own recorded Query.
+      const envelope = { runId, sql: input.sql, durationMs: 1500, captureProfile: input.captureProfile };
+      // The Session's producer replays its own recorded Query, recorded with
+      // the same capture profile.
       return mockDelay(await browserMockDocumentQueryRun(overview, envelope), 1500);
     }
     return native.runQuery(sessionId, input, observer);
@@ -940,6 +941,20 @@ export const inspectorApi = {
     if (!active || active.attemptId !== attemptId) return "notRegistered";
     active.cancel();
     return "accepted";
+  },
+
+  /**
+   * The Run's Tab closed: its claim fetches nothing more and releases the
+   * Job (ADR-0181 decision 5). The Browser Mock has no claim to stop; its
+   * Run, still running, is canceled.
+   */
+  releaseQuery(sessionId: string, attemptId: string): void {
+    if (isTauri()) {
+      native.releaseQuery(sessionId, attemptId);
+      return;
+    }
+    const active = browserQueries.get(sessionId);
+    if (active?.attemptId === attemptId) active.cancel();
   },
 };
 

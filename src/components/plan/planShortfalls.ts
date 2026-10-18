@@ -1,24 +1,19 @@
 import type { MessageKey } from "../../i18n";
 import type { PlanArtifact, PlanNodeShortfall, PlanNodeShortfallKind, PlanProjection, PlanProjectionNode } from "../../types";
 
+/** A projection cuts only its own graph; a Run's metrics are never cut (ADR-0180 decision 14). */
 export const shortfallMessages = {
   nodes: "plan.shortfallNodes", edges: "plan.shortfallEdges",
-  attributes: "plan.shortfallAttributes", metrics: "plan.shortfallMetrics",
-  metricLabels: "plan.shortfallMetricLabels", nodeKindBytes: "plan.shortfallNodeKindBytes",
+  attributes: "plan.shortfallAttributes", nodeKindBytes: "plan.shortfallNodeKindBytes",
   nodeLabelBytes: "plan.shortfallNodeLabelBytes", attributeNameBytes: "plan.shortfallAttributeNameBytes",
-  attributeValueBytes: "plan.shortfallAttributeValueBytes", metricNameBytes: "plan.shortfallMetricNameBytes",
-  metricValueBytes: "plan.shortfallMetricValueBytes", metricLabelNameBytes: "plan.shortfallMetricLabelNameBytes",
-  metricLabelValueBytes: "plan.shortfallMetricLabelValueBytes", embeddedSubqueries: "plan.shortfallEmbeddedSubqueries",
+  attributeValueBytes: "plan.shortfallAttributeValueBytes", embeddedSubqueries: "plan.shortfallEmbeddedSubqueries",
 } as const satisfies Record<PlanNodeShortfallKind, MessageKey>;
 
 export const shortfallHeadlines = {
   nodes: "plan.shortfallNodesTitle", edges: "plan.shortfallEdgesTitle",
-  attributes: "plan.shortfallAttributesTitle", metrics: "plan.shortfallMetricsTitle",
-  metricLabels: "plan.shortfallMetricLabelsTitle", nodeKindBytes: "plan.shortfallNodeKindBytesTitle",
+  attributes: "plan.shortfallAttributesTitle", nodeKindBytes: "plan.shortfallNodeKindBytesTitle",
   nodeLabelBytes: "plan.shortfallNodeLabelBytesTitle", attributeNameBytes: "plan.shortfallAttributeNameBytesTitle",
-  attributeValueBytes: "plan.shortfallAttributeValueBytesTitle", metricNameBytes: "plan.shortfallMetricNameBytesTitle",
-  metricValueBytes: "plan.shortfallMetricValueBytesTitle", metricLabelNameBytes: "plan.shortfallMetricLabelNameBytesTitle",
-  metricLabelValueBytes: "plan.shortfallMetricLabelValueBytesTitle", embeddedSubqueries: "plan.shortfallEmbeddedSubqueriesTitle",
+  attributeValueBytes: "plan.shortfallAttributeValueBytesTitle", embeddedSubqueries: "plan.shortfallEmbeddedSubqueriesTitle",
 } as const satisfies Record<PlanNodeShortfallKind, MessageKey>;
 
 export type PlanWarningScope = "run" | "artifact" | "projection";

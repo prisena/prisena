@@ -10,6 +10,7 @@ import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
 import { sessionHasPendingActivity } from "../src/workbench/workspaceSelectors";
 import { completeNativeCapabilities } from "./nativeHostFake";
 import { mockParquetPluginRun } from "./pluginRunFixtures";
+import { runEvidenceFor } from "./planEvidenceFixtures";
 import { completeRun } from "./runFixtures";
 import { mockQueryRun } from "./tabularFixtures";
 import { PARQUET_PAGES, mockOverview, parquetDocument, recordedRows } from "./documentFixtures";
@@ -272,9 +273,10 @@ test("a Run Tab starts on its Results and refuses addresses its Run does not off
 
 test("a Run without retained Plan or batch evidence offers only the addresses it has", () => {
   const { state, run } = queried("query-bounded", mockParquetPluginRun("job-bounded", {
-    planEvidence: { ...mockQueryRun.planEvidence, artifacts: [] },
+    evidence: runEvidenceFor({ ...mockQueryRun.evidence.plan, artifacts: [] }, null),
     batches: [], totalBatches: 0 }));
-  expect(offeredRunAddresses(run.run)).toEqual({ delivered: true, batches: false, phases: [], profile: false });
+  expect(run.evidence).toBe(run.run?.evidence ?? null);
+  expect(offeredRunAddresses(run.run, run.evidence)).toEqual({ delivered: true, results: true, batches: false, phases: [], profile: false });
   expect(run.route).toEqual({ root: "run", view: "results", part: "rows" });
   // Batches it did not retain, and a phase it did not retain, are no address.
   for (const route of [{ root: "run", view: "results", part: "batches" },

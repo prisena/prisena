@@ -18,9 +18,11 @@ export type RunEvidenceViewSession = Omit<InspectionSessionBinding, "actions">;
  * through `selectRunEvidenceView`, the page's evidence Tabs and the Outline's
  * view rows take the same `selectRunView`.
  *
- * A Run page whose Run delivered evidence offers all three views, each
- * stating what it has or why it has nothing (ADR-0182 decision 5); a queued,
- * running, failed or canceled Run's page states its outcome and offers none.
+ * A Run page whose Run delivered Results or Run Evidence offers all three
+ * views, each stating what it has or why it has nothing (ADR-0182 decision
+ * 5): a failed or canceled Run that left evidence offers its Plan and
+ * Profile, and its Results say it has no rows (#656 scenario 10). A queued
+ * or running Run's page, and one that left nothing, offer none.
  */
 export function runEvidenceViewAvailable(session: RunEvidenceViewSession, _view: RunEvidenceView): boolean {
   if (session.tab.kind !== "run" || session.route.root !== "run") return false;

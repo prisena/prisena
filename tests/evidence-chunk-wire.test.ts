@@ -4,8 +4,8 @@ import { validateFormatJobEvent, validateFormatJobEvidenceChunkEnvelope } from "
 
 // The transport of a Query Run's evidence segment (ADR-0181): the envelope of
 // one framed chunk and the terminal events that say a canceled or failed Run
-// left evidence to claim. No current Query stages a segment yet; these check
-// the generated wire contract only.
+// left evidence to claim. These check the generated wire contract; the claim
+// that reads them is `tests/segmented-claim.test.ts`.
 const MIB = 1024 * 1024;
 const LAST_ORDINAL = 527;
 

@@ -7,6 +7,7 @@ import type {
   FormatDispatchResponse,
   FormatGenerationRequest,
   FormatJobEvent,
+  FormatJobEvidenceChunkEnvelope,
   FormatJobIdRequest,
   FormatJobProgressState,
   FormatJobReceipt,
@@ -26,6 +27,7 @@ import {
   validateSelectedHostError,
   validateFormatDispatchResponse,
   validateFormatJobEvent,
+  validateFormatJobEvidenceChunkEnvelope,
   validateFormatJobReceipt,
   validateFormatJobResultEnvelope,
   validateRetainedProjectionEnvelope,
@@ -56,6 +58,14 @@ import { beginNativePluginFramePerformance } from "./pluginFramePerformance";
  * acknowledged or discarded; a retained projection answers with the same
  * framing. Cancellation stays a command.
  *
+ * A Query Run's result has two parts (ADR-0181 decision 2): its Results
+ * frame, then one Run Evidence segment fetched by ordinal in fixed 1 MiB
+ * chunks, each exactly once and in order, after which one acknowledgement
+ * settles both (`claimFormatJobSegmentedResult`). A failed or canceled Query
+ * whose terminal event states `resultAvailable` leaves an evidence-only
+ * result: an empty Results frame and its segment. Nothing refetches a chunk;
+ * a chunk that cannot be delivered ends the delivery.
+ *
  * Nothing here knows a format: private requests are JSON objects the caller
  * builds, private JSON results are parsed from their UTF-8 bytes, and tabular
  * results (Query Runs and `rows` windows) stay binary frames for
@@ -68,6 +78,8 @@ import { beginNativePluginFramePerformance } from "./pluginFramePerformance";
 
 /** The host bound on one private payload in either direction. */
 export const MAX_PRIVATE_PAYLOAD_BYTES = 64 * 1024 * 1024;
+/** The fixed length of every Run Evidence chunk but a segment's last (ADR-0181 decision 2). */
+export const EVIDENCE_CHUNK_BYTES = 1024 * 1024;
 /** The Host's bound on the JSON envelope of one framed response. */
 export const MAX_FRAME_ENVELOPE_BYTES = 1024 * 1024;
 const WIRE_ID = /^[a-z][a-z0-9._-]{0,95}$/;
@@ -894,6 +906,261 @@ async function claimFetched<R, T>(
   }
   observePluginPerformance(performanceContext, "ack", ackStartedAt, { jobId, calls: ackCalls });
   return { value, receipt: acknowledgement };
+}
+
+// ---------------------------------------------------------------------------
+// Results and their Run Evidence segment (ADR-0181)
+// ---------------------------------------------------------------------------
+
+/**
+ * Fetch chunk `ordinal` of a fetched result's evidence segment: one framed
+ * raw response, never retried (ADR-0155 decision 7). Its envelope must echo
+ * the ordinal and offset, name the result's Worker Job and carry exactly the
+ * bytes the segment's geometry gives that chunk; the last chunk alone is
+ * final. Its bytes follow no record or UTF-8 boundary.
+ */
+export async function fetchFormatJobEvidenceChunk(
+  jobId: string,
+  ordinal: number,
+  expected: { readonly workerJobId: string; readonly bytes: number; readonly final: boolean },
+  transport: FormatOperationTransport = invoke,
+): Promise<Uint8Array> {
+  id(jobId, "jobId");
+  const raw = await hostCommand<unknown>(transport, "fetch_format_job_result", {
+    request: { jobId, payloadKind: "binary", evidenceChunk: ordinal } satisfies FormatJobResultRequest,
+  });
+  const { envelope, payload } = framed<FormatJobEvidenceChunkEnvelope>(
+    raw, validateFormatJobEvidenceChunkEnvelope, "Evidence chunk", "binary");
+  if (envelope.ordinal !== ordinal || envelope.offset !== ordinal * EVIDENCE_CHUNK_BYTES
+    || envelope.workerJobId !== expected.workerJobId || envelope.payloadBytes !== expected.bytes
+    || envelope.finalChunk !== expected.final) {
+    throw new WireValidationError("Evidence chunk", "disagrees with the segment its result states");
+  }
+  return payload;
+}
+
+/** Why a segment's delivery stopped before it ended. */
+export type FormatEvidenceInterruption =
+  /** The Host refused a chunk; `code` is its fixed code, when it named one. */
+  | { readonly kind: "refused"; readonly code: string | null }
+  /** A chunk, or the segment it completed, failed validation. */
+  | { readonly kind: "invalid" }
+  /** The caller stopped the delivery and keeps what arrived (a reader's cancel). */
+  | { readonly kind: "stopped" };
+
+/** Where a claim feeds one segment, and what it makes of it. */
+export interface FormatEvidenceSink<E> {
+  /** The segment's byte length and chunk count, as the result states them. */
+  readonly bytes: number;
+  readonly chunks: number;
+  /** The next chunk, in ordinal order; a throw refuses it. */
+  chunk(bytes: Uint8Array, ordinal: number): void;
+  /** The whole segment, once its last chunk arrived; a throw refuses it. */
+  complete(): E;
+  /** What arrived before delivery stopped; never throws. */
+  interrupted(why: FormatEvidenceInterruption): E;
+}
+
+/**
+ * How a caller stops a segment's delivery: keep what arrived and settle it,
+ * or release the Job, fetching nothing more and installing nothing — not
+ * even the Results.
+ */
+export type FormatEvidenceStop = "keep" | "release";
+
+export interface FormatSegmentedClaim<T, E> {
+  /**
+   * Whether a Results frame precedes the segment: a succeeded Job's. A
+   * failed or canceled Job's evidence-only result has an empty one.
+   */
+  readonly results: boolean;
+  /** Prove and decode the fetched result; a refusal discards it and propagates. */
+  decode(result: FormatJobBinaryResult): T;
+  /** The decoded result's segment sink; never throws. */
+  evidence(decoded: T, result: FormatJobBinaryResult): FormatEvidenceSink<E>;
+  /** Asked before the claim starts and before every chunk. */
+  stopped?(): FormatEvidenceStop | null;
+  /**
+   * The point of no return, once the result decoded: from here the claim
+   * resolves unless the caller releases the Job or the result's
+   * acknowledgement is refused for any reason but its Worker's loss.
+   */
+  onDelivering?(): void;
+}
+
+export interface ClaimedFormatSegmentedResult<T, E> {
+  readonly value: T;
+  readonly evidence: E;
+  /** Every chunk arrived and the segment completed. */
+  readonly delivered: boolean;
+  /**
+   * The acknowledgement's receipt; `null` only when the Worker was lost
+   * before it confirmed (ADR-0181 decision 5, #654 Q5).
+   */
+  readonly receipt: FormatJobReceipt | null;
+}
+
+/**
+ * Claim a terminal Job's two-part result (ADR-0181 decisions 2 and 5): fetch
+ * its result once, decode it, then every chunk of its evidence segment once,
+ * in ordinal order, then settle both with one acknowledgement — or with one
+ * discard when the caller released the Job. A result whose decoding fails is
+ * discarded and the refusal propagates, as every claim's does (ADR-0163).
+ * Once it decoded, a chunk refused, expired or invalid, or a reader's stop,
+ * ends the delivery and the sink keeps what arrived. The acknowledgement
+ * still decides, as ADR-0163 requires: a refusal or a disposition that does
+ * not confirm fails the claim (a revoked source fences late results), except
+ * where the Worker was lost before it confirmed — refused as
+ * `workerEpochFailed`, or answered `unavailable` after this delivery met that
+ * refusal — when the claim resolves without a receipt (#654 Q5). Nothing here
+ * retries a fetch, and nothing reads a Query field: the segment's geometry
+ * comes from the sink.
+ *
+ * `null`: the caller released the Job, before the claim or during it; the
+ * result was discarded and nothing it holds is returned.
+ */
+export async function claimFormatJobSegmentedResult<T, E>(
+  jobId: string,
+  claim: FormatSegmentedClaim<T, E>,
+  transport: FormatOperationTransport = invoke,
+  performanceContext?: PluginPerformanceContext,
+): Promise<ClaimedFormatSegmentedResult<T, E> | null> {
+  if (claim.stopped?.() === "release") {
+    await settleQuietly(jobId, "discard_format_job_result", transport);
+    return null;
+  }
+  const result = await fetchFormatJobBinaryResult(jobId, transport, performanceContext);
+  const decodeStartedAt = pluginPerformanceNow(performanceContext);
+  let value: T;
+  try {
+    if ((result.encodedPayloadBytes > 0) !== claim.results) {
+      throw new WireValidationError("Job result", "Results frame disagrees with the Job's terminal state");
+    }
+    value = claim.decode(result);
+    observePluginPerformance(performanceContext, "pluginDecode", decodeStartedAt, { jobId });
+  } catch (error) {
+    observePluginPerformance(performanceContext, "pluginDecode", decodeStartedAt, { jobId, outcome: "failed" });
+    try {
+      await discardFormatJobResult(jobId, transport);
+    } catch (cleanupError) {
+      throw new AggregateError(
+        [error, cleanupError],
+        "Format decoder failed and the Job result could not be discarded",
+      );
+    }
+    throw error;
+  }
+  claim.onDelivering?.();
+  const sink = claim.evidence(value, result);
+  let why: FormatEvidenceInterruption | null = Number.isSafeInteger(sink.bytes) && sink.bytes > 0
+    && sink.chunks === Math.ceil(sink.bytes / EVIDENCE_CHUNK_BYTES) ? null : { kind: "invalid" };
+  let released = false;
+  for (let ordinal = 0; why === null && ordinal < sink.chunks; ordinal += 1) {
+    const stop = claim.stopped?.() ?? null;
+    if (stop !== null) {
+      why = { kind: "stopped" };
+      released = stop === "release";
+      break;
+    }
+    const final = ordinal === sink.chunks - 1;
+    let bytes: Uint8Array;
+    try {
+      bytes = await fetchFormatJobEvidenceChunk(jobId, ordinal, {
+        workerJobId: result.workerJobId,
+        bytes: final ? sink.bytes - ordinal * EVIDENCE_CHUNK_BYTES : EVIDENCE_CHUNK_BYTES,
+        final,
+      }, transport);
+    } catch (error) {
+      why = error instanceof WireValidationError ? { kind: "invalid" } : { kind: "refused", code: hostRefusalCode(error) };
+      break;
+    }
+    try {
+      sink.chunk(bytes, ordinal);
+    } catch {
+      why = { kind: "invalid" };
+    }
+  }
+  // A stop that came while the last chunk was in flight still stops the
+  // delivery: a cancel during delivery keeps no metrics (ADR-0181 decision 5).
+  if (why === null) {
+    const stop = claim.stopped?.() ?? null;
+    if (stop !== null) {
+      why = { kind: "stopped" };
+      released = stop === "release";
+    }
+  }
+  // A released Job is discarded, and nothing of it is returned (#654 D9).
+  if (released || claim.stopped?.() === "release") {
+    await settleQuietly(jobId, "discard_format_job_result", transport);
+    return null;
+  }
+  let evidence: E | undefined;
+  if (why === null) {
+    try {
+      evidence = sink.complete();
+    } catch {
+      why = { kind: "invalid" };
+    }
+  }
+  if (why !== null) evidence = sink.interrupted(why);
+  // One acknowledgement settles the Results and the segment, and it still
+  // decides whether they install (ADR-0163). Only a Worker lost before it
+  // confirmed lets the claim resolve without a receipt (ADR-0181 decision 5,
+  // #654 Q5): its Host refuses the acknowledgement as `workerEpochFailed`,
+  // or, having forgotten the Job, answers `unavailable` once this delivery
+  // met that refusal.
+  const ackStartedAt = pluginPerformanceNow(performanceContext);
+  let ackCalls = 0;
+  let acknowledged: FormatJobReceipt | null = null;
+  let refusal: unknown = null;
+  try {
+    acknowledged = await settleFormatJobResult(jobId, "acknowledge_format_job_result", transport, () => { ackCalls += 1; });
+  } catch (error) {
+    refusal = error;
+  }
+  const confirmed = acknowledged?.disposition === "claimed" || acknowledged?.disposition === "alreadyApplied";
+  const workerLost = refusal !== null
+    ? hostRefusalCode(refusal) === "workerEpochFailed"
+    : acknowledged?.disposition === "unavailable" && why?.kind === "refused" && why.code === "workerEpochFailed";
+  observePluginPerformance(performanceContext, "ack", ackStartedAt,
+    { jobId, calls: ackCalls, ...(confirmed ? {} : { outcome: "failed" as const }) });
+  if (!confirmed && !workerLost) {
+    throw refusal ?? new Error(`The Job result was not claimed (${acknowledged?.disposition ?? "unspecified"})`);
+  }
+  return { value, evidence: evidence!, delivered: why === null, receipt: confirmed ? acknowledged : null };
+}
+
+/** A settlement whose failure changes nothing: the Worker may already be gone. */
+async function settleQuietly(jobId: string, command: ResultSettlementCommand, transport: FormatOperationTransport): Promise<void> {
+  try {
+    await settleFormatJobResult(jobId, command, transport);
+  } catch {
+    // The result expires on its own; its Worker or Host may have stopped.
+  }
+}
+
+/**
+ * A Host refusal's fixed code and subject: a bare code, or a
+ * `{"code","subject"}` refusal, thrown as it is or as the cause of the Error
+ * a command wrapped it in; `null` for anything else.
+ */
+export function hostRefusal(error: unknown): { readonly code: string; readonly subject: string | null } | null {
+  const raw = error instanceof Error && error.cause !== undefined ? error.cause : error;
+  const text = typeof raw === "string" ? raw : raw instanceof Error ? raw.message : null;
+  if (text === null) return null;
+  if (/^[A-Za-z][A-Za-z0-9]*$/.test(text)) return { code: text, subject: null };
+  if (!text.trimStart().startsWith("{")) return null;
+  try {
+    const parsed = validateWire(JSON.parse(text), validateSelectedHostError, "Host error");
+    return { code: parsed.code, subject: parsed.subject };
+  } catch {
+    return null;
+  }
+}
+
+/** The fixed code of a Host refusal; `null` for anything else. */
+export function hostRefusalCode(error: unknown): string | null {
+  return hostRefusal(error)?.code ?? null;
 }
 
 // ---------------------------------------------------------------------------

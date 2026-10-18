@@ -1,33 +1,34 @@
 import { PlanNodeShortfalls } from "./PlanNodeShortfalls";
 import { useI18n } from "../../i18n";
 import type { PlanArtifact, PlanProjectionNode } from "../../types";
+import { nodeObservations, nodeSummaries, type RunMetricsIndex } from "../../workbench/runMetrics";
 import { dataFusionPresentationTone } from "./planModel";
-import { operatorProfileMetrics, PROFILE_KEY_METRICS } from "./metricProfileModel";
-import { ProfileMetricList } from "./ProfileMetricList";
+import { MetricSummaryList } from "./ProfileMetricList";
 import { OperatorGlyph } from "../primitives/Glyphs";
 
 /**
  * The quick look beside the Plan Map (ADR-0182 decision 4): the selected
- * operator's kind, label and attributes with its output schema, then its key
- * metrics and the ways to the rest — its observations in Profile and its line
- * in Raw. A Plan Phase Pair draws the same quick look on each side.
- *
- * Interim: until the Run Evidence segment is delivered (ADR-0181), the key
- * metrics are the bounded capture's own observations of the summary metrics
- * DataFusion names first, each with its partition, exactly as captured; no
- * figure is merged here. Profile reads every captured one.
+ * operator's kind, label and attributes with its output schema, then its
+ * summary-type Metric Summaries — the Worker's merges by the engine's own
+ * rule — and the ways to the rest: all its observations in Profile and its
+ * line in Raw. A Plan Phase Pair draws the same quick look on each side.
+ * Metrics are read only on the Executed phase, through the Run's metrics
+ * index; no figure is merged here.
  */
 export function PlanNodeInspector({
   artifact,
   node,
+  metrics = null,
   tabIndex,
   onShowInProfile = null,
   onShowInRaw = null,
 }: {
   artifact: PlanArtifact;
   node: PlanProjectionNode | null;
+  /** The Run's metrics this phase reads; `null` for a phase that reads none. */
+  metrics?: RunMetricsIndex | null;
   tabIndex?: number;
-  /** Profile holds this operator's captured metrics; `null` where it holds none of this phase. */
+  /** Profile holds this operator's observations; `null` where it holds none of this phase. */
   onShowInProfile?: (() => void) | null;
   /** Show this operator's line in the phase's Raw text. */
   onShowInRaw?: (() => void) | null;
@@ -44,7 +45,8 @@ export function PlanNodeInspector({
       </aside>
     );
   }
-  const { keyMetrics } = operatorProfileMetrics(node);
+  const observations = nodeObservations(metrics, node);
+  const summaries = nodeSummaries(metrics, node).filter((summary) => summary.metricType === "summary");
 
   return (
     <aside
@@ -92,25 +94,21 @@ export function PlanNodeInspector({
 
       <section>
         <h4>{t("plan.quickLookKeyMetrics")}</h4>
-        {keyMetrics.length > 0 ? (
+        {summaries.length > 0 ? (
           <div className="plan-node-inspector__metrics">
-            {PROFILE_KEY_METRICS.map((name) => {
-              const metrics = keyMetrics.filter((metric) => metric.name === name);
-              return metrics.length > 0
-                ? <ProfileMetricList key={name} metrics={metrics} limit={4} />
-                : null;
-            })}
+            <MetricSummaryList summaries={summaries} limit={8} />
           </div>
         ) : (
           <p className="plan-node-inspector__empty">
-            {t(node.metrics.length > 0 ? "plan.profileNoKeyMetrics" : "plan.noMetrics")}
+            {t(metrics === null ? "plan.quickLookNoPhaseMetrics"
+              : observations.length > 0 ? "plan.profileNoKeyMetrics" : "plan.noMetrics")}
           </p>
         )}
         {(onShowInProfile !== null || onShowInRaw !== null) && (
           <div className="plan-node-inspector__ways control-row">
-            {onShowInProfile !== null && node.metrics.length > 0 && (
+            {onShowInProfile !== null && observations.length > 0 && (
               <button type="button" className="control-button" onClick={onShowInProfile}>
-                {t("plan.showAllInProfile", { count: formats.number(node.metrics.length) })}
+                {t("plan.showAllInProfile", { count: formats.number(observations.length) })}
               </button>
             )}
             {onShowInRaw !== null && (

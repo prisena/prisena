@@ -582,7 +582,7 @@
     },
     "RunPlanArtifactV1": {
       "additionalProperties": false,
-      "description": "One phase in the new segment, independent of the current frame's embedded bounded metric projections. The raw plan and its graph retain their own limits, and every string and collection here has a static cap.",
+      "description": "One plan phase of a segment, without metrics: a Run's metrics are its operator, observation and summary records. The raw plan and its graph retain their own limits, and every string and collection here has a static cap.",
       "properties": {
         "artifactId": {
           "description": "`{runId}/plan/{phase}`.",
@@ -632,7 +632,7 @@
     },
     "RunPlanEvidenceLimitsV1": {
       "additionalProperties": false,
-      "description": "The plan-only limits stated by the new segment. The current V2 frame's metric count and field-length caps deliberately do not enter this contract.",
+      "description": "The plan-only limits a segment states. The retired V2 frame's metric count and field-length caps deliberately do not enter this contract.",
       "properties": {
         "maxArtifacts": {
           "format": "uint",
@@ -908,7 +908,7 @@
     },
     "RunPlanProjectionSchemaV1": {
       "additionalProperties": false,
-      "description": "The graph version inside the first Run Evidence segment format. The legacy metric-bearing projection remains at version 1 in the V2 frame.",
+      "description": "The graph version inside the first Run Evidence segment format; version 1 was the retired V2 frame's metric-bearing projection.",
       "properties": {
         "name": {
           "const": "prisena.operator-graph",

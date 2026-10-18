@@ -15,6 +15,7 @@ import type {
   QueryRun,
   QueryFailure,
   OpeningTarget,
+  RunEvidence,
   RunInput,
   RuntimeMetricsCapture,
   RunView,
@@ -239,10 +240,33 @@ export type InspectorWorkspaceAction =
   | { type: "run/progress"; sessionId: string; attemptId: string; reading: QueryExecutionReading }
   | { type: "run/cancel-requested"; sessionId: string; attemptId: string }
   | { type: "run/cancel-refused"; sessionId: string; attemptId: string }
+  /**
+   * The Run ended and its claim passed the point of no return (ADR-0181
+   * decision 5): from here Worker loss no longer fails it as `workerLost`;
+   * its claim settles it as its Worker reported it.
+   */
+  | { type: "run/delivering"; sessionId: string; attemptId: string }
+  /** A succeeded Run's Results, with the Run Evidence delivered beside them (`query.evidence`). */
   | { type: "run/succeeded"; sessionId: string; attemptId: string; query: QueryRun }
-  /** Before acceptance a failure refuses the submission; after it, the Run failed. */
-  | { type: "run/failed"; sessionId: string; attemptId: string; error: QueryFailure; endedAtMillis: number | null }
-  | { type: "run/canceled"; sessionId: string; attemptId: string; endedAtMillis: number | null }
+  /**
+   * A succeeded Run whose Tab closed while its result was claimed (ADR-0181
+   * decision 5, #654 D9): the Job was released, so the Run ends Succeeded as
+   * its Worker reported, a record only — no Results, no evidence.
+   */
+  | { type: "run/released"; sessionId: string; attemptId: string; runId: string; durationMs: number | null }
+  /**
+   * Before acceptance a failure refuses the submission; after it, the Run
+   * failed, with the partial Run Evidence it left, when it left any.
+   */
+  | {
+      type: "run/failed";
+      sessionId: string;
+      attemptId: string;
+      error: QueryFailure;
+      endedAtMillis: number | null;
+      evidence?: RunEvidence | null;
+    }
+  | { type: "run/canceled"; sessionId: string; attemptId: string; endedAtMillis: number | null; evidence?: RunEvidence | null }
   | {
       type: "tab/move";
       tabId: string;

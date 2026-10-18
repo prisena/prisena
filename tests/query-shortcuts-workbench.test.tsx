@@ -105,7 +105,7 @@ test("⌘. answers the confirmation before closing a running Run's Tab as Escape
       route, tab: runTabBinding("run-5", { tabId: "run-tab", route, execution, displayOrdinal: 5 }),
       actions: { async cancelQuery() { calls.push("cancel"); } },
     }),
-    runAddresses: offeredRunAddresses(null),
+    runAddresses: offeredRunAddresses(null, null),
   };
   const actions = noopWorkspaceActions({
     async closeRunningRunTab(tabId) { calls.push(`close-running:${tabId}`); },

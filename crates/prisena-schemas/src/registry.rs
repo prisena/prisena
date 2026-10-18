@@ -44,7 +44,7 @@ use prisena_model::document::{
     DocumentBytesRequestV1, DocumentBytesWindowV1, DocumentOutlineResultV1, DocumentPageResultV1,
     DocumentRowsHeaderV1, DocumentRowsRequestV1, OpenDocumentResultV1,
 };
-use prisena_model::query_result::{QueryRequestV1, QueryRunResultHeaderV2};
+use prisena_model::query_result::{QueryRequestV1, QueryRunResultHeaderV3};
 use prisena_model::run_evidence::RunEvidenceRecordV1;
 use prisena_plugin_parquet_wire::quick_look::{
     QuickLookAccount, QuickLookRequest, QuickLookSeedV1,
@@ -65,8 +65,8 @@ pub fn roots() -> Vec<Root> {
         Root::output::<DocumentBytesWindowV1>(),
         Root::input::<DocumentBytesRequestV1>(),
         // Worker private payloads: Query.
-        Root::output::<QueryRunResultHeaderV2<'static>>(),
-        // ADR-0181's separate evidence contract; no current Job emits it yet.
+        Root::output::<QueryRunResultHeaderV3<'static>>(),
+        // One line of a Query Run's evidence segment (ADR-0181).
         Root::output::<RunEvidenceRecordV1<'static>>(),
         Root::input::<QueryRequestV1>(),
         // Worker private payloads: the Parquet plugin's Quick Look block.
@@ -84,8 +84,7 @@ pub fn roots() -> Vec<Root> {
         Root::output::<FormatJobEvent>(),
         Root::output::<prisena_core::SelectedHostError>(),
         Root::output::<FormatJobResultEnvelope>(),
-        // One chunk of a Query Run's evidence segment (ADR-0181); no current
-        // Query stages one yet.
+        // One chunk of a Query Run's evidence segment (ADR-0181).
         Root::output::<FormatJobEvidenceChunkEnvelope>(),
         Root::output::<FormatJobReceipt>(),
         Root::output::<RetainedProjectionEnvelope>(),
