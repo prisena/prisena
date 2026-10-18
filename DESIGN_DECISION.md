@@ -92,8 +92,8 @@ Numbered navigation notices are not decision bodies.
   queued or running Run's Tab. ADR-0181 extends ADR-0163's ownership transfer
   and ADR-0168's `FetchResult` to a Run's evidence, and supersedes ADR-0163's
   receipt clause for a Query whose Worker is lost after its Results were
-  decoded. Both are accepted with implementation pending: until it lands the
-  owning guides describe today's behavior.
+  decoded. Both are implemented (map #649, merged 2026-10-18); the owning
+  guides describe that behavior.
 - ADR-0183 holds a Run's evidence to its bounds where ADR-0181 decisions 2–4
   and ADR-0180 decision 9 kept every plan phase: staged evidence is never
   passed, and a Run it cannot hold whole gives up its metrics, then each plan
@@ -106,7 +106,8 @@ Numbered navigation notices are not decision bodies.
   Run Result Tool View, the Outline's Plan inspector and the Run Summary and
   Arrow pages retire, the Properties Tool View (ADR-0158) also states the
   Run, and the default Panel (ADR-0173, ADR-0174) holds Preview, Physical
-  entries and Selected bytes. It is accepted with implementation pending.
+  entries and Selected bytes. It is implemented (map #649, merged
+  2026-10-18).
 
 ## Retained decision bodies
 

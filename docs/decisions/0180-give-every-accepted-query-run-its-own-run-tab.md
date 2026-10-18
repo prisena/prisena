@@ -1,5 +1,14 @@
 # ADR-0180: Give every accepted Query Run its own Run Tab and report its metrics capture apart from it
 
+> [!NOTE]
+> **Superseded in part by
+> [ADR-0183](0183-hold-a-runs-staged-evidence-to-its-limit.md).** Decision 9's
+> "all four plan phases stay" holds within a Run's evidence bounds: a plan
+> phase that does not fit the 16 MiB plan bound or the Worker's staged
+> evidence is not kept and is named in the Run's envelope, while its Results,
+> row and batch totals, duration and engine version are never affected. The
+> rest stands.
+
 - **Status:** Accepted on 2026-10-16 by the repository owner through the
   Query redesign map ([#649](https://github.com/prisena/prisena/issues/649));
   implementation pending. The decisions are recorded in
