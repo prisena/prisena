@@ -201,6 +201,39 @@ token-only canceled export, discard, missing p95 and horizontal layout. Use Esca
 and keyboard focus manually. This is **browser presentation only**; no native
 menu, WKWebView transport, NSSavePanel or filesystem claim follows from it.
 
+## Recorded Capture Outcomes
+
+Open the Browser Mock itself (`bun run dev:browser`) at `/?seedRuns=recorded`.
+Its seeded Session then carries every Run the Parquet recording holds, each
+replayed from the real Worker's bytes through the production decoders, its
+segment read in 1 MiB chunks:
+
+- Run 1, the recorded statement with metrics collected: complete, no head
+  word, Profile's Tab its count.
+- Run 2, the same statement with metrics off: Profile's Tab reads `off`.
+- Run 3, a statement that fails part way through its execution: Failed, with
+  "partial metrics" in its head and the Worker's failure; Results say "Run 3
+  failed, so it has no rows."; Plan holds its four phases; Profile's Tab reads
+  "partial · N" and Profile says once that the metrics were frozen at the
+  failure, over the operators and observations the Worker kept up to it.
+- Run 4, a statement whose metrics exceed the smallest per-Run budget, 16 MiB,
+  at 64 target partitions: Succeeded with "metrics not kept" in its head, its
+  Results, its four plan phases (the Executed text cut by the engine's 1 MiB
+  bound, as Plan's warnings say), Profile's Tab "not kept", and Profile saying
+  once how many observations at least exceeded the 16 MiB budget and what to
+  raise. Properties show the Run's recorded Query settings and frozen policy.
+
+Running Run 3's or Run 4's statement again with metrics collected (Use this
+SQL, then Run & Observe) replays the same recorded Run; any other statement
+replays Run 1's or Run 2's. Check each page in light and dark. The seeded Runs'
+durations are illustrative, not recorded. This is presentation of recorded
+Worker results only: it runs no Query and is no native acceptance (see
+`docs/LOCAL_ACCEPTANCE.md`). An interrupted delivery (`deliveryInterrupted`,
+Plan "3 of 4") is not recorded: the one recorded segment of more than one
+chunk is Run 4's, whose metrics were already not kept, so stopping its
+delivery would keep its budget reason. `tests/run-capture-outcome.test.tsx`
+and the claim tests cover that state.
+
 ## Recorded Plan Map / Raw / Profile
 
 Open `/tests/browser/plan-profile.html?theme=light` (also `dark` / `system`)

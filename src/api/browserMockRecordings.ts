@@ -14,7 +14,7 @@ import { freezeWire, validateWire } from "./wire";
  * hand-written: `test-data/mock/documents/<plugin>/` holds, for a document
  * plugin, the Open result, the deferred pages, outline listings and custom
  * block projections a bounded crawl met, the first window of every `rows`
- * read, one Query Run and the operation class of every recorded Function,
+ * read, its Query Runs and the operation class of every recorded Function,
  * named by `index.json` (a `prisena-model` `BrowserMockDocumentIndexV1`,
  * re-recorded by the Worker crate's `record_browser_mock_payloads` test). The
  * mock replays them through the same decoders as native results; it proves

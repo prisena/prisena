@@ -1,0 +1,180 @@
+{
+  "workerJobId": "job-40",
+  "payloadKind": "binary",
+  "payloadBytes": 54165,
+  "publishesSession": false,
+  "queryRun": {
+    "schemaVersion": "prisena-query-run-envelope-v3",
+    "runId": "job-40",
+    "functionId": "parquet.query",
+    "worker": {
+      "workerGroupId": "prisena.plugin.parquet.v1",
+      "processEpoch": "epoch-e2e-parquet",
+      "operationKey": "parquet.query.v1"
+    },
+    "target": {
+      "targetKind": "parquetFile",
+      "privateBindingSchema": {
+        "profileId": "target.parquet.session.v1",
+        "sha256": "e41d4c35ee14480d3626202e350f2bd61928653f0ad533ff08e532ca449c5ec3"
+      },
+      "revision": "revision-4ced28a7a94f6802910c8452"
+    },
+    "engine": {
+      "engineId": "datafusion",
+      "version": {
+        "availability": "available",
+        "version": "55.1.0"
+      },
+      "executionLocus": "workerProcess"
+    },
+    "jobPolicyRevision": "settings-1",
+    "jobPolicy": {
+      "credentialWaitSeconds": 15,
+      "cancelDrainSeconds": 30,
+      "queryExecutionSeconds": null,
+      "generateExecutionSeconds": null,
+      "resultRows": 500,
+      "resultBatchSummaries": 64,
+      "resultCellCharacters": 4096,
+      "resultPayloadMib": 8,
+      "unclaimedResultSeconds": 600,
+      "runMetricsMib": 16,
+      "openRead": {
+        "sessionRetainedMib": 256,
+        "processRetainedMib": 1024,
+        "processSessions": 32,
+        "openDeadlineSeconds": 60,
+        "evidenceWindowRows": 50
+      }
+    },
+    "admissionPolicyRevision": "settings-1",
+    "resources": {
+      "cohortId": "query-cohort-0",
+      "policyRevision": "settings-1",
+      "queryMemoryMib": null,
+      "queryExecutionUnits": null,
+      "executionWeight": 1
+    },
+    "settings": {
+      "schema": {
+        "profileId": "settings.datafusion.parquet.v2",
+        "sha256": "d73416bc0d23c095e802f0cd34a5b0314882eca9fb1001ddfc91b0220c2b39bc"
+      },
+      "values": [
+        {
+          "valueKind": "nullableInteger",
+          "key": "queryEngine.memoryLimitMib",
+          "value": null
+        },
+        {
+          "valueKind": "boolean",
+          "key": "queryEngine.diskSpill",
+          "value": true
+        },
+        {
+          "valueKind": "integer",
+          "key": "queryEngine.targetPartitions",
+          "value": 64
+        },
+        {
+          "valueKind": "integer",
+          "key": "queryEngine.executorThreads",
+          "value": 1
+        },
+        {
+          "valueKind": "integer",
+          "key": "queryEngine.batchSize",
+          "value": 8192
+        },
+        {
+          "valueKind": "boolean",
+          "key": "queryEngine.parquetPushdownFilters",
+          "value": false
+        }
+      ]
+    },
+    "resultCoverage": {
+      "totalRows": 36,
+      "retainedRows": 36,
+      "totalBatches": 1,
+      "retainedBatchSummaries": 1,
+      "totalCells": 108,
+      "retainedCells": 108,
+      "totalPlanArtifacts": 4,
+      "retainedPlanArtifacts": 4,
+      "cellCharacterLimit": 4096,
+      "resultPayloadBytes": 54165,
+      "resultPayloadLimitBytes": 8388608,
+      "completeExecution": true
+    },
+    "capture": {
+      "outcome": "notKept",
+      "reason": "exceedsBudget",
+      "budget": "runMetrics",
+      "budgetMib": 16,
+      "atLeastObservations": 100566
+    },
+    "evidenceSegment": {
+      "bytes": 1273077,
+      "chunkBytes": 1048576,
+      "chunks": 2,
+      "planPhases": 4,
+      "operatorInstances": 0,
+      "observations": 0,
+      "summaries": 0
+    },
+    "evidence": [
+      {
+        "kind": "raw",
+        "profile": {
+          "profileId": "evidence.datafusion.raw.parquet.v1",
+          "sha256": "38dc0ef378882101b294980f03303775b3974e96a62af8ddfec20ae53702ba84"
+        },
+        "executionBinding": "sameExecution",
+        "availability": "available",
+        "reason": null
+      },
+      {
+        "kind": "map",
+        "profile": {
+          "profileId": "evidence.datafusion.map.parquet.v1",
+          "sha256": "33ec5401c1509c81bd9ffb10f2f477068951e6c742a707e27b647b6bdab9c280"
+        },
+        "executionBinding": "sameExecution",
+        "availability": "available",
+        "reason": null
+      },
+      {
+        "kind": "profile",
+        "profile": {
+          "profileId": "evidence.datafusion.profile.parquet.v1",
+          "sha256": "a513c11b1b812493f9c3e5832dc6824ab08ac450dfefc1145f3a6c2ec8a7e06c"
+        },
+        "executionBinding": "sameExecution",
+        "availability": "notRetained",
+        "reason": "notKept"
+      },
+      {
+        "kind": "metrics",
+        "profile": {
+          "profileId": "evidence.datafusion.metrics.parquet.v1",
+          "sha256": "e30005a3f2cbad19dd7e0d71e91c4c11603a6d9f6abdcc94c617a620e1d72a37"
+        },
+        "executionBinding": "sameExecution",
+        "availability": "notRetained",
+        "reason": "notKept"
+      },
+      {
+        "kind": "planOnly",
+        "profile": {
+          "profileId": "evidence.datafusion.plan-only.parquet.v1",
+          "sha256": "a84a88b11268c1b407a32f3529484fb1bf210cec9ff83b5b07b13ffbbc7f6be9"
+        },
+        "executionBinding": "planOnly",
+        "availability": "available",
+        "reason": null
+      }
+    ]
+  }
+}

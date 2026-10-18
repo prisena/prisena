@@ -916,9 +916,10 @@ export const inspectorApi = {
     }
     async function browserRunQuery(runId: string): Promise<QueryRun> {
       const overview = browserSession(sessionId).overview;
-      // The mock replays its one recorded Query whatever the statement says;
-      // a statement it cannot stand in for fails as the engine's planner
-      // would refuse a write, so a failed Run's page can be looked at.
+      // The mock replays the recorded Run of a statement the recorder ran
+      // one for, and otherwise its recorded statement's Run whatever the
+      // statement says; a statement it cannot stand in for fails as the
+      // engine's planner would refuse a write.
       if (!/^\s*(select|with)\b/iu.test(input.sql)) {
         await mockDelay(null, 360);
         throw new FormatJobFailure(runId, "failed", "queryPlanningFailed", "sql", {
@@ -929,8 +930,14 @@ export const inspectorApi = {
       }
       const envelope = { runId, sql: input.sql, durationMs: 1500, captureProfile: input.captureProfile };
       // The Session's producer replays its own recorded Query, recorded with
-      // the same capture profile.
-      return mockDelay(await browserMockDocumentQueryRun(overview, envelope), 1500);
+      // the same capture profile. A recorded failure ends the Run when a
+      // recorded success would.
+      const [replayed] = await Promise.allSettled([
+        browserMockDocumentQueryRun(overview, envelope),
+        mockDelay(null, 1500),
+      ]);
+      if (replayed.status === "rejected") throw replayed.reason;
+      return replayed.value;
     }
     return native.runQuery(sessionId, input, observer);
   },

@@ -774,6 +774,18 @@
       "file": "query-off-run.bin",
       "envelope": "query-off-envelope.json",
       "evidence": "query-off-evidence.bin"
+    },
+    "partial": {
+      "sql": "SELECT pickup_location.borough AS borough, count(*) AS trips, sum(CASE WHEN trip_id >= 10003000 THEN vendor_id / (vendor_id - vendor_id) ELSE vendor_id END) AS vendor_check FROM data GROUP BY 1 ORDER BY trips DESC",
+      "event": "query-partial-event.json",
+      "envelope": "query-partial-envelope.json",
+      "evidence": "query-partial-evidence.bin"
+    },
+    "notKept": {
+      "sql": "SELECT 0 AS from_hour, vendor_id, count(*) AS trips FROM data WHERE date_part('hour', pickup_at) IN (0, 1) GROUP BY vendor_id UNION ALL SELECT 2 AS from_hour, vendor_id, count(*) AS trips FROM data WHERE date_part('hour', pickup_at) IN (2, 3) GROUP BY vendor_id UNION ALL SELECT 4 AS from_hour, vendor_id, count(*) AS trips FROM data WHERE date_part('hour', pickup_at) IN (4, 5) GROUP BY vendor_id UNION ALL SELECT 6 AS from_hour, vendor_id, count(*) AS trips FROM data WHERE date_part('hour', pickup_at) IN (6, 7) GROUP BY vendor_id UNION ALL SELECT 8 AS from_hour, vendor_id, count(*) AS trips FROM data WHERE date_part('hour', pickup_at) IN (8, 9) GROUP BY vendor_id UNION ALL SELECT 10 AS from_hour, vendor_id, count(*) AS trips FROM data WHERE date_part('hour', pickup_at) IN (10, 11) GROUP BY vendor_id UNION ALL SELECT 12 AS from_hour, vendor_id, count(*) AS trips FROM data WHERE date_part('hour', pickup_at) IN (12, 13) GROUP BY vendor_id UNION ALL SELECT 14 AS from_hour, vendor_id, count(*) AS trips FROM data WHERE date_part('hour', pickup_at) IN (14, 15) GROUP BY vendor_id UNION ALL SELECT 16 AS from_hour, vendor_id, count(*) AS trips FROM data WHERE date_part('hour', pickup_at) IN (16, 17) GROUP BY vendor_id UNION ALL SELECT 18 AS from_hour, vendor_id, count(*) AS trips FROM data WHERE date_part('hour', pickup_at) IN (18, 19) GROUP BY vendor_id UNION ALL SELECT 20 AS from_hour, vendor_id, count(*) AS trips FROM data WHERE date_part('hour', pickup_at) IN (20, 21) GROUP BY vendor_id UNION ALL SELECT 22 AS from_hour, vendor_id, count(*) AS trips FROM data WHERE date_part('hour', pickup_at) IN (22, 23) GROUP BY vendor_id ORDER BY from_hour, vendor_id",
+      "file": "query-not-kept-run.bin",
+      "envelope": "query-not-kept-envelope.json",
+      "evidence": "query-not-kept-evidence.bin"
     }
   }
 }

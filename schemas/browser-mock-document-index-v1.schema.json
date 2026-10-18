@@ -2,6 +2,40 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
   "definitions": {
+    "RecordedFailedQueryRun": {
+      "additionalProperties": false,
+      "description": "A Run of a statement of its own that failed after its execution started: no Results, and the partial Run Evidence it left (ADR-0180 decision 10, ADR-0181 decision 3), claimed as the WebView claims an evidence-only result.",
+      "properties": {
+        "envelope": {
+          "description": "The evidence-only result's envelope (`FormatJobResultEnvelope`) as JSON: no payload, and a Run envelope without Results coverage.",
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "type": "string"
+        },
+        "event": {
+          "description": "The Job's terminal `failed` event (`FormatJobEvent`) as JSON, as the Host builds it from the Job's terminal reading, stating `resultAvailable`; without the Worker's diagnostic timing.",
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "type": "string"
+        },
+        "evidence": {
+          "description": "The Run Evidence segment's bytes, its chunks joined in order.",
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "type": "string"
+        },
+        "sql": {
+          "description": "The statement the recorder ran.",
+          "maxLength": 4096,
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "envelope",
+        "event",
+        "evidence",
+        "sql"
+      ],
+      "type": "object"
+    },
     "RecordedOperation": {
       "additionalProperties": false,
       "description": "The recorded JSON reply to one projected operation: a deferred page, an Outline listing or a custom block's account.",
@@ -37,15 +71,31 @@
     },
     "RecordedQuery": {
       "additionalProperties": false,
-      "description": "The one Query statement the recorder ran against the recorded Session, once with runtime metrics collected and once with them off (ADR-0180 decision 9), so the Browser Mock replays either Run Input as recorded.",
+      "description": "The one Query statement the recorder ran against the recorded Session, once with runtime metrics collected and once with them off (ADR-0180 decision 9), so the Browser Mock replays either Run Input as recorded; and, where the recording holds them, a Run of each of two other statements for the Capture Outcomes those two Runs cannot show, which the Browser Mock replays for exactly their statements.",
       "properties": {
         "collect": {
           "$ref": "#/definitions/RecordedQueryRun",
           "description": "The Run with runtime metrics collected, a newly opened file's default."
         },
+        "notKept": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/RecordedStatementRun"
+            }
+          ],
+          "description": "A Run whose metrics exceeded the smallest per-Run metrics budget the Settings allow, so none was kept: Capture Outcome `notKept` (`exceedsBudget`)."
+        },
         "off": {
           "$ref": "#/definitions/RecordedQueryRun",
           "description": "The same statement with metrics off: its plan phases alone."
+        },
+        "partial": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/RecordedFailedQueryRun"
+            }
+          ],
+          "description": "A Run that failed during its execution, its metrics kept up to the failure: Capture Outcome `partial`."
         },
         "sql": {
           "maxLength": 4096,
@@ -125,9 +175,43 @@
         "request"
       ],
       "type": "object"
+    },
+    "RecordedStatementRun": {
+      "additionalProperties": false,
+      "description": "A succeeded Run of a statement of its own, made under the Query settings and Job policy its envelope states.",
+      "properties": {
+        "envelope": {
+          "description": "The result's envelope (`FormatJobResultEnvelope`) as JSON.",
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "type": "string"
+        },
+        "evidence": {
+          "description": "The Run Evidence segment's bytes, its chunks joined in order.",
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "type": "string"
+        },
+        "file": {
+          "description": "The Results frame's bytes.",
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "type": "string"
+        },
+        "sql": {
+          "description": "The statement the recorder ran.",
+          "maxLength": 4096,
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "envelope",
+        "evidence",
+        "file",
+        "sql"
+      ],
+      "type": "object"
     }
   },
-  "description": "One document plugin's recording: its Open result, the replies of every operation a bounded crawl met, the operation class of every recorded Function and, for a plugin with Query, one Run.",
+  "description": "One document plugin's recording: its Open result, the replies of every operation a bounded crawl met, the operation class of every recorded Function and, for a plugin with Query, its recorded Runs.",
   "properties": {
     "classes": {
       "additionalProperties": {

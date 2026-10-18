@@ -12,15 +12,23 @@ import type {
   RunEvidence,
   TargetKind,
 } from "../types";
-import type { FormatJobResultEnvelope, QueryRunEnvelopeV1, RecordedQueryRun } from "../generated/wire/types";
-import { validateFormatJobResultEnvelope } from "../generated/wire/validators";
+import type {
+  FormatJobEvent,
+  FormatJobResultEnvelope,
+  QueryRunEnvelopeV1,
+  RecordedFailedQueryRun,
+  RecordedQueryRun,
+} from "../generated/wire/types";
+import { validateFormatJobEvent, validateFormatJobResultEnvelope } from "../generated/wire/validators";
 import {
   fetchRecordedFixture,
   recordedDocumentIndex,
   recordedOperation,
   type RecordedQuery,
 } from "./browserMockRecordings";
-import { RUN_EVIDENCE_CHUNK_BYTES, RunEvidenceReader } from "./runEvidence";
+import { formatJobFailureOf } from "./formatOperation";
+import { QueryFailedWithEvidence } from "./queryOperation";
+import { RUN_EVIDENCE_CHUNK_BYTES, RunEvidenceReader, type RunEvidenceExpectation } from "./runEvidence";
 import { freezeWire, validateWire } from "./wire";
 import { runTargetBindingForOverview } from "./runTargetBinding";
 import {
@@ -39,8 +47,11 @@ import {
  * operation the recording does not hold is refused, saying so. A Query Run
  * is replayed as native claims one: its recorded Results frame, envelope
  * and Run Evidence segment, the segment fed to the production reader in
- * 1 MiB chunks. Nothing here fabricates evidence: a mock cancel or failure
- * leaves none, as the recording holds none.
+ * 1 MiB chunks. A statement the recorder ran a Run of its own for replays
+ * that Run — one that failed part way, leaving its partial evidence, and one
+ * whose metrics exceeded its budget — and every other statement the recorded
+ * statement's Run. Nothing here fabricates evidence: a mock cancel, and any
+ * other failure, leaves none, as the recording holds none.
  */
 
 /** The mock producer of one target: its format's Browser Mock default plugin. */
@@ -158,10 +169,43 @@ interface RecordedRun {
   readonly evidence: RunEvidence;
 }
 
+/** One recorded Run that failed part way, decoded once per realm: its terminal event and the evidence it left. */
+interface RecordedFailedRun {
+  readonly event: Extract<FormatJobEvent, { kind: "failed" }>;
+  readonly evidence: RunEvidence;
+}
+
 const queries = new Map<string, Promise<RecordedRun>>();
+const failedQueries = new Map<string, Promise<RecordedFailedRun>>();
+
+/** The Run Input every Run of a statement of its own was recorded with. */
+const RECORDED_OUTCOME_PROFILE: QueryCaptureProfileV1 = Object.freeze({ runtimeMetrics: "collect" });
 
 async function fixtureBytes(pluginId: string, file: string): Promise<Uint8Array> {
   return new Uint8Array(await (await fetchRecordedFixture(pluginId, file)).arrayBuffer());
+}
+
+/** Read a recorded segment one 1 MiB chunk at a time, as a native claim fetches it. */
+function readRecordedSegment(
+  pluginId: string,
+  file: string,
+  expected: RunEvidenceExpectation,
+  segment: Uint8Array,
+): RunEvidence {
+  const reader = new RunEvidenceReader(expected);
+  if (!reader.readable || reader.bytes !== segment.byteLength) {
+    throw new Error(`Browser Mock document fixture ${pluginId}/${file} disagrees with its envelope`);
+  }
+  for (let offset = 0; offset < segment.byteLength; offset += RUN_EVIDENCE_CHUNK_BYTES) {
+    reader.chunk(segment.subarray(offset, offset + RUN_EVIDENCE_CHUNK_BYTES));
+  }
+  return reader.complete();
+}
+
+/** A Run's statement is a recorded one when its words are, whatever spaces and line breaks separate them. */
+function sameStatement(left: string, right: string): boolean {
+  const words = (sql: string) => sql.trim().split(/\s+/u).join(" ");
+  return words(left) === words(right);
 }
 
 /**
@@ -189,7 +233,7 @@ async function decodeRecordedRun(
       }
     } });
   const envelope = freezeWire(framed.queryRun!);
-  const reader = new RunEvidenceReader({
+  const evidence = readRecordedSegment(pluginId, recorded.evidence, {
     origin: "browserMock",
     runId: header.runId,
     sql: header.sql,
@@ -197,23 +241,79 @@ async function decodeRecordedRun(
     captureProfile,
     engineVersion: header.engineVersion,
     envelope,
-  });
-  if (!reader.readable || reader.bytes !== segment.byteLength) {
-    throw new Error(`Browser Mock document fixture ${pluginId}/${recorded.evidence} disagrees with its envelope`);
-  }
-  for (let offset = 0; offset < segment.byteLength; offset += RUN_EVIDENCE_CHUNK_BYTES) {
-    reader.chunk(segment.subarray(offset, offset + RUN_EVIDENCE_CHUNK_BYTES));
-  }
-  return Object.freeze({ result, envelope, evidence: reader.complete() });
+  }, segment);
+  return Object.freeze({ result, envelope, evidence });
 }
 
-function recordedRun(pluginId: string, recorded: RecordedQuery, captureProfile: QueryCaptureProfileV1): Promise<RecordedRun> {
-  const key = `${pluginId}\u0000${captureProfile.runtimeMetrics}`;
+/**
+ * Decode one recorded Run that failed part way as a native claim decodes
+ * an evidence-only result: its terminal event, then the result's envelope
+ * — no payload, no Results coverage — and its segment, which restates the
+ * recorded statement and the Session's Revision.
+ */
+async function decodeRecordedFailedRun(
+  pluginId: string,
+  recorded: RecordedFailedQueryRun,
+  targetRevision: string,
+): Promise<RecordedFailedRun> {
+  const [eventJson, envelopeJson, segment] = await Promise.all([
+    fetchRecordedFixture(pluginId, recorded.event).then((response) => response.json() as Promise<unknown>),
+    fetchRecordedFixture(pluginId, recorded.envelope).then((response) => response.json() as Promise<unknown>),
+    fixtureBytes(pluginId, recorded.evidence),
+  ]);
+  const event = validateWire(eventJson, validateFormatJobEvent, "Browser Mock Query event", { check: (candidate) => {
+    if (candidate.kind !== "failed" || candidate.resultAvailable !== true) {
+      throw new Error(`Browser Mock document fixture ${pluginId}/${recorded.event} does not end a Run that left its evidence`);
+    }
+  } });
+  const framed: FormatJobResultEnvelope = validateWire(envelopeJson, validateFormatJobResultEnvelope,
+    "Browser Mock Query envelope", { check: (candidate) => {
+      const queryRun = candidate.queryRun;
+      if (candidate.payloadKind !== "binary" || candidate.payloadBytes !== 0 || queryRun === undefined
+        || queryRun.runId !== candidate.workerJobId || queryRun.resultCoverage !== undefined
+        || queryRun.engine.version.availability !== "available") {
+        throw new Error(`Browser Mock document fixture ${pluginId}/${recorded.envelope} does not frame an evidence-only result`);
+      }
+    } });
+  const envelope = freezeWire(framed.queryRun!);
+  if (event.kind !== "failed" || envelope.engine.version.availability !== "available") {
+    throw new Error(`Browser Mock document fixture ${pluginId}/${recorded.event} does not end a Run that left its evidence`);
+  }
+  const evidence = readRecordedSegment(pluginId, recorded.evidence, {
+    origin: "browserMock",
+    runId: framed.workerJobId,
+    sql: recorded.sql,
+    targetRevision,
+    captureProfile: RECORDED_OUTCOME_PROFILE,
+    engineVersion: envelope.engine.version.version,
+    envelope,
+  }, segment);
+  return Object.freeze({ event, evidence });
+}
+
+function recordedRun(
+  pluginId: string,
+  name: "collect" | "off" | "notKept",
+  recorded: RecordedQueryRun,
+  captureProfile: QueryCaptureProfileV1,
+): Promise<RecordedRun> {
+  const key = `${pluginId}\u0000${name}`;
   let run = queries.get(key);
   if (!run) {
-    run = decodeRecordedRun(pluginId, captureProfile.runtimeMetrics === "off" ? recorded.off : recorded.collect, captureProfile);
+    run = decodeRecordedRun(pluginId, recorded, captureProfile);
     run.catch(() => queries.delete(key));
     queries.set(key, run);
+  }
+  return run;
+}
+
+function recordedFailedRun(pluginId: string, recorded: RecordedFailedQueryRun, targetRevision: string): Promise<RecordedFailedRun> {
+  const key = `${pluginId}\u0000${targetRevision}`;
+  let run = failedQueries.get(key);
+  if (!run) {
+    run = decodeRecordedFailedRun(pluginId, recorded, targetRevision);
+    run.catch(() => failedQueries.delete(key));
+    failedQueries.set(key, run);
   }
   return run;
 }
@@ -225,10 +325,15 @@ export async function browserMockRecordedQuery(targetKind: TargetKind): Promise<
 
 /**
  * The Query Run the recorder ran for the Session's producer, replayed as that
- * producer would publish it: rows and Run Evidence from the recording of the
- * same capture profile, the envelope (identity, statement, duration, target
- * and producer) from this mock Run. A producer without a recorded Query
- * refuses, as the real Worker would refuse a Function it does not compile.
+ * producer would publish it: rows, Run Evidence, Query settings and resources
+ * from the recording, the envelope (identity, statement, duration, target
+ * and producer) from this mock Run. A statement with metrics collected that
+ * the recorder ran a Run of its own for replays that Run: the one that failed
+ * part way rejects as native's claim does, with its Worker's failure and the
+ * evidence it left (`QueryFailedWithEvidence`). Any other statement replays
+ * the recorded statement's Run of the same capture profile. A producer
+ * without a recorded Query refuses, as the real Worker would refuse a
+ * Function it does not compile.
  */
 export async function browserMockDocumentQueryRun(
   overview: DocumentOverview,
@@ -241,14 +346,27 @@ export async function browserMockDocumentQueryRun(
 ): Promise<QueryRun> {
   const producer = pluginOf(overview);
   const index = await recordedDocumentIndex(producer.id);
-  if (index.query === null) throw new Error(`Browser Mock document fixture ${producer.id} has no recorded Query`);
-  const recorded = await recordedRun(producer.id, index.query, envelope.captureProfile);
+  const query = index.query;
+  if (query === null) throw new Error(`Browser Mock document fixture ${producer.id} has no recorded Query`);
+  const targetBinding = runTargetBindingForOverview(overview);
+  const collected = envelope.captureProfile.runtimeMetrics === RECORDED_OUTCOME_PROFILE.runtimeMetrics;
+  if (collected && query.partial !== undefined && sameStatement(envelope.sql, query.partial.sql)) {
+    const failed = await recordedFailedRun(producer.id, query.partial, targetBinding.sourceRevision);
+    throw new QueryFailedWithEvidence(formatJobFailureOf({ ...failed.event, jobId: envelope.runId }), failed.evidence);
+  }
+  const recorded = collected && query.notKept !== undefined && sameStatement(envelope.sql, query.notKept.sql)
+    ? await recordedRun(producer.id, "notKept", query.notKept, envelope.captureProfile)
+    : envelope.captureProfile.runtimeMetrics === "off"
+      ? await recordedRun(producer.id, "off", query.off, envelope.captureProfile)
+      : await recordedRun(producer.id, "collect", query.collect, envelope.captureProfile);
   return queryRunFromPayload(recorded.result, {
     runId: envelope.runId,
     durationMs: envelope.durationMs,
     sql: envelope.sql,
-    targetBinding: runTargetBindingForOverview(overview),
+    targetBinding,
     providerId: overview.worker?.workerGroupId ?? null,
+    settings: recorded.envelope.settings,
+    resources: recorded.envelope.resources,
     evidence: recorded.evidence,
   });
 }

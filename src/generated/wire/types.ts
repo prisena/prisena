@@ -1917,7 +1917,7 @@ export interface BooleanSetting {
     readonly value: boolean;
 }
 /**
- * One document plugin's recording: its Open result, the replies of every operation a bounded crawl met, the operation class of every recorded Function and, for a plugin with Query, one Run.
+ * One document plugin's recording: its Open result, the replies of every operation a bounded crawl met, the operation class of every recorded Function and, for a plugin with Query, its recorded Runs.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "BrowserMockDocumentIndexV1".
@@ -4396,6 +4396,30 @@ export interface RawPlanEvidence {
     readonly text: string;
 }
 /**
+ * A Run of a statement of its own that failed after its execution started: no Results, and the partial Run Evidence it left (ADR-0180 decision 10, ADR-0181 decision 3), claimed as the WebView claims an evidence-only result.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "RecordedFailedQueryRun".
+ */
+export interface RecordedFailedQueryRun {
+    /**
+     * The evidence-only result's envelope (`FormatJobResultEnvelope`) as JSON: no payload, and a Run envelope without Results coverage.
+     */
+    readonly envelope: string;
+    /**
+     * The Job's terminal `failed` event (`FormatJobEvent`) as JSON, as the Host builds it from the Job's terminal reading, stating `resultAvailable`; without the Worker's diagnostic timing.
+     */
+    readonly event: string;
+    /**
+     * The Run Evidence segment's bytes, its chunks joined in order.
+     */
+    readonly evidence: string;
+    /**
+     * The statement the recorder ran.
+     */
+    readonly sql: string;
+}
+/**
  * The recorded JSON reply to one projected operation: a deferred page, an Outline listing or a custom block's account.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
@@ -4409,7 +4433,7 @@ export interface RecordedOperation {
     };
 }
 /**
- * The one Query statement the recorder ran against the recorded Session, once with runtime metrics collected and once with them off (ADR-0180 decision 9), so the Browser Mock replays either Run Input as recorded.
+ * The one Query statement the recorder ran against the recorded Session, once with runtime metrics collected and once with them off (ADR-0180 decision 9), so the Browser Mock replays either Run Input as recorded; and, where the recording holds them, a Run of each of two other statements for the Capture Outcomes those two Runs cannot show, which the Browser Mock replays for exactly their statements.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "RecordedQuery".
@@ -4420,9 +4444,17 @@ export interface RecordedQuery {
      */
     readonly collect: RecordedQueryRun;
     /**
+     * A Run whose metrics exceeded the smallest per-Run metrics budget the Settings allow, so none was kept: Capture Outcome `notKept` (`exceedsBudget`).
+     */
+    readonly notKept?: RecordedStatementRun;
+    /**
      * The same statement with metrics off: its plan phases alone.
      */
     readonly off: RecordedQueryRun;
+    /**
+     * A Run that failed during its execution, its metrics kept up to the failure: Capture Outcome `partial`.
+     */
+    readonly partial?: RecordedFailedQueryRun;
     readonly sql: string;
 }
 /**
@@ -4459,6 +4491,30 @@ export interface RecordedRows {
     readonly request: {
         readonly [k: string]: unknown;
     };
+}
+/**
+ * A succeeded Run of a statement of its own, made under the Query settings and Job policy its envelope states.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "RecordedStatementRun".
+ */
+export interface RecordedStatementRun {
+    /**
+     * The result's envelope (`FormatJobResultEnvelope`) as JSON.
+     */
+    readonly envelope: string;
+    /**
+     * The Run Evidence segment's bytes, its chunks joined in order.
+     */
+    readonly evidence: string;
+    /**
+     * The Results frame's bytes.
+     */
+    readonly file: string;
+    /**
+     * The statement the recorder ran.
+     */
+    readonly sql: string;
 }
 /**
  * The reply of an import or reset that replaced the registry.

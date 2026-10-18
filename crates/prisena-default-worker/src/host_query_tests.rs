@@ -307,18 +307,25 @@ impl HostedPlugin {
     ) -> ClaimedQuery {
         let job_id =
             self.submit_function_query_with(function_id, session_handle, sql, runtime_metrics);
-        let snapshot = self.wait_terminal(&job_id);
+        self.claim_succeeded_query(&job_id)
+    }
+
+    /// Wait for a submitted Query to succeed and claim it as the WebView
+    /// does: its Results frame, every chunk of its segment, one
+    /// acknowledgement.
+    fn claim_succeeded_query(&self, job_id: &str) -> ClaimedQuery {
+        let snapshot = self.wait_terminal(job_id);
         assert_eq!(state(&snapshot), JobState::Succeeded, "{snapshot:?}");
-        let result = self.workbench.fetch_result(&job_id).unwrap().unwrap();
+        let result = self.workbench.fetch_result(job_id).unwrap().unwrap();
         let worker_job_id = result
             .reference
             .job
             .as_ref()
             .and_then(|job| job.job_id.clone())
             .expect("a result names its Worker Job");
-        let (envelope, segment) = run_evidence_segment(self, &job_id);
+        let (envelope, segment) = run_evidence_segment(self, job_id);
         self.workbench
-            .accept_decoded_result(&job_id, snapshot.result.unwrap())
+            .accept_decoded_result(job_id, snapshot.result.unwrap())
             .unwrap();
         ClaimedQuery {
             frame: result.private_result,
@@ -1577,6 +1584,55 @@ const BROWSER_MOCK_QUERY: &str = "SELECT pickup_location.borough AS borough, \
      GROUP BY 1, 2 \
      ORDER BY trips DESC, borough, pickup_day";
 
+/// The Browser Mock's Run that fails part way through its execution: a
+/// division by zero for trips from 10,003,000 on, which the engine meets
+/// while it aggregates. It leaves its plan phases and the metrics kept up to
+/// the failure (Capture Outcome `partial`), and no Results.
+#[cfg(feature = "plugin-parquet")]
+const BROWSER_MOCK_PARTIAL_QUERY: &str = "SELECT pickup_location.borough AS borough, \
+     count(*) AS trips, \
+     sum(CASE WHEN trip_id >= 10003000 THEN vendor_id / (vendor_id - vendor_id) \
+     ELSE vendor_id END) AS vendor_check \
+     FROM data \
+     GROUP BY 1 \
+     ORDER BY trips DESC";
+
+/// The Browser Mock's Run whose metrics are not kept: one grouped branch
+/// per two hours of the day, run on the Settings' most target partitions,
+/// where each branch repartitions its groups 64 ways (64 × 64 send times
+/// alone). Its observations exceed the smallest per-Run metrics budget the
+/// Settings allow, so it keeps none (Capture Outcome `notKept`,
+/// `exceedsBudget`) while its Results and plan phases are kept.
+#[cfg(feature = "plugin-parquet")]
+fn browser_mock_not_kept_query() -> String {
+    let branches = (0..24)
+        .step_by(2)
+        .map(|hour| {
+            format!(
+                "SELECT {hour} AS from_hour, vendor_id, count(*) AS trips FROM data \
+                 WHERE date_part('hour', pickup_at) IN ({hour}, {}) GROUP BY vendor_id",
+                hour + 1
+            )
+        })
+        .collect::<Vec<_>>();
+    format!(
+        "{} ORDER BY from_hour, vendor_id",
+        branches.join(" UNION ALL ")
+    )
+}
+
+/// The two other statements of a recording, each Run for a Capture Outcome
+/// the recorded statement's two Runs cannot show (`RecordedQuery::partial`
+/// and `not_kept`).
+struct OutcomeStatements {
+    /// Fails part way through its execution.
+    partial: &'static str,
+    /// Exceeds the smallest per-Run metrics budget at `partitions` target
+    /// partitions.
+    not_kept: String,
+    partitions: i64,
+}
+
 /// Re-record the Browser Mock's fixtures under `test-data/mock/documents/`
 /// from the real plugins compiled into this test build, through the same
 /// Host API path as the tests above. Run explicitly after a framing, header
@@ -1599,6 +1655,11 @@ fn record_browser_mock_payloads() {
         "parquet.open.v1",
         "prisena-demo.parquet",
         BROWSER_MOCK_QUERY,
+        Some(OutcomeStatements {
+            partial: BROWSER_MOCK_PARTIAL_QUERY,
+            not_kept: browser_mock_not_kept_query(),
+            partitions: 64,
+        }),
         |recorder| {
             // The Quick Look block's renderer projects accounts itself: the
             // target and the first Row Group and Column Chunk, in both states.
@@ -1622,6 +1683,7 @@ fn record_browser_mock_payloads() {
         "csv.open.v1",
         "csv-standard-v1.csv",
         "SELECT * FROM data LIMIT 100",
+        None,
         |_| {},
     );
 }
@@ -1869,14 +1931,16 @@ impl DocumentRecorder<'_> {
 /// document lists and a bounded crawl of the deferred pages they link, the
 /// first window of every `rows` block met on the way, the first windows of
 /// its lazily listed Outline children, whatever `extra` records for its
-/// custom blocks and, for a plugin with Query, one Run, each exactly as the
-/// Worker returned it, plus an `index.json` naming them. The Browser Mock
-/// replays them through the same decoders as native results.
+/// custom blocks and, for a plugin with Query, two Runs of `query` and a Run
+/// of each of the `outcomes` statements, each exactly as the Worker returned
+/// it, plus an `index.json` naming them. The Browser Mock replays them
+/// through the same decoders as native results.
 fn record_document_payloads(
     plugin_id: &str,
     open_operation: &str,
     source: &str,
     query: &str,
+    outcomes: Option<OutcomeStatements>,
     extra: impl FnOnce(&mut DocumentRecorder<'_>),
 ) {
     use prisena_model::browser_mock::{
@@ -1955,38 +2019,51 @@ fn record_document_payloads(
                 hosted.claim_function_query_with(&query_function, &session, query, runtime_metrics);
             let (header, _, _) = decode_frame(&claimed.frame);
             assert_eq!(header["schemaVersion"], QUERY_RUN_RESULT_SCHEMA);
-            let envelope = prisena_core::host_api::FormatJobResultEnvelope {
-                worker_job_id: claimed.worker_job_id.clone(),
-                payload_kind: prisena_core::host_api::FormatPayloadKind::Binary,
-                payload_bytes: claimed.frame.len() as u64,
-                publishes_session: false,
-                query_run: Some(claimed.envelope.clone()),
-                generation_result: None,
-            };
-            assert_eq!(
-                claimed.segment.len() as u64,
-                claimed.envelope.evidence_segment.bytes
-            );
             let run = RecordedQueryRun {
                 file: format!("{prefix}-run.bin"),
                 envelope: format!("{prefix}-envelope.json"),
                 evidence: format!("{prefix}-evidence.bin"),
             };
-            std::fs::write(directory.join(&run.file), &claimed.frame).unwrap();
-            std::fs::write(
-                directory.join(&run.envelope),
-                format!("{}\n", serde_json::to_string_pretty(&envelope).unwrap()),
-            )
-            .unwrap();
-            std::fs::write(directory.join(&run.evidence), &claimed.segment).unwrap();
+            write_claimed_run(
+                &directory,
+                &claimed,
+                &run.file,
+                &run.envelope,
+                &run.evidence,
+            );
             run
         };
         let collect = record("collect", "query");
         let off = record("off", "query-off");
+        // The failed Run first: the not-kept Run changes the Worker's
+        // settings for the rest of this Session.
+        let (partial, not_kept) = match outcomes {
+            Some(outcomes) => (
+                Some(record_failed_run(
+                    &hosted,
+                    &query_function,
+                    &session,
+                    outcomes.partial,
+                    &directory,
+                    "query-partial",
+                )),
+                Some(record_not_kept_run(
+                    &hosted,
+                    &query_function,
+                    &session,
+                    &outcomes,
+                    &directory,
+                    "query-not-kept",
+                )),
+            ),
+            None => (None, None),
+        };
         RecordedQuery {
             sql: query.to_owned(),
             collect,
             off,
+            partial,
+            not_kept,
         }
     });
     let (projections, rows) = (recorder.projections, recorder.rows);
@@ -2025,6 +2102,231 @@ fn record_document_payloads(
     )
     .unwrap();
     eprintln!("{plugin_id}: {projection_count} projections, {rows_count} rows windows");
+}
+
+/// The envelope the Host frames a fetched Query result with
+/// (`FormatJobResultEnvelope`), as the WebView receives it.
+fn query_result_envelope(
+    worker_job_id: &str,
+    payload_bytes: usize,
+    envelope: &prisena_format_plugin_contract::QueryRunEnvelopeV1,
+) -> prisena_core::host_api::FormatJobResultEnvelope {
+    prisena_core::host_api::FormatJobResultEnvelope {
+        worker_job_id: worker_job_id.to_owned(),
+        payload_kind: prisena_core::host_api::FormatPayloadKind::Binary,
+        payload_bytes: payload_bytes as u64,
+        publishes_session: false,
+        query_run: Some(envelope.clone()),
+        generation_result: None,
+    }
+}
+
+/// Write one JSON recording as every recording is written: pretty, with a
+/// final line feed.
+fn write_recorded_json(path: PathBuf, value: &impl serde::Serialize) {
+    std::fs::write(
+        path,
+        format!("{}\n", serde_json::to_string_pretty(value).unwrap()),
+    )
+    .unwrap();
+}
+
+/// Write one succeeded Run's Results frame, the envelope the Host frames it
+/// with, and its segment.
+fn write_claimed_run(
+    directory: &std::path::Path,
+    claimed: &ClaimedQuery,
+    file: &str,
+    envelope: &str,
+    evidence: &str,
+) {
+    assert_eq!(
+        claimed.segment.len() as u64,
+        claimed.envelope.evidence_segment.bytes
+    );
+    std::fs::write(directory.join(file), &claimed.frame).unwrap();
+    write_recorded_json(
+        directory.join(envelope),
+        &query_result_envelope(
+            &claimed.worker_job_id,
+            claimed.frame.len(),
+            &claimed.envelope,
+        ),
+    );
+    std::fs::write(directory.join(evidence), &claimed.segment).unwrap();
+}
+
+/// The terminal `failed` event the Host pushes for a failed Job's terminal
+/// reading (`src-tauri`'s `reading_event`): the Worker's failure, and
+/// whether it left a result to claim. The Worker's diagnostic timing is left
+/// out: the Browser Mock does not replay it.
+fn failed_job_event(
+    job_id: &str,
+    snapshot: &JobSnapshot,
+) -> prisena_core::host_api::FormatJobEvent {
+    use prisena_format_plugin_contract::grpc_wire::ResultDisposition;
+    let failure = snapshot.failure.as_ref();
+    prisena_core::host_api::FormatJobEvent::Failed {
+        job_id: job_id.to_owned(),
+        code: failure
+            .and_then(|failure| failure.code.clone())
+            .unwrap_or_else(|| "unspecified".to_owned()),
+        subject: failure.and_then(|failure| failure.subject.clone()),
+        diagnostic: failure
+            .and_then(|failure| {
+                prisena_format_plugin_contract::OperationFailureV1::from_wire(failure).ok()
+            })
+            .and_then(|failure| failure.diagnostic),
+        detail_omitted: failure.is_some_and(|failure| failure.detail_omitted),
+        worker_timing: None,
+        result_available: snapshot.result.is_some()
+            && snapshot.result_disposition == ResultDisposition::Available as i32,
+    }
+}
+
+/// Record a Run of `sql` that fails part way through its execution, claimed
+/// as the WebView claims an evidence-only result (ADR-0181 decision 3): its
+/// terminal event, then the result's envelope and every chunk of its
+/// segment, then one acknowledgement.
+fn record_failed_run(
+    hosted: &HostedPlugin,
+    query_function: &str,
+    session: &str,
+    sql: &str,
+    directory: &std::path::Path,
+    prefix: &str,
+) -> prisena_model::browser_mock::RecordedFailedQueryRun {
+    use prisena_format_plugin_contract::QueryCaptureOutcomeV1;
+    let job_id = hosted.submit_function_query(query_function, session, sql);
+    let snapshot = hosted.wait_terminal(&job_id);
+    assert_eq!(state(&snapshot), JobState::Failed, "{snapshot:?}");
+    let event = failed_job_event(&job_id, &snapshot);
+    assert!(
+        matches!(
+            event,
+            prisena_core::host_api::FormatJobEvent::Failed {
+                result_available: true,
+                ..
+            }
+        ),
+        "a Run that failed part way leaves its evidence to claim: {snapshot:?}"
+    );
+    let result = hosted.workbench.fetch_result(&job_id).unwrap().unwrap();
+    assert!(result.private_result.is_empty());
+    let worker_job_id = result
+        .reference
+        .job
+        .as_ref()
+        .and_then(|job| job.job_id.clone())
+        .expect("a result names its Worker Job");
+    let (envelope, segment) = run_evidence_segment(hosted, &job_id);
+    assert_eq!(envelope.capture, QueryCaptureOutcomeV1::Partial);
+    assert!(envelope.result_coverage.is_none());
+    assert!(envelope.evidence_segment.observations > 0);
+    hosted
+        .workbench
+        .accept_decoded_result(&job_id, snapshot.result.unwrap())
+        .unwrap();
+    let run = prisena_model::browser_mock::RecordedFailedQueryRun {
+        sql: sql.to_owned(),
+        event: format!("{prefix}-event.json"),
+        envelope: format!("{prefix}-envelope.json"),
+        evidence: format!("{prefix}-evidence.bin"),
+    };
+    write_recorded_json(directory.join(&run.event), &event);
+    write_recorded_json(
+        directory.join(&run.envelope),
+        &query_result_envelope(&worker_job_id, 0, &envelope),
+    );
+    std::fs::write(directory.join(&run.evidence), &segment).unwrap();
+    run
+}
+
+/// Record a Run of the not-kept statement as a reader would make one: the
+/// Worker's settings lowered to the smallest per-Run metrics budget, as
+/// Settings › Worker applies a new revision, and the Run's Query settings at
+/// `partitions` target partitions. Its metrics exceed the budget, so its
+/// capture is not kept, while its Results and plan phases are.
+fn record_not_kept_run(
+    hosted: &HostedPlugin,
+    query_function: &str,
+    session: &str,
+    outcomes: &OutcomeStatements,
+    directory: &std::path::Path,
+    prefix: &str,
+) -> prisena_model::browser_mock::RecordedStatementRun {
+    use prisena_format_plugin_contract::{
+        MIN_RUN_METRICS_MIB, QueryCaptureNotKeptReasonV1, QueryCaptureOutcomeV1,
+        QueryEvidenceBudgetV1, QuerySettingValueV1, default_query_settings_v1,
+    };
+    let settings = WorkerJobSettingsV1 {
+        run_metrics_mib: MIN_RUN_METRICS_MIB,
+        ..WorkerJobSettingsV1::default()
+    };
+    hosted
+        .connection
+        .apply_worker_job_settings(1, settings)
+        .unwrap();
+    let policy = FrozenHostJobPolicy::new(1, settings, WorkerOpenReadPolicyV1::default()).unwrap();
+    let declaration = hosted
+        .workbench
+        .session_query_declaration(query_function, session)
+        .unwrap();
+    let mut query_settings = default_query_settings_v1(&declaration);
+    let partitions = query_settings
+        .values
+        .iter_mut()
+        .find_map(|setting| match setting {
+            QuerySettingValueV1::Integer { key, value }
+                if key.as_str() == "queryEngine.targetPartitions" =>
+            {
+                Some(value)
+            }
+            _ => None,
+        })
+        .expect("the Query declares targetPartitions");
+    *partitions = outcomes.partitions;
+    let prepared = hosted
+        .workbench
+        .prepare_session_query_with_settings(
+            query_function,
+            session,
+            PrivateFormatPayload::new(
+                serde_json::to_vec(&serde_json::json!({
+                    "sql": outcomes.not_kept,
+                    "captureProfile": { "runtimeMetrics": "collect" },
+                }))
+                .unwrap(),
+            )
+            .unwrap(),
+            query_settings,
+            policy,
+        )
+        .unwrap();
+    let job_id = hosted.workbench.submit_prepared(prepared).unwrap();
+    let claimed = hosted.claim_succeeded_query(&job_id);
+    let capture = claimed.envelope.capture;
+    assert!(
+        matches!(
+            capture,
+            QueryCaptureOutcomeV1::NotKept {
+                reason: QueryCaptureNotKeptReasonV1::ExceedsBudget,
+                budget: Some(QueryEvidenceBudgetV1::RunMetrics),
+                budget_mib: Some(MIN_RUN_METRICS_MIB),
+                at_least_observations: Some(_),
+            }
+        ),
+        "the not-kept statement must exceed {MIN_RUN_METRICS_MIB} MiB: {capture:?}"
+    );
+    assert_eq!(claimed.plan_phases().len(), 4);
+    let run = prisena_model::browser_mock::RecordedStatementRun {
+        sql: outcomes.not_kept.clone(),
+        file: format!("{prefix}-run.bin"),
+        envelope: format!("{prefix}-envelope.json"),
+        evidence: format!("{prefix}-evidence.bin"),
+    };
+    write_claimed_run(directory, &claimed, &run.file, &run.envelope, &run.evidence);
+    run
 }
 
 #[cfg(feature = "plugin-csv")]

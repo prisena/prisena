@@ -1527,13 +1527,24 @@ links) and, with Query, two Runs of one statement — metrics collected and
 metrics off — each its Results frame, its framed-result envelope and its Run
 Evidence segment (`RecordedQuery`), named by `index.json` (the Rust
 `BrowserMockDocumentIndexV1`) with each recorded Function's operation class,
-so a live read waits for the same explicit action. A page's detail read is
-recorded with the page it completes, and each byte view's first window rides
-in that page; no other byte window is recorded, and the Browser Mock says so
-rather than read one. A Run is replayed through the production decoders a
-native claim uses, the segment fed to the reader in 1 MiB chunks; a mock
-cancel or failure leaves no evidence, as the recording holds none. Only
-Vite's dev server and
+so a live read waits for the same explicit action. A recording may also hold
+a Run of each of two statements of their own, for the Capture Outcomes the
+first two Runs cannot show: one that fails part way through its execution
+(`partial`: its terminal `failed` event, its evidence-only envelope and its
+segment) and one whose metrics exceed the smallest per-Run metrics budget
+(`notKept`, run after the recorder applies that budget as a new revision of
+the Worker's settings); the Parquet recording holds both. A page's detail
+read is recorded with the page it completes, and each byte view's first
+window rides in that page; no other byte window is recorded, and the Browser
+Mock says so rather than read one. A Run is replayed through the production
+decoders a native claim uses, the segment fed to the reader in 1 MiB chunks.
+A statement with a Run of its own, run with metrics collected, replays that
+Run — the failed one rejects as native's claim does, with its Worker's
+failure and the evidence it left — and any other statement the recorded
+statement's Run; a mock cancel, and any other failure, leaves no evidence, as
+the recording holds none. A development page opened with
+`?seedRuns=recorded` seeds its Session with every recorded Run after the
+first. Only Vite's dev server and
 the `bun test` preload serve them (under `/__prisena-mock/`);
 `scripts/check-dist-assets.ts` fails a build that carries one
 ([Building Prisena](BUILD.md#browser-mock-recordings)). A plugin
