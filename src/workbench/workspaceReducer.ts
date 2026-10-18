@@ -11,6 +11,7 @@ import type {
   QueryRun,
   RunEvidence,
   QueryRunExecution,
+  RunInput,
   RunRecord,
   RunState,
   WorkspaceSplitDirection,
@@ -120,11 +121,23 @@ const INITIAL_PANE_ID = "pane-1";
 
 export type { InspectorWorkspaceAction } from "./workspaceActions";
 
+/**
+ * A Run seeded after the first, as its Query settled: succeeded with its
+ * Results and evidence, or failed with its Worker's failure and the evidence
+ * it left.
+ */
+export type SeededRun = { readonly input: RunInput; readonly runId: string } & (
+  | { readonly query: QueryRun }
+  | { readonly failure: QueryFailure; readonly evidence: RunEvidence | null }
+);
+
 export function createInspectorWorkspaceState(
   /** A Session to seed, as the Browser Mock publishes its recorded Open. */
   initialOverview?: DocumentOverview | null,
   /** A retained Run the seeded Session's producer admits. */
   initialRun?: QueryRun,
+  /** Runs seeded after `initialRun`, in order, each as its Query settled. */
+  furtherRuns: readonly SeededRun[] = [],
 ): InspectorWorkspaceState {
   const empty: InspectorWorkspaceState = {
     navigation: EMPTY_WORKSPACE_NAVIGATION,
@@ -180,11 +193,39 @@ export function createInspectorWorkspaceState(
   const succeeded = inspectorWorkspaceReducer(accepted, {
     type: "run/succeeded", sessionId, attemptId: "seeded-run", query: initialRun,
   });
+  const allSeeded = furtherRuns.reduce((state, run, index) => (
+    seedFurtherRun(state, sessionId, `seeded-run-${index + 2}`, run)
+  ), succeeded);
   // The seed lands on the File Tab, as a reader who has not looked yet, and
   // seeding visits nothing: the history keeps the File Tab's one anchor.
-  const fileTab = succeeded.tabs[sessionId];
-  const landed = fileTab ? activateWorkspaceTab(succeeded, INITIAL_PANE_ID, fileTab.id) : succeeded;
+  const fileTab = allSeeded.tabs[sessionId];
+  const landed = fileTab ? activateWorkspaceTab(allSeeded, INITIAL_PANE_ID, fileTab.id) : allSeeded;
   return { ...landed, navigation: opened.navigation };
+}
+
+/**
+ * One further seeded Run, through the actions a live Run dispatches:
+ * submitted, accepted, then succeeded, or failed with the evidence it left.
+ * A Run the producer does not admit gets no Run Tab.
+ */
+function seedFurtherRun(
+  state: InspectorWorkspaceState,
+  sessionId: string,
+  attemptId: string,
+  run: SeededRun,
+): InspectorWorkspaceState {
+  if ("query" in run && !runPublicationAdmitted(state, sessionId, run.query)) return state;
+  const submitted = inspectorWorkspaceReducer(state, {
+    type: "run/submitted", sessionId, tabId: sessionId, attemptId, input: run.input, submittedAtMillis: null,
+  });
+  const accepted = inspectorWorkspaceReducer(submitted, {
+    type: "run/accepted", sessionId, attemptId, runId: run.runId, acceptedAtMillis: null,
+  });
+  return "query" in run
+    ? inspectorWorkspaceReducer(accepted, { type: "run/succeeded", sessionId, attemptId, query: run.query })
+    : inspectorWorkspaceReducer(accepted, {
+      type: "run/failed", sessionId, attemptId, endedAtMillis: null, error: run.failure, evidence: run.evidence,
+    });
 }
 
 export function inspectorWorkspaceReducer(

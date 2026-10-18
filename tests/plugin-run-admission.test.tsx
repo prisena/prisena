@@ -228,6 +228,8 @@ describe("Browser Mock publishes each Session as its producer's Open would", () 
     // The seed is the recorded document, never a hand-written overview.
     expect(seed?.overview.document.pages[0]?.id).toBe(mockOverview.document.pages[0]?.id);
     expect(seed?.run?.providerId).toBe(PARQUET_PROVIDER_ID);
+    // Only a page that asks (`?seedRuns=recorded`) seeds the other recorded Runs.
+    expect(seed?.furtherRuns).toEqual([]);
     const opened = browserMockPublishedOverview(mockOverview);
     expect(opened.worker?.workerGroupId).toBe(PARQUET_PROVIDER_ID);
     // A kept producer that this build does not select falls back to the default.

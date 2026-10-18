@@ -1,25 +1,40 @@
 import { createPluginRetentionRecorder } from "./pluginRetention";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import type { BrowserMockSeededRun } from "../api/browserFixtures";
+import { QueryFailedWithEvidence } from "../api/queryOperation";
 import type { DocumentOverview, QueryRun } from "../types";
+import { queryFailureFromError } from "./queryFailure";
 import {
   createInspectorWorkspaceState,
   inspectorWorkspaceReducer,
   type InspectorWorkspaceAction,
+  type SeededRun,
 } from "./workspaceReducer";
 import type { InspectorWorkspaceState } from "./workspaceState";
 import { WorkbenchPluginLifetimes } from "./pluginLifetimeScope";
 
 export type WorkspaceDispatch = (action: InspectorWorkspaceAction) => boolean;
 
+/** A Run the Browser Mock seeds, settled as `executeSessionQuery` settles a Query. */
+export function seededRunOf({ input, runId, settled }: BrowserMockSeededRun): SeededRun {
+  return settled instanceof QueryFailedWithEvidence
+    ? { input, runId, failure: queryFailureFromError(settled), evidence: settled.evidence }
+    : { input, runId, query: settled };
+}
+
 /**
  * Keeps the reducer as the only admission authority while making an accepted
  * transition visible synchronously to later callbacks in the same React batch.
  */
-export function useWorkspaceReducer(initialOverview: DocumentOverview | null = null, initialRun?: QueryRun) {
+export function useWorkspaceReducer(
+  initialOverview: DocumentOverview | null = null,
+  initialRun?: QueryRun,
+  furtherRuns: readonly BrowserMockSeededRun[] = [],
+) {
   const [workspace, reactDispatch] = useReducer(
     inspectorWorkspaceReducer,
-    { initialOverview, initialRun },
-    (seed) => createInspectorWorkspaceState(seed.initialOverview, seed.initialRun),
+    { initialOverview, initialRun, furtherRuns },
+    (seed) => createInspectorWorkspaceState(seed.initialOverview, seed.initialRun, seed.furtherRuns.map(seededRunOf)),
   );
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;

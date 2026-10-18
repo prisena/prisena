@@ -13,11 +13,14 @@ import { BUILD_QUERY, SELECTED_PLUGIN_MANIFESTS } from "../buildSelection";
 import { browserMockPublishedOverview } from "../formats/frontend/browserMock";
 import { mockSeedEntryId } from "../mockData";
 import { browserMockDocumentOverview, browserMockDocumentQueryRun, browserMockRecordedQuery } from "./browserMockDocuments";
+import type { RecordedQuery } from "./browserMockRecordings";
+import { QueryFailedWithEvidence } from "./queryOperation";
 import type { Editable } from "../shared/editable";
 import type { PickResult } from "./types";
 import type {
   DocumentOverview,
   QueryRun,
+  RunInput,
   WorkspaceEntry,
   WorkspaceRoot,
 } from "../types";
@@ -99,10 +102,67 @@ interface BrowserSessionRecord {
 
 export const browserSessions = new Map<string, BrowserSessionRecord>();
 
-/** The Session the Browser Mock seeds at startup, and the Run it seeds beside it. */
+/**
+ * A Run the Browser Mock seeds after its first: its Run Input and Job, and
+ * what its Query settled with, as the mock's `runQuery` settles it — its
+ * Results and evidence, or the failure and evidence of a recorded Run that
+ * failed part way.
+ */
+export interface BrowserMockSeededRun {
+  readonly input: RunInput;
+  readonly runId: string;
+  readonly settled: QueryRun | QueryFailedWithEvidence;
+}
+
+/** The Session the Browser Mock seeds at startup, and the Runs it seeds beside it. */
 export interface BrowserMockSeed {
   readonly overview: DocumentOverview;
   readonly run: QueryRun | undefined;
+  /** The Runs seeded after `run`, in order; none unless the page asks for them. */
+  readonly furtherRuns: readonly BrowserMockSeededRun[];
+}
+
+/** The seeded Runs' duration, as the first seeded Run's: illustrative, not recorded. */
+const SEEDED_RUN_MILLIS = 1_842;
+
+/**
+ * Whether the page asks to seed every recorded Run (`?seedRuns=recorded`), so
+ * the Run page of each Capture Outcome the recording holds can be looked at
+ * without typing its statement. A development page alone has the
+ * recordings; production builds seed nothing.
+ */
+function seedsRecordedRuns(): boolean {
+  return typeof window !== "undefined"
+    && new URLSearchParams(window.location?.search ?? "").get("seedRuns") === "recorded";
+}
+
+/**
+ * The recorded Runs after the first, replayed as the mock's `runQuery`
+ * replays them: the recorded statement with metrics off, then each Run of a
+ * statement of its own the recording holds — the one that failed part way
+ * and the one whose metrics were not kept.
+ */
+export async function recordedFurtherRuns(overview: DocumentOverview, recorded: RecordedQuery): Promise<BrowserMockSeededRun[]> {
+  const inputs: RunInput[] = [
+    { sql: recorded.sql, captureProfile: { runtimeMetrics: "off" } },
+    ...[recorded.partial, recorded.notKept].flatMap((run) => (
+      run === undefined ? [] : [{ sql: run.sql, captureProfile: { runtimeMetrics: "collect" as const } }]
+    )),
+  ];
+  const runs: BrowserMockSeededRun[] = [];
+  for (const [index, input] of inputs.entries()) {
+    const runId = `mock-run-seeded-${index + 2}`;
+    try {
+      const settled = await browserMockDocumentQueryRun(overview, {
+        runId, sql: input.sql, durationMs: SEEDED_RUN_MILLIS, captureProfile: input.captureProfile,
+      });
+      runs.push({ input, runId, settled });
+    } catch (error) {
+      // A recording that does not decode seeds no Run.
+      if (error instanceof QueryFailedWithEvidence) runs.push({ input, runId, settled: error });
+    }
+  }
+  return runs;
 }
 
 let seed: Promise<BrowserMockSeed | null> | null = null;
@@ -111,7 +171,8 @@ let seed: Promise<BrowserMockSeed | null> | null = null;
  * The one Session the Browser Mock seeds at startup: the recorded Open of the
  * first selected plugin that has a recording, published as its producer
  * publishes it, with the recorded Query as its Run when the build compiles
- * Query. A build with no recording starts empty.
+ * Query — and, when the page asks, every other recorded Run after it. A
+ * build with no recording starts empty.
  */
 export function loadBrowserMockSeed(): Promise<BrowserMockSeed | null> {
   seed ??= (async () => {
@@ -129,10 +190,12 @@ export function loadBrowserMockSeed(): Promise<BrowserMockSeed | null> {
       const run = recorded === null ? undefined : await browserMockDocumentQueryRun(overview, {
         runId: "mock-run-seeded",
         sql: recorded.sql,
-        durationMs: 1_842,
+        durationMs: SEEDED_RUN_MILLIS,
         captureProfile: { runtimeMetrics: "collect" },
       }).catch(() => undefined);
-      return { overview, run };
+      const furtherRuns = recorded !== null && run !== undefined && seedsRecordedRuns()
+        ? await recordedFurtherRuns(overview, recorded) : [];
+      return { overview, run, furtherRuns };
     }
     return null;
   })();

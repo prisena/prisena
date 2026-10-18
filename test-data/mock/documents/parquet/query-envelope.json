@@ -112,7 +112,7 @@
       "outcome": "complete"
     },
     "evidenceSegment": {
-      "bytes": 360618,
+      "bytes": 360607,
       "chunkBytes": 1048576,
       "chunks": 1,
       "planPhases": 4,

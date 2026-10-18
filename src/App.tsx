@@ -60,7 +60,7 @@ const NO_QUERY_MENU_ENTRIES: readonly QueryMenuCommand[] = Object.freeze([]);
 
 /**
  * The Workspace owner. `seed` is the Browser Mock's one recorded Session and
- * its recorded Run, loaded by bootstrap before the Workbench mounts; native
+ * its recorded Runs, loaded by bootstrap before the Workbench mounts; native
  * Windows start empty.
  */
 export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
@@ -70,6 +70,7 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
   const { workspace, workspaceRef, dispatch, lifetimes } = useWorkspaceReducer(
     initial?.overview ?? null,
     initial?.run,
+    initial?.furtherRuns,
   );
   // The Workspace owner alone applies epoch loss (ADR-0145): each valid
   // directory snapshot marks every Session whose exact Worker epoch ended.

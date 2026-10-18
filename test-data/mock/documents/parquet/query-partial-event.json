@@ -1,0 +1,7 @@
+{
+  "kind": "failed",
+  "jobId": "job-handle-1b72127089413046442da1d390631de09f41",
+  "code": "queryExecutionFailed",
+  "subject": "datafusion",
+  "resultAvailable": true
+}

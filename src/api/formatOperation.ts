@@ -212,6 +212,14 @@ export class FormatJobFailure extends Error {
   }
 }
 
+/** The failure a `failed` or `canceled` terminal event states, as `runFormatJob` rejects with it. */
+export function formatJobFailureOf(event: Extract<FormatJobEvent, { kind: "failed" | "canceled" }>): FormatJobFailure {
+  return event.kind === "failed"
+    ? new FormatJobFailure(event.jobId, "failed", event.code, event.subject ?? null,
+      event.diagnostic, event.detailOmitted, event.resultAvailable === true)
+    : new FormatJobFailure(event.jobId, "canceled", null, null, undefined, false, event.resultAvailable === true);
+}
+
 const MAX_OPERATION_DIAGNOSTIC_BYTES = 2 * 1024;
 function checkDiagnostic(diagnostic: OperationDiagnosticV1 | undefined, omitted: boolean | undefined): void {
   if (diagnostic && (omitted || utf8ByteLength(diagnostic.message) > MAX_OPERATION_DIAGNOSTIC_BYTES)) {
@@ -781,16 +789,14 @@ async function followFormatJob(
         forwardWorkerTiming(context, event.workerTiming);
         const reading: FormatJobReading = Object.freeze({ ...follow.latest, state: "failed", failureCode: event.code });
         record(reading);
-        finish(reading, new FormatJobFailure(event.jobId, "failed", event.code, event.subject ?? null,
-          event.diagnostic, event.detailOmitted, event.resultAvailable === true));
+        finish(reading, formatJobFailureOf(event));
         return;
       }
       case "canceled": {
         requireJob(event.jobId);
         const reading: FormatJobReading = Object.freeze({ ...follow.latest, state: "canceled" });
         record(reading);
-        finish(reading, new FormatJobFailure(event.jobId, "canceled", null, null, undefined, false,
-          event.resultAvailable === true));
+        finish(reading, formatJobFailureOf(event));
       }
     }
   };

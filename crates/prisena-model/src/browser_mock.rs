@@ -87,9 +87,61 @@ pub struct RecordedQueryRun {
     pub evidence: String,
 }
 
+/// A Run of a statement of its own that failed after its execution started:
+/// no Results, and the partial Run Evidence it left (ADR-0180 decision 10,
+/// ADR-0181 decision 3), claimed as the WebView claims an evidence-only
+/// result.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RecordedFailedQueryRun {
+    /// The statement the recorder ran.
+    #[schemars(
+        regex = "crate::wire::NON_EMPTY_PATTERN",
+        length(max = "MAX_RECORDED_QUERY_CHARS")
+    )]
+    pub sql: String,
+    /// The Job's terminal `failed` event (`FormatJobEvent`) as JSON, as the
+    /// Host builds it from the Job's terminal reading, stating
+    /// `resultAvailable`; without the Worker's diagnostic timing.
+    #[schemars(regex = "RECORDED_NAME_PATTERN")]
+    pub event: String,
+    /// The evidence-only result's envelope (`FormatJobResultEnvelope`) as
+    /// JSON: no payload, and a Run envelope without Results coverage.
+    #[schemars(regex = "RECORDED_NAME_PATTERN")]
+    pub envelope: String,
+    /// The Run Evidence segment's bytes, its chunks joined in order.
+    #[schemars(regex = "RECORDED_NAME_PATTERN")]
+    pub evidence: String,
+}
+
+/// A succeeded Run of a statement of its own, made under the Query settings
+/// and Job policy its envelope states.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RecordedStatementRun {
+    /// The statement the recorder ran.
+    #[schemars(
+        regex = "crate::wire::NON_EMPTY_PATTERN",
+        length(max = "MAX_RECORDED_QUERY_CHARS")
+    )]
+    pub sql: String,
+    /// The Results frame's bytes.
+    #[schemars(regex = "RECORDED_NAME_PATTERN")]
+    pub file: String,
+    /// The result's envelope (`FormatJobResultEnvelope`) as JSON.
+    #[schemars(regex = "RECORDED_NAME_PATTERN")]
+    pub envelope: String,
+    /// The Run Evidence segment's bytes, its chunks joined in order.
+    #[schemars(regex = "RECORDED_NAME_PATTERN")]
+    pub evidence: String,
+}
+
 /// The one Query statement the recorder ran against the recorded Session,
 /// once with runtime metrics collected and once with them off (ADR-0180
-/// decision 9), so the Browser Mock replays either Run Input as recorded.
+/// decision 9), so the Browser Mock replays either Run Input as recorded;
+/// and, where the recording holds them, a Run of each of two other
+/// statements for the Capture Outcomes those two Runs cannot show, which
+/// the Browser Mock replays for exactly their statements.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RecordedQuery {
@@ -102,11 +154,20 @@ pub struct RecordedQuery {
     pub collect: RecordedQueryRun,
     /// The same statement with metrics off: its plan phases alone.
     pub off: RecordedQueryRun,
+    /// A Run that failed during its execution, its metrics kept up to the
+    /// failure: Capture Outcome `partial`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub partial: Option<RecordedFailedQueryRun>,
+    /// A Run whose metrics exceeded the smallest per-Run metrics budget the
+    /// Settings allow, so none was kept: Capture Outcome `notKept`
+    /// (`exceedsBudget`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_kept: Option<RecordedStatementRun>,
 }
 
 /// One document plugin's recording: its Open result, the replies of every
 /// operation a bounded crawl met, the operation class of every recorded
-/// Function and, for a plugin with Query, one Run.
+/// Function and, for a plugin with Query, its recorded Runs.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BrowserMockDocumentIndexV1 {
@@ -161,6 +222,25 @@ fn recorded_classes(generator: &mut SchemaGenerator) -> Schema {
 mod tests {
     use super::*;
 
+    /// Every file an index names.
+    fn named_files(index: &BrowserMockDocumentIndexV1) -> Vec<&str> {
+        let mut files = vec![index.open.as_str()];
+        files.extend(index.projections.iter().map(|entry| entry.file.as_str()));
+        files.extend(index.rows.iter().map(|entry| entry.file.as_str()));
+        if let Some(query) = &index.query {
+            for run in [&query.collect, &query.off] {
+                files.extend([&run.file, &run.envelope, &run.evidence].map(String::as_str));
+            }
+            if let Some(run) = &query.partial {
+                files.extend([&run.event, &run.envelope, &run.evidence].map(String::as_str));
+            }
+            if let Some(run) = &query.not_kept {
+                files.extend([&run.file, &run.envelope, &run.evidence].map(String::as_str));
+            }
+        }
+        files
+    }
+
     /// The recordings the Browser Mock replays are indexed by this type, with
     /// nothing it does not state.
     #[test]
@@ -179,6 +259,12 @@ mod tests {
                 Some(index.plugin_id.as_str())
             );
             assert_eq!(serde_json::to_value(&index).unwrap(), value);
+            for file in named_files(&index) {
+                assert!(
+                    directory.join(file).is_file(),
+                    "{directory:?} names {file}, which it does not hold"
+                );
+            }
             indexed += 1;
         }
         assert!(indexed > 0, "no Browser Mock recording under {root:?}");

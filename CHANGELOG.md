@@ -5,6 +5,21 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- The Browser Mock shows a Run page for every Capture Outcome it has a real
+  recording of, so the partial and not-kept pages can be looked at, not only
+  tested (#656 scenarios 10, 15, 26 and 27). The Parquet recording adds a Run
+  of a statement that fails part way through its execution — its `failed`
+  event, no Results and the partial evidence it left — and a Run of a
+  statement whose metrics exceed the smallest per-Run budget, 16 MiB, at 64
+  target partitions, made after the recorder applies that budget as a new
+  revision of the Worker's settings; no envelope or segment is hand-written.
+  Each replays when its own statement runs with metrics collected (any
+  other statement still replays the recorded statement's Run), a
+  recorded Run's Properties now show its recorded Query settings and frozen
+  policy as a native Run's do, and `?seedRuns=recorded` seeds the Browser
+  Mock's Session with every recorded Run. An interrupted delivery stays
+  covered by Bun tests only: the one recorded segment of more than one chunk
+  belongs to the not-kept Run, which has no metrics to lose.
 - A Run's staged evidence holds to its limit (ADR-0183, the owner's answer to
   the #649 review): "Staged evidence" is never passed, and a Run it cannot
   hold gives up its metrics first, then plan phases, then its segment, never
