@@ -43,7 +43,9 @@ through the generic Inspection Document path with no frontend code of its own
   open file as `data`. Each accepted query gets its own numbered Run Tab: a
   succeeded Run is read on its page as Results (its rows, or its Arrow batch
   summaries), Plan (one plan phase, as a map or the engine's text) and Profile
-  (the runtime metrics it kept while Collect metrics is on), with what it read
+  (the runtime metrics it kept while Collect metrics is on: its operators by
+  share of time with each one's engine summaries and partitions, and every
+  observation in one searchable table), with what it read
   and the bounds it kept to in Properties; a failed or canceled Run keeps its
   page, with the plans and partial metrics it left, when it left any. ⌘↩ runs,
   ⌘. cancels and ⌘1–⌘3 show a Run's Results, Plan and Profile; the **Query**

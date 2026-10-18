@@ -570,7 +570,8 @@ indices empty; it never erases that node's shortfall. Raw truncation is scoped
 to the artifact, and warnings without located facts stay unlocated.
 
 Map, its quick look and Profile present producer facts without parsing engine
-text; Show in Raw only locates an operator's line by its own label (ADR-0182).
+text; Show in Raw, and a cut Raw text naming the operator it was cut in, only
+locate an operator's line by its own label (ADR-0182, #655 Q3).
 The capture summary groups exact retained warning strings across Run, Artifact
 and Projection, states their occurrence count and contributing scopes, links
 the actual affected operators in windows of eight, and keeps the original strings in disclosures.
@@ -579,29 +580,66 @@ is not a unique-warning count. Compact Map
 and sequence rows use their secondary line for a shortfall; the full native
 label stays in title/ARIA and the quick look.
 
-In the fill layout, the artifact is a keyboard-focusable scroll region; Map,
-Raw and Profile retain at least 240 CSS pixels of surface height. The labeled
+In the fill layout, the artifact is a keyboard-focusable scroll region; Map
+and Raw retain at least 240 CSS pixels of surface height. The labeled
 capture-warning region independently scrolls at its existing 128-pixel cap,
 so original strings remain reachable without shrinking or hiding the Panel.
 
-The interim Profile (ADR-0182; the full #655 Profile replaces it) reads every
-Operator Instance of the segment, in its pre-order, whatever any projection
-drew. It leads each with this fixed, ordered set of verbatim DataFusion names,
-**only when the instance observed them**: `output_rows`, `elapsed_compute`,
-`bytes_scanned`, `output_bytes`, `peak_mem_used`, `spill_count`,
-`spilled_bytes`; every other observation sits behind the instance's
-disclosure. Observations that repeat a name, partition and labels each keep
-their row, and nothing is combined, renamed or derived: the Map card and the
-quick look read the Worker's engine summaries. The reading pages eight
-instances, four observations per key name, and eight other observations;
-moving to another window starts at its top. These are presentation windows,
-not capture allowances. The metric-sequence explorer keeps its virtual
-window, qualification (name, variant, partition and ordered labels) and
-keyboard navigation; it compares values by value, and draws relative marks,
-only for a complete capture, and then exactly, as BigInts. A Time of zero and
-a timestamp of `null` read as not recorded and keep their exact value; a
-Custom metric reads only as its native display. No missing metric, ratio or
-timing is filled in.
+Profile (#655) reads every Operator Instance of the segment, whatever any
+projection drew, in two views. **Operators** is the executed tree in the
+segment's pre-order, children by input, an instance with two parents listed
+under each; each operator carries its share of the Run's summed engine
+`elapsed_compute` summaries (none without such a summary, never a 0 the
+engine did not report) and its `output_rows` summary. It opens on the
+operator with the highest engine Σ `elapsed_compute`, orders by that share on
+request, and a search marks the operators with a match and dims the rest.
+Its inspector reads the chosen operator one line per metric: the Worker's
+engine summary with the rule it names (Σ, min, max, Σ each, or a ratio's own
+merge strategy — Σ/Σ, Σ/set or set/Σ, where "set" is the last merged
+source's value DataFusion keeps), "recorded M of N" for a time or timestamp
+some of whose sources recorded none, and, for a count, gauge or time over
+several partitions, a strip of one cell per partition, each a real
+observation — a labelled metric's highest of that partition — with the
+highest marked and named by its partition and labels, and every partition
+reporting 0 said in words. Its one toggle lists all of the operator's
+observations instead; a metric's name lists only that metric's, under a
+chip that also reads its summary, and a labelled metric — one with more than
+one label value in some partition, on one partition or many — as heat cells
+(partition × label value) above them, the active cell kept in view.
+**Observations** is one table of every observation: one row per metric, its
+engine summary and how many of its observations are listed (`2 / 4`), or
+every observation after its one toggle, virtualized, `a–b of N`, never paged
+or capped: rows are laid out in at most 15 million pixels, past which a
+scroll position stands for its share of them, so every row stays reachable
+where an engine stops laying out (Chrome near 33.5 million pixels). A search
+covers the operator's number, kind and label, the metric name, the labels
+and the engine's display of the value; facets count the observations it and
+the three toggles (not recorded, repeated, native only) admit, by operator,
+metric, partition and label; filters change what is listed, never what a
+summary covers. Orders are plan order, value (counts, gauges and times
+exactly, then instants, ratios and pruning parts; what has no order last),
+metric and partition; one row per metric has no partition, so it reads a
+partition order as plan order and its Operator header says so. A value
+reads by its type through the i18n formatters, its exact digits in its
+hover, its details and the Exact column; a Time of zero and a `null`
+timestamp read as not recorded, muted, with their exact value; a Custom
+metric reads only as its native display and is never summed; observations
+that repeat a name, partition and labels each keep their row, `1 of 2`. An
+observation's details name its operator instance, its position in that
+instance's MetricsSet, its ordered labels, variant, MetricType and category
+and the summary it belongs to, which reads back to every observation it
+merged. Each view's toggle is the Run Tab's
+own state. Nothing is combined, renamed or derived beyond the share and a
+cell's shade; no missing metric, ratio or timing is filled in.
+
+Plan's quick look on the Executed phase reads only the instance's
+`summary`-type engine summaries, every one, then "See all N in Profile" and
+"Show in Raw". Profile's Show in Plan selects the node that draws the same
+instance; an instance past the Map's node limit still reaches Plan, which
+says it did not draw it. The Executed Map states how many of the Run's
+operators it did not draw, and a cut Raw text states where it ends its byte
+limit, its full length and, where its lines locate it, the operator it was
+cut in; both point to Profile, where every operator and metric is.
 
 The additive ADR-0181 record contract is defined in
 `prisena-model/src/run_evidence.rs` and exported as

@@ -162,16 +162,21 @@ at 1440×920 and 1080×700. It replays the real Worker Run the Browser Mock
 replays, through the production decoders a native claim uses: the Results
 frame, its framed-result envelope and the Run Evidence segment, fed to the
 reader in 1 MiB chunks (ADR-0181). It mounts the production Plan Pane beside
-the interim Profile. `metrics=off` replays the recorded metrics-off Run,
-whose Profile has nothing to read. The ignored
+the production Profile (#655), leading to each other as the Run page's views
+do. `metrics=off` replays the recorded metrics-off Run, whose Profile has
+nothing to read. `map=N` draws only the Executed Map's first N operators and
+`raw=BYTES` keeps only that much of its Raw text — simulated limits, so the
+Map's "not drawn" note, Profile's "not in Map" marks and the cut Raw text's
+note can be looked at; the recording itself is whole. The ignored
 `spawned_worker_query_keeps_every_observation_beyond_the_old_per_node_caps`
 test writes the frames and segments of its own Runs under
 `PRISENA_PLAN_EVIDENCE_OUTPUT` for offline inspection; the page replays only
 the recording. No recording is imported into a production bundle.
 
-Check each representation, warning disclosures and operator links, per-operator
-key/other observations and their paging, and the virtual sequence explorer's
-keyboard access. A capture that is not complete shows no relative bars. This
-is browser presentation of real recorded metrics, **not native GUI
+Check each representation, warning disclosures and operator links, the
+Operators tree and its inspector (strips, the All toggle, heat cells for
+`send_time`), the Observations table's search, facets, toggles and orders,
+and keyboard access to the tree, strips, heat cells and tables. This is
+browser presentation of real recorded metrics, **not native GUI
 acceptance**. Its Run duration is an explicitly labeled illustrative zero;
 operator values are untouched segment evidence.

@@ -33,8 +33,9 @@ describe("PhasePairNodeEvidence", () => {
     expect(leftMarkup).toContain("A predicate · pickup_at");
     expect(leftMarkup).toContain("A-only-predicate");
     expect(leftMarkup).toContain("9,007,199,254,740,993");
-    expect(leftMarkup).toContain('title="9007199254740993 · 9007199254740993"');
-    expect(leftMarkup).toContain("2 observations");
+    // The exact digits and the engine's own display in the value's hover; its rule and sources in the summary's.
+    expect(leftMarkup).toContain('title="9007199254740993 · engine shows 9007199254740993"');
+    expect(leftMarkup).toContain('title="summed by the engine · 2 observations"');
     expect(leftMarkup).toContain("1 attributes · 2 metric observations");
     expect(leftMarkup).toContain("artifact:executed-A");
     expect(leftMarkup).toContain("node-1");

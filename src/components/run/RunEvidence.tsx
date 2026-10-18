@@ -7,6 +7,7 @@ import type {
   QueryRun,
   QueryRunExecution,
   RunEvidence as RunEvidenceRecord,
+  RunProfileDisclosure,
   RunProfilePart,
   RunResultsPart,
   RunRoute,
@@ -21,8 +22,9 @@ import { queryControlShortcut } from "../query/queryShortcuts";
 import { runProfileReading, type RunProfileReading } from "../../workbench/runProfile";
 import { cx } from "../../shared/classNames";
 import { DeferredPlanPane } from "../plan/DeferredPlanPane";
-import { DeferredMetricProfileView } from "../plan/DeferredMetricProfileView";
 import { operatorProjection, type PlanPresentationState } from "../plan/planModel";
+import { DeferredRunProfileView } from "./profile/DeferredRunProfileView";
+import { FOLDED_PROFILE, INITIAL_PROFILE_PAGE, type ProfilePageState } from "./profile/profileState";
 import { RunResultsView } from "./RunResultsView";
 import { RunViewToggle, RunViewToolbar } from "./RunViewToolbar";
 
@@ -50,7 +52,7 @@ const NO_PLAN_PRESENTATION: PlanPresentationState = Object.freeze({
  * Its two children — the Tabs and the view — are the Run page's own rows, so
  * the page can lay its actions beside the Tabs when it is short.
  */
-export function RunEvidence({ session, execution, run, evidence, route, onNavigate, onSelectView }: {
+export function RunEvidence({ session, execution, run, evidence, route, onNavigate, onSelectView, onProfileDisclosure }: {
   session: InspectionSessionBinding;
   execution: QueryRunExecution;
   /** The Run's delivered Results; `null` for a failed or canceled Run. */
@@ -60,6 +62,11 @@ export function RunEvidence({ session, execution, run, evidence, route, onNaviga
   route: RunRoute;
   onNavigate(route: InspectionRoute): void;
   onSelectView(view: RunView): void;
+  /**
+   * Keep how the Run Tab's Profile lists fold, as the Tab's own state (#655
+   * D1); absent, the page keeps it while it is shown.
+   */
+  onProfileDisclosure?(disclosure: RunProfileDisclosure): void;
 }) {
   const id = useId().replaceAll(":", "");
   const { t } = useI18n();
@@ -73,6 +80,15 @@ export function RunEvidence({ session, execution, run, evidence, route, onNaviga
   const [plan, setPlan] = useState<PlanPresentationState>(NO_PLAN_PRESENTATION);
   // The Operator Instance Profile reads; Plan's Executed phase selects its node.
   const [profileInstance, setProfileInstance] = useState<number | null>(null);
+  // How this page presents its Profile while it is shown (presentation only).
+  const [profilePage, setProfilePage] = useState<ProfilePageState>(INITIAL_PROFILE_PAGE);
+  // How its two lists fold: the Run Tab's own state, or the page's without one.
+  const [localDisclosure, setLocalDisclosure] = useState<RunProfileDisclosure>(FOLDED_PROFILE);
+  const disclosure = onProfileDisclosure
+    ? (session.tab.kind === "run" ? session.tab.profileDisclosure : undefined) ?? FOLDED_PROFILE
+    : localDisclosure;
+  // An Operator Instance Profile asked Plan to show that the Map does not draw.
+  const [undrawnInstance, setUndrawnInstance] = useState<number | null>(null);
   const scrollTops = useRef<Record<RunResultsPart, number>>({ rows: 0, batches: 0 });
   const profile = runProfileReading(evidence);
   const executed = evidence?.plan.artifacts.find((artifact) => artifact.phase.nativeId === "physical.executed") ?? null;
@@ -91,23 +107,39 @@ export function RunEvidence({ session, execution, run, evidence, route, onNaviga
     artifactId: executed.artifactId,
     show(nodeId: string) {
       setPlan(selectNode(executed.artifactId, nodeId));
+      setUndrawnInstance(null);
       setProfileInstance(instanceOfNode(executedProjection, nodeId));
+      onNavigate({ root: "run", view: "profile", part: "operators" });
+    },
+    showInstance(instance: number) {
+      setProfileInstance(instance);
       onNavigate({ root: "run", view: "profile", part: "operators" });
     },
     showProfile() { onNavigate({ root: "run", view: "profile", part: "operators" }); },
   } : null;
+  // Choosing another operator on the Map ends what Plan said of one it does not draw.
+  const presentPlan = (next: PlanPresentationState) => {
+    if (next.selections !== plan.selections) setUndrawnInstance(null);
+    setPlan(next);
+  };
   const selectInstance = (instance: number) => {
     setProfileInstance(instance);
+    // Another operator ends what Plan said of one its Map does not draw.
+    setUndrawnInstance((current) => (current === instance ? current : null));
     const nodeId = nodeOf(instance);
     if (executed && nodeId !== null) setPlan(selectNode(executed.artifactId, nodeId));
   };
+  // Profile's operator in Plan (#655 Q3): the node that draws the same
+  // instance selected on the Map, or, past the Map's node limit, Plan saying
+  // that it does not draw it.
   const showInPlan = (instance: number) => {
+    if (!executed) return;
     const nodeId = nodeOf(instance);
-    if (!executed || nodeId === null) return;
-    const next = selectNode(executed.artifactId, nodeId);
+    const next = nodeId === null ? plan : selectNode(executed.artifactId, nodeId);
     const representations = new Map(next.representations);
     representations.set(executed.artifactId, "map");
     setPlan({ ...next, representations });
+    setUndrawnInstance(nodeId === null ? instance : null);
     setProfileInstance(instance);
     onNavigate({ root: "run", view: "plan", phase: executed.phase.nativeId });
   };
@@ -151,14 +183,14 @@ export function RunEvidence({ session, execution, run, evidence, route, onNaviga
             phase={route.phase}
             onSelectPhase={(phase) => onNavigate({ root: "run", view: "plan", phase })}
             presentation={plan}
-            onPresentationChange={setPlan}
+            onPresentationChange={presentPlan}
             onShowInProfile={showInProfile}
+            undrawnInstance={undrawnInstance}
           />
         ) : (
           <RunProfile
             session={session}
             execution={execution}
-            run={run}
             reading={profile}
             part={route.part}
             selectedInstance={selectedInstance}
@@ -166,6 +198,10 @@ export function RunEvidence({ session, execution, run, evidence, route, onNaviga
             onShowInPlan={executedProjection ? showInPlan : null}
             drawnInstance={(instance) => nodeOf(instance) !== null}
             onSelectPart={(part) => onNavigate({ root: "run", view: "profile", part })}
+            disclosure={disclosure}
+            onDisclosure={onProfileDisclosure ?? setLocalDisclosure}
+            page={profilePage}
+            onPage={setProfilePage}
           />
         )}
       </div>
@@ -359,17 +395,18 @@ function captureNote(
 }
 
 /**
- * The Profile view (interim, ADR-0182): its Operators or Observations over
- * the Run's Run Evidence (`runProfileReading`), or why it has nothing — a
- * Run made with metrics off offers its SQL back with metrics on, a capture
- * not kept says why and what to do.
+ * The Profile view (#655, ADR-0182): its Operators or Observations over the
+ * Run's Run Evidence (`runProfileReading`), an incomplete or partial
+ * capture's reason said once on top, or why it has nothing — a Run made
+ * with metrics off offers its SQL back with metrics on, a capture not kept
+ * says why and what to do (#655 Q6).
  */
 function RunProfile({
-  session, execution, run, reading, part, selectedInstance, onSelectInstance, onShowInPlan, drawnInstance, onSelectPart,
+  session, execution, reading, part, selectedInstance, onSelectInstance, onShowInPlan, drawnInstance, onSelectPart,
+  disclosure, onDisclosure, page, onPage,
 }: {
   session: InspectionSessionBinding;
   execution: QueryRunExecution;
-  run: QueryRun | null;
   reading: RunProfileReading;
   part: RunProfilePart;
   selectedInstance: number | null;
@@ -377,6 +414,10 @@ function RunProfile({
   onShowInPlan: ((instance: number) => void) | null;
   drawnInstance(instance: number): boolean;
   onSelectPart(part: RunProfilePart): void;
+  disclosure: RunProfileDisclosure;
+  onDisclosure(next: RunProfileDisclosure): void;
+  page: ProfilePageState;
+  onPage(next: (current: ProfilePageState) => ProfilePageState): void;
 }) {
   const { formats, t } = useI18n();
   const name = runOrdinalName(execution.displayOrdinal, t);
@@ -419,18 +460,18 @@ function RunProfile({
       </RunViewToolbar>
       {note !== null && <p className="run-view__note" role="note" data-capture-outcome={source.capture.outcome}>{note}</p>}
       <div className="run-view__surface">
-        <DeferredMetricProfileView
+        <DeferredRunProfileView
           key={execution.runId}
           metrics={source.metrics}
-          comparable={source.capture.outcome === "complete"}
           part={part}
           selectedInstance={selectedInstance}
           onSelectInstance={onSelectInstance}
           onShowInPlan={onShowInPlan}
           drawnInstance={drawnInstance}
-          durationMs={run?.durationMs ?? execution.durationMs}
-          totalRows={run?.totalRows ?? null}
-          totalBatches={run?.totalBatches ?? null}
+          disclosure={disclosure}
+          onDisclosure={onDisclosure}
+          page={page}
+          onPage={onPage}
         />
       </div>
     </div>

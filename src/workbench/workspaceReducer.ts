@@ -562,6 +562,24 @@ function reduceInspectorWorkspace(
       if (tab?.kind !== "run" || tab.pinned === action.pinned || tabSessionClosing(state, action.tabId)) return state;
       return { ...state, tabs: { ...state.tabs, [tab.id]: { ...tab, pinned: action.pinned } } };
     }
+    case "run/profile-disclosure": {
+      // Presentation of the Tab's own Profile (#655 D1): kept with the Tab, gone when it closes.
+      const tab = state.tabs[action.tabId];
+      if (tab?.kind !== "run") return state;
+      const current = tab.profileDisclosure;
+      const next = action.disclosure;
+      if (next.inspector !== "metrics" && next.inspector !== "observations") return state;
+      if (next.table !== "metrics" && next.table !== "observations") return state;
+      if (current?.inspector === next.inspector && current.table === next.table) return state;
+      if (current === undefined && next.inspector === "metrics" && next.table === "metrics") return state;
+      return {
+        ...state,
+        tabs: {
+          ...state.tabs,
+          [tab.id]: { ...tab, profileDisclosure: Object.freeze({ inspector: next.inspector, table: next.table }) },
+        },
+      };
+    }
     case "tab/move":
       if (tabSessionClosing(state, action.tabId)) return state;
       return moveExistingTab(

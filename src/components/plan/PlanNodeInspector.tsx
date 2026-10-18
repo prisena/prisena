@@ -3,17 +3,17 @@ import { useI18n } from "../../i18n";
 import type { PlanArtifact, PlanProjectionNode } from "../../types";
 import { nodeObservations, nodeSummaries, type RunMetricsIndex } from "../../workbench/runMetrics";
 import { dataFusionPresentationTone } from "./planModel";
-import { MetricSummaryList } from "./ProfileMetricList";
+import { RecordedNote, SummaryValueText } from "../run/profile/ProfileParts";
 import { OperatorGlyph } from "../primitives/Glyphs";
 
 /**
- * The quick look beside the Plan Map (ADR-0182 decision 4): the selected
- * operator's kind, label and attributes with its output schema, then its
- * summary-type Metric Summaries — the Worker's merges by the engine's own
- * rule — and the ways to the rest: all its observations in Profile and its
- * line in Raw. A Plan Phase Pair draws the same quick look on each side.
- * Metrics are read only on the Executed phase, through the Run's metrics
- * index; no figure is merged here.
+ * The quick look beside the Plan Map (ADR-0182 decision 4, #655 Q3): the
+ * selected operator's kind, label and attributes with its output schema,
+ * then only its `summary`-type Metric Summaries — the Worker's merges by the
+ * engine's own rule, each naming it — and the ways to the rest: all its
+ * observations in Profile and its line in Raw. A Plan Phase Pair draws the
+ * same quick look on each side. Metrics are read only on the Executed
+ * phase, through the Run's metrics index; no figure is merged here.
  */
 export function PlanNodeInspector({
   artifact,
@@ -95,9 +95,14 @@ export function PlanNodeInspector({
       <section>
         <h4>{t("plan.quickLookKeyMetrics")}</h4>
         {summaries.length > 0 ? (
-          <div className="plan-node-inspector__metrics">
-            <MetricSummaryList summaries={summaries} limit={8} />
-          </div>
+          <ul className="plan-node-inspector__metrics">
+            {summaries.map((summary) => (
+              <li key={`${summary.name}\u0000${summary.value.variant}`}>
+                <code>{summary.name}</code>
+                <span><SummaryValueText summary={summary} /><RecordedNote summary={summary} /></span>
+              </li>
+            ))}
+          </ul>
         ) : (
           <p className="plan-node-inspector__empty">
             {t(metrics === null ? "plan.quickLookNoPhaseMetrics"

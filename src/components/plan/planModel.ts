@@ -129,6 +129,65 @@ function rawLabelLine(label: string): string {
   return (label.split("\n", 1)[0] ?? "").trimEnd();
 }
 
+/** Where a cut Raw text stopped: partway through one operator's line, or just before one. */
+export interface RawCut {
+  readonly instance: number;
+  readonly partway: boolean;
+}
+
+/**
+ * Where the Executed phase's cut Raw text stopped, read against the Run's
+ * Operator Instances in their pre-order (ADR-0180 decision 14, #655 Q3): the
+ * engine prints one line per operator, each beginning with its own label,
+ * so the last line names the operator the cut fell in, or that line ended
+ * whole — the text ends with its line break, or with no more than the next
+ * line's indentation — and the cut fell before the next operator. An
+ * implicit wrapper the text does not print is passed over. Presentation
+ * only, read from labels the segment carries; `null` for a text that is
+ * whole, or when any line disagrees, so nothing is guessed.
+ */
+export function rawCutOperator(
+  artifact: PlanArtifact,
+  operators: readonly { readonly instance: number; readonly nativeLabel: string; readonly implicit: boolean }[],
+): RawCut | null {
+  if (artifact.raw.completeness !== "truncated" || operators.length === 0) return null;
+  const lines = artifact.raw.text.split("\n");
+  // A last line of nothing but indentation began no operator's label: the
+  // line before it ended whole, and the cut fell before the next operator.
+  let whole = false;
+  while (lines.length > 0 && lines.at(-1)!.trim() === "") {
+    lines.pop();
+    whole = true;
+  }
+  if (lines.length === 0) return { instance: operators[0]!.instance, partway: false };
+  let next = 0;
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index]!.trimStart();
+    const last = index === lines.length - 1;
+    let matched = false;
+    while (next < operators.length) {
+      const label = rawLabelLine(operators[next]!.nativeLabel);
+      // A line cut short is its operator's from any part of the label on.
+      const begins = label.length > 0 && (line === label || line.startsWith(`${label}, `) || line.startsWith(`${label} [`)
+        || (last && !whole && (label.startsWith(line) || line.startsWith(label))));
+      if (begins) {
+        matched = true;
+        break;
+      }
+      if (!operators[next]!.implicit) return null;
+      next += 1;
+    }
+    if (!matched) return null;
+    if (last) {
+      if (!whole) return { instance: operators[next]!.instance, partway: true };
+      const after = operators[next + 1];
+      return after ? { instance: after.instance, partway: false } : null;
+    }
+    next += 1;
+  }
+  return null;
+}
+
 /**
  * What one artifact shows: the representation chosen for it in this pane,
  * else the one the reader last chose for any Plan (`preferred`, ADR-0173),

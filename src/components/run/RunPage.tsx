@@ -7,6 +7,7 @@ import type {
   QueryRun,
   QueryRunExecution,
   RunEvidence as RunEvidenceRecord,
+  RunProfileDisclosure,
   RunRoute,
   RunView,
 } from "../../types";
@@ -38,12 +39,14 @@ import {
  * gives its heading and folded SQL to the evidence and keeps its actions
  * beside the Tabs; the Run's name and state stay on its Tab.
  */
-export function RunPage({ session, execution, route, onNavigate, onSelectView }: {
+export function RunPage({ session, execution, route, onNavigate, onSelectView, onProfileDisclosure }: {
   session: InspectionSessionBinding;
   execution: QueryRunExecution;
   route: RunRoute;
   onNavigate(route: InspectionRoute): void;
   onSelectView(view: RunView): void;
+  /** Keep how this Run Tab's Profile lists fold, as the Tab's own state (#655 D1). */
+  onProfileDisclosure?(disclosure: RunProfileDisclosure): void;
 }) {
   const { t, formats } = useI18n();
   const name = t("run.ordinalName", { ordinal: formats.number(execution.displayOrdinal) });
@@ -131,6 +134,7 @@ export function RunPage({ session, execution, route, onNavigate, onSelectView }:
                 route={route}
                 onNavigate={onNavigate}
                 onSelectView={onSelectView}
+                onProfileDisclosure={onProfileDisclosure}
               />
             )}
           </>

@@ -35,7 +35,8 @@ Use these terms consistently in architecture work: **module**, **interface**,
 | Tool placement | `activeTabTools`, `PreviewToolView`, `PhysicalEntriesToolView` and `SelectedBytesToolView` over the current page's blocks | A block's `tool` decides where it appears instead of its page: `preview` rows are read into the Preview Tool on request, `physical` blocks (Parquet's decoded Page entries) are drawn only by the Physical entries Tool, offered while the current page has any, and a page's `properties` blocks (its own facts about its subject: the file's on the landing page) are drawn only by the Properties Tool, which states the routed page's subject and the file's where a page states none of its own (ADR-0158). The Selected bytes Tool is offered only on a Bytes page whose page holds its `bytes` block, and states the bytes that page selected, read only as the numbers exactly their length holds (`readSelectionAs`, ADR-0178) |
 | Byte selection | `documentBytesSelection`/`documentBytesSelectionPort` in `src/workbench/documentBytesSelection.ts` | One presentation-only channel per Tab between a Bytes page and the Selected bytes Tool: the page publishes its view, its selection's first and last bytes and its first 64 bytes (`MAX_SELECTION_BYTES`, `null` where unread; none for a view the producer cannot read) and clears only its own; the Tool's one request selects a span, which the page clamps and carries out as the reader's own selection. It holds no window, performs no read and is never persisted |
 | Run page | `RunPage`, `RunEvidence` and `RunResultsView` under `src/components/run/`, over `src/workbench/runPages.ts` (`offeredRunAddresses`, `resolveRunRoute`, `runRouteIsOffered`, `RunPageChoice`) and the `run/view-selected` action behind `selectRunView` | Read one Run's evidence on its page as three views that are its Route's addresses (ADR-0182): Results (Rows or Batches), Plan (one retained phase) and Profile (Operators or Observations); offer only the addresses its own immutable Run has; carry the chosen view to the next Run Tab; state its Run's facts the page does not in Properties (`runProperties.tsx`) |
-| Plan presentation | `PlanPane`, `PlanComparePane`, `MetricProfileView`, Profile's one data boundary `src/workbench/runProfile.ts` and the metrics index `src/workbench/runMetrics.ts` | Render a Run page's Plan phase, read from its Run Evidence segment, as Map or Raw, a presentation choice, with the selected operator's quick look beside the Map, and its interim Profile over every Operator Instance's observations, while retaining native Plan semantics; hold only transient selected-node and selected-instance IDs per page, never in the Outline |
+| Plan presentation | `PlanPane`, `PlanComparePane`, Profile's one data boundary `src/workbench/runProfile.ts` and the metrics index `src/workbench/runMetrics.ts` | Render a Run page's Plan phase, read from its Run Evidence segment, as Map or Raw, a presentation choice, with the selected operator's quick look beside the Map, while retaining native Plan semantics; hold only transient selected-node and selected-instance IDs per page, never in the Outline |
+| Profile | `RunProfileView` and its Operators and Observations views under `src/components/run/profile/`, over the pure `profileModel.ts`; the Run Tab's `profileDisclosure` and the `run/profile-disclosure` action | Read a Run's metrics as #655 decided: the executed tree with time share and an inspector of engine summaries, strips and heat cells, and one table of every observation with search, facets, toggles and orders; keep each list's one toggle on the Run Tab and everything else on the page; merge nothing |
 | Theme and language | `src/theme/` and `src/i18n/` | Own semantic appearance and static UI copy |
 
 Keep interfaces small and put complexity behind them. The accepted remote
@@ -434,12 +435,23 @@ registry, or detached window.
   locator (`rawLineOfNode`): the k-th line naming the k-th operator with that
   label, where the projection and the text count the same labels, and no
   line where they do not. It never parses Raw text into topology.
-- Profile is interim (the full #655 Profile replaces its views). Its one data
-  boundary, `src/workbench/runProfile.ts`, reads the Run Evidence segment's
-  metrics — every Operator Instance, every observation, the engine
-  summaries — and its Capture Outcome; it fabricates no count. A Run with
-  metrics off, or a capture not kept, states why it has no Profile, with the
-  remedy where one exists. `src/workbench/runMetrics.ts` indexes one Run's
+- Profile (#655) reads through one data boundary, `src/workbench/runProfile.ts`:
+  the Run Evidence segment's metrics — every Operator Instance, every
+  observation, the engine summaries — and its Capture Outcome; it fabricates
+  no count. A Run with metrics off, or a capture not kept, states why it has
+  no Profile, with the remedy where one exists; an incomplete or partial
+  capture says why once, on top, and is read as a complete one is. Its two
+  views are Operators (the executed tree with time share, the hottest
+  operator chosen on open, and an inspector of engine summaries with
+  per-partition strips and heat cells) and Observations (one virtualized
+  table of every observation). Each has exactly two states — folded, or
+  everything after one toggle — and that choice is the Run Tab's
+  `profileDisclosure`, set only by `run/profile-disclosure`: it follows the
+  Tab across Panes and Editor Windows and ends with it. The search, facets,
+  toggles, order and picked reading are the page's presentation, kept while
+  the page is shown. Plan and Profile lead to each other with the same
+  Operator Instance selected; an instance the Map does not draw still reaches
+  Plan, which says so. `src/workbench/runMetrics.ts` indexes one Run's
   metrics by instance and reads one value exactly: decimal text, ratio and
   pruning parts, RFC 3339 timestamps, a Custom metric's native display, and a
   BigInt quantity for counts, gauges and times only. A Time of zero and a

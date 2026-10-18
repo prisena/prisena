@@ -8,7 +8,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { useI18n } from "../../i18n";
-import { artifactMetrics } from "../../workbench/runMetrics";
+import { artifactMetrics, projectionNodesByInstance } from "../../workbench/runMetrics";
 import { TABLE_HEIGHT } from "../table/tableGeometry";
 import type { ViewportHeight } from "../table/VirtualTable";
 import type {
@@ -25,6 +25,7 @@ import {
   EMPTY_PLAN_PRESENTATION,
   PLAN_REPRESENTATIONS,
   operatorProjection,
+  rawCutOperator,
   rememberPlanRepresentation,
   rememberPlanProjectionNode,
   resolvePlanRepresentation,
@@ -44,6 +45,8 @@ export interface PlanProfileLink {
   readonly artifactId: string;
   /** Show the instance this node draws in Profile, selected there. */
   show(nodeId: string): void;
+  /** Show one Operator Instance in Profile, selected there, whether or not the Map draws it. */
+  showInstance(instance: number): void;
   /** Show Profile, where every observation is (ADR-0180 decision 14). */
   showProfile(): void;
 }
@@ -67,6 +70,7 @@ export function PlanPane({
   presentation,
   onPresentationChange,
   onShowInProfile,
+  undrawnInstance,
 }: {
   runId: string;
   /** The Run's name, for the Phase Pair. */
@@ -87,6 +91,11 @@ export function PlanPane({
   onPresentationChange?(next: PlanPresentationState): void;
   /** The way to the Run's Profile; omitted where Profile reads none of this Run's metrics. */
   onShowInProfile?: PlanProfileLink | null;
+  /**
+   * An Operator Instance Profile asked Plan to show that the Executed Map
+   * does not draw (#655 Q3): Plan says so and leads back.
+   */
+  undrawnInstance?: number | null;
 }) {
   const { t } = useI18n();
   if (!evidence) {
@@ -111,6 +120,7 @@ export function PlanPane({
       presentation={presentation}
       onPresentationChange={onPresentationChange}
       onShowInProfile={onShowInProfile ?? null}
+      undrawnInstance={undrawnInstance ?? null}
     />
   );
 }
@@ -125,6 +135,7 @@ function PopulatedPlanPane({
   presentation: controlledPresentation,
   onPresentationChange,
   onShowInProfile,
+  undrawnInstance,
 }: {
   runId: string;
   displayName?: string;
@@ -135,6 +146,7 @@ function PopulatedPlanPane({
   presentation?: PlanPresentationState;
   onPresentationChange?(next: PlanPresentationState): void;
   onShowInProfile: PlanProfileLink | null;
+  undrawnInstance: number | null;
 }) {
   const { t, formats } = useI18n();
   const paneId = useId().replaceAll(":", "");
@@ -259,6 +271,14 @@ function PopulatedPlanPane({
     producer: plan.producer?.namespace ?? t("plan.producerUnknown"),
     version: plan.producer?.engineVersion ?? "",
   });
+  // The Executed phase against the Run's Operator Instances (#655 Q3): how
+  // many the Map did not draw, and where a cut Raw text stopped.
+  const operators = metrics !== null ? metrics.evidence.operators : null;
+  const drawnInstances = operators !== null && projection ? projectionNodesByInstance(projection).size : null;
+  const notDrawn = operators !== null && drawnInstances !== null ? Math.max(0, operators.length - drawnInstances) : 0;
+  const rawCut = operators !== null ? rawCutOperator(artifact, operators) : null;
+  const undrawn = undrawnInstance !== null && operators !== null && profileLink !== null
+    ? operators[undrawnInstance] ?? null : null;
 
   return (
     <section
@@ -373,6 +393,28 @@ function PopulatedPlanPane({
       <PlanCaptureWarnings runWarnings={plan.warnings} artifact={artifact}
         projection={projection} onSelectNode={nodeId => { selectNode(nodeId); if (activeView === "raw") selectView("map"); }} />
 
+      {activeView === "map" && projection && profileLink !== null && (undrawn !== null || notDrawn > 0) && (
+        <div className="plan-pane__map-limit" role="note">
+          <WorkbenchIcon name="unavailable" />
+          <span>
+            {undrawn !== null
+              ? t("plan.operatorNotDrawn", { operator: undrawn.nativeKind, instance: formats.number(undrawn.instance) })
+              : t(notDrawn === 1 ? "plan.mapNotDrawnOne" : "plan.mapNotDrawn", {
+                  count: formats.number(notDrawn),
+                  drawn: formats.number(drawnInstances ?? 0),
+                  total: formats.number(operators?.length ?? 0),
+                })}
+          </span>
+          <button
+            type="button"
+            className="control-button"
+            onClick={() => (undrawn !== null ? profileLink.showInstance(undrawn.instance) : profileLink.showProfile())}
+          >
+            {t("plan.showInProfile")}
+          </button>
+        </div>
+      )}
+
       <div className="plan-pane__surface">
         {activeView === "raw" ? (
           <PlanRawView
@@ -380,6 +422,12 @@ function PopulatedPlanPane({
             height={height}
             markedNodeId={presentation.rawFocus.get(artifact.artifactId) ?? null}
             onShowProfile={profileLink ? () => profileLink.showProfile() : null}
+            limitBytes={plan.limits?.maxRawBytes ?? null}
+            cut={rawCut === null || operators === null ? null : {
+              operator: operators[rawCut.instance]?.nativeKind ?? "",
+              instance: rawCut.instance,
+              partway: rawCut.partway,
+            }}
           />
         ) : projection ? (
           <div
