@@ -519,6 +519,16 @@ built once per Run's metrics and cached by them: per-observation typed-array
 columns (instance, metric, name, partition, label tuple, flags, repeat rank,
 value order) beside the plan-order tree, each instance's share of the Run's
 summed engine `elapsed_compute` summaries, partition strips and heat cells.
+A label list is numbered by its labels' names and values — one label by its
+name and then its value, several by the JSON of their [name, value] pairs —
+never by their `name=value` text, so no name or value holding `, `, `=`, a
+quote, a control character or nothing can make two lists one, or one a
+repeat of another; a facet counts an observation once per label it carries,
+and a heat cell column reads its values from the labels themselves. A heat
+grid keeps only its filled cells, never more than the metric's observations,
+and the inspector draws only the cells in and around its view (the active
+one always) under sticky label and partition heads, so thousands of label
+values over 64 partitions draw about a thousand cells, not 190,000.
 A search and its listing, facet counts and the three toggles are one pass
 over those columns, and a sort compares precomputed keys, exactly past 2^53
 on a tie; at the default budget's largest Run (about 380,000 observations)
@@ -745,12 +755,15 @@ Each window's Workbench installs one window-level, bubble-phase key listener
 as Back/Forward does, acting on that window's active Tab; an Editor Window has
 its own. It shares `keyboardShortcutYield` with Back/Forward: IME composition
 (`isComposing`, keyCode 229 or an open composition) and an event a component
-already handled win, then an open dialog, menu or popover
-(`src/components/workbench/workbenchOverlays.ts`). The overlay takes the key:
+already handled win, then an open dialog, menu or popover — the SQL editor's
+open completion list among them (`src/components/workbench/workbenchOverlays.ts`).
+The overlay takes the key:
 ⌘. dismisses it as Escape (a modal `<dialog>` receives its cancel, any other
 surface an Escape keydown at its focused element), and the other keys act on
 nothing behind it. The SQL editor's keymap omits CodeMirror's Mod-Enter, so ⌘↩
-reaches the listener unhandled and inserts no line; ⌘F stays CodeMirror's. A
+reaches the listener unhandled and inserts no line; while the editor's
+completion list is open, ⌘↩ and the Query menu's Run do nothing behind it and
+⌘. closes it as Escape. ⌘F stays CodeMirror's. A
 view marks its own search with `data-run-view-search` (the Plan Map's field),
 and ⌘F or `/` (outside a text field) focuses the one around the focus, else the
 first, in the active Run Tab's panel.

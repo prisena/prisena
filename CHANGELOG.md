@@ -5,6 +5,28 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Acceptance fixes to the Query work surface (#649 review), WebView side:
+  - The SQL editor's open completion list is a popover that has the Query
+    keys, as #658 Q2 and Q5 decided: ⌘↩ and the Query menu's Run do nothing
+    behind it — no Run of a half-typed `SELECT d`, no inserted line — and ⌘.
+    or the menu's Cancel Run closes it as Escape does. Back and Forward yield
+    to it as to any popover.
+  - Profile's heat cells draw only the cells in and around their view, the
+    active one always, under sticky label and partition heads, and keep only
+    the cells that hold an observation: a metric of 3,001 label values over 64
+    partitions drew all 192,064 cells and now draws about a thousand, every
+    one still reachable by scrolling and by the keys.
+  - A label list is its labels' names and values, never their `name=value`
+    text: names and values holding `, `, `=`, quotes, control characters or
+    nothing no longer make two lists one, which had marked false repeats
+    ("1 of 2") and hidden one of them from a search; the label facet keeps
+    `a=b`=`c` and `a`=`b=c` apart and counts an observation once however often
+    it carries a label; and heat cell columns read their values from the
+    labels, so `report, draft=2.parquet` is no longer shown as
+    `report, 2.parquet`. Re-measured over the generated Run of 393,216
+    observations, search and listing take 4.4 ms (median) and a sort by value
+    78 ms (93 ms with clustered timestamps), inside #656's budgets.
+
 - A Run's page gives way in a small Pane by its own size, as #651 and #659
   decided and #656 scenario 37 accepts: no line wraps and no word is cut at
   400×270, beside both Side Bars at 980×680, or in a split down to the

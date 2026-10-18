@@ -316,10 +316,13 @@ comparison use the off state.
    runs. ⌘. cancels that held Run from the editor page and from its Run page,
    and moves no focus. With the Runs menu, the binding help or a Run Tab's
    close confirmation open, ⌘. closes it as Escape (the confirmation keeps the
-   Run running) and ⌘↩ starts nothing. During Japanese or Chinese IME
-   composition in the SQL editor, ⌘↩ and ⌘. go to the input method. On a
-   succeeded Run, ⌘1, ⌘2 and ⌘3 show Results, Plan and Profile as its evidence
-   Tabs do; ⌘F and / (/ outside a text field) focus the shown view's search
+   Run running) and ⌘↩ starts nothing. Type `SELECT d` so the SQL editor's
+   completion list opens: ⌘↩ and **Query › Run** start no Run and insert no
+   line, ⌘. (or **Query › Cancel Run**) closes the list, and ⌘↩ then runs.
+   During Japanese or Chinese IME composition in the SQL editor, ⌘↩ and ⌘.
+   go to the input method. On a succeeded Run, ⌘1, ⌘2 and ⌘3 show Results,
+   Plan and Profile as its evidence Tabs do; ⌘F and / (/ outside a text
+   field) focus the shown view's search
    (the Plan Map's, or Profile's Operators or Observations search). The Query menu sits
    before Window; its entries follow the active Tab (Run only on an idle editor
    page with SQL, Cancel Run only while a Run waits or runs, Results/Plan,

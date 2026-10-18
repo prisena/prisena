@@ -456,7 +456,12 @@ registry, or detached window.
   pruning parts, RFC 3339 timestamps, a Custom metric's native display, and a
   BigInt quantity for counts, gauges and times only. A Time of zero and a
   `null` timestamp read as not recorded and keep their exact value; repeats
-  of a name, partition and labels stay separate rows.
+  of a name, partition and labels stay separate rows. A label list is its
+  labels' names and values, never their `name=value` text: lists that read
+  alike are different identities, a facet counts an observation once per
+  label, and heat columns read their values from the labels. Heat cells keep
+  only their filled cells and draw only those in and around their view, the
+  active one always.
 
 ## Security surface
 
