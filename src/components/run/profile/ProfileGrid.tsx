@@ -73,6 +73,45 @@ export function useVirtualWindow(count: number, rowHeight: number, headerHeight 
   };
 }
 
+/** Where an element that scrolls both ways stands, and how much of it is seen. */
+export interface ScrollView {
+  readonly top: number;
+  readonly left: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+const NO_VIEW: ScrollView = Object.freeze({ top: 0, left: 0, width: 0, height: 0 });
+
+/**
+ * The scroll position and size of an element that scrolls both ways, kept as
+ * it scrolls and resizes, for a window that draws only what is in view.
+ * `sync` reads them at once, for a caller that has just scrolled it, so the
+ * window it draws follows before the next paint.
+ */
+export function useScrollView() {
+  const [element, setElement] = useState<HTMLDivElement | null>(null);
+  const [view, setView] = useState<ScrollView>(NO_VIEW);
+  const sync = useCallback(() => {
+    if (!element) return;
+    const next = { top: element.scrollTop, left: element.scrollLeft, width: element.clientWidth, height: element.clientHeight };
+    setView((current) => (current.top === next.top && current.left === next.left
+      && current.width === next.width && current.height === next.height ? current : next));
+  }, [element]);
+  useLayoutEffect(() => {
+    if (!element) return undefined;
+    sync();
+    element.addEventListener("scroll", sync, { passive: true });
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(sync);
+    observer?.observe(element);
+    return () => {
+      element.removeEventListener("scroll", sync);
+      observer?.disconnect();
+    };
+  }, [element, sync]);
+  return { ref: setElement, element, view, sync };
+}
+
 /** The next active row for a navigation key, or `null` when the key moves nothing. */
 export function nextRowIndex(current: number, key: string, count: number, pageSize: number): number | null {
   if (count === 0) return null;

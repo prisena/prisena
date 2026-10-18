@@ -30,7 +30,8 @@ import {
 } from "./ProfileParts";
 import { summaryText } from "./metricText";
 import { ProfileSearchField } from "./ProfileSearchField";
-import { ProfileGrid, nextRowIndex, useVirtualWindow } from "./ProfileGrid";
+import { ProfileGrid, nextRowIndex, useScrollView, useVirtualWindow } from "./ProfileGrid";
+import { axisGeometry, revealScrollTop, rowTop, virtualRows } from "./virtualWindow";
 import {
   heatGrid,
   inspectorObservations,
@@ -498,21 +499,19 @@ function HighestButton({ model, position, onPick }: {
 }
 
 /**
- * Scroll `scroller` the least that shows all of `element`, as "nearest"
- * would, without moving any scroller around it; `inset` is what its sticky
- * heads cover at its top and start.
+ * Scroll `scroller` the least that shows all of `rect` (in client pixels), as
+ * "nearest" would, without moving any scroller around it.
  */
-function revealWithin(scroller: HTMLElement, element: HTMLElement, inset = { top: 0, left: 0 }): void {
+function revealWithin(scroller: HTMLElement, rect: { top: number; left: number; bottom: number; right: number }): void {
   const outer = scroller.getBoundingClientRect();
-  const inner = element.getBoundingClientRect();
-  const top = outer.top + scroller.clientTop + inset.top;
-  const left = outer.left + scroller.clientLeft + inset.left;
-  const bottom = outer.top + scroller.clientTop + scroller.clientHeight;
-  const right = outer.left + scroller.clientLeft + scroller.clientWidth;
-  if (inner.top < top) scroller.scrollTop -= top - inner.top;
-  else if (inner.bottom > bottom) scroller.scrollTop += Math.min(inner.bottom - bottom, inner.top - top);
-  if (inner.left < left) scroller.scrollLeft -= left - inner.left;
-  else if (inner.right > right) scroller.scrollLeft += Math.min(inner.right - right, inner.left - left);
+  const top = outer.top + scroller.clientTop;
+  const left = outer.left + scroller.clientLeft;
+  const bottom = top + scroller.clientHeight;
+  const right = left + scroller.clientWidth;
+  if (rect.top < top) scroller.scrollTop -= top - rect.top;
+  else if (rect.bottom > bottom) scroller.scrollTop += Math.min(rect.bottom - bottom, rect.top - top);
+  if (rect.left < left) scroller.scrollLeft -= left - rect.left;
+  else if (rect.right > right) scroller.scrollLeft += Math.min(rect.right - right, rect.left - left);
 }
 
 /** A cell's shade in its operator's tone: a strength of a real observation, never a figure. */
@@ -573,7 +572,53 @@ function InspectorAll({ model, instance, metric, byValue, onByValue, reading, on
 
 const HEAT_KEYS = new Set(["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp", "Home", "End"]);
 
-/** A labelled metric's heat cells (#655 D3): partitions down, label values across, each cell one observation. */
+/**
+ * The heat cells' geometry (#655 D3), stated once for their layout and their
+ * window: a 14 px cell, a 1 px gap, the partitions' 40 px heads beside the
+ * cells and the label values' 14 px heads over them. The stylesheet reads
+ * them from the grid.
+ */
+const HEAT_CELL = 14;
+const HEAT_GAP = 1;
+const HEAT_PITCH = HEAT_CELL + HEAT_GAP;
+const HEAT_ROW_HEAD = 40;
+const HEAT_COLUMN_HEAD = 14;
+/** Where the first cell sits: after the partition heads, under the label heads. */
+const HEAT_LEAD_X = HEAT_ROW_HEAD + HEAT_GAP;
+const HEAT_LEAD_Y = HEAT_COLUMN_HEAD + HEAT_GAP;
+/** Cells drawn past the view on every side, so a scroll meets cells already drawn. */
+const HEAT_OVERSCAN = 6;
+/** The view assumed before layout, and where nothing is laid out. */
+const HEAT_FALLBACK_ROWS = 20;
+const HEAT_FALLBACK_COLUMNS = 40;
+
+const HEAT_GEOMETRY = {
+  "--heat-cell": `${HEAT_CELL}px`,
+  "--heat-row-head": `${HEAT_ROW_HEAD}px`,
+  "--heat-column-head": `${HEAT_COLUMN_HEAD}px`,
+} as CSSProperties;
+
+function range(start: number, end: number): number[] {
+  const items: number[] = [];
+  for (let item = start; item < end; item += 1) items.push(item);
+  return items;
+}
+
+/** `items` with `item` in its place, once. */
+function including(items: readonly number[], item: number): number[] {
+  if (items.includes(item)) return [...items];
+  return [...items, item].sort((left, right) => left - right);
+}
+
+/**
+ * A labelled metric's heat cells (#655 D3): partitions down, label values
+ * across, each cell one observation. However many rows and columns it lays
+ * out — thousands of label values over 64 partitions is some 190,000 cells —
+ * it draws only those in and around the view, with their label and partition
+ * heads, and always the active cell, so the keys reach every cell and the
+ * active one is always there to be read. The heads stay put over and beside
+ * the cells; nothing is paged or capped.
+ */
 function HeatCells({ model, metric, grid, picked, onPick }: {
   model: RunProfileModel;
   metric: ProfileMetric;
@@ -584,16 +629,25 @@ function HeatCells({ model, metric, grid, picked, onPick }: {
   const { formats, t } = useI18n();
   const id = useId().replaceAll(":", "");
   const width = grid.columns.length;
-  const [active, setActive] = useState(() => Math.max(0, grid.highest === null ? 0 : grid.cells.indexOf(grid.highest)));
+  const height = grid.rows.length;
+  const [active, setActive] = useState(() => Math.max(0, grid.highestCell));
+  const activeRow = Math.floor(active / width);
+  const activeColumn = active % width;
   const labels = metricLabelNames(model, metric);
   const operator = model.operator(metric.instance)!;
   const step = Math.max(1, Math.ceil(width / 16));
-  const cellLabel = (cell: number) => {
-    const position = grid.cells[cell]!;
-    const row = grid.rows[Math.floor(cell / width)] ?? null;
+  const frame = useScrollView();
+  const rowAxis = axisGeometry(height, HEAT_PITCH, HEAT_LEAD_Y, frame.view.height, HEAT_FALLBACK_ROWS);
+  const columnAxis = axisGeometry(width, HEAT_PITCH, HEAT_LEAD_X, frame.view.width, HEAT_FALLBACK_COLUMNS);
+  const rowWindow = virtualRows(rowAxis, frame.view.top, HEAT_OVERSCAN);
+  const columnWindow = virtualRows(columnAxis, frame.view.left, HEAT_OVERSCAN);
+  const topOf = (row: number) => HEAT_LEAD_Y + rowTop(rowAxis, frame.view.top, row);
+  const leftOf = (column: number) => HEAT_LEAD_X + rowTop(columnAxis, frame.view.left, column);
+  const cellLabel = (row: number, column: number) => {
+    const position = grid.cell(row, column);
     const value = position < 0 ? "—" : model.observation(position).nativeDisplay;
-    const base = cellText(t, formats, row, grid.columnLabels[cell % width] ?? "", value);
-    const count = grid.counts[cell]!;
+    const base = cellText(t, formats, grid.rows[row] ?? null, grid.columnLabels[column] ?? "", value);
+    const count = grid.count(row, column);
     const repeated = count > 1 ? t("profile.heatCellRepeated", { cell: base, count: formats.number(count) }) : base;
     return position >= 0 && position === grid.highest ? t("profile.cellHighest", { cell: repeated }) : repeated;
   };
@@ -601,35 +655,40 @@ function HeatCells({ model, metric, grid, picked, onPick }: {
   // it — is kept in view inside the cells' own scroller. One the reader
   // reached by a key, a click or Enter is brought into the inspector's view
   // too, a reading opening under the cells included, and nothing beyond it.
-  const gridRef = useRef<HTMLDivElement | null>(null);
+  // Both are worked out from the geometry, as the cell may not be drawn yet.
   const reach = useRef(false);
+  const { element: scroller, sync } = frame;
   useLayoutEffect(() => {
-    const grid = gridRef.current;
-    const scroller = grid?.parentElement;
-    const cell = grid?.querySelector<HTMLElement>(`[data-heat-cell="${active}"]`);
-    if (!scroller || !cell) return;
-    // The label values and the partitions stay put over and beside the cells.
-    const head = grid!.firstElementChild as HTMLElement | null;
-    const rowHead = cell.parentElement?.firstElementChild as HTMLElement | null;
-    revealWithin(scroller, cell, { top: head?.offsetHeight ?? 0, left: rowHead?.offsetWidth ?? 0 });
+    if (!scroller) return;
+    const rows = axisGeometry(height, HEAT_PITCH, HEAT_LEAD_Y, scroller.clientHeight, HEAT_FALLBACK_ROWS);
+    const columns = axisGeometry(width, HEAT_PITCH, HEAT_LEAD_X, scroller.clientWidth, HEAT_FALLBACK_COLUMNS);
+    const top = revealScrollTop(rows, scroller.scrollTop, activeRow);
+    const left = revealScrollTop(columns, scroller.scrollLeft, activeColumn);
+    if (top !== scroller.scrollTop) scroller.scrollTop = top;
+    if (left !== scroller.scrollLeft) scroller.scrollLeft = left;
+    // The cells around it are drawn before the next paint.
+    sync();
     const body = reach.current ? scroller.closest<HTMLElement>(".profile-inspector__body") : null;
-    if (body) revealWithin(body, cell);
     reach.current = false;
-  }, [active, picked]);
+    if (!body) return;
+    const box = scroller.getBoundingClientRect();
+    const cellTop = box.top + scroller.clientTop - scroller.scrollTop + HEAT_LEAD_Y + rowTop(rows, scroller.scrollTop, activeRow);
+    const cellLeft = box.left + scroller.clientLeft - scroller.scrollLeft + HEAT_LEAD_X + rowTop(columns, scroller.scrollLeft, activeColumn);
+    revealWithin(body, { top: cellTop, left: cellLeft, bottom: cellTop + HEAT_CELL, right: cellLeft + HEAT_CELL });
+  }, [active, activeColumn, activeRow, height, picked, scroller, sync, width]);
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const row = Math.floor(active / width);
-    const column = active % width;
     let next: number | null = null;
-    if (event.key === "ArrowRight" && column < width - 1) next = active + 1;
-    if (event.key === "ArrowLeft" && column > 0) next = active - 1;
-    if (event.key === "ArrowDown" && row < grid.rows.length - 1) next = active + width;
-    if (event.key === "ArrowUp" && row > 0) next = active - width;
-    if (event.key === "Home") next = row * width;
-    if (event.key === "End") next = row * width + width - 1;
-    if ((event.key === "Enter" || event.key === " ") && grid.cells[active]! >= 0) {
+    if (event.key === "ArrowRight" && activeColumn < width - 1) next = active + 1;
+    if (event.key === "ArrowLeft" && activeColumn > 0) next = active - 1;
+    if (event.key === "ArrowDown" && activeRow < height - 1) next = active + width;
+    if (event.key === "ArrowUp" && activeRow > 0) next = active - width;
+    if (event.key === "Home") next = activeRow * width;
+    if (event.key === "End") next = activeRow * width + width - 1;
+    const position = grid.cell(activeRow, activeColumn);
+    if ((event.key === "Enter" || event.key === " ") && position >= 0) {
       event.preventDefault();
-      if (grid.cells[active] !== picked) reach.current = true;
-      onPick(grid.cells[active]!);
+      if (position !== picked) reach.current = true;
+      onPick(position);
       return;
     }
     // At an edge an arrow moves nothing, and scrolls nothing either.
@@ -639,6 +698,17 @@ function HeatCells({ model, metric, grid, picked, onPick }: {
     reach.current = true;
     setActive(next);
   };
+  // The window, and the active cell wherever it is. Past the most an engine
+  // lays out a cell's place follows the scroll, so an active cell out of
+  // view is left undrawn there rather than drawn where it is not.
+  const exact = rowAxis.scale === 1 && columnAxis.scale === 1;
+  const windowRows = range(rowWindow.start, rowWindow.end);
+  const windowColumns = range(columnWindow.start, columnWindow.end);
+  const drawnRows = exact ? including(windowRows, activeRow) : windowRows;
+  const activeDrawn = drawnRows.includes(activeRow) && (exact || windowColumns.includes(activeColumn));
+  // A label value's head runs on past its own column: the last one before the window is drawn too.
+  const labelBefore = columnWindow.start - (columnWindow.start % step) - (columnWindow.start % step === 0 ? step : 0);
+  const headColumns = labelBefore >= 0 ? [labelBefore, ...windowColumns] : windowColumns;
   return (
     <section className="profile-heat" aria-label={t("profile.heatAria", { metric: metric.name, labels })}>
       <header className="profile-heat__head">
@@ -646,60 +716,68 @@ function HeatCells({ model, metric, grid, picked, onPick }: {
         <span className="profile-muted">{t("profile.heatHead", { labels, count: formats.number(metric.sources.length) })}</span>
         {grid.highest !== null && <HighestButton model={model} position={grid.highest} onPick={onPick} />}
       </header>
-      <div className="profile-heat__scroll">
+      <div ref={frame.ref} className="profile-heat__scroll">
         <div
-          ref={gridRef}
           className={cx("profile-heat__grid", `plan-node-tone--${dataFusionPresentationTone(operator.nativeKind)}`)}
           role="grid"
           aria-label={t("profile.heatAria", { metric: metric.name, labels })}
-          aria-rowcount={grid.rows.length + 1}
+          aria-rowcount={height + 1}
           aria-colcount={width + 1}
-          aria-activedescendant={`${id}-${active}`}
+          aria-activedescendant={activeDrawn ? `${id}-${active}` : undefined}
           tabIndex={0}
           onKeyDown={onKeyDown}
+          style={{ ...HEAT_GEOMETRY, width: HEAT_ROW_HEAD + columnAxis.bodyHeight, height: HEAT_COLUMN_HEAD + rowAxis.bodyHeight }}
         >
-          <div className="profile-heat__row" role="row">
-            <span className="profile-heat__corner" role="columnheader" aria-label={t("profile.columnPartition")} />
-            {grid.columns.map((column, index) => (
-              <span key={index} className="profile-heat__column" role="columnheader" title={grid.columnLabels[index]}>
-                {index % step === 0 ? column : ""}
+          <div className="profile-heat__labels" role="row" aria-rowindex={1}>
+            <span className="profile-heat__corner" role="columnheader" aria-colindex={1} aria-label={t("profile.columnPartition")} />
+            {headColumns.map((column) => (
+              <span key={column} className="profile-heat__column" role="columnheader" aria-colindex={column + 2}
+                title={grid.columnLabels[column]} style={{ left: leftOf(column) }}>
+                {column % step === 0 ? grid.columns[column] : ""}
               </span>
             ))}
           </div>
-          {grid.rows.map((partition, row) => (
-            <div key={row} className="profile-heat__row" role="row">
-              <span className="profile-heat__rowhead" role="rowheader">{partition === null ? t("profile.partitionAll") : formats.number(partition)}</span>
-              {grid.columns.map((_, column) => {
-                const cell = row * width + column;
-                const position = grid.cells[cell]!;
-                const notRecorded = position >= 0 && observationNotRecorded(model, position);
-                return (
-                  <span
-                    key={column}
-                    id={`${id}-${cell}`}
-                    data-heat-cell={cell}
-                    role="gridcell"
-                    aria-selected={position >= 0 && position === picked}
-                    aria-label={cellLabel(cell)}
-                    title={cellLabel(cell)}
-                    className={cx("profile-heat__cell", position < 0 && "is-empty", notRecorded && "is-not-recorded",
-                      position >= 0 && position === grid.highest && "is-highest", position >= 0 && position === picked && "is-picked",
-                      cell === active && "is-active")}
-                    style={position >= 0 && !notRecorded ? shade(grid.strength[cell]!) : undefined}
-                    onClick={() => {
-                      // Flagged only when the click changes something; a flag no render reads would linger.
-                      if (cell !== active || (position >= 0 && position !== picked)) reach.current = true;
-                      setActive(cell);
-                      if (position >= 0) onPick(position);
-                    }}
-                  />
-                );
-              })}
-            </div>
-          ))}
+          {drawnRows.map((row) => {
+            const partition = grid.rows[row] ?? null;
+            const columns = exact && row === activeRow ? including(windowColumns, activeColumn) : windowColumns;
+            return (
+              <div key={row} className="profile-heat__row" role="row" aria-rowindex={row + 2} style={{ top: topOf(row) }}>
+                <span className="profile-heat__rowhead" role="rowheader" aria-colindex={1}>
+                  {partition === null ? t("profile.partitionAll") : formats.number(partition)}
+                </span>
+                {columns.map((column) => {
+                  const cell = row * width + column;
+                  const position = grid.cell(row, column);
+                  const notRecorded = position >= 0 && observationNotRecorded(model, position);
+                  const label = cellLabel(row, column);
+                  return (
+                    <span
+                      key={column}
+                      id={`${id}-${cell}`}
+                      data-heat-cell={cell}
+                      role="gridcell"
+                      aria-colindex={column + 2}
+                      aria-selected={position >= 0 && position === picked}
+                      aria-label={label}
+                      title={label}
+                      className={cx("profile-heat__cell", position < 0 && "is-empty", notRecorded && "is-not-recorded",
+                        position >= 0 && position === grid.highest && "is-highest", position >= 0 && position === picked && "is-picked",
+                        cell === active && "is-active")}
+                      style={{ left: leftOf(column), ...(position >= 0 && !notRecorded ? shade(grid.strength(row, column)) : undefined) }}
+                      onClick={() => {
+                        // Flagged only when the click changes something; a flag no render reads would linger.
+                        if (cell !== active || (position >= 0 && position !== picked)) reach.current = true;
+                        setActive(cell);
+                        if (position >= 0) onPick(position);
+                      }}
+                    />
+                  );
+                })}
+              </div>
+            );
+          })}
         </div>
       </div>
     </section>
   );
 }
-

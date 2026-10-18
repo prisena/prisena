@@ -9,7 +9,7 @@ import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } fr
 import { projectPaneState } from "../src/workbench/workspaceSelectors";
 import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
 import { mockOverview } from "./documentFixtures";
-import { metrics, onePartitionMetrics } from "./profileFixtures";
+import { metrics, onePartitionMetrics, wideSendTimeRun } from "./profileFixtures";
 import { mockQueryRun } from "./tabularFixtures";
 import { completeRun, runTabOf } from "./runFixtures";
 import { buttonNamed, mountReactDom } from "./reactDomFixture";
@@ -205,23 +205,27 @@ describe("Operators (#655 Q1, Q7; #656 scenario 11)", () => {
       const heat = dom.container.querySelector<HTMLElement>('[role="grid"][aria-label="send_time: partition × outputPartition"]')!;
       const scroller = heat.parentElement!;
       expect(scroller.classList.contains("profile-heat__scroll")).toBe(true);
-      // The highest is active first; the cell after it is laid out past the scroller's view.
+      // The highest is active first.
       expect(heat.getAttribute("aria-activedescendant")).toBe(heat.querySelector(".is-highest")!.id);
-      place(scroller, { top: 100, left: 0, height: 30, width: 40 });
+      // The cells' scroller shows 30 × 40 px, from 150 px down the window: under
+      // the 14 px label heads and beside the 40 px partition heads, the cell
+      // after the highest (row 1, column 1, laid out 30–44 px down and 56–70 px
+      // across the grid) is out of its view.
+      place(scroller, { top: 150, left: 0, height: 30, width: 40 });
       Object.defineProperty(scroller, "clientHeight", { configurable: true, value: 30 });
       Object.defineProperty(scroller, "clientWidth", { configurable: true, value: 40 });
-      const next = heat.querySelector<HTMLElement>('[data-heat-cell="3"]')!;
-      place(next, { top: 150, left: 60, height: 14, width: 14 });
-      // The inspector's body shows 80–140: the cell is brought into its view too.
+      // The inspector's body shows 80–140 px down the window.
       const body = scroller.closest<HTMLElement>(".profile-inspector__body")!;
       place(body, { top: 80, left: 0, height: 60, width: 200 });
       Object.defineProperty(body, "clientHeight", { configurable: true, value: 60 });
       Object.defineProperty(body, "clientWidth", { configurable: true, value: 200 });
       await press(heat, "ArrowRight");
+      const next = heat.querySelector<HTMLElement>('[data-heat-cell="3"]')!;
       expect(heat.getAttribute("aria-activedescendant")).toBe(next.id);
-      expect(scroller.scrollTop).toBe(34);
-      expect(scroller.scrollLeft).toBe(34);
-      expect(body.scrollTop).toBe(24);
+      expect(scroller.scrollTop).toBe(15);
+      expect(scroller.scrollLeft).toBe(15);
+      // Scrolled so, the cell stands 165–179 px down the window: the body brings it into its view too.
+      expect(body.scrollTop).toBe(39);
       expect(body.scrollLeft).toBe(0);
     } finally { await dom.dispose(); }
   });
@@ -309,6 +313,106 @@ describe("a labelled metric on one partition, and a ratio's own rule (#655 D2, D
       await dom.click([...line.querySelectorAll<HTMLButtonElement>("button")].find((button) => text(button).startsWith("Σ/set"))!);
       expect(text(dom.container.querySelector(".profile-drawer")))
         .toContain("parts summed by the engine over the total it set from the last observation merged, then divided");
+    } finally { await dom.dispose(); }
+  });
+});
+
+describe("heat cells of a wide, sparse metric (#655 D3)", () => {
+  // 3,001 observations over 64 partitions, each its own label value: 64 × 3,001
+  // cells laid out, about 192,000, of which 3,001 hold an observation.
+  const wide = wideSendTimeRun(3001, 64, 1500);
+  // The highest, position 1500, is partition 28's: row 28, column 1500.
+  const HIGHEST = { row: 28, column: 1500 };
+  /** Far fewer than one row of the grid, let alone all of it. */
+  const BOUND = 2500;
+
+  async function openWide() {
+    const { dom } = await mount("operators", { metricsEvidence: wide });
+    await dom.click(buttonNamed(dom.container, "Read every observation of send_time"));
+    const heat = dom.container.querySelector<HTMLElement>('[role="grid"][aria-label="send_time: partition × outputPartition"]')!;
+    return { dom, heat, scroller: heat.parentElement! };
+  }
+  const drawn = (heat: Element) => [...heat.querySelectorAll<HTMLElement>('[role="gridcell"]')];
+  const activeCell = (heat: Element) => heat.ownerDocument.getElementById(heat.getAttribute("aria-activedescendant") ?? "");
+  const indices = (cells: readonly Element[], attribute: string) => cells.map((cell) => Number(cell.getAttribute(attribute)));
+  /** A cell's row, as its row states it. */
+  const rowIndex = (cell: Element) => cell.closest('[role="row"]')!.getAttribute("aria-rowindex");
+
+  test("lay out every row and column, and draw only a window of cells around the reader", async () => {
+    const { dom, heat } = await openWide();
+    try {
+      expect(heat.getAttribute("aria-rowcount")).toBe("65");
+      expect(heat.getAttribute("aria-colcount")).toBe("3002");
+      const cells = drawn(heat);
+      expect(cells.length).toBeGreaterThan(64);
+      expect(cells.length).toBeLessThan(BOUND);
+      expect(heat.querySelectorAll('[role="columnheader"]').length).toBeLessThan(200);
+      expect(heat.querySelectorAll('[role="rowheader"]').length).toBeLessThanOrEqual(64);
+      // The highest is active on open, drawn, marked and said, and the window is around it.
+      const active = activeCell(heat)!;
+      expect(active).not.toBeNull();
+      expect(active.classList.contains("is-highest")).toBe(true);
+      expect(active.classList.contains("is-active")).toBe(true);
+      expect(active.getAttribute("aria-label")).toBe("partition 28, outputPartition=1500: 90000000ns · the highest");
+      expect([rowIndex(active), active.getAttribute("aria-colindex")])
+        .toEqual([String(HIGHEST.row + 2), String(HIGHEST.column + 2)]);
+      expect(Math.min(...indices(cells, "aria-colindex"))).toBeGreaterThan(1000);
+      // Every drawn row is a real row of the grid with its partition beside it.
+      const rows = [...heat.querySelectorAll<HTMLElement>('[role="row"]')].slice(1);
+      expect(rows.every((row) => row.querySelector('[role="rowheader"]') !== null)).toBe(true);
+    } finally { await dom.dispose(); }
+  });
+
+  test("the keys walk the whole grid, the active cell always drawn and kept in view", async () => {
+    const { dom, heat, scroller } = await openWide();
+    try {
+      await press(heat, "End");
+      let active = activeCell(heat)!;
+      expect(active.getAttribute("aria-colindex")).toBe("3002");
+      expect(rowIndex(active)).toBe(String(HIGHEST.row + 2));
+      const atEnd = scroller.scrollLeft;
+      expect(atEnd).toBeGreaterThan(40_000);
+      expect(drawn(heat).length).toBeLessThan(BOUND);
+      await press(heat, "Home");
+      active = activeCell(heat)!;
+      expect(active.getAttribute("aria-colindex")).toBe("2");
+      expect(scroller.scrollLeft).toBe(0);
+      for (let step = 0; step < 40; step += 1) await press(heat, "ArrowDown");
+      active = activeCell(heat)!;
+      expect(rowIndex(active)).toBe("65");
+      expect(scroller.scrollTop).toBeGreaterThan(0);
+      // An empty cell is reached, and Enter on it reads nothing.
+      expect(active.classList.contains("is-empty")).toBe(true);
+      await press(heat, "Enter");
+      expect(dom.container.querySelector(".profile-drawer")).toBeNull();
+      expect(drawn(heat).length).toBeLessThan(BOUND);
+      // The last label value is partition 56's (3000 = 46 × 64 + 56): there Enter reads it.
+      for (let step = 0; step < 7; step += 1) await press(heat, "ArrowUp");
+      await press(heat, "End");
+      expect(activeCell(heat)!.classList.contains("is-empty")).toBe(false);
+      await press(heat, "Enter");
+      expect(text(dom.container.querySelector(".profile-drawer"))).toContain("Partition 56 Labels outputPartition = 3000");
+    } finally { await dom.dispose(); }
+  });
+
+  test("a scroll draws the cells it brings into view; the active cell stays drawn wherever it is", async () => {
+    const { dom, heat, scroller } = await openWide();
+    try {
+      await act(async () => {
+        scroller.scrollLeft = 0;
+        scroller.scrollTop = 0;
+        scroller.dispatchEvent(new Event("scroll"));
+      });
+      const cells = drawn(heat);
+      expect(Math.min(...indices(cells, "aria-colindex"))).toBe(2);
+      expect(Math.min(...cells.map((cell) => Number(rowIndex(cell))))).toBe(2);
+      expect(cells.length).toBeLessThan(BOUND);
+      // The highest, far off to the right, is still the active cell, and still drawn.
+      expect(activeCell(heat)?.classList.contains("is-highest")).toBe(true);
+      // Its column head and its partition stay over and beside it.
+      const head = heat.querySelector<HTMLElement>('[role="row"]')!;
+      expect(head.getAttribute("aria-rowindex")).toBe("1");
+      expect(indices([...head.querySelectorAll('[role="columnheader"]')].slice(1), "aria-colindex")[0]).toBe(2);
     } finally { await dom.dispose(); }
   });
 });

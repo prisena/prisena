@@ -84,3 +84,16 @@ export function revealScrollTop(geometry: VirtualGeometry, scrollTop: number, in
   if (target === null) return scrollTop;
   return Math.min(scrollReach(geometry), Math.max(0, target / scale));
 }
+
+/**
+ * One axis of a window over cells that scroll both ways (#655 D3, the heat
+ * cells): `count` cells `pitch` pixels apart after a `lead` that sticky heads
+ * cover, seen in `size` pixels of the scroller — or in `fallback` cells
+ * before anything is laid out. Each axis is laid out as a list's rows are,
+ * past `MAX_SCROLL_HEIGHT` too, so `virtualRows`, `rowTop` and
+ * `revealScrollTop` read it as they read a list.
+ */
+export function axisGeometry(count: number, pitch: number, lead: number, size: number, fallback: number): VirtualGeometry {
+  const seen = size > 0 ? size - lead : fallback * pitch;
+  return virtualGeometry(count, pitch, Math.max(pitch, seen));
+}

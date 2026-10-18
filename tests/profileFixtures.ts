@@ -131,3 +131,46 @@ export const onePartitionMetrics: RunMetricsEvidence = Object.freeze({
     summary(exchangeScan, [0, 1], { variant: "ratio", part: "5", total: "10", mergeStrategy: "addPartSetTotal", displayRawValues: true }),
   ],
 });
+
+/** One `send_time` observation of a synthetic exchange: its partition, its ordered labels, its time. */
+export interface SendTimeSpec {
+  readonly partition?: number;
+  readonly labels: readonly (readonly [string, string])[];
+  readonly nanos?: string;
+}
+
+/**
+ * A synthetic exchange whose `send_time` observations are the ones a test
+ * states — adversarial label names and values included — with the Worker's
+ * one summary over all of them. Test data only: an example, not evidence.
+ */
+export function sendTimeRun(specs: readonly SendTimeSpec[]): RunMetricsEvidence {
+  const own = observations(0, specs.map((spec, position) => ({
+    name: "send_time",
+    value: time(spec.nanos ?? String(position + 1)),
+    labels: spec.labels.map(([name, value]) => [name, value] as [string, string]),
+    ...(spec.partition === undefined ? {} : { partition: spec.partition }),
+  })));
+  const total = own.reduce((sum, observation) => sum + BigInt("nanos" in observation.value ? observation.value.nanos : "0"), 0n);
+  const partitions = 1 + Math.max(0, ...specs.map((spec) => spec.partition ?? 0));
+  return Object.freeze({
+    operators: [planOperator({ instance: 0, nativeKind: "RepartitionExec", nativeLabel: "RepartitionExec: synthetic\n",
+      outputPartitions: String(partitions), observations: own.length, parents: [] })],
+    observations: own,
+    summaries: [summary(own, own.map((_, position) => position), { variant: "time", nanos: String(total) })],
+  });
+}
+
+/**
+ * A wide, sparse labelled metric (#655 D3): `count` observations of
+ * `send_time` over `partitions` partitions, each its own label value, so its
+ * heat cells lay out `partitions` × `count` cells, nearly all of them empty;
+ * the observation at `highest` is the highest. Synthetic, not evidence.
+ */
+export function wideSendTimeRun(count: number, partitions: number, highest: number): RunMetricsEvidence {
+  return sendTimeRun(Array.from({ length: count }, (_, position) => ({
+    partition: position % partitions,
+    labels: [["outputPartition", String(position)]] as const,
+    nanos: position === highest ? "90000000" : String(1 + (position % 97)),
+  })));
+}
