@@ -1,7 +1,7 @@
 import { SELECTED_PLUGIN_MANIFESTS } from "../buildSelection";
 import { browserMockDefaultPlugin } from "../formats/frontend/browserMock";
 import { formatIdOfTargetKind, type PluginManifest } from "../formats/frontend/catalog";
-import { decodeOpenDocument } from "../formats/frontend/documentModel";
+import { decodeDocumentBytesWindow, decodeOpenDocument } from "../formats/frontend/documentModel";
 import type {
   DocumentBytesWindow,
   DocumentOperationRef,
@@ -132,10 +132,9 @@ export function replayDocumentRows(
 }
 
 /**
- * A byte view's further window (ADR-0178). The recordings hold each view's
- * first window inside the detail page that names it, and no other window of
- * any view, so the Browser Mock reads nothing more and says why rather than
- * inventing bytes.
+ * Replay a byte window the Worker actually returned. A retained page may
+ * defer its first window to a live read; those replies are recorded beside
+ * projections using the exact framed request. An unrecorded window fails.
  */
 export async function browserMockDocumentBytes(
   overview: DocumentOverview,
@@ -143,10 +142,12 @@ export async function browserMockDocumentBytes(
   window: number,
   length: number,
 ): Promise<DocumentBytesWindow> {
-  pluginOf(overview);
-  throw new Error(
-    `The Browser Mock recorded no window ${window} of this ${length}-byte view (${wanted.functionId}); it holds only the first window each page states`,
+  const result = await browserMockDocumentOperation(
+    overview,
+    { functionId: wanted.functionId, request: { request: wanted.request, window } },
+    "page",
   );
+  return decodeDocumentBytesWindow(result, { window, length });
 }
 
 export async function browserMockDocumentRows(

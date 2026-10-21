@@ -198,7 +198,13 @@ async function main(): Promise<void> {
     await writeFile(csvOnlyConfig, JSON.stringify({
       schemaVersion: "prisena-build-selection-v2", plugins: ["csv"], formats: [], query: true, generate: [],
     }));
+    const orcOnlyConfig = join(outputRoot, "orc-only.json");
+    await writeFile(orcOnlyConfig, JSON.stringify({
+      schemaVersion: "prisena-build-selection-v2", plugins: ["orc"], formats: [], query: false, generate: [],
+    }));
     const profiles: Profile[] = [
+      { name: "orc-only", configPath: orcOnlyConfig, plugins: ["orc"], query: false, generate: false },
+      { name: "orc-development", configPath: join(repositoryRoot, "build-configs/orc-development.json"), plugins: ["parquet", "orc"], query: true, generate: true },
       { name: "csv-only", configPath: csvOnlyConfig, plugins: ["csv"], query: true, generate: false },
       { name: "parquet-development", configPath: join(repositoryRoot, "build-configs/parquet-development.json"), plugins: ["parquet"], query: true, generate: true },
       { name: "parquet-preview-no-query", configPath: join(repositoryRoot, "build-configs/parquet-preview-no-query-development.json"), plugins: ["parquet"], query: false, generate: false },

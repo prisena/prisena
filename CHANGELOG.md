@@ -5,6 +5,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add the development ORC metadata plugin through the generic Inspection
+  Document path: bounded Schema, Stripe/Column/Stream inventories and checked
+  Stream Bytes windows. Its new `target.orc-file` mark has its own identity
+  color; shared data-file marks retain their existing meaning. Preview/Query
+  await checked row decoding, and the default product remains Parquet.
 - Approve staged reintroduction of local read-only ORC and Avro OCF as generic
   development plugins (ADR-0184), preserving the default Parquet product.
   The execution plan records dependency, implementation and native acceptance

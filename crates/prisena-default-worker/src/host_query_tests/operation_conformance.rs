@@ -52,6 +52,19 @@ fn case(key: &'static str, class: OperationClassV1, exercise: Exercise) -> Opera
 fn driver(plugin: &str) -> Driver {
     use OperationClassV1::{LiveRead, RetainedProjection};
     match plugin {
+        "orc" => Driver {
+            source: "orc-inspection-v1.orc",
+            rows: 4,
+            open: "orc.open.v1",
+            query_tables: &[],
+            cases: vec![
+                case("orc.schema.v1", RetainedProjection, orc_schema),
+                case("orc.stripes.v1", RetainedProjection, orc_stripes),
+                case("orc.columns.v1", RetainedProjection, orc_columns),
+                case("orc.streams.v1", RetainedProjection, orc_streams),
+                case("orc.stream-bytes.v1", LiveRead, orc_bytes),
+            ],
+        },
         "csv" => Driver {
             source: "csv-standard-v1.csv",
             rows: 2,
@@ -301,7 +314,11 @@ fn every_compiled_operation_has_a_successful_semantic_fixture() {
 }
 
 #[test]
-#[cfg(any(feature = "plugin-parquet", feature = "plugin-csv"))]
+#[cfg(any(
+    feature = "plugin-parquet",
+    feature = "plugin-csv",
+    feature = "plugin-orc"
+))]
 #[should_panic(expected = "every callable operation needs a valid fixture")]
 fn coverage_rejects_a_catalog_operation_without_a_fixture() {
     let plugin = crate::plugin_factories::COMPILED.first().unwrap();
@@ -311,6 +328,102 @@ fn coverage_rejects_a_catalog_operation_without_a_fixture() {
     let mut driver = driver(plugin.manifest.id);
     driver.cases.pop();
     check_coverage(&driver, &assembly.catalog().operation_catalog().operations);
+}
+
+fn orc_schema(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    let schema = page(hosted, session, operation, json!({}), "schema");
+    assert!(schema.blocks.iter().any(|block| matches!(block,
+        Block::TreeTable { rows, .. } if !rows.is_empty())));
+}
+
+fn orc_stripes(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    let inventory = page(hosted, session, operation, json!({}), "stripes");
+    assert!(inventory.blocks.iter().any(|block| matches!(block,
+        Block::Table { rows, .. } if rows.len() == 2)));
+    outline(
+        hosted,
+        session,
+        operation,
+        json!({"outline":true}),
+        "stripe-0",
+    );
+    let stripe = page(hosted, session, operation, json!({"stripe":0}), "stripe-0");
+    assert!(
+        stripe
+            .blocks
+            .iter()
+            .any(|block| matches!(block, Block::Table { rows, .. } if !rows.is_empty()))
+    );
+}
+
+fn orc_columns(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    let column = page(
+        hosted,
+        session,
+        operation,
+        json!({"stripe":0,"column":1}),
+        "column-0-1",
+    );
+    assert!(
+        column
+            .blocks
+            .iter()
+            .any(|block| matches!(block, Block::Table { rows, .. } if rows.len() == 1))
+    );
+}
+
+fn orc_streams(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    let stream = page(
+        hosted,
+        session,
+        operation,
+        json!({"stripe":0,"stream":0}),
+        "stream-0-0",
+    );
+    assert!(
+        stream
+            .blocks
+            .iter()
+            .any(|block| matches!(block, Block::Bytes { views, .. }
+        if views.len() == 1 && views[0].length == 3 && views[0].file_offset == Some(3)))
+    );
+}
+
+fn orc_bytes(hosted: &HostedPlugin, session: &str, operation: &OperationDeclarationV1, _: &Driver) {
+    read(
+        hosted,
+        session,
+        operation,
+        json!({"request":{"stripe":0,"stream":0},"window":0}),
+        |bytes| {
+            let window: DocumentBytesWindowV1 = serde_json::from_slice(bytes).unwrap();
+            window.validate().unwrap();
+            assert_eq!(
+                (window.window, window.length, window.hex.as_str()),
+                (0, 3, "fe0204")
+            );
+        },
+    );
 }
 
 fn csv_schema(

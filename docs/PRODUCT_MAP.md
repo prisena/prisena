@@ -17,8 +17,9 @@ its recorded build and workflow, not every later build.
 On 2026-10-21 the owner authorized new local read-only ORC and Avro OCF
 development plugins through the generic path
 ([ADR-0184](decisions/0184-reintroduce-orc-and-avro-through-generic-plugins.md)).
-The [execution plan](FORMAT_REINTRODUCTION_PLAN.md) tracks their staged work;
-neither is implemented or supported yet. The default product remains Parquet.
+The [execution plan](FORMAT_REINTRODUCTION_PLAN.md) tracks their staged work.
+ORC metadata-only inspection is implemented in its development selection;
+ORC row decoding and Avro are pending. The default product remains Parquet.
 
 ## Product focus
 
@@ -256,6 +257,7 @@ Parquet writer's controls and output semantics.
 | --- | --- | --- |
 | `parquet` | Open, Metadata Preview, Data Preview, Query, Generate | Default implementation |
 | `csv` | Open, Metadata Preview, Data Preview, Query | Development only (`csv-development.json`); no frontend module |
+| `orc` | Open, Metadata Preview, Stream Bytes | Local metadata only (`orc-development.json`); no frontend module, row decoding pending |
 
 New independent Open/Generate for a format uses the format's Settings choice
 when it names a plugin the Worker described, otherwise the format's described

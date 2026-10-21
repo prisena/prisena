@@ -1,0 +1,118 @@
+{
+  "schemaVersion": "prisena-browser-mock-documents-v1",
+  "pluginId": "orc",
+  "source": "test-data/orc-inspection-v1.orc",
+  "open": "open.json",
+  "classes": {
+    "orc.columns": "retainedProjection",
+    "orc.schema": "retainedProjection",
+    "orc.stream-bytes": "liveRead",
+    "orc.streams": "retainedProjection",
+    "orc.stripes": "retainedProjection"
+  },
+  "projections": [
+    {
+      "functionId": "orc.schema",
+      "request": {},
+      "file": "projection-000.json"
+    },
+    {
+      "functionId": "orc.stripes",
+      "request": {},
+      "file": "projection-001.json"
+    },
+    {
+      "functionId": "orc.stripes",
+      "request": {
+        "stripe": 0
+      },
+      "file": "projection-002.json"
+    },
+    {
+      "functionId": "orc.columns",
+      "request": {
+        "stripe": 0,
+        "column": 0
+      },
+      "file": "projection-003.json"
+    },
+    {
+      "functionId": "orc.columns",
+      "request": {
+        "stripe": 0,
+        "column": 1
+      },
+      "file": "projection-004.json"
+    },
+    {
+      "functionId": "orc.streams",
+      "request": {
+        "stripe": 0,
+        "stream": 0
+      },
+      "file": "projection-005.json"
+    },
+    {
+      "functionId": "orc.stream-bytes",
+      "request": {
+        "request": {
+          "stripe": 0,
+          "stream": 0
+        },
+        "window": 0
+      },
+      "file": "projection-006.json"
+    },
+    {
+      "functionId": "orc.stripes",
+      "request": {
+        "stripe": 1
+      },
+      "file": "projection-007.json"
+    },
+    {
+      "functionId": "orc.columns",
+      "request": {
+        "stripe": 1,
+        "column": 0
+      },
+      "file": "projection-008.json"
+    },
+    {
+      "functionId": "orc.columns",
+      "request": {
+        "stripe": 1,
+        "column": 1
+      },
+      "file": "projection-009.json"
+    },
+    {
+      "functionId": "orc.streams",
+      "request": {
+        "stripe": 1,
+        "stream": 0
+      },
+      "file": "projection-010.json"
+    },
+    {
+      "functionId": "orc.stream-bytes",
+      "request": {
+        "request": {
+          "stripe": 1,
+          "stream": 0
+        },
+        "window": 0
+      },
+      "file": "projection-011.json"
+    },
+    {
+      "functionId": "orc.stripes",
+      "request": {
+        "outline": true
+      },
+      "file": "projection-012.json"
+    }
+  ],
+  "rows": [],
+  "query": null
+}

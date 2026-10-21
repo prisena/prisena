@@ -41,7 +41,8 @@ build contracts; consult the ledger when reviewing that migration.
 - The Cargo workspace root is the repository root. Shell-free leaf crates:
   `prisena-model` (pure contracts), `prisena-parquet` (Parquet evidence/readers),
   `prisena-query` (DataFusion execution), `prisena-generator` (TPC-H rows and
-  the Parquet writer), and `prisena-capture`/`prisena-csv` (bounded capture and
+  the Parquet writer), `prisena-orc` (bounded ORC metadata), and
+  `prisena-capture`/`prisena-csv` (bounded capture and
   CSV reading for the development `csv` plugin).
   `prisena-format-plugin-contract`/`-host`/`-worker-runtime` own the plugin
   contract, native admission and Worker runtime; `prisena-credential-vault`
@@ -51,11 +52,12 @@ build contracts; consult the ledger when reviewing that migration.
   the one plugin guide, before changing plugin composition, Worker ownership,
   Inspection Document presentation, or Run presentation. Every plugin is
   presented through its
-  Inspection Document. Exactly two `plugins/formats/<id>/plugin.json` documents
+  Inspection Document. Three `plugins/formats/<id>/plugin.json` documents
   (schema `prisena-format-plugin-source-v9`) exist: `parquet`, the default
   product, whose frontend module adds only its Quick Look block renderer and
-  SQL defaults, and `csv`, a development-only plugin with no frontend module
-  (`build-configs/csv-development.json`).
+  SQL defaults; `csv`, a development-only plugin with no frontend module
+  (`build-configs/csv-development.json`); and `orc`, a local metadata-only
+  development plugin (`build-configs/orc-development.json`).
   Capability subsets and several plugins of one format are unit-tested with
   synthetic declarations, not with extra repository plugins. Nothing else
   enumerates formats; a new format is one declaration with its native crate

@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { validateWire, WireValidationError } from "../src/api/wire";
 import {
   validateBrowserMockDocumentIndexV1,
+  validateDocumentBytesWindowV1,
   validateDocumentOutlineResultV1,
   validateDocumentPageResultV1,
   validateDocumentRowsHeaderV1,
@@ -69,7 +70,7 @@ const parquetOpen = () => json(recorded("parquet", "open.json"));
 
 describe("the recorded Worker payloads are instances of their Rust types", () => {
   test("records the document plugins the Browser Mock replays", () => {
-    expect(plugins).toEqual(["csv", "parquet"]);
+    expect(plugins).toEqual(["csv", "orc", "parquet"]);
   });
 
   for (const plugin of plugins) {
@@ -86,6 +87,8 @@ describe("the recorded Worker payloads are instances of their Rust types", () =>
           accepts(validateQuickLookAccount, value, `${plugin}/${projection.file}`);
         } else if (value.schemaVersion === "prisena-document-outline-v1") {
           accepts(validateDocumentOutlineResultV1, value, `${plugin}/${projection.file}`);
+        } else if (value.schemaVersion === "prisena-document-bytes-v1") {
+          accepts(validateDocumentBytesWindowV1, value, `${plugin}/${projection.file}`);
         } else {
           accepts(validateDocumentPageResultV1, value, `${plugin}/${projection.file}`);
           seeds.push(...quickLookSeeds(value));

@@ -1,0 +1,5 @@
+{
+  "seedNote": "Prisena-authored violet identity seed for the returning ORC format; no upstream brand-color claim.",
+  "geometryNote": "Three enclosed stripes, each holding separate vertical columns. The 16px and 12px renditions are authored independently on their own pixel grids. This marks an ORC inspection target, not an Apache project logo. The retired target.orc ID remains tombstoned.",
+  "decisions": ["ADR-0098", "ADR-0100", "ADR-0106", "ADR-0184"]
+}

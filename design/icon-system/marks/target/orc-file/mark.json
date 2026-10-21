@@ -1,0 +1,10 @@
+{
+  "id": "target.orc-file",
+  "namespace": "target",
+  "meaning": "An ORC file as an inspection target.",
+  "colorOwner": "target.orc-file",
+  "renditions": {
+    "standard": { "kind": "authored", "source": "renditions/standard.svg" },
+    "compact-12": { "kind": "authored", "source": "renditions/compact-12.svg" }
+  }
+}

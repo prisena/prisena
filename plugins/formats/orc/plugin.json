@@ -1,0 +1,34 @@
+{
+  "schemaVersion": "prisena-format-plugin-source-v9",
+  "id": "orc",
+  "formatId": "orc",
+  "targetKind": "orcFile",
+  "targetShape": "file",
+  "capabilities": ["open", "metadataPreview"],
+  "functions": {
+    "orc.columns": "retainedProjection",
+    "orc.open": "open",
+    "orc.recognize": "control",
+    "orc.schema": "retainedProjection",
+    "orc.stream-bytes": "liveRead",
+    "orc.streams": "retainedProjection",
+    "orc.stripes": "retainedProjection"
+  },
+  "sources": ["localFile"],
+  "recognition": {
+    "extensions": [".orc"],
+    "magic": {"start": "ORC"}
+  },
+  "open": {
+    "label": "app.orcFile",
+    "hint": "app.orcExtensions",
+    "icon": "orcFile",
+    "order": 30,
+    "picker": "file"
+  },
+  "messages": {
+    "entry": "i18n/en.ts",
+    "moduleExport": "orcMessages"
+  },
+  "native": {"adapter": "OrcAdapter"}
+}

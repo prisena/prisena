@@ -1645,10 +1645,23 @@ struct OutcomeStatements {
 /// cargo test -p prisena-default-worker --lib --no-default-features \
 ///   --features plugin-csv,query record_browser_mock_payloads -- --ignored
 /// ```
-#[cfg(any(feature = "plugin-parquet", feature = "plugin-csv"))]
+#[cfg(any(
+    feature = "plugin-parquet",
+    feature = "plugin-csv",
+    feature = "plugin-orc"
+))]
 #[test]
 #[ignore = "writes test-data/mock; run explicitly to re-record the Browser Mock fixtures"]
 fn record_browser_mock_payloads() {
+    #[cfg(feature = "plugin-orc")]
+    record_document_payloads(
+        "orc",
+        "orc.open.v1",
+        "orc-inspection-v1.orc",
+        "SELECT * FROM data LIMIT 100",
+        None,
+        |_| {},
+    );
     #[cfg(feature = "plugin-parquet")]
     record_document_payloads(
         "parquet",
@@ -1805,6 +1818,23 @@ impl DocumentRecorder<'_> {
             let values: Vec<&Value> = match block {
                 Block::Rows { operation, .. } => {
                     self.rows(operation);
+                    Vec::new()
+                }
+                Block::Bytes { views, .. } => {
+                    // A retained page may defer even its first byte window.
+                    // Record that live read verbatim so the Browser Mock can
+                    // show it without manufacturing bytes or source reads.
+                    for view in views {
+                        if view.length != 0
+                            && view.first_window.is_none()
+                            && let Some(read) = &view.read
+                        {
+                            self.project(&prisena_model::document::OperationRef::with_request(
+                                &read.function_id,
+                                serde_json::json!({ "request": read.request, "window": 0 }),
+                            ));
+                        }
+                    }
                     Vec::new()
                 }
                 Block::Table { rows, more, .. } => {

@@ -1,5 +1,13 @@
 # Semantic Mark System
 
+**2026-10-21 ORC development target:** `target.orc-file`, bound as `orcFile`,
+marks an ORC inspection target with three enclosed stripes and their columns.
+Its standard and compact drawings are independently authored; its violet
+identity seed is Prisena-authored and follows the existing contrast derivation.
+The retired `target.orc` remains tombstoned. The dedicated target icon keeps
+the shared `dataFile` icon's data/storage meaning unchanged across plugins.
+The generated graph and specimens are authoritative for the current count.
+
 **2026-10-17 Cancel's stop:** `workbench.stop`, bound by the Shell as `stop`,
 is Cancel's mark for a queued or running Run, on the Query editor and the Run
 page. Its pinned Codicon `debug-stop` is the stop square Code-OSS pairs with
@@ -82,10 +90,10 @@ adds seven Data Type family colours, renders their compact glyphs at 16px, and
 admits three neutral field-cardinality companions. The current counts below
 include that owner-requested change.
 
-**Status: specification, recorded 2026-09-05; counts updated 2026-10-17.** The
+**Status: specification, recorded 2026-09-05; counts updated 2026-10-21.** The
 registry, compiler, drift check, specimen catalog and the four admitted
 namespaces are implemented and gate-green; every mark the application draws —
-110 of them, including the stop, Profile, pin, byte, Properties and navigation marks above, after [ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
+111 of them, including the ORC target, stop, Profile, pin, byte, Properties and navigation marks above, after [ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 tombstoned 47 format-specific marks with the formats they served on
 2026-09-26 and its phase P5 admitted `target.csv-file` when CSV returned (its
 phase P8's removal of 33 more was reversed the same day, above) — comes from
@@ -147,7 +155,7 @@ reserves records for irreversible choices).
 
 | Namespace | Marks | Renditions | Render Profiles | Colour Owner | Decided by |
 | --- | --- | --- | --- | --- | --- |
-| `target` | 2 | 4 | `compact-12`, `standard` | per mark | ADR-0099, ADR-0100, ADR-0101, ADR-0106 |
+| `target` | 3 | 6 | `compact-12`, `standard` | per mark | ADR-0099, ADR-0100, ADR-0101, ADR-0106, ADR-0184 |
 | `structure` | 10 | 10 | `standard` | none | ADR-0099, ADR-0101, ADR-0103, ADR-0111 |
 | `storage` | 20 | 80 | `compact-12`, `compact-16`, `presentation-24`, `presentation-32` | Data Type per family; encoding/codec per sub-namespace (9 tokens) | ADR-0101, ADR-0104, ADR-0107 |
 | `workbench` | 78 (68 pinned Codicons, 10 authored, 8 variants) | 86 | `standard` | none | ADR-0032, ADR-0105, ADR-0107, ADR-0182 |
@@ -285,6 +293,7 @@ under `[data-theme="light"]`:
 | --- | --- | --- |
 | `--mark-target-apache-parquet` | `#55ACEE` · 7.07:1 | `#1979b8` · 4.51:1 |
 | `--mark-target-csv-file` | `#c26a40` · 4.51:1 | `#b25c32` · 4.51:1 |
+| `--mark-target-orc-file` | `#A96DC4` · 4.71:1 | `#975bb1` · 4.53:1 |
 | `--mark-storage-data-type-number` | `#4FA8A0` · 6.18:1 | `#208179` · 4.50:1 |
 | `--mark-storage-data-type-text` | `#97AB63` · 6.91:1 | `#687b33` · 4.51:1 |
 | `--mark-storage-data-type-temporal` | `#739DCA` · 6.15:1 | `#4e77a1` · 4.50:1 |
@@ -460,7 +469,7 @@ registry.
 
 - `src/components/primitives/WorkbenchIcon.tsx` holds no table. Its name type
   is derived from `WORKBENCH_ICON_BINDINGS`, and a name resolves to a mark
-  whose `standard` rendition it draws: an authored drawing for the two targets
+  whose `standard` rendition it draws: an authored drawing for the three targets
   (Parquet and the CSV file), Row Group, Column Chunk, the data file and the
   five Parquet Page kinds; a provider rendition — a `<span>` carrying the
   pinned Codicon — for the other 62 Shell names. ADR-0155 tombstoned the
