@@ -1,0 +1,39 @@
+[workspace]
+resolver = "3"
+
+[package]
+name = "prisena-delta-plugin-route-spike"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+
+[dependencies]
+async-trait = "0.1"
+bytes = "1"
+datafusion = "=55.1.0"
+# New delta-rs protobuf helpers are not in the application graph. Pin their
+# matching cohort too; their compatible ranges otherwise select 55.2.
+datafusion-proto = "=55.1.0"
+datafusion-proto-common = "=55.1.0"
+datafusion-proto-models = "=55.1.0"
+deltalake = { version = "=1.1.2", default-features = false, features = ["datafusion", "rustls"] }
+deltalake-core = { version = "=1.1.2", default-features = false, features = ["datafusion", "rustls"] }
+arrow-array = "=59.3.0"
+arrow-schema = "=59.3.0"
+parquet = "=59.3.0"
+futures = "0.3"
+libc = "0.2"
+object_store = "=0.13.2"
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "=1.53.1", features = ["macros", "rt-multi-thread"] }
+url = "2"
+
+[profile.dev]
+debug = 0
+incremental = false
+
+[profile.test]
+debug = 0
+incremental = false
