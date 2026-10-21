@@ -1,5 +1,10 @@
 # ADR-0155: Simplify to one format-generic plugin path, a single Worker binary and build-identity admission
 
+> **Scope update, 2026-10-21:** [ADR-0184](0184-reintroduce-orc-and-avro-through-generic-plugins.md)
+> authorizes new local read-only ORC and Avro development plugins through this
+> generic path. It supersedes their continued exclusion only; the V1 removal,
+> architecture and historical body below remain unchanged.
+
 - **Status:** Accepted on 2026-09-26 by the repository owner after the
   architecture review recorded in the [simplification plan](../SIMPLIFICATION_PLAN.md).
   Execution is staged; each phase records its completion in that plan. This is

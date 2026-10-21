@@ -15,7 +15,7 @@ Numbered navigation notices are not decision bodies.
 
 | Area | Current contract | Governing decisions |
 | --- | --- | --- |
-| Product, build selection and dependencies | [Product Map](docs/PRODUCT_MAP.md), [Build](docs/BUILD.md) | [ADR-0149](docs/decisions/0149-focus-the-default-product-on-parquet.md), [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md), [ADR-0161](docs/decisions/0161-upgrade-the-published-engine-and-toolchains.md) |
+| Product, build selection and dependencies | [Product Map](docs/PRODUCT_MAP.md), [Build](docs/BUILD.md) | [ADR-0149](docs/decisions/0149-focus-the-default-product-on-parquet.md), [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md), [ADR-0161](docs/decisions/0161-upgrade-the-published-engine-and-toolchains.md), [ADR-0184](docs/decisions/0184-reintroduce-orc-and-avro-through-generic-plugins.md) |
 | Plugin declaration, admission and generated wire types | [Plugin guide](docs/PLUGINS.md) | [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md), [ADR-0153](docs/decisions/0153-keep-frontend-plugin-state-in-workbench-owned-slots.md) |
 | Worker availability, authority and Sessions | [Plugin lifecycle](docs/PLUGINS.md), [Architecture](docs/ARCHITECTURE.md) | [ADR-0139](docs/decisions/0139-track-format-worker-availability-independently.md), [ADR-0140](docs/decisions/0140-delegate-session-source-authority-to-format-workers.md), [ADR-0165](docs/decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md), [ADR-0167](docs/decisions/0167-confine-each-worker-process-with-a-seatbelt-profile.md), [ADR-0141](docs/decisions/0141-own-inspection-sessions-in-format-workers.md), [ADR-0145](docs/decisions/0145-derive-frontend-capability-availability-from-live-worker-state.md) |
 | Jobs, Query and generation | [Plugin operations](docs/PLUGINS.md), [Generator](docs/DATA_GENERATOR.md) | [ADR-0142](docs/decisions/0142-run-worker-operations-as-asynchronous-jobs.md), [ADR-0143](docs/decisions/0143-route-query-by-target-kind-and-capability.md), [ADR-0146](docs/decisions/0146-own-generation-publication-and-helpers-in-the-worker.md), [ADR-0166](docs/decisions/0166-deliver-generation-output-parents-as-opened-descriptors.md), [ADR-0162](docs/decisions/0162-recover-known-job-observation-timeouts.md), [ADR-0163](docs/decisions/0163-transfer-claimed-result-ownership-to-the-workbench.md), [ADR-0164](docs/decisions/0164-preserve-bounded-operation-diagnostics.md), [ADR-0168](docs/decisions/0168-carry-each-connections-jobs-on-one-ordered-channel.md), [ADR-0180](docs/decisions/0180-give-every-accepted-query-run-its-own-run-tab.md), [ADR-0181](docs/decisions/0181-deliver-a-runs-complete-metric-evidence-to-the-workbench.md), [ADR-0183](docs/decisions/0183-hold-a-runs-staged-evidence-to-its-limit.md) |
@@ -122,6 +122,7 @@ successor notes above and the owning contract before applying an older clause.
 
 ### Foundation, scope, dependencies and build
 
+- [ADR-0184: Reintroduce local read-only ORC and Avro through generic plugins](docs/decisions/0184-reintroduce-orc-and-avro-through-generic-plugins.md)
 - [ADR-0001: Use Tauri with a Rust-native data implementation](docs/decisions/0001-tauri-rust-react.md)
 - [ADR-0003: Depend on published DataFusion releases](docs/decisions/0003-published-datafusion-release.md)
 - [ADR-0004: Use Prisena as the product name](docs/decisions/0004-prisena-product-name.md)
@@ -271,7 +272,7 @@ successor notes above and the owning contract before applying an older clause.
 
 ## Record policy
 
-New records continue after **ADR-0183**; archived numbers remain reserved.
+New records continue after **ADR-0184**; archived numbers remain reserved.
 [The domain documentation policy](docs/agents/domain.md#when-to-write-a-decision-record)
 owns the criteria for new records, immutable bodies and selective archival.
 Current behavior belongs in its owning guide, with UI/copy/presentation changes

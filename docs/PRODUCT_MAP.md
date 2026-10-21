@@ -14,6 +14,12 @@ Paimon, Iceberg, Delta Lake and Hudi, which ADR-0155 removed from the tree on
 and on the Git branch `archive/v1-formats-20260926`. Dated evidence belongs to
 its recorded build and workflow, not every later build.
 
+On 2026-10-21 the owner authorized new local read-only ORC and Avro OCF
+development plugins through the generic path
+([ADR-0184](decisions/0184-reintroduce-orc-and-avro-through-generic-plugins.md)).
+The [execution plan](FORMAT_REINTRODUCTION_PLAN.md) tracks their staged work;
+neither is implemented or supported yet. The default product remains Parquet.
+
 ## Product focus
 
 Help a technically experienced data engineer answer three questions without
