@@ -26,6 +26,14 @@ The plan records completed local development acceptance, tested revisions and
 remaining verification/release limits.
 The default product remains Parquet.
 
+On 2026-10-22 the owner approved local read-only Delta Lake and Iceberg
+development plugins through the same generic path
+([ADR-0188](decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md)).
+They are planned, not implemented. The [migration plan](TABLE_FORMAT_PLUGIN_PLAN.md)
+tracks dependency/source-authority prerequisites, inspection, Preview, SQL and
+new native acceptance. Remote stores, catalogs, Generate and default inclusion
+are deferred.
+
 ## Product focus
 
 Help a technically experienced data engineer answer three questions without

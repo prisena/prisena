@@ -74,6 +74,11 @@ build contracts; consult the ledger when reviewing that migration.
   development plugins through the generic path. Read
   `docs/FORMAT_REINTRODUCTION_PLAN.md` before working on them; its stages
   distinguish planned scope from implemented and natively verified behavior.
+  **Delta/Iceberg migration:** ADR-0188 authorizes local read-only development
+  plugins. Before changing their dependencies, directory recognition/source
+  authority, adapters or acceptance, read `docs/TABLE_FORMAT_PLUGIN_PLAN.md`.
+  Archived V1 code remains reference material; the plan separates approved
+  scope, implementation and verified native behavior.
 - For Worker source/output authority, Sessions, Jobs and the Job channel,
   Query, generation, admission, Hello, recognition, registration and live
   Callability, read the matching section of `docs/PLUGINS.md`; for build

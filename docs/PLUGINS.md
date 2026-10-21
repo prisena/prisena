@@ -50,6 +50,11 @@ These are the only declarations. Capability subsets and several plugins of one
 format are unit-tested with synthetic declarations (`tests/sourceOnlyPlugin.ts`,
 the Worker's catalog tests), not with extra repository plugins.
 
+Local read-only Delta Lake and Iceberg development plugins are approved but
+not yet implemented under [ADR-0188](decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md).
+Their [migration plan](TABLE_FORMAT_PLUGIN_PLAN.md) separates dependency and
+directory-authority prerequisites, adapter delivery and native acceptance.
+
 Local read-only ORC and Avro OCF development plugins are approved scope under
 [ADR-0184](decisions/0184-reintroduce-orc-and-avro-through-generic-plugins.md).
 ORC and Avro inspection, bounded Preview and guarded Query are implemented. The [execution plan](FORMAT_REINTRODUCTION_PLAN.md) records acceptance
