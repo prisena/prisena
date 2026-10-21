@@ -136,7 +136,7 @@ fn every_document_page_is_valid_and_every_drawn_name_resolves() {
         assert!(wire.len() < 2 * 1024 * 1024);
         glyphs.page(&page);
     }
-    assert!(glyphs.assert_resolved(&[]) > 20);
+    assert!(glyphs.assert_resolved(MANIFEST.levels) > 20);
     assert_eq!(session.inspection.total_rows, 4);
 }
 

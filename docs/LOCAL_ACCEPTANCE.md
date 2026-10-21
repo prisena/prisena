@@ -36,6 +36,15 @@ Union, List and Struct values. Count/sum/count(label) are 3/6/2; summing
 `details.score` yields 400. Check repeated scans/self-join and SQL LIMIT;
 the Query guard must observe drained readers before its final Revision fence.
 Parquet must retain its existing Preview/Query/Generate controls.
+For index detail, generate `generate_index_demo_orc -- /tmp/prisena-index.orc
+none` with the same leaf/test-support command. Its one Stripe has ROW_INDEX,
+BLOOM_FILTER, BLOOM_FILTER_UTF8 and DATA Streams at ordinals 0–3. Open each
+index Stream, follow its entries and raw-vector links, and compare positions
+`[0,0]`/`[0,1]`, stored integer min/max/sum 1 then 2, hash count 3 and two set
+bits in fixed64 words `81`/`03` or UTF-8 bitmap bytes `81`/`03`. Synthetic Bloom
+bits establish no membership promise. DATA retains its raw Bytes route and
+no index decoder. Repeat one compressed fixture, source mutation, cancellation
+and Session close; the original 114-byte fixture must remain unchanged.
 Check light/dark/system and the 400×270 minimum window. This is a
 checklist; completed runs and tested commits belong to the
 [execution ledger](FORMAT_REINTRODUCTION_PLAN.md).

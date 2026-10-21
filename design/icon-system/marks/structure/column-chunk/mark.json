@@ -1,10 +1,11 @@
 {
   "id": "structure.column-chunk",
   "namespace": "structure",
-  "meaning": "customer_id field segment",
+  "meaning": "One field segment within a physical row group.",
   "colorOwner": null,
   "drawnFor": [
-    "parquet.ColumnChunk"
+    "parquet.ColumnChunk",
+    "orc.StripeColumn"
   ],
   "renditions": {
     "standard": {

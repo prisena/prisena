@@ -1,0 +1,1 @@
+{"schemaVersion":"prisena-document-outline-v1","nodes":[{"id":"stripe-0","label":"Stripe #0","icon":"stripe","deferredPage":{"id":"stripe-0","title":"Stripe #0","icon":"stripe","kind":"Stripe","breadcrumbs":[{"label":"Stripes","icon":"stripe"},{"label":"Stripe #0","icon":"stripe"}],"load":{"functionId":"orc.stripes","request":{"stripe":0}}},"count":2}]}

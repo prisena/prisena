@@ -17,6 +17,10 @@ required-features = ["test-support"]
 name = "generate_rich_demo_orc"
 required-features = ["test-support"]
 
+[[example]]
+name = "generate_index_demo_orc"
+required-features = ["test-support"]
+
 [dependencies]
 # Metadata uses only public protobuf definitions. Rows use the maintained
 # checked entry point adopted by the immutable root source policy.

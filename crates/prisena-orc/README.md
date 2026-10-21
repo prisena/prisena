@@ -1,4 +1,4 @@
-# Bounded ORC capture and rows
+# Bounded ORC capture, rows and index streams
 
 This shell-free crate inspects an ORC 0.11/0.12 file through a caller-owned
 `Read + Seek` source. The caller provides source identity, revision fences,
@@ -100,6 +100,63 @@ DATE before 1582-10-15 needs explicit proleptic Gregorian metadata, wall-time
 TIMESTAMP needs a known writer timezone, TIMESTAMP_INSTANT stays UTC, and
 unrepresentable or inexact decimal/timestamp values fail explicitly.
 
+`inspect_index_stream(reader, file_size, request, budget, checkpoint)` decodes
+one captured `ROW_INDEX`, `BLOOM_FILTER` or `BLOOM_FILTER_UTF8` Stream through
+the same caller-owned `Read + Seek` source contract. `IndexStreamRequest`
+contains its absolute stored extent, typed compression kind and declared block
+size. The caller obtains this extent from its revision-bound capture and
+validates source authority/revision before reads and again before publication.
+The leaf performs no pathname lookup and the request grants no source authority.
+
+`IndexDetail` retains actual source/decoded-byte counters, a conservative
+protobuf-materialization admission and `IndexPayload`. A Row Index preserves
+ordered raw positions and optional known `proto::ColumnStatistics` fields.
+Bloom preserves hash-function count and both raw fixed64/UTF-8 bitmap encodings
+independently; `BloomSummary` counts their declared bits and set bits. Empty
+filters, missing hashes and unknown-only statistics messages remain distinct.
+Unknown future protobuf fields are skipped and not interpreted. No row range,
+absolute position role, membership, predicate use or usable-index state is
+inferred. Renderers must preserve large integers and nonfinite floating
+statistics as exact evidence text; date/timestamp statistics keep their stored
+units and separate legacy/UTC/nanos declarations.
+
+Default frozen per-Stream index bounds:
+
+| Component | Default | Fixed hard ceiling |
+| --- | --- | --- |
+| Stored extent / source reads | 8 MiB | 64 MiB |
+| Decoded bytes | 8 MiB | 64 MiB |
+| Conservative protobuf admission | 16 MiB | 128 MiB |
+| Retained detail capacity | 16 MiB | 128 MiB |
+| Entries | 4,096 | 65,536 |
+| Positions per entry | 1,024 | 4,096 |
+| Positions across all entries | 262,144 | 4,194,304 |
+| Bitmap bytes across all filters and both encodings | 4 MiB | 64 MiB |
+| A statistics string | 16 KiB | 1 MiB |
+| Boolean bucket values per statistics message | 64 | 4,096 |
+
+The shared allocation-free wire scanner preserves the existing Open rules and
+adds index descriptors through an internal limits view; `OrcOpenBudget` is
+unchanged. Index counts, packed widths, aggregate positions/bitmap bytes,
+strings and materialization are admitted before Prost allocates. The same
+scanner checks signed int32 timestamp-nanos fields without narrowing upper
+bits, including legitimate ten-byte negative encodings; sint32 date fields
+and uint32 hash counts retain their separate complete wire ranges. The same
+fixed protobuf depth/field ceilings and bounded NONE/ZLIB/SNAPPY/LZ4/ZSTD codecs
+apply; LZO refuses before source I/O. Source reads are at most 64 KiB;
+checkpoints cover source, codec/preflight work, each entry and each 16 KiB of
+bitmap counting. A failed decode publishes no partial detail.
+
+`IndexDetail::retained_bytes()` includes inline storage and actual owned
+capacities. `IndexReadBudget::working_bytes_upper_bound()` is 72 MiB at defaults:
+stored + twice decoded + protobuf admission + retained allowance + 16 MiB codec
+workspace. It excludes caller-owned source state and allocator overhead. This
+is a per-operation component bound, not RSS or an aggregate reservation. The
+native caller freezes and validates its parser allowance before source I/O,
+uses the Worker's existing LiveRead concurrency admission, drops decoded detail
+after rendering and enforces the frozen Job payload. The SDK Query memory pool
+and Session retained quota do not reserve transient LiveRead decode storage.
+
 `test-support` exposes the unchanged four-row/two-stripe LONG fixture and
 `generate_demo_orc`, plus a richer disposable fixture through
 `test_rich_fixture_bytes` / `generate_rich_demo_orc`. The latter has three rows
@@ -108,9 +165,21 @@ id=[1,2,3], label=[alpha,NULL,猫], choice=[Long10,String twenty,Long30],
 tags=[[a,b],[],[猫]], details.score=[100,NULL,300]. Expected count/sum/count(label)
 are 3/6/2 and score sum is 400. These are test scaffolding, not Generate.
 
+The same feature exposes `index_fixtures::indexed_orc(compression)` and
+`generate_index_demo_orc`. This deterministic two-row/one-Stripe fixture has
+LONG id=[1,2], stride 1, a Row Index and both Bloom Stream kinds. Row Index
+statistics declare one non-null value per entry, with min/max/sum 1 then 2;
+raw positions are [0,0]/[0,1] for NONE and [0,0,0]/[0,0,1] for compressed data.
+Bloom declares three hashes, fixed64 words 0x81/0x03 and UTF-8 bytes 0x81/0x03,
+each with two set bits. These synthetic bitmaps test inspection and do not
+promise membership for the LONG values. The example accepts an optional
+none/zlib/snappy/lz4/zstd codec and refuses to overwrite an existing destination.
+The canonical tracked fixture stays unchanged.
+
 ```bash
 cargo run -p prisena-orc --locked --features test-support --example generate_demo_orc -- /tmp/prisena-demo.orc
 cargo run -p prisena-orc --locked --features test-support --example generate_rich_demo_orc -- /tmp/prisena-rich.orc
+cargo run -p prisena-orc --locked --features test-support --example generate_index_demo_orc -- /tmp/prisena-index.orc zstd
 cargo test -p prisena-orc --locked
 cargo clippy -p prisena-orc --all-targets --features test-support --locked -- -D warnings
 ```
@@ -124,3 +193,7 @@ scans, exact retained admission, original tail facts, all admitted codecs and
 the richer Union/nested fixture. The legacy reader is exercised only by one
 unit test over the self-produced fixed fixture; production rows use the
 checked API and its separate adversarial suite.
+Index tests cover all five codecs, exact/one-smaller byte/count/position/bitmap
+and retention bounds, malformed wire, missing/unknown/nonfinite statistics,
+packed/unpacked fields, short reads, pre-I/O refusal, original directory
+extents and cancellation at every successful-path checkpoint.

@@ -20,6 +20,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [dev-dependencies]
+prost = "=0.13.5"
 prisena-orc = { path = "../../../../crates/prisena-orc", features = ["test-support"] }
 prisena-plugin-sdk = { path = "../../../../crates/prisena-plugin-sdk", features = ["test-support"] }
 tokio.workspace = true

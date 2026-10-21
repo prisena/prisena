@@ -1,12 +1,15 @@
 {
   "formats": [
-    "parquet"
+    "parquet",
+    "orc"
   ],
   "roles": [
     "field-segment"
   ],
   "decisions": [
-    "ADR-0099"
+    "ADR-0099",
+    "ADR-0103",
+    "ADR-0184"
   ],
-  "note": "Drawn for one format's node kind."
+  "note": "The existing Parquet silhouette is shared with the same ORC concept. It has no Color Owner; the producing plugin declares its structural level."
 }

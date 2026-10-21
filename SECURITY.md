@@ -23,6 +23,11 @@ explicit stream/Stripe/dictionary/array/value bounds and first-error termination
 Query working admission precedes reader construction; producer registration
 closes and all scheduled/running readers drain before the final Revision fence.
 The legacy/async/predicate/index readers are outside application authority.
+Row Index/Bloom inspection instead uses the leaf's own bounded metadata
+codecs and shared protobuf preflight, including lossless signed/unsigned field
+width checks. Its per-LiveRead 72 MiB reader component policy is separate from
+Query memory admission and Session retention; it claims no RSS or aggregate
+process cap. Page results remain within the Job's frozen payload limit.
 Default-product, native acceptance and Avro admission remain separately tracked by the
 [reintroduction plan](docs/FORMAT_REINTRODUCTION_PLAN.md).
 

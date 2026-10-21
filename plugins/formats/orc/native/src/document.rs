@@ -18,8 +18,10 @@ const WINDOW: usize = 100;
 const FILE: &str = "dataFile";
 const ORC_FILE: &str = "orcFile";
 const SCHEMA: &str = "schema";
-const COLUMNS: &str = "columns";
+const COL_SEG: &str = "columnChunk";
+const STRIPES: &str = "stripe";
 const BYTES: &str = "bytes";
+const STREAM: &str = "stream";
 
 fn operation(function: &str, request: Json) -> OperationRef {
     OperationRef::with_request(format!("orc.{function}"), request)
@@ -130,14 +132,14 @@ fn deferred(descriptor: PageDescriptor) -> Page {
 
 fn stripe_crumbs(ordinal: u32) -> Vec<Breadcrumb> {
     vec![
-        crumb("Stripes", FILE),
-        crumb(format!("Stripe #{ordinal}"), FILE),
+        crumb("Stripes", STRIPES),
+        crumb(format!("Stripe #{ordinal}"), STRIPES),
     ]
 }
 
 fn column_crumbs(stripe: u32, column: u32) -> Vec<Breadcrumb> {
     let mut trail = stripe_crumbs(stripe);
-    trail.push(crumb(format!("Column #{column}"), COLUMNS));
+    trail.push(crumb(format!("Column #{column}"), COL_SEG));
     trail
 }
 
@@ -146,7 +148,7 @@ fn stripe_descriptor(ordinal: u32) -> PageDescriptor {
         format!("stripe-{ordinal}"),
         format!("Stripe #{ordinal}"),
         "Stripe",
-        FILE,
+        STRIPES,
         stripe_crumbs(ordinal),
         "stripes",
         json!({"stripe": ordinal}),
@@ -158,7 +160,7 @@ fn column_descriptor(stripe: u32, column: u32) -> PageDescriptor {
         format!("column-{stripe}-{column}"),
         format!("Column #{column}"),
         "Column",
-        COLUMNS,
+        COL_SEG,
         column_crumbs(stripe, column),
         "columns",
         json!({"stripe": stripe, "column": column}),
@@ -167,12 +169,12 @@ fn column_descriptor(stripe: u32, column: u32) -> PageDescriptor {
 
 fn stream_descriptor(stripe: u32, stream: u32, column: u32) -> PageDescriptor {
     let mut crumbs = column_crumbs(stripe, column);
-    crumbs.push(crumb(format!("Stream #{stream}"), BYTES));
+    crumbs.push(crumb(format!("Stream #{stream}"), STREAM));
     descriptor(
         format!("stream-{stripe}-{stream}"),
         format!("Stream #{stream}"),
         "Stream",
-        BYTES,
+        STREAM,
         crumbs,
         "streams",
         json!({"stripe": stripe, "stream": stream}),
@@ -204,15 +206,19 @@ struct TableWindow {
     total: usize,
     function: &'static str,
     request: Json,
+    level: &'static str,
 }
 
 fn table(
     title: &str,
-    columns: Vec<TableColumn>,
+    mut columns: Vec<TableColumn>,
     rows: Vec<Vec<Value>>,
     window: TableWindow,
     icon: &str,
 ) -> Block {
+    for column in &mut columns {
+        column.level = Some(window.level.into());
+    }
     let next = window.offset + rows.len();
     let mut more = window.request.clone();
     more["offset"] = json!(next);
@@ -279,7 +285,7 @@ pub(super) fn open(session: &OrcSession, overview: &DocumentOverviewV1) -> Inspe
             "Stored Stripe bytes",
             listed,
             KeyValuesLayout::Series,
-            FILE,
+            STRIPES,
             "this file has no stripes",
         ),
         properties(
@@ -366,8 +372,8 @@ pub(super) fn open(session: &OrcSession, overview: &DocumentOverviewV1) -> Inspe
         "stripes",
         "Stripes",
         "Stripes",
-        FILE,
-        vec![crumb("Stripes", FILE)],
+        STRIPES,
+        vec![crumb("Stripes", STRIPES)],
         "stripes",
         json!({}),
     );
@@ -392,7 +398,7 @@ pub(super) fn open(session: &OrcSession, overview: &DocumentOverviewV1) -> Inspe
             OutlineNode {
                 id: "stripes".into(),
                 label: "Stripes".into(),
-                icon: Some(FILE.into()),
+                icon: Some(STRIPES.into()),
                 page_id: Some("stripes".into()),
                 count: Some(inspection.stripes.len() as u64),
                 more: (!inspection.stripes.is_empty())
@@ -573,7 +579,7 @@ pub(super) fn stripe_outline(
         .map(|stripe| OutlineNode {
             id: format!("stripe-{}", stripe.ordinal),
             label: format!("Stripe #{}", stripe.ordinal),
-            icon: Some(FILE.into()),
+            icon: Some(STRIPES.into()),
             deferred_page: Some(stripe_descriptor(stripe.ordinal)),
             count: Some(stripe.rows),
             ..OutlineNode::default()
@@ -609,8 +615,8 @@ pub(super) fn stripes(session: &OrcSession, offset: u32) -> Result<Page, Adapter
         "stripes",
         "Stripes",
         "Stripes",
-        FILE,
-        vec![crumb("Stripes", FILE)],
+        STRIPES,
+        vec![crumb("Stripes", STRIPES)],
         vec![
             facts(
                 "Stripes",
@@ -619,7 +625,7 @@ pub(super) fn stripes(session: &OrcSession, offset: u32) -> Result<Page, Adapter
                     key("Rows", Value::count(session.inspection.total_rows)),
                 ],
                 Some(KeyValuesLayout::Metrics),
-                FILE,
+                STRIPES,
             ),
             table(
                 "Stripe directory",
@@ -637,8 +643,9 @@ pub(super) fn stripes(session: &OrcSession, offset: u32) -> Result<Page, Adapter
                     total: stripes.len(),
                     function: "stripes",
                     request: json!({}),
+                    level: "physicalGroup",
                 },
-                FILE,
+                STRIPES,
             ),
         ],
     ))
@@ -684,7 +691,7 @@ pub(super) fn stripe(
         format!("stripe-{ordinal}"),
         format!("Stripe #{ordinal}"),
         "Stripe",
-        FILE,
+        STRIPES,
         stripe_crumbs(ordinal),
         vec![
             facts(
@@ -696,7 +703,7 @@ pub(super) fn stripe(
                     key("Stored", Value::bytes(stored(stripe))),
                 ],
                 Some(KeyValuesLayout::Metrics),
-                FILE,
+                STRIPES,
             ),
             facts(
                 "Stored parts",
@@ -729,8 +736,9 @@ pub(super) fn stripe(
                     total: fields.len(),
                     function: "stripes",
                     request: json!({"stripe": ordinal}),
+                    level: "fieldSegment",
                 },
-                COLUMNS,
+                COL_SEG,
             ),
             properties(
                 "Stripe extent",
@@ -740,7 +748,7 @@ pub(super) fn stripe(
                     key("Data length", Value::bytes(stripe.data_length)),
                     key("Footer length", Value::bytes(stripe.footer_length)),
                 ],
-                FILE,
+                STRIPES,
             ),
         ],
     ))
@@ -803,7 +811,7 @@ pub(super) fn column(
             format!("column-{}-{}", request.stripe, request.column),
             format!("Column #{}", request.column),
             "Column",
-            COLUMNS,
+            COL_SEG,
             column_crumbs(request.stripe, request.column),
             vec![
                 facts(
@@ -813,7 +821,7 @@ pub(super) fn column(
                         key("Stored", Value::bytes(length)),
                     ],
                     Some(KeyValuesLayout::Metrics),
-                    COLUMNS,
+                    COL_SEG,
                 ),
                 picture(
                     "Stored Stream bytes",
@@ -836,8 +844,9 @@ pub(super) fn column(
                         total: streams.len(),
                         function: "columns",
                         request: json!({"stripe": request.stripe, "column": request.column}),
+                        level: "storedPayload",
                     },
-                    BYTES,
+                    STREAM,
                 ),
                 properties(
                     "Column metadata",
@@ -846,7 +855,7 @@ pub(super) fn column(
                         key("Type", text(&field.kind)),
                         key("Encoding", text(&stripe.encodings[request.column as usize])),
                     ],
-                    COLUMNS,
+                    COL_SEG,
                 ),
             ],
         ),
@@ -861,12 +870,12 @@ pub(super) fn stream(
     let stream = session.stream(request)?;
     let field = &session.inspection.schema[stream.column as usize];
     let descriptor = stream_descriptor(request.stripe, request.stream, stream.column);
-    Ok(represented(
+    let mut page = represented(
         page(
             descriptor.id,
             descriptor.title,
             "Stream",
-            BYTES,
+            STREAM,
             descriptor.breadcrumbs,
             vec![
                 facts(
@@ -876,7 +885,7 @@ pub(super) fn stream(
                         key("Column ID", Value::count(u64::from(stream.column))),
                     ],
                     Some(KeyValuesLayout::Metrics),
-                    BYTES,
+                    STREAM,
                 ),
                 facts(
                     "Stored bytes",
@@ -897,7 +906,7 @@ pub(super) fn stream(
                             Value::absent("Stream entries are not decoded on this page"),
                         ),
                     ],
-                    BYTES,
+                    STREAM,
                 ),
                 Block::Bytes {
                     title: Some("Stream bytes".into()),
@@ -941,5 +950,7 @@ pub(super) fn stream(
             ],
         ),
         needs_representation(&field.path),
-    ))
+    );
+    page.detail = crate::stream_detail::automatic(request.stripe, request.stream, &stream.kind);
+    Ok(page)
 }

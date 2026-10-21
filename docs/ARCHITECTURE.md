@@ -181,6 +181,16 @@ source hold uses `LocalSource::retained_bytes` for inline/path/descriptor-Arc
 storage; this conservative count may overcount shared descriptors and excludes
 kernel resources and process RSS.
 
+ORC's index Stream pages complete through a bounded LiveRead, with separate
+entries/raw-vector pages using ordinary table paging. The leaf shares its
+allocation-free protobuf preflight between metadata and Row Index/Bloom
+messages; typed 32-bit fields are checked before Prost can narrow them.
+The adapter freezes a 72 MiB reader component policy, applies the existing
+LiveRead concurrency/result/authority gates, and checks the descriptor's
+Revision before and after source reads and rendering. Details are ephemeral;
+they add no Session cache or Query-pool loan. Positions, stored statistics and
+bitmap populations do not claim row mapping, membership or usable indexes.
+
 The Parquet leaf decodes raw Page headers through its private `page_header`
 module and exact `polars-parquet-format 0.1.0` (default features disabled;
 no Polars engine). The existing `parquet.pageHeaderBytes` source ceiling is

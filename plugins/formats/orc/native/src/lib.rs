@@ -33,6 +33,7 @@ use declaration::OrcFunctions;
 mod declaration;
 mod document;
 mod rows;
+mod stream_detail;
 #[cfg(test)]
 mod tests;
 pub use declaration::{MANIFEST, create};
@@ -409,6 +410,14 @@ impl OrcFunctions for OrcAdapter {
         Ok(result(encode_document_page(document::stream(
             &session, &own,
         )?)?))
+    }
+
+    fn stream_detail(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        stream_detail::execute(self, job, context)
     }
 
     fn stream_bytes(

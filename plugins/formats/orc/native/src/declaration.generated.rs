@@ -57,6 +57,10 @@ pub const MANIFEST: PluginManifest = PluginManifest {
             class: OperationClassV1::LiveRead,
         },
         DeclaredFunction {
+            id: "orc.stream-detail",
+            class: OperationClassV1::LiveRead,
+        },
+        DeclaredFunction {
             id: "orc.streams",
             class: OperationClassV1::RetainedProjection,
         },
@@ -73,7 +77,7 @@ pub const MANIFEST: PluginManifest = PluginManifest {
         magic_extensionless: false,
     },
     query_settings: &[],
-    levels: &[],
+    levels: &["physicalGroup", "fieldSegment", "storedPayload"],
 };
 
 /// What the `orc` adapter implements: one method per declared
@@ -115,6 +119,13 @@ pub(crate) trait OrcFunctions: PluginSessions {
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure>;
 
+    /// `orc.stream-detail`: a live read of one owned Session's source.
+    fn stream_detail(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure>;
+
     /// `orc.streams`: a projection of one retained Session; no source read.
     fn streams(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>;
 
@@ -144,6 +155,7 @@ impl<T: OrcFunctions> DefaultFormatAdapter for OrcPlugin<T> {
             "orc.open.v1" => self.0.open(job, context),
             "orc.preview.v1" => self.0.preview(job, context),
             "orc.stream-bytes.v1" => self.0.stream_bytes(job, context),
+            "orc.stream-detail.v1" => self.0.stream_detail(job, context),
             _ => Err(AdapterFailure::new("unsupported", "operation")),
         }
     }

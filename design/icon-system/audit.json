@@ -1,5 +1,5 @@
 {
-  "graph": "e69aa764fa1231a1",
+  "graph": "2a29796c5b4aeae3",
   "schemaVersion": 1,
   "namespaces": {
     "target": {
@@ -44,10 +44,16 @@
     }
   },
   "sharedMarks": {
-    "structure.column-chunk": [
+    "structure.stored-payload": [
+      "orc",
       "parquet"
     ],
-    "structure.stored-payload": [
+    "structure.row-group": [
+      "orc",
+      "parquet"
+    ],
+    "structure.column-chunk": [
+      "orc",
       "parquet"
     ],
     "structure.data-page-v1": [
@@ -63,9 +69,6 @@
       "parquet"
     ],
     "structure.unknown-page": [
-      "parquet"
-    ],
-    "structure.row-group": [
       "parquet"
     ],
     "structure.symbol-field": [

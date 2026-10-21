@@ -5,6 +5,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add bounded ORC Row Index and Bloom Stream details through generic pages,
+  with paged entries/raw vectors and separately stated stored statistics.
+  Stripe, Column and Stream share the existing physical-group, field-segment
+  and stored-payload silhouettes with Parquet; their neutral Color Owners
+  stay unchanged and ORC declares its three structural palette slots.
 - Add bounded ORC Preview and real source-backed read-only SQL through the
   shared Query/Run path, using the inventoried checked reader of ADR-0186.
   Incremental Preview stops at its result limits; Query reserves scan working

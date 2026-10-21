@@ -1,10 +1,11 @@
 {
   "id": "structure.row-group",
   "namespace": "structure",
-  "meaning": "65,536 rows",
+  "meaning": "A physical group of rows stored in column segments.",
   "colorOwner": null,
   "drawnFor": [
-    "parquet.RowGroup"
+    "parquet.RowGroup",
+    "orc.Stripe"
   ],
   "renditions": {
     "standard": {
