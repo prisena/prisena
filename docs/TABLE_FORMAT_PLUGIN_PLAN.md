@@ -326,3 +326,13 @@ or mark this goal complete while a required native gate remains outstanding.
   remain bound to their original implementations; combined automated and
   native acceptance must be recorded at the rebased implementation before
   this draft can merge.
+
+- The pre-rebase P2b–d implementation was `8763232d`, published as draft
+  [#696](https://github.com/prisena/prisena/pull/696) from verified P1 main;
+  documentation commit `432595a9` recorded its remaining gates. Its generated-
+  wire check confirmed all 98 schemas and both TypeScript outputs current;
+  whole-workspace rustfmt and local link/diff checks passed. It initially
+  awaited #695's separate native gate and verified-main integration. Those
+  P2a prerequisites are now complete; combined Rust/Worker/native acceptance
+  for the rebased P2b–d implementation remains pending. Source/fixture review
+  corrections were included in the original implementation commit.

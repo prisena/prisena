@@ -1274,7 +1274,9 @@ retains the pending format and combined gates.
 
 ## Table prerequisites P2b–d: automated verification, GUI pending (2026-10-22)
 
-This prerequisite slice adds generic source-v10 directory-marker recognition,
+Pre-rebase implementation `8763232d` in draft
+[#696](https://github.com/prisena/prisena/pull/696) adds generic source-v10
+directory-marker recognition,
 optional file facts, explicit root/metadata selection and guarded native source
 acquisition. No current declaration exposes a directory target; this is not
 Delta/Iceberg native acceptance.
@@ -1294,7 +1296,8 @@ P2a/P2b–d tree.
 Automated verification passed: 402 tests across model/contract/Host/core/schema
 crates (four ignored), 127 Tauri library tests (four ignored), warnings-denied
 all-target Clippy for those packages, 2,385 Bun tests, frontend build and all
-11 bundle selections. Generated plugin/mark/import/engine-free Host gates pass.
+11 bundle selections. All 98 schemas and both generated TypeScript wire
+outputs were current; plugin, mark, import and engine-free Host gates passed.
 The Retry regression fixture now contains its actual file discovery Entry;
 production directory Opens keep their required fresh-selection behavior.
 
