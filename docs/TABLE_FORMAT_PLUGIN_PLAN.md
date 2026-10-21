@@ -225,3 +225,13 @@ or mark this goal complete while a required native gate remains outstanding.
   The sandboxed Worker gate was blocked only by its existing Generate token
   issuer; the complete rerun with native access passed. A permission-literal
   Clippy finding in the new test was corrected before the final pass.
+- P2a implementation is `bf6ae6c4`, published in draft
+  [#695](https://github.com/prisena/prisena/pull/695). A clean standard
+  `bun run app:build --debug` produced a paired debug Host / optimized Worker
+  bundle from that commit. All six spawned tests also pass against the actual
+  bundled Worker, and the optimized runtime mechanism proof passes all
+  37 checks. These strengthen backend evidence; they do not replace GUI
+  acceptance. The computer-use tool reports the Mac locked and unable to
+  unlock automatically, so GUI regression and merge remain pending the owner's
+  manual unlock. Independent P2b–d preparation continues in a separate managed
+  worktree from verified P1 main, keeping the P2a acceptance source clean.
