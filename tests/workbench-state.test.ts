@@ -111,10 +111,10 @@ describe("Workbench state", () => {
     expect(rememberedWorkbenchLayout()).toBeNull();
   });
 
-  test("reads schema 4's six Views, and refuses a layout naming the Run Result View (ADR-0182)", async () => {
-    // The Host reads a schema 1, 2 or 3 document as schema 4 before any window
+  test("reads schema 5's eight Views, and refuses a layout naming the retired Run Result View", async () => {
+    // The Host reads a schema 1 to 4 document as schema 5 before any window
     // sees it (crates/prisena-core); a view still naming `runResult` is no
-    // schema 4 layout, so the window starts from the defaults.
+    // schema 5 layout, so the window starts from the defaults.
     const retired = {
       ...remembered,
       regions: { ...remembered.regions, bottomPanel: { ...remembered.regions.bottomPanel,
@@ -132,7 +132,9 @@ describe("Workbench state", () => {
     resetWorkbenchStateForTests(current.bridge);
     await loadWorkbenchState();
     const views = Object.values(rememberedWorkbenchLayout()!.regions).flatMap((region) => region.views);
-    expect(views).toHaveLength(6);
+    expect(views).toHaveLength(8);
+    expect(views).toContain("runResults");
+    expect(views).toContain("planOperator");
     expect(views).not.toContain("runResult");
   });
 

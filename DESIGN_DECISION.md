@@ -36,7 +36,10 @@ Numbered navigation notices are not decision bodies.
   the main window frame and presentation choices across restarts in their own
   native document, which ADR-0174 extends with stacked View sizes as schema 2
   and ADR-0178 with the Selected bytes Tool as schema 3, and from which
-  ADR-0182 drops the Run Result Tool as schema 4; settings and credentials
+  ADR-0182 drops the Run Result Tool as schema 4. The owner's 2026-10-21
+  presentation update restores Results to the Panel, adds Plan operator to
+  the right Side Bar and uses schema 5; the owning Workbench guides state
+  current placement and migration. Settings and credentials
   follow ADR-0053/0102/0152.
 - ADR-0050–0052 retain complete capture, immutable projections and bounded
   accounting. ADR-0141/0142 move publication, admission and Job policy into the
@@ -102,12 +105,14 @@ Numbered navigation notices are not decision bodies.
   per-Run budget, a pair saved without that headroom still reading, with
   Runs using the pool less 16 MiB.
 - ADR-0035, ADR-0040, ADR-0045 and ADR-0075 keep their Tool, region and
-  page rules except where ADR-0182 reads a Run's evidence on its page: the
-  Run Result Tool View, the Outline's Plan inspector and the Run Summary and
-  Arrow pages retire, the Properties Tool View (ADR-0158) also states the
-  Run, and the default Panel (ADR-0173, ADR-0174) holds Preview, Physical
-  entries and Selected bytes. It is implemented (map #649, merged
-  2026-10-18).
+  page rules except where ADR-0182 gives a Run its Results/Plan/Profile
+  addresses: the Outline's Plan inspector and the Run Summary and Arrow pages
+  retire, and the Properties Tool View (ADR-0158) also states the Run. It was
+  implemented in map #649 (merged 2026-10-18); the owner's 2026-10-21
+  presentation update puts Results in the bottom Panel and the selected
+  operator in the dedicated Plan operator Tool in the right Side Bar, keeping
+  Plan or Profile central. Current behavior is in the owning Workbench guides
+  and [Changelog](CHANGELOG.md#unreleased); ADR-0182's body is preserved.
 
 ## Retained decision bodies
 

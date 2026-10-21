@@ -1409,12 +1409,16 @@ Runs, Documents and Arrow tables, never a format's pages:
   Properties names the tables it read as its Table Bindings.
   Every Run is one shared
   `QueryRun`, admitted only for the Session's frozen producer when it declares
-  Query, and presented by the shared Run page (ADR-0182): its Results (Rows
-  in the `ArrowGrid`, or the batch summaries it retained), Plan (one retained
-  phase, Map or Raw, with the selected operator's quick look beside the Map)
-  and Profile views, its Outline of those addresses, and its Properties — the
+  Query, and presented by the shared Run page and its Tools: Results (Rows
+  in the `ArrowGrid`, or the batch summaries it retained) in the bottom Panel,
+  Plan (one retained phase, Map or Raw) or Profile in the editor, the selected
+  single-phase Map operator's quick look in the right Side Bar, its Outline
+  of those addresses (ADR-0182), and its Properties — the
   file it read, the bounds that held its Results back, its Table Bindings,
-  resource reservation and engine settings. No Tool presents a Run. A Run
+  resource reservation and engine settings. Results reveals its Tool, with
+  its active state following the Dock's visibility while Plan or Profile
+  stays central. The Tools project only the active Run Tab's producer-bound
+  retained evidence and make no read or refetch. A Run
   offers Batches, a plan phase and Profile only where it retained them, and
   stays readable after Worker or Session loss. A plugin adds nothing to a Run
   page: its frontend module contributes only its Document's `custom` block

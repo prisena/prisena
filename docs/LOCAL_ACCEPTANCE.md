@@ -198,28 +198,40 @@ comparison use the off state.
    Go to reaches the first, a middle and the last Run; Close All Run Tabs then
    empties the strip of them and leaves their records.
 
-   Read a succeeded Run on its page (ADR-0182). Its Results, Plan and Profile
-   Tabs each state their count. Results toggles Rows and Batches: Batches
+   Read a succeeded Run from its page. Its Results, Plan and Profile controls
+   each state their count. Results reveals its Tool in the bottom Panel by
+   default, while Plan or Profile stays in the editor. Hide the Panel: Results
+   loses its active state; press Results again and confirm that the Panel
+   opens and Results becomes active, including when its Rows or Batches
+   address was already selected. Plan or Profile keeps its own selected
+   state while Results is shown. Results toggles Rows and Batches: Batches
    states the batch total, and a Run that retained no batch summaries says
    why it has none. Plan shows one retained phase at a time, as Map or Raw;
-   selecting an operator puts its quick look beside the Map (kind, label,
-   attributes with output schema, then its summary metrics) with **Show in
-   Profile** and **Show in Raw**, the latter marking its Raw line, and a Plan
-   Phase Pair shows the same quick look on each side. Profile reads every
+   selecting an operator reveals its Plan operator Tool in the right Side
+   Bar by default (kind, label, attributes with output schema, then its
+   summary metrics) with **Show in Profile** and **Show in Raw**, the latter
+   marking its Raw line, and a Plan Phase Pair keeps its inline quick look
+   on each side. Profile reads every
    Operator Instance's observations, and a Run made with metrics off says so
    and offers its SQL with metrics. Choosing a view by its Tab, a toggle or an Outline
-   row adds a Back/Forward position, Back returns to the view before, and the
+   row adds a Back/Forward position, Back returns to the address before, and the
    next Run opens on the view chosen last. The Secondary Side Bar's Properties
    states the file with its Revision and access (remote requests and bytes
    and the cleartext warning for a remote source), the Results bounds and
    truncated cells, Table Bindings, resource reservation and engine
    settings, the same on every view and whatever operator is selected; a
-   queued or running Run's states only what is known so far. The Panel says
-   it has no Tool for a Run Tab and offers Hide Panel, and no Region opens or
-   hides when a Run ends or a view changes. The Outline lists only the Run's
+   queued or running Run's states only what is known so far. Switch between
+   two delivered Runs, then a File Tab: Results and Plan operator show only
+   the active Run's retained evidence and become inapplicable on the File
+   Tab, with no read or refetch. Raw and Phase Pair make Plan operator
+   inapplicable. Return to a
+   Results address through the Outline, Back/Forward and ⌘1 and confirm that
+   each reveals Results, with Plan or Profile still central. The Outline
+   lists only the Run's
    addresses, marks the current one, shows a row's view when activated and
    lists nothing under a queued or running Run. Check the Run page with the
-   Tool Panel closed at 400×270 — below 240px tall the head and SQL give way,
+   Tool Panel closed on Plan or Profile at 400×270 — below 240px tall the head
+   and SQL give way,
    Edit SQL sits beside the Tabs, which show no counts, and each view keeps
    one compact toolbar row; with the editor's SQL changed Use this SQL
    leaves that row and the Tabs keep their marks — at 980×680 with both Side
@@ -449,6 +461,21 @@ native acceptance and does not cover the future Run page. Its dated
 addendum records what the review of #669 found it overstated, and the
 real-browser regression page `tests/browser/query-editor-give-way.html`
 that the follow-up added (see `tests/browser/README.md`).
+
+## Run evidence Tool Dock working-tree smoke, 2026-10-21
+
+The uncommitted working tree based on `cfa668b0908f` was checked with the
+debug native app and a real Open of `test-data/prisena-demo.parquet`. The
+default Query succeeded over 6,000 rows, retained 500 rows, delivered four
+plan phases and 42 metric observations. Results appeared in the bottom
+Panel and the Executed Map's selected `DataSourceExec` appeared in the right
+Plan operator Tool. Closing the Panel cleared the Results control's active
+state; clicking that same Results address reopened it. Profile remained
+central while Results was revealed, and both readings survived switching
+to the File Tab and back. The development performance line was on. Browser
+presentation checks covered system, light, dark and the 400×270 viewport.
+This is a focused working-tree check, not commit-bound acceptance of the
+complete workflow above.
 
 ## Run page views, 2026-10-17
 

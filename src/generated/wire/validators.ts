@@ -45842,8 +45842,8 @@ return errors === 0;
 
 export const validateWorkbenchStateView = validate786 as unknown as WireValidator<WorkbenchStateView>;
 const schema345 = {"additionalProperties":false,"properties":{"layout":{"anyOf":[{"$ref":"#/definitions/WorkbenchLayoutState"},{"type":"null"}]},"presentation":{"additionalProperties":{"type":"string"},"type":"object"}},"required":["layout","presentation"],"type":"object"};
-const schema346 = {"additionalProperties":false,"properties":{"collapsedViews":{"items":{"$ref":"#/definitions/WorkbenchViewId"},"maxItems":6,"type":"array"},"panelAlignment":{"$ref":"#/definitions/WorkbenchPanelAlignment"},"panelCrossSize":{"maximum":16384,"minimum":1,"type":"integer"},"panelMaximized":{"type":"boolean"},"panelPosition":{"$ref":"#/definitions/WorkbenchPanelPosition"},"regions":{"$ref":"#/definitions/WorkbenchLayoutRegions"},"viewSizes":{"$ref":"#/definitions/WorkbenchViewSizes"}},"required":["collapsedViews","panelAlignment","panelCrossSize","panelMaximized","panelPosition","regions","viewSizes"],"type":"object"};
-const schema347 = {"enum":["workspaceExplorer","activeTabOutline","properties","preview","physicalEntries","selectedBytes"],"type":"string"};
+const schema346 = {"additionalProperties":false,"properties":{"collapsedViews":{"items":{"$ref":"#/definitions/WorkbenchViewId"},"maxItems":8,"type":"array"},"panelAlignment":{"$ref":"#/definitions/WorkbenchPanelAlignment"},"panelCrossSize":{"maximum":16384,"minimum":1,"type":"integer"},"panelMaximized":{"type":"boolean"},"panelPosition":{"$ref":"#/definitions/WorkbenchPanelPosition"},"regions":{"$ref":"#/definitions/WorkbenchLayoutRegions"},"viewSizes":{"$ref":"#/definitions/WorkbenchViewSizes"}},"required":["collapsedViews","panelAlignment","panelCrossSize","panelMaximized","panelPosition","regions","viewSizes"],"type":"object"};
+const schema347 = {"enum":["workspaceExplorer","activeTabOutline","properties","preview","physicalEntries","selectedBytes","runResults","planOperator"],"type":"string"};
 
 function validate788(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -45852,7 +45852,7 @@ if(typeof data !== "string"){
 validate788.errors = [wireIssue(instancePath,"type",{type: "string"})];
 return false;
 }
-if(!((((((data === "workspaceExplorer") || (data === "activeTabOutline")) || (data === "properties")) || (data === "preview")) || (data === "physicalEntries")) || (data === "selectedBytes"))){
+if(!((((((((data === "workspaceExplorer") || (data === "activeTabOutline")) || (data === "properties")) || (data === "preview")) || (data === "physicalEntries")) || (data === "selectedBytes")) || (data === "runResults")) || (data === "planOperator"))){
 validate788.errors = [wireIssue(instancePath,"enum",{allowedValues: schema347.enum})];
 return false;
 }
@@ -45895,7 +45895,7 @@ return errors === 0;
 }
 
 const schema350 = {"additionalProperties":false,"properties":{"bottomPanel":{"$ref":"#/definitions/WorkbenchRegionState"},"primarySidebar":{"$ref":"#/definitions/WorkbenchRegionState"},"secondarySidebar":{"$ref":"#/definitions/WorkbenchRegionState"}},"required":["bottomPanel","primarySidebar","secondarySidebar"],"type":"object"};
-const schema351 = {"additionalProperties":false,"properties":{"activeViewId":{"anyOf":[{"$ref":"#/definitions/WorkbenchViewId"},{"type":"null"}]},"requestedSize":{"maximum":16384,"minimum":1,"type":"integer"},"views":{"items":{"$ref":"#/definitions/WorkbenchViewId"},"maxItems":6,"type":"array"},"visible":{"type":"boolean"}},"required":["activeViewId","requestedSize","views","visible"],"type":"object"};
+const schema351 = {"additionalProperties":false,"properties":{"activeViewId":{"anyOf":[{"$ref":"#/definitions/WorkbenchViewId"},{"type":"null"}]},"requestedSize":{"maximum":16384,"minimum":1,"type":"integer"},"views":{"items":{"$ref":"#/definitions/WorkbenchViewId"},"maxItems":8,"type":"array"},"visible":{"type":"boolean"}},"required":["activeViewId","requestedSize","views","visible"],"type":"object"};
 
 function validate795(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -46005,8 +46005,8 @@ let data2 = data.views;
 const _errs9 = errors;
 if(errors === _errs9){
 if(Array.isArray(data2)){
-if(data2.length > 6){
-validate795.errors = [wireIssue(instancePath+"/views","maxItems",{limit: 6})];
+if(data2.length > 8){
+validate795.errors = [wireIssue(instancePath+"/views","maxItems",{limit: 8})];
 return false;
 }
 else {
@@ -46132,7 +46132,7 @@ validate794.errors = vErrors;
 return errors === 0;
 }
 
-const schema352 = {"additionalProperties":false,"properties":{"activeTabOutline":{"maximum":16384,"minimum":1,"type":"integer"},"physicalEntries":{"maximum":16384,"minimum":1,"type":"integer"},"preview":{"maximum":16384,"minimum":1,"type":"integer"},"properties":{"maximum":16384,"minimum":1,"type":"integer"},"selectedBytes":{"maximum":16384,"minimum":1,"type":"integer"},"workspaceExplorer":{"maximum":16384,"minimum":1,"type":"integer"}},"type":"object"};
+const schema352 = {"additionalProperties":false,"properties":{"activeTabOutline":{"maximum":16384,"minimum":1,"type":"integer"},"physicalEntries":{"maximum":16384,"minimum":1,"type":"integer"},"planOperator":{"maximum":16384,"minimum":1,"type":"integer"},"preview":{"maximum":16384,"minimum":1,"type":"integer"},"properties":{"maximum":16384,"minimum":1,"type":"integer"},"runResults":{"maximum":16384,"minimum":1,"type":"integer"},"selectedBytes":{"maximum":16384,"minimum":1,"type":"integer"},"workspaceExplorer":{"maximum":16384,"minimum":1,"type":"integer"}},"type":"object"};
 
 function validate802(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -46141,7 +46141,7 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((((key0 === "activeTabOutline") || (key0 === "physicalEntries")) || (key0 === "preview")) || (key0 === "properties")) || (key0 === "selectedBytes")) || (key0 === "workspaceExplorer"))){
+if(!((((((((key0 === "activeTabOutline") || (key0 === "physicalEntries")) || (key0 === "planOperator")) || (key0 === "preview")) || (key0 === "properties")) || (key0 === "runResults")) || (key0 === "selectedBytes")) || (key0 === "workspaceExplorer"))){
 validate802.errors = [wireIssue(instancePath,"additionalProperties",{additionalProperty: key0})];
 return false;
 break;
@@ -46202,22 +46202,22 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.preview !== undefined){
-let data2 = data.preview;
+if(data.planOperator !== undefined){
+let data2 = data.planOperator;
 const _errs6 = errors;
 if(!(((typeof data2 == "number") && (!(data2 % 1) && !isNaN(data2))) && (isFinite(data2)))){
-validate802.errors = [wireIssue(instancePath+"/preview","type",{type: "integer"})];
+validate802.errors = [wireIssue(instancePath+"/planOperator","type",{type: "integer"})];
 return false;
 }
 if(errors === _errs6){
 if((typeof data2 == "number") && (isFinite(data2))){
 if(data2 > 16384 || isNaN(data2)){
-validate802.errors = [wireIssue(instancePath+"/preview","maximum",{comparison: "<=", limit: 16384})];
+validate802.errors = [wireIssue(instancePath+"/planOperator","maximum",{comparison: "<=", limit: 16384})];
 return false;
 }
 else {
 if(data2 < 1 || isNaN(data2)){
-validate802.errors = [wireIssue(instancePath+"/preview","minimum",{comparison: ">=", limit: 1})];
+validate802.errors = [wireIssue(instancePath+"/planOperator","minimum",{comparison: ">=", limit: 1})];
 return false;
 }
 }
@@ -46229,22 +46229,22 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.properties !== undefined){
-let data3 = data.properties;
+if(data.preview !== undefined){
+let data3 = data.preview;
 const _errs8 = errors;
 if(!(((typeof data3 == "number") && (!(data3 % 1) && !isNaN(data3))) && (isFinite(data3)))){
-validate802.errors = [wireIssue(instancePath+"/properties","type",{type: "integer"})];
+validate802.errors = [wireIssue(instancePath+"/preview","type",{type: "integer"})];
 return false;
 }
 if(errors === _errs8){
 if((typeof data3 == "number") && (isFinite(data3))){
 if(data3 > 16384 || isNaN(data3)){
-validate802.errors = [wireIssue(instancePath+"/properties","maximum",{comparison: "<=", limit: 16384})];
+validate802.errors = [wireIssue(instancePath+"/preview","maximum",{comparison: "<=", limit: 16384})];
 return false;
 }
 else {
 if(data3 < 1 || isNaN(data3)){
-validate802.errors = [wireIssue(instancePath+"/properties","minimum",{comparison: ">=", limit: 1})];
+validate802.errors = [wireIssue(instancePath+"/preview","minimum",{comparison: ">=", limit: 1})];
 return false;
 }
 }
@@ -46256,22 +46256,22 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.selectedBytes !== undefined){
-let data4 = data.selectedBytes;
+if(data.properties !== undefined){
+let data4 = data.properties;
 const _errs10 = errors;
 if(!(((typeof data4 == "number") && (!(data4 % 1) && !isNaN(data4))) && (isFinite(data4)))){
-validate802.errors = [wireIssue(instancePath+"/selectedBytes","type",{type: "integer"})];
+validate802.errors = [wireIssue(instancePath+"/properties","type",{type: "integer"})];
 return false;
 }
 if(errors === _errs10){
 if((typeof data4 == "number") && (isFinite(data4))){
 if(data4 > 16384 || isNaN(data4)){
-validate802.errors = [wireIssue(instancePath+"/selectedBytes","maximum",{comparison: "<=", limit: 16384})];
+validate802.errors = [wireIssue(instancePath+"/properties","maximum",{comparison: "<=", limit: 16384})];
 return false;
 }
 else {
 if(data4 < 1 || isNaN(data4)){
-validate802.errors = [wireIssue(instancePath+"/selectedBytes","minimum",{comparison: ">=", limit: 1})];
+validate802.errors = [wireIssue(instancePath+"/properties","minimum",{comparison: ">=", limit: 1})];
 return false;
 }
 }
@@ -46283,22 +46283,22 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.workspaceExplorer !== undefined){
-let data5 = data.workspaceExplorer;
+if(data.runResults !== undefined){
+let data5 = data.runResults;
 const _errs12 = errors;
 if(!(((typeof data5 == "number") && (!(data5 % 1) && !isNaN(data5))) && (isFinite(data5)))){
-validate802.errors = [wireIssue(instancePath+"/workspaceExplorer","type",{type: "integer"})];
+validate802.errors = [wireIssue(instancePath+"/runResults","type",{type: "integer"})];
 return false;
 }
 if(errors === _errs12){
 if((typeof data5 == "number") && (isFinite(data5))){
 if(data5 > 16384 || isNaN(data5)){
-validate802.errors = [wireIssue(instancePath+"/workspaceExplorer","maximum",{comparison: "<=", limit: 16384})];
+validate802.errors = [wireIssue(instancePath+"/runResults","maximum",{comparison: "<=", limit: 16384})];
 return false;
 }
 else {
 if(data5 < 1 || isNaN(data5)){
-validate802.errors = [wireIssue(instancePath+"/workspaceExplorer","minimum",{comparison: ">=", limit: 1})];
+validate802.errors = [wireIssue(instancePath+"/runResults","minimum",{comparison: ">=", limit: 1})];
 return false;
 }
 }
@@ -46308,6 +46308,62 @@ var valid0 = _errs12 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.selectedBytes !== undefined){
+let data6 = data.selectedBytes;
+const _errs14 = errors;
+if(!(((typeof data6 == "number") && (!(data6 % 1) && !isNaN(data6))) && (isFinite(data6)))){
+validate802.errors = [wireIssue(instancePath+"/selectedBytes","type",{type: "integer"})];
+return false;
+}
+if(errors === _errs14){
+if((typeof data6 == "number") && (isFinite(data6))){
+if(data6 > 16384 || isNaN(data6)){
+validate802.errors = [wireIssue(instancePath+"/selectedBytes","maximum",{comparison: "<=", limit: 16384})];
+return false;
+}
+else {
+if(data6 < 1 || isNaN(data6)){
+validate802.errors = [wireIssue(instancePath+"/selectedBytes","minimum",{comparison: ">=", limit: 1})];
+return false;
+}
+}
+}
+}
+var valid0 = _errs14 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.workspaceExplorer !== undefined){
+let data7 = data.workspaceExplorer;
+const _errs16 = errors;
+if(!(((typeof data7 == "number") && (!(data7 % 1) && !isNaN(data7))) && (isFinite(data7)))){
+validate802.errors = [wireIssue(instancePath+"/workspaceExplorer","type",{type: "integer"})];
+return false;
+}
+if(errors === _errs16){
+if((typeof data7 == "number") && (isFinite(data7))){
+if(data7 > 16384 || isNaN(data7)){
+validate802.errors = [wireIssue(instancePath+"/workspaceExplorer","maximum",{comparison: "<=", limit: 16384})];
+return false;
+}
+else {
+if(data7 < 1 || isNaN(data7)){
+validate802.errors = [wireIssue(instancePath+"/workspaceExplorer","minimum",{comparison: ">=", limit: 1})];
+return false;
+}
+}
+}
+}
+var valid0 = _errs16 === errors;
+}
+else {
+var valid0 = true;
+}
+}
 }
 }
 }
@@ -46351,8 +46407,8 @@ let data0 = data.collapsedViews;
 const _errs2 = errors;
 if(errors === _errs2){
 if(Array.isArray(data0)){
-if(data0.length > 6){
-validate787.errors = [wireIssue(instancePath+"/collapsedViews","maxItems",{limit: 6})];
+if(data0.length > 8){
+validate787.errors = [wireIssue(instancePath+"/collapsedViews","maxItems",{limit: 8})];
 return false;
 }
 else {

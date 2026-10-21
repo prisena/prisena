@@ -34,8 +34,8 @@ import { fitRunPage, useRunPageGiveWay } from "./runPageGiveWay";
  * own outcome, which never changes afterwards. Every Run page carries Edit
  * SQL; Use this SQL appears while the editor holds different SQL.
  *
- * Everything needed to read the Run is here (ADR-0182 decision 7): its
- * Results, Plan and Profile, one view at a time behind its evidence Tabs; the
+ * The Run owns its Results, Plan and Profile. Results is presented in the
+ * Tool Dock beside the Editor's Plan or Profile; the
  * Run's own facts the page does not state are its Properties. A short page
  * gives its heading and folded SQL to the evidence and keeps its actions
  * beside the Tabs; the Run's name and state stay on its Tab. Its head line

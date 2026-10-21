@@ -333,6 +333,10 @@
  * with the count it reads, drawn as the Panel's Tool Tabs are. Every Tab is
  * always whole: the strip never scrolls them out of view. */
 .run-page__tabs { grid-area: tabs; min-width: 0; display: flex; align-items: stretch; gap: 2px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--border-subtle); }
+.run-tool-target { min-width: 0; min-height: 0; height: 100%; display: flex; flex-direction: column; overflow: hidden; }
+.run-tool-target > .run-view { flex: 1; min-height: 0; }
+.run-tool-target > .plan-node-inspector { flex: 1; min-height: 0; }
+.run-tool-target .run-view__toolbar { padding-inline: var(--space-3); }
 .run-page__tab { position: relative; flex: none; height: 30px; display: inline-flex; align-items: center; gap: 7px; padding: 0 12px; color: var(--panel-title-inactive-fg); background: transparent; border: 0; font-size: var(--font-size-sm); white-space: nowrap; isolation: isolate; }
 .run-page__tab::before { position: absolute; inset: 4px 2px; z-index: -1; border-radius: var(--radius-control); content: ""; }
 .run-page__tab:hover:not(.is-active)::before { background: var(--list-hover-bg); }

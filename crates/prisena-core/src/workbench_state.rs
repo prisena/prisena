@@ -28,10 +28,11 @@
 //! by the next write; a document from a newer schema is left untouched and
 //! nothing is written over it.
 //!
-//! Schema 4 (ADR-0182) closes the View set over six Tool Views: the Run
-//! Result Tool left it when a Run's Results moved onto its own page. A
-//! document of an earlier schema is read as schema 4, and the next write
-//! replaces it as one:
+//! Schema 5 adds the Run Results and Plan operator Tool Views, placed in the
+//! bottom Panel and Secondary Side Bar respectively when reading an older
+//! document. Existing placement, sizes, collapse and presentation are kept.
+//! A document of an earlier schema is read as schema 5, and the next write
+//! replaces it as one. The earlier migrations still apply:
 //!
 //! - schema 1 (ADR-0173, before stacked Views had sizes) and schema 2
 //!   (ADR-0174, before the Selected bytes Tool) gain that Tool beside Physical
@@ -53,7 +54,9 @@ use std::path::Path;
 
 const FILE_NAME: &str = "workbench-state.json";
 const DOCUMENT_FORMAT: &str = "prisena.workbench-state";
-const CURRENT_SCHEMA_VERSION: u64 = 4;
+const CURRENT_SCHEMA_VERSION: u64 = 5;
+/// ADR-0182's schema, before Results and Plan operator became Tool Views.
+const SCHEMA_WITHOUT_RUN_TOOLS: u64 = 4;
 /// ADR-0173's first schema, before stacked Views had sizes.
 const SCHEMA_WITHOUT_VIEW_SIZES: u64 = 1;
 /// ADR-0174's schema, before the Selected bytes Tool (ADR-0178).
@@ -73,12 +76,12 @@ pub const MAX_PRESENTATION_CHOICES: usize = 64;
 pub const MAX_LAYOUT_SIZE: u32 = 16_384;
 pub const MAX_PRESENTATION_KEY_BYTES: usize = 128;
 pub const MAX_PRESENTATION_CHOICE_BYTES: usize = 32;
-const WORKBENCH_VIEW_COUNT: usize = 6;
+const WORKBENCH_VIEW_COUNT: usize = 8;
 
 const PRESENTATION_KEY_PATTERN: &str = r"^[a-z][a-z0-9]*\.[A-Za-z0-9.-]+$";
 const PRESENTATION_CHOICE_PATTERN: &str = r"^[A-Za-z0-9][A-Za-z0-9._-]*$";
 
-/// One Tool View the Workbench owns: the closed set of six (ADR-0182).
+/// One Tool View the Workbench owns: the closed set of eight.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum WorkbenchViewId {
@@ -88,6 +91,8 @@ pub enum WorkbenchViewId {
     Preview,
     PhysicalEntries,
     SelectedBytes,
+    RunResults,
+    PlanOperator,
 }
 
 impl WorkbenchViewId {
@@ -99,6 +104,8 @@ impl WorkbenchViewId {
             Self::Preview => 3,
             Self::PhysicalEntries => 4,
             Self::SelectedBytes => 5,
+            Self::RunResults => 6,
+            Self::PlanOperator => 7,
         }
     }
 }
@@ -127,7 +134,7 @@ pub enum WorkbenchPanelAlignment {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WorkbenchRegionState {
-    #[schemars(length(max = 6))]
+    #[schemars(length(max = 8))]
     pub views: Vec<WorkbenchViewId>,
     #[schemars(default)]
     pub active_view_id: Option<WorkbenchViewId>,
@@ -169,6 +176,12 @@ pub struct WorkbenchViewSizes {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = "MAX_LAYOUT_SIZE"))]
     pub selected_bytes: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = "MAX_LAYOUT_SIZE"))]
+    pub run_results: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = "MAX_LAYOUT_SIZE"))]
+    pub plan_operator: Option<u32>,
 }
 
 impl WorkbenchViewSizes {
@@ -180,6 +193,8 @@ impl WorkbenchViewSizes {
             self.preview,
             self.physical_entries,
             self.selected_bytes,
+            self.run_results,
+            self.plan_operator,
         ]
     }
 }
@@ -190,7 +205,7 @@ impl WorkbenchViewSizes {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WorkbenchLayoutState {
     pub regions: WorkbenchLayoutRegions,
-    #[schemars(length(max = 6))]
+    #[schemars(length(max = 8))]
     pub collapsed_views: Vec<WorkbenchViewId>,
     /// How each Side Bar shares its height among its stacked Views.
     pub view_sizes: WorkbenchViewSizes,
@@ -200,6 +215,55 @@ pub struct WorkbenchLayoutState {
     #[schemars(range(min = 1, max = "MAX_LAYOUT_SIZE"))]
     pub panel_cross_size: u32,
     pub panel_maximized: bool,
+}
+
+impl WorkbenchLayoutState {
+    /// The two Run Tools join the default Regions without rearranging any
+    /// remembered Tool. An older schema could not name either one, including
+    /// a size, collapse or active-View reference to it.
+    fn with_run_tools(mut self) -> Option<Self> {
+        let is_run_tool = |view: &WorkbenchViewId| {
+            matches!(
+                view,
+                WorkbenchViewId::RunResults | WorkbenchViewId::PlanOperator
+            )
+        };
+        let regions = [
+            &self.regions.primary_sidebar,
+            &self.regions.secondary_sidebar,
+            &self.regions.bottom_panel,
+        ];
+        if regions.iter().any(|region| {
+            region.views.iter().any(is_run_tool)
+                || region.active_view_id.as_ref().is_some_and(is_run_tool)
+        }) || self.collapsed_views.iter().any(is_run_tool)
+            || self.view_sizes.run_results.is_some()
+            || self.view_sizes.plan_operator.is_some()
+        {
+            return None;
+        }
+        // Refuse a damaged older layout before adding its new Views.
+        let mut previous = [0usize; WORKBENCH_VIEW_COUNT - 2];
+        for view in regions.iter().flat_map(|region| region.views.iter()) {
+            previous[view.index()] += 1;
+        }
+        if previous.iter().any(|count| *count != 1) {
+            return None;
+        }
+        for (region, view) in [
+            (&mut self.regions.bottom_panel, WorkbenchViewId::RunResults),
+            (
+                &mut self.regions.secondary_sidebar,
+                WorkbenchViewId::PlanOperator,
+            ),
+        ] {
+            if region.views.is_empty() {
+                region.active_view_id = Some(view);
+            }
+            region.views.push(view);
+        }
+        Some(self)
+    }
 }
 
 /// What a window reads at startup.
@@ -480,6 +544,8 @@ impl LegacyWorkbenchLayoutState {
                 preview: self.view_sizes.preview,
                 physical_entries: self.view_sizes.physical_entries,
                 selected_bytes: self.view_sizes.selected_bytes,
+                run_results: None,
+                plan_operator: None,
             },
             panel_position: self.panel_position,
             panel_alignment: self.panel_alignment,
@@ -546,7 +612,7 @@ where
                 } else {
                     layout
                 };
-                Some(layout.without_run_result()?)
+                Some(layout.without_run_result()?.with_run_tools()?)
             }
         };
         let mut presentation = self.presentation;
@@ -798,6 +864,16 @@ fn classify_document(bytes: &[u8]) -> (WorkbenchStateStartup, WorkbenchStateDocu
     }
     let document = match probe.schema_version {
         CURRENT_SCHEMA_VERSION => serde_json::from_slice::<WorkbenchStateDocument>(bytes).ok(),
+        SCHEMA_WITHOUT_RUN_TOOLS => serde_json::from_slice::<WorkbenchStateDocument>(bytes)
+            .ok()
+            .and_then(|mut document| {
+                document.layout = match document.layout {
+                    Some(layout) => Some(layout.with_run_tools()?),
+                    None => None,
+                };
+                document.schema_version = CURRENT_SCHEMA_VERSION;
+                Some(document)
+            }),
         SCHEMA_WITH_RUN_RESULT => serde_json::from_slice::<
             LegacyWorkbenchStateDocument<LegacyWorkbenchLayoutState>,
         >(bytes)
@@ -942,12 +1018,12 @@ mod tests {
             regions: WorkbenchLayoutRegions {
                 primary_sidebar: region(&[WorkspaceExplorer], Some(WorkspaceExplorer), 280),
                 secondary_sidebar: region(
-                    &[ActiveTabOutline, Properties],
+                    &[ActiveTabOutline, Properties, PlanOperator],
                     Some(ActiveTabOutline),
                     360,
                 ),
                 bottom_panel: region(
-                    &[Preview, PhysicalEntries, SelectedBytes],
+                    &[Preview, PhysicalEntries, SelectedBytes, RunResults],
                     Some(Preview),
                     220,
                 ),
@@ -1262,6 +1338,7 @@ mod tests {
                 WorkbenchViewId::Preview,
                 WorkbenchViewId::PhysicalEntries,
                 WorkbenchViewId::SelectedBytes,
+                WorkbenchViewId::RunResults,
             ]
         );
         assert_eq!(
@@ -1405,15 +1482,15 @@ mod tests {
             (
                 vec!["preview", "physicalEntries", "runResult"],
                 vec!["properties"],
-                vec![Preview, PhysicalEntries, SelectedBytes],
-                vec![Properties],
+                vec![Preview, PhysicalEntries, SelectedBytes, RunResults],
+                vec![Properties, PlanOperator],
                 Some(Preview),
             ),
             (
                 vec!["runResult", "preview"],
                 vec!["physicalEntries", "properties"],
-                vec![Preview],
-                vec![PhysicalEntries, SelectedBytes, Properties],
+                vec![Preview, RunResults],
+                vec![PhysicalEntries, SelectedBytes, Properties, PlanOperator],
                 // The Run Result Tool was the Panel's active View.
                 Some(Preview),
             ),
@@ -1500,7 +1577,7 @@ mod tests {
         let restored = view.layout.clone().unwrap();
         assert_eq!(
             restored.regions.bottom_panel.views,
-            vec![Preview, PhysicalEntries, SelectedBytes]
+            vec![Preview, PhysicalEntries, SelectedBytes, RunResults]
         );
         assert_eq!(restored.regions.bottom_panel.active_view_id, Some(Preview));
         assert!(!restored.regions.bottom_panel.visible);
@@ -1509,7 +1586,10 @@ mod tests {
             restored.regions.primary_sidebar.views,
             vec![WorkspaceExplorer, ActiveTabOutline]
         );
-        assert_eq!(restored.regions.secondary_sidebar.views, vec![Properties]);
+        assert_eq!(
+            restored.regions.secondary_sidebar.views,
+            vec![Properties, PlanOperator]
+        );
         assert_eq!(restored.collapsed_views, vec![PhysicalEntries]);
         assert_eq!(
             restored.view_sizes,
@@ -1539,10 +1619,13 @@ mod tests {
         assert!(store.remember_layout(resized.clone()).unwrap());
         let written: serde_json::Value =
             serde_json::from_slice(&fs::read(file(directory.path())).unwrap()).unwrap();
-        assert_eq!(written["schemaVersion"], serde_json::json!(4));
+        assert_eq!(
+            written["schemaVersion"],
+            serde_json::json!(CURRENT_SCHEMA_VERSION)
+        );
         assert_eq!(
             written["layout"]["regions"]["bottomPanel"]["views"],
-            serde_json::json!(["preview", "physicalEntries", "selectedBytes"])
+            serde_json::json!(["preview", "physicalEntries", "selectedBytes", "runResults"])
         );
         assert_eq!(
             written["layout"]["viewSizes"],
@@ -1580,7 +1663,10 @@ mod tests {
         let (_directory, store) = restored_from(&shared);
         assert_eq!(store.startup(), WorkbenchStateStartup::Restored);
         let secondary = store.view().layout.unwrap().regions.secondary_sidebar;
-        assert_eq!(secondary.views, vec![Properties, SelectedBytes]);
+        assert_eq!(
+            secondary.views,
+            vec![Properties, SelectedBytes, PlanOperator]
+        );
         assert_eq!(secondary.active_view_id, Some(Properties));
 
         let alone = legacy_document(
@@ -1597,11 +1683,11 @@ mod tests {
         let (_directory, store) = restored_from(&alone);
         assert_eq!(store.startup(), WorkbenchStateStartup::Restored);
         let layout = store.view().layout.unwrap();
-        assert!(layout.regions.bottom_panel.views.is_empty());
-        assert_eq!(layout.regions.bottom_panel.active_view_id, None);
+        assert_eq!(layout.regions.bottom_panel.views, vec![RunResults]);
+        assert_eq!(layout.regions.bottom_panel.active_view_id, Some(RunResults));
         assert_eq!(
             layout.regions.secondary_sidebar.views,
-            vec![Preview, PhysicalEntries, SelectedBytes]
+            vec![Preview, PhysicalEntries, SelectedBytes, PlanOperator]
         );
     }
 
@@ -1668,7 +1754,7 @@ mod tests {
             ),
         ] {
             let document = legacy_document(
-                CURRENT_SCHEMA_VERSION,
+                SCHEMA_WITHOUT_RUN_TOOLS,
                 legacy_layout(
                     &["workspaceExplorer", "activeTabOutline"],
                     &["properties"],
@@ -1683,7 +1769,7 @@ mod tests {
         }
         // The same layout without it is schema 4's own.
         let current = legacy_document(
-            CURRENT_SCHEMA_VERSION,
+            SCHEMA_WITHOUT_RUN_TOOLS,
             legacy_layout(
                 &["workspaceExplorer", "activeTabOutline"],
                 &["properties"],
@@ -1695,6 +1781,93 @@ mod tests {
         );
         let (_directory, store) = restored_from(&current);
         assert_eq!(store.startup(), WorkbenchStateStartup::Restored);
+    }
+
+    #[test]
+    fn a_schema_4_document_adds_run_tools_without_rearranging_the_remembered_tools() {
+        use WorkbenchViewId::*;
+        let previous = legacy_document(
+            SCHEMA_WITHOUT_RUN_TOOLS,
+            legacy_layout(
+                &["workspaceExplorer", "activeTabOutline", "properties"],
+                &[],
+                &["preview", "physicalEntries", "selectedBytes"],
+                &["properties", "physicalEntries"],
+                serde_json::json!({ "properties": 340, "physicalEntries": 180 }),
+            ),
+            serde_json::json!({ "workbench.plan.representation": "raw" }),
+        );
+        let (directory, mut store) = restored_from(&previous);
+        assert_eq!(store.startup(), WorkbenchStateStartup::Restored);
+        let restored = store.view().layout.unwrap();
+        assert_eq!(
+            restored.regions.primary_sidebar.views,
+            vec![WorkspaceExplorer, ActiveTabOutline, Properties]
+        );
+        assert_eq!(restored.regions.secondary_sidebar.views, vec![PlanOperator]);
+        assert_eq!(
+            restored.regions.secondary_sidebar.active_view_id,
+            Some(PlanOperator)
+        );
+        assert_eq!(
+            restored.regions.bottom_panel.views,
+            vec![Preview, PhysicalEntries, SelectedBytes, RunResults]
+        );
+        assert_eq!(restored.regions.bottom_panel.active_view_id, Some(Preview));
+        assert!(!restored.regions.bottom_panel.visible);
+        assert_eq!(restored.collapsed_views, vec![Properties, PhysicalEntries]);
+        assert_eq!(restored.view_sizes.properties, Some(340));
+        assert_eq!(restored.view_sizes.physical_entries, Some(180));
+        assert_eq!(restored.view_sizes.run_results, None);
+        assert_eq!(restored.view_sizes.plan_operator, None);
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&fs::read(file(directory.path())).unwrap())
+                .unwrap(),
+            previous
+        );
+        let mut resized = restored;
+        resized.view_sizes.plan_operator = Some(280);
+        assert!(store.remember_layout(resized.clone()).unwrap());
+        let written: serde_json::Value =
+            serde_json::from_slice(&fs::read(file(directory.path())).unwrap()).unwrap();
+        assert_eq!(
+            written["schemaVersion"],
+            serde_json::json!(CURRENT_SCHEMA_VERSION)
+        );
+        assert_eq!(written["presentation"], previous["presentation"]);
+        let reopened = WorkbenchStateStore::open(directory.path()).unwrap();
+        assert_eq!(reopened.startup(), WorkbenchStateStartup::Restored);
+        assert_eq!(reopened.view().layout, Some(resized));
+    }
+
+    #[test]
+    fn an_older_document_cannot_predeclare_a_new_run_tool() {
+        for view in ["runResults", "planOperator"] {
+            let base = legacy_layout(
+                &["workspaceExplorer", "activeTabOutline"],
+                &["properties"],
+                &["preview", "physicalEntries", "selectedBytes"],
+                &[],
+                serde_json::json!({}),
+            );
+            let mut placed = base.clone();
+            placed["regions"]["bottomPanel"]["views"]
+                .as_array_mut()
+                .unwrap()
+                .push(serde_json::json!(view));
+            let mut active = base.clone();
+            active["regions"]["secondarySidebar"]["activeViewId"] = serde_json::json!(view);
+            let mut collapsed = base.clone();
+            collapsed["collapsedViews"] = serde_json::json!([view]);
+            let mut sized = base;
+            sized["viewSizes"][view] = serde_json::json!(180);
+            for candidate in [placed, active, collapsed, sized] {
+                let document =
+                    legacy_document(SCHEMA_WITHOUT_RUN_TOOLS, candidate, serde_json::json!({}));
+                let (_directory, store) = restored_from(&document);
+                assert_eq!(store.startup(), WorkbenchStateStartup::Discarded);
+            }
+        }
     }
 
     #[test]
@@ -1797,7 +1970,7 @@ mod tests {
     #[test]
     fn a_newer_document_is_neither_read_nor_overwritten() {
         let directory = tempfile::tempdir().unwrap();
-        let newer = br#"{"format":"prisena.workbench-state","schemaVersion":5,"future":{}}"#;
+        let newer = br#"{"format":"prisena.workbench-state","schemaVersion":6,"future":{}}"#;
         fs::write(file(directory.path()), newer).unwrap();
         let mut store = WorkbenchStateStore::open(directory.path()).unwrap();
         assert_eq!(store.startup(), WorkbenchStateStartup::Newer);
@@ -1857,7 +2030,7 @@ mod tests {
         let document = WorkbenchStateDocument::empty();
         assert_eq!(
             serde_json::to_value(&document).unwrap(),
-            serde_json::json!({ "format": DOCUMENT_FORMAT, "schemaVersion": 4 })
+            serde_json::json!({ "format": DOCUMENT_FORMAT, "schemaVersion": CURRENT_SCHEMA_VERSION })
         );
         // A View the reader never sized is absent, not zero.
         assert_eq!(

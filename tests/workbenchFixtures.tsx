@@ -19,8 +19,8 @@ import { idleGeneratorController } from "./generationFixtures";
 import { noopWorkspaceActions } from "./sessionFixtures";
 
 /**
- * The whole Workbench Shell rendered on the server, as the Shell suites render
- * it: one I18n, capability and theme provider around `InspectorWorkbench`.
+ * The whole Workbench Shell for server and DOM tests: one I18n, capability
+ * and theme provider around `InspectorWorkbench`.
  */
 
 /** The window the theme reads the system appearance from while the Shell renders on the server. */
@@ -53,7 +53,16 @@ export function renderWorkbench(
   layout: WorkspaceSplitNode = { kind: "pane", paneId: panes[0]?.id ?? "pane-1" },
   options: ShellOptions = {},
 ): string {
-  return renderToStaticMarkup(
+  return renderToStaticMarkup(workbenchElement(panes, layout, options));
+}
+
+/** The same Shell tree for DOM tests that need Tool portals and layout effects. */
+export function workbenchElement(
+  panes: readonly WorkspacePaneBinding[],
+  layout: WorkspaceSplitNode = { kind: "pane", paneId: panes[0]?.id ?? "pane-1" },
+  options: ShellOptions = {},
+) {
+  return (
     <I18nProvider locale="en">
       <FormatFrontendProvider store={createFixedFormatCapabilityStore(options.formats ?? completeFormatFrontends)}>
         <ThemeProvider>
@@ -73,7 +82,7 @@ export function renderWorkbench(
           />
         </ThemeProvider>
       </FormatFrontendProvider>
-    </I18nProvider>,
+    </I18nProvider>
   );
 }
 

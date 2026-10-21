@@ -402,10 +402,12 @@ result is one framed payload, a JSON header followed by an Arrow IPC stream,
 delivered as the payload of one framed raw response (`fetch_format_job_result`)
 and decoded once by `src/api/tabularPayload.ts`; Data Preview rows use the
 same framing. Its plan phases and metrics follow as the Run Evidence
-segment, read chunk by chunk by `src/api/runEvidence.ts`. The frontend renders every Run with one shared page whose
-views are its addresses (ADR-0182): Results (Rows in the virtualized
-`ArrowGrid`, or the retained Arrow batch summaries), Plan (one retained phase)
-and Profile.
+segment, read chunk by chunk by `src/api/runEvidence.ts`. The frontend renders
+every Run with one shared page whose addresses remain Results (Rows in the
+virtualized `ArrowGrid`, or the retained Arrow batch summaries), Plan (one
+retained phase) and Profile. Results renders through the Run Results Tool in
+the bottom Panel; Plan or Profile stays in the editor beside it. The selected
+Plan operator renders through the Plan operator Tool in the right Side Bar.
 Plugins never see SQL and define no private Run type. Exact bounds and header
 fields are documented in the plugin guide's
 [payloads](PLUGINS.md#payloads-across-the-boundary) section.
@@ -700,8 +702,8 @@ intent is still current; background success still publishes a Run, and failure
 or cancellation preserves a newer File Route. Returning to the same place does
 not revive an older display intent.
 
-A Run page's views are addresses of its Tab (ADR-0182 decision 2).
-Choosing one by its evidence Tab (`selectRunView`, the `run/view-selected`
+A Run page's readings are addresses of its Tab (ADR-0182 decision 2).
+Choosing one by its evidence control (`selectRunView`, the `run/view-selected`
 action, which is also the entry ⌘1–⌘3 are to call, #658), by its toggle or by
 an Outline row is a visit;
 choosing the view the page shows is none. A Run with no delivered evidence
@@ -713,6 +715,18 @@ reader last went to on a Run page — by a choice or by Back and Forward — and
 the address last shown in each view carry to the next Run Tab at its
 acceptance (`RunPageChoice` in `src/workbench/runPages.ts`), as Workspace
 presentation that is never persisted.
+
+The Results address still names Rows or Batches for history, the Outline and
+⌘1. Arriving at that address reveals the Run Results Tool through the Dock's
+`view.reveal` intent, including a delivered Run whose resolved address is
+Results. Pressing Results again reveals it even when the address is unchanged.
+Its active state comes from the Dock's effective visibility: an open region
+and selected Panel Tool, or an expanded Side Bar View. While Results is the
+address, the editor keeps that Run Tab's last Plan or Profile reading, using
+its preferred retained Plan phase first, then Profile when no phase is
+available. That central reading and the Plan operator projection are
+Tab-scoped presentation state; neither changes Run ownership, result claims
+or the Workspace reducer's authority.
 
 `navigationController.ts` projects the same reachable targets for the buttons
 and execution. It begins a fenced replay, awaits the target's current window,
@@ -1034,10 +1048,11 @@ title's inactive foreground. Keyboard focus rings the pill. A Panel docked to
 either side, and a tabbed side bar, use the same presentation (Code-OSS
 1.139.1 pane tabs).
 
-The default layout docks Properties alone in the Secondary Side Bar and keeps
-Preview, Physical entries and Selected bytes in the Panel; Reset Layout
-returns to it. Six Tool Views are fixed (ADR-0182): a Run Tab's Results,
-Plan and Profile are its page's views, never a Tool's. A window starts from the remembered layout when the
+The default layout docks Properties and Plan operator in the Secondary Side
+Bar and keeps Preview, Physical entries, Selected bytes and Run Results in
+the bottom Panel; Reset Layout returns to it. Eight Tool Views are fixed:
+Explorer, Outline, Properties, Preview, Physical entries, Selected bytes,
+Run Results (`runResults`) and Plan operator (`planOperator`). A window starts from the remembered layout when the
 layout module accepts it (`restoreWorkbenchLayout`), else the default. The
 empty startup Welcome closes every Region over that request without rewriting
 it (`transitionMaskedWorkbenchLayout`): the first Tab opens the remembered
@@ -1052,11 +1067,13 @@ assigned Tools are inapplicable to the active Tab or reader-collapsed. Explicit
 region visibility and requested size remain intact (ADR-0035). The adapter
 states inapplicability and offers the existing `region.toggle` visibility intent;
 a genuinely empty region, and any empty region during a Tool drag, retain the
-drop invitation. On a Run Tab only the Explorer, the Outline and Properties
-apply, so the Panel states that it has no Tool for the Tab and offers its
-close action; the Secondary Side Bar holds the Run's Properties. No Region
-opens or hides when a Run ends or one of its views opens (ADR-0182
-decision 6).
+drop invitation. A Run Tab admits Explorer, Outline and Properties, plus Run
+Results after delivery and Plan operator while its central single-phase Plan Map is shown.
+Run Results resolves only that active Run Tab's immutable producer-bound
+snapshot. Opening its Results address reveals that Tool in its current
+region, and selecting a Plan operator reveals Plan operator; the Dock alone
+decides their placement and effective visibility. Mounting either Tool makes
+no read or refetch. Neither Tool hides a region when it becomes inapplicable.
 
 `ToolPage` contains Preview and Physical entries on that continuous
 neutral surface. Its subject uses the Document's identity grammar
@@ -1232,23 +1249,23 @@ only to the vault.
 The Workbench State Document (ADR-0173, `prisena-core::workbench_state`)
 remembers Workbench state, not configuration: the Tool Dock layout a Workspace
 window last requested — with each stacked View's height, at most one per View
-within 1..16384px (ADR-0174), over the six fixed Views (schema 4,
-ADR-0182) — and at most 64 presentation choices
-keyed `<owner>.<name>` with short tokens. It is `workbench-state.json` beside
-the settings mirrors: owner-only, read without following links, bounded to
-64 KiB, strict, and replaced through a synchronized same-directory candidate
-without a backup mirror. A damaged document is discarded and replaced by the
-next write; a newer schema's document is neither read nor overwritten. A
-schema 1, 2 or 3 document is read as schema 4 and the next write replaces
-it: the Run Result View leaves its Region, whose first remaining View becomes
-active where it was, its size goes and the Run Result rail's presentation
-choice (`workbench.run-result.context`) is dropped; every other placement,
-size, collapsed View and choice is kept. A schema 1 or 2 document also gains
-the Selected bytes Tool right after Physical entries in whichever Region
-holds it (ADR-0178). A legacy document that does not place the Run Result
-View exactly once, a schema 2 document that already names the Selected bytes
-Tool, and a schema 4 document that names the Run Result View are damaged.
-The build before ADR-0182 reads schema 4 as newer and leaves it untouched;
+within 1..16384px (ADR-0174), over the eight fixed Views (schema 5) — and at
+most 64 presentation choices keyed `<owner>.<name>` with short tokens. It is
+`workbench-state.json` beside the settings mirrors: owner-only, read without
+following links, bounded to 64 KiB, strict, and replaced through a synchronized
+same-directory candidate without a backup mirror. A damaged document is
+discarded and replaced by the next write; a newer schema's document is neither
+read nor overwritten. An earlier document is read as schema 5 and the next
+write replaces it. Run Results is appended to the Panel and Plan operator to
+the Secondary Side Bar; a new Tool becomes active only where its Region was
+empty. Existing placement, sizes, collapse and presentation choices stay.
+Schema 1–3 documents first lose the retired `runResult` View, whose first
+remaining Region View becomes active where it was, its size and the context
+rail choice (`workbench.run-result.context`) dropped (ADR-0182). Schema 1 or
+2 also gains Selected bytes after Physical entries (ADR-0178). Earlier
+schemas must contain exactly their own closed Tool set before migration;
+naming either new Tool, or a schema 4 document naming `runResult`, is damaged.
+A build before this change reads schema 5 as newer and leaves it untouched;
 the last writer wins. `read_workbench_state` returns it, `remember_workbench_layout` keeps a
 Workspace window's layout (an Editor Window's Workbench never sends one: its
 `invoke` arrives as its owner's) and `remember_presentation_choice` broadcasts

@@ -288,6 +288,10 @@ export const en = {
   "shell.physicalEntriesHint": "Format-native physical entries the page's detail read decoded",
   "shell.selectedBytesView": "Selected bytes",
   "shell.selectedBytesHint": "The bytes selected on a page's Bytes page, read as the numbers their length holds, and what a decoder says they are",
+  "shell.runResultsView": "Results",
+  "shell.runResultsHint": "Bounded results of the active Run Tab",
+  "shell.planOperatorView": "Plan operator",
+  "shell.planOperatorHint": "The selected operator's captured evidence",
   "shell.statusBar": "Status Bar",
   "shell.runningQuery": "Running query…",
   // The development build's performance line (`src/diagnostics/`); a
