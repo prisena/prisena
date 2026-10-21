@@ -70,7 +70,7 @@ Document, frontend and native lifecycle contracts.
 
 Parquet is the only product format. The path is format-generic: a new format
 is one `plugins/formats/<id>/plugin.json` declaration (schema
-`prisena-format-plugin-source-v9`, `id`/`formatId`/`targetKind`/`targetShape`/
+`prisena-format-plugin-source-v10`, `id`/`formatId`/`targetKind`/`targetShape`/
 `capabilities`/`functions`/`sources`/`recognition`/`open`/`native.adapter`) with
 its native crate beside it, whose adapter implements the trait generated from
 its Functions, one `plugin-<id>` feature line and, optionally, a frontend
@@ -1289,6 +1289,18 @@ and is not deleted when a Tab, result or Worker retires. Worker loss can leave a
 explicit unknown publication disposition; Retry never regenerates a batch.
 The Host retains one current output action binding per Window. See
 [Data Generator](DATA_GENERATOR.md) for writer and publication semantics.
+
+Directory recognition and explicit metadata selection follow
+[ADR-0190](decisions/0190-recognize-directory-targets-and-select-explicit-metadata.md). Source-v10 directory
+rules use 1–4 literal file/directory markers (512 UTF-8 bytes, four components,
+128 bytes per component), with no-follow positive/negative observations and no
+content reads. They identify candidates; source grants and table Revisions
+remain separate authority. The native `tableWithMetadata` picker accepts one
+explicit contained root/metadata tuple, or resolves a live opaque Explorer
+Root/Entry/generation and asks only for metadata. A canceled chooser cannot
+install a late source; pending cleanup refuses prepared/dispatched Jobs.
+Common Document file size/source time are optional omitted facts; Session
+opening time remains a separate required publication fact.
 
 ## Credentials, security and persistence
 

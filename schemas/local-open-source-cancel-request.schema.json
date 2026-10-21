@@ -1,0 +1,17 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "description": "Cancel one Window-owned native chooser or dispose its un-dispatched source.",
+  "properties": {
+    "openRequestId": {
+      "pattern": "^(?!.*\\.\\.)[a-z][a-z0-9._-]{0,95}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "openRequestId"
+  ],
+  "title": "LocalOpenSourceCancelRequest",
+  "type": "object",
+  "x-prisena-direction": "input"
+}

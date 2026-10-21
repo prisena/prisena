@@ -4,7 +4,7 @@
  *   bun run scripts/format-plugins.ts write   # validate and rewrite the owned outputs
  *   bun run scripts/format-plugins.ts check   # validate, render to memory and diff
  *
- * `plugins/formats/<id>/plugin.json` (`prisena-format-plugin-source-v9`) is the
+ * `plugins/formats/<id>/plugin.json` (`prisena-format-plugin-source-v10`) is the
  * only declaration of a plugin. This script validates every declaration and
  * renders the frontend manifest facts and registration, the build-selection
  * constants, the Generator registration, the Worker factory table and, into
@@ -18,11 +18,13 @@ import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
-export const PLUGIN_SOURCE_SCHEMA = "prisena-format-plugin-source-v9";
+export const PLUGIN_SOURCE_SCHEMA = "prisena-format-plugin-source-v10";
 export const PLUGIN_CAPABILITIES = ["open", "metadataPreview", "dataPreview", "query", "generate"] as const;
 export type PluginCapability = (typeof PLUGIN_CAPABILITIES)[number];
 export const TARGET_SHAPES = ["file", "directory"] as const;
 export type TargetShape = (typeof TARGET_SHAPES)[number];
+export const OPEN_PICKERS = ["file", "directory", "tableWithMetadata"] as const;
+export type OpenPicker = (typeof OPEN_PICKERS)[number];
 /** How a Function runs: the operation class the Worker declares for it. */
 export const FUNCTION_CLASSES = [
   "open", "control", "retainedProjection", "liveRead", "engineExecution", "generation",
@@ -38,6 +40,7 @@ export interface EntryPoint {
 }
 
 export interface PluginRecognition {
+  readonly directory: { readonly markers: readonly { readonly path: string; readonly kind: TargetShape }[] } | null;
   readonly extensions: readonly string[];
   /**
    * `extensionless`: the magic alone also recognizes a local file whose name
@@ -51,7 +54,7 @@ export interface PluginOpen {
   readonly hint: string;
   readonly icon: string;
   readonly order: number;
-  readonly picker: TargetShape;
+  readonly picker: OpenPicker;
   readonly start: { readonly label: string; readonly help: string } | null;
   /**
    * What one unit of a local Open's metadata capture is, when the plugin's
@@ -397,27 +400,53 @@ export function parseManifest(value: unknown, label = "plugin.json"): PluginMani
   if (sources.some((source, index) => index > 0 && SOURCE_KINDS.indexOf(source) <= SOURCE_KINDS.indexOf(sources[index - 1]!))) {
     fail(`${id} sources must be distinct and in the order ${SOURCE_KINDS.join(", ")}`);
   }
-  const recognitionRaw = closedRecord(raw.recognition, `${id} recognition`, ["extensions"], ["magic"]);
-  const extensions = uniqueTexts(recognitionRaw.extensions, `${id} recognition.extensions`, EXTENSION, MAX_EXTENSIONS);
-  // The Host refuses a plugin that declares no extension (`missingRecognitionRule`).
-  if (extensions.length === 0) fail(`${id} recognition.extensions must name at least one extension`);
-  const magicRaw = recognitionRaw.magic === undefined
-    ? {}
-    : closedRecord(recognitionRaw.magic, `${id} recognition.magic`, [], ["start", "end", "extensionless"]);
-  if (magicRaw.extensionless !== undefined && typeof magicRaw.extensionless !== "boolean") {
-    fail(`${id} recognition.magic.extensionless must be a boolean`);
-  }
-  const recognition: PluginRecognition = {
-    extensions,
-    magic: {
-      start: magic(magicRaw.start, `${id} recognition.magic.start`),
-      end: magic(magicRaw.end, `${id} recognition.magic.end`),
-      extensionless: magicRaw.extensionless === true,
-    },
-  };
-  // A name without an extension is recognized by its bytes alone.
-  if (recognition.magic.extensionless && recognition.magic.start === null && recognition.magic.end === null) {
-    fail(`${id} recognition.magic.extensionless needs a start or end magic`);
+  const recognitionRaw = closedRecord(raw.recognition, `${id} recognition`, [], ["extensions", "magic", "directory"]);
+  let recognition: PluginRecognition;
+  if (recognitionRaw.directory !== undefined) {
+    if (targetShape !== "directory" || recognitionRaw.extensions !== undefined || recognitionRaw.magic !== undefined) {
+      fail(`${id} directory recognition requires a directory target and no file rules`);
+    }
+    const directory = closedRecord(recognitionRaw.directory, `${id} recognition.directory`, ["markers"]);
+    if (!Array.isArray(directory.markers) || directory.markers.length < 1 || directory.markers.length > 4) {
+      fail(`${id} recognition.directory.markers must contain 1–4 markers`);
+    }
+    const paths = new Set<string>();
+    const markers = directory.markers.map((value, index) => {
+      const marker = closedRecord(value, `${id} marker ${index}`, ["path", "kind"]);
+      if (typeof marker.path !== "string") fail(`${id} marker path must be text`);
+      const path = marker.path;
+      const components = path.split("/");
+      if (new TextEncoder().encode(path).length > 512 || components.length > 4
+        || components.some((part) => part === "" || part === "." || part === ".." || new TextEncoder().encode(part).length > 128)
+        || /[\\:\x00-\x1f\x7f-\x9f]/.test(path) || new TextDecoder().decode(new TextEncoder().encode(path)) !== path || paths.has(path)) {
+        fail(`${id} marker path must be unique, normal relative text within 512 bytes, 4 components and 128 bytes per component`);
+      }
+      paths.add(path);
+      return { path, kind: oneOf(marker.kind, TARGET_SHAPES, `${id} marker kind`) };
+    });
+    recognition = { extensions: [], magic: { start: null, end: null, extensionless: false }, directory: { markers } };
+  } else {
+    if (targetShape !== "file") fail(`${id} directory target needs directory recognition`);
+    const extensions = uniqueTexts(recognitionRaw.extensions, `${id} recognition.extensions`, EXTENSION, MAX_EXTENSIONS);
+    if (extensions.length === 0) fail(`${id} recognition.extensions must name at least one extension`);
+    const magicRaw = recognitionRaw.magic === undefined
+      ? {}
+      : closedRecord(recognitionRaw.magic, `${id} recognition.magic`, [], ["start", "end", "extensionless"]);
+    if (magicRaw.extensionless !== undefined && typeof magicRaw.extensionless !== "boolean") {
+      fail(`${id} recognition.magic.extensionless must be a boolean`);
+    }
+    recognition = {
+      directory: null,
+      extensions,
+      magic: {
+        start: magic(magicRaw.start, `${id} recognition.magic.start`),
+        end: magic(magicRaw.end, `${id} recognition.magic.end`),
+        extensionless: magicRaw.extensionless === true,
+      },
+    };
+    if (recognition.magic.extensionless && recognition.magic.start === null && recognition.magic.end === null) {
+      fail(`${id} recognition.magic.extensionless needs a start or end magic`);
+    }
   }
   const openRaw = closedRecord(raw.open, `${id} open`, ["label", "hint", "icon", "order", "picker"], ["start", "progress"]);
   if (!Number.isInteger(openRaw.order) || (openRaw.order as number) < 0 || (openRaw.order as number) > 65535) {
@@ -431,7 +460,7 @@ export function parseManifest(value: unknown, label = "plugin.json"): PluginMani
     hint: text(openRaw.hint, `${id} open.hint`, MESSAGE_KEY),
     icon: text(openRaw.icon, `${id} open.icon`, /^[a-z][A-Za-z0-9]{0,63}$/),
     order: openRaw.order as number,
-    picker: oneOf(openRaw.picker, TARGET_SHAPES, `${id} open.picker`),
+    picker: oneOf(openRaw.picker, OPEN_PICKERS, `${id} open.picker`),
     start: startRaw === null ? null : {
       label: text(startRaw.label, `${id} open.start.label`, MESSAGE_KEY),
       help: text(startRaw.help, `${id} open.start.help`, MESSAGE_KEY),
@@ -442,6 +471,10 @@ export function parseManifest(value: unknown, label = "plugin.json"): PluginMani
       icon: text(progressRaw.icon, `${id} open.progress.icon`, /^[a-z][A-Za-z0-9]{0,63}$/),
     },
   };
+  if ((targetShape === "file") !== (open.picker === "file")) fail(`${id} open.picker disagrees with targetShape`);
+  if (targetShape === "directory" && sources.includes("localFile") && !sources.includes("localDirectory")) {
+    fail(`${id} directory recognition needs localDirectory for local access`);
+  }
   const nativeRaw = closedRecord(raw.native, `${id} native`, ["adapter"]);
   const manifest: PluginManifest = {
     id,
@@ -1000,11 +1033,11 @@ function renderDeclaration(manifest: PluginManifest): string {
   let output = `${HEADER}//\n// The \`${manifest.id}\` plugin's declaration, which \`${manifest.native.adapter}\` implements.\n\n`;
   output += "use std::sync::Arc;\n\n";
   output += "use prisena_format_plugin_contract::grpc_wire::OwnerReference;\n";
-  output += "use prisena_format_plugin_contract::{InspectionTargetShapeV1, OperationAuthorityKindV1, OperationClassV1, PlatformIdentity};\n";
+  output += `use prisena_format_plugin_contract::{InspectionTargetShapeV1, OperationAuthorityKindV1, OperationClassV1, PlatformIdentity${manifest.recognition.directory === null ? "" : ", RecognitionMarkerKindV1"}};\n`;
   output += `use prisena_format_worker_runtime::{AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext${projections.length > 0 ? ", RetainedProjectionRequest" : ""}};\n`;
   output += `use prisena_plugin_sdk::adapter::{DefaultFormatAdapter${engine === undefined ? "" : ", QueryTable, QueryTableRequest"}};\n`;
   output += "use prisena_plugin_sdk::catalog::AdapterContribution;\n";
-  output += `use prisena_plugin_sdk::plugin::{DeclaredFunction, ${manifest.querySettings.length > 0 ? "DeclaredQuerySetting, " : ""}PluginManifest, PluginRecognition, PluginSessions};\n`;
+  output += `use prisena_plugin_sdk::plugin::{DeclaredFunction, ${manifest.querySettings.length > 0 ? "DeclaredQuerySetting, " : ""}PluginManifest, PluginRecognition, ${manifest.recognition.directory === null ? "" : "PluginRecognitionMarker, "}PluginSessions};\n`;
   output += "use prisena_plugin_sdk::plugin_support::declared_contribution;\n";
   output += "use prisena_plugin_sdk::session_admission::SessionAdmission;\n\n";
   output += `/// The facts of \`${PLUGIN_ROOT}/${manifest.id}/plugin.json\` the Worker describes.\n`;
@@ -1017,6 +1050,7 @@ function renderDeclaration(manifest: PluginManifest): string {
     + `functions: &[${declared.map((item) => `DeclaredFunction { id: ${rustString(item.functionId)}, class: OperationClassV1::${upperCamel(item.functionClass)} }`).join(", ")}],\n`
     + `source_authorities: &[${manifest.sources.map((source) => `OperationAuthorityKindV1::${SOURCE_AUTHORITIES[source]}`).join(", ")}],\n`
     + "recognition: PluginRecognition {\n"
+    + `directory_markers: &[${manifest.recognition.directory?.markers.map((marker) => `PluginRecognitionMarker { path: ${rustString(marker.path)}, kind: RecognitionMarkerKindV1::${upperCamel(marker.kind)} }`).join(", ") ?? ""}],\n`
     + `extensions: &[${manifest.recognition.extensions.map(rustString).join(", ")}],\n`
     + `magic_start_hex: ${optional(magic.start)},\n`
     + `magic_end_hex: ${optional(magic.end)},\n`

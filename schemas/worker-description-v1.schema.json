@@ -2,6 +2,24 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
   "definitions": {
+    "DirectoryRecognitionV1": {
+      "additionalProperties": false,
+      "description": "Every marker must match; no wildcard, listing or payload read is implied.",
+      "properties": {
+        "markers": {
+          "items": {
+            "$ref": "#/definitions/RecognitionMarkerV1"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "markers"
+      ],
+      "type": "object"
+    },
     "InspectionTargetShapeV1": {
       "description": "Whether a plugin's Inspection target, and its generated output, is one file or one directory tree (`targetShape` in its manifest).",
       "enum": [
@@ -162,8 +180,16 @@
     },
     "PluginRecognitionV1": {
       "additionalProperties": false,
-      "description": "Offline file recognition a plugin manifest declares: a candidate file matches when its name ends with one extension (ASCII case-insensitive) and every declared magic matches its first or last bytes. With `magic_extensionless`, a local file whose name has no `.` (such as Hive's `000000_0`) matches on its declared magic alone.",
+      "description": "Offline file or directory recognition a plugin manifest declares. A file matches when its name ends with one extension (ASCII case-insensitive) and every declared magic matches its first or last bytes. With `magic_extensionless`, a local file whose name has no `.` (such as Hive's `000000_0`) matches on its declared magic alone.",
       "properties": {
+        "directory": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/DirectoryRecognitionV1"
+            }
+          ],
+          "description": "Literal AND predicates below a directory candidate, never table state."
+        },
         "extensions": {
           "items": {
             "type": "string"
@@ -181,9 +207,6 @@
           "type": "string"
         }
       },
-      "required": [
-        "extensions"
-      ],
       "type": "object"
     },
     "QueryEvidenceBindingV1": {
@@ -473,6 +496,31 @@
         "namedSource"
       ],
       "type": "string"
+    },
+    "RecognitionMarkerKindV1": {
+      "enum": [
+        "file",
+        "directory"
+      ],
+      "type": "string"
+    },
+    "RecognitionMarkerV1": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/definitions/RecognitionMarkerKindV1"
+        },
+        "path": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "path"
+      ],
+      "type": "object"
     },
     "WorkerPluginDescriptionV1": {
       "additionalProperties": false,

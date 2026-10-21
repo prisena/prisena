@@ -218,6 +218,8 @@ export function framedProjection(value: unknown): ArrayBuffer {
 }
 
 export interface FakeHostScript {
+  /** Delay or lose a reply after the native source was installed. */
+  afterSourceAccepted?(command: "accept_workspace_entry_source" | "reopen_session_source" | "accept_published_generation_output", openRequestId: string): Promise<void>;
   defaultPlugin?(): { pluginId: string; workerGroupId: string };
   workerBindings?: Record<string, { workerGroupId: string; entryReference: string; epochReference: string }>;
   /** The outcome of one dispatched Job, by the request the frontend sent. */
@@ -282,6 +284,7 @@ export function createFakeHost(script: FakeHostScript) {
   const calls: FakeHostCall[] = [];
   const jobs = new Map<string, FakeJob>();
   const openings = new Map<string, { sourceReference: string; operationKey: string; workerGroupId: string }>();
+  const sourceFences = new Set<string>();
   const sessionProviders = new Map<string, string>();
   const sessionAttachments = new Map<string, { worker: WorkerPresentationBinding; sourceReference: string }>();
   let sequence = 0;
@@ -301,6 +304,7 @@ export function createFakeHost(script: FakeHostScript) {
   }
 
   function acceptSource(openRequestId: string, operationKey: string, workerGroupId = "prisena.plugin.parquet.v1"): string {
+    if (sourceFences.has(openRequestId)) throw '{"code":"canceled","subject":"source-authority"}';
     if (openings.has(openRequestId)) throw '{"code":"requestConflict","subject":"source-authority"}';
     sources += 1;
     const sourceReference = `source-${String(sources).padStart(4, "0")}`;
@@ -371,7 +375,11 @@ export function createFakeHost(script: FakeHostScript) {
     calls.push({ command, args });
     const chunk = command === "fetch_format_job_result" ? request(args).evidenceChunk : undefined;
     if (typeof chunk === "number") await script.beforeEvidenceChunk?.(String(request(args).jobId), chunk);
-    return handle(command, args) as T;
+    const value = await handle(command, args);
+    if (command === "accept_workspace_entry_source" || command === "reopen_session_source" || command === "accept_published_generation_output") {
+      await script.afterSourceAccepted?.(command, String(request(args).openRequestId));
+    }
+    return value as T;
   };
 
   /** One chunk of a fetched result's segment, as the Host frames it. */
@@ -528,6 +536,15 @@ export function createFakeHost(script: FakeHostScript) {
         if (!script.projection) throw new Error("no projection scripted");
         return framedProjection(script.projection(String(r.operationKey), String(r.sessionHandle), r.privatePayload));
       }
+      case "cancel_local_open_source": {
+        const id = String(request(args).openRequestId);
+        // Prepared/dispatched Jobs own their source and use Job cancel/drain.
+        if ([...jobs.values()].some((job) => job.openRequestId === id)) return false;
+        const removed = openings.delete(id);
+        const alreadyFenced = sourceFences.has(id);
+        sourceFences.add(id);
+        return removed || !alreadyFenced;
+      }
       case "close_format_session":
         return true;
       case "read_session_presentation": {
@@ -543,13 +560,16 @@ export function createFakeHost(script: FakeHostScript) {
       }
       case "pick_local_open_source": {
         if (!script.command) throw new Error("no picker scripted");
-        const answer = script.command(command, args) as Record<string, unknown>;
-        if (answer.kind === "accepted") {
-          const r = request(args);
-          const keys = r.operationKeys as Record<string, string>;
-          acceptSource(String(r.openRequestId), keys[String(answer.formatId)] ?? "unknown", (r.workerGroupIds as Record<string, string> | undefined)?.[String(answer.formatId)]);
-        }
-        return answer;
+        return Promise.resolve(script.command(command, args)).then((value) => {
+          const answer = value as Record<string, unknown>;
+          if (answer.kind === "accepted") {
+            const r = request(args);
+            if (sourceFences.has(String(r.openRequestId))) return { kind: "canceled" };
+            const keys = r.operationKeys as Record<string, string>;
+            acceptSource(String(r.openRequestId), keys[String(answer.formatId)] ?? "unknown", (r.workerGroupIds as Record<string, string> | undefined)?.[String(answer.formatId)]);
+          }
+          return answer;
+        });
       }
       default:
         if (script.command) return script.command(command, args);
@@ -563,6 +583,7 @@ export function createFakeHost(script: FakeHostScript) {
     channel: (): FakeChannel => ({ onmessage() {} }),
     calls,
     jobs,
+    hasPendingSource: (openRequestId: string) => openings.has(openRequestId),
     commands: () => calls.map((call) => call.command),
     lastJob: () => [...jobs.values()].at(-1)!,
     /** The Job id of the next Job that reaches its scripted hold. */

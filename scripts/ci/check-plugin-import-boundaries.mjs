@@ -159,8 +159,8 @@ function frontendPlugins(root) {
     .filter(entry => entry.isDirectory())
     .map(entry => JSON.parse(readFileSync(join(directory, entry.name, 'plugin.json'), 'utf8')));
   if (manifests.length === 0) throw new Error('No plugin source manifests found');
-  const unknown = manifests.find(manifest => manifest.schemaVersion !== 'prisena-format-plugin-source-v9');
-  if (unknown) throw new Error(`${unknown.id} is not a prisena-format-plugin-source-v9 manifest`);
+  const unknown = manifests.find(manifest => manifest.schemaVersion !== 'prisena-format-plugin-source-v10');
+  if (unknown) throw new Error(`${unknown.id} is not a prisena-format-plugin-source-v10 manifest`);
   return manifests
     .filter(manifest => ['frontend', 'generator', 'messages'].some(part => (manifest[part] ?? null) !== null))
     .sort((a, b) => a.id.localeCompare(b.id));

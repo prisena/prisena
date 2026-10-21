@@ -282,9 +282,11 @@ impl OrcFunctions for OrcAdapter {
                 .unwrap_or_else(|| "ORC file".into()),
             source_path: local.path().display().to_string(),
             source_revision: local.source_revision(),
-            file_size: local.stamp().bytes,
-            modified_at: chrono::DateTime::<chrono::Utc>::from(local.modified())
-                .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            file_size: Some(local.stamp().bytes),
+            modified_at: Some(
+                chrono::DateTime::<chrono::Utc>::from(local.modified())
+                    .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            ),
             warnings: binding
                 .as_ref()
                 .err()

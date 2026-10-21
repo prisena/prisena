@@ -161,6 +161,7 @@ impl ServedPlugin {
                     prisena_format_plugin_contract::InspectionTargetShapeV1::File,
                     0,
                     prisena_format_plugin_contract::PluginRecognitionV1 {
+                        directory: None,
                         extensions: Vec::new(),
                         magic_start_hex: None,
                         magic_end_hex: None,

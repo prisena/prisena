@@ -964,8 +964,8 @@ pub(crate) fn document_overview(
         source_name: text_of(&overview.source_name),
         source_path: text_of(&overview.source_path),
         source_revision: text_of(&overview.source_revision),
-        file_size: overview.file_size,
-        modified_at: text_of(&overview.modified_at),
+        file_size: Some(overview.file_size),
+        modified_at: Some(text_of(&overview.modified_at)),
         warnings: overview
             .warnings
             .iter()

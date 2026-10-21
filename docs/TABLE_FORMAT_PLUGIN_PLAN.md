@@ -28,7 +28,7 @@ when a dependency, authority change or decoder warrants separate review.
 | --- | --- | --- | --- |
 | P0 | Scope decision, this plan and current-document routing | Facts, links, immutable ADR bodies, independent review, diff check | Merged [#693](https://github.com/prisena/prisena/pull/693) |
 | P1 | Independent exact-cohort dependency and semantic probes for both formats; historical local feature inventory | Locked tests and strict Clippy; DF55.1/Arrow59.3 graph; real snapshot/deletion/mapping tests; rejected capabilities recorded; application manifests unchanged | Merged [#694](https://github.com/prisena/prisena/pull/694) |
-| P2 | Generic directory recognition, bounded descriptor-relative member discovery, truthful table summary and confined source-access proof | Generated contracts; no-follow/traversal/FIFO/overflow/cancellation tests; real spawned confined Worker; all affected automated gates and native smoke | P2a affected native smoke verified in [#695](https://github.com/prisena/prisena/pull/695); remaining slices below |
+| P2 | Generic directory recognition, bounded descriptor-relative member discovery, truthful table summary and confined source-access proof | Generated contracts; no-follow/traversal/FIFO/overflow/cancellation tests; real spawned confined Worker; all affected automated gates and native smoke | P2a merged with affected native smoke verified in [#695](https://github.com/prisena/prisena/pull/695); P2b–d draft [#696](https://github.com/prisena/prisena/pull/696), combined gates pending |
 | P3 | Delta bounded log/checkpoint capture, immutable Version evidence, metadata-only generic plugin and development selection | Replay/extent/path/budget/source-change tests; paged Documents and real recordings; native Open/navigation | Planned |
 | P4 | Delta snapshot-correct Preview and Query, admitted local detail capabilities | Add/Remove, checkpoints, deletion vectors, mapping, partitions/schema evolution, fresh scans, SQL guard, exact Results/Plan/Profile, cancellation and revision fences; native smoke | Planned |
 | P5 | Iceberg bounded metadata/manifest capture, immutable Snapshot evidence, metadata-only generic plugin and selection | Snapshot/schema/spec IDs, manifests/entries/statuses, metrics/deletes/path/budget tests; real recordings and native Open/navigation | Planned |
@@ -65,14 +65,15 @@ No table plugin is advertised until its required slices pass.
 
 ## Source, evidence and implementation seams
 
-Current authority already represents `TableRoot` / `TableRootWithMetadata` and
-the runtime opens known relative members below a delivered directory FD. It
-does not yet offer bounded member listing or directory-marker recognition;
-current file suffix/magic rules cannot be relabeled as directory recognition.
-Iceberg may accept explicit metadata selection; directory selection must
-resolve a unique authoritative metadata candidate or fail with an actionable
-ambiguity error. Never infer authoritative latest metadata from an arbitrary
-lexicographic filename or directory timestamp.
+At the P1 baseline, native authority already represented `TableRoot` /
+`TableRootWithMetadata`, but bounded member discovery, directory recognition
+and explicit metadata selection were missing. P2a separately supplies confined
+member discovery; P2b–d implement literal directory-marker hints and an explicit
+root-plus-metadata native entry under ADR-0190. The execution ledger records
+remaining integrated/native gates; no table adapter is advertised by these
+prerequisites. Recognition does not select a Version or Snapshot. Iceberg's
+explicit metadata picker binds exactly the user's selection; no arbitrary
+lexicographic filename or directory timestamp chooses latest metadata.
 
 Prove member opening/listing in a spawned Seatbelt-confined Worker, including
 renamed roots, symlinked intermediates, escapes, special files and concurrent
@@ -82,11 +83,12 @@ Revision checks need positive and negative metadata observations and selected
 Version/Snapshot identity, not directory mtime alone. Bound before allocation,
 collection and decompression, with cancellation and deadlines throughout.
 
-The current Overview requires a numeric file size and the UI labels it as
-such. P2 must represent a directory target honestly with a generic summary
-contract, updating Rust-generated wire types and consumers together. Tables
-can state measured captured-metadata bytes and declared active-data bytes as
-separate, provenance-bearing facts; neither is a fabricated single-file size.
+P2c makes the common Overview file size and source modification time optional
+omitted facts, with Rust-generated schemas and validators. Known ordinary-file
+facts keep their JSON form; unknown facts are omitted from File/Run tooltips.
+Tables can state measured captured-metadata bytes and declared active-data
+bytes as separate, provenance-bearing facts; neither is a fabricated
+single-file size. Session opening time remains a separate publication fact.
 
 Each table leaf owns its format semantics. Each adapter owns its Document,
 Session and provider handoff through `prisena-plugin-sdk`; no second executor
@@ -102,6 +104,39 @@ generic limits. Preview stops incrementally at row/cell/payload limits; Query
 reserves working memory, uses fresh source-backed scans, drains readers and
 checks the frozen Revision before publishing. Feature/protocol refusal must
 remain distinguishable from source changes, cancellation and budget refusal.
+
+## Production parser admission after P1
+
+The exact-source preparation audit identified gates beyond P1's compatibility
+and logical-row tests. They are required work, not evidence of implemented
+application hardening:
+
+- Delta: preflight short inline and sparse/high-index DVs before decoding or
+  mask allocation; bound complete external DV objects, roaring structure and
+  row indices. Checkpoint/sidecar Parquet needs structural footer/count and
+  compressed/decoded Page/value gates before standard readers allocate.
+  Source-byte limits and Arrow batch size alone do not establish these bounds.
+- Iceberg: preflight metadata and embedded schema JSON before expansion, and
+  fully decode/preflight OCF structural records before official Manifest
+  collection. The exact Apache Avro route has an empty zstd-level metadata
+  indexing hazard and schema-driven Fixed/collection allocations. Its global
+  512 MiB guard is not a per-Job aggregate budget. Existing Avro `inspect`
+  seeks past payloads and cannot by itself prove datum admission.
+- Freeze the exact bytes that passed preflight. Every provider path, including
+  sidecars, deletes and CDF, must stay inside the admitted finite source
+  inventory. Delta's direct presigned-URL branches require explicit refusal;
+  a custom ObjectStore alone is insufficient. Prove Query-specific engine
+  settings and actual blocking/delete-task drain; Open settings, LIMIT and
+  dropping a future do not prove those properties.
+- Reuse of checked syntax or physical-file detail needs an explicit narrow
+  shared seam and source policy. Keep format semantics and UI in each plugin;
+  no hidden cross-plugin dependency, duplicate private decoder or V1 action
+  tree. CDF and child-file inspection remain P4/P7 reconciliation work.
+
+A bounded JSON-only metadata slice or restricted codec/feature subset may land
+as an intermediate stage. Name its exact refusals and remaining gates; it does
+not complete either read-only plugin. Adopted sources, hardening patches and
+concrete resource ceilings need their own reviewed implementation and evidence.
 
 ## Verification and merge discipline
 
@@ -248,3 +283,46 @@ or mark this goal complete while a required native gate remains outstanding.
   is claimed. Minimum native size was not achieved; P2a has no visual change
   and P7 keeps the real formats' minimum-window gate. This closes #695's
   affected native gate; final evidence review and exact-head merge follow.
+
+- The following P2b–d evidence was recorded on pre-rebase implementation
+  `8763232d` from P1 main. Its test counts do not verify the combined tree.
+
+- P2b–d preparation from P1 main adds source-v10 directory marker recognition,
+  optional omitted file facts and explicit root/metadata selection under
+  ADR-0190. Synthetic declarations exercise the generic path; no Delta/Iceberg
+  plugin or native table acceptance is claimed. Final integrated checks,
+  independent reviews and native acceptance remain pending.
+
+- P2b independent review found that a remote-only same-format rule could veto
+  local recognition. Local evaluation now filters every rule by its own local
+  Open authority before probing. Differing-rule symlink/FIFO regressions pass;
+  Host tests pass 74 tests (four existing ignored) and all-target strict Clippy.
+  Generator tests pass 13 tests / 248 assertions, import-boundary tests pass
+  18 tests, and plugin/mark generation plus engine-free Host graph gates pass.
+- P2c independent review found no remaining issue in omission/non-null/known-zero
+  facts, file producers, File/Run summaries, binding reuse or opening clocks.
+  Documentation review corrected baseline/current wording and checked 452 local
+  file links. P2d source cleanup and combined final/native gates remain pending.
+
+- P2d independent review corrected direct Explorer target-shape validation and
+  unified pre-dispatch source cancellation across chooser, Workspace, Open
+  Latest and published-output acquisition. New source commands use a live
+  native Window/existing-owner lookup under one registry lock. Review confirmed
+  bounded early-cancel/overflow/unique-ID semantics and found no remaining
+  source issue. This is a narrow source-entry repair, not global Window repair.
+- P2b–d ordinary verification passes: model/contract/Host/core/schema suites
+  total 402 passed / four ignored; Tauri lib 127 passed / four ignored; strict
+  all-target Clippy for these packages; 2,385 Bun tests; frontend build and
+  11 selections. The full Bun run first exposed an old Retry fixture with no
+  discovery Entry; adding the actual file Entry preserved its original reason
+  and the full rerun passed. Full post-integration workspace/Worker/spawned
+  checks, visual/native acceptance and merge remain pending. No actual table
+  plugin or completed read-only format is claimed by these prerequisites.
+
+- P2a merged as `a0a57593` in [#695](https://github.com/prisena/prisena/pull/695),
+  preserving the verified `2e84580f` source tree and its completed affected
+  native smoke. P2b–d draft [#696](https://github.com/prisena/prisena/pull/696)
+  now uses that main as its integration base. The historical results above
+  remain bound to their original implementations; combined automated and
+  native acceptance must be recorded at the rebased implementation before
+  this draft can merge.

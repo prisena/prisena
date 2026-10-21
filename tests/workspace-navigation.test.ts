@@ -56,7 +56,7 @@ function descriptor(id: string): DocumentPageDescriptor {
 
 describe("Workspace-owned navigation", () => {
   test("seeds one current anchor without making the seeded Run another visit", () => {
-    const state = createInspectorWorkspaceState(mockOverview, mockQueryRun);
+    const state = createInspectorWorkspaceState(mockOverview, mockQueryRun, [], "2026-10-22T00:00:00.000Z");
     expect(ids(state)).toEqual([mockOverview.sessionId]);
     expect(state.navigation.history.cursor).toBe(0);
     expect(Object.values(state.tabs).filter(tab => tab.kind === "run")).toHaveLength(1);

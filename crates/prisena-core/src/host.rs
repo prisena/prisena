@@ -4378,9 +4378,41 @@ impl Workbench {
         Ok(changed)
     }
 
+    /// A source with started dispatch belongs to the Job cancellation path.
+    pub fn opening_dispatch_started(
+        &self,
+        open_request_id: &str,
+    ) -> Result<bool, SelectedHostError> {
+        self.ensure_open()?;
+        Ok(lock(&self.state)?
+            .openings
+            .get(open_request_id)
+            .is_some_and(|opening| opening.prepared_sequence.is_some() || opening.job_id.is_some()))
+    }
+
+    /// Native chooser cancellation must not replace the Job cancel/drain path.
+    pub fn close_pending_opening(&self, open_request_id: &str) -> Result<bool, SelectedHostError> {
+        self.close_opening_impl(open_request_id, true)
+    }
+
     pub fn close_opening(&self, open_request_id: &str) -> Result<bool, SelectedHostError> {
+        self.close_opening_impl(open_request_id, false)
+    }
+
+    fn close_opening_impl(
+        &self,
+        open_request_id: &str,
+        pending_only: bool,
+    ) -> Result<bool, SelectedHostError> {
         let (opening, jobs) = {
             let mut state = lock(&self.state)?;
+            if pending_only
+                && state.openings.get(open_request_id).is_some_and(|opening| {
+                    opening.prepared_sequence.is_some() || opening.job_id.is_some()
+                })
+            {
+                return Ok(false);
+            }
             let Some(opening) = state.openings.remove(open_request_id) else {
                 return Ok(false);
             };
@@ -6783,6 +6815,61 @@ mod tests {
                 .unwrap_err();
             assert_eq!(error.subject, expected);
         }
+        let _ = workbench.shutdown();
+        let _ = worker.shutdown();
+        let _ = runtime.join();
+    }
+
+    #[test]
+    fn native_picker_disposal_never_removes_a_prepared_open_job() {
+        let registry = Arc::new(FormatWorkerRegistry::default());
+        let process = Arc::new(ProcessWorkbenchRuntime::new(Arc::clone(&registry)));
+        let workbench = process.create_workbench("picker-prepared-window").unwrap();
+        let path = std::env::current_exe().unwrap().canonicalize().unwrap();
+        workbench
+            .accept_local_source(
+                "lifecycle.open",
+                "picker-prepared-open",
+                LocalSourceSelection::StandaloneFile(&path),
+            )
+            .unwrap();
+        let (worker, runtime) = connected_worker("picker-prepared-worker", 1);
+        registry
+            .register_connection(
+                "test.parquet.worker".into(),
+                "picker-prepared-entry".into(),
+                "picker-prepared-epoch".into(),
+                Arc::clone(&worker),
+            )
+            .unwrap();
+        let sequence = workbench
+            .prepare_job(
+                "lifecycle.open",
+                &FormatJobTarget::Opening {
+                    open_request_id: "picker-prepared-open".into(),
+                },
+                PrivateFormatPayload::new(Vec::new()).unwrap(),
+                frozen_policy(),
+            )
+            .unwrap();
+        assert!(
+            !workbench
+                .close_pending_opening("picker-prepared-open")
+                .unwrap()
+        );
+        assert!(
+            lock(&workbench.state)
+                .unwrap()
+                .prepared
+                .contains_key(&sequence)
+        );
+        assert!(workbench.close_opening("picker-prepared-open").unwrap());
+        assert!(
+            !lock(&workbench.state)
+                .unwrap()
+                .prepared
+                .contains_key(&sequence)
+        );
         let _ = workbench.shutdown();
         let _ = worker.shutdown();
         let _ = runtime.join();

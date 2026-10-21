@@ -138,6 +138,8 @@ export function createInspectorWorkspaceState(
   initialRun?: QueryRun,
   /** Runs seeded after `initialRun`, in order, each as its Query settled. */
   furtherRuns: readonly SeededRun[] = [],
+  /** The seed publication time, independent of source filesystem facts. */
+  initialOpenedAt?: string,
 ): InspectorWorkspaceState {
   const empty: InspectorWorkspaceState = {
     navigation: EMPTY_WORKSPACE_NAVIGATION,
@@ -167,13 +169,14 @@ export function createInspectorWorkspaceState(
     runPage: DEFAULT_RUN_PAGE_CHOICE,
   };
   if (!initialOverview) return empty;
+  if (!initialOpenedAt) throw new Error("A seeded Session requires its opening time");
 
   const opened = inspectorWorkspaceReducer(empty, {
     type: "session/opened",
     placement: "current",
     session: {
       overview: initialOverview,
-      openedAt: initialOverview.modifiedAt,
+      openedAt: initialOpenedAt,
       queryDraft: initialRun?.sql ?? defaultQueryForOverview(initialOverview),
     },
   });

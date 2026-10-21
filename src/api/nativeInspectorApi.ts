@@ -10,6 +10,7 @@ import {
   formatIdOfFunction,
   isKnownFormatFunctionId,
   targetKindOfFormat,
+  selectedManifestForPlugin,
   type FormatId,
 } from "../formats/frontend/catalog";
 import type { QualifiedFunctionImplementation } from "../formats/frontend/directory";
@@ -51,6 +52,7 @@ import {
 } from "./decode";
 import {
   validateLocalOpenSourceResponse,
+  validateLocalOpenSourceCancelResponse,
   validateNewPluginOperationSelection,
   validatePickGenerationDirectoryResponse,
   validatePickWorkspaceRootResponse,
@@ -61,6 +63,7 @@ import type {
   DocumentBytesWindowV1,
   DocumentRowsRequestV1,
   LocalOpenSourceRequest,
+  LocalOpenSourceCancelRequest,
   LocalOpenSourceResponse,
   NewPluginOperationKind,
   OpenRootDisposition as WireOpenRootDisposition,
@@ -123,6 +126,7 @@ import { validateGenerationRequest } from "./generatorDecode";
 import type { GeneratorApi } from "./generatorApi";
 import { runTargetBindingForOverview } from "./runTargetBinding";
 import { decodeDocumentRowsPayload, decodeQueryRunPayload, queryRunFromPayload } from "./tabularPayload";
+import { workspaceSourcePlan } from "./localSourceSelection";
 import { DOCUMENT_BOUNDS, decodeDocumentBytesWindow, decodeOpenDocument } from "../formats/frontend/documentModel";
 
 /**
@@ -162,6 +166,8 @@ interface OpeningRecord {
   jobId: string | null;
   latest: FormatJobReading | null;
   cancelRequested: boolean;
+  sourceAcquisitionPending: boolean;
+  acceptedPendingSource: boolean;
   dispatchedAt: number | null;
   failure: string | null;
 }
@@ -252,6 +258,7 @@ function evidenceSink(reader: RunEvidenceReader): FormatEvidenceSink<RunEvidence
 interface WorkspaceCache {
   root: WorkspaceRoot;
   entries: Map<string, WorkspaceEntry>;
+  generation: number | null;
 }
 
 const OPEN_PHASES: Record<string, OpenAttemptPhase> = {
@@ -442,6 +449,8 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       jobId: null,
       latest: null,
       cancelRequested: false,
+      sourceAcquisitionPending: false,
+      acceptedPendingSource: false,
       dispatchedAt: null,
       failure: null,
     };
@@ -510,6 +519,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
           // A cancel asked for before the Host named the Job is sent now.
           onJob: (jobId) => {
             opening.jobId = jobId;
+            opening.acceptedPendingSource = false;
             opening.status = "running";
             if (opening.cancelRequested) {
               void cancelFormatJob(jobId, transport).catch(() => {
@@ -557,6 +567,9 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       opening.status = "succeeded";
       return overview;
     } catch (error) {
+      if (opening.acceptedPendingSource && opening.jobId === null) {
+        try { await disposePendingSource(opening); } catch { /* Window closure also retires native authority. */ }
+      }
       return settleOpening(opening, error);
     } finally {
       if (performanceContext) void flushPerformance();
@@ -640,19 +653,16 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     return { cache, entry };
   }
 
-  function workspaceSelection(rootId: string, entry: WorkspaceEntry): WorkspaceSourceSelection {
-    if (entry.structuralKind !== "file") throw new Error("A file format source must be a file");
-    return { kind: "standaloneFile", rootId, entryId: entry.entryId };
-  }
-
-  function rememberWorkspacePage(rootId: string, items: readonly WorkspaceEntry[]): void {
+  function rememberWorkspacePage(rootId: string, generation: number, items: readonly WorkspaceEntry[]): void {
     const cache = workspaces.get(rootId);
     if (!cache) return;
+    if (cache.generation !== null && generation < cache.generation) return;
+    if (cache.generation !== generation) { cache.entries.clear(); cache.generation = generation; }
     for (const item of items) cache.entries.set(item.entryId, item);
   }
 
   function rememberRoot(root: WorkspaceRoot): void {
-    if (!workspaces.has(root.rootId)) workspaces.set(root.rootId, { root, entries: new Map() });
+    if (!workspaces.has(root.rootId)) workspaces.set(root.rootId, { root, entries: new Map(), generation: null });
   }
 
   /** Decode one Root picker or Mounted Root reply, registering a caller-bound Root. */
@@ -914,11 +924,11 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       const opening = trackOpening(openRequestId, output.relativeDisplayPath.split("/").pop() ?? null);
       try {
         const impl = await selectOpenImplementation(opening, formatId);
-        await host("accept_published_generation_output", {
+        await acceptNativeSource(opening, () => host("accept_published_generation_output", {
           request: {
             operationKey: impl.operationKey, workerGroupId: impl.workerGroupId, outputReference: outputId, openRequestId,
           } satisfies PublishedGenerationOutputRequest,
-        });
+        }));
       } catch (error) {
         settleOpening(opening, error);
       }
@@ -940,6 +950,53 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     openGeneratedTarget: async () => { throw new Error("Generate is not in this application build"); },
     revealGenerationDirectory: async () => { throw new Error("Generate is not in this application build"); },
   };
+
+  async function disposePendingSource(opening: OpeningRecord): Promise<void> {
+    validateWire(await host<unknown>("cancel_local_open_source", {
+      request: { openRequestId: opening.openRequestId } satisfies LocalOpenSourceCancelRequest,
+    }), validateLocalOpenSourceCancelResponse, "Native source cancellation");
+    opening.acceptedPendingSource = false;
+  }
+
+  /** Acceptance may have installed a source even if its reply is lost or refused. */
+  async function acquiringNativeSource<T>(opening: OpeningRecord, acquire: () => Promise<T>): Promise<T> {
+    if (opening.cancelRequested) throw new FormatJobFailure("", "canceled", null);
+    opening.sourceAcquisitionPending = true;
+    try {
+      return await acquire();
+    } catch (error) {
+      try { await disposePendingSource(opening); } catch { /* Preserve the original refusal; owner close also fences acquisition. */ }
+      throw error;
+    } finally { opening.sourceAcquisitionPending = false; }
+  }
+
+  async function acceptNativeSource(opening: OpeningRecord, acquire: () => Promise<unknown>): Promise<void> {
+    await acquiringNativeSource(opening, async () => {
+      await acquire();
+      opening.acceptedPendingSource = true;
+      if (opening.cancelRequested) throw new FormatJobFailure("", "canceled", null);
+    });
+  }
+
+  async function chooseNativeSource(opening: OpeningRecord, request: LocalOpenSourceRequest): Promise<Extract<LocalOpenSourceResponse, { kind: "accepted" }> | null> {
+    return acquiringNativeSource(opening, async () => {
+      const raw = validateWire(await host<unknown>("pick_local_open_source", { request }),
+        validateLocalOpenSourceResponse, "Native source picker");
+      if (raw.kind === "canceled") { opening.status = "canceled"; return null; }
+      if (raw.kind === "notRecognized") throw new Error(`${raw.displayPath} is not a selected source`);
+      if (raw.kind === "unavailable") throw new Error(`${raw.displayPath} could not be read (${raw.code})`);
+      opening.acceptedPendingSource = true;
+      if (opening.cancelRequested) {
+        await disposePendingSource(opening);
+        opening.status = "canceled";
+        return null;
+      }
+      const expected = request.kind === "file" ? "standaloneFile"
+        : request.kind === "directory" ? "tableRoot" : "tableRootWithMetadata";
+      if (raw.selection !== expected) throw new Error("Native picker returned another source selection kind");
+      return raw;
+    });
+  }
 
   // -------------------------------------------------------------------------
   // The API
@@ -978,7 +1035,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         rootId,
         parentEntryId,
       );
-      rememberWorkspacePage(rootId, page.items);
+      rememberWorkspacePage(rootId, page.generation, page.items);
       return page;
     },
 
@@ -988,7 +1045,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         rootId,
         generation,
       );
-      rememberWorkspacePage(rootId, batch.items);
+      rememberWorkspacePage(rootId, batch.generation, batch.items);
       return batch;
     },
 
@@ -1020,7 +1077,14 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         chosen = await newImplementation(formatId, "open", workerGroupId);
         if (opening.cancelRequested) throw new FormatJobFailure("", "canceled", null);
       } catch (error) { settleOpening(opening, error); }
-      if (mode === "focusOrOpen") {
+      let plan: ReturnType<typeof workspaceSourcePlan>;
+      try {
+        const descriptor = dependencies.capabilities().forProvider(chosen).frontendModule(requiredTargetKind(formatId)).descriptor;
+        const manifest = selectedManifestForPlugin(descriptor.pluginId);
+        if (!manifest) throw new Error("The selected source plugin has no declaration");
+        plan = workspaceSourcePlan(rootId, entry, { targetShape: manifest.targetShape, picker: manifest.open.picker });
+      } catch (error) { settleOpening(opening, error); }
+      if (mode === "focusOrOpen" && plan.kind === "direct" && plan.mayFocus) {
         const matching = [...sessions.values()].filter((candidate) => (
           candidate.openedFrom?.rootId === rootId && candidate.openedFrom.entryId === entryId
           && candidate.worker.workerGroupId === chosen.workerGroupId
@@ -1034,13 +1098,27 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         }
       }
       try {
-        const selection = workspaceSelection(rootId, entry);
         opening.implementation = chosen;
-        await host("accept_workspace_entry_source", {
-          request: {
-            operationKey: chosen.operationKey, workerGroupId: chosen.workerGroupId, openRequestId, selection,
-          } satisfies WorkspaceSourceRequest,
-        });
+        if (plan.kind === "metadataPicker") {
+          if (cache.root.remote !== undefined || cache.generation === null) throw new Error("Metadata selection requires a listed local directory");
+          const accepted = await chooseNativeSource(opening, {
+            openRequestId, kind: "tableWithMetadata",
+            operationKeys: { [formatId]: chosen.operationKey }, workerGroupIds: { [formatId]: chosen.workerGroupId },
+            workspaceEntry: { rootId, entryId, generation: cache.generation },
+          });
+          if (accepted === null) throw new FormatJobFailure("", "canceled", null);
+          if (accepted.formatId !== formatId) {
+            await disposePendingSource(opening);
+            throw new Error("Native metadata picker returned another format");
+          }
+          opening.sourceName = accepted.displayName || null;
+        } else {
+          await acceptNativeSource(opening, () => host("accept_workspace_entry_source", {
+            request: {
+              operationKey: chosen.operationKey, workerGroupId: chosen.workerGroupId, openRequestId, selection: plan.selection,
+            } satisfies WorkspaceSourceRequest,
+          }));
+        }
       } catch (error) {
         settleOpening(opening, error);
       }
@@ -1050,7 +1128,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     /** One native picker, recognition and Open for the formats named. */
     async pickSource(
       openRequestId: string,
-      kind: "file" | "directory",
+      kind: LocalOpenSourceRequest["kind"],
       formats: readonly FormatId[],
       presentingWindow?: string,
       workerGroupId?: string,
@@ -1064,34 +1142,29 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
           opening.status = "canceled";
           return { canceled: true, file: null };
         }
-        const raw = validateWire(await host<unknown>("pick_local_open_source", {
-          request: {
-            openRequestId,
-            kind,
-            operationKeys: Object.fromEntries([...selections].map(([format, selected]) => [format, selected.operationKey])),
-            workerGroupIds: Object.fromEntries([...selections].map(([format, selected]) => [format, selected.workerGroupId])),
-            ...(presentingWindow === undefined ? {} : { presentingWindow }),
-          } satisfies LocalOpenSourceRequest,
-        }), validateLocalOpenSourceResponse, "Native source picker");
-        if (raw.kind === "canceled") {
-          opening.status = "canceled";
-          return { canceled: true, file: null };
-        }
-        if (raw.kind === "notRecognized") {
-          throw new Error(`${raw.displayPath} is not a ${formats.join("/")} source`);
-        }
-        if (raw.kind === "unavailable") {
-          throw new Error(`${raw.displayPath} could not be read (${raw.code})`);
-        }
+        const raw = await chooseNativeSource(opening, {
+          openRequestId, kind,
+          operationKeys: Object.fromEntries([...selections].map(([format, selected]) => [format, selected.operationKey])),
+          workerGroupIds: Object.fromEntries([...selections].map(([format, selected]) => [format, selected.workerGroupId])),
+          ...(presentingWindow === undefined ? {} : { presentingWindow }),
+        });
+        if (raw === null) return { canceled: true, file: null };
         accepted = raw;
       } catch (error) {
         settleOpening(opening, error);
       }
-      const formatId = builtFormat(accepted.formatId, "Picked source");
-      opening.implementation = selections.get(formatId) ?? null;
-      if (opening.implementation === null) throw new Error("The picker accepted an unselected format");
-      opening.sourceName = accepted.displayName || null;
-      return { canceled: false, file: await openTracked(opening, formatId) };
+      try {
+        const formatId = builtFormat(accepted.formatId, "Picked source");
+        opening.implementation = selections.get(formatId) ?? null;
+        if (opening.implementation === null) throw new Error("The picker accepted an unselected format");
+        opening.sourceName = accepted.displayName || null;
+        return { canceled: false, file: await openTracked(opening, formatId) };
+      } catch (error) {
+        if (opening.acceptedPendingSource && opening.jobId === null) {
+          try { await disposePendingSource(opening); } catch { /* Owner closure retires native authority. */ }
+        }
+        settleOpening(opening, error);
+      }
     },
 
     async openLatestRevision(sessionId: string, openRequestId: string): Promise<DocumentOverview> {
@@ -1099,9 +1172,9 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       const opening = trackOpening(openRequestId, owner.overview.sourceName);
       try {
         await selectOpenImplementation(opening, owner.formatId, owner.worker.workerGroupId);
-        await host("reopen_session_source", {
+        await acceptNativeSource(opening, () => host("reopen_session_source", {
           request: { sessionHandle: owner.handle, openRequestId } satisfies SessionSourceReopenRequest,
-        });
+        }));
       } catch (error) {
         settleOpening(opening, error);
       }
@@ -1127,6 +1200,9 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         return disposition === "notFound" || disposition === "unavailable" || disposition === "unspecified"
           ? "tooLate"
           : "accepted";
+      }
+      if (opening.sourceAcquisitionPending || opening.acceptedPendingSource) {
+        try { await disposePendingSource(opening); } catch { /* Retain intent; recheck after the chooser returns. */ }
       }
       // The Job is sent its cancel once the Host names it.
       return "accepted";

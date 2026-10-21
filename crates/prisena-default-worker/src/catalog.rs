@@ -476,6 +476,7 @@ mod tests {
         functions: &[GENERATE, QUERY, RECOGNIZE],
         source_authorities: &[OperationAuthorityKindV1::LocalFileRead],
         recognition: PluginRecognition {
+            directory_markers: &[],
             extensions: &[".parquet"],
             magic_start_hex: None,
             magic_end_hex: None,

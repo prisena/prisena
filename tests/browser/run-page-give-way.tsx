@@ -129,7 +129,7 @@ function binding(variant: Variant, shown: Shown): { session: InspectionSessionBi
   const tab: Extract<InspectionTabBinding, { kind: "run" }> = {
     sessionId: overview.sessionId, targetKind: overview.targetKind, sourceName: overview.sourceName,
     sourcePath: overview.sourcePath, sourceRevision: overview.sourceRevision, fileSize: overview.fileSize,
-    modifiedAt: overview.modifiedAt, openedAt: overview.modifiedAt, duplicateOrdinal: 1,
+    modifiedAt: overview.modifiedAt, openedAt: "2026-10-22T00:00:00.000Z", duplicateOrdinal: 1,
     presentation: { state: "live" }, resourceReport: "notReported", hasError: false, closing: false,
     tabId: `tab-${variant.key}`, kind: "run", route, runId: execution.runId, displayOrdinal: variant.ordinal,
     pinned: false, execution, producer, closeHeld: false,

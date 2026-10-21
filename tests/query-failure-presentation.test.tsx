@@ -65,7 +65,7 @@ test("a Query failure has one primary alert and no shell/Properties duplicate", 
 });
 
 test("the execution seam preserves structured Job failure fields through the reducer", async () => {
-  const ref = { current: createInspectorWorkspaceState({ ...mockOverview, sessionId: "source" }) };
+  const ref = { current: createInspectorWorkspaceState({ ...mockOverview, sessionId: "source" }, undefined, [], "2026-10-22T00:00:00.000Z") };
   const dispatch = (action: Parameters<typeof reduceWorkspaceAction>[1]) => {
     const next = reduceWorkspaceAction(ref.current, action);
     ref.current = next.state;
@@ -117,7 +117,7 @@ test("unknown codes keep today's sentence and raw code/subject", () => {
 });
 
 test("the next submission clears a refusal and keeps the earlier Run", () => {
-  let state = createInspectorWorkspaceState({ ...mockOverview, sessionId: "source" });
+  let state = createInspectorWorkspaceState({ ...mockOverview, sessionId: "source" }, undefined, [], "2026-10-22T00:00:00.000Z");
   state = completeRun(state, "source", { ...mockQueryRun, runId: "old" }, { attemptId: "attempt-old" });
   const older = Object.values(state.tabs).find((tab) => tab.kind === "run")!;
   state = failRun(submitRun(state, "source", { attemptId: "attempt-refused" }), "source", failure, { attemptId: "attempt-refused" });

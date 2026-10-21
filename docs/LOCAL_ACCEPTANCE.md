@@ -1271,3 +1271,38 @@ FD cleanup were observed through the native app. It does not establish table
 plugin semantics, the full historical GUI matrix or minimum-window acceptance;
 P2a changes no frontend/layout. [The migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md)
 retains the pending format and combined gates.
+
+## Table prerequisites P2b–d: automated verification, GUI pending (2026-10-22)
+
+This prerequisite slice adds generic source-v10 directory-marker recognition,
+optional file facts, explicit root/metadata selection and guarded native source
+acquisition. No current declaration exposes a directory target; this is not
+Delta/Iceberg native acceptance.
+
+The five guarded source/cancel commands require a currently registered native
+Window and an existing Workbench. Presence and owner lookup share the Host
+registry mutex; a stale queued invocation cannot lazily create a replacement
+owner. Unit regressions cover retirement/release/recreation, source shape,
+metadata containment/root replacement, pre-registration and in-flight cancel,
+failed preparation, bounded state and overflow refusal. Client tests cover
+accepted/lost/malformed replies and preserve prepared Job cancellation.
+
+The following automated results describe pre-rebase implementation `8763232d`
+from P1 main. They are historical evidence, not verification of the combined
+P2a/P2b–d tree.
+
+Automated verification passed: 402 tests across model/contract/Host/core/schema
+crates (four ignored), 127 Tauri library tests (four ignored), warnings-denied
+all-target Clippy for those packages, 2,385 Bun tests, frontend build and all
+11 bundle selections. Generated plugin/mark/import/engine-free Host gates pass.
+The Retry regression fixture now contains its actual file discovery Entry;
+production directory Opens keep their required fresh-selection behavior.
+
+P2a subsequently completed its affected native smoke and merged as `a0a57593`
+in [#695](https://github.com/prisena/prisena/pull/695), as recorded above. The
+P2b–d branch integrates against that verified main; draft
+[#696](https://github.com/prisena/prisena/pull/696) still requires combined
+workspace/Worker/spawned-process checks, browser/native regression and
+commit-bound acceptance. P3/P5 must subsequently prove the real table-specific
+native chooser, recognition and Document workflows. Neither these unit tests
+nor Browser Mock presentation closes those gates.

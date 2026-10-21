@@ -565,8 +565,8 @@ function WorkbenchTab({
         pinned ? t("run.pinned") : null,
         tab.sourcePath,
         fact("workspace.targetRevision", tab.sourceRevision),
-        fact("overview.fileSize", formats.bytes(tab.fileSize)),
-        fact("workspace.modifiedAt", formats.sourceDateTime(tab.modifiedAt)),
+        ...(tab.fileSize === undefined ? [] : [fact("overview.fileSize", formats.bytes(tab.fileSize))]),
+        ...(tab.modifiedAt === undefined ? [] : [fact("workspace.modifiedAt", formats.sourceDateTime(tab.modifiedAt))]),
         fact("workspace.openedAt", formats.sourceDateTime(tab.openedAt)),
       ].join("\n");
   return (

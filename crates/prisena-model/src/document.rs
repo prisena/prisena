@@ -1890,9 +1890,13 @@ pub struct DocumentOverviewV1 {
     pub source_path: String,
     #[schemars(regex = "STATEMENT_PATTERN", length(max = "MAX_TEXT_BYTES"))]
     pub source_revision: String,
-    pub file_size: u64,
+    /// The exact byte extent of a single file, absent for a table target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_size: Option<u64>,
+    /// Filesystem modification time when it describes this target itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(regex = "STATEMENT_PATTERN", length(max = "MAX_TEXT_BYTES"))]
-    pub modified_at: String,
+    pub modified_at: Option<String>,
     #[schemars(
         length(max = "MAX_WARNINGS"),
         inner(regex = "TEXT_PATTERN", length(max = "MAX_TEXT_BYTES"))
@@ -3273,14 +3277,21 @@ impl DocumentOverviewV1 {
             (&self.source_name, "source name"),
             (&self.source_path, "source path"),
             (&self.source_revision, "source revision"),
-            (&self.modified_at, "modified at"),
         ] {
             if value.is_empty() {
                 return Err(DocumentError::new("documentInvalidText", subject));
             }
             text(value, MAX_TEXT_BYTES, subject)?;
         }
-        exact_integer(self.file_size, "file size")?;
+        if let Some(value) = &self.modified_at {
+            if value.is_empty() {
+                return Err(DocumentError::new("documentInvalidText", "modified at"));
+            }
+            text(value, MAX_TEXT_BYTES, "modified at")?;
+        }
+        if let Some(value) = self.file_size {
+            exact_integer(value, "file size")?;
+        }
         limit(self.warnings.len(), MAX_WARNINGS, "overview warnings")?;
         self.warnings
             .iter()
@@ -4201,14 +4212,47 @@ mod tests {
     }
 
     #[test]
+    fn overview_file_facts_are_omitted_or_exact_without_changing_known_file_json() {
+        let mut overview: DocumentOverviewV1 = serde_json::from_value(serde_json::json!({
+            "sessionId": "session-table", "sourceName": "table", "sourcePath": "/tmp/table",
+            "sourceRevision": "snapshot-1", "warnings": [],
+        }))
+        .unwrap();
+        overview.validate().unwrap();
+        let omitted = serde_json::to_value(&overview).unwrap();
+        assert!(omitted.get("fileSize").is_none());
+        assert!(omitted.get("modifiedAt").is_none());
+        overview.file_size = Some(0);
+        overview.modified_at = Some("2026-10-22T00:00:00.000Z".into());
+        overview.validate().unwrap();
+        assert_eq!(
+            serde_json::to_value(&overview).unwrap(),
+            serde_json::json!({
+                "sessionId": "session-table", "sourceName": "table", "sourcePath": "/tmp/table",
+                "sourceRevision": "snapshot-1", "warnings": [], "fileSize": 0,
+                "modifiedAt": "2026-10-22T00:00:00.000Z",
+            })
+        );
+        overview.file_size = Some(MAX_EXACT_INTEGER);
+        overview.validate().unwrap();
+        overview.file_size = Some(MAX_EXACT_INTEGER + 1);
+        assert!(overview.validate().is_err());
+        overview.file_size = None;
+        overview.modified_at = Some(String::new());
+        assert!(overview.validate().is_err());
+        overview.modified_at = Some("t".repeat(MAX_TEXT_BYTES + 1));
+        assert!(overview.validate().is_err());
+    }
+
+    #[test]
     fn envelopes_check_their_versions_and_deferred_pages() {
         let overview = DocumentOverviewV1 {
             session_id: "session-1".into(),
             source_name: "a.csv".into(),
             source_path: "/tmp/a.csv".into(),
             source_revision: "rev·1".into(),
-            file_size: 47,
-            modified_at: "2026-09-27T00:00:00.000Z".into(),
+            file_size: Some(47),
+            modified_at: Some("2026-09-27T00:00:00.000Z".into()),
             warnings: Vec::new(),
             query_columns: vec!["id".into(), "address".into(), "address.city".into()],
             query_tables: vec![DocumentQueryTableV1 {

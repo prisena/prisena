@@ -435,6 +435,59 @@ impl FormatCapabilitySupervisor {
             })
     }
 
+    /// Admit a native picker shape against this exact described Open, without
+    /// starting its Worker or trusting a WebView-supplied source form.
+    pub fn validate_local_source_shape(
+        &self,
+        selection: &ValidatedOperationSelection,
+        shape: InspectionTargetShapeV1,
+    ) -> Result<(), AvailabilityError> {
+        use prisena_format_plugin_contract::OperationAuthorityKindV1;
+        let state = lock(&self.inner.state);
+        if state.stream_id != selection.stream_id
+            || state.stopping
+            || state.root_status != CapabilityDirectoryRootStatusV1::Ready
+        {
+            return Err(AvailabilityError::new(
+                AvailabilityErrorCode::SelectionMismatch,
+                "inventory",
+            ));
+        }
+        let entry = state
+            .entries
+            .iter()
+            .find(|entry| {
+                entry.entry_reference == selection.entry_reference
+                    && entry.provider_id.as_deref() == Some(selection.worker_group_id.as_str())
+                    && entry.operations.contains(&selection.operation)
+            })
+            .ok_or_else(|| {
+                AvailabilityError::new(AvailabilityErrorCode::SelectionMismatch, "operation")
+            })?;
+        let plugin = entry
+            .plugin
+            .as_ref()
+            .ok_or_else(|| AvailabilityError::new(AvailabilityErrorCode::Unavailable, "plugin"))?;
+        let authority = match shape {
+            InspectionTargetShapeV1::File => OperationAuthorityKindV1::LocalFileRead,
+            InspectionTargetShapeV1::Directory => OperationAuthorityKindV1::LocalDirectoryRead,
+        };
+        if plugin.target_shape != shape
+            || selection.class() != OperationClassV1::Open
+            || !plugin.operation_catalog.operations.iter().any(|operation| {
+                operation.operation_key == selection.operation_key()
+                    && operation.class == OperationClassV1::Open
+                    && operation.required_authority.contains(&authority)
+            })
+        {
+            return Err(AvailabilityError::new(
+                AvailabilityErrorCode::SelectionMismatch,
+                "source-shape",
+            ));
+        }
+        Ok(())
+    }
+
     fn resolve_selection(
         &self,
         provider: Option<&str>,
@@ -1264,6 +1317,44 @@ mod tests {
                 .recognize_relative(&root, Path::new("data.parquet")),
             RecognitionOutcome::Recognized { format_id, .. } if format_id == "parquet"
         ));
+    }
+
+    #[test]
+    fn native_picker_shape_belongs_to_the_exact_admitted_open_selection() {
+        let supervisor = supervisor_for(
+            Path::new("/fake/prisena-default-worker"),
+            vec![plugin_description("parquet")],
+            BUILD_ID,
+        );
+        let selection = supervisor
+            .resolve_operation_for_provider(PARQUET, "lifecycle.open")
+            .unwrap();
+        supervisor
+            .validate_local_source_shape(&selection, InspectionTargetShapeV1::File)
+            .unwrap();
+        assert!(
+            supervisor
+                .validate_local_source_shape(&selection, InspectionTargetShapeV1::Directory)
+                .is_err()
+        );
+        let other = supervisor_for(
+            Path::new("/fake/prisena-default-worker"),
+            vec![plugin_description("parquet")],
+            BUILD_ID,
+        );
+        assert!(
+            other
+                .validate_local_source_shape(&selection, InspectionTargetShapeV1::File)
+                .is_err()
+        );
+        let query = supervisor
+            .resolve_operation_for_provider(PARQUET, "lifecycle.query")
+            .unwrap();
+        assert!(
+            supervisor
+                .validate_local_source_shape(&query, InspectionTargetShapeV1::File)
+                .is_err()
+        );
     }
 
     #[test]

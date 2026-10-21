@@ -83,6 +83,7 @@ pub const MANIFEST: PluginManifest = PluginManifest {
         OperationAuthorityKindV1::RemoteRead,
     ],
     recognition: PluginRecognition {
+        directory_markers: &[],
         extensions: &[".parquet", ".pq"],
         magic_start_hex: Some("50415231"),
         magic_end_hex: Some("50415231"),

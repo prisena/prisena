@@ -21,7 +21,7 @@ const OPEN_FUNCTIONS = { "csvprobe.open": "open", "csvprobe.recognize": "control
 
 function manifest(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    schemaVersion: "prisena-format-plugin-source-v9",
+    schemaVersion: "prisena-format-plugin-source-v10",
     id: "csv-probe",
     formatId: "csvprobe",
     targetKind: "csvProbeFile",
@@ -82,7 +82,7 @@ describe("format-plugin generator", () => {
     expect(rejection(manifest({ frontendProfile: {} }))).toContain("unknown field frontendProfile");
     expect(rejection(manifest({ formatId: "csvProbe", functions: { "csvProbe.open": "open", "csvProbe.recognize": "control" } })))
       .toContain("lowercase alphanumeric");
-    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v8" }))).toContain("v9");
+    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v8" }))).toContain("v10");
     expect(rejection(manifest({ capabilities: [] }))).toContain("must include open");
     expect(rejection(manifest({ functions: { "csvprobe.open": "open" } }))).toContain("requires csvprobe.recognize");
     expect(rejection(manifest({ functions: { "csvprobe.open": "open", "other.recognize": "control" } })))
@@ -461,4 +461,47 @@ describe("format-plugin generator", () => {
       repository.close();
     }
   });
+  test("directory targets declare bounded literal AND markers and generic pickers", () => {
+    const directory = (recognition: unknown, overrides: Record<string, unknown> = {}) => manifest({
+      targetKind: "csvProbeTable", targetShape: "directory", sources: ["localDirectory"],
+      recognition, open: { ...manifest().open as object, picker: "directory" }, ...overrides,
+    });
+    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v9" }))).toContain("v10");
+    const recognition = { directory: { markers: [{ path: "meta", kind: "directory" }, { path: "meta/hint", kind: "file" }] } };
+    expect(parseManifest(directory(recognition)).recognition.directory?.markers).toHaveLength(2);
+    expect(parseManifest(directory(recognition, { open: { ...manifest().open as object, picker: "tableWithMetadata" } })).open.picker).toBe("tableWithMetadata");
+    expect(rejection(manifest({ recognition }))).toContain("directory target");
+    expect(rejection(directory({ extensions: [".csv"] }))).toContain("directory recognition");
+    expect(rejection(directory({ ...recognition, extensions: [] }))).toContain("no file rules");
+    expect(rejection(directory({ ...recognition, magic: {} }))).toContain("no file rules");
+    expect(rejection(directory({ directory: { markers: [] } }))).toContain("1–4");
+    expect(rejection(directory({ directory: { markers: Array.from({ length: 5 }, (_, index) => ({ path: `m${index}`, kind: "file" })) } }))).toContain("1–4");
+    expect(parseManifest(directory({ directory: { markers: Array.from({ length: 4 }, (_, index) => ({ path: `m${index}`, kind: "file" })) } })).recognition.directory?.markers).toHaveLength(4);
+    for (const path of ["", "/root", "../meta", "./meta", "a/../b", "a/./b", "a//b", "a/", "a\\b", "file:meta", "a\u0000b", "a/b/c/d/e", "x".repeat(129)]) {
+      expect(rejection(directory({ directory: { markers: [{ path, kind: "file" }] } }))).toContain("marker path");
+    }
+    const exact = ["a".repeat(128), "b".repeat(128), "c".repeat(128), "d".repeat(125)].join("/");
+    expect(new TextEncoder().encode(exact)).toHaveLength(512);
+    expect(parseManifest(directory({ directory: { markers: [{ path: exact, kind: "file" }] } }))).toBeDefined();
+    expect(rejection(directory({ directory: { markers: [{ path: `${exact}x`, kind: "file" }] } }))).toContain("marker path");
+    expect(parseManifest(directory({ directory: { markers: [{ path: "é".repeat(64), kind: "file" }] } }))).toBeDefined();
+    expect(rejection(directory({ directory: { markers: [{ path: "é".repeat(65), kind: "file" }] } }))).toContain("marker path");
+    expect(rejection(directory({ directory: { markers: [{ path: "meta", kind: "file" }, { path: "meta", kind: "directory" }] } }))).toContain("unique");
+    expect(rejection(directory({ directory: { markers: [{ path: "meta", kind: "link" }] } }))).toContain("marker kind");
+    expect(rejection(directory({ directory: { markers: [{ path: "meta", kind: "file", optional: true }] } }))).toContain("unknown field optional");
+    expect(rejection(directory(recognition, { sources: ["localFile"] }))).toContain("localDirectory");
+    expect(rejection(directory(recognition, { open: { ...manifest().open as object, picker: "file" } }))).toContain("targetShape");
+    // File plugins retain directory-member access, such as Parquet children.
+    expect(parseManifest(manifest({ sources: ["localFile", "localDirectory"] }))).toBeDefined();
+    const f = fixture([directory(recognition)]);
+    try {
+      const generated = renderOutputs(f.root);
+      const native = generated.find((file) => file.path.endsWith("declaration.generated.rs"))!.content;
+      expect(native).toContain("PluginRecognitionMarker");
+      expect(native).toMatch(/path: "meta",\s+kind: RecognitionMarkerKindV1::Directory/);
+      expect(native).toMatch(/path: "meta\/hint",\s+kind: RecognitionMarkerKindV1::File/);
+      expect(native).toContain("extensions: &[]");
+    } finally { f.close(); }
+  });
+
 });

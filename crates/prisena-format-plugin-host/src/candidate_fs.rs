@@ -12,6 +12,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path};
 
+use prisena_format_plugin_contract::RecognitionMarkerKindV1;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum FsErrorKind {
     InvalidRoot,
@@ -72,6 +74,62 @@ impl OpenedCandidate {
         } else {
             Err(FsError::kind(FsErrorKind::Changed))
         }
+    }
+}
+
+/// All opened parents/leaf stay observed until a marker predicate settles.
+pub(crate) struct MarkerProbe {
+    pub matched: bool,
+    observed: Vec<(File, ObjectStamp)>,
+    missing: Option<(usize, CString)>,
+}
+
+impl MarkerProbe {
+    pub(crate) fn verify_unchanged(&self) -> Result<(), FsError> {
+        for (descriptor, before) in &self.observed {
+            if object_stamp(descriptor)? != *before {
+                return Err(FsError::kind(FsErrorKind::Changed));
+            }
+        }
+        if let Some((parent, name)) = &self.missing
+            && marker_kind(self.observed[*parent].0.as_raw_fd(), name)?.is_some()
+        {
+            return Err(FsError::kind(FsErrorKind::Changed));
+        }
+        Ok(())
+    }
+}
+
+/// ENOENT alone proves a missing marker; wrong-type and I/O stay distinct.
+fn marker_kind(
+    parent: std::os::fd::RawFd,
+    name: &CStr,
+) -> Result<Option<RecognitionMarkerKindV1>, FsError> {
+    let mut metadata = std::mem::MaybeUninit::<libc::stat>::uninit();
+    if unsafe {
+        libc::fstatat(
+            parent,
+            name.as_ptr(),
+            metadata.as_mut_ptr(),
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    } < 0
+    {
+        let error = std::io::Error::last_os_error();
+        return if error.raw_os_error() == Some(libc::ENOENT) {
+            Ok(None)
+        } else {
+            Err(FsError::io(error))
+        };
+    }
+    let metadata = unsafe { metadata.assume_init() };
+    match metadata.st_mode & libc::S_IFMT as libc::mode_t {
+        value if value == libc::S_IFREG as libc::mode_t => Ok(Some(RecognitionMarkerKindV1::File)),
+        value if value == libc::S_IFDIR as libc::mode_t => {
+            Ok(Some(RecognitionMarkerKindV1::Directory))
+        }
+        value if value == libc::S_IFLNK as libc::mode_t => Err(FsError::kind(FsErrorKind::Symlink)),
+        _ => Err(FsError::kind(FsErrorKind::WrongType)),
     }
 }
 
@@ -137,6 +195,74 @@ impl SecureDirectory {
         Ok(Self {
             descriptor: current,
         })
+    }
+
+    pub(crate) fn probe_marker(
+        &self,
+        path: &Path,
+        expected: RecognitionMarkerKindV1,
+    ) -> Result<MarkerProbe, FsError> {
+        if !path
+            .to_str()
+            .is_some_and(crate::validation::valid_marker_path)
+        {
+            return Err(FsError::kind(FsErrorKind::InvalidRoot));
+        }
+        let root = self.descriptor.try_clone().map_err(FsError::io)?;
+        let before = object_stamp(&root)?;
+        let mut probe = MarkerProbe {
+            matched: false,
+            observed: vec![(root, before)],
+            missing: None,
+        };
+        let components = path.components().collect::<Vec<_>>();
+        for (index, component) in components.iter().enumerate() {
+            let Component::Normal(component) = component else {
+                return Err(FsError::kind(FsErrorKind::InvalidRoot));
+            };
+            let name = cstring(component).ok_or(FsError::kind(FsErrorKind::InvalidRoot))?;
+            let parent = probe.observed.len() - 1;
+            let Some(kind) = marker_kind(probe.observed[parent].0.as_raw_fd(), &name)? else {
+                probe.missing = Some((parent, name));
+                return Ok(probe);
+            };
+            let opened = unsafe {
+                libc::openat(
+                    probe.observed[parent].0.as_raw_fd(),
+                    name.as_ptr(),
+                    libc::O_RDONLY
+                        | libc::O_CLOEXEC
+                        | libc::O_NOFOLLOW
+                        | libc::O_NONBLOCK
+                        | if kind == RecognitionMarkerKindV1::Directory {
+                            libc::O_DIRECTORY
+                        } else {
+                            0
+                        },
+                )
+            };
+            if opened < 0 {
+                return Err(FsError::io(std::io::Error::last_os_error()));
+            }
+            let file = unsafe { File::from_raw_fd(opened) };
+            let metadata = file.metadata().map_err(FsError::io)?;
+            if !(metadata.is_file() || metadata.is_dir())
+                || metadata.is_dir() != (kind == RecognitionMarkerKindV1::Directory)
+            {
+                return Err(FsError::kind(FsErrorKind::Changed));
+            }
+            let before = object_stamp(&file)?;
+            probe.observed.push((file, before));
+            let last = index + 1 == components.len();
+            if last {
+                probe.matched = kind == expected;
+                return Ok(probe);
+            }
+            if kind != RecognitionMarkerKindV1::Directory {
+                return Ok(probe);
+            }
+        }
+        Ok(probe)
     }
 
     pub(crate) fn open_candidate_relative(
@@ -334,5 +460,111 @@ mod tests {
                 .kind,
             FsErrorKind::Symlink
         );
+    }
+
+    #[test]
+    fn marker_probes_keep_nested_positive_and_negative_parent_witnesses() {
+        use RecognitionMarkerKindV1::File;
+        let tree = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tree.path().join("a/b")).unwrap();
+        std::fs::write(tree.path().join("a/b/hint"), b"original").unwrap();
+        let root = SecureDirectory::open_root(tree.path()).unwrap();
+        let positive = root.probe_marker(Path::new("a/b/hint"), File).unwrap();
+        assert!(positive.matched);
+        positive.verify_unchanged().unwrap();
+        std::fs::write(tree.path().join("a/b/hint"), b"changed").unwrap();
+        assert_eq!(
+            positive.verify_unchanged().unwrap_err().kind,
+            FsErrorKind::Changed
+        );
+        let missing = root.probe_marker(Path::new("a/b/missing"), File).unwrap();
+        assert!(!missing.matched);
+        missing.verify_unchanged().unwrap();
+        std::fs::write(tree.path().join("a/b/missing"), b"late").unwrap();
+        assert_eq!(
+            missing.verify_unchanged().unwrap_err().kind,
+            FsErrorKind::Changed
+        );
+        // Only a nested parent changes; the top directory remains the same.
+        let top = object_stamp(&root.descriptor).unwrap();
+        let nested = root.probe_marker(Path::new("a/b/hint"), File).unwrap();
+        std::fs::rename(tree.path().join("a/b"), tree.path().join("a/old")).unwrap();
+        std::fs::create_dir(tree.path().join("a/b")).unwrap();
+        std::fs::write(tree.path().join("a/b/hint"), b"replacement").unwrap();
+        assert_eq!(object_stamp(&root.descriptor).unwrap(), top);
+        assert_eq!(
+            nested.verify_unchanged().unwrap_err().kind,
+            FsErrorKind::Changed
+        );
+    }
+
+    #[test]
+    fn marker_probes_distinguish_missing_wrong_type_and_unreadable_or_special_nodes() {
+        use RecognitionMarkerKindV1::{Directory, File};
+        use std::os::unix::fs::PermissionsExt;
+        let tree = tempfile::tempdir().unwrap();
+        std::fs::write(tree.path().join("hint"), b"data").unwrap();
+        let root = SecureDirectory::open_root(tree.path()).unwrap();
+        assert!(
+            !root
+                .probe_marker(Path::new("missing"), File)
+                .unwrap()
+                .matched
+        );
+        assert!(
+            !root
+                .probe_marker(Path::new("hint"), Directory)
+                .unwrap()
+                .matched
+        );
+        assert!(
+            !root
+                .probe_marker(Path::new("hint/child"), File)
+                .unwrap()
+                .matched
+        );
+        std::fs::create_dir(tree.path().join("denied")).unwrap();
+        std::fs::set_permissions(
+            tree.path().join("denied"),
+            std::fs::Permissions::from_mode(0o000),
+        )
+        .unwrap();
+        if unsafe { libc::geteuid() } != 0 {
+            assert!(root.probe_marker(Path::new("denied/hint"), File).is_err());
+        }
+        std::fs::set_permissions(
+            tree.path().join("denied"),
+            std::fs::Permissions::from_mode(0o700),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink("hint", tree.path().join("link")).unwrap();
+        assert!(matches!(
+            root.probe_marker(Path::new("link"), File),
+            Err(FsError {
+                kind: FsErrorKind::Symlink
+            })
+        ));
+        std::os::unix::fs::symlink("denied", tree.path().join("up")).unwrap();
+        assert!(matches!(
+            root.probe_marker(Path::new("up/hint"), File),
+            Err(FsError {
+                kind: FsErrorKind::Symlink
+            })
+        ));
+        let path = CString::new(tree.path().join("fifo").as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+        assert!(matches!(
+            root.probe_marker(Path::new("fifo"), File),
+            Err(FsError {
+                kind: FsErrorKind::WrongType
+            })
+        ));
+        let _socket = std::os::unix::net::UnixDatagram::bind(tree.path().join("socket")).unwrap();
+        assert!(matches!(
+            root.probe_marker(Path::new("socket"), File),
+            Err(FsError {
+                kind: FsErrorKind::WrongType
+            })
+        ));
     }
 }

@@ -4,13 +4,14 @@ use std::path::Path;
 use std::sync::Arc;
 
 use prisena_format_plugin_contract::{
-    MAX_MAGIC_PATTERN_BYTES, MAX_PATH_COMPONENT_BYTES, MAX_PATH_COMPONENTS,
-    MAX_RECOGNITION_BYTES_PER_CANDIDATE, MAX_RECOGNITION_EXTENSIONS, MAX_RELATIVE_PATH_BYTES,
-    PluginRecognitionV1, SourceMode, StartupAdmissionDiagnosticCode,
+    InspectionTargetShapeV1, MAX_MAGIC_PATTERN_BYTES, MAX_PATH_COMPONENT_BYTES,
+    MAX_PATH_COMPONENTS, MAX_RECOGNITION_BYTES_PER_CANDIDATE, MAX_RECOGNITION_EXTENSIONS,
+    MAX_RECOGNITION_MARKERS, MAX_RELATIVE_PATH_BYTES, PluginRecognitionV1, RecognitionMarkerV1,
+    SourceMode, StartupAdmissionDiagnosticCode,
 };
 
 use crate::candidate_fs::{FsErrorKind, OpenedCandidate, SecureDirectory, read_at};
-use crate::validation::{decode_hex, valid_extension};
+use crate::validation::{decode_hex, valid_extension, valid_marker_path};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RecognitionRejectionCode {
@@ -86,7 +87,7 @@ impl RecognitionCatalog {
         for entry in self
             .recognitions
             .iter()
-            .filter(|entry| entry.source_modes.contains(&mode))
+            .filter(|entry| entry.directory_markers.is_none() && entry.source_modes.contains(&mode))
         {
             extensions
                 .entry(entry.format_id.clone())
@@ -109,6 +110,7 @@ pub(crate) struct CompiledFormatRecognition {
     pub magic_start: Option<Vec<u8>>,
     pub magic_end: Option<Vec<u8>>,
     pub magic_extensionless: bool,
+    pub directory_markers: Option<Vec<RecognitionMarkerV1>>,
 }
 
 /// Compile the recognition a plugin's manifest declares. The rules never read
@@ -118,7 +120,42 @@ pub(crate) fn compile_plugin_recognition(
     format_id: &str,
     source_modes: Vec<SourceMode>,
     declaration: &PluginRecognitionV1,
+    target_shape: InspectionTargetShapeV1,
 ) -> Result<CompiledFormatRecognition, StartupAdmissionDiagnosticCode> {
+    if let Some(directory) = &declaration.directory {
+        if target_shape != InspectionTargetShapeV1::Directory
+            || !declaration.extensions.is_empty()
+            || declaration.magic_start_hex.is_some()
+            || declaration.magic_end_hex.is_some()
+            || declaration.magic_extensionless
+        {
+            return Err(StartupAdmissionDiagnosticCode::InvalidRecognitionRule);
+        }
+        if directory.markers.is_empty() {
+            return Err(StartupAdmissionDiagnosticCode::MissingRecognitionRule);
+        }
+        if directory.markers.len() > MAX_RECOGNITION_MARKERS {
+            return Err(StartupAdmissionDiagnosticCode::RecognitionBoundsExceeded);
+        }
+        let mut paths = BTreeSet::new();
+        for marker in &directory.markers {
+            if !valid_marker_path(&marker.path) || !paths.insert(marker.path.as_str()) {
+                return Err(StartupAdmissionDiagnosticCode::InvalidRecognitionRule);
+            }
+        }
+        return Ok(CompiledFormatRecognition {
+            format_id: format_id.to_owned(),
+            source_modes,
+            extensions: Vec::new(),
+            magic_start: None,
+            magic_end: None,
+            magic_extensionless: false,
+            directory_markers: Some(directory.markers.clone()),
+        });
+    }
+    if target_shape != InspectionTargetShapeV1::File {
+        return Err(StartupAdmissionDiagnosticCode::InvalidRecognitionRule);
+    }
     if declaration.extensions.is_empty() {
         return Err(StartupAdmissionDiagnosticCode::MissingRecognitionRule);
     }
@@ -160,6 +197,7 @@ pub(crate) fn compile_plugin_recognition(
         magic_start,
         magic_end,
         magic_extensionless: declaration.magic_extensionless,
+        directory_markers: None,
     })
 }
 
@@ -190,29 +228,36 @@ pub(crate) fn recognize(
         .unwrap_or_default()
         .to_ascii_lowercase();
     let mut matches = BTreeMap::<String, Vec<SourceMode>>::new();
-    if let OpenedCandidate::File {
-        descriptor, bytes, ..
-    } = &candidate
+    // Only a rule whose Open accepts local descriptors may probe this source.
+    // A remote-only peer's different rule cannot veto an eligible local match.
+    // Matching eligible rules still contribute every mode they themselves own.
+    for format in recognitions
+        .iter()
+        .filter(|entry| entry.source_modes.contains(&SourceMode::LocalFd))
     {
-        for format in recognitions {
-            match file_matches(format, descriptor, *bytes, &candidate_name) {
-                Ok(true) => {
-                    let modes = matches.entry(format.format_id.clone()).or_default();
-                    for mode in &format.source_modes {
-                        if !modes.contains(mode) {
-                            modes.push(*mode);
-                        }
-                    }
-                    modes.sort();
-                }
-                Ok(false) => {}
-                Err(code) => {
-                    return RecognitionOutcome::Rejected(RecognitionRejection { code });
-                }
+        let matched = match &candidate {
+            OpenedCandidate::File {
+                descriptor, bytes, ..
+            } if format.directory_markers.is_none() => {
+                file_matches(format, descriptor, *bytes, &candidate_name)
             }
+            OpenedCandidate::Directory { directory, .. } => directory_matches(format, directory),
+            _ => Ok(false),
+        };
+        match matched {
+            Ok(true) => {
+                let modes = matches.entry(format.format_id.clone()).or_default();
+                for mode in &format.source_modes {
+                    if !modes.contains(mode) {
+                        modes.push(*mode);
+                    }
+                }
+                modes.sort();
+            }
+            Ok(false) => {}
+            Err(code) => return RecognitionOutcome::Rejected(RecognitionRejection { code }),
         }
     }
-
     if let Err(error) = candidate.verify_unchanged() {
         return RecognitionOutcome::Rejected(RecognitionRejection {
             code: rejection_code(error.kind),
@@ -232,6 +277,33 @@ pub(crate) fn recognize(
             format_ids: matches.into_keys().collect(),
         },
     }
+}
+
+fn directory_matches(
+    format: &CompiledFormatRecognition,
+    directory: &SecureDirectory,
+) -> Result<bool, RecognitionRejectionCode> {
+    let Some(markers) = &format.directory_markers else {
+        return Ok(false);
+    };
+    let mut probes = Vec::with_capacity(markers.len());
+    let mut matched = true;
+    for marker in markers {
+        let probe = directory
+            .probe_marker(Path::new(&marker.path), marker.kind)
+            .map_err(|error| rejection_code(error.kind))?;
+        matched &= probe.matched;
+        probes.push(probe);
+        if !matched {
+            break;
+        }
+    }
+    for probe in probes {
+        probe
+            .verify_unchanged()
+            .map_err(|error| rejection_code(error.kind))?;
+    }
+    Ok(matched)
 }
 
 fn file_matches(
@@ -264,7 +336,14 @@ fn file_matches(
 }
 
 fn valid_candidate_relative_path(path: &Path) -> bool {
-    if path.is_absolute() || path.as_os_str().as_bytes().len() > MAX_RELATIVE_PATH_BYTES {
+    let bytes = path.as_os_str().as_bytes();
+    if bytes.is_empty()
+        || path.is_absolute()
+        || bytes.len() > MAX_RELATIVE_PATH_BYTES
+        || bytes
+            .split(|byte| *byte == b'/')
+            .any(|part| part.is_empty() || part == b"." || part == b"..")
+    {
         return false;
     }
     let mut count = 0usize;
@@ -300,6 +379,7 @@ mod tests {
 
     fn declaration() -> PluginRecognitionV1 {
         PluginRecognitionV1 {
+            directory: None,
             extensions: vec![".parquet".into(), ".pq".into()],
             magic_start_hex: Some("50415231".into()),
             magic_end_hex: Some("50415231".into()),
@@ -313,6 +393,7 @@ mod tests {
             "parquet",
             vec![SourceMode::LocalFd, SourceMode::RemoteProxy],
             &declaration(),
+            InspectionTargetShapeV1::File,
         )
         .unwrap();
         assert_eq!(compiled.extensions, [".parquet", ".pq"]);
@@ -361,6 +442,7 @@ mod tests {
                         magic_extensionless,
                         ..declaration()
                     },
+                    InspectionTargetShapeV1::File,
                 )
                 .unwrap(),
             ])
@@ -399,11 +481,13 @@ mod tests {
                 format,
                 vec![mode],
                 &PluginRecognitionV1 {
+                    directory: None,
                     extensions: vec![".bin".into()],
                     magic_start_hex: None,
                     magic_end_hex: None,
                     magic_extensionless: false,
                 },
+                InspectionTargetShapeV1::File,
             )
             .unwrap()
         };
@@ -413,6 +497,18 @@ mod tests {
         ]);
         assert!(matches!(
             peers.recognize_relative(&root, Path::new("data.bin")),
+            RecognitionOutcome::Recognized { source_modes, .. }
+                if source_modes == [SourceMode::LocalFd]
+        ));
+        assert_eq!(
+            peers.extensions_for_source_mode(SourceMode::RemoteProxy)["csvProbe"],
+            BTreeSet::from([".bin".to_owned()])
+        );
+        let mut both = plain("csvProbe", SourceMode::LocalFd);
+        both.source_modes.push(SourceMode::RemoteProxy);
+        let eligible = RecognitionCatalog::new(vec![plain("csvProbe", SourceMode::LocalFd), both]);
+        assert!(matches!(
+            eligible.recognize_relative(&root, Path::new("data.bin")),
             RecognitionOutcome::Recognized { source_modes, .. }
                 if source_modes == [SourceMode::LocalFd, SourceMode::RemoteProxy]
         ));
@@ -429,7 +525,13 @@ mod tests {
     #[test]
     fn recognition_compiler_rejects_invalid_rules_and_bounds() {
         let compile = |declaration: PluginRecognitionV1| {
-            compile_plugin_recognition("fixture", vec![SourceMode::LocalFd], &declaration).err()
+            compile_plugin_recognition(
+                "fixture",
+                vec![SourceMode::LocalFd],
+                &declaration,
+                InspectionTargetShapeV1::File,
+            )
+            .err()
         };
         let mut missing = declaration();
         missing.extensions.clear();
@@ -477,5 +579,249 @@ mod tests {
             compile(many),
             Some(StartupAdmissionDiagnosticCode::RecognitionBoundsExceeded)
         );
+    }
+
+    fn directory_declaration(
+        markers: &[(
+            &str,
+            prisena_format_plugin_contract::RecognitionMarkerKindV1,
+        )],
+    ) -> PluginRecognitionV1 {
+        PluginRecognitionV1 {
+            extensions: Vec::new(),
+            magic_start_hex: None,
+            magic_end_hex: None,
+            magic_extensionless: false,
+            directory: Some(prisena_format_plugin_contract::DirectoryRecognitionV1 {
+                markers: markers
+                    .iter()
+                    .map(|(path, kind)| RecognitionMarkerV1 {
+                        path: (*path).to_owned(),
+                        kind: *kind,
+                    })
+                    .collect(),
+            }),
+        }
+    }
+
+    #[test]
+    fn literal_directory_markers_are_all_required_without_reading_payloads() {
+        use prisena_format_plugin_contract::RecognitionMarkerKindV1::{Directory, File};
+        let tree = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tree.path().join("table/meta")).unwrap();
+        // Recognition must not parse the metadata's contents.
+        std::fs::write(tree.path().join("table/meta/hint"), b"not table metadata").unwrap();
+        let declaration = directory_declaration(&[("meta", Directory), ("meta/hint", File)]);
+        let compiled = compile_plugin_recognition(
+            "fixture",
+            vec![SourceMode::LocalFd],
+            &declaration,
+            InspectionTargetShapeV1::Directory,
+        )
+        .unwrap();
+        let catalog = RecognitionCatalog::new(vec![compiled]);
+        let root = RecognitionRoot::open_authorized(tree.path()).unwrap();
+        assert!(
+            matches!(catalog.recognize_relative(&root, Path::new("table")), RecognitionOutcome::Recognized { format_id, .. } if format_id == "fixture")
+        );
+        assert!(
+            catalog
+                .extensions_for_source_mode(SourceMode::LocalFd)
+                .is_empty()
+        );
+        std::fs::remove_file(tree.path().join("table/meta/hint")).unwrap();
+        assert_eq!(
+            catalog.recognize_relative(&root, Path::new("table")),
+            RecognitionOutcome::NotRecognized
+        );
+        std::fs::create_dir(tree.path().join("table/meta/hint")).unwrap();
+        assert_eq!(
+            catalog.recognize_relative(&root, Path::new("table")),
+            RecognitionOutcome::NotRecognized
+        );
+        for invalid in [
+            "./table",
+            "table/",
+            "table//meta",
+            "table/./meta",
+            "table/../table",
+        ] {
+            assert!(matches!(
+                catalog.recognize_relative(&root, Path::new(invalid)),
+                RecognitionOutcome::Rejected(RecognitionRejection {
+                    code: RecognitionRejectionCode::InvalidCandidatePath
+                })
+            ));
+        }
+    }
+
+    #[test]
+    fn directory_rules_retain_peer_mode_union_ambiguity_and_local_eligibility() {
+        use prisena_format_plugin_contract::RecognitionMarkerKindV1::Directory;
+        let tree = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tree.path().join("table/meta")).unwrap();
+        let root = RecognitionRoot::open_authorized(tree.path()).unwrap();
+        let rule = directory_declaration(&[("meta", Directory)]);
+        let compiled = |id: &str, modes| {
+            compile_plugin_recognition(id, modes, &rule, InspectionTargetShapeV1::Directory)
+                .unwrap()
+        };
+        let remote = compiled("fixture", vec![SourceMode::RemoteProxy]);
+        assert_eq!(
+            RecognitionCatalog::new(vec![remote.clone()])
+                .recognize_relative(&root, Path::new("table")),
+            RecognitionOutcome::NotRecognized
+        );
+        let local = compiled("fixture", vec![SourceMode::LocalFd]);
+        let peers = RecognitionCatalog::new(vec![remote.clone(), local.clone()]);
+        assert!(
+            matches!(peers.recognize_relative(&root, Path::new("table")), RecognitionOutcome::Recognized { source_modes, .. } if source_modes == [SourceMode::LocalFd])
+        );
+        let eligible = RecognitionCatalog::new(vec![
+            local.clone(),
+            compiled(
+                "fixture",
+                vec![SourceMode::LocalFd, SourceMode::RemoteProxy],
+            ),
+        ]);
+        assert!(
+            matches!(eligible.recognize_relative(&root, Path::new("table")), RecognitionOutcome::Recognized { source_modes, .. } if source_modes == [SourceMode::LocalFd, SourceMode::RemoteProxy])
+        );
+        assert!(
+            peers
+                .extensions_for_source_mode(SourceMode::RemoteProxy)
+                .is_empty()
+        );
+        let rivals =
+            RecognitionCatalog::new(vec![local, compiled("rival", vec![SourceMode::LocalFd])]);
+        assert!(
+            matches!(rivals.recognize_relative(&root, Path::new("table")), RecognitionOutcome::Ambiguous { format_ids } if format_ids == ["fixture", "rival"])
+        );
+    }
+
+    #[test]
+    fn remote_only_peer_markers_cannot_veto_a_valid_local_directory_match() {
+        use prisena_format_plugin_contract::RecognitionMarkerKindV1::{Directory, File};
+        use std::os::unix::ffi::OsStrExt;
+        let tree = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tree.path().join("table/meta")).unwrap();
+        std::fs::write(tree.path().join("outside"), b"not a local marker").unwrap();
+        std::os::unix::fs::symlink(
+            tree.path().join("outside"),
+            tree.path().join("table/meta/link"),
+        )
+        .unwrap();
+        let fifo =
+            std::ffi::CString::new(tree.path().join("table/meta/fifo").as_os_str().as_bytes())
+                .unwrap();
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        let local = compile_plugin_recognition(
+            "fixture",
+            vec![SourceMode::LocalFd],
+            &directory_declaration(&[("meta", Directory)]),
+            InspectionTargetShapeV1::Directory,
+        )
+        .unwrap();
+        let root = RecognitionRoot::open_authorized(tree.path()).unwrap();
+        for marker in ["meta/link", "meta/fifo"] {
+            let remote = compile_plugin_recognition(
+                "fixture",
+                vec![SourceMode::RemoteProxy],
+                &directory_declaration(&[(marker, File)]),
+                InspectionTargetShapeV1::Directory,
+            )
+            .unwrap();
+            let catalog = RecognitionCatalog::new(vec![remote, local.clone()]);
+            assert!(matches!(
+                catalog.recognize_relative(&root, Path::new("table")),
+                RecognitionOutcome::Recognized { source_modes, .. }
+                    if source_modes == [SourceMode::LocalFd]
+            ));
+        }
+    }
+
+    #[test]
+    fn marker_compilation_is_closed_shape_specific_and_bounded() {
+        use prisena_format_plugin_contract::RecognitionMarkerKindV1::{Directory, File};
+        let compile = |declaration: &PluginRecognitionV1| {
+            compile_plugin_recognition(
+                "fixture",
+                vec![SourceMode::LocalFd],
+                declaration,
+                InspectionTargetShapeV1::Directory,
+            )
+        };
+        let mut valid = directory_declaration(&[("meta", Directory)]);
+        assert!(compile(&valid).is_ok());
+        assert!(
+            compile_plugin_recognition(
+                "fixture",
+                vec![SourceMode::LocalFd],
+                &valid,
+                InspectionTargetShapeV1::File
+            )
+            .is_err()
+        );
+        assert!(compile(&declaration()).is_err());
+        valid.extensions.push(".x".into());
+        assert!(matches!(
+            compile(&valid),
+            Err(StartupAdmissionDiagnosticCode::InvalidRecognitionRule)
+        ));
+        valid.extensions.clear();
+        valid.magic_extensionless = true;
+        assert!(compile(&valid).is_err());
+        for path in [
+            "",
+            "/meta",
+            "a//b",
+            "a/./b",
+            "a/../b",
+            "a/",
+            "a\0b",
+            "a\\b",
+            "file:meta",
+            "a/b/c/d/e",
+            "\u{0085}",
+        ] {
+            assert!(
+                compile(&directory_declaration(&[(path, File)])).is_err(),
+                "{path:?}"
+            );
+        }
+        let names = (0..4).map(|index| format!("m{index}")).collect::<Vec<_>>();
+        let mut four = names
+            .iter()
+            .map(|name| (name.as_str(), File))
+            .collect::<Vec<_>>();
+        assert!(compile(&directory_declaration(&four)).is_ok());
+        four.push(("five", File));
+        assert!(matches!(
+            compile(&directory_declaration(&four)),
+            Err(StartupAdmissionDiagnosticCode::RecognitionBoundsExceeded)
+        ));
+        assert!(matches!(
+            compile(&directory_declaration(&[])),
+            Err(StartupAdmissionDiagnosticCode::MissingRecognitionRule)
+        ));
+        assert!(
+            compile(&directory_declaration(&[
+                ("meta", File),
+                ("meta", Directory)
+            ]))
+            .is_err()
+        );
+        let exact = [
+            "a".repeat(128),
+            "b".repeat(128),
+            "c".repeat(128),
+            "d".repeat(125),
+        ]
+        .join("/");
+        assert_eq!(exact.len(), 512);
+        assert!(compile(&directory_declaration(&[(&exact, File)])).is_ok());
+        assert!(compile(&directory_declaration(&[(&(exact + "x"), File)])).is_err());
+        assert!(compile(&directory_declaration(&[(&"é".repeat(64), File)])).is_ok());
+        assert!(compile(&directory_declaration(&[(&"é".repeat(65), File)])).is_err());
     }
 }

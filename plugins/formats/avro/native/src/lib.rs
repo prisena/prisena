@@ -277,9 +277,11 @@ impl AvroFunctions for AvroAdapter {
                 .unwrap_or_else(|| "Avro file".into()),
             source_path: local.path().display().to_string(),
             source_revision: local.source_revision(),
-            file_size: local.stamp().bytes,
-            modified_at: chrono::DateTime::<chrono::Utc>::from(local.modified())
-                .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            file_size: Some(local.stamp().bytes),
+            modified_at: Some(
+                chrono::DateTime::<chrono::Utc>::from(local.modified())
+                    .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            ),
             query_columns: row_schema
                 .as_ref()
                 .map_or_else(|_| Vec::new(), |schema| query_columns(schema)),

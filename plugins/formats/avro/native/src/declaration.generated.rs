@@ -59,6 +59,7 @@ pub const MANIFEST: PluginManifest = PluginManifest {
     ],
     source_authorities: &[OperationAuthorityKindV1::LocalFileRead],
     recognition: PluginRecognition {
+        directory_markers: &[],
         extensions: &[".avro"],
         magic_start_hex: Some("4f626a01"),
         magic_end_hex: None,

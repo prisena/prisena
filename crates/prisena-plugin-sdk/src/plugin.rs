@@ -9,8 +9,9 @@
 
 use prisena_format_plugin_contract::grpc_wire::OwnerReference;
 use prisena_format_plugin_contract::{
-    InspectionTargetKindV1, InspectionTargetShapeV1, OperationAuthorityKindV1, OperationClassV1,
-    PluginRecognitionV1, plugin_provider_id,
+    DirectoryRecognitionV1, InspectionTargetKindV1, InspectionTargetShapeV1,
+    OperationAuthorityKindV1, OperationClassV1, PluginRecognitionV1, RecognitionMarkerKindV1,
+    RecognitionMarkerV1, plugin_provider_id,
 };
 use prisena_format_worker_runtime::AdapterFailure;
 
@@ -21,14 +22,23 @@ pub struct DeclaredFunction {
     pub class: OperationClassV1,
 }
 
-/// Offline file recognition declared by a manifest; magic is lowercase hex.
+/// Offline recognition declared by a manifest; magic is lowercase hex and
+/// directory markers are literal AND predicates, with no payload parsing.
 #[derive(Clone, Copy, Debug)]
 pub struct PluginRecognition {
+    pub directory_markers: &'static [PluginRecognitionMarker],
     pub extensions: &'static [&'static str],
     pub magic_start_hex: Option<&'static str>,
     pub magic_end_hex: Option<&'static str>,
     /// The magic alone recognizes a local file whose name has no extension.
     pub magic_extensionless: bool,
+}
+
+/// One literal native declaration predicate below a directory candidate.
+#[derive(Clone, Copy, Debug)]
+pub struct PluginRecognitionMarker {
+    pub path: &'static str,
+    pub kind: RecognitionMarkerKindV1,
 }
 
 /// One Query setting a plugin adds to the engine's own: a switch the Host
@@ -82,6 +92,19 @@ impl PluginManifest {
 
     pub fn recognition(&self) -> PluginRecognitionV1 {
         PluginRecognitionV1 {
+            directory: (!self.recognition.directory_markers.is_empty()).then(|| {
+                DirectoryRecognitionV1 {
+                    markers: self
+                        .recognition
+                        .directory_markers
+                        .iter()
+                        .map(|marker| RecognitionMarkerV1 {
+                            path: marker.path.to_owned(),
+                            kind: marker.kind,
+                        })
+                        .collect(),
+                }
+            }),
             extensions: self
                 .recognition
                 .extensions

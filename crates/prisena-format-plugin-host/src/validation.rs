@@ -27,3 +27,21 @@ fn nibble(byte: u8) -> Option<u8> {
         _ => None,
     }
 }
+
+/// Literal recognition marker paths, distinct from source-member paths.
+pub(crate) fn valid_marker_path(value: &str) -> bool {
+    use prisena_format_plugin_contract::{
+        MAX_PATH_COMPONENT_BYTES, MAX_RECOGNITION_MARKER_DEPTH, MAX_RELATIVE_PATH_BYTES,
+    };
+    !value.is_empty()
+        && value.len() <= MAX_RELATIVE_PATH_BYTES
+        && !value
+            .chars()
+            .any(|character| character.is_control() || matches!(character, '\\' | ':'))
+        && value.split('/').count() <= MAX_RECOGNITION_MARKER_DEPTH
+        && value.split('/').all(|component| {
+            !component.is_empty()
+                && !matches!(component, "." | "..")
+                && component.len() <= MAX_PATH_COMPONENT_BYTES
+        })
+}

@@ -90,8 +90,18 @@ export function recordedOverview(
   );
 }
 
+/** Only the known file fixture requires facts that a generic table may omit. */
+type RecordedFileOverview = DocumentOverview & Required<Pick<DocumentOverview, "fileSize" | "modifiedAt">>;
+function hasRecordedFileFacts(overview: DocumentOverview): overview is RecordedFileOverview {
+  return overview.fileSize !== undefined && overview.modifiedAt !== undefined;
+}
+function recordedFileOverview(recorded: RecordedDocument, targetKind: TargetKind, sessionId: string): RecordedFileOverview {
+  const overview = recordedOverview(recorded, targetKind, sessionId);
+  if (!hasRecordedFileFacts(overview)) throw new Error("The recorded file fixture must state its file facts");
+  return overview;
+}
 /** The recorded Parquet Session every Workbench test seeds: `prisena-demo.parquet`. */
-export const mockOverview: DocumentOverview = recordedOverview(parquetDocument, "parquetFile", "session_local_01");
+export const mockOverview = recordedFileOverview(parquetDocument, "parquetFile", "session_local_01");
 
 /** The same recorded Session reached through a mounted object-store Root. */
 export const mockRemoteOverview: DocumentOverview = Object.freeze({

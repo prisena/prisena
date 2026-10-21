@@ -34,7 +34,7 @@ export function useWorkspaceReducer(
   const [workspace, reactDispatch] = useReducer(
     inspectorWorkspaceReducer,
     { initialOverview, initialRun, furtherRuns },
-    (seed) => createInspectorWorkspaceState(seed.initialOverview, seed.initialRun, seed.furtherRuns.map(seededRunOf)),
+    (seed) => createInspectorWorkspaceState(seed.initialOverview, seed.initialRun, seed.furtherRuns.map(seededRunOf), new Date().toISOString()),
   );
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;
