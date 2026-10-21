@@ -1,0 +1,26 @@
+[package]
+name = "prisena-avro"
+version = "0.1.0"
+description = "Bounded source-neutral Avro OCF inspection and checked Arrow row reading"
+authors = ["Prisena contributors"]
+edition = "2024"
+rust-version = "1.94"
+
+[features]
+test-support = ["dep:flate2"]
+
+[[example]]
+name = "generate_demo_avro"
+required-features = ["test-support"]
+
+[dependencies]
+arrow-avro = { version = "=59.3.0", default-features = false, features = ["deflate", "snappy", "zstd", "bzip2", "xz"] }
+arrow-array = "=59.3.0"
+arrow-schema = "=59.3.0"
+serde_json = "1"
+
+[dependencies.flate2]
+version = "1"
+optional = true
+default-features = false
+features = ["rust_backend"]

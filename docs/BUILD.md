@@ -24,6 +24,7 @@ Arrow/Parquet 60 is a separate, incompatible engine migration. See
 | `bun run format-host:check` | `cargo tree` proof that the Host reaches no engine, format, Worker runtime or helper on both macOS targets, and the schema export nothing beyond the Host's packages and the plugins' wire crates |
 | `bun run default-worker:check` | Worker feature surface, leaf closures and feature-selection tests/Clippy, alongside the standard workspace checks |
 | `bun run orc-source:check` | Read-only verification of the maintained ORC snapshot, immutable published archive, complete inventory and exact patch; requires Python 3 and the original Cargo archive (cached or passed with `--archive`) |
+| `bun run avro-source:check` | Read-only verification of the inventoried Arrow Avro source against its immutable published archive and exact patch |
 | `bun run wire:write` | Export `schemas/*.schema.json` from the Rust wire types (`cargo run -p prisena-schemas -- write`), then render `src/generated/wire/` (`scripts/generate-types.ts write`) |
 | `bun run wire:check` | Render both steps in memory and fail on any drift from the checked-in files |
 
@@ -42,6 +43,15 @@ admits only its checked synchronous reader. Run source verification and that
 harness when changing the snapshot or the metadata/row-reader handoff. The
 original archive's checksum and complete reproduction commands are in its
 [source guide](../third_party/orc-rust/README.prisena.md).
+
+[ADR-0187](decisions/0187-adopt-an-inventoried-checked-avro-reader.md) selects
+the inventoried `third_party/arrow-avro` 59.3.0 snapshot through the root Cargo
+patch. It preserves the published manifests and all existing resolved package
+versions. Only the synchronous OCF reader and five codec features are selected;
+async/object-store and reader-schema resolution are outside this contract.
+Run `bun run avro-source:check` and the independent locked `checks/` harness
+when changing this source; its [source guide](../third_party/arrow-avro/README.prisena.md)
+records archive identity, exact limits and commands.
 
 `tauri.conf.json` runs `bun run icon && bun run scripts/build-worker.ts && bun run dev:browser`
 before `tauri dev` and `bun run icon && bun run scripts/build-worker.ts --release --sidecar && bun run build`
@@ -100,6 +110,8 @@ read; the script also accepts `--config`. Both parse it with the one
 | `parquet-preview-no-query-development.json` | `parquet` without Query or Generate, plus `testControls` (Query compiled out, so the controls are too) |
 | `csv-development.json` | `parquet` and the `csv` document plugin, Query, Parquet Generate and `testControls` |
 | `orc-development.json` | `parquet` and the read-only `orc` plugin, Query, Parquet Generate and `testControls` |
+| `avro-development.json` | `parquet` and the read-only `avro` OCF plugin, Query, Parquet Generate and `testControls` |
+| `format-development.json` | `parquet`, `orc` and `avro`, Query, Parquet Generate and `testControls`; combined local acceptance |
 
 ```sh
 PRISENA_BUILD_CONFIG=build-configs/parquet-development.json bun run dev

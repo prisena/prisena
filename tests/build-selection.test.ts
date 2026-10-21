@@ -43,6 +43,24 @@ describe("build selection and the Query test controls", () => {
       .toEqual(frontendDefines(parseBuildSelection(config("default.json"), PLUGIN_MANIFESTS), PLUGIN_MANIFESTS));
   });
 
+  test("Avro is an explicit development selection using the shared Query and Parquet Generator", () => {
+    const selection = parseBuildSelection(config("avro-development.json"), PLUGIN_MANIFESTS);
+    expect(selection.plugins).toEqual(["parquet", "avro"]);
+    expect(workerFeatures(selection, PLUGIN_MANIFESTS))
+      .toEqual(["generate", "plugin-avro", "plugin-parquet", "query", "query-test-controls"]);
+    const defaults = parseBuildSelection(config("default.json"), PLUGIN_MANIFESTS);
+    expect(defaults.plugins).toEqual(["parquet"]);
+    expect(workerFeatures(defaults, PLUGIN_MANIFESTS)).not.toContain("plugin-avro");
+  });
+
+  test("the combined format development build compiles both readers through one shared Worker surface", () => {
+    const selection = parseBuildSelection(config("format-development.json"), PLUGIN_MANIFESTS);
+    expect(selection.plugins).toEqual(["parquet", "orc", "avro"]);
+    expect(workerFeatures(selection, PLUGIN_MANIFESTS))
+      .toEqual(["generate", "plugin-avro", "plugin-orc", "plugin-parquet", "query", "query-test-controls"]);
+    expect(selection.generate).toEqual(["parquet"]);
+  });
+
   test("a selection names only plugins that plugins/formats declares", () => {
     const raw = config("default.json");
     // `parquet-second` is a synthetic identity with no declaration.

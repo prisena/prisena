@@ -1,0 +1,134 @@
+{
+  "schemaVersion": "prisena-browser-mock-documents-v1",
+  "pluginId": "avro",
+  "source": "test-data/avro-demo-v1.avro",
+  "open": "open.json",
+  "classes": {
+    "avro.block-bytes": "liveRead",
+    "avro.blocks": "retainedProjection",
+    "avro.preview": "liveRead",
+    "avro.schema": "retainedProjection"
+  },
+  "projections": [
+    {
+      "functionId": "avro.schema",
+      "request": {
+        "section": "header"
+      },
+      "file": "projection-000.json"
+    },
+    {
+      "functionId": "avro.schema",
+      "request": {},
+      "file": "projection-001.json"
+    },
+    {
+      "functionId": "avro.blocks",
+      "request": {},
+      "file": "projection-002.json"
+    },
+    {
+      "functionId": "avro.blocks",
+      "request": {
+        "block": 0
+      },
+      "file": "projection-003.json"
+    },
+    {
+      "functionId": "avro.block-bytes",
+      "request": {
+        "block": 0,
+        "detail": true
+      },
+      "file": "projection-004.json"
+    },
+    {
+      "functionId": "avro.block-bytes",
+      "request": {
+        "request": {
+          "block": 0,
+          "view": "stored"
+        },
+        "window": 0
+      },
+      "file": "projection-005.json"
+    },
+    {
+      "functionId": "avro.blocks",
+      "request": {
+        "block": 1
+      },
+      "file": "projection-006.json"
+    },
+    {
+      "functionId": "avro.block-bytes",
+      "request": {
+        "block": 1,
+        "detail": true
+      },
+      "file": "projection-007.json"
+    },
+    {
+      "functionId": "avro.block-bytes",
+      "request": {
+        "request": {
+          "block": 1,
+          "view": "stored"
+        },
+        "window": 0
+      },
+      "file": "projection-008.json"
+    },
+    {
+      "functionId": "avro.blocks",
+      "request": {
+        "outline": true
+      },
+      "file": "projection-010.json"
+    },
+    {
+      "functionId": "avro.block-bytes",
+      "request": {
+        "request": {
+          "block": 0,
+          "view": "decoded"
+        },
+        "window": 0
+      },
+      "file": "projection-011.json"
+    },
+    {
+      "functionId": "avro.block-bytes",
+      "request": {
+        "request": {
+          "block": 1,
+          "view": "decoded"
+        },
+        "window": 0
+      },
+      "file": "projection-012.json"
+    }
+  ],
+  "rows": [
+    {
+      "functionId": "avro.preview",
+      "request": {},
+      "offset": 0,
+      "limit": 50,
+      "file": "rows-009.bin"
+    }
+  ],
+  "query": {
+    "sql": "SELECT * FROM data LIMIT 10",
+    "collect": {
+      "file": "query-run.bin",
+      "envelope": "query-envelope.json",
+      "evidence": "query-evidence.bin"
+    },
+    "off": {
+      "file": "query-off-run.bin",
+      "envelope": "query-off-envelope.json",
+      "evidence": "query-off-evidence.bin"
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "seedNote": "Prisena-authored green identity seed; no upstream brand-color claim.",
+  "geometryNote": "A container with a separate schema-bearing Header above serialized record Blocks. Independent 16px and 12px pixel grids; no Apache logo and no reuse of retired target.apache-avro.",
+  "decisions": [
+    "ADR-0098",
+    "ADR-0100",
+    "ADR-0106",
+    "ADR-0184"
+  ]
+}

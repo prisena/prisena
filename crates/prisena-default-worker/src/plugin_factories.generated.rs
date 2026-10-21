@@ -6,6 +6,11 @@
 
 /// Every plugin compiled into this Worker binary, in identity order.
 pub(crate) const COMPILED: &[crate::plugin::CompiledPlugin] = &[
+    #[cfg(feature = "plugin-avro")]
+    crate::plugin::CompiledPlugin {
+        manifest: prisena_plugin_avro::MANIFEST,
+        create: prisena_plugin_avro::create,
+    },
     #[cfg(feature = "plugin-csv")]
     crate::plugin::CompiledPlugin {
         manifest: prisena_plugin_csv::MANIFEST,

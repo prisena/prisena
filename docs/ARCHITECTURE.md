@@ -191,6 +191,18 @@ Revision before and after source reads and rendering. Details are ephemeral;
 they add no Session cache or Query-pool loan. Positions, stored statistics and
 bitmap populations do not claim row mapping, membership or usable indexes.
 
+The local Avro OCF adapter uses `prisena-avro` for bounded Header/schema/Block
+capture and the inventoried synchronous Arrow Avro reader for rows. Open skips
+stored payload while recording real framing/sync extents; retained projections
+perform no I/O. Named references remain graph edges and recursive schemas are
+metadata-only. Prefix Preview stops at its requested bound; a complete Query
+fails on the scan ceiling. Both use delivered readers with source/authority
+fences. SDK blocking producers reserve Query working components and drain before
+the final Revision check. Block detail reads bounded stored/decoded components
+and publishes 16 KiB byte windows in separate coordinate spaces, without record
+positions or Session decoded caches. [The plugin guide](PLUGINS.md#what-a-plugin-is)
+owns its exact source, schema, codec, batch and result ceilings.
+
 The Parquet leaf decodes raw Page headers through its private `page_header`
 module and exact `polars-parquet-format 0.1.0` (default features disabled;
 no Polars engine). The existing `parquet.pageHeaderBytes` source ceiling is

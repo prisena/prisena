@@ -1,0 +1,15 @@
+{
+  "id": "structure.record-block",
+  "namespace": "structure",
+  "meaning": "One framed physical Block of serialized records.",
+  "colorOwner": null,
+  "drawnFor": [
+    "avro.DataBlock"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

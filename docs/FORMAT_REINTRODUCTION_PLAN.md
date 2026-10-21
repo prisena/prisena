@@ -3,7 +3,8 @@
 Approved on 2026-10-21 by the repository owner's request to implement through
 incremental pull requests. [ADR-0184](decisions/0184-reintroduce-orc-and-avro-through-generic-plugins.md)
 owns the scope; [PLUGINS.md](PLUGINS.md) owns the implementation contracts.
-This is an execution ledger, not a claim that either format is supported yet.
+This is an execution ledger: implementation, automated checks and native
+acceptance are recorded separately below.
 
 ## Outcome and scope
 
@@ -33,9 +34,9 @@ pass, then start its dependent slice from the merged main branch.
 | P1 | Isolated dependency probes for both formats, exact-cohort read/Query evidence and comparison with archived hardening | Locked probe tests and Clippy; no application dependency or support claim; record any failed capability gate explicitly | Merged [#687](https://github.com/prisena/prisena/pull/687); row-reader admission gated |
 | P2 | ORC bounded local capture and metadata-only plugin: recognition, Overview, Schema, Stripe/Column/Stream pages and development selection | Parser/extent/budget/cancellation tests; generated/selection/conformance gates; full automated checks and native Open smoke | Merged [#688](https://github.com/prisena/prisena/pull/688) |
 | P3 | ORC bounded Preview and guarded Query through the shared runtime | Type/codec support matrix, source-change and failure tests, exact query results, native Preview/Query/Run smoke | Merged [#689](https://github.com/prisena/prisena/pull/689) |
-| P4 | ORC bounded Stream/index detail and Bytes pages, format marks, complete inspection presentation | Evidence/offset/codec bounds; light/dark/system and minimum-window smoke; native detail and cancellation smoke | Implemented and locally verified; PR pending |
-| P5 | Avro bounded Header/Writer Schema/Block capture and metadata-only plugin, development selection | Framing/sync/varint/schema/budget tests, generated/selection/conformance gates and native Open smoke | Pending P1 and P4 |
-| P6 | Avro bounded Preview, guarded Query and Block Bytes/detail | Exact/one-smaller codec ceilings, fragmented sync and first-error termination regressions, type support matrix, native Preview/Query/detail smoke | Pending P5 and decoder-safety gate |
+| P4 | ORC bounded Stream/index detail and Bytes pages, format marks, complete inspection presentation | Evidence/offset/codec bounds; light/dark/system and minimum-window smoke; native detail and cancellation smoke | Merged [#690](https://github.com/prisena/prisena/pull/690) |
+| P5 | Avro bounded Header/Writer Schema/Block capture and metadata-only plugin, development selection | Framing/sync/varint/schema/budget tests, generated/selection/conformance gates and native Open smoke | Implemented and locally verified with P6; PR pending |
+| P6 | Avro bounded Preview, guarded Query and Block Bytes/detail | Exact/one-smaller codec ceilings, fragmented sync and first-error termination regressions, type support matrix, native Preview/Query/detail smoke | Implemented and locally verified with P5; PR pending |
 | P7 | Both-format acceptance and current-document reconciliation | All selections pass; native acceptance tied to tested commits; default build remains Parquet; all outstanding limitations explicit | Pending P6 |
 
 ## Interfaces and page design
@@ -232,3 +233,79 @@ the next PR. Do not treat the absence of GitHub checks as passing evidence.
   positions check is Browser Mock presentation evidence; the native pass used
   a representative 1280×705 window. A complete native size/theme matrix remains
   outside this local pass, as in the main acceptance guide.
+
+- P4 merged as `18543f8f` in [PR #690](https://github.com/prisena/prisena/pull/690).
+  P5 and P6 are implemented together in the next reviewable slice: the same
+  bounded Header/schema handoff is needed for metadata admission and checked
+  row construction. Their decoder work was independently prepared and reviewed
+  before activation. This combines implementation stages without promoting
+  product scope or treating checks as native acceptance.
+- Avro activation uses the source policy of ADR-0187, adds only its leaf, native
+  declaration/feature and explicit development selections, and keeps every
+  existing resolved package version/source. The lock adds checked Arrow Avro
+  59.3.0 plus registry crc/crc-catalog/strum_macros, preserving the engine and
+  credential pins. The new 1,446-byte rich fixture is generated deterministically
+  by the leaf example; neither canonical Parquet nor original ORC changes.
+
+- Avro implementation commit `3f79cbc6` passes 1,088 workspace Rust tests
+  (22 ignored), strict workspace/all-target Clippy and Rust format. Its active
+  leaf/adapter have 21/15 tests; the independent checked source has 26 locked
+  regressions and strict Clippy. Offline verification covers 30 original files
+  and seven patched source files. All existing package identities/versions
+  remain unchanged. An independent integration/Host review and a separate
+  adapter/lifecycle/presentation review have no remaining actionable findings.
+- The Avro Host lane has six passing checks, including 1,025-row cross-batch
+  Preview/Query, source-change refusal with retained Schema, recursive-schema
+  metadata-only behavior and operation conformance. Its explicit real Worker
+  recorder produced 12 projections, one Preview window and Query collect/off
+  frames with all 15 columns. Independent frontend raw-Deflate comparison and
+  the actual grid readers verify stored/decoded Bytes, dense Union, nulls and
+  empty records. Final frontend suite: 2,367 passed, zero failed.
+- Frontend build and 11 selection profiles pass, including Avro alone, its
+  development selection, the combined selection and unchanged default Parquet.
+  The engine-free Host checks both macOS targets; 96 wire schemas/two generated
+  TypeScript outputs, ten plugin outputs, 114 marks and import boundaries pass.
+  All 18 Worker feature combinations and their strict Clippy pass. The selected
+  combined frontend contains no Browser Mock recordings. Browser presentation
+  at 400×270 reaches Block/Bytes pages; normal-size decoded Bytes shows 184
+  measured bytes in Payload offsets without file coordinates. This browser
+  evidence does not establish native integration. Existing macOS compact-unwind
+  linker and Vite bundle-size notices remain; native acceptance follows below.
+
+- Avro native acceptance on 2026-10-21 binds to `3f79cbc6`, in a freshly
+  built debug `Prisena.app` with `format-development.json` (Parquet/ORC/Avro).
+  A disposable 1,446-byte Deflate OCF opened with three declared records, two
+  Blocks and 26 writer-schema types. Header showed real codec/metadata/sync;
+  Writer Schema preserved logical types, both Union branches and the named
+  empty-record reference. Explicit Sample rows and `SELECT * FROM data ORDER BY id`
+  returned all 15 correct columns: Unicode text, nullable Boolean, decimal,
+  microsecond timestamp, date, binary/fixed/enum, array/map/nested record, dense
+  Union and empty/nullable empty records. The aggregate returned 3/6/−6,
+  self-join 12 and LIMIT id 1. The real aggregate Run offered four Plan phases
+  and 223 Profile observations on seven operators. DELETE failed; a held
+  Query canceled without Results and the next count returned 3.
+- Native Block #0 showed 174 stored bytes (three framing, 155 payload, 16 sync)
+  beginning `04 b6 02 5d…` at file offset 1,153, matching the fixture. Its
+  separately measured Deflate output had 184 bytes beginning `02 1e 72 6f…`
+  in Payload offsets, without file coordinates. Hex/Binary and Selected bytes
+  showed the same data. Dark, explicit Light and System appearances were
+  inspected and System restored. The native pass used representative windows;
+  the 400×270 check above is Browser Mock presentation, not native-size proof.
+  A complete native size/theme matrix remains outside this local pass.
+- In a fresh native Avro Session, appending one byte to only its disposable
+  file refused the first Block detail, explicit Preview and Query with
+  `sourceChanged (revision)`. Retained Writer Schema remained readable, and no
+  decoded-byte length was fabricated. Restoring bytes and Open Latest created
+  a different Revision and its count returned 3. That temporary Workspace
+  closed normally. A 1,025-row/205-Block Deflate source paged through windows
+  0–99, 100–199 and 200–204; aggregate returned 1,025/525,825. A fresh SQL scan
+  returned ids 1,023/1,024/1,025 with Union values `"choice-1023"`, `10240`,
+  `"choice-1025"` and correct empty/nullable empty records across the decoder's
+  batch boundary. Its Tabs/Sessions closed normally.
+- The same native application then opened the ORC index fixture: Preview
+  returned ids 1/2, UTF-8 Bloom detail decoded two entries and count/sum returned
+  2/3. Parquet retained automatic Preview and its count returned 6,000. All
+  three actual Workers were ready, System appearance was restored, and the app
+  quit through its normal command to retire the remaining Sessions/Workers.
+  These are local development checks, not signing/distribution, remote access
+  or default-product promotion. P7 reconciles the merged result next.

@@ -736,3 +736,17 @@ alternatives at 16px and 14px on 1x and 2x rasters.
 - Issues: map #202; #203–#206 closed; #207, #208, #212, #215, #217 open on the
   handoff; #209, #210, #211, #213, #214 and #216 are answered by the decisions
   and gates above and await the owner's closing note.
+
+
+### Returning Avro OCF marks (2026-10-21)
+
+`target.avro-file` is a fresh identity: a schema-bearing container above record
+Blocks, independently authored at 16px and 12px, with a Prisena-owned green
+seed. It makes no Apache logo or brand-color claim. `structure.ocf-header`
+(`avro.Header`, metadata inventory) and `structure.record-block`
+(`avro.DataBlock`, physical group) are fresh neutral silhouettes with no Color
+Owner. Workbench aliases are `avroFile`, `avroHeader` and `avroBlock`; only
+Blocks declare structural level `recordBlock` in palette slot one. Retired
+`target.apache-avro`, `structure.avro-header` and `structure.avro-block` remain
+tombstoned. The graph now contains 114 marks; generation supplies the exact
+light/dark contrast audit. These marks add no renderer or format switch.

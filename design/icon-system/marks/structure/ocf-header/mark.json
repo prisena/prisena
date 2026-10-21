@@ -1,0 +1,15 @@
+{
+  "id": "structure.ocf-header",
+  "namespace": "structure",
+  "meaning": "The stored Header of an Avro Object Container File.",
+  "colorOwner": null,
+  "drawnFor": [
+    "avro.Header"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

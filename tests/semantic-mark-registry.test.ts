@@ -167,13 +167,32 @@ describe("semantic mark registry", () => {
     // same agreement from the generated catalog. `structure.data-file` is
     // asked for by name alone (`dataFile`), so it claims no kind.
     const structure = SEMANTIC_MARKS.filter((m) => m.namespace === "structure");
-    expect(structure).toHaveLength(10);
+    expect(structure).toHaveLength(12);
     for (const mark of structure) {
       for (const identity of mark.drawnFor ?? []) {
         expect(STRUCTURE_MARK_BINDINGS.filter((b) => b.nativeKind === identity).map((b) => b.mark)).toContain(mark.id);
       }
     }
     expect(SEMANTIC_MARK_BY_ID["structure.data-file"]?.drawnFor ?? []).toEqual([]);
+  });
+
+  test("Avro OCF binds fresh target, Header and Data Block marks without reviving retired identities", () => {
+    expect(TARGET_MARK_BY_KIND["target.avro-file"]).toBe("target.avro-file");
+    expect(WORKBENCH_ICON_BINDINGS.avroFile).toBe("target.avro-file");
+    expect(WORKBENCH_ICON_BINDINGS.avroHeader).toBe("structure.ocf-header");
+    expect(WORKBENCH_ICON_BINDINGS.avroBlock).toBe("structure.record-block");
+    expect(STRUCTURE_MARK_BINDINGS.filter((binding) => binding.format === "avro"))
+      .toEqual([
+        { format: "avro", nativeKind: "avro.Header", role: "metadata-inventory", mark: "structure.ocf-header" },
+        { format: "avro", nativeKind: "avro.DataBlock", role: "physical-group", mark: "structure.record-block" },
+      ]);
+    expect(SEMANTIC_MARK_BY_ID["target.avro-file"].colorOwner).toBe("target.avro-file");
+    for (const id of ["structure.ocf-header", "structure.record-block"]) {
+      expect(SEMANTIC_MARK_BY_ID[id].colorOwner).toBeNull();
+    }
+    for (const id of ["target.apache-avro", "structure.avro-header", "structure.avro-block"]) {
+      expect(SEMANTIC_MARK_BY_ID[id]).toBeUndefined();
+    }
   });
 
   test("no format draws two of its own node kinds with one mark", () => {

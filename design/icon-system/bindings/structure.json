@@ -52,6 +52,18 @@
   },
   "bindings": [
     {
+      "format": "avro",
+      "nativeKind": "avro.Header",
+      "role": "metadata-inventory",
+      "mark": "structure.ocf-header"
+    },
+    {
+      "format": "avro",
+      "nativeKind": "avro.DataBlock",
+      "role": "physical-group",
+      "mark": "structure.record-block"
+    },
+    {
       "format": "orc",
       "nativeKind": "orc.Stream",
       "role": "stored-payload",

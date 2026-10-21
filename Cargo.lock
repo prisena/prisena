@@ -143,6 +143,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "arrow-avro"
+version = "59.3.0"
+dependencies = [
+ "arrow-array",
+ "arrow-buffer",
+ "arrow-schema",
+ "bytes",
+ "bzip2",
+ "crc",
+ "flate2",
+ "indexmap 2.14.0",
+ "liblzma",
+ "rand 0.9.5",
+ "serde",
+ "serde_json",
+ "snap",
+ "strum_macros",
+ "uuid",
+ "zstd",
+]
+
+[[package]]
 name = "arrow-buffer"
 version = "59.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -896,6 +918,21 @@ checksum = "8b2a41393f66f16b0823bb79094d54ac5fbd34ab292ddafb9a0456ac9f87d201"
 dependencies = [
  "libc",
 ]
+
+[[package]]
+name = "crc"
+version = "3.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5eb8a2a1cd12ab0d987a5d5e825195d372001a4094a0376319d5a0ad71c1ba0d"
+dependencies = [
+ "crc-catalog",
+]
+
+[[package]]
+name = "crc-catalog"
+version = "2.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "217698eaf96b4a3f0bc4f3662aaa55bdf913cd54d7204591faa790070c6d0853"
 
 [[package]]
 name = "crc32fast"
@@ -4264,6 +4301,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "prisena-avro"
+version = "0.1.0"
+dependencies = [
+ "arrow-array",
+ "arrow-avro",
+ "arrow-schema",
+ "flate2",
+ "serde_json",
+]
+
+[[package]]
 name = "prisena-capture"
 version = "0.1.0"
 dependencies = [
@@ -4334,12 +4382,14 @@ dependencies = [
  "datafusion",
  "futures-util",
  "libc",
+ "prisena-avro",
  "prisena-core",
  "prisena-format-plugin-contract",
  "prisena-format-plugin-host",
  "prisena-format-worker-runtime",
  "prisena-generator",
  "prisena-model",
+ "prisena-plugin-avro",
  "prisena-plugin-csv",
  "prisena-plugin-orc",
  "prisena-plugin-parquet",
@@ -4460,6 +4510,22 @@ dependencies = [
  "polars-parquet-format",
  "prisena-model",
  "prisena-plugin-parquet-wire",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "prisena-plugin-avro"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "datafusion",
+ "prisena-avro",
+ "prisena-format-plugin-contract",
+ "prisena-format-worker-runtime",
+ "prisena-model",
+ "prisena-plugin-sdk",
  "serde",
  "serde_json",
  "tokio",
@@ -5775,6 +5841,18 @@ name = "strsim"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
+
+[[package]]
+name = "strum_macros"
+version = "0.28.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ab85eea0270ee17587ed4156089e10b9e6880ee688791d45a905f5b1ca36f664"
+dependencies = [
+ "heck 0.5.0",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "subtle"

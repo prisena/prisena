@@ -1,0 +1,21 @@
+[package]
+name = "prisena-checked-arrow-avro-tests"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+arrow-avro = { path = "..", default-features = false, features = ["deflate", "snappy", "zstd", "bzip2", "xz"] }
+arrow-array = "=59.3.0"
+arrow-schema = "=59.3.0"
+arrow-buffer = "=59.3.0"
+arrow-data = "=59.3.0"
+
+zstd = { version = "0.13", default-features = false }
+xz = { package = "liblzma", version = "0.4", default-features = false }
+crc = "3"
+
+[profile.dev]
+debug = 1

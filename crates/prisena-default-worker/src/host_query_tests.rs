@@ -49,6 +49,10 @@ mod query_resource_tests;
 mod operation_conformance;
 mod spawned_worker;
 
+#[cfg(feature = "plugin-avro")]
+#[path = "host_query_tests/avro_host_tests.rs"]
+mod avro_documents;
+
 #[cfg(all(feature = "plugin-parquet", feature = "query"))]
 #[path = "host_runtime_probes.rs"]
 mod runtime_probes;
@@ -1644,15 +1648,39 @@ struct OutcomeStatements {
 ///   --features plugin-parquet,query record_browser_mock_payloads -- --ignored
 /// cargo test -p prisena-default-worker --lib --no-default-features \
 ///   --features plugin-csv,query record_browser_mock_payloads -- --ignored
+/// cargo test -p prisena-default-worker --lib --no-default-features \
+///   --features plugin-avro,query record_browser_mock_payloads -- --ignored
 /// ```
 #[cfg(any(
     feature = "plugin-parquet",
     feature = "plugin-csv",
-    feature = "plugin-orc"
+    feature = "plugin-orc",
+    feature = "plugin-avro"
 ))]
 #[test]
 #[ignore = "writes test-data/mock; run explicitly to re-record the Browser Mock fixtures"]
 fn record_browser_mock_payloads() {
+    #[cfg(feature = "plugin-avro")]
+    record_document_payloads(
+        "avro",
+        "avro.open.v1",
+        "avro-demo-v1.avro",
+        "SELECT * FROM data LIMIT 10",
+        None,
+        |recorder| {
+            // A completed detail embeds its first byte windows. Also record
+            // the actual lazy reads so the full-bleed Bytes route can request
+            // either original framing or the derived decoded payload.
+            for block in [0, 1] {
+                for view in ["stored", "decoded"] {
+                    recorder.project(&prisena_model::document::OperationRef::with_request(
+                        "avro.block-bytes",
+                        serde_json::json!({"request":{"block":block,"view":view},"window":0}),
+                    ));
+                }
+            }
+        },
+    );
     #[cfg(feature = "plugin-orc")]
     record_document_payloads(
         "orc",
