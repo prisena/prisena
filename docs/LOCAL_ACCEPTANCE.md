@@ -1,6 +1,6 @@
 # Local Acceptance
 
-Last reconciled: 2026-10-10. Acceptance binds to a Git commit, not a receipt
+Last reconciled: 2026-10-21. Acceptance binds to a Git commit, not a receipt
 ([ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 removed the receipt/package admission system on 2026-09-26). Editing this page
 does not perform another acceptance run.
