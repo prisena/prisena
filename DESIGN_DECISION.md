@@ -122,6 +122,7 @@ successor notes above and the owning contract before applying an older clause.
 
 ### Foundation, scope, dependencies and build
 
+- [ADR-0186: Adopt an inventoried checked ORC reader](docs/decisions/0186-adopt-an-inventoried-checked-orc-reader.md)
 - [ADR-0185: Use published ORC declarations behind bounded capture](docs/decisions/0185-use-published-orc-declarations-behind-bounded-capture.md)
 - [ADR-0184: Reintroduce local read-only ORC and Avro through generic plugins](docs/decisions/0184-reintroduce-orc-and-avro-through-generic-plugins.md)
 - [ADR-0001: Use Tauri with a Rust-native data implementation](docs/decisions/0001-tauri-rust-react.md)
@@ -273,7 +274,7 @@ successor notes above and the owning contract before applying an older clause.
 
 ## Record policy
 
-New records continue after **ADR-0185**; archived numbers remain reserved.
+New records continue after **ADR-0186**; archived numbers remain reserved.
 [The domain documentation policy](docs/agents/domain.md#when-to-write-a-decision-record)
 owns the criteria for new records, immutable bodies and selective archival.
 Current behavior belongs in its owning guide, with UI/copy/presentation changes

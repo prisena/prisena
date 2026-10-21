@@ -46,6 +46,7 @@ vite.config.*.timestamp-*
 /src-tauri/gen/
 /src-tauri/target/
 /spikes/*/target/
+/third_party/*/checks/target/
 # Compiled icon resources; the editable Icon Composer document lives beside it.
 /src-tauri/icons/
 # The Worker sidecar staged by `scripts/build-worker.ts --sidecar` for bundling.

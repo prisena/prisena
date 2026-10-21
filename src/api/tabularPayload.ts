@@ -168,7 +168,12 @@ function decodeTabularFrameWithTiming(
   }
   let table: Table;
   try {
-    table = measurePhase(tabularTiming, () => tableFromIPC(body));
+    // Arrow's FlatBuffer/vector typed arrays require 8-byte-aligned backing
+    // offsets. The variable-length frame header can leave this view unaligned.
+    // Copy only then, after the frame/header/body bounds above have passed.
+    table = measurePhase(tabularTiming, () => tableFromIPC(
+      body.byteOffset % 8 === 0 ? body : new Uint8Array(body),
+    ));
   } catch {
     fail("body is not an Arrow IPC stream");
   }

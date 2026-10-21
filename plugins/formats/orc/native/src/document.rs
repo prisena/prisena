@@ -340,6 +340,17 @@ pub(super) fn open(session: &OrcSession, overview: &DocumentOverviewV1) -> Inspe
             tool: None, icon: None, scope: Some("Stripe picture".into()), tone: None, provenance: None,
         });
     }
+    if session.binding.is_ok() {
+        blocks.push(Block::Rows {
+            title: Some("Rows".into()),
+            operation: operation("preview", json!({})),
+            columns_hint: None,
+            tool: Some(BlockTool::Preview),
+            icon: Some("preview".into()),
+            tone: None,
+            provenance: None,
+        });
+    }
     let schema = descriptor(
         "schema",
         "Schema",
@@ -881,7 +892,7 @@ pub(super) fn stream(
                         key("Compression", text(&session.inspection.compression)),
                         key(
                             "Decoded entries",
-                            Value::absent("row and index decoding is not admitted"),
+                            Value::absent("Stream entries are not decoded on this page"),
                         ),
                     ],
                     BYTES,

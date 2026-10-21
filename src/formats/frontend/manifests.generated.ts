@@ -139,11 +139,15 @@ export const PLUGIN_MANIFEST_ORC = Object.freeze({
   "targetShape": "file",
   "capabilities": [
     "open",
-    "metadataPreview"
+    "metadataPreview",
+    "dataPreview",
+    "query"
   ],
   "functions": [
     "orc.columns",
     "orc.open",
+    "orc.preview",
+    "orc.query",
     "orc.recognize",
     "orc.schema",
     "orc.stream-bytes",

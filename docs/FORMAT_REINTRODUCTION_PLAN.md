@@ -31,8 +31,8 @@ pass, then start its dependent slice from the merged main branch.
 | --- | --- | --- | --- |
 | P0 | Scope decision, this plan and current-document routing | Review facts, relative links, immutable ADR bodies and `git diff --check` | Merged [#686](https://github.com/prisena/prisena/pull/686) |
 | P1 | Isolated dependency probes for both formats, exact-cohort read/Query evidence and comparison with archived hardening | Locked probe tests and Clippy; no application dependency or support claim; record any failed capability gate explicitly | Merged [#687](https://github.com/prisena/prisena/pull/687); row-reader admission gated |
-| P2 | ORC bounded local capture and metadata-only plugin: recognition, Overview, Schema, Stripe/Column/Stream pages and development selection | Parser/extent/budget/cancellation tests; generated/selection/conformance gates; full automated checks and native Open smoke | Implemented and locally verified; PR pending |
-| P3 | ORC bounded Preview and guarded Query through the shared runtime | Type/codec support matrix, source-change and failure tests, exact query results, native Preview/Query/Run smoke | Pending P2 and decoder-safety gate |
+| P2 | ORC bounded local capture and metadata-only plugin: recognition, Overview, Schema, Stripe/Column/Stream pages and development selection | Parser/extent/budget/cancellation tests; generated/selection/conformance gates; full automated checks and native Open smoke | Merged [#688](https://github.com/prisena/prisena/pull/688) |
+| P3 | ORC bounded Preview and guarded Query through the shared runtime | Type/codec support matrix, source-change and failure tests, exact query results, native Preview/Query/Run smoke | In progress from merged P2; checked-reader admission pending |
 | P4 | ORC bounded Stream/index detail and Bytes pages, format marks, complete inspection presentation | Evidence/offset/codec bounds; light/dark/system and minimum-window smoke; native detail and cancellation smoke | Pending P3 |
 | P5 | Avro bounded Header/Writer Schema/Block capture and metadata-only plugin, development selection | Framing/sync/varint/schema/budget tests, generated/selection/conformance gates and native Open smoke | Pending P1 and P4 |
 | P6 | Avro bounded Preview, guarded Query and Block Bytes/detail | Exact/one-smaller codec ceilings, fragmented sync and first-error termination regressions, type support matrix, native Preview/Query/detail smoke | Pending P5 and decoder-safety gate |
@@ -154,3 +154,13 @@ the next PR. Do not treat the absence of GitHub checks as passing evidence.
   pass used the normal-sized window; native minimum-window acceptance remains
   in P4/P7. macOS emitted the existing linker compact-unwind warning; executable
   and native checks passed.
+- P3 adds the checked reader and measured-tail handoff of
+  [ADR-0186](decisions/0186-adopt-an-inventoried-checked-orc-reader.md), cached
+  admitted schema/metadata, incremental Preview and fresh descriptor-backed
+  Query scans through SDK blocking producers. Independent reviews resolved
+  the raw tail-proof gap and a numeric Preview/Stripe/Outline total boundary:
+  capture now explicitly refuses declared rows above the exact wire-integer
+  ceiling. `Value::count` already preserved larger values as text; the defect
+  was in numeric contracts. The read-only source verifier and all 26 checked
+  reader tests pass, as do the leaf's 26 tests and its strict Clippy. This is
+  implementation evidence; native Preview/Query acceptance is pending.

@@ -7,13 +7,29 @@
 //! does not establish it.
 
 mod compression;
+#[cfg(any(test, feature = "test-support"))]
+mod fixtures;
+mod rows;
+#[cfg(any(test, feature = "test-support"))]
+pub use fixtures::test_rich_fixture_bytes;
 mod wire;
+
+pub use orc_rust::bounded::{
+    BoundedArrowReader as OrcBatchReader, Checkpoint as OrcReaderCheckpoint,
+    ReaderLimits as OrcReaderLimits,
+};
+pub use orc_rust::reader::ChunkReader as OrcChunkReader;
+pub use rows::{OrcReadBinding, OrcReadCapture};
 
 use std::io::{Read, Seek, SeekFrom};
 use std::mem::size_of;
 
 use orc_rust::proto::{self, CompressionKind};
 use prost::Message;
+
+/// Largest row count represented exactly by the Inspection Document and
+/// Preview's JavaScript numeric contracts. This ceiling is not configurable.
+pub const MAX_EXACT_ROW_COUNT: u64 = 9_007_199_254_740_991;
 
 /// Frozen per-Open limits. Source and decoded bytes are cumulative, including
 /// every stripe footer. Stream counts are cumulative across all stripes.
@@ -265,6 +281,27 @@ pub fn inspect<R: Read + Seek>(
     budget: &OrcOpenBudget,
     checkpoint: &mut dyn FnMut() -> Result<(), String>,
 ) -> Result<OrcInspection, String> {
+    inspect_inner(reader, file_size, budget, checkpoint, false).map(|capture| capture.inspection)
+}
+
+/// Capture metadata plus an optional checked row binding. A row mapping or
+/// temporal-policy refusal leaves the metadata inspection available.
+pub fn inspect_for_rows<R: Read + Seek>(
+    reader: &mut R,
+    file_size: u64,
+    budget: &OrcOpenBudget,
+    checkpoint: &mut dyn FnMut() -> Result<(), String>,
+) -> Result<OrcReadCapture, String> {
+    inspect_inner(reader, file_size, budget, checkpoint, true)
+}
+
+fn inspect_inner<R: Read + Seek>(
+    reader: &mut R,
+    file_size: u64,
+    budget: &OrcOpenBudget,
+    checkpoint: &mut dyn FnMut() -> Result<(), String>,
+    retain_rows: bool,
+) -> Result<OrcReadCapture, String> {
     budget.validate()?;
     checkpoint()?;
     if file_size < 4 {
@@ -376,6 +413,11 @@ pub fn inspect<R: Read + Seek>(
         }
     }
     let total_rows = required(footer.number_of_rows, "file row count")?;
+    if total_rows > MAX_EXACT_ROW_COUNT {
+        return Err(format!(
+            "ORC file row count {total_rows} exceeds the exact presentation limit of {MAX_EXACT_ROW_COUNT} rows"
+        ));
+    }
     let mut inspection = OrcInspection {
         file_size,
         total_rows,
@@ -385,15 +427,15 @@ pub fn inspect<R: Read + Seek>(
         stripes: Vec::with_capacity(footer.stripes.len()),
         metadata: footer
             .metadata
-            .into_iter()
+            .iter()
             .map(|item| {
                 (
-                    item.name.unwrap_or_default(),
-                    item.value.unwrap_or_default(),
+                    item.name.clone().unwrap_or_default(),
+                    item.value.clone().unwrap_or_default(),
                 )
             })
             .collect(),
-        version: postscript.version,
+        version: postscript.version.clone(),
         writer: footer.writer,
         writer_version: postscript.writer_version,
         row_index_stride: footer.row_index_stride,
@@ -405,7 +447,8 @@ pub fn inspect<R: Read + Seek>(
     let mut prior_end = header_length;
     let mut observed_rows = 0_u64;
     let mut total_streams = 0_usize;
-    for (ordinal, stripe) in footer.stripes.into_iter().enumerate() {
+    let mut stripe_footers = Vec::new();
+    for (ordinal, stripe) in footer.stripes.iter().enumerate() {
         (capture.checkpoint)()?;
         if !stripe.encrypted_local_keys.is_empty() || stripe.encrypt_stripe_id.is_some() {
             return Err("Encrypted ORC stripes are not supported".into());
@@ -454,7 +497,7 @@ pub fn inspect<R: Read + Seek>(
         }
         let encodings = stripe_footer
             .columns
-            .into_iter()
+            .iter()
             .map(|column| {
                 let kind = proto::column_encoding::Kind::try_from(column.kind.unwrap_or(0))
                     .map_err(|_| "ORC stripe declares an unknown column encoding".to_owned())?;
@@ -462,7 +505,7 @@ pub fn inspect<R: Read + Seek>(
             })
             .collect::<Result<Vec<_>, String>>()?;
         let streams = streams(
-            stripe_footer.streams,
+            &stripe_footer.streams,
             offset,
             data_offset,
             footer_offset,
@@ -479,6 +522,9 @@ pub fn inspect<R: Read + Seek>(
             streams,
             encodings,
         });
+        if retain_rows {
+            stripe_footers.push(stripe_footer);
+        }
         if inspection.retained_bytes() > budget.max_retained_bytes {
             return Err("ORC stripe directory exceeds the retained-byte budget".into());
         }
@@ -488,11 +534,33 @@ pub fn inspect<R: Read + Seek>(
     }
     (capture.checkpoint)()?;
     inspection.source_bytes = capture.source_bytes;
-    Ok(inspection)
+    let binding = if retain_rows {
+        rows::bind(
+            file_size,
+            metadata_offset,
+            postscript_length,
+            postscript,
+            footer,
+            stripe_footers,
+        )
+    } else {
+        Err("Row binding was not requested for this metadata-only capture".into())
+    };
+    let result = OrcReadCapture {
+        inspection,
+        binding,
+    };
+    if retain_rows && result.retained_bytes() > budget.max_retained_bytes {
+        return Err(
+            "ORC inspection and checked row metadata exceed the retained-byte budget".into(),
+        );
+    }
+    (capture.checkpoint)()?;
+    Ok(result)
 }
 
 fn streams(
-    entries: Vec<proto::Stream>,
+    entries: &[proto::Stream],
     offset: u64,
     data_offset: u64,
     footer_offset: u64,
@@ -502,7 +570,7 @@ fn streams(
     let mut position = offset;
     let mut result = Vec::with_capacity(entries.len());
     let mut seen = std::collections::BTreeSet::new();
-    for (ordinal, stream) in entries.into_iter().enumerate() {
+    for (ordinal, stream) in entries.iter().enumerate() {
         checkpoint()?;
         let kind = proto::stream::Kind::try_from(stream.kind.unwrap_or(0))
             .map_err(|_| "ORC stream declares an unknown kind")?;

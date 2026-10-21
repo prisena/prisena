@@ -18,10 +18,13 @@
 //!   Open's frozen policy;
 //! - [`local_source`]: a delivered local file read at explicit positions,
 //!   checked against the revision its descriptor stated (ADR-0165);
+//! - [`blocking_source`]: a bounded synchronous reader as a fresh DataFusion
+//!   scan, with producer drain before the final source Revision fence;
 //! - `remote_store` (feature `remote`): the S3-compatible transport a plugin
 //!   that reads remote sources uses.
 
 pub mod adapter;
+pub mod blocking_source;
 pub mod catalog;
 pub mod document_support;
 pub mod local_source;

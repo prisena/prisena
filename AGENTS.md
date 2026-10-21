@@ -41,7 +41,7 @@ build contracts; consult the ledger when reviewing that migration.
 - The Cargo workspace root is the repository root. Shell-free leaf crates:
   `prisena-model` (pure contracts), `prisena-parquet` (Parquet evidence/readers),
   `prisena-query` (DataFusion execution), `prisena-generator` (TPC-H rows and
-  the Parquet writer), `prisena-orc` (bounded ORC metadata), and
+  the Parquet writer), `prisena-orc` (bounded ORC metadata/checked rows), and
   `prisena-capture`/`prisena-csv` (bounded capture and
   CSV reading for the development `csv` plugin).
   `prisena-format-plugin-contract`/`-host`/`-worker-runtime` own the plugin
@@ -56,7 +56,7 @@ build contracts; consult the ledger when reviewing that migration.
   (schema `prisena-format-plugin-source-v9`) exist: `parquet`, the default
   product, whose frontend module adds only its Quick Look block renderer and
   SQL defaults; `csv`, a development-only plugin with no frontend module
-  (`build-configs/csv-development.json`); and `orc`, a local metadata-only
+  (`build-configs/csv-development.json`); and `orc`, a local read-only
   development plugin (`build-configs/orc-development.json`).
   Capability subsets and several plugins of one format are unit-tested with
   synthetic declarations, not with extra repository plugins. Nothing else
@@ -81,6 +81,13 @@ build contracts; consult the ledger when reviewing that migration.
   `Cargo.lock` fixes the exact resolved graph — do not replace it with a local
   path or Git revision without an explicit dependency-policy decision. The
   application currently targets macOS only.
+- ADR-0186 selects the inventoried `third_party/orc-rust` snapshot through one
+  root Cargo patch. Application rows use only its checked `bounded` API over
+  the leaf's exact captured metadata and measured tail proof. Preserve the
+  source inventory, original archive identity, exact patch and published
+  dependency/features; run `bun run orc-source:check` and the locked reader
+  harness when changing that source or handoff. The engine and credential
+  adapter retain their separate pinned-source policies.
 
 ## Agent skills
 
@@ -221,6 +228,7 @@ Run commands from the repository root unless the command changes directory.
 | `bun run frontend-selection:check` | Selected-bundle inclusion/exclusion gate |
 | `bun run format-host:check` | Engine-free Host and schema-export dependency gate (`cargo tree`) |
 | `bun run default-worker:check` | Worker feature-surface and per-selection gate |
+| `bun run orc-source:check` | Verify the inventoried checked ORC source against its immutable published archive |
 | `bun run marks:check` / `marks:write` | Validate / regenerate the Semantic Mark source graph |
 | `bun run icon` | Compile the tracked Icon Composer document |
 | `bun test tests` | Bun frontend test suite |

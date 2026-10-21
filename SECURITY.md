@@ -10,14 +10,20 @@ product does not close their release gates.
 records the 2026-09-26 removal of every other format and of the receipt/package
 admission system; see `docs/SIMPLIFICATION_PLAN.md` for what P4–P8 still change.
 
-The development ORC plugin is local metadata-only. Its parser admits checked
+The development ORC plugin is local and read-only. Its parser admits checked
 source extents, codec output and protobuf dimensions before materialization;
 it uses the dependency's public declarations, not its unbounded reader.
 It rejects encrypted files and unsupported codecs, retains a complete bounded
 capture or fails Open, and reads Stream Bytes only through the delivered
 descriptor with Revision checks. [The plugin guide](docs/PLUGINS.md#what-a-plugin-is)
 states the separate component allowances; they do not claim a process RSS
-limit. ORC Preview/Query and Avro admission remain separately gated by the
+limit. Preview and Query use only the inventoried checked reader of
+[ADR-0186](docs/decisions/0186-adopt-an-inventoried-checked-orc-reader.md), with
+explicit stream/Stripe/dictionary/array/value bounds and first-error termination.
+Query working admission precedes reader construction; producer registration
+closes and all scheduled/running readers drain before the final Revision fence.
+The legacy/async/predicate/index readers are outside application authority.
+Default-product, native acceptance and Avro admission remain separately tracked by the
 [reintroduction plan](docs/FORMAT_REINTRODUCTION_PLAN.md).
 
 ## Native high-refresh compatibility (ADR-0176)

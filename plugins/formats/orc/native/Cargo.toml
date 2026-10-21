@@ -8,7 +8,9 @@ rust-version = "1.94"
 publish = false
 
 [dependencies]
+bytes = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+datafusion.workspace = true
 prisena-orc = { path = "../../../../crates/prisena-orc" }
 prisena-format-plugin-contract = { path = "../../../../crates/prisena-format-plugin-contract" }
 prisena-format-worker-runtime = { path = "../../../../crates/prisena-format-worker-runtime" }
@@ -20,3 +22,4 @@ serde_json = "1"
 [dev-dependencies]
 prisena-orc = { path = "../../../../crates/prisena-orc", features = ["test-support"] }
 prisena-plugin-sdk = { path = "../../../../crates/prisena-plugin-sdk", features = ["test-support"] }
+tokio.workspace = true

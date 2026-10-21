@@ -63,6 +63,9 @@ fn driver(plugin: &str) -> Driver {
                 case("orc.columns.v1", RetainedProjection, orc_columns),
                 case("orc.streams.v1", RetainedProjection, orc_streams),
                 case("orc.stream-bytes.v1", LiveRead, orc_bytes),
+                case("orc.preview.v1", LiveRead, orc_rows),
+                #[cfg(feature = "query")]
+                case("orc.query.v1", OperationClassV1::EngineExecution, orc_query),
             ],
         },
         "csv" => Driver {
@@ -423,6 +426,74 @@ fn orc_bytes(hosted: &HostedPlugin, session: &str, operation: &OperationDeclarat
                 (0, 3, "fe0204")
             );
         },
+    );
+}
+
+fn orc_rows(hosted: &HostedPlugin, session: &str, operation: &OperationDeclarationV1, _: &Driver) {
+    read(
+        hosted,
+        session,
+        operation,
+        json!({"request":{},"offset":1,"limit":2}),
+        |bytes| {
+            let (header, schema, batches) = decode_frame(bytes);
+            let header: DocumentRowsHeaderV1 = serde_json::from_value(header).unwrap();
+            header.validate().unwrap();
+            assert_eq!(
+                (
+                    header.offset,
+                    header.limit,
+                    header.total,
+                    header.retained_rows
+                ),
+                (1, 2, Some(4), 2)
+            );
+            assert_eq!(schema.field(0).name(), "id");
+            assert_eq!(rows(&batches), 2);
+            let ids = batches
+                .iter()
+                .flat_map(|batch| {
+                    batch
+                        .column(0)
+                        .as_any()
+                        .downcast_ref::<Int64Array>()
+                        .unwrap()
+                        .values()
+                        .iter()
+                        .copied()
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(ids, [2, 3], "Preview crosses the Stripe boundary");
+        },
+    );
+}
+
+fn orc_query(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    driver: &Driver,
+) {
+    query_count(hosted, session, operation, driver);
+    assert_eq!(
+        query_value(
+            hosted,
+            session,
+            operation,
+            "SELECT SUM(id) AS n FROM data",
+            &["data"]
+        ),
+        10
+    );
+    assert_eq!(
+        query_value(
+            hosted,
+            session,
+            operation,
+            "SELECT SUM(a.id + b.id) AS n FROM data a JOIN data b ON a.id = b.id",
+            &["data"]
+        ),
+        20
     );
 }
 

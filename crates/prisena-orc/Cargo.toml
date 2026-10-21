@@ -13,10 +13,15 @@ test-support = []
 name = "generate_demo_orc"
 required-features = ["test-support"]
 
+[[example]]
+name = "generate_rich_demo_orc"
+required-features = ["test-support"]
+
 [dependencies]
-# Only public protobuf definitions enter the metadata path. The published
-# reader/schema converter/decompressor are deliberately not used.
+# Metadata uses only public protobuf definitions. Rows use the maintained
+# checked entry point adopted by the immutable root source policy.
 orc-rust = { version = "=0.9.0", default-features = false }
+arrow-schema = { workspace = true }
 prost = "=0.13.5"
 flate2 = "1"
 snap = "1"
@@ -25,5 +30,4 @@ zstd = "0.13"
 
 [dev-dependencies]
 arrow-array = { workspace = true }
-arrow-schema = { workspace = true }
 bytes = "1"
