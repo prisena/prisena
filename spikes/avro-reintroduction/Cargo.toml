@@ -1,0 +1,17 @@
+[package]
+name = "prisena-avro-reintroduction-probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+arrow-avro = { version = "=59.3.0", default-features = false, features = ["deflate", "snappy", "zstd", "bzip2", "xz"] }
+arrow-array = "=59.3.0"
+arrow-schema = "=59.3.0"
+datafusion = { version = "=55.1.0", default-features = false, features = ["sql"] }
+
+[dev-dependencies]
+tokio = { version = "=1.53.1", features = ["macros", "rt-multi-thread"] }
+
