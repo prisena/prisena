@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "crates/prisena-avro",
     "crates/prisena-capture",
     "crates/prisena-core",
     "crates/prisena-credential-vault",
@@ -60,3 +61,5 @@ libsqlite3-sys = { git = "https://github.com/prisena/rusqlite.git", rev = "c78cf
 # ADR-0186 admits only this inventoried snapshot's checked reader API for
 # application ORC rows. The engine/Arrow cohort remains registry-pinned.
 orc-rust = { path = "third_party/orc-rust" }
+# ADR-0187 admits the inventoried synchronous OCF reader with explicit bounds.
+arrow-avro = { path = "third_party/arrow-avro" }

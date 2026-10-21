@@ -3,7 +3,8 @@
 Approved on 2026-10-21 by the repository owner's request to implement through
 incremental pull requests. [ADR-0184](decisions/0184-reintroduce-orc-and-avro-through-generic-plugins.md)
 owns the scope; [PLUGINS.md](PLUGINS.md) owns the implementation contracts.
-This is an execution ledger, not a claim that either format is supported yet.
+This is an execution ledger: implementation, automated checks and native
+acceptance are recorded separately below.
 
 ## Outcome and scope
 
@@ -33,9 +34,9 @@ pass, then start its dependent slice from the merged main branch.
 | P1 | Isolated dependency probes for both formats, exact-cohort read/Query evidence and comparison with archived hardening | Locked probe tests and Clippy; no application dependency or support claim; record any failed capability gate explicitly | Merged [#687](https://github.com/prisena/prisena/pull/687); row-reader admission gated |
 | P2 | ORC bounded local capture and metadata-only plugin: recognition, Overview, Schema, Stripe/Column/Stream pages and development selection | Parser/extent/budget/cancellation tests; generated/selection/conformance gates; full automated checks and native Open smoke | Merged [#688](https://github.com/prisena/prisena/pull/688) |
 | P3 | ORC bounded Preview and guarded Query through the shared runtime | Type/codec support matrix, source-change and failure tests, exact query results, native Preview/Query/Run smoke | Merged [#689](https://github.com/prisena/prisena/pull/689) |
-| P4 | ORC bounded Stream/index detail and Bytes pages, format marks, complete inspection presentation | Evidence/offset/codec bounds; light/dark/system and minimum-window smoke; native detail and cancellation smoke | Implemented and locally verified; PR pending |
-| P5 | Avro bounded Header/Writer Schema/Block capture and metadata-only plugin, development selection | Framing/sync/varint/schema/budget tests, generated/selection/conformance gates and native Open smoke | Pending P1 and P4 |
-| P6 | Avro bounded Preview, guarded Query and Block Bytes/detail | Exact/one-smaller codec ceilings, fragmented sync and first-error termination regressions, type support matrix, native Preview/Query/detail smoke | Pending P5 and decoder-safety gate |
+| P4 | ORC bounded Stream/index detail and Bytes pages, format marks, complete inspection presentation | Evidence/offset/codec bounds; light/dark/system and minimum-window smoke; native detail and cancellation smoke | Merged [#690](https://github.com/prisena/prisena/pull/690) |
+| P5 | Avro bounded Header/Writer Schema/Block capture and metadata-only plugin, development selection | Framing/sync/varint/schema/budget tests, generated/selection/conformance gates and native Open smoke | Implemented with P6; verification in progress |
+| P6 | Avro bounded Preview, guarded Query and Block Bytes/detail | Exact/one-smaller codec ceilings, fragmented sync and first-error termination regressions, type support matrix, native Preview/Query/detail smoke | Implemented with P5; verification in progress |
 | P7 | Both-format acceptance and current-document reconciliation | All selections pass; native acceptance tied to tested commits; default build remains Parquet; all outstanding limitations explicit | Pending P6 |
 
 ## Interfaces and page design
@@ -232,3 +233,16 @@ the next PR. Do not treat the absence of GitHub checks as passing evidence.
   positions check is Browser Mock presentation evidence; the native pass used
   a representative 1280×705 window. A complete native size/theme matrix remains
   outside this local pass, as in the main acceptance guide.
+
+- P4 merged as `18543f8f` in [PR #690](https://github.com/prisena/prisena/pull/690).
+  P5 and P6 are implemented together in the next reviewable slice: the same
+  bounded Header/schema handoff is needed for metadata admission and checked
+  row construction. Their decoder work was independently prepared and reviewed
+  before activation. This combines implementation stages without promoting
+  product scope or treating checks as native acceptance.
+- Avro activation uses the source policy of ADR-0187, adds only its leaf, native
+  declaration/feature and explicit development selections, and keeps every
+  existing resolved package version/source. The lock adds checked Arrow Avro
+  59.3.0 plus registry crc/crc-catalog/strum_macros, preserving the engine and
+  credential pins. The new 1,446-byte rich fixture is generated deterministically
+  by the leaf example; neither canonical Parquet nor original ORC changes.

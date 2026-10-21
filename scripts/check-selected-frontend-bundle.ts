@@ -15,9 +15,11 @@ import { fileURLToPath } from "node:url";
 import { build, type Plugin } from "vite";
 import { pluginDefineName } from "./build-selection";
 import { checkBuildOutput, recordingsUnder, type Recording } from "./check-dist-assets";
+import { loadManifests } from "./format-plugins";
 import { PLUGIN_MANIFESTS } from "../src/formats/frontend/manifests.generated";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const sourceManifests = loadManifests(repositoryRoot);
 interface Profile {
   name: string;
   plugins?: readonly string[];
@@ -140,8 +142,7 @@ async function inspectProfile(profile: Profile, outputRoot: string, recordings: 
   }
   const requiredSources = [
     ...(plugins.includes("parquet")
-      ? ["plugins/formats/parquet/frontend/parquet.ts", "plugins/formats/parquet/frontend/parquetQuickLook.tsx",
-        "plugins/formats/parquet/i18n/en.ts"] : []),
+      ? ["plugins/formats/parquet/frontend/parquet.ts", "plugins/formats/parquet/frontend/parquetQuickLook.tsx"] : []),
     ...(profile.generate ? ["plugins/formats/parquet/generator/parquet.ts"] : []),
   ];
   for (const source of requiredSources) {
@@ -174,6 +175,13 @@ async function inspectProfile(profile: Profile, outputRoot: string, recordings: 
     assert.equal((rendered.get(manifest.frontend.entry) ?? 0) > 0,
       plugins.includes(manifest.id), `${profile.name}: ${manifest.id} unique frontend module closure`);
   }
+  // A document-only plugin still contributes its selected Open labels. Its
+  // catalog must enter exactly its own selected bundles, just like a renderer.
+  for (const manifest of sourceManifests) {
+    if (manifest.messages === null) continue;
+    assert.equal((rendered.get(manifest.messages.entry) ?? 0) > 0,
+      plugins.includes(manifest.id), `${profile.name}: ${manifest.id} message catalog selection`);
+  }
   // Every plugin is presented through its Inspection Document (ADR-0155
   // decision 5), so the one Document presentation is in every bundle.
   for (const source of documentPathSources) {
@@ -202,7 +210,14 @@ async function main(): Promise<void> {
     await writeFile(orcOnlyConfig, JSON.stringify({
       schemaVersion: "prisena-build-selection-v2", plugins: ["orc"], formats: [], query: false, generate: [],
     }));
+    const avroOnlyConfig = join(outputRoot, "avro-only.json");
+    await writeFile(avroOnlyConfig, JSON.stringify({
+      schemaVersion: "prisena-build-selection-v2", plugins: ["avro"], formats: [], query: true, generate: [],
+    }));
     const profiles: Profile[] = [
+      { name: "avro-only", configPath: avroOnlyConfig, plugins: ["avro"], query: true, generate: false },
+      { name: "avro-development", configPath: join(repositoryRoot, "build-configs/avro-development.json"), plugins: ["parquet", "avro"], query: true, generate: true },
+      { name: "format-development", configPath: join(repositoryRoot, "build-configs/format-development.json"), plugins: ["parquet", "orc", "avro"], query: true, generate: true },
       { name: "orc-only", configPath: orcOnlyConfig, plugins: ["orc"], query: false, generate: false },
       { name: "orc-development", configPath: join(repositoryRoot, "build-configs/orc-development.json"), plugins: ["parquet", "orc"], query: true, generate: true },
       { name: "csv-only", configPath: csvOnlyConfig, plugins: ["csv"], query: true, generate: false },

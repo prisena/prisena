@@ -1,0 +1,55 @@
+{
+  "schemaVersion": "prisena-format-plugin-source-v9",
+  "id": "avro",
+  "formatId": "avro",
+  "targetKind": "avroFile",
+  "targetShape": "file",
+  "capabilities": [
+    "open",
+    "metadataPreview",
+    "dataPreview",
+    "query"
+  ],
+  "functions": {
+    "avro.block-bytes": "liveRead",
+    "avro.blocks": "retainedProjection",
+    "avro.open": "open",
+    "avro.preview": "liveRead",
+    "avro.query": "engineExecution",
+    "avro.recognize": "control",
+    "avro.schema": "retainedProjection"
+  },
+  "sources": [
+    "localFile"
+  ],
+  "recognition": {
+    "extensions": [
+      ".avro"
+    ],
+    "magic": {
+      "start": "0x4f626a01"
+    }
+  },
+  "open": {
+    "label": "app.avroFile",
+    "hint": "app.avroExtensions",
+    "icon": "avroFile",
+    "order": 40,
+    "picker": "file"
+  },
+  "messages": {
+    "entry": "i18n/en.ts",
+    "moduleExport": "avroMessages"
+  },
+  "native": {
+    "adapter": "AvroAdapter"
+  },
+  "levels": [
+    {
+      "id": "recordBlock",
+      "icons": [
+        "avroBlock"
+      ]
+    }
+  ]
+}

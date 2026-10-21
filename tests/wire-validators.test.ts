@@ -70,7 +70,7 @@ const parquetOpen = () => json(recorded("parquet", "open.json"));
 
 describe("the recorded Worker payloads are instances of their Rust types", () => {
   test("records the document plugins the Browser Mock replays", () => {
-    expect(plugins).toEqual(["csv", "orc", "parquet"]);
+    expect(plugins).toEqual(["avro", "csv", "orc", "parquet"]);
   });
 
   for (const plugin of plugins) {

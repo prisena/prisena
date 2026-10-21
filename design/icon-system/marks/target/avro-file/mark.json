@@ -1,0 +1,16 @@
+{
+  "id": "target.avro-file",
+  "namespace": "target",
+  "meaning": "An Avro Object Container File as an inspection target.",
+  "colorOwner": "target.avro-file",
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    },
+    "compact-12": {
+      "kind": "authored",
+      "source": "renditions/compact-12.svg"
+    }
+  }
+}

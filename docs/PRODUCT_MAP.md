@@ -20,8 +20,9 @@ development plugins through the generic path
 The [execution plan](FORMAT_REINTRODUCTION_PLAN.md) tracks their staged work.
 ORC inspection, bounded Preview and guarded read-only Query are implemented
 in its development selection. Row Index/Bloom Stream details and raw vectors
-also use bounded generic pages. Avro remains a later stage; the plan records
-the tested revisions and open acceptance gates.
+also use bounded generic pages. Avro OCF provides bounded Header, Writer
+Schema and Data Block inspection, stored/decoded Bytes, Preview and Query.
+The plan records tested revisions and open acceptance gates.
 The default product remains Parquet.
 
 ## Product focus
@@ -260,7 +261,8 @@ Parquet writer's controls and output semantics.
 | --- | --- | --- |
 | `parquet` | Open, Metadata Preview, Data Preview, Query, Generate | Default implementation |
 | `csv` | Open, Metadata Preview, Data Preview, Query | Development only (`csv-development.json`); no frontend module |
-| `orc` | Open, Metadata Preview, Stream Bytes | Local metadata only (`orc-development.json`); no frontend module, row decoding pending |
+| `orc` | Open, Metadata Preview, Data Preview, Query, Stream/index detail and Bytes | Local read-only development (`orc-development.json`); no frontend module |
+| `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes/detail | Local read-only OCF development (`avro-development.json`); no frontend module |
 
 New independent Open/Generate for a format uses the format's Settings choice
 when it names a plugin the Worker described, otherwise the format's described

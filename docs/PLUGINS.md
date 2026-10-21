@@ -44,6 +44,7 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `parquet` | Open, Metadata Preview, Data Preview, Query, Generate; frontend module (Quick Look block, SQL defaults) and Generator options | Default product (`build-configs/default.json`) |
 | `csv` | Open, Metadata Preview, Data Preview, Query; no frontend module | Development only (`build-configs/csv-development.json`) |
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream Bytes; no frontend module | Development only (`build-configs/orc-development.json`) |
+| `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes; no frontend module | Development only (`build-configs/avro-development.json`) |
 
 These are the only declarations. Capability subsets and several plugins of one
 format are unit-tested with synthetic declarations (`tests/sourceOnlyPlugin.ts`,
@@ -51,8 +52,7 @@ the Worker's catalog tests), not with extra repository plugins.
 
 Local read-only ORC and Avro OCF development plugins are approved scope under
 [ADR-0184](decisions/0184-reintroduce-orc-and-avro-through-generic-plugins.md).
-ORC inspection, bounded Preview and guarded Query are implemented; Avro remains
-pending. The [execution plan](FORMAT_REINTRODUCTION_PLAN.md) records acceptance
+ORC and Avro inspection, bounded Preview and guarded Query are implemented. The [execution plan](FORMAT_REINTRODUCTION_PLAN.md) records acceptance
 and later slices, using this same path.
 
 The ORC adapter uses `prisena-orc` over the public protobuf declarations
@@ -137,6 +137,60 @@ Date32/nanosecond timestamps, Struct/List/Map and sparse Union; five codecs.
 Ancient dates require explicit proleptic Gregorian evidence, wall-time
 timestamps require a known writer timezone, and out-of-range/inexact values
 fail explicitly. Index/Bloom extents remain separate from decoded evidence.
+
+The Avro adapter uses the source-neutral `prisena-avro` leaf and the inventoried
+checked synchronous Arrow Avro 59.3.0 reader of
+[ADR-0187](decisions/0187-adopt-an-inventoried-checked-avro-reader.md).
+It accepts local OCF files only and publishes Overview, Header, Writer Schema,
+Data Blocks and Data Block pages. Open captures the complete admitted Header,
+writer-schema graph and Block framing/sync directory while seeking past stored
+payload; its row counts are declared evidence, not decoded validity. Recursive
+schemas stay inspectable but cannot supply rows. Unknown attributes and binary
+Header values remain evidence. No remote source, Generator or frontend module
+is added. The combined `format-development.json` selects both returning formats
+beside Parquet; the default selection stays unchanged.
+
+Open defaults cap delivered metadata/framing and retained storage at 64 MiB
+each, Header at 4 MiB, metadata entries at 1,024, schema nodes at 4,096,
+depth at 32, strings at 64 KiB, Blocks at 16,384, stored payload at 64 MiB
+per Block, records at one million per Block and 100 million total. Session
+retention and Document depth can narrow those limits. Arrow schema expansion
+separately caps nodes at 4,096, depth at 32 and expanded metadata at 4 MiB,
+with conservative 16× intermediate admission. Oversized or recursive row
+mappings leave a metadata-only Session with a reason.
+
+Complete row scans cap actual source bytes at 64 MiB and records at one million;
+they fail rather than silently returning a prefix. Preview explicitly requests
+a prefix and retains incrementally through the shared bounded Rows encoder.
+Each Block caps stored/decoded bytes at 64 MiB, collection items at one million,
+values at two million and individual values at 1 MiB. Accounted Arrow batch
+storage is capped at 64 MiB across Blocks, with at most 1,024 rows per batch.
+The null, Deflate, Snappy, Zstandard, Bzip2 and XZ codecs use checked output
+and workspace limits. Header/sync fragmentation, first-error termination,
+negative collection extents, Boolean/decimal/duration mappings and dense-Union
+batch offsets are covered by the checked source tests. This selected contract
+does not claim every Avro schema-resolution/logical-type semantic.
+
+Query uses fresh delivered readers through SDK blocking producers, reserves
+its conservative schema/codec/buffer/batch working allowance before reader
+construction and drains every producer before the final Revision fence.
+A small Query memory pool can refuse a nested source before I/O. Preview and
+Block detail have bounded components under LiveRead admission, without a
+Query-pool or aggregate RSS claim. Cancellation and source authority fence
+source/CPU checkpoints and final publication. Retained pages perform no I/O.
+
+`avro.schema` projects Header/type tables in 100-entry windows; exact writer
+JSON uses canonical UTF-8 windows with distinct page IDs. `avro.blocks` pages
+the captured directory and Outline, with Block ordinals as identities. A Block
+page completes once through `avro.block-bytes` (`{block,detail:true}`), then
+states **On disk** (actual count/length framing, stored payload and sync) and,
+when compressed, **Decompressed** (measured decoded payload) independently.
+Further windows use the shared 16 KiB byte protocol and minted requests;
+no source offset, decoded length or record-byte mapping is invented. Decoding
+failure leaves the stored evidence and a reason for unavailable decoded bytes.
+Decoded views have no file-coordinate mapping and are not retained as a Session
+cache. See the [leaf guide](../crates/prisena-avro/README.md) for exact limits
+and deterministic fixtures.
 
 | Owner | Owns |
 | --- | --- |

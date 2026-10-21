@@ -5,6 +5,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add local read-only Avro OCF through the generic Document and Query/Run
+  path: bounded Header/Writer Schema/Block capture, Preview, source-backed SQL
+  and stored/decoded Block Bytes. ADR-0187 selects an inventoried checked
+  Arrow Avro reader. Fresh Avro target, OCF Header and record Block marks
+  preserve retired IDs; only the target owns a hue, and Blocks use their
+  declared structural level. Default builds remain Parquet.
+
 - Add bounded ORC Row Index and Bloom Stream details through generic pages,
   with paged entries/raw vectors and separately stated stored statistics.
   Stripe, Column and Stream share the existing physical-group, field-segment

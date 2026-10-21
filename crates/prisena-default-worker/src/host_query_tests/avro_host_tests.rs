@@ -1,0 +1,404 @@
+//! Real Avro adapter/runtime/Host checks over disposable leaf-generated files.
+use std::io::Cursor;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use datafusion::arrow::array::{
+    Array, BinaryArray, BooleanArray, Date32Array, Decimal128Array, DictionaryArray,
+    FixedSizeBinaryArray, Int64Array, ListArray, MapArray, StringArray, StructArray,
+    TimestampMicrosecondArray, UnionArray,
+};
+use datafusion::arrow::datatypes::Int32Type;
+use prisena_model::document::{
+    BYTE_WINDOW_BYTES, Block, DocumentBytesWindowV1, DocumentPageResultV1, DocumentRowsHeaderV1,
+    OpenDocumentResultV1,
+};
+use serde_json::json;
+
+use super::*;
+
+static NEXT_SOURCE: AtomicU64 = AtomicU64::new(1);
+
+struct Source {
+    directory: PathBuf,
+    path: PathBuf,
+    bytes: Vec<u8>,
+}
+
+impl Source {
+    fn new(bytes: Vec<u8>) -> Self {
+        let directory = std::env::temp_dir().join(format!(
+            "prisena-avro-host-{}-{}",
+            std::process::id(),
+            NEXT_SOURCE.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("source.avro");
+        std::fs::write(&path, &bytes).unwrap();
+        Self {
+            directory,
+            path,
+            bytes,
+        }
+    }
+
+    fn rich(rows: u32, per_block: u32) -> Self {
+        Self::new(prisena_avro::test_support::rich_avro_bytes(rows, per_block, "deflate").unwrap())
+    }
+
+    fn open(&self, hosted: &HostedPlugin) -> (String, OpenDocumentResultV1) {
+        let (session, bytes) = hosted.open_file("avro.open.v1", &self.path, b"{}").unwrap();
+        let document: OpenDocumentResultV1 = serde_json::from_slice(&bytes).unwrap();
+        document.validate().unwrap();
+        assert!(document.overview.query_tables.is_empty());
+        assert_eq!(document.overview.file_size, self.bytes.len() as u64);
+        (session, document)
+    }
+}
+
+impl Drop for Source {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.directory);
+    }
+}
+
+pub(super) fn assert_rich_rows(batches: &[RecordBatch], expected_ids: &[i64]) {
+    let mut ids = Vec::new();
+    for batch in batches {
+        assert_eq!(batch.num_columns(), 15);
+        let id = batch
+            .column(0)
+            .as_any()
+            .downcast_ref::<Int64Array>()
+            .unwrap();
+        let label = batch
+            .column(1)
+            .as_any()
+            .downcast_ref::<StringArray>()
+            .unwrap();
+        let active = batch
+            .column(2)
+            .as_any()
+            .downcast_ref::<BooleanArray>()
+            .unwrap();
+        let amount = batch
+            .column(3)
+            .as_any()
+            .downcast_ref::<Decimal128Array>()
+            .unwrap();
+        let observed = batch
+            .column(4)
+            .as_any()
+            .downcast_ref::<TimestampMicrosecondArray>()
+            .unwrap();
+        let day = batch
+            .column(5)
+            .as_any()
+            .downcast_ref::<Date32Array>()
+            .unwrap();
+        let payload = batch
+            .column(6)
+            .as_any()
+            .downcast_ref::<BinaryArray>()
+            .unwrap();
+        let code = batch
+            .column(7)
+            .as_any()
+            .downcast_ref::<FixedSizeBinaryArray>()
+            .unwrap();
+        let category = batch
+            .column(8)
+            .as_any()
+            .downcast_ref::<DictionaryArray<Int32Type>>()
+            .unwrap();
+        let values = batch
+            .column(9)
+            .as_any()
+            .downcast_ref::<ListArray>()
+            .unwrap();
+        let tags = batch
+            .column(10)
+            .as_any()
+            .downcast_ref::<MapArray>()
+            .unwrap();
+        let nested = batch
+            .column(11)
+            .as_any()
+            .downcast_ref::<StructArray>()
+            .unwrap();
+        let nested_n = nested
+            .column(0)
+            .as_any()
+            .downcast_ref::<Int64Array>()
+            .unwrap();
+        let nested_s = nested
+            .column(1)
+            .as_any()
+            .downcast_ref::<StringArray>()
+            .unwrap();
+        let choice = batch
+            .column(12)
+            .as_any()
+            .downcast_ref::<UnionArray>()
+            .unwrap();
+        let empty = batch
+            .column(13)
+            .as_any()
+            .downcast_ref::<StructArray>()
+            .unwrap();
+        let maybe_empty = batch
+            .column(14)
+            .as_any()
+            .downcast_ref::<StructArray>()
+            .unwrap();
+        assert_eq!(empty.len(), batch.num_rows());
+        assert_eq!(maybe_empty.len(), batch.num_rows());
+        for row in 0..batch.num_rows() {
+            let id = id.value(row);
+            ids.push(id);
+            assert_eq!(label.value(row), format!("row-{id} · 测试"));
+            assert_eq!(active.is_null(row), id % 3 == 0);
+            if id % 3 != 0 {
+                assert_eq!(active.value(row), id % 2 == 0);
+            }
+            assert_eq!(amount.value(row), i128::from(id * 123 - 500_000));
+            assert_eq!(observed.value(row), 1_735_689_600_000_000 + id * 1_000_001);
+            assert_eq!(day.value(row), 20_089 + (id % 31) as i32);
+            assert_eq!(payload.value(row), [id as u8, (id >> 8) as u8, 0, 255]);
+            assert_eq!(code.value(row), [b'P', b'R', (id >> 8) as u8, id as u8]);
+            assert_eq!(category.keys().value(row), (id % 3) as i32);
+            let array = values.value(row);
+            let array = array.as_any().downcast_ref::<Int64Array>().unwrap();
+            assert_eq!(
+                array.values().as_ref(),
+                if id % 7 == 0 {
+                    vec![]
+                } else {
+                    vec![id, id * 2, id * 3]
+                }
+            );
+            assert_eq!(tags.value_length(row), 2);
+            assert_eq!(nested_n.value(row), -id);
+            assert_eq!(nested_s.value(row), format!("nested-{id}"));
+            let child = choice.child(choice.type_id(row));
+            let offset = choice.value_offset(row);
+            if id % 2 == 0 {
+                assert_eq!(
+                    child
+                        .as_any()
+                        .downcast_ref::<Int64Array>()
+                        .unwrap()
+                        .value(offset),
+                    id * 10
+                );
+            } else {
+                assert_eq!(
+                    child
+                        .as_any()
+                        .downcast_ref::<StringArray>()
+                        .unwrap()
+                        .value(offset),
+                    format!("choice-{id}")
+                );
+            }
+            assert!(!empty.is_null(row));
+            assert_eq!(maybe_empty.is_null(row), id % 2 == 0);
+        }
+    }
+    assert_eq!(ids, expected_ids);
+}
+
+fn inspection(bytes: &[u8]) -> prisena_avro::AvroInspection {
+    prisena_avro::inspect(
+        &mut Cursor::new(bytes),
+        bytes.len() as u64,
+        &prisena_avro::AvroOpenBudget::default(),
+        &mut || Ok(()),
+    )
+    .unwrap()
+}
+
+pub(super) fn assert_block_views(hosted: &HostedPlugin, session: &str, stored: &[u8]) {
+    let captured = inspection(stored);
+    let plain = prisena_avro::test_support::rich_avro_bytes(3, 2, "null").unwrap();
+    let decoded = inspection(&plain);
+    assert_eq!(captured.blocks.len(), 2);
+    for (block, raw) in captured.blocks.iter().zip(&decoded.blocks) {
+        let detail = hosted
+            .live_read(
+                "avro.block-bytes.v1",
+                session,
+                json!({"block":block.ordinal,"detail":true}),
+            )
+            .unwrap();
+        let detail: DocumentPageResultV1 = serde_json::from_slice(&detail).unwrap();
+        detail.validate().unwrap();
+        assert_eq!(detail.page.id, format!("block-{}", block.ordinal));
+        assert!(detail.page.detail.is_none());
+        let views = detail
+            .page
+            .blocks
+            .iter()
+            .find_map(|b| match b {
+                Block::Bytes { views, .. } => Some(views),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(views.len(), 2);
+        assert_eq!(views[0].file_offset, Some(block.offset));
+        assert!(views[1].file_offset.is_none());
+        for (view, expected) in [
+            (
+                "stored",
+                &stored[block.offset as usize..block.sync_offset as usize + 16],
+            ),
+            (
+                "decoded",
+                &plain[raw.payload_offset as usize..raw.sync_offset as usize],
+            ),
+        ] {
+            let bytes = hosted
+                .live_read(
+                    "avro.block-bytes.v1",
+                    session,
+                    json!({"request":{"block":block.ordinal,"view":view},"window":0}),
+                )
+                .unwrap();
+            let window: DocumentBytesWindowV1 = serde_json::from_slice(&bytes).unwrap();
+            window.validate().unwrap();
+            assert_eq!(window.window, 0);
+            assert_eq!(window.length, expected.len() as u64);
+            assert_eq!(
+                window.hex,
+                prisena_model::document::hex_of(
+                    &expected[..expected.len().min(BYTE_WINDOW_BYTES as usize)]
+                )
+            );
+        }
+    }
+}
+
+#[test]
+fn avro_host_preview_keeps_dense_union_across_decoder_batches() {
+    let source = Source::rich(1025, 1024);
+    let hosted = HostedPlugin::start("avro");
+    let (session, open) = source.open(&hosted);
+    assert!(
+        open.overview
+            .query_columns
+            .iter()
+            .any(|name| name == "nested.n")
+    );
+    assert!(
+        open.overview
+            .query_columns
+            .iter()
+            .any(|name| name == "nested.s")
+    );
+    let bytes = hosted
+        .live_read(
+            "avro.preview.v1",
+            &session,
+            json!({"request":{},"offset":1023,"limit":2}),
+        )
+        .unwrap();
+    let (header, _, batches) = decode_frame(&bytes);
+    let header: DocumentRowsHeaderV1 = serde_json::from_value(header).unwrap();
+    header.validate().unwrap();
+    assert_eq!(
+        (header.offset, header.total, header.retained_rows),
+        (1023, Some(1025), 2)
+    );
+    assert_rich_rows(&batches, &[1024, 1025]);
+    let tail = hosted
+        .live_read(
+            "avro.preview.v1",
+            &session,
+            json!({"request":{},"offset":2000,"limit":2}),
+        )
+        .unwrap();
+    let (header, _, batches) = decode_frame(&tail);
+    assert_eq!(header["offset"], 1025);
+    assert_eq!(header["retainedRows"], 0);
+    assert_eq!(rows(&batches), 0);
+}
+
+#[cfg(feature = "query")]
+#[test]
+fn avro_host_query_keeps_dense_union_across_decoder_batches() {
+    let source = Source::rich(1025, 1024);
+    let hosted = HostedPlugin::start("avro");
+    let (session, _) = source.open(&hosted);
+    let frame = hosted.function_query(
+        "avro.query",
+        &session,
+        "SELECT * FROM data WHERE id >= 1023 ORDER BY id",
+    );
+    let (_, _, batches) = decode_frame(&frame);
+    assert_rich_rows(&batches, &[1023, 1024, 1025]);
+}
+
+#[test]
+fn avro_host_live_reads_refuse_change_but_retained_schema_survives() {
+    let source = Source::rich(3, 2);
+    let hosted = HostedPlugin::start("avro");
+    let (session, _) = source.open(&hosted);
+    let schema = hosted.project("avro.schema.v1", &session, b"{}");
+    let blocks = hosted.project("avro.blocks.v1", &session, b"{}");
+    std::fs::write(&source.path, b"changed source").unwrap();
+    assert_eq!(hosted.project("avro.schema.v1", &session, b"{}"), schema);
+    assert_eq!(hosted.project("avro.blocks.v1", &session, b"{}"), blocks);
+    for (operation, request) in [
+        (
+            "avro.preview.v1",
+            json!({"request":{},"offset":0,"limit":2}),
+        ),
+        (
+            "avro.block-bytes.v1",
+            json!({"request":{"block":0,"view":"stored"},"window":0}),
+        ),
+        (
+            "avro.block-bytes.v1",
+            json!({"request":{"block":0,"view":"decoded"},"window":0}),
+        ),
+    ] {
+        let error = hosted.live_read(operation, &session, request).unwrap_err();
+        assert_eq!(failure_code(&error).as_deref(), Some("sourceChanged"));
+    }
+    #[cfg(feature = "query")]
+    {
+        let query =
+            hosted.submit_function_query("avro.query", &session, "SELECT SUM(id) FROM data");
+        let error = hosted.wait_terminal(&query);
+        assert_eq!(failure_code(&error).as_deref(), Some("sourceChanged"));
+    }
+}
+
+#[test]
+fn avro_host_recursive_writer_keeps_open_and_retained_schema() {
+    let bytes = prisena_avro::test_support::ocf(
+        r#"{"type":"record","name":"Node","fields":[{"name":"next","type":["null","Node"]}]}"#,
+        "null",
+        &[],
+    );
+    let source = Source::new(bytes);
+    let hosted = HostedPlugin::start("avro");
+    let (session, open) = source.open(&hosted);
+    assert!(open.overview.query_columns.is_empty());
+    assert!(
+        open.overview
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("recursive"))
+    );
+    let schema: DocumentPageResultV1 =
+        serde_json::from_value(hosted.project("avro.schema.v1", &session, b"{}")).unwrap();
+    schema.validate().unwrap();
+    let error = hosted
+        .live_read(
+            "avro.preview.v1",
+            &session,
+            json!({"request":{},"offset":0,"limit":2}),
+        )
+        .unwrap_err();
+    assert_eq!(failure_code(&error).as_deref(), Some("avroReadFailed"));
+}

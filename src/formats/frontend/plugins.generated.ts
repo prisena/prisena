@@ -6,11 +6,13 @@ import {
   PLUGIN_SELECTED_PARQUET,
   PLUGIN_SELECTED_CSV,
   PLUGIN_SELECTED_ORC,
+  PLUGIN_SELECTED_AVRO,
 } from "../../buildSelection";
 import {
   PLUGIN_MANIFEST_PARQUET,
   PLUGIN_MANIFEST_CSV,
   PLUGIN_MANIFEST_ORC,
+  PLUGIN_MANIFEST_AVRO,
 } from "./manifests.generated";
 import { pluginDeclaration, type CompiledPlugin } from "./pluginCapabilities";
 import { defineDocumentPlugin } from "./documentPlugin";
@@ -33,5 +35,8 @@ export const BUNDLED_PLUGINS: readonly CompiledPlugin[] = Object.freeze([
   )] : []),
   ...(PLUGIN_SELECTED_ORC ? [defineDocumentPlugin(
     pluginDeclaration(PLUGIN_MANIFEST_ORC, BUILD_QUERY, BUILD_GENERATE),
+  )] : []),
+  ...(PLUGIN_SELECTED_AVRO ? [defineDocumentPlugin(
+    pluginDeclaration(PLUGIN_MANIFEST_AVRO, BUILD_QUERY, BUILD_GENERATE),
   )] : []),
 ]);

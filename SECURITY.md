@@ -28,8 +28,22 @@ codecs and shared protobuf preflight, including lossless signed/unsigned field
 width checks. Its per-LiveRead 72 MiB reader component policy is separate from
 Query memory admission and Session retention; it claims no RSS or aggregate
 process cap. Page results remain within the Job's frozen payload limit.
-Default-product, native acceptance and Avro admission remain separately tracked by the
+Default-product promotion and native acceptance remain separately tracked by the
 [reintroduction plan](docs/FORMAT_REINTRODUCTION_PLAN.md).
+
+The development Avro plugin accepts local OCF only. Open bounds Header JSON,
+schema expansion and all Block framing before retaining a complete capture;
+it skips stored record payloads and labels totals as declared. Row reads use
+only the inventoried synchronous reader of ADR-0187, with cumulative Block,
+collection/value/work/batch ceilings, codec workspace limits and one-error
+termination. Complete scans cannot silently truncate at a row/source ceiling.
+The delivered descriptor and source authority are fenced before and after live
+reads. Query reserves working components before construction and drains producers
+before its final Revision check. Stored and codec-decoded byte coordinates stay
+separate; no per-record offset or decoded evidence is fabricated. Async,
+object-store, non-OCF and reader-schema-resolution paths remain outside the
+selected contract. These are logical component budgets, not process RSS caps;
+no Tauri permission, credential source or network reach is broadened.
 
 ## Native high-refresh compatibility (ADR-0176)
 

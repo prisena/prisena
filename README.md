@@ -9,10 +9,9 @@ query from its execution plan to its Arrow output in one macOS application.
 **Parquet is the only format in the default product.** ORC, Avro, CSV,
 Paimon, Iceberg, Delta Lake and Hudi were removed from the tree under
 [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md);
-their source is preserved on the Git branch `archive/v1-formats-20260926`. CSV
-has since been re-added as a development format, the first plugin presented
-through the generic Inspection Document path with no frontend code of its own
-(`build-configs/csv-development.json`); it is not part of the default product.
+their source is preserved on the Git branch `archive/v1-formats-20260926`. CSV, ORC and Avro OCF have since returned as explicit development plugins
+through the generic Inspection Document path, with no frontend modules of
+their own. They are not part of the default product.
 
 > [!NOTE]
 > Prisena is under active development. Current support means local Parquet
@@ -99,7 +98,7 @@ See [credential storage and acceptance](docs/CREDENTIAL_VAULT.md).
 
 ## Format support
 
-ORC is returning through the generic path in stages; Avro OCF is planned.
+ORC and Avro OCF use the generic path in explicit development selections.
 The [execution plan](docs/FORMAT_REINTRODUCTION_PLAN.md) separates implemented
 capabilities from native acceptance. The default product remains Parquet.
 
@@ -108,9 +107,10 @@ capabilities from native acceptance. The default product remains Parquet.
 | Parquet (`.parquet`, `.pq`, or a local file with no extension and `PAR1` magic) | Inspection, Preview, Introspect, SQL, and test-data generation enabled by default |
 | CSV (`.csv`, `.tsv`) | Development configuration only: Open under `csv-standard-v1`, Overview, Schema and sample rows pages, and SQL; no generation |
 | ORC (`.orc`) | `orc-development.json`: bounded local inspection, Schema, Stripe/Column/Stream pages, Row Index/Bloom details, raw Stream Bytes, Preview and read-only SQL through the checked reader; no generation or remote reading |
+| Avro OCF (`.avro`) | `avro-development.json`: bounded Header, Writer Schema and Data Block inspection, stored/decoded Block Bytes, Preview and read-only SQL; local only, no generation |
 
-Three plugins are declared under `plugins/formats/`: the default `parquet`
-plugin (all five capabilities) and development `csv` and `orc` plugins.
+Four plugins are declared under `plugins/formats/`: the default `parquet`
+plugin (all five capabilities) and development `csv`, `orc` and `avro` plugins.
 The development plugins have no frontend modules: the Workbench presents the
 Inspection Document each Worker returns. See the
 [Product Map](docs/PRODUCT_MAP.md) for current scope and

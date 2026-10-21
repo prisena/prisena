@@ -25,6 +25,7 @@ query-test-controls = []
 # Generate compiles each selected plugin's generation (`<crate>?/generate`).
 generate = ["prisena-plugin-parquet?/generate"]
 plugin-csv = ["dep:prisena-plugin-csv"]
+plugin-avro = ["dep:prisena-plugin-avro"]
 plugin-orc = ["dep:prisena-plugin-orc"]
 plugin-parquet = ["dep:prisena-plugin-parquet"]
 
@@ -44,6 +45,7 @@ prisena-format-worker-runtime = { path = "../prisena-format-worker-runtime" }
 prisena-generator = { path = "../prisena-generator", optional = true, default-features = false }
 prisena-model = { path = "../prisena-model", features = ["arrow"] }
 prisena-plugin-csv = { path = "../../plugins/formats/csv/native", optional = true }
+prisena-plugin-avro = { path = "../../plugins/formats/avro/native", optional = true }
 prisena-plugin-orc = { path = "../../plugins/formats/orc/native", optional = true }
 prisena-plugin-parquet = { path = "../../plugins/formats/parquet/native", optional = true }
 prisena-plugin-sdk = { path = "../prisena-plugin-sdk" }
@@ -54,6 +56,7 @@ sha2 = "0.10.9"
 tokio.workspace = true
 
 [dev-dependencies]
+prisena-avro = { path = "../prisena-avro", features = ["test-support"] }
 # The end-to-end Query test drives a real plugin adapter through the Host
 # API (Workbench, Worker connection and the in-process gRPC runtime). These
 # edges exist only for tests; the Worker's normal graph stays host-free.

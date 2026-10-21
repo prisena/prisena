@@ -41,7 +41,8 @@ build contracts; consult the ledger when reviewing that migration.
 - The Cargo workspace root is the repository root. Shell-free leaf crates:
   `prisena-model` (pure contracts), `prisena-parquet` (Parquet evidence/readers),
   `prisena-query` (DataFusion execution), `prisena-generator` (TPC-H rows and
-  the Parquet writer), `prisena-orc` (bounded ORC metadata/checked rows), and
+  the Parquet writer), `prisena-orc` (bounded ORC metadata/checked rows),
+  `prisena-avro` (bounded OCF capture/checked rows), and
   `prisena-capture`/`prisena-csv` (bounded capture and
   CSV reading for the development `csv` plugin).
   `prisena-format-plugin-contract`/`-host`/`-worker-runtime` own the plugin
@@ -52,12 +53,13 @@ build contracts; consult the ledger when reviewing that migration.
   the one plugin guide, before changing plugin composition, Worker ownership,
   Inspection Document presentation, or Run presentation. Every plugin is
   presented through its
-  Inspection Document. Three `plugins/formats/<id>/plugin.json` documents
+  Inspection Document. Four `plugins/formats/<id>/plugin.json` documents
   (schema `prisena-format-plugin-source-v9`) exist: `parquet`, the default
   product, whose frontend module adds only its Quick Look block renderer and
   SQL defaults; `csv`, a development-only plugin with no frontend module
-  (`build-configs/csv-development.json`); and `orc`, a local read-only
-  development plugin (`build-configs/orc-development.json`).
+  (`build-configs/csv-development.json`); `orc`, a local read-only
+  development plugin (`build-configs/orc-development.json`); `avro` is the
+  corresponding local read-only OCF plugin (`build-configs/avro-development.json`).
   Capability subsets and several plugins of one format are unit-tested with
   synthetic declarations, not with extra repository plugins. Nothing else
   enumerates formats; a new format is one declaration with its native crate
@@ -77,6 +79,12 @@ build contracts; consult the ledger when reviewing that migration.
   Callability, read the matching section of `docs/PLUGINS.md`; for build
   selection and the build identity, read `docs/BUILD.md`. The five former
   `FORMAT_PLUGIN_*` guides are archived under `docs/research/` as history.
+- **Checked readers:** ADR-0186 and ADR-0187 select inventoried snapshots of
+  `orc-rust` and `arrow-avro` through root Cargo patches. Preserve their complete
+  source inventories, exact patches and upstream manifests/licenses; run
+  `orc-source:check` / `avro-source:check` and each independent locked `checks/`
+  harness when changing their checked APIs or leaf handoffs. Only the admitted
+  synchronous paths have application authority; the source guides state limits.
 - DataFusion is pinned at `55.1.0` (Parquet/Arrow `59.3.0`); the root
   `Cargo.lock` fixes the exact resolved graph — do not replace it with a local
   path or Git revision without an explicit dependency-policy decision. The
@@ -228,7 +236,7 @@ Run commands from the repository root unless the command changes directory.
 | `bun run frontend-selection:check` | Selected-bundle inclusion/exclusion gate |
 | `bun run format-host:check` | Engine-free Host and schema-export dependency gate (`cargo tree`) |
 | `bun run default-worker:check` | Worker feature-surface and per-selection gate |
-| `bun run orc-source:check` | Verify the inventoried checked ORC source against its immutable published archive |
+| `bun run orc-source:check` / `avro-source:check` | Verify the inventoried checked reader source against its immutable published archive |
 | `bun run marks:check` / `marks:write` | Validate / regenerate the Semantic Mark source graph |
 | `bun run icon` | Compile the tracked Icon Composer document |
 | `bun test tests` | Bun frontend test suite |

@@ -1,5 +1,5 @@
 {
-  "graph": "2a29796c5b4aeae3",
+  "graph": "2a0f360b81e38a6a",
   "schemaVersion": 1,
   "namespaces": {
     "target": {
@@ -8,8 +8,8 @@
         "compact-12",
         "standard"
       ],
-      "marks": 3,
-      "renditions": 6,
+      "marks": 4,
+      "renditions": 8,
       "variants": 0
     },
     "structure": {
@@ -17,8 +17,8 @@
       "profiles": [
         "standard"
       ],
-      "marks": 10,
-      "renditions": 10,
+      "marks": 12,
+      "renditions": 12,
       "variants": 0
     },
     "storage": {
@@ -44,6 +44,12 @@
     }
   },
   "sharedMarks": {
+    "structure.ocf-header": [
+      "avro"
+    ],
+    "structure.record-block": [
+      "avro"
+    ],
     "structure.stored-payload": [
       "orc",
       "parquet"
@@ -95,6 +101,11 @@
     ],
     "light": [
       {
+        "a": "storage.data-type.text",
+        "b": "target.avro-file",
+        "distance": 13.2
+      },
+      {
         "a": "storage.data-type.nested",
         "b": "storage.value-encoding",
         "distance": 20
@@ -103,11 +114,6 @@
         "a": "storage.value-encoding",
         "b": "target.orc-file",
         "distance": 23.3
-      },
-      {
-        "a": "storage.data-type.nested",
-        "b": "target.orc-file",
-        "distance": 29.1
       }
     ]
   },
@@ -230,6 +236,18 @@
       "light": {
         "value": "#1979b8",
         "ratio": 4.51
+      }
+    },
+    {
+      "id": "target.avro-file",
+      "token": "--mark-target-avro-file",
+      "dark": {
+        "value": "#789A49",
+        "ratio": 5.41
+      },
+      "light": {
+        "value": "#5d7d2c",
+        "ratio": 4.54
       }
     },
     {

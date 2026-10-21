@@ -49,6 +49,25 @@ Check light/dark/system and the 400×270 minimum window. This is a
 checklist; completed runs and tested commits belong to the
 [execution ledger](FORMAT_REINTRODUCTION_PLAN.md).
 
+The Avro selection is `build-configs/avro-development.json`; the combined
+`build-configs/format-development.json` includes Parquet, ORC and Avro. Use the
+Start page's format-specific Open button. Open a disposable copy of
+`test-data/avro-demo-v1.avro`: three rows, two Deflate Blocks and 15 fields.
+Check Header metadata/sync, Writer Schema/named references and original JSON,
+Data Blocks paging/Outline, Block #0's stored bytes against the file and its
+separate decoded bytes against raw Deflate output. Preview and `SELECT *`
+must preserve nullable values, dense Union, nested and empty records, arrays/maps,
+logical values and binary fields. `SELECT COUNT(*) AS rows, SUM(id) AS ids,
+SUM(nested.n) AS nested_sum FROM data` returns 3/6/−6. Check self-join, LIMIT,
+read-only refusal, Results/Plan/Profile, held Query cancellation and recovery.
+Generate a fresh 1,025-row/205-Block rich fixture to check paging and cross-batch
+Union offsets using the leaf example. Mutating only a disposable source must
+refuse fresh Preview/Query/Bytes while retained Header/Schema remain readable;
+Open Latest must acquire a fresh Session after restoration. Close Sessions,
+check light/dark/system and minimum-window presentation, and verify both other
+formats still work in the combined build. Record exact tested commits and
+actual observations in the execution ledger; this checklist alone proves none.
+
 ## Automated gate
 
 From the repository root:

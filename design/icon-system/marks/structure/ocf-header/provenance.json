@@ -1,0 +1,14 @@
+{
+  "formats": [
+    "avro"
+  ],
+  "roles": [
+    "metadata-inventory"
+  ],
+  "decisions": [
+    "ADR-0099",
+    "ADR-0103",
+    "ADR-0184"
+  ],
+  "note": "Fresh authored OCF subject silhouette. No Color Owner; physical Block color comes from the plugin structural level. Retired Avro mark IDs remain tombstoned."
+}

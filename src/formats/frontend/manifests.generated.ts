@@ -189,6 +189,49 @@ export const PLUGIN_MANIFEST_ORC = Object.freeze({
   ]
 } as const);
 
+export const PLUGIN_MANIFEST_AVRO = Object.freeze({
+  "id": "avro",
+  "providerId": "prisena.plugin.avro.v1",
+  "formatId": "avro",
+  "targetKind": "avroFile",
+  "targetShape": "file",
+  "capabilities": [
+    "open",
+    "metadataPreview",
+    "dataPreview",
+    "query"
+  ],
+  "functions": [
+    "avro.block-bytes",
+    "avro.blocks",
+    "avro.open",
+    "avro.preview",
+    "avro.query",
+    "avro.recognize",
+    "avro.schema"
+  ],
+  "open": {
+    "label": "app.avroFile",
+    "hint": "app.avroExtensions",
+    "icon": "avroFile",
+    "order": 40,
+    "picker": "file",
+    "start": null,
+    "progress": null
+  },
+  "frontend": null,
+  "generator": null,
+  "querySettings": [],
+  "levels": [
+    {
+      "id": "recordBlock",
+      "icons": [
+        "avroBlock"
+      ]
+    }
+  ]
+} as const);
+
 /**
  * Every declared plugin in `open.order`, for build tooling and types. The
  * application reads the selected subset from `src/buildSelection.ts`.
@@ -197,6 +240,7 @@ export const PLUGIN_MANIFESTS = Object.freeze([
   PLUGIN_MANIFEST_PARQUET,
   PLUGIN_MANIFEST_CSV,
   PLUGIN_MANIFEST_ORC,
+  PLUGIN_MANIFEST_AVRO,
 ] as const);
 
 export type PluginManifest = (typeof PLUGIN_MANIFESTS)[number];
