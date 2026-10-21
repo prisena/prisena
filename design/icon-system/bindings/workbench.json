@@ -43,6 +43,7 @@
     "move": "workbench.move",
     "navigate": "workbench.navigate",
     "outline": "workbench.outline",
+    "orcFile": "target.orc-file",
     "page": "workbench.page",
     "pageData": "workbench.page-data",
     "pageDataV1": "structure.data-page-v1",

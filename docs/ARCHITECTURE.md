@@ -130,7 +130,8 @@ The Cargo workspace root is the repository root:
 `prisena-model` (shared pure contracts), `prisena-parquet` (Parquet
 evidence/readers), `prisena-query` (DataFusion execution), `prisena-generator`
 (TPC-H rows and the Parquet writer), `prisena-capture`/`prisena-csv` (bounded
-capture and CSV reading for the development `csv` plugin),
+capture and CSV reading for the development `csv` plugin), `prisena-orc`
+(bounded ORC metadata and source-neutral codec/protobuf preflight),
 `prisena-format-plugin-contract`/`-host`/`-worker-runtime` (the plugin
 contract, native admission and Worker runtime),
 `prisena-credential-vault` (the SQLCipher vault), `prisena-plugin-sdk` (what a
@@ -165,6 +166,17 @@ native pin ([ADR-0152](decisions/0152-own-credentials-in-a-user-controlled-sqlci
 is a deliberate dependency policy with its own validation gate. Frontend
 libraries supply presentation mechanics; Code-OSS remains a behavioral
 reference, not an imported Workbench owner.
+
+The development ORC adapter publishes the same Inspection Document through
+`prisena-plugin-sdk`. Its leaf uses published `orc-rust =0.9.0` protobuf
+declarations and Prost 0.13 behind its own checked metadata capture
+([ADR-0185](decisions/0185-use-published-orc-declarations-behind-bounded-capture.md));
+the upstream row reader, schema converter and decompressor are outside its
+production path. [The plugin guide](PLUGINS.md#what-a-plugin-is) states its
+explicit capture/working allowances and metadata-only capability. A retained
+source hold uses `LocalSource::retained_bytes` for inline/path/descriptor-Arc
+storage; this conservative count may overcount shared descriptors and excludes
+kernel resources and process RSS.
 
 The Parquet leaf decodes raw Page headers through its private `page_header`
 module and exact `polars-parquet-format 0.1.0` (default features disabled;

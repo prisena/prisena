@@ -1645,10 +1645,23 @@ struct OutcomeStatements {
 /// cargo test -p prisena-default-worker --lib --no-default-features \
 ///   --features plugin-csv,query record_browser_mock_payloads -- --ignored
 /// ```
-#[cfg(any(feature = "plugin-parquet", feature = "plugin-csv"))]
+#[cfg(any(
+    feature = "plugin-parquet",
+    feature = "plugin-csv",
+    feature = "plugin-orc"
+))]
 #[test]
 #[ignore = "writes test-data/mock; run explicitly to re-record the Browser Mock fixtures"]
 fn record_browser_mock_payloads() {
+    #[cfg(feature = "plugin-orc")]
+    record_document_payloads(
+        "orc",
+        "orc.open.v1",
+        "orc-inspection-v1.orc",
+        "SELECT * FROM data LIMIT 100",
+        None,
+        |_| {},
+    );
     #[cfg(feature = "plugin-parquet")]
     record_document_payloads(
         "parquet",

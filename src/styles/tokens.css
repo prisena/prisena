@@ -339,6 +339,7 @@
    * controls exposure; the default product enables Parquet. */
   --icon-parquet: var(--mark-target-apache-parquet);
   --icon-csv-file: var(--mark-target-csv-file);
+  --icon-orc-file: var(--mark-target-orc-file);
 
   --accent: #62a7f6;
   --accent-strong: #285b89;
@@ -648,6 +649,7 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
  * specificity, like the tab strip, already say so and are unaffected. */
 .workbench-icon--parquet { color: var(--icon-parquet); }
 .workbench-icon--csvFile { color: var(--icon-csv-file); }
+.workbench-icon--orcFile { color: var(--icon-orc-file); }
 
 .workbench-icon { flex-shrink: 0; }
 svg.workbench-icon { width: 16px; height: 16px; }

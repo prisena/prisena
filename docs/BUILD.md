@@ -87,6 +87,7 @@ read; the script also accepts `--config`. Both parse it with the one
 | `parquet-development.json` | The default selection plus `testControls` |
 | `parquet-preview-no-query-development.json` | `parquet` without Query or Generate, plus `testControls` (Query compiled out, so the controls are too) |
 | `csv-development.json` | `parquet` and the `csv` document plugin, Query, Parquet Generate and `testControls` |
+| `orc-development.json` | `parquet` and the metadata-only `orc` plugin, Parquet Query/Generate and `testControls` |
 
 ```sh
 PRISENA_BUILD_CONFIG=build-configs/parquet-development.json bun run dev

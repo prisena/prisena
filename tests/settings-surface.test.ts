@@ -24,6 +24,7 @@ import {
   TIMING_BADGE,
 } from "../src/components/settings/settingsCatalog";
 import { PLUGIN_MANIFEST_CSV, PLUGIN_MANIFEST_PARQUET } from "../src/formats/frontend/manifests.generated";
+import { SELECTED_PLUGIN_MANIFESTS } from "../src/buildSelection";
 import { interpolate } from "../src/i18n";
 import { messages as en } from "../src/i18n";
 import {
@@ -135,8 +136,9 @@ describe("Settings catalog", () => {
       "evidence.windowRows",
     ]);
     // One whole-plugin default per built format, in `open.order`.
-    expect(ids.slice(14, 16)).toEqual(["pluginDefaults.parquet", "pluginDefaults.csv"]);
-    expect(ids.slice(16)).toEqual(
+    const defaults = [...new Set(SELECTED_PLUGIN_MANIFESTS.map(manifest => `pluginDefaults.${manifest.formatId}`))];
+    expect(ids.slice(14, 14 + defaults.length)).toEqual(defaults);
+    expect(ids.slice(14 + defaults.length)).toEqual(
       WORKER_JOB_SETTINGS_CATALOG.settings.map(
         (setting) => `workerJobs.${setting.key}`,
       ),
@@ -232,7 +234,9 @@ describe("Settings catalog", () => {
     expect(csv!.mutate(null)).toEqual({ kind: "setPluginDefault", formatId: "csv", value: null });
     // A format the Host describes no plugin of has no projection and no row.
     const parquetOnly = editableCopy(DEFAULT_SETTINGS_VIEW);
-    delete parquetOnly.pluginDefaults.csv;
+    for (const format of Object.keys(parquetOnly.pluginDefaults)) {
+      if (format !== "parquet") delete parquetOnly.pluginDefaults[format];
+    }
     expect(parquet!.present?.(parquetOnly)).toBe(true);
     expect(csv!.present?.(parquetOnly)).toBe(false);
     const rows = filterSettings(SETTINGS_CATALOG, parquetOnly, { text: "", modifiedOnly: false, category: "pluginDefaults" },

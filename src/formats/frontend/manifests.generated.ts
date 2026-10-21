@@ -131,6 +131,40 @@ export const PLUGIN_MANIFEST_CSV = Object.freeze({
   "levels": []
 } as const);
 
+export const PLUGIN_MANIFEST_ORC = Object.freeze({
+  "id": "orc",
+  "providerId": "prisena.plugin.orc.v1",
+  "formatId": "orc",
+  "targetKind": "orcFile",
+  "targetShape": "file",
+  "capabilities": [
+    "open",
+    "metadataPreview"
+  ],
+  "functions": [
+    "orc.columns",
+    "orc.open",
+    "orc.recognize",
+    "orc.schema",
+    "orc.stream-bytes",
+    "orc.streams",
+    "orc.stripes"
+  ],
+  "open": {
+    "label": "app.orcFile",
+    "hint": "app.orcExtensions",
+    "icon": "orcFile",
+    "order": 30,
+    "picker": "file",
+    "start": null,
+    "progress": null
+  },
+  "frontend": null,
+  "generator": null,
+  "querySettings": [],
+  "levels": []
+} as const);
+
 /**
  * Every declared plugin in `open.order`, for build tooling and types. The
  * application reads the selected subset from `src/buildSelection.ts`.
@@ -138,6 +172,7 @@ export const PLUGIN_MANIFEST_CSV = Object.freeze({
 export const PLUGIN_MANIFESTS = Object.freeze([
   PLUGIN_MANIFEST_PARQUET,
   PLUGIN_MANIFEST_CSV,
+  PLUGIN_MANIFEST_ORC,
 ] as const);
 
 export type PluginManifest = (typeof PLUGIN_MANIFESTS)[number];

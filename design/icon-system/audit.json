@@ -1,5 +1,5 @@
 {
-  "graph": "f20ebaece9fc1b17",
+  "graph": "e69aa764fa1231a1",
   "schemaVersion": 1,
   "namespaces": {
     "target": {
@@ -8,8 +8,8 @@
         "compact-12",
         "standard"
       ],
-      "marks": 2,
-      "renditions": 4,
+      "marks": 3,
+      "renditions": 6,
       "variants": 0
     },
     "structure": {
@@ -80,14 +80,14 @@
         "distance": 20.5
       },
       {
-        "a": "storage.compression-codec",
-        "b": "storage.data-type.binary",
-        "distance": 39.4
+        "a": "storage.value-encoding",
+        "b": "target.orc-file",
+        "distance": 26
       },
       {
         "a": "storage.data-type.nested",
-        "b": "storage.data-type.other",
-        "distance": 41.1
+        "b": "target.orc-file",
+        "distance": 32.8
       }
     ],
     "light": [
@@ -97,14 +97,14 @@
         "distance": 20
       },
       {
-        "a": "storage.data-type.binary",
-        "b": "target.csv-file",
-        "distance": 39.2
+        "a": "storage.value-encoding",
+        "b": "target.orc-file",
+        "distance": 23.3
       },
       {
-        "a": "storage.compression-codec",
-        "b": "target.csv-file",
-        "distance": 44.1
+        "a": "storage.data-type.nested",
+        "b": "target.orc-file",
+        "distance": 29.1
       }
     ]
   },
@@ -239,6 +239,18 @@
       "light": {
         "value": "#b25c32",
         "ratio": 4.51
+      }
+    },
+    {
+      "id": "target.orc-file",
+      "token": "--mark-target-orc-file",
+      "dark": {
+        "value": "#A96DC4",
+        "ratio": 4.71
+      },
+      "light": {
+        "value": "#975bb1",
+        "ratio": 4.53
       }
     }
   ]

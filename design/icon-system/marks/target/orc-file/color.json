@@ -1,0 +1,10 @@
+{
+  "seed": "#A96DC4",
+  "seedSource": "prisena-authored",
+  "derivation": {
+    "space": "oklab",
+    "move": "lightness-only",
+    "floor": 4.5,
+    "note": "Preserve hue and chroma while moving lightness to the surface contrast floor."
+  }
+}

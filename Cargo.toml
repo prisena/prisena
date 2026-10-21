@@ -8,6 +8,7 @@ members = [
     "crates/prisena-format-worker-runtime",
     "crates/prisena-worker-diagnostics",
     "crates/prisena-model",
+    "crates/prisena-orc",
     "crates/prisena-csv",
     "crates/prisena-default-worker",
     "crates/prisena-generator",

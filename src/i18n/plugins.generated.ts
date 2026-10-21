@@ -3,8 +3,10 @@
 import type { en } from "./en";
 import {
   PLUGIN_SELECTED_PARQUET,
+  PLUGIN_SELECTED_ORC,
 } from "../buildSelection";
 import { parquetMessages as messages0 } from "../../plugins/formats/parquet/i18n/en";
+import { orcMessages as messages1 } from "../../plugins/formats/orc/i18n/en";
 
 /** A key two catalogs share. */
 type Shared<A, B> = Extract<keyof A, keyof B>;
@@ -12,12 +14,13 @@ type Shared<A, B> = Extract<keyof A, keyof B>;
 type Disjoint<T extends never> = T;
 
 /** A plugin's keys are its own: none repeats the application's or another plugin's. */
-export type PluginMessagesAreDisjoint = [Disjoint<Shared<typeof en, typeof messages0>>];
+export type PluginMessagesAreDisjoint = [Disjoint<Shared<typeof en, typeof messages0>>, Disjoint<Shared<typeof en, typeof messages1>>, Disjoint<Shared<typeof messages0, typeof messages1>>];
 
 /** Every declared plugin's messages: the keys its own sources may name. */
-export type PluginMessages = typeof messages0;
+export type PluginMessages = typeof messages0 & typeof messages1;
 
 /** The build-selected plugins' messages, merged into the catalog. */
 export const SELECTED_PLUGIN_MESSAGES: Partial<PluginMessages> = Object.freeze({
   ...(PLUGIN_SELECTED_PARQUET ? messages0 : {}),
+  ...(PLUGIN_SELECTED_ORC ? messages1 : {}),
 });

@@ -11,6 +11,7 @@ import {
 } from "../src/applicationSettings";
 import { editableCopy } from "../src/shared/editable";
 import { refreshPolicyChanges } from "../src/refreshPolicy";
+import { SELECTED_PLUGIN_MANIFESTS } from "../src/buildSelection";
 
 // These exercise the Browser Mock contract only. They are never evidence that
 // the native settings document behaves the same way.
@@ -406,10 +407,10 @@ describe("Application settings (Browser Mock)", () => {
 
   test("keys plugin defaults by format, unsetting the registered default and refusing an unknown format", async () => {
     // Without Vite defines each format's first plugin is selected; each is its format's default.
-    expect(DEFAULT_SETTINGS_VIEW.pluginDefaults).toEqual({
-      parquet: { value: "parquet", modified: false, default: "parquet" },
-      csv: { value: "csv", modified: false, default: "csv" },
-    });
+    expect(DEFAULT_SETTINGS_VIEW.pluginDefaults).toEqual(Object.fromEntries(
+      SELECTED_PLUGIN_MANIFESTS.map(manifest => [manifest.formatId,
+        { value: manifest.id, modified: false, default: manifest.id }]),
+    ));
     const chosen = await applyApplicationSettingsMutation(0, {
       kind: "setPluginDefault", formatId: "parquet", value: "parquet-second",
     });

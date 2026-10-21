@@ -2,6 +2,7 @@
   "note": "Target kind to mark. The Format Adapter resolves a typed target kind here; nothing classifies a string.",
   "bindings": {
     "target.apache-parquet": "target.apache-parquet",
-    "target.csv-file": "target.csv-file"
+    "target.csv-file": "target.csv-file",
+    "target.orc-file": "target.orc-file"
   }
 }

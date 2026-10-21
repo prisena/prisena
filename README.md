@@ -99,20 +99,20 @@ See [credential storage and acceptance](docs/CREDENTIAL_VAULT.md).
 
 ## Format support
 
-Local read-only ORC and Avro OCF plugins are planned through the same generic
-path. They are not implemented yet; the
-[staged execution plan](docs/FORMAT_REINTRODUCTION_PLAN.md) records progress
-and acceptance. The default product remains Parquet.
+ORC is returning through the generic path in stages; Avro OCF is planned.
+The [execution plan](docs/FORMAT_REINTRODUCTION_PLAN.md) separates implemented
+capabilities from native acceptance. The default product remains Parquet.
 
 | Format | Current status |
 | --- | --- |
 | Parquet (`.parquet`, `.pq`, or a local file with no extension and `PAR1` magic) | Inspection, Preview, Introspect, SQL, and test-data generation enabled by default |
 | CSV (`.csv`, `.tsv`) | Development configuration only: Open under `csv-standard-v1`, Overview, Schema and sample rows pages, and SQL; no generation |
+| ORC (`.orc`) | `orc-development.json`: bounded local metadata inspection, Schema, Stripe/Column/Stream pages and raw Stream Bytes; Preview and Query are pending decoder admission |
 
-Two plugins are declared under `plugins/formats/`: the default `parquet`
-plugin (all five capabilities) and the development `csv` plugin, which has no
-frontend module: the Workbench presents the Inspection Document its Worker
-returns. See the
+Three plugins are declared under `plugins/formats/`: the default `parquet`
+plugin (all five capabilities) and development `csv` and `orc` plugins.
+The development plugins have no frontend modules: the Workbench presents the
+Inspection Document each Worker returns. See the
 [Product Map](docs/PRODUCT_MAP.md) for current scope and
 [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 for why the other formats left the tree.

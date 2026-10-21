@@ -1,0 +1,29 @@
+[package]
+name = "prisena-orc"
+version = "0.1.0"
+description = "Bounded source-neutral ORC metadata inspection"
+authors = ["Prisena contributors"]
+edition = "2024"
+rust-version = "1.94"
+
+[features]
+test-support = []
+
+[[example]]
+name = "generate_demo_orc"
+required-features = ["test-support"]
+
+[dependencies]
+# Only public protobuf definitions enter the metadata path. The published
+# reader/schema converter/decompressor are deliberately not used.
+orc-rust = { version = "=0.9.0", default-features = false }
+prost = "=0.13.5"
+flate2 = "1"
+snap = "1"
+lz4_flex = "0.11"
+zstd = "0.13"
+
+[dev-dependencies]
+arrow-array = { workspace = true }
+arrow-schema = { workspace = true }
+bytes = "1"

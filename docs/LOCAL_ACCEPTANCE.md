@@ -12,6 +12,20 @@ contracts are the [plugin guide](PLUGINS.md) (composition, frontend
 availability, native authority/lifetime and startup) and the
 [credential vault](CREDENTIAL_VAULT.md).
 
+The metadata-only ORC development selection uses
+`PRISENA_BUILD_CONFIG=build-configs/orc-development.json bun run dev`.
+Open a disposable copy of `test-data/orc-inspection-v1.orc` and check its four
+rows, two Stripes and LONG `id` field. Browse Schema, Stripes, Stripe #0,
+Column #0 (a STRUCT with no Streams), Column #1 and its DATA Stream through
+the Outline and page links. The empty Column must remain a valid page with
+an explicit absence. On Stream Bytes compare `fe 02 04` at file offset 3
+with the file, then modify the disposable file in place and confirm a new
+Bytes read fails `sourceChanged` while retained metadata remains readable.
+Confirm this plugin offers neither Preview nor Query, and that Parquet still
+does. Check light/dark/system and the 400×270 minimum window. This is a
+checklist; completed runs and tested commits belong to the
+[execution ledger](FORMAT_REINTRODUCTION_PLAN.md).
+
 ## Automated gate
 
 From the repository root:

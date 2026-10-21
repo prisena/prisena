@@ -94,6 +94,18 @@ impl LocalSource {
         &self.path
     }
 
+    /// Conservative storage charged for one retained source hold: the inline
+    /// value, path capacity and a full descriptor Arc allocation. Sharing the
+    /// descriptor may overcount that allocation; kernel resources and process
+    /// RSS are outside Session retained-byte accounting. An enclosing struct
+    /// that counts its own inline size subtracts `size_of::<LocalSource>()`.
+    pub fn retained_bytes(&self) -> u64 {
+        (std::mem::size_of::<Self>()
+            + self.path.capacity()
+            + std::mem::size_of::<File>()
+            + 2 * std::mem::size_of::<usize>()) as u64
+    }
+
     pub fn witness(&self) -> FileWitness {
         self.witness
     }

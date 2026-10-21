@@ -1,0 +1,22 @@
+[package]
+name = "prisena-plugin-orc"
+version = "0.1.0"
+description = "The local read-only ORC inspection plugin"
+authors = ["Prisena contributors"]
+edition = "2024"
+rust-version = "1.94"
+publish = false
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+prisena-orc = { path = "../../../../crates/prisena-orc" }
+prisena-format-plugin-contract = { path = "../../../../crates/prisena-format-plugin-contract" }
+prisena-format-worker-runtime = { path = "../../../../crates/prisena-format-worker-runtime" }
+prisena-model = { path = "../../../../crates/prisena-model" }
+prisena-plugin-sdk = { path = "../../../../crates/prisena-plugin-sdk" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+prisena-orc = { path = "../../../../crates/prisena-orc", features = ["test-support"] }
+prisena-plugin-sdk = { path = "../../../../crates/prisena-plugin-sdk", features = ["test-support"] }

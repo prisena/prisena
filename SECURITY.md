@@ -10,6 +10,16 @@ product does not close their release gates.
 records the 2026-09-26 removal of every other format and of the receipt/package
 admission system; see `docs/SIMPLIFICATION_PLAN.md` for what P4–P8 still change.
 
+The development ORC plugin is local metadata-only. Its parser admits checked
+source extents, codec output and protobuf dimensions before materialization;
+it uses the dependency's public declarations, not its unbounded reader.
+It rejects encrypted files and unsupported codecs, retains a complete bounded
+capture or fails Open, and reads Stream Bytes only through the delivered
+descriptor with Revision checks. [The plugin guide](docs/PLUGINS.md#what-a-plugin-is)
+states the separate component allowances; they do not claim a process RSS
+limit. ORC Preview/Query and Avro admission remain separately gated by the
+[reintroduction plan](docs/FORMAT_REINTRODUCTION_PLAN.md).
+
 ## Native high-refresh compatibility (ADR-0176)
 
 Development and release builds include an opt-in adapter to private WebKit
