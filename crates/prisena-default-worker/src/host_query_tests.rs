@@ -1657,10 +1657,25 @@ fn record_browser_mock_payloads() {
     record_document_payloads(
         "orc",
         "orc.open.v1",
-        "orc-inspection-v1.orc",
+        "orc-index-v1.orc",
         "SELECT * FROM data LIMIT 100",
         None,
-        |_| {},
+        |recorder| {
+            // The bounded crawl follows two inventory links. This fixture's
+            // other two Streams are UTF-8 Bloom and DATA; record those real
+            // pages and their live windows explicitly as well.
+            for stream in [2, 3] {
+                let operation = prisena_model::document::OperationRef::with_request(
+                    "orc.streams",
+                    serde_json::json!({ "stripe": 0, "stream": stream }),
+                );
+                if let Some(value) = recorder.project(&operation) {
+                    let result: prisena_model::document::DocumentPageResultV1 =
+                        serde_json::from_value(value).unwrap();
+                    recorder.page(&result.page);
+                }
+            }
+        },
     );
     #[cfg(feature = "plugin-parquet")]
     record_document_payloads(
@@ -1813,7 +1828,20 @@ impl DocumentRecorder<'_> {
             assert!(result.page.detail.is_none());
             self.page(&result.page);
         }
-        let mut follow = Vec::new();
+        // Page actions are navigation too (for example a Stream's index
+        // entries). Follow the same bounded pair as an inventory's links.
+        let mut follow = page
+            .actions
+            .iter()
+            .filter_map(|value| match value {
+                Value::Link {
+                    target: LinkTarget::DeferredPage { page },
+                    ..
+                } => Some(page.clone()),
+                _ => None,
+            })
+            .take(2)
+            .collect::<Vec<_>>();
         for block in &page.blocks {
             let values: Vec<&Value> = match block {
                 Block::Rows { operation, .. } => {

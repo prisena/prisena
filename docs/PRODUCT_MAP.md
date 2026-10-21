@@ -19,8 +19,9 @@ development plugins through the generic path
 ([ADR-0184](decisions/0184-reintroduce-orc-and-avro-through-generic-plugins.md)).
 The [execution plan](FORMAT_REINTRODUCTION_PLAN.md) tracks their staged work.
 ORC inspection, bounded Preview and guarded read-only Query are implemented
-in its development selection. Stream/index detail and Avro remain later
-stages; the plan records the tested revisions and open acceptance gates.
+in its development selection. Row Index/Bloom Stream details and raw vectors
+also use bounded generic pages. Avro remains a later stage; the plan records
+the tested revisions and open acceptance gates.
 The default product remains Parquet.
 
 ## Product focus

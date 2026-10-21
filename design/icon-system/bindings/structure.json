@@ -52,16 +52,28 @@
   },
   "bindings": [
     {
-      "format": "parquet",
-      "nativeKind": "parquet.ColumnChunk",
+      "format": "orc",
+      "nativeKind": "orc.Stream",
+      "role": "stored-payload",
+      "mark": "structure.stored-payload"
+    },
+    {
+      "format": "orc",
+      "nativeKind": "orc.Stripe",
+      "role": "physical-group",
+      "mark": "structure.row-group"
+    },
+    {
+      "format": "orc",
+      "nativeKind": "orc.StripeColumn",
       "role": "field-segment",
       "mark": "structure.column-chunk"
     },
     {
       "format": "parquet",
-      "nativeKind": "parquet.page-stored-payload",
-      "role": "stored-payload",
-      "mark": "structure.stored-payload"
+      "nativeKind": "parquet.ColumnChunk",
+      "role": "field-segment",
+      "mark": "structure.column-chunk"
     },
     {
       "format": "parquet",
@@ -104,6 +116,12 @@
       "nativeKind": "parquet.SchemaField",
       "role": "schema-contract",
       "mark": "structure.symbol-field"
+    },
+    {
+      "format": "parquet",
+      "nativeKind": "parquet.page-stored-payload",
+      "role": "stored-payload",
+      "mark": "structure.stored-payload"
     }
   ]
 }

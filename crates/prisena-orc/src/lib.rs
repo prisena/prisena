@@ -9,11 +9,18 @@
 mod compression;
 #[cfg(any(test, feature = "test-support"))]
 mod fixtures;
+mod index;
 mod rows;
 #[cfg(any(test, feature = "test-support"))]
 pub use fixtures::test_rich_fixture_bytes;
 mod wire;
 
+#[cfg(any(test, feature = "test-support"))]
+pub use index::fixtures as index_fixtures;
+pub use index::{
+    BloomSummary, IndexDetail, IndexKind, IndexPayload, IndexReadBudget, IndexStreamRequest,
+    inspect_index_stream,
+};
 pub use orc_rust::bounded::{
     BoundedArrowReader as OrcBatchReader, Checkpoint as OrcReaderCheckpoint,
     ReaderLimits as OrcReaderLimits,
@@ -24,7 +31,7 @@ pub use rows::{OrcReadBinding, OrcReadCapture};
 use std::io::{Read, Seek, SeekFrom};
 use std::mem::size_of;
 
-use orc_rust::proto::{self, CompressionKind};
+pub use orc_rust::proto::{self, CompressionKind};
 use prost::Message;
 
 /// Largest row count represented exactly by the Inspection Document and

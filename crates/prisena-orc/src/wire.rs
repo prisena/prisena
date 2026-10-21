@@ -2,11 +2,60 @@
 //! Unknown fields are skipped without allocating; groups, malformed lengths,
 //! duplicate singular fields and unsupported encryption are rejected.
 
-use crate::OrcOpenBudget;
+use crate::{IndexKind, IndexReadBudget, OrcOpenBudget};
+
+struct Limits {
+    max_allocation_bytes: u64,
+    max_stripes: usize,
+    max_types: usize,
+    max_streams: usize,
+    max_string_bytes: usize,
+    max_index_entries: usize,
+    max_positions_per_entry: usize,
+    max_positions: usize,
+    max_bitmap_bytes: usize,
+    allocation_error: &'static str,
+}
+
+impl Limits {
+    fn for_open(budget: &OrcOpenBudget) -> Self {
+        Self {
+            max_allocation_bytes: budget.max_decoded_bytes,
+            max_stripes: budget.max_stripes,
+            max_types: budget.max_types,
+            max_streams: budget.max_streams,
+            max_string_bytes: budget.max_string_bytes,
+            max_index_entries: 0,
+            max_positions_per_entry: 0,
+            max_positions: 0,
+            max_bitmap_bytes: 0,
+            allocation_error: "ORC protobuf materialization exceeds the decoded-allocation budget",
+        }
+    }
+
+    fn for_index(budget: &IndexReadBudget) -> Self {
+        Self {
+            max_allocation_bytes: budget.max_protobuf_bytes,
+            max_stripes: 0,
+            max_types: budget.max_bucket_values,
+            max_streams: 0,
+            max_string_bytes: budget.max_string_bytes,
+            max_index_entries: budget.max_entries,
+            max_positions_per_entry: budget.max_positions_per_entry,
+            max_positions: budget.max_positions,
+            max_bitmap_bytes: budget.max_bitmap_bytes,
+            allocation_error: "ORC index protobuf materialization exceeds the protobuf-allocation budget",
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(crate) enum Kind {
     PostScript,
+    RowIndex,
+    RowIndexEntry,
+    BloomFilterIndex,
+    BloomFilter,
     Footer,
     StripeInformation,
     Type,
@@ -32,7 +81,10 @@ pub(crate) enum Kind {
 #[derive(Clone, Copy)]
 enum Shape {
     Varint(u64),
+    Int32,
     Fixed64,
+    RepeatedFixed64,
+    Bitmap,
     Bytes(bool),
     Packed(u64),
     Message(Kind),
@@ -55,13 +107,20 @@ impl Rule {
     }
 }
 
-fn rule(kind: Kind, field: u32, budget: &OrcOpenBudget) -> Option<Rule> {
+fn rule(kind: Kind, field: u32, budget: &Limits) -> Option<Rule> {
     use Kind::*;
     use Shape::*;
     let u64_value = Rule::one(Varint(u64::MAX));
     let u32_value = Rule::one(Varint(u32::MAX.into()));
     let string = Rule::one(Bytes(true));
     Some(match (kind, field) {
+        (RowIndex, 1) => Rule::many(Message(RowIndexEntry), budget.max_index_entries),
+        (RowIndexEntry, 1) => Rule::many(Packed(u64::MAX), budget.max_positions_per_entry),
+        (RowIndexEntry, 2) => Rule::one(Message(ColumnStatistics)),
+        (BloomFilterIndex, 1) => Rule::many(Message(BloomFilter), budget.max_index_entries),
+        (BloomFilter, 1) => u32_value,
+        (BloomFilter, 2) => Rule::many(RepeatedFixed64, budget.max_bitmap_bytes / 8),
+        (BloomFilter, 3) => Rule::one(Bitmap),
         (PostScript, 1 | 3 | 5 | 7) => u64_value,
         (PostScript, 2) => Rule::one(Varint(5)),
         (PostScript, 4) => Rule::many(Packed(u32::MAX.into()), 8),
@@ -110,8 +169,9 @@ fn rule(kind: Kind, field: u32, budget: &OrcOpenBudget) -> Option<Rule> {
         (IntegerStatistics, 1..=3)
         | (StringStatistics, 3)
         | (BinaryStatistics, 1)
-        | (TimestampStatistics, 1..=6)
+        | (TimestampStatistics, 1..=4)
         | (CollectionStatistics, 1..=3) => u64_value,
+        (TimestampStatistics, 5 | 6) => Rule::one(Int32),
         (DoubleStatistics, 1..=3) => Rule::one(Fixed64),
         (StringStatistics, 1 | 2 | 4 | 5) | (DecimalStatistics, 1..=3) => string,
         (BucketStatistics, 1) => Rule::many(Packed(u64::MAX), budget.max_types),
@@ -124,6 +184,10 @@ fn message_size(kind: Kind) -> usize {
     use orc_rust::proto;
     use std::mem::size_of;
     match kind {
+        Kind::RowIndex => size_of::<proto::RowIndex>(),
+        Kind::RowIndexEntry => size_of::<proto::RowIndexEntry>(),
+        Kind::BloomFilterIndex => size_of::<proto::BloomFilterIndex>(),
+        Kind::BloomFilter => size_of::<proto::BloomFilter>(),
         Kind::PostScript => size_of::<proto::PostScript>(),
         Kind::Footer => size_of::<proto::Footer>(),
         Kind::StripeInformation => size_of::<proto::StripeInformation>(),
@@ -154,21 +218,55 @@ pub(crate) fn validate(
     budget: &OrcOpenBudget,
     checkpoint: &mut dyn FnMut() -> Result<(), String>,
 ) -> Result<u64, String> {
+    let limits = Limits::for_open(budget);
     let mut state = State {
-        budget,
+        budget: &limits,
         checkpoint,
         allocation: 0,
         fields: 0,
+        entries: 0,
+        positions: 0,
+        bitmap_bytes: 0,
     };
     state.message(bytes, kind, 0)?;
     Ok(state.allocation)
 }
 
+pub(crate) fn validate_index(
+    bytes: &[u8],
+    kind: IndexKind,
+    budget: &IndexReadBudget,
+    checkpoint: &mut dyn FnMut() -> Result<(), String>,
+) -> Result<u64, String> {
+    let limits = Limits::for_index(budget);
+    let mut state = State {
+        budget: &limits,
+        checkpoint,
+        allocation: 0,
+        fields: 0,
+        entries: 0,
+        positions: 0,
+        bitmap_bytes: 0,
+    };
+    state.message(
+        bytes,
+        match kind {
+            IndexKind::RowIndex => Kind::RowIndex,
+            IndexKind::BloomFilter | IndexKind::BloomFilterUtf8 => Kind::BloomFilterIndex,
+        },
+        0,
+    )?;
+    Ok(state.allocation)
+}
+
 struct State<'a> {
-    budget: &'a OrcOpenBudget,
+    budget: &'a Limits,
     checkpoint: &'a mut dyn FnMut() -> Result<(), String>,
     allocation: u64,
     fields: u64,
+    entries: usize,
+    positions: usize,
+    bitmap_bytes: usize,
 }
 
 impl State<'_> {
@@ -177,10 +275,19 @@ impl State<'_> {
             .allocation
             .checked_add(bytes)
             .ok_or("ORC protobuf allocation estimate overflows")?;
-        if self.allocation > self.budget.max_decoded_bytes {
-            return Err(
-                "ORC protobuf materialization exceeds the decoded-allocation budget".into(),
-            );
+        if self.allocation > self.budget.max_allocation_bytes {
+            return Err(self.budget.allocation_error.into());
+        }
+        Ok(())
+    }
+
+    fn bitmap(&mut self, bytes: usize) -> Result<(), String> {
+        self.bitmap_bytes = self
+            .bitmap_bytes
+            .checked_add(bytes)
+            .ok_or("ORC Bloom bitmap size overflows")?;
+        if self.bitmap_bytes > self.budget.max_bitmap_bytes {
+            return Err("ORC Bloom bitmaps exceed the aggregate bitmap-byte budget".into());
         }
         Ok(())
     }
@@ -201,6 +308,15 @@ impl State<'_> {
     fn message(&mut self, mut bytes: &[u8], kind: Kind, depth: usize) -> Result<(), String> {
         if depth > 16 {
             return Err("ORC protobuf exceeds its nested-message depth ceiling".into());
+        }
+        if matches!(kind, Kind::RowIndexEntry | Kind::BloomFilter) {
+            self.entries = self
+                .entries
+                .checked_add(1)
+                .ok_or("ORC index entry count overflows")?;
+            if self.entries > self.budget.max_index_entries {
+                return Err("ORC index exceeds its entry count budget".into());
+            }
         }
         // Use the actual pinned public type's inline size: ColumnStatistics
         // embeds large optional statistics structs. A fourfold charge covers
@@ -226,11 +342,60 @@ impl State<'_> {
                     }
                     1
                 }
+                Shape::Int32 => {
+                    if wire != 0 {
+                        return Err("ORC protobuf int32 scalar has an invalid wire type".into());
+                    }
+                    // Protobuf int32 uses a signed, sign-extended varint;
+                    // negative values legitimately occupy ten bytes. Prost's
+                    // narrowing cast otherwise discards hostile upper bits.
+                    let value = varint(&mut bytes)? as i64;
+                    if i32::try_from(value).is_err() {
+                        return Err("ORC protobuf int32 scalar exceeds its signed width".into());
+                    }
+                    1
+                }
                 Shape::Fixed64 => {
                     if wire != 1 {
                         return Err("ORC protobuf fixed64 has an invalid wire type".into());
                     }
                     take(&mut bytes, 8)?;
+                    1
+                }
+                Shape::RepeatedFixed64 => {
+                    let count = if wire == 1 {
+                        take(&mut bytes, 8)?;
+                        1
+                    } else if wire == 2 {
+                        let packed = length_delimited(&mut bytes)?;
+                        if packed.len() % 8 != 0 {
+                            return Err(
+                                "ORC Bloom packed fixed64 byte length is not a multiple of eight"
+                                    .into(),
+                            );
+                        }
+                        packed.len() / 8
+                    } else {
+                        return Err("ORC Bloom fixed64 has an invalid wire type".into());
+                    };
+                    if count > rule.repeated {
+                        return Err("ORC Bloom bitmap exceeds its byte budget".into());
+                    }
+                    self.bitmap(
+                        count
+                            .checked_mul(8)
+                            .ok_or("ORC Bloom bitmap size overflows")?,
+                    )?;
+                    self.charge(count as u64 * 16)?;
+                    count
+                }
+                Shape::Bitmap => {
+                    if wire != 2 {
+                        return Err("ORC Bloom bitmap has an invalid wire type".into());
+                    }
+                    let value = length_delimited(&mut bytes)?;
+                    self.bitmap(value.len())?;
+                    self.charge(value.len() as u64 * 2 + 128)?;
                     1
                 }
                 Shape::Bytes(text) => {
@@ -274,6 +439,17 @@ impl State<'_> {
                         }
                     } else {
                         return Err("ORC protobuf packed scalar has an invalid wire type".into());
+                    }
+                    if matches!(kind, Kind::RowIndexEntry) && field == 1 {
+                        self.positions = self
+                            .positions
+                            .checked_add(count)
+                            .ok_or("ORC index position count overflows")?;
+                        if self.positions > self.budget.max_positions {
+                            return Err(
+                                "ORC index exceeds its aggregate position count budget".into()
+                            );
+                        }
                     }
                     self.charge(count as u64 * 16)?;
                     count
@@ -370,4 +546,23 @@ pub(crate) fn count_metadata_stripes(mut bytes: &[u8]) -> Result<usize, String> 
         skip(&mut bytes, wire)?;
     }
     Ok(count)
+}
+
+#[cfg(test)]
+mod descriptor_compatibility {
+    use super::*;
+    #[test]
+    fn unchanged_metadata_roots_still_preflight() {
+        let budget = OrcOpenBudget::default();
+        let mut checkpoint = || Ok(());
+        for kind in [
+            Kind::PostScript,
+            Kind::Footer,
+            Kind::Metadata,
+            Kind::StripeFooter,
+        ] {
+            validate(&[], kind, &budget, &mut checkpoint).unwrap();
+        }
+        assert_eq!(count_metadata_stripes(&[]).unwrap(), 0);
+    }
 }

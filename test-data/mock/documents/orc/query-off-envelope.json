@@ -1,11 +1,11 @@
 {
-  "workerJobId": "job-6",
+  "workerJobId": "job-28",
   "payloadKind": "binary",
-  "payloadBytes": 51396,
+  "payloadBytes": 50861,
   "publishesSession": false,
   "queryRun": {
     "schemaVersion": "prisena-query-run-envelope-v3",
-    "runId": "job-6",
+    "runId": "job-28",
     "functionId": "orc.query",
     "worker": {
       "workerGroupId": "prisena.plugin.orc.v1",
@@ -18,7 +18,7 @@
         "profileId": "binding.orc.v1",
         "sha256": "d9f222b4c294393a9cacfd0a3cd57e171d861018a6fd9e9806a0ef800a71a2f5"
       },
-      "revision": "revision-668b75e29041b7aa0e88c32b"
+      "revision": "revision-c7548bf6b65856eceb889d70"
     },
     "engine": {
       "engineId": "datafusion",
@@ -90,16 +90,16 @@
       ]
     },
     "resultCoverage": {
-      "totalRows": 4,
-      "retainedRows": 4,
-      "totalBatches": 2,
-      "retainedBatchSummaries": 2,
-      "totalCells": 4,
-      "retainedCells": 4,
+      "totalRows": 2,
+      "retainedRows": 2,
+      "totalBatches": 1,
+      "retainedBatchSummaries": 1,
+      "totalCells": 2,
+      "retainedCells": 2,
       "totalPlanArtifacts": 4,
       "retainedPlanArtifacts": 4,
       "cellCharacterLimit": 4096,
-      "resultPayloadBytes": 51396,
+      "resultPayloadBytes": 50861,
       "resultPayloadLimitBytes": 8388608,
       "completeExecution": true
     },
@@ -107,7 +107,7 @@
       "outcome": "notCollected"
     },
     "evidenceSegment": {
-      "bytes": 5979,
+      "bytes": 6005,
       "chunkBytes": 1048576,
       "chunks": 1,
       "planPhases": 4,

@@ -4494,6 +4494,7 @@ dependencies = [
  "prisena-model",
  "prisena-orc",
  "prisena-plugin-sdk",
+ "prost 0.13.5",
  "serde",
  "serde_json",
  "tokio",

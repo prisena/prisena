@@ -151,6 +151,7 @@ export const PLUGIN_MANIFEST_ORC = Object.freeze({
     "orc.recognize",
     "orc.schema",
     "orc.stream-bytes",
+    "orc.stream-detail",
     "orc.streams",
     "orc.stripes"
   ],
@@ -166,7 +167,26 @@ export const PLUGIN_MANIFEST_ORC = Object.freeze({
   "frontend": null,
   "generator": null,
   "querySettings": [],
-  "levels": []
+  "levels": [
+    {
+      "id": "physicalGroup",
+      "icons": [
+        "stripe"
+      ]
+    },
+    {
+      "id": "fieldSegment",
+      "icons": [
+        "columnChunk"
+      ]
+    },
+    {
+      "id": "storedPayload",
+      "icons": [
+        "stream"
+      ]
+    }
+  ]
 } as const);
 
 /**

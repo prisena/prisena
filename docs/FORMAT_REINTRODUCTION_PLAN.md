@@ -32,8 +32,8 @@ pass, then start its dependent slice from the merged main branch.
 | P0 | Scope decision, this plan and current-document routing | Review facts, relative links, immutable ADR bodies and `git diff --check` | Merged [#686](https://github.com/prisena/prisena/pull/686) |
 | P1 | Isolated dependency probes for both formats, exact-cohort read/Query evidence and comparison with archived hardening | Locked probe tests and Clippy; no application dependency or support claim; record any failed capability gate explicitly | Merged [#687](https://github.com/prisena/prisena/pull/687); row-reader admission gated |
 | P2 | ORC bounded local capture and metadata-only plugin: recognition, Overview, Schema, Stripe/Column/Stream pages and development selection | Parser/extent/budget/cancellation tests; generated/selection/conformance gates; full automated checks and native Open smoke | Merged [#688](https://github.com/prisena/prisena/pull/688) |
-| P3 | ORC bounded Preview and guarded Query through the shared runtime | Type/codec support matrix, source-change and failure tests, exact query results, native Preview/Query/Run smoke | Implemented and natively verified; [#689](https://github.com/prisena/prisena/pull/689) pending merge |
-| P4 | ORC bounded Stream/index detail and Bytes pages, format marks, complete inspection presentation | Evidence/offset/codec bounds; light/dark/system and minimum-window smoke; native detail and cancellation smoke | Pending P3 |
+| P3 | ORC bounded Preview and guarded Query through the shared runtime | Type/codec support matrix, source-change and failure tests, exact query results, native Preview/Query/Run smoke | Merged [#689](https://github.com/prisena/prisena/pull/689) |
+| P4 | ORC bounded Stream/index detail and Bytes pages, format marks, complete inspection presentation | Evidence/offset/codec bounds; light/dark/system and minimum-window smoke; native detail and cancellation smoke | Implemented from merged P3; final gates/native acceptance in progress |
 | P5 | Avro bounded Header/Writer Schema/Block capture and metadata-only plugin, development selection | Framing/sync/varint/schema/budget tests, generated/selection/conformance gates and native Open smoke | Pending P1 and P4 |
 | P6 | Avro bounded Preview, guarded Query and Block Bytes/detail | Exact/one-smaller codec ceilings, fragmented sync and first-error termination regressions, type support matrix, native Preview/Query/detail smoke | Pending P5 and decoder-safety gate |
 | P7 | Both-format acceptance and current-document reconciliation | All selections pass; native acceptance tied to tested commits; default build remains Parquet; all outstanding limitations explicit | Pending P6 |
@@ -194,3 +194,22 @@ the next PR. Do not treat the absence of GitHub checks as passing evidence.
   Every resolved package version and unrelated lock edge is preserved.
   Existing macOS compact-unwind linker and Vite chunk-size notices remain;
   these passes establish local development behavior, not distribution.
+- P4 implements bounded ROW_INDEX/BLOOM_FILTER/BLOOM_FILTER_UTF8 reads with
+  fixed Stream summaries and separate 100-row entry/raw-vector pages. Its
+  shared preflight, codecs, source/decoded/protobuf/retained bounds and
+  72 MiB per-read component policy are documented in the leaf/plugin guides;
+  it adds no Query-pool reservation or Session detail cache. The new 183-byte
+  deterministic index fixture leaves the 114-byte fixture unchanged.
+  Stripe/Column/Stream reuse the existing physical-group/field-segment/bytes
+  silhouettes through explicit aliases and three palette slots.
+- Independent P4 source/native review found one lossy int32 nanos boundary
+  in protobuf preflight. It now rejects narrowing before Prost; canonical
+  negative int32 and Date ZigZag boundaries stay exact. The leaf's 40 tests,
+  adapter's 27 tests, direct independent reproduction, final workspace's
+  1,052 tests (22 ignored), strict Clippy, frontend build, eight selections,
+  Host/wire/source/mark/plugin gates and complete Worker combinations pass.
+  The Browser Mock uses real index-fixture replies; visual testing found its
+  recorder skipped deferred page actions, now covered by bounded crawling
+  and a real navigation regression. A 400×270 browser viewport can open and
+  scroll the positions table. This is presentation evidence; P4 native
+  detail acceptance is recorded after the implementation commit.

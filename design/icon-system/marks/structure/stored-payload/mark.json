@@ -1,10 +1,11 @@
 {
   "id": "structure.stored-payload",
   "namespace": "structure",
-  "meaning": "A Page's stored bytes: its Bytes page, the reads that open it, and bytes no decoder tells apart, such as a compressed payload (ADR-0178).",
+  "meaning": "A captured stored byte extent and its Bytes view, including compressed or undecoded bytes.",
   "colorOwner": null,
   "drawnFor": [
-    "parquet.page-stored-payload"
+    "parquet.page-stored-payload",
+    "orc.Stream"
   ],
   "renditions": {
     "standard": {

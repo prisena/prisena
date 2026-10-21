@@ -68,6 +68,30 @@ is a live read of the Host-delivered file in
 the shared 16 KiB window protocol; a retained Stream page performs no read.
 The file's Revision is checked before and after Open and every Bytes read.
 
+Opening a ROW_INDEX, BLOOM_FILTER or BLOOM_FILTER_UTF8 Stream completes its
+fixed page with a live `orc.stream-detail` read. Separate entries, entry and
+raw positions/bitmap pages use 100-row table windows. These pages show raw
+ordinals, exact stored integers, known optional statistics fields, hash counts
+and bit population counts. Positions include encoder state; they establish
+no row mapping. Bloom bitmaps establish no membership, false-positive rate or
+index usability. Missing and unknown-only statistics stay distinct; non-finite
+numbers, large integers and unrepresentable signed fields are never silently
+rounded or narrowed. Timestamp nanos require exact int32 values before Prost;
+Date's sint32 fields use the full u32 ZigZag domain. Native displays preserve
+stored timestamp units, without calendar/timezone interpretation.
+
+Per index read, stored and decoded bytes are each capped at 8 MiB, protobuf
+materialization and retained detail at 16 MiB each, entries at 4,096, positions
+at 1,024 per entry/262,144 total, aggregate bitmap bytes at 4 MiB, statistics
+strings at 16 KiB and boolean bucket values at 64. Codec windows/chunks remain
+at most 8 MiB and actual source deliveries at most 64 KiB. Before any read,
+the adapter validates the fixed 72 MiB sum of reader component allowances.
+This is no RSS, aggregate memory or Query-pool reservation; LiveRead uses its
+existing concurrency/authority gates and frozen result payload. Parsed details
+are not cached in Sessions. Paging makes another bounded, revision-fenced read.
+The [leaf guide](../crates/prisena-orc/README.md) states hard ceilings and the
+deterministic index fixture generator.
+
 ORC Open defaults to separate cumulative ceilings of 64 MiB for metadata
 source delivery, decoded metadata, protobuf allocation admission and retained
 evidence, with at most 16,384 Stripes, 4,096 schema types, 262,144 Streams,

@@ -63,6 +63,7 @@ fn driver(plugin: &str) -> Driver {
                 case("orc.columns.v1", RetainedProjection, orc_columns),
                 case("orc.streams.v1", RetainedProjection, orc_streams),
                 case("orc.stream-bytes.v1", LiveRead, orc_bytes),
+                case("orc.stream-detail.v1", LiveRead, orc_index_detail),
                 case("orc.preview.v1", LiveRead, orc_rows),
                 #[cfg(feature = "query")]
                 case("orc.query.v1", OperationClassV1::EngineExecution, orc_query),
@@ -427,6 +428,79 @@ fn orc_bytes(hosted: &HostedPlugin, session: &str, operation: &OperationDeclarat
             );
         },
     );
+}
+
+fn orc_index_detail(
+    hosted: &HostedPlugin,
+    _: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    // The basic four-row fixture stays unchanged. Index evidence gets its own
+    // complete, reproducibly generated source and Session.
+    let (session, _) = hosted
+        .open_file("orc.open.v1", &fixture("orc-index-v1.orc"), b"{}")
+        .unwrap();
+    let summary = page(
+        hosted,
+        &session,
+        operation,
+        json!({"stripe":0,"stream":0}),
+        "stream-0-0",
+    );
+    assert!(summary.detail.is_none(), "a completed detail never loops");
+    assert!(summary.blocks.iter().any(|block| matches!(block,
+        Block::KeyValues { rows, .. } if rows.iter().any(|row|
+            row.label == "Decoded entries" && matches!(row.value, Value::Number { value:2.0, .. })
+        )
+    )));
+    let entries = page(
+        hosted,
+        &session,
+        operation,
+        json!({"stripe":0,"stream":0,"view":"entries"}),
+        "stream-0-0-entries",
+    );
+    assert!(entries.blocks.iter().any(|block| matches!(block,
+        Block::Table { rows, total:Some(2), .. } if rows.len() == 2
+    )));
+    let positions = page(
+        hosted,
+        &session,
+        operation,
+        json!({"stripe":0,"stream":0,"view":"positions","entry":1}),
+        "stream-0-0-positions-1",
+    );
+    let rows = positions
+        .blocks
+        .iter()
+        .find_map(|block| match block {
+            Block::Table { rows, .. } => Some(rows),
+            _ => None,
+        })
+        .unwrap();
+    assert!(matches!(&rows[0][1], Value::Text { value, .. } if value == "0"));
+    assert!(matches!(&rows[1][1], Value::Text { value, .. } if value == "1"));
+    for (stream, view, expected) in [(1, "words", "0000000000000081"), (2, "utf8", "81")] {
+        let bitmap = page(
+            hosted,
+            &session,
+            operation,
+            json!({"stripe":0,"stream":stream,"view":view,"entry":0}),
+            &format!("stream-0-{stream}-{view}-0"),
+        );
+        let rows = bitmap
+            .blocks
+            .iter()
+            .find_map(|block| match block {
+                Block::Table { rows, .. } => Some(rows),
+                _ => None,
+            })
+            .unwrap();
+        let cell = serde_json::to_value(&rows[0][1]).unwrap();
+        assert_eq!(cell["value"], expected);
+        assert!(matches!(rows[0][2], Value::Number { value: 2.0, .. }));
+    }
 }
 
 fn orc_rows(hosted: &HostedPlugin, session: &str, operation: &OperationDeclarationV1, _: &Driver) {

@@ -1,10 +1,19 @@
 # Semantic Mark System
 
+**2026-10-21 shared ORC structure:** the Stripe, its Column and its Stream
+reuse `structure.row-group`, `structure.column-chunk` and
+`structure.stored-payload` for the same physical-group, field-segment and
+stored-payload concepts. The meanings and `drawnFor`/provenance now describe
+both formats. Shell aliases `stripe` and `stream` preserve the existing
+`bytes` utility binding's tone; the ORC declaration assigns its own three
+structural palette slots. No new silhouette, Color Owner or retired ID is
+introduced. Parquet's existing level assignments stay unchanged.
+
 **2026-10-21 ORC development target:** `target.orc-file`, bound as `orcFile`,
 marks an ORC inspection target with three enclosed stripes and their columns.
 Its standard and compact drawings are independently authored; its violet
 identity seed is Prisena-authored and follows the existing contrast derivation.
-The retired `target.orc` remains tombstoned. The dedicated target icon keeps
+The retired `target.apache-orc` remains tombstoned. The dedicated target icon keeps
 the shared `dataFile` icon's data/storage meaning unchanged across plugins.
 The generated graph and specimens are authoritative for the current count.
 
@@ -127,7 +136,7 @@ SVG files under `marks/` are the drawings now, and a redraw is an edit to them.
 | `registry.json` | `schemaVersion` (1), the two surfaces a mark is measured against (dark `#191a1b`, light `#fafafd`), the contrast floor (4.5:1), the specimen ink, and one entry per namespace: whether it is admitted, its legal Render Profiles, who owns colour, its deciding ADRs | hand |
 | `tombstones.json` | retired Semantic Mark IDs; an ID here may never be claimed again | hand |
 | `bindings/target.json` | typed target kind → Target mark | hand |
-| `bindings/structure.json` | `format`, `nativeKind`, cross-format `role` → Structure mark, Parquet's nine rows | hand |
+| `bindings/structure.json` | `format`, `nativeKind`, cross-format `role` → Structure mark, nine Parquet and three ORC rows | hand |
 | `bindings/storage.json` | storage sub-namespace, exact source identity → Storage mark, 32 rows | hand |
 | `bindings/workbench.json` | `WorkbenchIcon` name → mark: the Shell's whole icon vocabulary, from which `WorkbenchIconName` is derived | hand |
 | `marks/<namespace>/<slug>/mark.json` | the mark: `id`, `namespace`, `meaning`, optional `mnemonic`, `colorOwner`, `drawnFor`, one rendition per legal profile, and optional `variants` — named states, each total over the same profiles | hand |
@@ -169,7 +178,7 @@ Snapshot, Stripe, File Slice, deletion vector and the rest) moved to
 `tombstones.json` and are never reused. `bindings/target.json` binds
 `target.apache-parquet` and `target.csv-file`, the fresh id CSV earned when
 ADR-0155's phase P5 re-added it as a development format (`target.csv` stays
-tombstoned); `bindings/structure.json` binds only Parquet's nine native kinds.
+tombstoned); `bindings/structure.json` binds nine Parquet and three ORC native kinds.
 `tombstones.json` is the record of what a future decision could not silently
 reclaim.
 
@@ -208,12 +217,12 @@ The rules the budget rests on:
   The Inspection Document Outline keeps the rule through each outline node's
   `icon`: Parquet's draws the file, schema, Row Group, Column Chunk and Page
   marks, and a node that names none takes the icon of the page it opens.
-- **A concept gets one silhouette, whichever format owns it.** With Parquet as
-  the only format there is no cross-format sharing to show today; the rule
-  that replaces one-drawing-per-node is within-format uniqueness: no two node
+- **A concept gets one silhouette, whichever format owns it.** Parquet and
+  ORC now share physical-group, field-segment and stored-payload silhouettes.
+  Within-format uniqueness still applies: no two node
   kinds of one format may share a mark, because those stand side by side in
   one tree (ADR-0103). It governs Parquet's nine bound native kinds now and
-  applies again the moment a second format is admitted.
+  applies to the returning ORC nodes as well.
 - **Data Type families own seven colours.** Number, text, temporal, boolean,
   nested, binary and other use the Adapter's typed family and the registry's
   corresponding colour group. The exact source label stays beside a 16px glyph:
@@ -335,7 +344,8 @@ strings (ADR-0098). Three binding files carry that classification:
   declares. `bindings/target.json` bound eight format names before ADR-0155
   (2026-09-26) tombstoned the other seven with their formats.
 - **Structure.** `format` + `nativeKind` resolves to a role and a mark.
-  Parquet's nine native kinds bind nine marks (`bindings/structure.json`); the
+  Parquet's nine native kinds bind nine marks (`bindings/structure.json`);
+  three ORC kinds reuse their matching concepts. The
   tenth, `structure.data-file`, is named directly by the Shell (`dataFile`)
   rather than by an Adapter (ADR-0111), so no native kind claims it. The
   Parquet adapter names a Page kind's mark by id on the kind's text
@@ -345,7 +355,7 @@ strings (ADR-0098). Three binding files carry that classification:
   a group's name taking the Schema's own `workbench.schema` as the Outline's
   schema rows do; both draw in the Schema level's tone. ADR-0155 tombstoned the 47
   marks that only the other seven formats' native kinds bound. The eleven
-  cross-format roles remain declared for when a second format returns:
+  cross-format roles remain declared:
   `schema-contract`, `revision`, `metadata-inventory`, `data-artifact`,
   `physical-group`, `field-segment`, `encoded-unit`, `stored-payload`,
   `pruning-structure`, `deletion-vector` and `layout-coordinate`.
