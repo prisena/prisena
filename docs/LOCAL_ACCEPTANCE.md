@@ -12,7 +12,7 @@ contracts are the [plugin guide](PLUGINS.md) (composition, frontend
 availability, native authority/lifetime and startup) and the
 [credential vault](CREDENTIAL_VAULT.md).
 
-The metadata-only ORC development selection uses
+The local read-only ORC development selection uses
 `PRISENA_BUILD_CONFIG=build-configs/orc-development.json bun run dev`.
 Open a disposable copy of `test-data/orc-inspection-v1.orc` and check its four
 rows, two Stripes and LONG `id` field. Browse Schema, Stripes, Stripe #0,
@@ -21,8 +21,22 @@ the Outline and page links. The empty Column must remain a valid page with
 an explicit absence. On Stream Bytes compare `fe 02 04` at file offset 3
 with the file, then modify the disposable file in place and confirm a new
 Bytes read fails `sourceChanged` while retained metadata remains readable.
-Confirm this plugin offers neither Preview nor Query, and that Parquet still
-does. Check light/dark/system and the 400×270 minimum window. This is a
+Preview returns ids 1–4; a window spanning the Stripe boundary returns 2–3.
+Query `SELECT COUNT(*) AS rows, SUM(id) AS ids FROM data` returns 4 and 10.
+Check one real Run's Results, Plan and Profile; read-only SQL refusal, a held
+Query's cancel and another Query after cancellation. A file mutation must
+refuse live Preview/Query as well as Bytes. Generate a separate richer fixture:
+
+```sh
+cargo run -p prisena-orc --locked --features test-support --example generate_rich_demo_orc -- /tmp/prisena-rich.orc
+```
+
+Its real Preview/`SELECT * FROM data` retains nullable Unicode text, a sparse
+Union, List and Struct values. Count/sum/count(label) are 3/6/2; summing
+`details.score` yields 400. Check repeated scans/self-join and SQL LIMIT;
+the Query guard must observe drained readers before its final Revision fence.
+Parquet must retain its existing Preview/Query/Generate controls.
+Check light/dark/system and the 400×270 minimum window. This is a
 checklist; completed runs and tested commits belong to the
 [execution ledger](FORMAT_REINTRODUCTION_PLAN.md).
 

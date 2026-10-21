@@ -114,7 +114,7 @@ fn deterministic_fixture_has_complete_schema_stripes_streams_and_read_account() 
 }
 
 #[test]
-fn manual_fixture_is_accepted_by_an_independent_published_row_reader() {
+fn manual_fixture_is_accepted_by_the_separate_legacy_row_reader_path() {
     // Trust is restricted to these fixed self-produced bytes. The published
     // reader is not used anywhere in the production metadata path.
     use arrow_array::{Array, Int64Array};
@@ -166,6 +166,63 @@ fn stripe_rows_stream_lengths_and_content_boundaries_are_coherent() {
     assert!(open(&invalid).is_err());
     let invalid = edit_footer(&bytes, |footer| footer.stripes[0].number_of_rows = None);
     assert!(open(&invalid).unwrap_err().contains("missing"));
+}
+
+#[test]
+fn row_count_must_fit_exact_presentation_numbers() {
+    // An empty Struct carries rows without data streams, so both boundaries
+    // are valid ORC framing without allocating or reading row data.
+    let empty_struct = |rows| {
+        let stripe_footer = proto::StripeFooter {
+            columns: vec![proto::ColumnEncoding {
+                kind: Some(0),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+        .encode_to_vec();
+        let mut bytes = b"ORC".to_vec();
+        bytes.extend_from_slice(&stripe_footer);
+        let footer = proto::Footer {
+            header_length: Some(3),
+            content_length: Some(bytes.len() as u64),
+            stripes: vec![proto::StripeInformation {
+                offset: Some(3),
+                index_length: Some(0),
+                data_length: Some(0),
+                footer_length: Some(stripe_footer.len() as u64),
+                number_of_rows: Some(rows),
+                ..Default::default()
+            }],
+            types: vec![proto::Type {
+                kind: Some(12),
+                ..Default::default()
+            }],
+            number_of_rows: Some(rows),
+            ..Default::default()
+        }
+        .encode_to_vec();
+        let postscript = proto::PostScript {
+            footer_length: Some(footer.len() as u64),
+            compression: Some(0),
+            compression_block_size: Some(256 * 1024),
+            version: vec![0, 12],
+            metadata_length: Some(0),
+            magic: Some("ORC".into()),
+            ..Default::default()
+        }
+        .encode_to_vec();
+        bytes.extend(footer);
+        bytes.extend_from_slice(&postscript);
+        bytes.push(u8::try_from(postscript.len()).unwrap());
+        bytes
+    };
+    let at_limit = open(&empty_struct(MAX_EXACT_ROW_COUNT)).unwrap();
+    assert_eq!(at_limit.total_rows, MAX_EXACT_ROW_COUNT);
+    assert_eq!(at_limit.stripes[0].rows, MAX_EXACT_ROW_COUNT);
+    let above_limit = open(&empty_struct(MAX_EXACT_ROW_COUNT + 1)).unwrap_err();
+    assert!(above_limit.contains("ORC file row count 9007199254740992"));
+    assert!(above_limit.contains("exact presentation limit of 9007199254740991"));
 }
 
 #[test]
@@ -553,7 +610,7 @@ fn stream_types_columns_region_order_and_duplicates_are_checked() {
         column: Some(column),
         length: Some(length),
     };
-    let check = |entries| streams(entries, 3, 5, 9, 2, &mut || Ok(()));
+    let check = |entries: Vec<proto::Stream>| streams(&entries, 3, 5, 9, 2, &mut || Ok(()));
     assert!(check(vec![stream(6, 1, 2), stream(1, 1, 4)]).is_ok());
     for entries in [
         vec![stream(1, 1, 6)],
@@ -635,5 +692,287 @@ fn deflate_requires_its_terminal_marker_and_refuses_trailing_input() {
             ()
         ))
         .is_err()
+    );
+}
+
+#[test]
+fn checked_capture_caches_exact_metadata_and_schema_for_fresh_bounded_scans() {
+    use arrow_array::Int64Array;
+    let bytes = test_fixture_bytes().unwrap();
+    let capture = inspect_for_rows(
+        &mut Cursor::new(&bytes),
+        bytes.len() as u64,
+        &OrcOpenBudget::default(),
+        &mut || Ok(()),
+    )
+    .unwrap();
+    assert_eq!(capture.inspection.source_bytes, bytes.len() as u64 - 6);
+    let binding = capture.binding.as_ref().unwrap();
+    let schema = binding.schema();
+    assert!(std::sync::Arc::ptr_eq(&schema, &binding.schema()));
+    assert!(binding.working_bytes_upper_bound().unwrap() < 64 * 1024 * 1024);
+    assert!(capture.retained_bytes() > capture.inspection.retained_bytes());
+    for _ in 0..2 {
+        let reader = binding
+            .reader(
+                bytes::Bytes::from(bytes.clone()),
+                2,
+                std::sync::Arc::new(|| Ok(())),
+            )
+            .unwrap();
+        let mut values = Vec::new();
+        for batch in reader {
+            let batch = batch.unwrap();
+            assert!(batch.num_rows() <= 2);
+            assert_eq!(batch.schema(), schema);
+            values.extend_from_slice(
+                batch
+                    .column(0)
+                    .as_any()
+                    .downcast_ref::<Int64Array>()
+                    .unwrap()
+                    .values(),
+            );
+        }
+        assert_eq!(values, [1, 2, 3, 4]);
+    }
+}
+
+#[test]
+fn measured_tail_proof_survives_missing_content_length_and_unknown_postscript_fields() {
+    let bytes = test_fixture_bytes().unwrap();
+    let missing = edit_footer(&bytes, |footer| footer.content_length = None);
+    let (_, ps, _) = tail(&bytes);
+    let old_length = *bytes.last().unwrap();
+    let mut unknown = bytes[..bytes.len() - 1].to_vec();
+    unknown.extend([0xf8, 1, 1]);
+    unknown.push(old_length + 3);
+    for bytes in [missing, unknown] {
+        let capture = inspect_for_rows(
+            &mut Cursor::new(&bytes),
+            bytes.len() as u64,
+            &OrcOpenBudget::default(),
+            &mut || Ok(()),
+        )
+        .unwrap();
+        let reader = capture
+            .binding
+            .unwrap()
+            .reader(bytes::Bytes::from(bytes), 2, std::sync::Arc::new(|| Ok(())))
+            .unwrap();
+        assert_eq!(
+            reader.map(|batch| batch.unwrap().num_rows()).sum::<usize>(),
+            4
+        );
+    }
+    assert_eq!(ps.version, [0, 12]);
+}
+
+#[test]
+fn combined_row_capture_retention_has_exact_and_one_smaller_admission() {
+    let bytes = test_fixture_bytes().unwrap();
+    let capture = inspect_for_rows(
+        &mut Cursor::new(&bytes),
+        bytes.len() as u64,
+        &OrcOpenBudget::default(),
+        &mut || Ok(()),
+    )
+    .unwrap();
+    let retained = capture.retained_bytes();
+    let exact = OrcOpenBudget {
+        max_retained_bytes: retained,
+        ..Default::default()
+    };
+    inspect_for_rows(
+        &mut Cursor::new(&bytes),
+        bytes.len() as u64,
+        &exact,
+        &mut || Ok(()),
+    )
+    .unwrap();
+    let smaller = OrcOpenBudget {
+        max_retained_bytes: retained - 1,
+        ..Default::default()
+    };
+    assert!(
+        inspect_for_rows(
+            &mut Cursor::new(&bytes),
+            bytes.len() as u64,
+            &smaller,
+            &mut || Ok(())
+        )
+        .unwrap_err()
+        .contains("retained")
+    );
+}
+
+#[test]
+fn every_admitted_compressed_capture_can_bind_and_stream_real_rows() {
+    for codec in [
+        CompressionKind::Zlib,
+        CompressionKind::Snappy,
+        CompressionKind::Lz4,
+        CompressionKind::Zstd,
+    ] {
+        let bytes = compressed_fixture(codec);
+        let capture = inspect_for_rows(
+            &mut Cursor::new(&bytes),
+            bytes.len() as u64,
+            &OrcOpenBudget::default(),
+            &mut || Ok(()),
+        )
+        .unwrap();
+        let binding = capture.binding.unwrap();
+        assert!(binding.working_bytes_upper_bound().unwrap() < 64 * 1024 * 1024);
+        let reader = binding
+            .reader(bytes::Bytes::from(bytes), 1, std::sync::Arc::new(|| Ok(())))
+            .unwrap();
+        assert_eq!(
+            reader.map(|batch| batch.unwrap().num_rows()).sum::<usize>(),
+            4
+        );
+    }
+}
+
+#[test]
+fn row_binding_refusal_preserves_the_metadata_inspection() {
+    let bytes = test_fixture_bytes().unwrap();
+    // A dictionary encoding on a non-string column is observable metadata,
+    // but no row decoder may interpret it as valid integer encoding.
+    let (mut footer, mut ps, offset) = tail(&bytes);
+    let info = &mut footer.stripes[0];
+    let start = (info.offset.unwrap() + info.data_length.unwrap()) as usize;
+    let end = start + info.footer_length.unwrap() as usize;
+    let mut stripe = proto::StripeFooter::decode(&bytes[start..end]).unwrap();
+    stripe.columns[1].kind = Some(1);
+    let changed = stripe.encode_to_vec();
+    assert_eq!(changed.len(), end - start);
+    let mut changed_bytes = bytes.clone();
+    changed_bytes[start..end].copy_from_slice(&changed);
+    let footer_bytes = footer.encode_to_vec();
+    ps.footer_length = Some(footer_bytes.len() as u64);
+    let ps_bytes = ps.encode_to_vec();
+    changed_bytes.truncate(offset);
+    changed_bytes.extend(footer_bytes);
+    changed_bytes.extend_from_slice(&ps_bytes);
+    changed_bytes.push(ps_bytes.len() as u8);
+    let capture = inspect_for_rows(
+        &mut Cursor::new(&changed_bytes),
+        changed_bytes.len() as u64,
+        &OrcOpenBudget::default(),
+        &mut || Ok(()),
+    )
+    .unwrap();
+    assert_eq!(capture.inspection.total_rows, 4);
+    assert!(capture.binding.unwrap_err().contains("dictionary"));
+}
+
+#[test]
+fn richer_disposable_fixture_has_real_union_nullable_nested_and_unicode_values() {
+    use arrow_array::{Array, Int64Array, ListArray, StringArray, StructArray, UnionArray};
+    let bytes = test_rich_fixture_bytes().unwrap();
+    assert_eq!(bytes, test_rich_fixture_bytes().unwrap());
+    assert!(bytes.len() < 16 * 1024);
+    let capture = inspect_for_rows(
+        &mut Cursor::new(&bytes),
+        bytes.len() as u64,
+        &OrcOpenBudget::default(),
+        &mut || Ok(()),
+    )
+    .unwrap();
+    assert_eq!(capture.inspection.total_rows, 3);
+    assert_eq!(capture.inspection.stripes.len(), 2);
+    let reader = capture
+        .binding
+        .unwrap()
+        .reader(bytes::Bytes::from(bytes), 2, std::sync::Arc::new(|| Ok(())))
+        .unwrap();
+    let batches = reader.collect::<Result<Vec<_>, _>>().unwrap();
+    assert_eq!(
+        batches.iter().map(|batch| batch.num_rows()).sum::<usize>(),
+        3
+    );
+    assert_eq!(
+        batches[0]
+            .column(0)
+            .as_any()
+            .downcast_ref::<Int64Array>()
+            .unwrap()
+            .values(),
+        &[1, 2]
+    );
+    let label = batches[0]
+        .column(1)
+        .as_any()
+        .downcast_ref::<StringArray>()
+        .unwrap();
+    assert_eq!(label.value(0), "alpha");
+    assert!(label.is_null(1));
+    let choice = batches[0]
+        .column(2)
+        .as_any()
+        .downcast_ref::<UnionArray>()
+        .unwrap();
+    assert_eq!(choice.type_ids().as_ref(), &[0, 1]);
+    assert_eq!(
+        choice
+            .child(0)
+            .as_any()
+            .downcast_ref::<Int64Array>()
+            .unwrap()
+            .value(0),
+        10
+    );
+    assert_eq!(
+        choice
+            .child(1)
+            .as_any()
+            .downcast_ref::<StringArray>()
+            .unwrap()
+            .value(1),
+        "twenty"
+    );
+    let tags = batches[0]
+        .column(3)
+        .as_any()
+        .downcast_ref::<ListArray>()
+        .unwrap();
+    assert_eq!((tags.value_length(0), tags.value_length(1)), (2, 0));
+    let details = batches[0]
+        .column(4)
+        .as_any()
+        .downcast_ref::<StructArray>()
+        .unwrap();
+    assert_eq!(
+        details
+            .column(0)
+            .as_any()
+            .downcast_ref::<Int64Array>()
+            .unwrap()
+            .value(0),
+        100
+    );
+    assert!(details.is_null(1));
+    assert_eq!(
+        batches[1]
+            .column(1)
+            .as_any()
+            .downcast_ref::<StringArray>()
+            .unwrap()
+            .value(0),
+        "猫"
+    );
+    assert_eq!(
+        batches[1]
+            .column(4)
+            .as_any()
+            .downcast_ref::<StructArray>()
+            .unwrap()
+            .column(0)
+            .as_any()
+            .downcast_ref::<Int64Array>()
+            .unwrap()
+            .value(0),
+        300
     );
 }

@@ -23,6 +23,7 @@ Arrow/Parquet 60 is a separate, incompatible engine migration. See
 | `bun run worker:build` | `scripts/build-worker.ts`: the Worker alone (`--config <path>`, `--release`, `--sidecar`) |
 | `bun run format-host:check` | `cargo tree` proof that the Host reaches no engine, format, Worker runtime or helper on both macOS targets, and the schema export nothing beyond the Host's packages and the plugins' wire crates |
 | `bun run default-worker:check` | Worker feature surface, leaf closures and feature-selection tests/Clippy, alongside the standard workspace checks |
+| `bun run orc-source:check` | Read-only verification of the maintained ORC snapshot, immutable published archive, complete inventory and exact patch; requires Python 3 and the original Cargo archive (cached or passed with `--archive`) |
 | `bun run wire:write` | Export `schemas/*.schema.json` from the Rust wire types (`cargo run -p prisena-schemas -- write`), then render `src/generated/wire/` (`scripts/generate-types.ts write`) |
 | `bun run wire:check` | Render both steps in memory and fail on any drift from the checked-in files |
 
@@ -30,6 +31,17 @@ The `bun run dev:browser` server also serves the
 [design-system reference](../design/design-system/README.md) at
 `/design/design-system/index.html`. It is never a build input;
 `tsconfig.design-system.json` type-checks it with the frontend.
+
+[ADR-0186](decisions/0186-adopt-an-inventoried-checked-orc-reader.md) selects
+the inventoried `third_party/orc-rust` snapshot through the root Cargo patch.
+The application lock preserves the published DataFusion/Arrow cohort and all
+other resolved packages. The snapshot retains published dependencies/features,
+raises its declared Rust floor to 1.94 and has
+an independent locked adversarial harness under `checks/`; the application
+admits only its checked synchronous reader. Run source verification and that
+harness when changing the snapshot or the metadata/row-reader handoff. The
+original archive's checksum and complete reproduction commands are in its
+[source guide](../third_party/orc-rust/README.prisena.md).
 
 `tauri.conf.json` runs `bun run icon && bun run scripts/build-worker.ts && bun run dev:browser`
 before `tauri dev` and `bun run icon && bun run scripts/build-worker.ts --release --sidecar && bun run build`
@@ -87,7 +99,7 @@ read; the script also accepts `--config`. Both parse it with the one
 | `parquet-development.json` | The default selection plus `testControls` |
 | `parquet-preview-no-query-development.json` | `parquet` without Query or Generate, plus `testControls` (Query compiled out, so the controls are too) |
 | `csv-development.json` | `parquet` and the `csv` document plugin, Query, Parquet Generate and `testControls` |
-| `orc-development.json` | `parquet` and the metadata-only `orc` plugin, Parquet Query/Generate and `testControls` |
+| `orc-development.json` | `parquet` and the read-only `orc` plugin, Query, Parquet Generate and `testControls` |
 
 ```sh
 PRISENA_BUILD_CONFIG=build-configs/parquet-development.json bun run dev

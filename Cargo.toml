@@ -25,7 +25,7 @@ members = [
 resolver = "2"
 # Keep any future throwaway route evaluation under spikes/ outside the
 # application's dependency graph.
-exclude = ["spikes"]
+exclude = ["spikes", "third_party"]
 
 [profile.dev]
 # Keep source locations with less debug information in local builds. Restore
@@ -57,3 +57,6 @@ tower = { version = "=0.5.3", features = ["util"] }
 # pin its immutable commit rather than a branch or an in-tree source copy.
 [patch.crates-io]
 libsqlite3-sys = { git = "https://github.com/prisena/rusqlite.git", rev = "c78cf9e63d8a0d53fd97c79446fcc4923a2f4f4a" }
+# ADR-0186 admits only this inventoried snapshot's checked reader API for
+# application ORC rows. The engine/Arrow cohort remains registry-pinned.
+orc-rust = { path = "third_party/orc-rust" }

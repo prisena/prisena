@@ -272,6 +272,24 @@ pub fn encode_rows_frame(
     window: RowsWindow<'_>,
     payload_limit_bytes: u64,
 ) -> Result<Vec<u8>, AdapterFailure> {
+    encode_rows_frame_from_iter(
+        schema,
+        batches.iter().cloned().map(Ok),
+        window,
+        payload_limit_bytes,
+    )
+}
+
+/// Retain and frame rows as a bounded reader produces them. Check admission
+/// before asking for the next batch, so a full row/byte window causes no extra
+/// decode or source read. A caller still owns its source's final Revision fence
+/// and must discard the frame if that fence fails.
+pub fn encode_rows_frame_from_iter(
+    schema: SchemaRef,
+    mut batches: impl Iterator<Item = Result<RecordBatch, AdapterFailure>>,
+    window: RowsWindow<'_>,
+    payload_limit_bytes: u64,
+) -> Result<Vec<u8>, AdapterFailure> {
     let arrow = |_| AdapterFailure::new("privateResult", "arrow");
     if schema.fields().len() > MAX_ROWS_COLUMNS
         || window.warnings.len() > MAX_WARNINGS
@@ -291,11 +309,9 @@ pub fn encode_rows_frame(
         },
     )
     .map_err(arrow)?;
-    for batch in batches {
-        if !retainer.accepting() {
-            break;
-        }
-        retainer.offer(batch).map_err(arrow)?;
+    while retainer.accepting() {
+        let Some(batch) = batches.next() else { break };
+        retainer.offer(&batch?).map_err(arrow)?;
     }
     let mut retained = retainer.finish();
     let columns = schema
@@ -843,5 +859,81 @@ mod tests {
             .unwrap_err(),
             AdapterFailure::new("resultTooLarge", "rows")
         );
+    }
+
+    fn rows_window(limit: u64) -> RowsWindow<'static> {
+        RowsWindow {
+            offset: 0,
+            limit,
+            total: None,
+            scope: &[],
+            unavailable: None,
+            total_columns: 2,
+            annotations: &[],
+            notes: &[],
+            warnings: &[],
+        }
+    }
+
+    #[test]
+    fn an_incremental_rows_window_stops_before_another_decode_after_its_row_or_byte_limit() {
+        use std::cell::Cell;
+
+        let (schema, _) = batch(1);
+        let wide = RecordBatch::try_new(
+            Arc::clone(&schema),
+            vec![
+                Arc::new(Int64Array::from(vec![1])),
+                Arc::new(StringArray::from(vec![
+                    "x".repeat(ROWS_CELL_CHARACTERS + 100),
+                ])),
+            ],
+        )
+        .unwrap();
+        for (rows, allowance, byte_limited) in [(1, 32_000, false), (10, 2_000, true)] {
+            let calls = Cell::new(0);
+            let batches = std::iter::from_fn(|| {
+                calls.set(calls.get() + 1);
+                assert_eq!(
+                    calls.get(),
+                    1,
+                    "full retention must precede iterator.next()"
+                );
+                Some(Ok(wide.clone()))
+            });
+            let frame = encode_rows_frame_from_iter(
+                Arc::clone(&schema),
+                batches,
+                rows_window(rows),
+                allowance,
+            )
+            .unwrap();
+            let (header, _, decoded) = decode_frame(&frame);
+            assert_eq!(calls.get(), 1);
+            assert_eq!(header["byteLimited"], byte_limited);
+            assert!(frame.len() as u64 <= allowance);
+            if !byte_limited {
+                assert_eq!(header["truncatedCells"], 1);
+                let text = decoded[0]
+                    .column(1)
+                    .as_any()
+                    .downcast_ref::<StringArray>()
+                    .unwrap();
+                assert_eq!(text.value(0).chars().count(), ROWS_CELL_CHARACTERS);
+            }
+        }
+    }
+
+    #[test]
+    fn an_incremental_rows_window_propagates_a_source_failure_without_a_partial_frame() {
+        let (schema, rows) = batch(1);
+        let failure = AdapterFailure::new("sourceChanged", "revision");
+        let result = encode_rows_frame_from_iter(
+            schema,
+            [Ok(rows), Err(failure.clone())].into_iter(),
+            rows_window(2),
+            32_000,
+        );
+        assert_eq!(result.unwrap_err(), failure);
     }
 }

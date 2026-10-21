@@ -1,3 +1,7 @@
+> Source-policy update: [ADR-0186](0186-adopt-an-inventoried-checked-orc-reader.md)
+> replaces the registry-only source choice with an inventoried checked
+> snapshot. The original decision body below is preserved.
+
 # ADR-0185: Use published ORC declarations behind bounded capture
 
 - **Status:** Accepted on 2026-10-21 under the owner's instruction to finish

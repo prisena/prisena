@@ -4,10 +4,12 @@
   "formatId": "orc",
   "targetKind": "orcFile",
   "targetShape": "file",
-  "capabilities": ["open", "metadataPreview"],
+  "capabilities": ["open", "metadataPreview", "dataPreview", "query"],
   "functions": {
     "orc.columns": "retainedProjection",
     "orc.open": "open",
+    "orc.preview": "liveRead",
+    "orc.query": "engineExecution",
     "orc.recognize": "control",
     "orc.schema": "retainedProjection",
     "orc.stream-bytes": "liveRead",

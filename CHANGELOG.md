@@ -5,6 +5,15 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add bounded ORC Preview and real source-backed read-only SQL through the
+  shared Query/Run path, using the inventoried checked reader of ADR-0186.
+  Incremental Preview stops at its result limits; Query reserves scan working
+  memory and drains readers before its final source Revision check. The
+  development selection adds no remote source or Generator.
+- Align a framed Arrow body's backing view before decoding when its variable
+  header or enclosing response leaves it unaligned. Dense/Sparse Union values
+  remain readable across all tested header/subview offsets; frame limits are
+  checked before the optional bounded copy.
 - Add the development ORC metadata plugin through the generic Inspection
   Document path: bounded Schema, Stripe/Column/Stream inventories and checked
   Stream Bytes windows. Its new `target.orc-file` mark has its own identity

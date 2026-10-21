@@ -107,7 +107,7 @@ capabilities from native acceptance. The default product remains Parquet.
 | --- | --- |
 | Parquet (`.parquet`, `.pq`, or a local file with no extension and `PAR1` magic) | Inspection, Preview, Introspect, SQL, and test-data generation enabled by default |
 | CSV (`.csv`, `.tsv`) | Development configuration only: Open under `csv-standard-v1`, Overview, Schema and sample rows pages, and SQL; no generation |
-| ORC (`.orc`) | `orc-development.json`: bounded local metadata inspection, Schema, Stripe/Column/Stream pages and raw Stream Bytes; Preview and Query are pending decoder admission |
+| ORC (`.orc`) | `orc-development.json`: bounded local metadata inspection, Schema, Stripe/Column/Stream pages, raw Stream Bytes, bounded Preview and read-only SQL through the checked reader; no generation or remote reading |
 
 Three plugins are declared under `plugins/formats/`: the default `parquet`
 plugin (all five capabilities) and development `csv` and `orc` plugins.

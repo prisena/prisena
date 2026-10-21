@@ -1,0 +1,2512 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -11,7 +11,7 @@
+ 
+ [package]
+ edition = "2021"
+-rust-version = "1.73"
++rust-version = "1.94"
+ name = "orc-rust"
+ version = "0.9.0"
+ authors = ["Apache ORC <dev@orc.apache.org>"]
+--- a/Cargo.toml.orig
++++ b/Cargo.toml.orig
+@@ -26,7 +26,7 @@
+ description = "Implementation of Apache ORC file format using Apache Arrow in-memory format"
+ keywords = ["arrow", "orc", "arrow-rs"]
+ include = ["src/**/*.rs", "Cargo.toml"]
+-rust-version = "1.73"
++rust-version = "1.94"
+ 
+ [package.metadata.docs.rs]
+ all-features = true
+--- a/src/array_decoder/decimal.rs
++++ b/src/array_decoder/decimal.rs
+@@ -15,6 +15,7 @@
+ // specific language governing permissions and limitations
+ // under the License.
+ 
++#[cfg(test)]
+ use std::cmp::Ordering;
+ use std::sync::Arc;
+ 
+@@ -98,6 +99,9 @@
+             .next_primitive_batch(batch_size, parent_present)?
+             .with_precision_and_scale(self.precision, self.scale)
+             .context(ArrowSnafu)?;
++        array
++            .validate_decimal_precision(self.precision)
++            .context(ArrowSnafu)?;
+         let array = Arc::new(array) as ArrayRef;
+         Ok(array)
+     }
+@@ -129,12 +133,43 @@
+         self.varint_iter.decode(&mut varint)?;
+         self.scale_iter.decode(&mut scale)?;
+         for (index, (&varint, &scale)) in varint.iter().zip(scale.iter()).enumerate() {
+-            out[index] = fix_i128_scale(varint, self.fixed_scale, scale);
++            if varint == 0 {
++                out[index] = 0;
++                continue;
++            }
++            if !(-38..=38).contains(&scale) || self.fixed_scale > 38 {
++                return crate::bounded::fail(
++                    "ORC decimal scale is outside the checked decimal128 range",
++                );
++            }
++            let difference = (self.fixed_scale as i32 - scale).unsigned_abs();
++            let factor = 10_i128.checked_pow(difference).ok_or_else(|| {
++                crate::error::OutOfSpecSnafu {
++                    msg: "ORC decimal scale factor overflows",
++                }
++                .build()
++            })?;
++            out[index] = if self.fixed_scale as i32 >= scale {
++                varint.checked_mul(factor).ok_or_else(|| {
++                    crate::error::OutOfSpecSnafu {
++                        msg: "ORC decimal rescaling overflows",
++                    }
++                    .build()
++                })?
++            } else {
++                if varint % factor != 0 {
++                    return crate::bounded::fail(
++                        "ORC decimal value cannot be rescaled exactly to its declared scale",
++                    );
++                }
++                varint / factor
++            };
+         }
+         Ok(())
+     }
+ }
+ 
++#[cfg(test)]
+ fn fix_i128_scale(i: i128, fixed_scale: u32, varying_scale: i32) -> i128 {
+     // TODO: Verify with C++ impl in ORC repo, which does this cast
+     //       Not sure why scale stream can be signed if it gets casted to unsigned anyway
+--- a/src/array_decoder/list.rs
++++ b/src/array_decoder/list.rs
+@@ -74,7 +74,7 @@
+         } else {
+             self.lengths.decode(&mut lengths)?;
+         }
+-        let total_length: i64 = lengths.iter().sum();
++        let total_length = crate::bounded::checked_lengths(&lengths, false)?;
+         // Fetch child array as one Array with total_length elements
+         let child_array = self.inner.next_batch(total_length as usize, None)?;
+         let offsets = OffsetBuffer::from_lengths(lengths.into_iter().map(|l| l as usize));
+@@ -95,7 +95,7 @@
+         // Decode lengths to determine how many child values to skip
+         let mut lengths = vec![0; non_null_count];
+         self.lengths.decode(&mut lengths)?;
+-        let total_length: i64 = lengths.iter().sum();
++        let total_length = crate::bounded::checked_lengths(&lengths, false)?;
+ 
+         // Skip the child values (children don't have parent_present from list)
+         self.inner.skip_values(total_length as usize, None)?;
+--- a/src/array_decoder/map.rs
++++ b/src/array_decoder/map.rs
+@@ -85,7 +85,7 @@
+         } else {
+             self.lengths.decode(&mut lengths)?;
+         }
+-        let total_length: i64 = lengths.iter().sum();
++        let total_length = crate::bounded::checked_lengths(&lengths, false)?;
+         // Fetch key and value arrays, each with total_length elements
+         // Fetch child array as one Array with total_length elements
+         let keys_array = self.keys.next_batch(total_length as usize, None)?;
+@@ -112,7 +112,7 @@
+         // Decode lengths to determine how many entries to skip
+         let mut lengths = vec![0; non_null_count];
+         self.lengths.decode(&mut lengths)?;
+-        let total_length: i64 = lengths.iter().sum();
++        let total_length = crate::bounded::checked_lengths(&lengths, false)?;
+ 
+         // Skip both keys and values (they don't have parent_present from map)
+         self.keys.skip_values(total_length as usize, None)?;
+--- a/src/array_decoder/mod.rs
++++ b/src/array_decoder/mod.rs
+@@ -84,6 +84,38 @@
+     fn skip_values(&mut self, n: usize, parent_present: Option<&NullBuffer>) -> Result<()>;
+ }
+ 
++struct BoundedArrayDecoder(Box<dyn ArrayBatchDecoder>, bool);
++impl ArrayBatchDecoder for BoundedArrayDecoder {
++    fn next_batch(&mut self, size: usize, present: Option<&NullBuffer>) -> Result<ArrayRef> {
++        crate::bounded::charge_array(size)?;
++        let array = self.0.next_batch(size, present)?;
++        if array.len() != size {
++            return crate::bounded::fail(
++                "ORC array decoder returned a different row/child count than requested",
++            );
++        }
++        if self.1 {
++            let dates = array
++                .as_any()
++                .downcast_ref::<arrow::array::Date32Array>()
++                .ok_or_else(|| {
++                    crate::error::OutOfSpecSnafu {
++                        msg: "ORC DATE decoder returned a different physical type",
++                    }
++                    .build()
++                })?;
++            for value in dates.iter().flatten() {
++                crate::bounded::date_calendar(value)?;
++            }
++        }
++        Ok(array)
++    }
++    fn skip_values(&mut self, size: usize, present: Option<&NullBuffer>) -> Result<()> {
++        crate::bounded::charge_array(size)?;
++        self.0.skip_values(size, present)
++    }
++}
++
+ struct PrimitiveArrayDecoder<T: ArrowPrimitiveType> {
+     iter: Box<dyn PrimitiveValueDecoder<T::Native> + Send>,
+     present: Option<PresentDecoder>,
+@@ -246,6 +278,7 @@
+ 
+     // omit the null buffer if there are no nulls
+     match present {
++        Some(Err(error)) => Some(Err(error)),
+         Some(Ok(present)) if present.null_count() > 0 => Some(Ok(present)),
+         _ => None,
+     }
+@@ -378,7 +411,7 @@
+                 let record = self
+                     .decode_next_batch(self.number_of_rows - self.index)
+                     .transpose()?;
+-                self.index += self.batch_size;
++                self.index += self.batch_size.min(self.number_of_rows - self.index);
+                 Some(record)
+             }
+         } else {
+@@ -392,6 +425,10 @@
+     hinted_arrow_type: &ArrowDataType,
+     stripe: &Stripe,
+ ) -> Result<Box<dyn ArrayBatchDecoder>> {
++    // Every RLE decoder owns fixed run buffers (at most512 values each).
++    // Include nested decoder state in the aggregate Stripe initialization
++    // admission before any such buffers or child decoder are constructed.
++    crate::bounded::charge_bytes(32 * 1024)?;
+     let decoder: Box<dyn ArrayBatchDecoder> = match (column.data_type(), hinted_arrow_type) {
+         // TODO: try make branches more generic, reduce duplication
+         (DataType::Boolean { .. }, ArrowDataType::Boolean) => {
+@@ -507,7 +544,10 @@
+         }
+     };
+ 
+-    Ok(decoder)
++    Ok(Box::new(BoundedArrayDecoder(
++        decoder,
++        matches!(hinted_arrow_type, ArrowDataType::Date32),
++    )))
+ }
+ 
+ impl NaiveStripeDecoder {
+@@ -549,16 +589,9 @@
+             }
+         } else {
+             //TODO(weny): any better way?
+-            let fields = self
+-                .schema_ref
+-                .fields
+-                .into_iter()
+-                .map(|field| field.name())
+-                .zip(fields)
+-                .collect::<Vec<_>>();
+-
+             Ok(Some(
+-                RecordBatch::try_from_iter(fields).context(error::ConvertRecordBatchSnafu)?,
++                RecordBatch::try_new(self.schema_ref.clone(), fields)
++                    .context(error::ConvertRecordBatchSnafu)?,
+             ))
+         }
+     }
+--- a/src/array_decoder/string.rs
++++ b/src/array_decoder/string.rs
+@@ -19,7 +19,7 @@
+ use std::marker::PhantomData;
+ use std::sync::Arc;
+ 
+-use arrow::array::{ArrayRef, DictionaryArray, GenericByteArray, StringArray};
++use arrow::array::{Array, ArrayRef, DictionaryArray, GenericByteArray, StringArray};
+ use arrow::buffer::{Buffer, NullBuffer, OffsetBuffer};
+ use arrow::compute::kernels::cast;
+ use arrow::datatypes::{ByteArrayType, DataType, GenericBinaryType, GenericStringType};
+@@ -66,6 +66,7 @@
+             let bytes = Box::new(stripe.stream_map().get(column, Kind::DictionaryData));
+             // TODO: is this always guaranteed to be set for all dictionaries?
+             let dictionary_size = column.dictionary_size();
++            crate::bounded::dictionary_entries(dictionary_size)?;
+             // We assume here we have fetched all the dictionary strings (according to size above)
+             let dictionary_strings = DirectStringArrayDecoder::new(bytes, lengths, None)
+                 .next_byte_batch(dictionary_size, None)?;
+@@ -122,7 +123,7 @@
+         } else {
+             self.lengths.decode(&mut lengths)?;
+         }
+-        let total_length: i64 = lengths.iter().sum();
++        let total_length = crate::bounded::checked_lengths(&lengths, true)? as i64;
+         ensure!(
+             total_length <= i32::MAX as i64,
+             OffsetOverflowSnafu {
+@@ -132,12 +133,9 @@
+             }
+         );
+         // Fetch all data bytes at once
+-        let mut bytes = Vec::with_capacity(total_length as usize);
+-        self.bytes
+-            .by_ref()
+-            .take(total_length as u64)
+-            .read_to_end(&mut bytes)
+-            .context(IoSnafu)?;
++        let mut bytes = crate::bounded::allocate(total_length as usize)
++            .map_err(|msg| crate::error::OutOfSpecSnafu { msg }.build())?;
++        self.bytes.read_exact(&mut bytes).context(IoSnafu)?;
+         let bytes = Buffer::from(bytes);
+         let offsets =
+             OffsetBuffer::<T::Offset>::from_lengths(lengths.into_iter().map(|l| l as usize));
+@@ -173,7 +171,7 @@
+         // Decode lengths to determine how many bytes to skip
+         let mut lengths = vec![0; non_null_count];
+         self.lengths.decode(&mut lengths)?;
+-        let total_bytes: i64 = lengths.iter().sum();
++        let total_bytes = crate::bounded::checked_lengths(&lengths, true)?;
+ 
+         // Skip the data bytes
+         // TODO: can we use the decompressor to skip the bytes?
+@@ -210,6 +208,27 @@
+         let keys = self
+             .indexes
+             .next_primitive_batch(batch_size, parent_present)?;
++        let mut expanded = 0usize;
++        for key in keys.iter().flatten() {
++            let key = usize::try_from(key)
++                .ok()
++                .filter(|&key| key < self.dictionary.len())
++                .ok_or_else(|| {
++                    crate::error::OutOfSpecSnafu {
++                        msg: "ORC string dictionary index is outside its declared entries",
++                    }
++                    .build()
++                })?;
++            expanded = expanded
++                .checked_add(self.dictionary.value(key).len())
++                .ok_or_else(|| {
++                    crate::error::OutOfSpecSnafu {
++                        msg: "ORC expanded dictionary size overflows",
++                    }
++                    .build()
++                })?;
++        }
++        crate::bounded::expanded_dictionary(expanded)?;
+         // TODO: ORC spec states: For dictionary encodings the dictionary is sorted
+         //       (in lexicographical order of bytes in the UTF-8 encodings).
+         //       So we can set the is_ordered property here?
+--- a/src/array_decoder/struct_decoder.rs
++++ b/src/array_decoder/struct_decoder.rs
+@@ -71,8 +71,13 @@
+             .collect::<Result<Vec<_>>>()?;
+ 
+         let null_buffer = present;
+-        let array = StructArray::try_new(self.fields.clone(), child_arrays, null_buffer)
+-            .context(ArrowSnafu)?;
++        let array = StructArray::try_new_with_length(
++            self.fields.clone(),
++            child_arrays,
++            null_buffer,
++            batch_size,
++        )
++        .context(ArrowSnafu)?;
+         let array = Arc::new(array);
+         Ok(array)
+     }
+--- a/src/array_decoder/timestamp.rs
++++ b/src/array_decoder/timestamp.rs
+@@ -136,7 +136,13 @@
+             // to that timezone, and find seconds since UTC UNIX epoch for the base.
+             writer_tz
+                 .with_ymd_and_hms(2015, 1, 1, 0, 0, 0)
+-                .unwrap()
++                .single()
++                .ok_or_else(|| {
++                    crate::error::OutOfSpecSnafu {
++                        msg: "ORC writer timezone has no unique timestamp epoch",
++                    }
++                    .build()
++                })?
+                 .timestamp()
+         }
+         None => {
+@@ -248,7 +254,7 @@
+             .inner
+             .next_primitive_batch(batch_size, parent_present)?;
+ 
+-        let convert_timezone = |ts| {
++        let convert_timezone = |ts: i64| {
+             // Convert from writer timezone to reader timezone (which we default to UTC)
+             // TODO: more efficient way of doing this?
+             let microseconds_in_timeunit = match T::UNIT {
+@@ -261,7 +267,7 @@
+             match T::UNIT {
+                 TimeUnit::Second | TimeUnit::Millisecond | TimeUnit::Microsecond => self
+                     .writer_tz
+-                    .timestamp_micros(ts * microseconds_in_timeunit)
++                    .timestamp_micros(ts.checked_mul(microseconds_in_timeunit)?)
+                     .single()
+                     .map(|dt| {
+                         dt.naive_local().and_utc().timestamp_micros() / microseconds_in_timeunit
+@@ -280,7 +286,12 @@
+             // in the rare case one of the values was out of the timeunit's range (eg. see
+             // <https://docs.rs/chrono/latest/chrono/struct.DateTime.html#method.timestamp_nanos_opt>),
+             // for nanoseconds), try again by allowing a nullable batch as output
+-            .unwrap_or_else(|()| array.unary_opt::<_, T>(convert_timezone));
++            .map_err(|()| {
++                crate::error::OutOfSpecSnafu {
++                    msg: "ORC timestamp timezone conversion is outside the represented range",
++                }
++                .build()
++            })?;
+         let array = Arc::new(array) as ArrayRef;
+         Ok(array)
+     }
+@@ -316,19 +327,41 @@
+ struct TimestampNanosecondAsDecimalWithTzDecoder(TimestampNanosecondAsDecimalDecoder, Tz);
+ 
+ impl TimestampNanosecondAsDecimalWithTzDecoder {
+-    fn next_inner(&self, ts: i128) -> i128 {
++    fn next_inner(&self, ts: i128) -> Result<i128> {
+         let seconds = ts.div_euclid(NANOSECONDS_IN_SECOND);
+         let nanoseconds = ts.rem_euclid(NANOSECONDS_IN_SECOND);
+ 
+         // The addition may panic, because chrono stores dates in an i32,
+         // which can be overflowed with an i64 of seconds.
+-        let dt = (self.1.timestamp_nanos(0)
+-            + TimeDelta::new(seconds as i64, nanoseconds as u32)
+-                .expect("TimeDelta duration out of bound"))
+-        .naive_local()
+-        .and_utc();
+-
+-        (dt.timestamp() as i128) * NANOSECONDS_IN_SECOND + (dt.timestamp_subsec_nanos() as i128)
++        let seconds = i64::try_from(seconds).map_err(|_| {
++            crate::error::OutOfSpecSnafu {
++                msg: "ORC timestamp seconds exceed i64",
++            }
++            .build()
++        })?;
++        let duration = TimeDelta::new(seconds, nanoseconds as u32).ok_or_else(|| {
++            crate::error::OutOfSpecSnafu {
++                msg: "ORC timestamp duration is outside chrono's range",
++            }
++            .build()
++        })?;
++        let dt = self
++            .1
++            .timestamp_nanos(0)
++            .checked_add_signed(duration)
++            .ok_or_else(|| {
++                crate::error::OutOfSpecSnafu {
++                    msg: "ORC timestamp is outside chrono's range",
++                }
++                .build()
++            })?
++            .naive_local()
++            .and_utc();
++
++        Ok(
++            (dt.timestamp() as i128) * NANOSECONDS_IN_SECOND
++                + (dt.timestamp_subsec_nanos() as i128),
++        )
+     }
+ }
+ 
+@@ -341,7 +374,7 @@
+     fn decode(&mut self, out: &mut [i128]) -> Result<()> {
+         self.0.decode(out)?;
+         for x in out.iter_mut() {
+-            *x = self.next_inner(*x);
++            *x = self.next_inner(*x)?;
+         }
+         Ok(())
+     }
+--- a/src/array_decoder/union.rs
++++ b/src/array_decoder/union.rs
+@@ -84,6 +84,12 @@
+                 self.tags.decode(&mut tags)?;
+             }
+         }
++        if tags
++            .iter()
++            .any(|&tag| tag < 0 || tag as usize >= self.variants.len())
++        {
++            return crate::bounded::fail("ORC union tag is outside its declared variants");
++        }
+ 
+         // Calculate nullability for children
+         let mut children_nullability = (0..self.variants.len())
+--- a/src/compression.rs
++++ b/src/compression.rs
+@@ -318,6 +318,7 @@
+     decompressor: DecompressorIter,
+     offset: usize,
+     is_first: bool,
++    plain: Option<Bytes>,
+ }
+ 
+ impl Decompressor {
+@@ -327,6 +328,7 @@
+             decompressor: DecompressorIter::new(stream, compression, scratch),
+             offset: 0,
+             is_first: true,
++            plain: None,
+         }
+     }
+ 
+@@ -336,12 +338,29 @@
+             decompressor: DecompressorIter::new(Bytes::new(), None, vec![]),
+             offset: 0,
+             is_first: true,
+-        }
++            plain: None,
++        }
++    }
++
++    /// Already bounded, decoded data from the checked row-reader path. This
++    /// avoids legacy chunk parsing and copies no stream storage.
++    pub(crate) fn from_plain(bytes: Bytes) -> Self {
++        let mut result = Self::empty();
++        result.plain = Some(bytes);
++        result
+     }
+ }
+ 
+ impl std::io::Read for Decompressor {
+     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
++        if let Some(plain) = &mut self.plain {
++            crate::bounded::checkpoint()
++                .map_err(|_| std::io::Error::other("ORC read checkpoint failed"))?;
++            let length = buf.len().min(plain.len());
++            buf[..length].copy_from_slice(&plain[..length]);
++            *plain = plain.slice(length..);
++            return Ok(length);
++        }
+         if self.is_first {
+             self.is_first = false;
+             self.decompressor.advance().unwrap();
+--- a/src/encoding/integer/mod.rs
++++ b/src/encoding/integer/mod.rs
+@@ -161,6 +161,9 @@
+     fn as_i64(self) -> i64;
+ 
+     fn read_big_endian(reader: &mut impl Read, byte_size: usize) -> Result<Self> {
++        if byte_size > Self::BYTE_SIZE {
++            return crate::bounded::fail("ORC integer width exceeds its declared native type");
++        }
+         debug_assert!(
+             byte_size <= Self::BYTE_SIZE,
+             "byte_size cannot exceed max byte size of self"
+--- a/src/encoding/integer/rle_v2/delta.rs
++++ b/src/encoding/integer/rle_v2/delta.rs
+@@ -67,34 +67,38 @@
+ 
+     let second_byte = read_u8(reader)?;
+     let length = extract_run_length_from_header(header, second_byte);
++    if length < 2 {
++        return OutOfSpecSnafu {
++            msg: "ORC delta run must contain at least two values",
++        }
++        .fail();
++    }
+ 
+     let base_value = read_varint_zigzagged::<N, _, S>(reader)?;
+     out_ints.push(base_value);
+ 
+     // Always signed since can be decreasing sequence
+     let delta_base = read_varint_zigzagged::<i64, _, SignedEncoding>(reader)?;
+-    // TODO: does this get inlined?
+-    let op: fn(N, i64) -> Option<N> = if delta_base.is_positive() {
+-        |acc, delta| acc.add_i64(delta)
+-    } else {
+-        |acc, delta| acc.sub_i64(delta)
+-    };
+-    let delta_base = delta_base.abs(); // TODO: i64::MIN?
+-
+     if delta_bit_width == 0 {
+         // If width is 0 then all values have fixed delta of delta_base
+         // Skip first value since that's base_value
+         (1..length).try_fold(base_value, |acc, _| {
+-            let acc = op(acc, delta_base).context(OutOfSpecSnafu {
++            let acc = acc.add_i64(delta_base).context(OutOfSpecSnafu {
+                 msg: "over/underflow when decoding delta integer",
+             })?;
+             out_ints.push(acc);
+             Ok::<_, OrcError>(acc)
+         })?;
+     } else {
++        if delta_base == 0 {
++            return OutOfSpecSnafu {
++                msg: "ORC varying delta requires a nonzero first delta",
++            }
++            .fail();
++        }
+         deltas.clear();
+         // Add delta base and first value
+-        let second_value = op(base_value, delta_base).context(OutOfSpecSnafu {
++        let second_value = base_value.add_i64(delta_base).context(OutOfSpecSnafu {
+             msg: "over/underflow when decoding delta integer",
+         })?;
+         out_ints.push(second_value);
+@@ -106,9 +110,28 @@
+         let mut acc = second_value;
+         // Each element is the delta, so find actual value using running accumulator
+         for delta in deltas {
+-            acc = op(acc, *delta).context(OutOfSpecSnafu {
+-                msg: "over/underflow when decoding delta integer",
++            // Packed deltas are unsigned magnitudes and may use the high bit.
++            // Widen before arithmetic; abs(i64::MIN) and signed truncation are
++            // both incorrect for a valid full-width transition.
++            let magnitude = *delta as u64 as i128;
++            let value = if delta_base > 0 {
++                acc.as_i64() as i128 + magnitude
++            } else {
++                acc.as_i64() as i128 - magnitude
++            };
++            let value = i64::try_from(value).map_err(|_| {
++                OutOfSpecSnafu {
++                    msg: "ORC delta value exceeds i64",
++                }
++                .build()
+             })?;
++            acc = N::from_i64(value);
++            if acc.as_i64() != value {
++                return OutOfSpecSnafu {
++                    msg: "ORC delta value exceeds its declared native integer range",
++                }
++                .fail();
++            }
+             out_ints.push(acc);
+         }
+     }
+--- a/src/encoding/integer/rle_v2/patched_base.rs
++++ b/src/encoding/integer/rle_v2/patched_base.rs
+@@ -40,6 +40,29 @@
+     out_ints: &mut Vec<N>,
+     header: u8,
+ ) -> Result<()> {
++    // Base-reduced integers may exceed a narrow column's signed range even
++    // when adding the negative base produces a valid value. Decode wide,
++    // then check the final conversion rather than truncating patch/base bits.
++    let mut wide = Vec::with_capacity(512);
++    read_patched_base_wide::<i64, R, S>(reader, &mut wide, header)?;
++    for value in wide {
++        let narrowed = N::from_i64(value);
++        if narrowed.as_i64() != value {
++            return OutOfSpecSnafu {
++                msg: "ORC patched-base value exceeds its declared native integer range",
++            }
++            .fail();
++        }
++        out_ints.push(narrowed);
++    }
++    Ok(())
++}
++
++fn read_patched_base_wide<N: NInt, R: Read, S: EncodingSign>(
++    reader: &mut R,
++    out_ints: &mut Vec<N>,
++    header: u8,
++) -> Result<()> {
+     let encoded_bit_width = (header >> 1) & 0x1F;
+     let value_bit_width = rle_v2_decode_bit_width(encoded_bit_width);
+     // Bit width derived from u8 above, so impossible to overflow u32
+@@ -68,6 +91,16 @@
+     }
+ 
+     let patch_list_length = (fourth_byte & 0x1f) as usize;
++    if patch_list_length > 0
++        && (patch_bit_width >= 64
++            || value_bit_width >= 64
++            || patch_bit_width + value_bit_width > 64)
++    {
++        return OutOfSpecSnafu {
++            msg: "ORC patched-base run has an empty patch list or invalid shift width",
++        }
++        .fail();
++    }
+ 
+     // Read base value as i64 directly
+     // This matches Java ORC's implementation which always uses long for base values
+@@ -76,10 +109,15 @@
+     let base = N::from_i64(base);
+ 
+     // Get data values
+-    // TODO: this should read into Vec<i64>
+-    //       as base reduced values can exceed N::max()
+-    //       (e.g. if base is N::min() and this is signed type)
++    // The public entry point uses a wide i64 buffer so a narrow signed
++    // column's base-reduced values do not truncate before adding its base.
+     read_ints(out_ints, length, value_bit_width, reader)?;
++    if patch_list_length == 0 {
++        for value in out_ints.iter_mut() {
++            *value = add_base(*value, base)?;
++        }
++        return Ok(());
++    }
+ 
+     // Get patches that will be applied to base values.
+     // At most they might be u64 in width (because of check above).
+@@ -94,7 +132,7 @@
+ 
+     // TODO: document and explain below logic
+     let mut patch_index = 0;
+-    let patch_mask = (1 << patch_bit_width) - 1;
++    let patch_mask = ((1_u64 << patch_bit_width) - 1) as i64;
+     let mut current_gap = unsigned_shr_64(patches[patch_index], patch_bit_width);
+     let mut current_patch = patches[patch_index] & patch_mask;
+     let mut actual_gap = 0;
+@@ -102,10 +140,22 @@
+     while current_gap == 255 && current_patch == 0 {
+         actual_gap += 255;
+         patch_index += 1;
++        if patch_index >= patches.len() {
++            return OutOfSpecSnafu {
++                msg: "ORC patched-base gap continuation exceeds the patch list",
++            }
++            .fail();
++        }
+         current_gap = unsigned_shr_64(patches[patch_index], patch_bit_width);
+         current_patch = patches[patch_index] & patch_mask;
+     }
+     actual_gap += current_gap;
++    if actual_gap as usize >= length {
++        return OutOfSpecSnafu {
++            msg: "ORC patched-base gap exceeds its run length",
++        }
++        .fail();
++    }
+ 
+     for (idx, value) in out_ints.iter_mut().enumerate() {
+         if idx == actual_gap as usize {
+@@ -119,9 +169,8 @@
+             let patch_bits = N::from_i64(patch_bits);
+             let patched_value = *value | patch_bits;
+ 
+-            // The specification does not mention wrapping, but this is consistent at least
+-            // with the C++ reader and writer and the Java reader
+-            *value = patched_value.wrapping_add(&base);
++            // Reduced bits are unsigned; widen before adding the signed base.
++            *value = add_base(patched_value, base)?;
+ 
+             patch_index += 1;
+ 
+@@ -133,20 +182,36 @@
+                 while current_gap == 255 && current_patch == 0 {
+                     actual_gap += 255;
+                     patch_index += 1;
++                    if patch_index >= patches.len() {
++                        return OutOfSpecSnafu {
++                            msg: "ORC patched-base gap continuation exceeds the patch list",
++                        }
++                        .fail();
++                    }
+                     current_gap = unsigned_shr_64(patches[patch_index], patch_bit_width);
+                     current_patch = patches[patch_index] & patch_mask;
+                 }
+ 
+                 actual_gap += current_gap;
+                 actual_gap += idx as i64;
++                if actual_gap as usize >= length {
++                    return OutOfSpecSnafu {
++                        msg: "ORC patched-base gap exceeds its run length",
++                    }
++                    .fail();
++                }
+             }
+         } else {
+-            *value = value.checked_add(&base).context(OutOfSpecSnafu {
+-                msg: "over/underflow when decoding patched base integer",
+-            })?;
+-        }
+-    }
+-
++            *value = add_base(*value, base)?;
++        }
++    }
++
++    if patch_index != patches.len() {
++        return OutOfSpecSnafu {
++            msg: "ORC patched-base patch list is not consumed by its run",
++        }
++        .fail();
++    }
+     Ok(())
+ }
+ 
+@@ -154,6 +219,17 @@
+     let unsigned_x = x as u64;
+     let shifted = unsigned_x >> n;
+     shifted as i64
++}
++
++fn add_base<N: NInt>(reduced: N, base: N) -> Result<N> {
++    let actual = reduced.as_i64() as u64 as i128 + base.as_i64() as i128;
++    let value = i64::try_from(actual).map_err(|_| {
++        OutOfSpecSnafu {
++            msg: "ORC patched-base value exceeds i64",
++        }
++        .build()
++    })?;
++    Ok(N::from_i64(value))
+ }
+ 
+ fn derive_patches(
+--- a/src/encoding/integer/util.rs
++++ b/src/encoding/integer/util.rs
+@@ -47,6 +47,11 @@
+     bit_size: usize,
+     r: &mut impl Read,
+ ) -> Result<()> {
++    if bit_size == 0 || bit_size > 64 || bit_size > N::BYTE_SIZE * 8 || expected_no_of_ints > 512 {
++        return crate::bounded::fail(
++            "ORC bit-packed integer width/run length exceeds its checked range",
++        );
++    }
+     debug_assert!(
+         (1..=64).contains(&bit_size),
+         "bit_size must be in range [1, 64]"
+@@ -483,6 +488,13 @@
+         let byte = read_u8(reader)?;
+         let is_last_byte = byte & 0x80 == 0;
+         let without_continuation_bit = byte & 0x7F;
++        let bits = N::BYTE_SIZE * 8;
++        if offset as usize >= bits
++            || (bits - (offset as usize) < 7
++                && u16::from(without_continuation_bit) >= (1_u16 << (bits - offset as usize)))
++        {
++            return VarintTooLargeSnafu.fail();
++        }
+         num |= N::from_u8(without_continuation_bit)
+             // Ensure we don't overflow
+             .checked_shl(offset)
+--- a/src/encoding/timestamp.rs
++++ b/src/encoding/timestamp.rs
+@@ -204,31 +204,59 @@
+         for (index, (&seconds_since_orc_base, &nanoseconds)) in
+             data.iter().zip(secondary.iter()).enumerate()
+         {
+-            out[index] =
+-                decode_timestamp_as_i128(self.base_from_epoch, seconds_since_orc_base, nanoseconds);
++            out[index] = decode_timestamp_as_i128(
++                self.base_from_epoch,
++                seconds_since_orc_base,
++                nanoseconds,
++            )?;
+         }
+         Ok(())
+     }
+ }
+ 
+-fn decode(base: i64, seconds_since_orc_base: i64, nanoseconds: i64) -> (i128, i64, u64) {
++fn decode(base: i64, seconds_since_orc_base: i64, nanoseconds: i64) -> Result<(i128, i64, u64)> {
+     let data = seconds_since_orc_base;
+     // TODO: is this a safe cast?
+-    let mut nanoseconds = nanoseconds as u64;
++    let mut nanoseconds = u64::try_from(nanoseconds).map_err(|_| {
++        crate::error::OutOfSpecSnafu {
++            msg: "ORC timestamp nanos encoding is negative",
++        }
++        .build()
++    })?;
+     // Last 3 bits indicate how many trailing zeros were truncated
+     let zeros = nanoseconds & 0x7;
+     nanoseconds >>= 3;
+     // Multiply by powers of 10 to get back the trailing zeros
+     // TODO: would it be more efficient to unroll this? (if LLVM doesn't already do so)
+     if zeros != 0 {
+-        nanoseconds *= 10_u64.pow(zeros as u32 + 1);
+-    }
+-    let seconds_since_epoch = data + base;
++        nanoseconds = nanoseconds
++            .checked_mul(10_u64.pow(zeros as u32 + 1))
++            .ok_or_else(|| {
++                crate::error::OutOfSpecSnafu {
++                    msg: "ORC timestamp nanos encoding overflows",
++                }
++                .build()
++            })?;
++    }
++    if nanoseconds >= NANOSECONDS_IN_SECOND as u64 {
++        return crate::bounded::fail("ORC timestamp nanoseconds exceed one second");
++    }
++    let seconds_since_epoch = data.checked_add(base).ok_or_else(|| {
++        crate::error::OutOfSpecSnafu {
++            msg: "ORC timestamp epoch addition overflows",
++        }
++        .build()
++    })?;
+     // Timestamps below the UNIX epoch with nanoseconds > 999_999 need to be
+     // adjusted to have 1 second subtracted due to ORC-763:
+     // https://issues.apache.org/jira/browse/ORC-763
+     let seconds = if seconds_since_epoch < 0 && nanoseconds > 999_999 {
+-        seconds_since_epoch - 1
++        seconds_since_epoch.checked_sub(1).ok_or_else(|| {
++            crate::error::OutOfSpecSnafu {
++                msg: "ORC timestamp adjustment overflows",
++            }
++            .build()
++        })?
+     } else {
+         seconds_since_epoch
+     };
+@@ -240,7 +268,7 @@
+         (seconds as i128 * NANOSECONDS_IN_SECOND as i128) + (nanoseconds as i128);
+     // Returning seconds & nanoseconds only for error message
+     // TODO: does the error message really need those details? Can simplify by removing.
+-    (nanoseconds_since_epoch, seconds, nanoseconds)
++    Ok((nanoseconds_since_epoch, seconds, nanoseconds))
+ }
+ 
+ fn decode_timestamp<T: ArrowTimestampType>(
+@@ -249,7 +277,7 @@
+     nanoseconds: i64,
+ ) -> Result<i64> {
+     let (nanoseconds_since_epoch, seconds, nanoseconds) =
+-        decode(base, seconds_since_orc_base, nanoseconds);
++        decode(base, seconds_since_orc_base, nanoseconds)?;
+ 
+     let nanoseconds_in_timeunit = match T::UNIT {
+         TimeUnit::Second => 1_000_000_000,
+@@ -284,9 +312,13 @@
+     Ok(num_since_epoch)
+ }
+ 
+-fn decode_timestamp_as_i128(base: i64, seconds_since_orc_base: i64, nanoseconds: i64) -> i128 {
+-    let (nanoseconds_since_epoch, _, _) = decode(base, seconds_since_orc_base, nanoseconds);
+-    nanoseconds_since_epoch
++fn decode_timestamp_as_i128(
++    base: i64,
++    seconds_since_orc_base: i64,
++    nanoseconds: i64,
++) -> Result<i128> {
++    let (nanoseconds_since_epoch, _, _) = decode(base, seconds_since_orc_base, nanoseconds)?;
++    Ok(nanoseconds_since_epoch)
+ }
+ 
+ #[cfg(test)]
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -55,6 +55,8 @@
+ #[cfg(feature = "async")]
+ pub mod async_arrow_reader;
+ pub mod bloom_filter;
++/// Checked metadata handoff and bounded synchronous row decoding (Prisena).
++pub mod bounded;
+ mod column;
+ pub mod compression;
+ #[allow(dead_code)]
+--- a/src/stripe.rs
++++ b/src/stripe.rs
+@@ -125,6 +125,52 @@
+ }
+ 
+ impl Stripe {
++    /// Construct only from prevalidated metadata and aggregate-bounded decoded
++    /// streams. No upstream metadata or codec path is used.
++    pub(crate) fn from_checked_decoded(
++        footer: Arc<StripeFooter>,
++        root: &RootDataType,
++        streams: HashMap<(u32, Kind), Bytes>,
++        rows: u64,
++    ) -> Result<Self> {
++        let tz = footer
++            .writer_timezone
++            .as_ref()
++            .map(|value| value.parse::<chrono_tz::Tz>())
++            .transpose()
++            .map_err(|_| {
++                error::OutOfSpecSnafu {
++                    msg: "Invalid checked ORC writer timezone",
++                }
++                .build()
++            })?;
++        let columns = root
++            .children()
++            .iter()
++            .map(|column| {
++                Column::new(
++                    column.name().into(),
++                    column.data_type().clone(),
++                    footer.clone(),
++                )
++            })
++            .collect();
++        Ok(Self {
++            columns,
++            stream_map: StreamMap {
++                inner: streams,
++                compression: None,
++                decoded: true,
++            },
++            number_of_rows: usize::try_from(rows).map_err(|_| {
++                error::OutOfSpecSnafu {
++                    msg: "ORC row count exceeds platform capacity",
++                }
++                .build()
++            })?,
++            tz,
++        })
++    }
+     pub fn new<R: ChunkReader>(
+         reader: &mut R,
+         file_metadata: &FileMetadata,
+@@ -175,6 +221,7 @@
+             stream_map: StreamMap {
+                 inner: stream_map,
+                 compression: file_metadata.compression(),
++                decoded: false,
+             },
+             number_of_rows: info.number_of_rows() as usize,
+             tz,
+@@ -238,6 +285,7 @@
+             stream_map: StreamMap {
+                 inner: stream_map,
+                 compression: file_metadata.compression(),
++                decoded: false,
+             },
+             number_of_rows: info.number_of_rows() as usize,
+             tz,
+@@ -313,6 +361,7 @@
+     /// <(ColumnId, Kind), Bytes>
+     inner: HashMap<(u32, Kind), Bytes>,
+     compression: Option<Compression>,
++    decoded: bool,
+ }
+ 
+ impl StreamMap {
+@@ -328,10 +377,13 @@
+     pub fn get_opt(&self, column: &Column, kind: Kind) -> Option<Decompressor> {
+         let column_id = column.column_id();
+ 
+-        self.inner
+-            .get(&(column_id, kind))
+-            .cloned()
+-            .map(|data| Decompressor::new(data, self.compression, vec![]))
++        self.inner.get(&(column_id, kind)).cloned().map(|data| {
++            if self.decoded {
++                Decompressor::from_plain(data)
++            } else {
++                Decompressor::new(data, self.compression, vec![])
++            }
++        })
+     }
+ }
+ 
+--- /dev/null
++++ b/src/bounded/compression.rs
+@@ -0,0 +1,206 @@
++//! ORC chunk framing and output-limited metadata codecs. These routines are
++//! deliberately separate from the published reader's growing decompressor.
++
++use std::io::Read;
++
++use crate::proto::CompressionKind;
++
++use super::allocate;
++
++pub(super) fn decode(
++    stored: &[u8],
++    kind: CompressionKind,
++    block_size: u64,
++    limit: u64,
++    checkpoint: &mut dyn FnMut() -> Result<(), String>,
++) -> Result<Vec<u8>, String> {
++    checkpoint()?;
++    if kind == CompressionKind::None {
++        if stored.len() as u64 > limit {
++            return Err("ORC metadata exceeds the decoded-byte budget".into());
++        }
++        return Ok(stored.to_vec());
++    }
++    let block_size = usize::try_from(block_size).map_err(|_| "ORC block size is too large")?;
++    if block_size == 0 || block_size > 8 * 1024 * 1024 {
++        return Err("ORC compression block size is outside the bounded codec ceiling".into());
++    }
++    let mut output = Vec::new();
++    let mut position = 0_usize;
++    while position < stored.len() {
++        checkpoint()?;
++        let header = stored
++            .get(position..position + 3)
++            .ok_or("ORC compressed metadata has a truncated chunk header")?;
++        let header = u32::from_le_bytes([header[0], header[1], header[2], 0]);
++        let original = header & 1 != 0;
++        let length = (header >> 1) as usize;
++        if length == 0 || length > block_size {
++            return Err(
++                "ORC compression chunk length is zero or exceeds its block-size declaration".into(),
++            );
++        }
++        position += 3;
++        let end = position
++            .checked_add(length)
++            .ok_or("ORC compressed chunk extent overflows")?;
++        let chunk = stored
++            .get(position..end)
++            .ok_or("ORC compressed metadata has a truncated chunk")?;
++        position = end;
++        let remaining = limit
++            .checked_sub(output.len() as u64)
++            .ok_or("ORC metadata exceeds the decoded-byte budget")?;
++        // Do not allocate a declared-size output block when the remaining
++        // cumulative allowance is smaller. One extra byte detects overflow.
++        let admitted = block_size.min(usize::try_from(remaining).unwrap_or(usize::MAX));
++        let decoded = if original {
++            if chunk.len() > admitted {
++                return Err("ORC original chunk exceeds the decoded-byte budget".into());
++            }
++            chunk.to_vec()
++        } else {
++            decompress_chunk(chunk, kind, admitted, checkpoint)?
++        };
++        let needed = output
++            .len()
++            .checked_add(decoded.len())
++            .ok_or("ORC decoded metadata length overflows")?;
++        if needed > output.capacity() {
++            // Grow geometrically without admitting a capacity beyond the
++            // cumulative decoded allowance. Tiny original chunks must not
++            // force a reallocation/copy for every byte of a large section.
++            let limit = usize::try_from(limit).map_err(|_| "ORC decoded limit is too large")?;
++            let target = needed
++                .max(output.capacity().saturating_mul(2).max(4096))
++                .min(limit);
++            output
++                .try_reserve_exact(target - output.len())
++                .map_err(|_| "Cannot reserve bounded decoded ORC metadata")?;
++        }
++        output.extend_from_slice(&decoded);
++    }
++    // Retain exactly the initialized extent, rather than every tiny stream's
++    // geometric growth capacity, when the complete Stripe keeps these bytes.
++    Ok(output.into_boxed_slice().into_vec())
++}
++
++fn decompress_chunk(
++    chunk: &[u8],
++    kind: CompressionKind,
++    admitted: usize,
++    checkpoint: &mut dyn FnMut() -> Result<(), String>,
++) -> Result<Vec<u8>, String> {
++    let mut output = allocate(admitted)?;
++    let length = match kind {
++        CompressionKind::Zlib => decode_deflate(chunk, &mut output, checkpoint)?,
++        CompressionKind::Snappy => {
++            let length = snap::raw::decompress_len(chunk)
++                .map_err(|error| format!("Invalid ORC SNAPPY chunk length: {error}"))?;
++            if length > admitted {
++                return Err(
++                    "ORC SNAPPY output exceeds the decoded-byte budget or block size".into(),
++                );
++            }
++            checkpoint()?;
++            snap::raw::Decoder::new()
++                .decompress(chunk, &mut output[..length])
++                .map_err(|error| format!("Invalid ORC SNAPPY chunk: {error}"))?
++        }
++        CompressionKind::Lz4 => {
++            checkpoint()?;
++            lz4_flex::block::decompress_into(chunk, &mut output)
++                .map_err(|error| format!("Invalid or oversized ORC LZ4 chunk: {error}"))?
++        }
++        CompressionKind::Zstd => {
++            let mut decoder = zstd::stream::read::Decoder::with_buffer(chunk)
++                .map_err(|error| format!("Invalid ORC ZSTD chunk: {error}"))?;
++            // Bound the codec's frame window independently of output. A tiny
++            // output allowance must not admit a hostile multi-gigabyte window.
++            decoder
++                .window_log_max(23)
++                .map_err(|error| format!("Cannot bound ORC ZSTD workspace: {error}"))?;
++            read_limited(&mut decoder, &mut output, checkpoint)?
++        }
++        CompressionKind::None | CompressionKind::Lzo => {
++            return Err("Unsupported ORC metadata compression codec".into());
++        }
++    };
++    output.truncate(length);
++    checkpoint()?;
++    Ok(output)
++}
++
++fn decode_deflate(
++    chunk: &[u8],
++    output: &mut [u8],
++    checkpoint: &mut dyn FnMut() -> Result<(), String>,
++) -> Result<usize, String> {
++    let mut decoder = flate2::Decompress::new(false);
++    let mut position = 0_usize;
++    loop {
++        checkpoint()?;
++        let before_input = decoder.total_in();
++        let before_output = decoder.total_out();
++        let mut overflow = [0_u8; 1];
++        let end = output.len().min(position + 16 * 1024);
++        let full = position == output.len();
++        let destination = if full {
++            &mut overflow[..]
++        } else {
++            &mut output[position..end]
++        };
++        let status = decoder
++            .decompress(
++                &chunk[before_input as usize..],
++                destination,
++                flate2::FlushDecompress::None,
++            )
++            .map_err(|error| format!("Invalid ORC ZLIB chunk: {error}"))?;
++        let produced = (decoder.total_out() - before_output) as usize;
++        if full && produced != 0 {
++            return Err(
++                "ORC compressed output exceeds the decoded-byte budget or block size".into(),
++            );
++        }
++        position += produced;
++        if status == flate2::Status::StreamEnd {
++            if decoder.total_in() != chunk.len() as u64 {
++                return Err("ORC ZLIB chunk has trailing compressed input".into());
++            }
++            return Ok(position);
++        }
++        if decoder.total_in() == before_input && produced == 0 {
++            return Err("ORC ZLIB chunk has incomplete compressed input".into());
++        }
++    }
++}
++
++fn read_limited(
++    decoder: &mut impl Read,
++    output: &mut [u8],
++    checkpoint: &mut dyn FnMut() -> Result<(), String>,
++) -> Result<usize, String> {
++    let mut position = 0_usize;
++    while position < output.len() {
++        checkpoint()?;
++        let end = output.len().min(position + 16 * 1024);
++        let count = decoder
++            .read(&mut output[position..end])
++            .map_err(|error| format!("Invalid ORC compressed metadata: {error}"))?;
++        if count == 0 {
++            return Ok(position);
++        }
++        position += count;
++    }
++    checkpoint()?;
++    let mut overflow = [0_u8; 1];
++    if decoder
++        .read(&mut overflow)
++        .map_err(|error| format!("Invalid ORC compressed metadata: {error}"))?
++        != 0
++    {
++        return Err("ORC compressed output exceeds the decoded-byte budget or block size".into());
++    }
++    Ok(position)
++}
+--- /dev/null
++++ b/src/bounded/metadata.rs
+@@ -0,0 +1,735 @@
++use super::{fail, ReaderLimits};
++use crate::{
++    error::Result,
++    proto::{self, CompressionKind},
++    schema::RootDataType,
++};
++use prost::Message;
++use std::{collections::HashSet, sync::Arc};
++
++/// Exact owned messages from a caller's bounded protobuf preflight. The
++/// constructor validates all interpretation-sensitive graph/range fields;
++/// it performs no source I/O and does not decode protobuf bytes.
++#[derive(Clone, Debug)]
++pub struct CheckedMetadata {
++    pub(super) file_size: u64,
++    pub(super) footer: Arc<proto::Footer>,
++    pub(super) stripe_footers: Vec<Arc<proto::StripeFooter>>,
++    pub(super) compression: CompressionKind,
++    pub(super) block_size: u64,
++    retained: usize,
++    pub(super) schema_work_bytes: usize,
++    pub(super) calendar: proto::CalendarKind,
++    tail_start: u64,
++}
++
++impl CheckedMetadata {
++    pub fn try_new(
++        file_size: u64,
++        postscript: proto::PostScript,
++        footer: proto::Footer,
++        stripe_footers: Vec<proto::StripeFooter>,
++        limits: &ReaderLimits,
++    ) -> Result<Self> {
++        let tail_start = footer.content_length.ok_or_else(|| {
++            crate::error::OutOfSpecSnafu {
++                msg: "ORC metadata without content_length needs an explicit captured tail boundary",
++            }
++            .build()
++        })?;
++        let declared = postscript
++            .footer_length
++            .unwrap_or(0)
++            .checked_add(postscript.metadata_length.unwrap_or(0))
++            .and_then(|value| value.checked_add(tail_start))
++            .and_then(|value| value.checked_add(1))
++            .ok_or_else(|| {
++                crate::error::OutOfSpecSnafu {
++                    msg: "ORC tail lengths overflow",
++                }
++                .build()
++            })?;
++        let postscript_length = file_size.checked_sub(declared).ok_or_else(|| {
++            crate::error::OutOfSpecSnafu {
++                msg: "ORC tail lengths exceed the source",
++            }
++            .build()
++        })?;
++        Self::try_new_with_tail(
++            file_size,
++            tail_start,
++            postscript_length,
++            postscript,
++            footer,
++            stripe_footers,
++            limits,
++        )
++    }
++
++    /// Preferred handoff: both framing facts come from the caller's actual
++    /// bounded source reads, never by reserializing materialized protobuf.
++    pub fn try_new_with_tail(
++        file_size: u64,
++        tail_start: u64,
++        postscript_length: u64,
++        postscript: proto::PostScript,
++        footer: proto::Footer,
++        stripe_footers: Vec<proto::StripeFooter>,
++        limits: &ReaderLimits,
++    ) -> Result<Self> {
++        limits.validate()?;
++        if !(1..=255).contains(&postscript_length)
++            || postscript.encoded_len() as u64 > postscript_length
++            || postscript
++                .magic
++                .as_deref()
++                .is_some_and(|magic| magic != "ORC")
++        {
++            return fail("ORC PostScript length or magic disagrees with its captured framing");
++        }
++        let footer_length = postscript
++            .footer_length
++            .filter(|length| *length > 0)
++            .ok_or_else(|| {
++                crate::error::OutOfSpecSnafu {
++                    msg: "ORC tail is missing a positive Footer length",
++                }
++                .build()
++            })?;
++        let declared = footer_length
++            .checked_add(postscript.metadata_length.unwrap_or(0))
++            .and_then(|value| value.checked_add(postscript_length))
++            .and_then(|value| value.checked_add(1))
++            .and_then(|value| value.checked_add(tail_start))
++            .ok_or_else(|| {
++                crate::error::OutOfSpecSnafu {
++                    msg: "ORC tail lengths overflow",
++                }
++                .build()
++            })?;
++        if tail_start < 3
++            || declared != file_size
++            || footer
++                .content_length
++                .is_some_and(|value| value != tail_start)
++        {
++            return fail("ORC tail lengths disagree with the captured content boundary");
++        }
++        let compression =
++            CompressionKind::try_from(postscript.compression.unwrap_or(0)).map_err(|_| {
++                crate::error::OutOfSpecSnafu {
++                    msg: "Unknown ORC compression codec",
++                }
++                .build()
++            })?;
++        if compression == CompressionKind::Lzo {
++            return fail("ORC LZO is not admitted by the bounded reader");
++        }
++        if postscript.version != [0, 11] && postscript.version != [0, 12] {
++            return fail("Unsupported bounded ORC file version");
++        }
++        if footer.encryption.is_some() || postscript.stripe_statistics_length.unwrap_or(0) != 0 {
++            return fail("Encrypted ORC metadata is unsupported");
++        }
++        let block_size = postscript.compression_block_size.unwrap_or(256 * 1024);
++        if block_size == 0 || block_size > 8 * 1024 * 1024 {
++            return fail("ORC compression block size exceeds the bounded codec ceiling");
++        }
++        let mut retained =
++            std::mem::size_of::<Self>() + footer.encoded_len() + postscript.encoded_len();
++        for stripe in &stripe_footers {
++            retained = retained.checked_add(stripe.encoded_len()).ok_or_else(|| {
++                crate::error::OutOfSpecSnafu {
++                    msg: "ORC metadata size overflows",
++                }
++                .build()
++            })?;
++        }
++        validate_types(&footer.types, limits)?;
++        let schema_work_bytes = schema_work(&footer.types, limits)?;
++        let calendar =
++            proto::CalendarKind::try_from(footer.calendar.unwrap_or(0)).map_err(|_| {
++                crate::error::OutOfSpecSnafu {
++                    msg: "Unknown ORC calendar kind",
++                }
++                .build()
++            })?;
++        let result = Self {
++            file_size,
++            footer: Arc::new(footer),
++            stripe_footers: stripe_footers.into_iter().map(Arc::new).collect(),
++            compression,
++            block_size,
++            retained,
++            schema_work_bytes,
++            calendar,
++            tail_start,
++        };
++        result.validate_limits(limits)?;
++        Ok(result)
++    }
++
++    pub fn file_size(&self) -> u64 {
++        self.file_size
++    }
++    pub fn total_row_count(&self) -> u64 {
++        self.footer.number_of_rows()
++    }
++    /// Serialized messages plus fixed checked-directory overhead. The caller
++    /// accounts the already-materialized message capacities at admission.
++    pub fn metadata_encoded_bytes(&self) -> usize {
++        self.retained
++    }
++
++    pub fn schema(&self) -> Result<arrow::datatypes::SchemaRef> {
++        Ok(Arc::new(
++            RootDataType::from_proto(&self.footer.types)?
++                .create_arrow_schema(&std::collections::HashMap::new()),
++        ))
++    }
++
++    /// Conservative owned Arrow schema allowance for callers that cache it.
++    /// Includes fixed nodes, names and nested type/Field copies.
++    pub fn schema_retained_bytes_upper_bound(&self) -> u64 {
++        self.schema_work_bytes as u64
++    }
++
++    /// Tighten a caller's frozen policy from already-admitted metadata without
++    /// reading source bytes. Real complex files retain their base ceilings;
++    /// tiny scalar files do not reserve every hypothetical maximum at once.
++    pub fn reader_limits(&self, base: &ReaderLimits) -> Result<ReaderLimits> {
++        self.validate_limits(base)?;
++        let mut result = base.clone();
++        let count = self.footer.types.len();
++        let mut parents = vec![None; count];
++        for (id, field) in self.footer.types.iter().enumerate() {
++            for &child in &field.subtypes {
++                parents[child as usize] = Some(id);
++            }
++        }
++        let mut depth = 1usize;
++        for id in 1..count {
++            let mut current = Some(id);
++            let mut length = 0;
++            while let Some(id) = current {
++                length += 1;
++                current = parents[id];
++            }
++            depth = depth.max(length);
++        }
++        result.max_types = count.max(1);
++        result.max_depth = depth;
++        result.max_stripes = self.footer.stripes.len().max(1);
++        result.max_metadata_bytes = self.retained;
++        let flat = self.footer.types.iter().skip(1).all(|field| {
++            !matches!(
++                field.kind(),
++                proto::r#type::Kind::Struct
++                    | proto::r#type::Kind::List
++                    | proto::r#type::Kind::Map
++                    | proto::r#type::Kind::Union
++            )
++        });
++        let mut total_streams = 0usize;
++        let mut stored_stream = 0usize;
++        let mut stored_stripe = 0usize;
++        let mut decoded_stream = 0usize;
++        let mut decoded_stripe = 0usize;
++        let mut dictionary_entries = 0usize;
++        let mut dictionary_bytes = 0usize;
++        let mut decoder_bytes = 0usize;
++        let mut value_bytes = 0usize;
++        let mut batch_bytes = 0usize;
++        let mut max_rows = 0usize;
++        for (info, stripe) in self.footer.stripes.iter().zip(&self.stripe_footers) {
++            total_streams += stripe.streams.len();
++            let rows = usize::try_from(info.number_of_rows())
++                .unwrap_or(usize::MAX)
++                .min(base.batch_rows);
++            max_rows = max_rows.max(rows);
++            let mut data = vec![0usize; count];
++            let mut dictionary = vec![0usize; count];
++            let mut stored = 0usize;
++            let mut decoded = 0usize;
++            for stream in &stripe.streams {
++                let kind = stream.kind();
++                if matches!(
++                    kind,
++                    proto::stream::Kind::RowIndex
++                        | proto::stream::Kind::BloomFilter
++                        | proto::stream::Kind::BloomFilterUtf8
++                ) {
++                    continue;
++                }
++                let length = usize::try_from(stream.length()).unwrap_or(usize::MAX);
++                stored_stream = stored_stream.max(length);
++                stored = stored.saturating_add(length);
++                // Every nonempty ORC chunk takes at least3header+1payload
++                // bytes. The declared decoded block ceiling bounds its output.
++                let upper = if self.compression == CompressionKind::None {
++                    length.min(base.max_decoded_stream_bytes)
++                } else {
++                    (length / 4)
++                        .saturating_mul(self.block_size as usize)
++                        .min(base.max_decoded_stream_bytes)
++                };
++                decoded_stream = decoded_stream.max(upper);
++                decoded = decoded.saturating_add(upper);
++                if kind == proto::stream::Kind::Data {
++                    data[stream.column() as usize] = upper;
++                }
++                if kind == proto::stream::Kind::DictionaryData {
++                    dictionary[stream.column() as usize] = upper;
++                    dictionary_bytes = dictionary_bytes.max(upper);
++                }
++            }
++            stored_stripe = stored_stripe.max(stored);
++            decoded_stripe = decoded_stripe.max(decoded);
++            let mut initialization = self
++                .schema_work_bytes
++                .saturating_add(count.saturating_sub(1).saturating_mul(32 * 1024));
++            let mut batch = count
++                .saturating_sub(1)
++                .saturating_mul(rows)
++                .saturating_mul(64);
++            for (id, encoding) in stripe.columns.iter().enumerate() {
++                dictionary_entries =
++                    dictionary_entries.max(encoding.dictionary_size.unwrap_or(0) as usize);
++                let dictionary_encoded = matches!(
++                    encoding.kind(),
++                    proto::column_encoding::Kind::Dictionary
++                        | proto::column_encoding::Kind::DictionaryV2
++                );
++                if dictionary_encoded {
++                    initialization = initialization
++                        .saturating_add(
++                            (encoding.dictionary_size.unwrap_or(0) as usize).saturating_mul(64),
++                        )
++                        .saturating_add(dictionary[id].saturating_mul(2));
++                }
++                if matches!(
++                    self.footer.types[id].kind(),
++                    proto::r#type::Kind::String
++                        | proto::r#type::Kind::Varchar
++                        | proto::r#type::Kind::Char
++                        | proto::r#type::Kind::Binary
++                ) {
++                    let source = if dictionary_encoded {
++                        dictionary[id]
++                    } else {
++                        data[id]
++                    };
++                    value_bytes = value_bytes.max(source);
++                    if flat {
++                        let bytes = if dictionary_encoded {
++                            source.min(base.max_value_bytes).saturating_mul(rows)
++                        } else {
++                            source.min(base.max_value_bytes.saturating_mul(rows))
++                        };
++                        batch = batch.saturating_add(bytes.saturating_mul(2));
++                    }
++                }
++            }
++            decoder_bytes = decoder_bytes.max(initialization);
++            batch_bytes = batch_bytes.max(batch);
++        }
++        result.batch_rows = max_rows.max(1);
++        result.max_streams = total_streams.max(1);
++        result.max_stored_stream_bytes = stored_stream.max(1).min(base.max_stored_stream_bytes);
++        result.max_stored_stripe_bytes = stored_stripe.max(1).min(base.max_stored_stripe_bytes);
++        result.max_decoded_stream_bytes = decoded_stream.max(1).min(base.max_decoded_stream_bytes);
++        result.max_decoded_stripe_bytes = decoded_stripe.max(1).min(base.max_decoded_stripe_bytes);
++        result.max_dictionary_entries = dictionary_entries.max(1).min(base.max_dictionary_entries);
++        result.max_dictionary_bytes = dictionary_bytes.max(1).min(base.max_dictionary_bytes);
++        result.max_dictionary_retained_bytes = decoder_bytes
++            .max(self.schema_work_bytes)
++            .min(base.max_dictionary_retained_bytes);
++        result.max_value_bytes = value_bytes.max(1).min(base.max_value_bytes);
++        if flat {
++            result.max_batch_bytes = batch_bytes.max(1).min(base.max_batch_bytes);
++            if self.footer.types.iter().skip(1).all(|field| {
++                !matches!(
++                    field.kind(),
++                    proto::r#type::Kind::String
++                        | proto::r#type::Kind::Varchar
++                        | proto::r#type::Kind::Char
++                        | proto::r#type::Kind::Binary
++                )
++            }) {
++                result.max_batch_values = result.batch_rows;
++            }
++        }
++        result.validate()?;
++        self.validate_limits(&result)?;
++        Ok(result)
++    }
++
++    /// Capacity account of the exact owned handoff, including each Arc header
++    /// and collection's spare capacity. It excludes allocator/kernel overhead.
++    pub fn retained_bytes(&self) -> u64 {
++        use std::mem::size_of;
++        let footer = &self.footer;
++        let mut bytes = size_of::<Self>()
++            + size_of::<proto::Footer>()
++            + 2 * size_of::<usize>()
++            + footer.stripes.capacity() * size_of::<proto::StripeInformation>()
++            + footer.types.capacity() * size_of::<proto::Type>()
++            + footer.metadata.capacity() * size_of::<proto::UserMetadataItem>()
++            + footer.statistics.capacity() * size_of::<proto::ColumnStatistics>()
++            + self.stripe_footers.capacity() * size_of::<Arc<proto::StripeFooter>>();
++        for field in &footer.types {
++            bytes += field.subtypes.capacity() * size_of::<u32>()
++                + field.field_names.capacity() * size_of::<String>()
++                + field.attributes.capacity() * size_of::<proto::StringPair>();
++            bytes += field
++                .field_names
++                .iter()
++                .map(String::capacity)
++                .sum::<usize>();
++            for attribute in &field.attributes {
++                bytes += attribute.key.as_ref().map_or(0, String::capacity)
++                    + attribute.value.as_ref().map_or(0, String::capacity);
++            }
++        }
++        for stripe in &footer.stripes {
++            bytes += stripe.encrypted_local_keys.capacity() * size_of::<Vec<u8>>();
++        }
++        for item in &footer.metadata {
++            bytes += item.name.as_ref().map_or(0, String::capacity)
++                + item.value.as_ref().map_or(0, Vec::capacity);
++        }
++        bytes += footer.software_version.as_ref().map_or(0, String::capacity);
++        for statistic in &footer.statistics {
++            if let Some(string) = &statistic.string_statistics {
++                bytes += [
++                    &string.minimum,
++                    &string.maximum,
++                    &string.lower_bound,
++                    &string.upper_bound,
++                ]
++                .into_iter()
++                .map(|value| value.as_ref().map_or(0, String::capacity))
++                .sum::<usize>();
++            }
++            if let Some(decimal) = &statistic.decimal_statistics {
++                bytes += [&decimal.minimum, &decimal.maximum, &decimal.sum]
++                    .into_iter()
++                    .map(|value| value.as_ref().map_or(0, String::capacity))
++                    .sum::<usize>();
++            }
++            if let Some(bucket) = &statistic.bucket_statistics {
++                bytes += bucket.count.capacity() * size_of::<u64>();
++            }
++        }
++        for stripe in &self.stripe_footers {
++            bytes += size_of::<proto::StripeFooter>()
++                + 2 * size_of::<usize>()
++                + stripe.streams.capacity() * size_of::<proto::Stream>()
++                + stripe.columns.capacity() * size_of::<proto::ColumnEncoding>()
++                + stripe.encryption.capacity() * size_of::<proto::StripeEncryptionVariant>()
++                + stripe.writer_timezone.as_ref().map_or(0, String::capacity);
++        }
++        bytes as u64
++    }
++
++    pub(super) fn validate_limits(&self, limits: &ReaderLimits) -> Result<()> {
++        let footer = &self.footer;
++        if self.file_size < 4
++            || self.retained > limits.max_metadata_bytes
++            || footer.types.is_empty()
++            || footer.types.len() > limits.max_types
++            || footer.stripes.len() > limits.max_stripes
++            || footer.stripes.len() != self.stripe_footers.len()
++        {
++            return fail("ORC checked metadata exceeds its source/schema/stripe/byte limits");
++        }
++        validate_types(&footer.types, limits)?;
++        schema_work(&footer.types, limits)?;
++        // Safe only after graph validation; this also checks ORC-to-Arrow
++        // precision/type compatibility before a decoder indexes its children.
++        RootDataType::from_proto(&footer.types)?;
++        let mut end = footer.header_length.unwrap_or(3);
++        if end < 3 || end > self.file_size {
++            return fail("ORC header extent is invalid");
++        }
++        let content_end = self.tail_start;
++        if content_end < end || content_end > self.file_size {
++            return fail("ORC content extent is invalid");
++        }
++        let mut rows = 0u64;
++        let mut total_streams = 0usize;
++        for (info, stripe) in footer.stripes.iter().zip(&self.stripe_footers) {
++            if info.offset.is_none()
++                || info.index_length.is_none()
++                || info.data_length.is_none()
++                || info.footer_length.is_none()
++                || info.number_of_rows.is_none()
++                || info.offset() < end
++                || !info.encrypted_local_keys.is_empty()
++                || info.encrypt_stripe_id.is_some()
++                || !stripe.encryption.is_empty()
++            {
++                return fail("Invalid, overlapping or encrypted ORC stripe directory");
++            }
++            let index_end = extent(info.offset(), info.index_length(), content_end)?;
++            let data_end = extent(index_end, info.data_length(), content_end)?;
++            end = extent(data_end, info.footer_length(), content_end)?;
++            rows = rows.checked_add(info.number_of_rows()).ok_or_else(|| {
++                crate::error::OutOfSpecSnafu {
++                    msg: "ORC row-count sum overflows",
++                }
++                .build()
++            })?;
++            usize::try_from(info.number_of_rows()).map_err(|_| {
++                crate::error::OutOfSpecSnafu {
++                    msg: "ORC stripe row count does not fit this platform",
++                }
++                .build()
++            })?;
++            total_streams = total_streams
++                .checked_add(stripe.streams.len())
++                .ok_or_else(|| {
++                    crate::error::OutOfSpecSnafu {
++                        msg: "ORC stream count overflows",
++                    }
++                    .build()
++                })?;
++            if total_streams > limits.max_streams || stripe.columns.len() != footer.types.len() {
++                return fail("ORC stripe stream/encoding dimensions exceed their limits");
++            }
++            let mut seen = HashSet::new();
++            let mut position = info.offset();
++            let mut stored = 0usize;
++            for stream in &stripe.streams {
++                let kind =
++                    proto::stream::Kind::try_from(stream.kind.unwrap_or(0)).map_err(|_| {
++                        crate::error::OutOfSpecSnafu {
++                            msg: "Unknown ORC stream kind",
++                        }
++                        .build()
++                    })?;
++                if stream.column.is_none()
++                    || stream.length.is_none()
++                    || stream.column() as usize >= footer.types.len()
++                    || !seen.insert((stream.column(), kind))
++                {
++                    return fail("Invalid or duplicate ORC stream column/kind");
++                }
++                let index = matches!(
++                    kind,
++                    proto::stream::Kind::RowIndex
++                        | proto::stream::Kind::BloomFilter
++                        | proto::stream::Kind::BloomFilterUtf8
++                );
++                if matches!(
++                    kind,
++                    proto::stream::Kind::EncryptedIndex
++                        | proto::stream::Kind::EncryptedData
++                        | proto::stream::Kind::StripeStatistics
++                        | proto::stream::Kind::FileStatistics
++                ) {
++                    return fail("Unsupported encrypted or virtual ORC stream");
++                }
++                if (index && position > index_end) || (!index && position < index_end) {
++                    return fail("ORC stream disagrees with its index/data region");
++                }
++                position = extent(
++                    position,
++                    stream.length(),
++                    if index { index_end } else { data_end },
++                )?;
++                if !index {
++                    let length = usize::try_from(stream.length()).map_err(|_| {
++                        crate::error::OutOfSpecSnafu {
++                            msg: "ORC stream length exceeds platform capacity",
++                        }
++                        .build()
++                    })?;
++                    if length > limits.max_stored_stream_bytes {
++                        return fail("ORC stored stream exceeds its byte limit");
++                    }
++                    stored = stored.checked_add(length).ok_or_else(|| {
++                        crate::error::OutOfSpecSnafu {
++                            msg: "ORC stored stripe size overflows",
++                        }
++                        .build()
++                    })?;
++                }
++            }
++            if position != data_end || stored > limits.max_stored_stripe_bytes {
++                return fail(
++                    "ORC stream lengths disagree with stripe data or exceed its stored-byte limit",
++                );
++            }
++            for (id, encoding) in stripe.columns.iter().enumerate() {
++                let kind = proto::column_encoding::Kind::try_from(encoding.kind.unwrap_or(0))
++                    .map_err(|_| {
++                        crate::error::OutOfSpecSnafu {
++                            msg: "Unknown ORC column encoding",
++                        }
++                        .build()
++                    })?;
++                let dictionary = matches!(
++                    kind,
++                    proto::column_encoding::Kind::Dictionary
++                        | proto::column_encoding::Kind::DictionaryV2
++                );
++                let string = matches!(
++                    footer.types[id].kind(),
++                    proto::r#type::Kind::String
++                        | proto::r#type::Kind::Varchar
++                        | proto::r#type::Kind::Char
++                );
++                if dictionary && !string {
++                    return fail("ORC dictionary encoding is valid only for string columns");
++                }
++                if encoding.dictionary_size.unwrap_or(0) as usize > limits.max_dictionary_entries {
++                    return fail("ORC dictionary exceeds its entry-count limit");
++                }
++            }
++            if let Some(timezone) = &stripe.writer_timezone {
++                if timezone.len() > 4096 || timezone.parse::<chrono_tz::Tz>().is_err() {
++                    return fail("ORC writer timezone is invalid or exceeds its text limit");
++                }
++            } else if info.number_of_rows() > 0
++                && footer
++                    .types
++                    .iter()
++                    .any(|field| field.kind() == proto::r#type::Kind::Timestamp)
++            {
++                return fail("ORC TIMESTAMP rows require a known writer timezone; this Stripe does not declare one");
++            }
++        }
++        if rows != footer.number_of_rows() {
++            return fail("ORC stripe row counts disagree with the file count");
++        }
++        Ok(())
++    }
++}
++
++fn extent(offset: u64, length: u64, limit: u64) -> Result<u64> {
++    offset
++        .checked_add(length)
++        .filter(|end| *end <= limit)
++        .ok_or_else(|| {
++            crate::error::OutOfSpecSnafu {
++                msg: "ORC stream/stripe extent is outside its checked source range",
++            }
++            .build()
++        })
++}
++
++fn validate_types(types: &[proto::Type], limits: &ReaderLimits) -> Result<()> {
++    use proto::r#type::Kind;
++    if types.is_empty() || types.len() > limits.max_types {
++        return fail("ORC schema exceeds its type-count limit");
++    }
++    let mut parents = vec![None; types.len()];
++    for (id, field) in types.iter().enumerate() {
++        let kind = Kind::try_from(field.kind.unwrap_or(0)).map_err(|_| {
++            crate::error::OutOfSpecSnafu {
++                msg: "Unknown ORC schema type",
++            }
++            .build()
++        })?;
++        if id == 0 && kind != Kind::Struct {
++            return fail("ORC schema root must be STRUCT");
++        }
++        let arity = match kind {
++            Kind::Struct => field.field_names.len() == field.subtypes.len(),
++            Kind::List => field.subtypes.len() == 1 && field.field_names.is_empty(),
++            Kind::Map => field.subtypes.len() == 2 && field.field_names.is_empty(),
++            Kind::Union => {
++                (1..=127).contains(&field.subtypes.len()) && field.field_names.is_empty()
++            }
++            _ => field.subtypes.is_empty() && field.field_names.is_empty(),
++        };
++        if !arity
++            || field.subtypes.len() > limits.max_types
++            || field.field_names.iter().any(|name| name.len() > 65536)
++        {
++            return fail("Invalid ORC schema arity or field-name dimensions");
++        }
++        if matches!(kind, Kind::Char | Kind::Varchar) && field.maximum_length.unwrap_or(0) == 0 {
++            return fail("ORC character type requires a positive maximum length");
++        }
++        if kind == Kind::Decimal
++            && (field.precision.unwrap_or(38) == 0
++                || field.precision.unwrap_or(38) > 38
++                || field.scale.unwrap_or(10) > field.precision.unwrap_or(38))
++        {
++            return fail("Invalid ORC decimal precision/scale");
++        }
++        for &child in &field.subtypes {
++            let child = child as usize;
++            if child <= id || child >= types.len() || parents[child].replace(id).is_some() {
++                return fail("ORC schema has cyclic/shared/out-of-range children");
++            }
++        }
++    }
++    for id in 1..types.len() {
++        let mut depth = 1;
++        let mut parent = Some(id);
++        while let Some(id) = parent {
++            depth += 1;
++            if depth > limits.max_depth + 1 {
++                return fail("ORC schema exceeds its depth limit");
++            }
++            parent = parents[id];
++        }
++        if parents[id].is_none() {
++            return fail("ORC schema contains an unreachable type");
++        }
++    }
++    Ok(())
++}
++
++fn schema_work(types: &[proto::Type], limits: &ReaderLimits) -> Result<usize> {
++    let mut parents = vec![None; types.len()];
++    for (id, field) in types.iter().enumerate() {
++        for &child in &field.subtypes {
++            parents[child as usize] = Some(id);
++        }
++    }
++    let mut bytes = 0usize;
++    for (id, field) in types.iter().enumerate() {
++        let mut depth = 1usize;
++        let mut parent = parents[id];
++        while let Some(id) = parent {
++            depth += 1;
++            parent = parents[id];
++        }
++        let names = field
++            .field_names
++            .iter()
++            .try_fold(0usize, |sum, name| sum.checked_add(name.len()))
++            .ok_or_else(|| {
++                crate::error::OutOfSpecSnafu {
++                    msg: "ORC schema name bytes overflow",
++                }
++                .build()
++            })?;
++        // Bound the upstream owned DataType subtree copies before conversion
++        // or Column::children can clone them recursively. The depth factor
++        // covers simultaneously live copies along the complete ancestry.
++        let charge = names
++            .checked_mul(depth + 2)
++            .and_then(|value| value.checked_add(256 * depth))
++            .ok_or_else(|| {
++                crate::error::OutOfSpecSnafu {
++                    msg: "ORC schema clone allowance overflows",
++                }
++                .build()
++            })?;
++        bytes = bytes
++            .checked_add(charge)
++            .filter(|&value| value <= limits.max_dictionary_retained_bytes)
++            .ok_or_else(|| {
++                crate::error::OutOfSpecSnafu {
++                    msg: "ORC schema copies exceed the retained decoder allocation limit",
++                }
++                .build()
++            })?;
++    }
++    Ok(bytes)
++}
+--- /dev/null
++++ b/src/bounded/mod.rs
+@@ -0,0 +1,360 @@
++//! Explicit, checked entry point for decoding untrusted ORC sources.
++//!
++//! Metadata protobuf bytes must be preflighted before the caller materializes
++//! the messages passed to `CheckedMetadata`. No legacy metadata reader,
++//! decompressor, predicate/index reader or path reopening enters this path.
++
++mod compression;
++mod metadata;
++mod resources;
++
++use std::{collections::HashMap, io, sync::Arc};
++
++use crate::{
++    array_decoder::NaiveStripeDecoder,
++    error::{OrcError, OutOfSpecSnafu, Result},
++    proto,
++    reader::ChunkReader,
++    schema::RootDataType,
++    stripe::Stripe,
++};
++use arrow::{
++    datatypes::SchemaRef,
++    record_batch::{RecordBatch, RecordBatchReader},
++};
++use bytes::Bytes;
++use snafu::IntoError;
++
++pub use metadata::CheckedMetadata;
++pub(crate) use resources::{
++    charge_array, charge_bytes, checked_lengths, checkpoint, date_calendar, dictionary_entries,
++    expanded_dictionary,
++};
++
++/// A caller's cancellation and source-revision checkpoint. Any error stops
++/// the iterator permanently; no later stripe or record is attempted.
++pub type Checkpoint = Arc<dyn Fn() -> io::Result<()> + Send + Sync>;
++
++#[derive(Clone, Debug)]
++pub struct ReaderLimits {
++    pub batch_rows: usize,
++    pub max_stored_stream_bytes: usize,
++    pub max_decoded_stream_bytes: usize,
++    pub max_stored_stripe_bytes: usize,
++    pub max_decoded_stripe_bytes: usize,
++    pub max_batch_values: usize,
++    pub max_batch_bytes: usize,
++    pub max_value_bytes: usize,
++    pub max_dictionary_entries: usize,
++    pub max_dictionary_bytes: usize,
++    pub max_dictionary_retained_bytes: usize,
++    pub max_types: usize,
++    pub max_depth: usize,
++    pub max_stripes: usize,
++    pub max_streams: usize,
++    pub max_metadata_bytes: usize,
++}
++
++impl Default for ReaderLimits {
++    fn default() -> Self {
++        Self {
++            batch_rows: 1024,
++            max_stored_stream_bytes: 32 * 1024 * 1024,
++            max_decoded_stream_bytes: 64 * 1024 * 1024,
++            max_stored_stripe_bytes: 128 * 1024 * 1024,
++            max_decoded_stripe_bytes: 128 * 1024 * 1024,
++            max_batch_values: 262_144,
++            max_batch_bytes: 64 * 1024 * 1024,
++            max_value_bytes: 1024 * 1024,
++            max_dictionary_entries: 65_536,
++            max_dictionary_bytes: 16 * 1024 * 1024,
++            max_dictionary_retained_bytes: 64 * 1024 * 1024,
++            max_types: 4096,
++            max_depth: 32,
++            max_stripes: 16_384,
++            max_streams: 262_144,
++            max_metadata_bytes: 64 * 1024 * 1024,
++        }
++    }
++}
++
++impl ReaderLimits {
++    /// Conservative scan reservation, excluding the caller's already-retained
++    /// metadata/source hold and batches the engine has consumed. Covers one
++    /// stored Stripe allowance plus its current source buffer, two decoded
++    /// Stripe capacities during growth, schema copies, persistent decoders,
++    /// two output batches (queued and in progress), directory slots and the
++    /// codec's8 MiB window plus8 MiB scratch. This is not process RSS.
++    pub fn working_bytes_upper_bound(&self) -> Result<usize> {
++        self.validate()?;
++        let mut total = 16usize * 1024 * 1024;
++        for (bytes, factor) in [
++            (self.max_stored_stripe_bytes, 1),
++            (self.max_stored_stream_bytes, 1),
++            (self.max_decoded_stripe_bytes, 2),
++            (self.max_metadata_bytes, 2),
++            (self.max_dictionary_retained_bytes, 1),
++            (self.max_batch_bytes, 2),
++            (self.max_streams, 128),
++        ] {
++            total = bytes
++                .checked_mul(factor)
++                .and_then(|bytes| total.checked_add(bytes))
++                .ok_or_else(|| {
++                    OutOfSpecSnafu {
++                        msg: "ORC working reservation overflows this platform",
++                    }
++                    .build()
++                })?;
++        }
++        Ok(total)
++    }
++
++    pub fn validate(&self) -> Result<()> {
++        if self.batch_rows == 0
++            || self.batch_rows > 8192
++            || self.max_batch_values < self.batch_rows
++            || self.max_batch_values > 1_000_000
++            || self.max_types == 0
++            || self.max_types > 4096
++            || self.max_depth == 0
++            || self.max_depth > 32
++            || self.max_stripes == 0
++            || self.max_stripes > 100_000
++            || self.max_streams == 0
++            || self.max_streams > 1_000_000
++            || self.max_dictionary_entries == 0
++            || self.max_dictionary_entries > 1_000_000
++            || [
++                self.max_stored_stream_bytes,
++                self.max_decoded_stream_bytes,
++                self.max_stored_stripe_bytes,
++                self.max_decoded_stripe_bytes,
++                self.max_batch_bytes,
++                self.max_value_bytes,
++                self.max_dictionary_bytes,
++                self.max_dictionary_retained_bytes,
++                self.max_metadata_bytes,
++            ]
++            .into_iter()
++            .any(|size| size == 0 || size > 512 * 1024 * 1024)
++        {
++            return fail("Invalid bounded ORC reader limits");
++        }
++        Ok(())
++    }
++}
++
++pub(crate) fn fail<T>(message: impl Into<String>) -> Result<T> {
++    OutOfSpecSnafu {
++        msg: message.into(),
++    }
++    .fail()
++}
++
++pub(super) fn allocate(length: usize) -> std::result::Result<Vec<u8>, String> {
++    let mut result = Vec::new();
++    result
++        .try_reserve_exact(length)
++        .map_err(|_| "Cannot reserve bounded ORC decoder storage")?;
++    result.resize(length, 0);
++    Ok(result)
++}
++
++pub struct BoundedArrowReader<R> {
++    source: R,
++    metadata: Arc<CheckedMetadata>,
++    root: RootDataType,
++    schema: SchemaRef,
++    limits: ReaderLimits,
++    checkpoint: Checkpoint,
++    stripe_index: usize,
++    current: Option<NaiveStripeDecoder>,
++    stopped: bool,
++}
++
++impl<R: ChunkReader> BoundedArrowReader<R> {
++    pub fn try_new(
++        source: R,
++        metadata: Arc<CheckedMetadata>,
++        limits: ReaderLimits,
++        checkpoint: Checkpoint,
++    ) -> Result<Self> {
++        limits.validate()?;
++        metadata.validate_limits(&limits)?;
++        checkpoint().map_err(io_error)?;
++        if source.len() != metadata.file_size {
++            return fail("ORC source length disagrees with checked metadata");
++        }
++        let root = RootDataType::from_proto(&metadata.footer.types)?;
++        let schema = Arc::new(root.create_arrow_schema(&HashMap::new()));
++        Ok(Self {
++            source,
++            metadata,
++            root,
++            schema,
++            limits,
++            checkpoint,
++            stripe_index: 0,
++            current: None,
++            stopped: false,
++        })
++    }
++
++    pub fn schema(&self) -> SchemaRef {
++        self.schema.clone()
++    }
++    pub fn total_row_count(&self) -> u64 {
++        self.metadata.footer.number_of_rows()
++    }
++
++    fn read_stream(&self, offset: u64, length: usize) -> Result<Vec<u8>> {
++        let mut output = allocate(length).map_err(|msg| OutOfSpecSnafu { msg }.build())?;
++        for (index, destination) in output.chunks_mut(64 * 1024).enumerate() {
++            (self.checkpoint)().map_err(io_error)?;
++            let position = offset
++                .checked_add((index * 64 * 1024) as u64)
++                .ok_or_else(|| {
++                    OutOfSpecSnafu {
++                        msg: "ORC stream position overflows",
++                    }
++                    .build()
++                })?;
++            let bytes = self
++                .source
++                .get_bytes(position, destination.len() as u64)
++                .map_err(io_error)?;
++            if bytes.len() != destination.len() {
++                return fail("ORC source returned a short stream extent");
++            }
++            destination.copy_from_slice(&bytes);
++        }
++        Ok(output)
++    }
++
++    fn advance_stripe(&mut self) -> Result<bool> {
++        let Some(info) = self.metadata.footer.stripes.get(self.stripe_index) else {
++            return Ok(false);
++        };
++        let footer = self.metadata.stripe_footers[self.stripe_index].clone();
++        self.stripe_index += 1;
++        let mut streams = HashMap::new();
++        let mut position = info.offset();
++        let mut decoded_total = 0usize;
++        for stream in &footer.streams {
++            (self.checkpoint)().map_err(io_error)?;
++            let kind = proto::stream::Kind::try_from(stream.kind()).map_err(|_| {
++                OutOfSpecSnafu {
++                    msg: "Unknown checked ORC stream kind",
++                }
++                .build()
++            })?;
++            let length = usize::try_from(stream.length()).map_err(|_| {
++                OutOfSpecSnafu {
++                    msg: "ORC stream length does not fit this platform",
++                }
++                .build()
++            })?;
++            if !matches!(
++                kind,
++                proto::stream::Kind::RowIndex
++                    | proto::stream::Kind::BloomFilter
++                    | proto::stream::Kind::BloomFilterUtf8
++            ) {
++                let stored = self.read_stream(position, length)?;
++                let remaining = self
++                    .limits
++                    .max_decoded_stripe_bytes
++                    .checked_sub(decoded_total)
++                    .ok_or_else(|| {
++                        OutOfSpecSnafu {
++                            msg: "ORC decoded stripe exceeds its byte limit",
++                        }
++                        .build()
++                    })?;
++                let allowance = remaining.min(self.limits.max_decoded_stream_bytes);
++                let checkpoint = self.checkpoint.clone();
++                let decoded = compression::decode(
++                    &stored,
++                    self.metadata.compression,
++                    self.metadata.block_size,
++                    allowance as u64,
++                    &mut || checkpoint().map_err(|error| error.to_string()),
++                )
++                .map_err(|msg| OutOfSpecSnafu { msg }.build())?;
++                // Capacity, not just initialized bytes, remains live in the
++                // Stripe's Bytes. Tiny streams must not multiply an uncharged
++                // codec/vector spare-capacity allowance.
++                decoded_total += decoded.capacity();
++                streams.insert((stream.column(), kind), Bytes::from(decoded));
++            }
++            position += stream.length(); // CheckedMetadata validated this sum.
++        }
++        charge_bytes(self.metadata.schema_work_bytes)?;
++        let stripe =
++            Stripe::from_checked_decoded(footer, &self.root, streams, info.number_of_rows())?;
++        self.current = Some(NaiveStripeDecoder::new(
++            stripe,
++            self.schema.clone(),
++            self.limits.batch_rows,
++        )?);
++        (self.checkpoint)().map_err(io_error)?;
++        Ok(true)
++    }
++}
++
++fn io_error(source: io::Error) -> OrcError {
++    crate::error::IoSnafu.into_error(source)
++}
++
++impl<R: ChunkReader> Iterator for BoundedArrowReader<R> {
++    type Item = std::result::Result<RecordBatch, arrow::error::ArrowError>;
++    fn next(&mut self) -> Option<Self::Item> {
++        if self.stopped {
++            return None;
++        }
++        loop {
++            let scope = resources::Scope::enter(
++                self.limits.clone(),
++                self.checkpoint.clone(),
++                self.current.is_none(),
++                self.metadata.calendar,
++            );
++            let result: Result<Option<RecordBatch>> = (|| {
++                (self.checkpoint)().map_err(io_error)?;
++                if let Some(current) = &mut self.current {
++                    if let Some(batch) = current.next() {
++                        let batch = batch?;
++                        (self.checkpoint)().map_err(io_error)?;
++                        return Ok(Some(batch));
++                    }
++                    self.current = None;
++                    return Ok(None);
++                }
++                if self.advance_stripe()? {
++                    Ok(None)
++                } else {
++                    self.stopped = true;
++                    Ok(None)
++                }
++            })();
++            drop(scope);
++            match result {
++                Ok(Some(batch)) => return Some(Ok(batch)),
++                Ok(None) if self.stopped => return None,
++                Ok(None) => {}
++                Err(error) => {
++                    self.stopped = true;
++                    self.current = None;
++                    return Some(Err(error.into()));
++                }
++            }
++        }
++    }
++}
++
++impl<R: ChunkReader> RecordBatchReader for BoundedArrowReader<R> {
++    fn schema(&self) -> SchemaRef {
++        self.schema.clone()
++    }
++}
+--- /dev/null
++++ b/src/bounded/resources.rs
+@@ -0,0 +1,193 @@
++use super::{fail, Checkpoint, ReaderLimits};
++use crate::error::Result;
++use std::{cell::RefCell, sync::Arc};
++
++struct Active {
++    limits: ReaderLimits,
++    checkpoint: Checkpoint,
++    bytes: usize,
++    initialization: bool,
++    calendar: crate::proto::CalendarKind,
++}
++
++thread_local! { static ACTIVE: RefCell<Option<Active>> = const { RefCell::new(None) }; }
++
++/// Scoped to one synchronous reader step. No unchecked legacy API acquires a
++/// limit implicitly; nested reader scopes restore the previous state on drop.
++pub(super) struct Scope(Option<Active>);
++impl Scope {
++    pub fn enter(
++        limits: ReaderLimits,
++        checkpoint: Checkpoint,
++        initialization: bool,
++        calendar: crate::proto::CalendarKind,
++    ) -> Self {
++        Self(ACTIVE.with(|active| {
++            active.replace(Some(Active {
++                limits,
++                checkpoint,
++                bytes: 0,
++                initialization,
++                calendar,
++            }))
++        }))
++    }
++}
++impl Drop for Scope {
++    fn drop(&mut self) {
++        ACTIVE.with(|active| {
++            active.replace(self.0.take());
++        });
++    }
++}
++
++pub(crate) fn date_calendar(epoch_day: i32) -> Result<()> {
++    // Hybrid and proleptic calendars agree from the Gregorian cutover.
++    if epoch_day < -141_427
++        && ACTIVE.with(|state| {
++            state.borrow().as_ref().is_some_and(|state| {
++                state.calendar != crate::proto::CalendarKind::ProlepticGregorian
++            })
++        })
++    {
++        return fail("ORC DATE before 1582-10-15 needs an explicit proleptic Gregorian calendar; hybrid/unknown calendar rebasing is not supported");
++    }
++    Ok(())
++}
++
++pub(crate) fn checkpoint() -> Result<()> {
++    let checkpoint = ACTIVE.with(|active| {
++        active
++            .borrow()
++            .as_ref()
++            .map(|active| Arc::clone(&active.checkpoint))
++    });
++    if let Some(checkpoint) = checkpoint {
++        checkpoint()
++            .map_err(|source| snafu::IntoError::into_error(crate::error::IoSnafu, source))?;
++    }
++    Ok(())
++}
++
++pub(crate) fn charge_bytes(bytes: usize) -> Result<()> {
++    checkpoint()?;
++    ACTIVE.with(|state| {
++        let mut state = state.borrow_mut();
++        let Some(state) = state.as_mut() else {
++            return Ok(());
++        };
++        let limit = if state.initialization {
++            state.limits.max_dictionary_retained_bytes
++        } else {
++            state.limits.max_batch_bytes
++        };
++        let Some(total) = state
++            .bytes
++            .checked_add(bytes)
++            .filter(|&total| total <= limit)
++        else {
++            return fail("ORC aggregate decoded-array allocation exceeds its byte limit");
++        };
++        state.bytes = total;
++        Ok(())
++    })
++}
++
++pub(crate) fn charge_array(values: usize) -> Result<()> {
++    let limit = ACTIVE.with(|state| {
++        state
++            .borrow()
++            .as_ref()
++            .map(|state| state.limits.max_batch_values)
++    });
++    if limit.is_some_and(|limit| values > limit) {
++        return fail("ORC decoded value count exceeds its array/child limit");
++    }
++    let bytes = values.checked_mul(64).ok_or_else(|| {
++        crate::error::OutOfSpecSnafu {
++            msg: "ORC array allocation estimate overflows",
++        }
++        .build()
++    })?;
++    charge_bytes(bytes)
++}
++
++pub(crate) fn checked_lengths(lengths: &[i64], byte_values: bool) -> Result<usize> {
++    checkpoint()?;
++    let settings = ACTIVE.with(|state| {
++        state
++            .borrow()
++            .as_ref()
++            .map(|state| (state.limits.clone(), state.initialization))
++    });
++    let mut total = 0usize;
++    for &length in lengths {
++        let length = usize::try_from(length).map_err(|_| {
++            crate::error::OutOfSpecSnafu {
++                msg: "ORC encoded length is negative or does not fit this platform",
++            }
++            .build()
++        })?;
++        if byte_values
++            && settings
++                .as_ref()
++                .is_some_and(|(limit, _)| length > limit.max_value_bytes)
++        {
++            return fail("ORC string/binary value exceeds its byte limit");
++        }
++        total = total
++            .checked_add(length)
++            .filter(|&total| total <= i32::MAX as usize)
++            .ok_or_else(|| {
++                crate::error::OutOfSpecSnafu {
++                    msg: "ORC encoded length sum overflows Arrow's offset range",
++                }
++                .build()
++            })?;
++    }
++    if let Some((limits, initialization)) = settings {
++        let limit = if byte_values {
++            if initialization {
++                limits.max_dictionary_bytes
++            } else {
++                limits.max_batch_bytes
++            }
++        } else {
++            limits.max_batch_values
++        };
++        if total > limit {
++            return fail("ORC encoded lengths exceed the decoded child/byte limit");
++        }
++    }
++    if byte_values {
++        charge_bytes(total.checked_mul(2).ok_or_else(|| {
++            crate::error::OutOfSpecSnafu {
++                msg: "ORC byte allocation estimate overflows",
++            }
++            .build()
++        })?)?;
++    }
++    Ok(total)
++}
++
++pub(crate) fn dictionary_entries(entries: usize) -> Result<()> {
++    let limit = ACTIVE.with(|state| {
++        state
++            .borrow()
++            .as_ref()
++            .map(|state| state.limits.max_dictionary_entries)
++    });
++    if limit.is_some_and(|limit| entries > limit) {
++        return fail("ORC dictionary exceeds its entry-count limit");
++    }
++    charge_array(entries)
++}
++
++pub(crate) fn expanded_dictionary(length: usize) -> Result<()> {
++    charge_bytes(length.checked_mul(2).ok_or_else(|| {
++        crate::error::OutOfSpecSnafu {
++            msg: "ORC expanded dictionary size overflows",
++        }
++        .build()
++    })?)
++}

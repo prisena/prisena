@@ -6,3 +6,8 @@ test-data/paimon/**/index/* -text -diff
 third_party/arrow-avro/UPSTREAM_README.md whitespace=-blank-at-eol
 third_party/arrow-avro/test/data/README.md whitespace=-blank-at-eol
 third_party/arrow-avro/patches/*.patch whitespace=-blank-at-eol
+
+# The inventoried ORC snapshot preserves its published README's final blank
+# line. Unified-diff context includes a single space on otherwise blank lines.
+third_party/orc-rust/README.md whitespace=-blank-at-eof
+third_party/orc-rust/checked-reader.patch whitespace=-blank-at-eol

@@ -2,8 +2,8 @@
 //!
 //! The leaf parser admits an entire bounded metadata capture before a Session
 //! is published. Retained pages never read the source; Stream Bytes reads the
-//! Host-delivered descriptor in checked 16 KiB windows. No row decoder, Query
-//! provider, remote source or Generate capability is admitted here.
+//! Host-delivered descriptor in checked 16 KiB windows. A checked source-backed
+//! reader supplies bounded Preview and the shared read-only Query runtime.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -14,15 +14,15 @@ use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, RetainedProjectionRequest,
 };
 use prisena_model::document::{BYTE_WINDOW_BYTES, DocumentOverviewV1, byte_window_length};
-use prisena_orc::{OrcInspection, OrcOpenBudget, OrcStream};
-use prisena_plugin_sdk::adapter::WorkerTimingStage;
+use prisena_orc::{OrcInspection, OrcOpenBudget, OrcReadBinding, OrcReadCapture, OrcStream};
+use prisena_plugin_sdk::adapter::{QueryTable, QueryTableRequest, WorkerTimingStage};
 use prisena_plugin_sdk::document_support::{
-    decode_bytes_request, encode_bytes_window, encode_document_page, encode_open_document,
-    encode_outline_children,
+    decode_bytes_request, decode_rows_request, encode_bytes_window, encode_document_page,
+    encode_open_document, encode_outline_children, query_columns,
 };
 use prisena_plugin_sdk::local_source::LocalSource;
 use prisena_plugin_sdk::plugin::PluginSessions;
-use prisena_plugin_sdk::plugin_support::{decode, source_access_failure};
+use prisena_plugin_sdk::plugin_support::{decode, query_revision, source_access_failure};
 use prisena_plugin_sdk::session_admission::SessionAdmission;
 use prisena_plugin_sdk::session_store::SessionStore;
 use serde::Deserialize;
@@ -32,6 +32,7 @@ use declaration::OrcFunctions;
 #[path = "declaration.generated.rs"]
 mod declaration;
 mod document;
+mod rows;
 #[cfg(test)]
 mod tests;
 pub use declaration::{MANIFEST, create};
@@ -48,7 +49,12 @@ struct OrcSession {
     source_reference: String,
     source: LocalSource,
     inspection: OrcInspection,
+    binding: Result<OrcReadBinding, String>,
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PreviewRequest {}
 
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -131,11 +137,21 @@ impl OrcSession {
     /// Count owned capacities once, including the SDK descriptor/path
     /// allowance. File data is never retained.
     fn retained_bytes(&self) -> u64 {
-        self.inspection.retained_bytes() + std::mem::size_of::<Self>() as u64
+        let binding = match &self.binding {
+            Ok(binding) => binding.retained_bytes() - std::mem::size_of::<OrcReadBinding>() as u64,
+            Err(error) => error.capacity() as u64,
+        };
+        binding + self.inspection.retained_bytes() + std::mem::size_of::<Self>() as u64
             - std::mem::size_of::<OrcInspection>() as u64
             + self.source.retained_bytes()
             - std::mem::size_of::<LocalSource>() as u64
             + self.source_reference.capacity() as u64
+    }
+
+    fn row_binding(&self) -> Result<&OrcReadBinding, AdapterFailure> {
+        self.binding
+            .as_ref()
+            .map_err(|message| rows::failure("orcRowsUnavailable", message))
     }
 
     fn stream_window(
@@ -233,7 +249,7 @@ impl OrcFunctions for OrcAdapter {
         context.report_progress("capture", 0, None);
         context.authorize_read_attempt()?;
         let read_started = Instant::now();
-        let inspection = prisena_orc::inspect(
+        let inspection = prisena_orc::inspect_for_rows(
             &mut local.reader(),
             local.stamp().bytes,
             &budget,
@@ -248,7 +264,10 @@ impl OrcFunctions for OrcAdapter {
             },
         );
         local.ensure_unchanged()?;
-        let inspection = inspection.map_err(parser_failure)?;
+        let OrcReadCapture {
+            inspection,
+            binding,
+        } = inspection.map_err(parser_failure)?;
         context.admit_read_completion()?;
         context.report_timing(WorkerTimingStage::OpenRead, read_started.elapsed());
         let document_started = Instant::now();
@@ -265,17 +284,25 @@ impl OrcFunctions for OrcAdapter {
             file_size: local.stamp().bytes,
             modified_at: chrono::DateTime::<chrono::Utc>::from(local.modified())
                 .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
-            warnings: vec![
-                "Metadata inspection only; row decoding, Preview and Query are not admitted."
-                    .into(),
-            ],
-            query_columns: Vec::new(),
+            warnings: binding
+                .as_ref()
+                .err()
+                .map(|message| {
+                    format!("Metadata is inspectable; row decoding is unavailable: {message}")
+                })
+                .into_iter()
+                .collect(),
+            query_columns: binding
+                .as_ref()
+                .map(|binding| query_columns(&binding.schema()))
+                .unwrap_or_default(),
             query_tables: Vec::new(),
         };
         let session = OrcSession {
             source_reference: authority.source_reference().to_owned(),
             source: local,
             inspection,
+            binding,
         };
         let retained = session.retained_bytes();
         if retained > budget.max_retained_bytes {
@@ -298,6 +325,49 @@ impl OrcFunctions for OrcAdapter {
             query_run: None,
             generation_result: None,
         })
+    }
+
+    fn preview(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        let (_, window) =
+            decode_rows_request::<PreviewRequest>(&job.private_request, "orc-preview")?;
+        let session = self.session_for_job(&job)?;
+        let source = rows::Source::new(session.source.clone(), context);
+        let private_result = rows::preview(
+            &source,
+            session.row_binding()?,
+            session.inspection.total_rows,
+            window.offset,
+            window.limit,
+            job.result_policy.payload_bytes,
+        )?;
+        Ok(result(private_result))
+    }
+
+    fn query(
+        &self,
+        session_id: &str,
+        request: QueryTableRequest,
+    ) -> Result<QueryTable, AdapterFailure> {
+        let session = self
+            .sessions
+            .owned(session_id, Some(&request.window_id), "orc-query")?;
+        let source = request
+            .source
+            .as_ref()
+            .ok_or_else(|| AdapterFailure::new("sourceUnavailable", "orc-query"))?;
+        if source.is_remote() || source.source_reference() != session.source_reference {
+            return Err(AdapterFailure::new("sessionSourceMismatch", "orc-query"));
+        }
+        session.source.ensure_unchanged()?;
+        rows::table(
+            rows::Source::new(session.source.clone(), request.context),
+            session.row_binding()?.clone(),
+            query_revision(&session.source.source_revision()),
+        )
     }
 
     fn schema(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure> {

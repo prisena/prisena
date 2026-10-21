@@ -28,7 +28,10 @@ fn scratch(bytes: &[u8]) -> PathBuf {
 
 fn session() -> OrcSession {
     let bytes = prisena_orc::test_fixture_bytes().unwrap();
-    let inspection = prisena_orc::inspect(
+    let OrcReadCapture {
+        inspection,
+        binding,
+    } = prisena_orc::inspect_for_rows(
         &mut Cursor::new(&bytes),
         bytes.len() as u64,
         &OrcOpenBudget::default(),
@@ -42,6 +45,7 @@ fn session() -> OrcSession {
         source_reference: "source-1".into(),
         source,
         inspection,
+        binding,
     }
 }
 

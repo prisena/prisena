@@ -1,0 +1,14 @@
+ORC Rust 0.9.0
+
+This snapshot includes software licensed under the Apache License, Version 2.0.
+Original Apache Software Foundation and contributing-project attribution in
+each source file is preserved verbatim. The published crate identifies its
+authors as Apache ORC <dev@orc.apache.org> and its license as Apache-2.0.
+
+The published crates.io archive omits standalone LICENSE and NOTICE files.
+LICENSE supplies the standard Apache License, Version 2.0 text. This notice is
+Prisena-authored; it is not represented as an upstream NOTICE file.
+
+Prisena maintenance changes: checked metadata handoff, bounded synchronous
+stream/array decoding, malformed-input guards and source verification.
+Copyright 2026 Prisena contributors. Distributed under Apache-2.0.

@@ -5,6 +5,7 @@
   "open": "open.json",
   "classes": {
     "orc.columns": "retainedProjection",
+    "orc.preview": "liveRead",
     "orc.schema": "retainedProjection",
     "orc.stream-bytes": "liveRead",
     "orc.streams": "retainedProjection",
@@ -14,25 +15,17 @@
     {
       "functionId": "orc.schema",
       "request": {},
-      "file": "projection-000.json"
+      "file": "projection-001.json"
     },
     {
       "functionId": "orc.stripes",
       "request": {},
-      "file": "projection-001.json"
+      "file": "projection-002.json"
     },
     {
       "functionId": "orc.stripes",
       "request": {
         "stripe": 0
-      },
-      "file": "projection-002.json"
-    },
-    {
-      "functionId": "orc.columns",
-      "request": {
-        "stripe": 0,
-        "column": 0
       },
       "file": "projection-003.json"
     },
@@ -40,9 +33,17 @@
       "functionId": "orc.columns",
       "request": {
         "stripe": 0,
-        "column": 1
+        "column": 0
       },
       "file": "projection-004.json"
+    },
+    {
+      "functionId": "orc.columns",
+      "request": {
+        "stripe": 0,
+        "column": 1
+      },
+      "file": "projection-005.json"
     },
     {
       "functionId": "orc.streams",
@@ -50,7 +51,7 @@
         "stripe": 0,
         "stream": 0
       },
-      "file": "projection-005.json"
+      "file": "projection-006.json"
     },
     {
       "functionId": "orc.stream-bytes",
@@ -61,20 +62,12 @@
         },
         "window": 0
       },
-      "file": "projection-006.json"
+      "file": "projection-007.json"
     },
     {
       "functionId": "orc.stripes",
       "request": {
         "stripe": 1
-      },
-      "file": "projection-007.json"
-    },
-    {
-      "functionId": "orc.columns",
-      "request": {
-        "stripe": 1,
-        "column": 0
       },
       "file": "projection-008.json"
     },
@@ -82,9 +75,17 @@
       "functionId": "orc.columns",
       "request": {
         "stripe": 1,
-        "column": 1
+        "column": 0
       },
       "file": "projection-009.json"
+    },
+    {
+      "functionId": "orc.columns",
+      "request": {
+        "stripe": 1,
+        "column": 1
+      },
+      "file": "projection-010.json"
     },
     {
       "functionId": "orc.streams",
@@ -92,7 +93,7 @@
         "stripe": 1,
         "stream": 0
       },
-      "file": "projection-010.json"
+      "file": "projection-011.json"
     },
     {
       "functionId": "orc.stream-bytes",
@@ -103,16 +104,36 @@
         },
         "window": 0
       },
-      "file": "projection-011.json"
+      "file": "projection-012.json"
     },
     {
       "functionId": "orc.stripes",
       "request": {
         "outline": true
       },
-      "file": "projection-012.json"
+      "file": "projection-013.json"
     }
   ],
-  "rows": [],
-  "query": null
+  "rows": [
+    {
+      "functionId": "orc.preview",
+      "request": {},
+      "offset": 0,
+      "limit": 50,
+      "file": "rows-000.bin"
+    }
+  ],
+  "query": {
+    "sql": "SELECT * FROM data LIMIT 100",
+    "collect": {
+      "file": "query-run.bin",
+      "envelope": "query-envelope.json",
+      "evidence": "query-evidence.bin"
+    },
+    "off": {
+      "file": "query-off-run.bin",
+      "envelope": "query-off-envelope.json",
+      "evidence": "query-off-evidence.bin"
+    }
+  }
 }

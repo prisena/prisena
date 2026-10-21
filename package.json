@@ -25,6 +25,7 @@
     "plugin-imports:check": "node scripts/ci/check-plugin-import-boundaries.mjs",
     "plugin-imports:test": "node --test scripts/ci/check-plugin-import-boundaries.test.mjs",
     "format-host:check": "scripts/check-host-graph.sh",
+    "orc-source:check": "python3 third_party/orc-rust/verify-source.py",
     "default-worker:check": "scripts/check-default-worker.sh",
     "frontend-selection:check": "bun run scripts/check-selected-frontend-bundle.ts",
     "test:frontend": "bun test tests",

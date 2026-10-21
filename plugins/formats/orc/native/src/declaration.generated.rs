@@ -12,7 +12,7 @@ use prisena_format_plugin_contract::{
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, RetainedProjectionRequest,
 };
-use prisena_plugin_sdk::adapter::DefaultFormatAdapter;
+use prisena_plugin_sdk::adapter::{DefaultFormatAdapter, QueryTable, QueryTableRequest};
 use prisena_plugin_sdk::catalog::AdapterContribution;
 use prisena_plugin_sdk::plugin::{
     DeclaredFunction, PluginManifest, PluginRecognition, PluginSessions,
@@ -35,6 +35,14 @@ pub const MANIFEST: PluginManifest = PluginManifest {
         DeclaredFunction {
             id: "orc.open",
             class: OperationClassV1::Open,
+        },
+        DeclaredFunction {
+            id: "orc.preview",
+            class: OperationClassV1::LiveRead,
+        },
+        DeclaredFunction {
+            id: "orc.query",
+            class: OperationClassV1::EngineExecution,
         },
         DeclaredFunction {
             id: "orc.recognize",
@@ -82,6 +90,21 @@ pub(crate) trait OrcFunctions: PluginSessions {
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure>;
 
+    /// `orc.preview`: a live read of one owned Session's source.
+    fn preview(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure>;
+
+    /// `orc.query`: bind one owned Session as the Query table `data`;
+    /// the runtime's Query service runs the SQL.
+    fn query(
+        &self,
+        session_id: &str,
+        request: QueryTableRequest,
+    ) -> Result<QueryTable, AdapterFailure>;
+
     /// `orc.schema`: a projection of one retained Session; no source read.
     fn schema(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>;
 
@@ -119,9 +142,18 @@ impl<T: OrcFunctions> DefaultFormatAdapter for OrcPlugin<T> {
     ) -> Result<AdapterResult, AdapterFailure> {
         match job.operation_key.as_str() {
             "orc.open.v1" => self.0.open(job, context),
+            "orc.preview.v1" => self.0.preview(job, context),
             "orc.stream-bytes.v1" => self.0.stream_bytes(job, context),
             _ => Err(AdapterFailure::new("unsupported", "operation")),
         }
+    }
+
+    fn table_provider(
+        &self,
+        session_id: &str,
+        request: QueryTableRequest,
+    ) -> Result<QueryTable, AdapterFailure> {
+        self.0.query(session_id, request)
     }
 
     fn project_retained(
