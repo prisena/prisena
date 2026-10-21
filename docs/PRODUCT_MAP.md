@@ -22,7 +22,8 @@ ORC inspection, bounded Preview and guarded read-only Query are implemented
 in its development selection. Row Index/Bloom Stream details and raw vectors
 also use bounded generic pages. Avro OCF provides bounded Header, Writer
 Schema and Data Block inspection, stored/decoded Bytes, Preview and Query.
-The plan records tested revisions and open acceptance gates.
+The plan records completed local development acceptance, tested revisions and
+remaining verification/release limits.
 The default product remains Parquet.
 
 ## Product focus
