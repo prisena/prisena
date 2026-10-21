@@ -33,7 +33,7 @@ pass, then start its dependent slice from the merged main branch.
 | P1 | Isolated dependency probes for both formats, exact-cohort read/Query evidence and comparison with archived hardening | Locked probe tests and Clippy; no application dependency or support claim; record any failed capability gate explicitly | Merged [#687](https://github.com/prisena/prisena/pull/687); row-reader admission gated |
 | P2 | ORC bounded local capture and metadata-only plugin: recognition, Overview, Schema, Stripe/Column/Stream pages and development selection | Parser/extent/budget/cancellation tests; generated/selection/conformance gates; full automated checks and native Open smoke | Merged [#688](https://github.com/prisena/prisena/pull/688) |
 | P3 | ORC bounded Preview and guarded Query through the shared runtime | Type/codec support matrix, source-change and failure tests, exact query results, native Preview/Query/Run smoke | Merged [#689](https://github.com/prisena/prisena/pull/689) |
-| P4 | ORC bounded Stream/index detail and Bytes pages, format marks, complete inspection presentation | Evidence/offset/codec bounds; light/dark/system and minimum-window smoke; native detail and cancellation smoke | Implemented from merged P3; final gates/native acceptance in progress |
+| P4 | ORC bounded Stream/index detail and Bytes pages, format marks, complete inspection presentation | Evidence/offset/codec bounds; light/dark/system and minimum-window smoke; native detail and cancellation smoke | Implemented and locally verified; PR pending |
 | P5 | Avro bounded Header/Writer Schema/Block capture and metadata-only plugin, development selection | Framing/sync/varint/schema/budget tests, generated/selection/conformance gates and native Open smoke | Pending P1 and P4 |
 | P6 | Avro bounded Preview, guarded Query and Block Bytes/detail | Exact/one-smaller codec ceilings, fragmented sync and first-error termination regressions, type support matrix, native Preview/Query/detail smoke | Pending P5 and decoder-safety gate |
 | P7 | Both-format acceptance and current-document reconciliation | All selections pass; native acceptance tied to tested commits; default build remains Parquet; all outstanding limitations explicit | Pending P6 |
@@ -213,3 +213,22 @@ the next PR. Do not treat the absence of GitHub checks as passing evidence.
   and a real navigation regression. A 400×270 browser viewport can open and
   scroll the positions table. This is presentation evidence; P4 native
   detail acceptance is recorded after the implementation commit.
+- P4 native acceptance on 2026-10-21 binds to `1b2802e3`. A fresh ORC
+  development debug bundle opened a disposable copy of the 183-byte fixture:
+  automatic Row Index detail reported two entries, positions `[0,0]` and
+  integer value count/min/max/sum 1. Fixed64 Bloom reported hash count 3,
+  64 bits/two set bits and raw word `0000000000000081`; UTF-8 Bloom reported
+  eight bits/two set bits and raw byte `81`. Entry/raw-vector links worked.
+  Mutating only that disposable source before a new Stream read produced
+  `sourceChanged (revision)` and no decoded-entry claim; restoring the source
+  and Open Latest recovered a new Session. Both old Sessions closed normally.
+  A freshly generated ZLIB fixture reported 37 stored/42 decoded Row Index
+  bytes, two entries with three raw positions each, and its raw Bytes page
+  matched `44 00 00 e3…` at file offset 3. Light/system and dark pages were
+  inspected; system and the three visible Tool regions were restored.
+  Parser cancellation at every checkpoint and adapter cancellation/authority
+  cases are unit evidence; the shared native Query cancellation pass is P3.
+  No timing-dependent mid-index cancel is claimed. The 400×270 scrolling
+  positions check is Browser Mock presentation evidence; the native pass used
+  a representative 1280×705 window. A complete native size/theme matrix remains
+  outside this local pass, as in the main acceptance guide.
