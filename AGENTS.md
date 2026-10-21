@@ -65,7 +65,11 @@ build contracts; consult the ledger when reviewing that migration.
   Delta Lake and Hudi were removed entirely under ADR-0155, preserved on the
   Git branch `archive/v1-formats-20260926` with their adoption decisions
   (ADR-0022, ADR-0066, ADR-0082 through ADR-0086, ADR-0090). Do not resurrect
-  their adapters, frontend, fixtures or documentation as current.
+  their V1 adapters, frontend, fixtures or documentation as current.
+  **ORC/Avro reintroduction:** ADR-0184 authorizes new local read-only
+  development plugins through the generic path. Read
+  `docs/FORMAT_REINTRODUCTION_PLAN.md` before working on them; its stages
+  distinguish planned scope from implemented and natively verified behavior.
 - For Worker source/output authority, Sessions, Jobs and the Job channel,
   Query, generation, admission, Hello, recognition, registration and live
   Callability, read the matching section of `docs/PLUGINS.md`; for build

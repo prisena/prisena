@@ -5,6 +5,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Approve staged reintroduction of local read-only ORC and Avro OCF as generic
+  development plugins (ADR-0184), preserving the default Parquet product.
+  The execution plan records dependency, implementation and native acceptance
+  gates; this scope decision adds no format implementation.
 - Run Results return to the bottom Panel as their own Tool. The Run page's
   Results control, its Outline address and ⌘1 reveal the Tool; the control's
   active state follows whether the Dock actually shows it. Plan or Profile

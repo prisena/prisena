@@ -48,6 +48,11 @@ These are the only declarations. Capability subsets and several plugins of one
 format are unit-tested with synthetic declarations (`tests/sourceOnlyPlugin.ts`,
 the Worker's catalog tests), not with extra repository plugins.
 
+New local read-only ORC and Avro OCF development plugins are approved scope
+under [ADR-0184](decisions/0184-reintroduce-orc-and-avro-through-generic-plugins.md),
+but are not implemented yet. Their [execution plan](FORMAT_REINTRODUCTION_PLAN.md)
+uses this same path; it does not restore the archived V1 integrations.
+
 | Owner | Owns |
 | --- | --- |
 | Declaration | Plugin, format and target identity, target shape, capabilities, Functions, recognition, Open presentation, entry points |

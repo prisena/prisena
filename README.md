@@ -99,6 +99,11 @@ See [credential storage and acceptance](docs/CREDENTIAL_VAULT.md).
 
 ## Format support
 
+Local read-only ORC and Avro OCF plugins are planned through the same generic
+path. They are not implemented yet; the
+[staged execution plan](docs/FORMAT_REINTRODUCTION_PLAN.md) records progress
+and acceptance. The default product remains Parquet.
+
 | Format | Current status |
 | --- | --- |
 | Parquet (`.parquet`, `.pq`, or a local file with no extension and `PAR1` magic) | Inspection, Preview, Introspect, SQL, and test-data generation enabled by default |

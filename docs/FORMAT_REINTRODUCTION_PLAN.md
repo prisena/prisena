@@ -1,0 +1,98 @@
+# ORC and Avro reintroduction
+
+Approved on 2026-10-21 by the repository owner's request to implement through
+incremental pull requests. [ADR-0184](decisions/0184-reintroduce-orc-and-avro-through-generic-plugins.md)
+owns the scope; [PLUGINS.md](PLUGINS.md) owns the implementation contracts.
+This is an execution ledger, not a claim that either format is supported yet.
+
+## Outcome and scope
+
+Add local, read-only ORC and Avro Object Container File plugins through the
+existing generic path. Preserve the default Parquet build. Each format's
+development selection should eventually provide Open, Schema and structure
+inspection, bounded Preview, read-only Query and bounded source-byte details.
+Use the current Parquet presentation grammar and shared Tools with each
+format's own subjects and evidence. Generate, remote reading, non-OCF Avro
+encodings, table formats and default-product promotion are deferred.
+
+The archived branch `archive/v1-formats-20260926` supplies algorithms and
+regression cases, not current adapters, routes or acceptance. Its DataFusion
+54.1 / Arrow 58.4 cohort differs from the application's 55.1 / 59.3 cohort.
+Decoder hardening tracked in [#198](https://github.com/prisena/prisena/issues/198)
+must be checked against the exact candidate sources before adoption.
+
+## Pull-request sequence
+
+Each row is a reviewable slice. Split a row further when a decoder change or
+cross-stack verification warrants it. Merge a slice only after its own gates
+pass, then start its dependent slice from the merged main branch.
+
+| Stage | Deliverable | Completion gate | State |
+| --- | --- | --- | --- |
+| P0 | Scope decision, this plan and current-document routing | Review facts, relative links, immutable ADR bodies and `git diff --check` | In progress |
+| P1 | Isolated dependency probes for both formats, exact-cohort read/Query evidence and comparison with archived hardening | Locked probe tests and Clippy; no application dependency or support claim; record any failed capability gate explicitly | In progress |
+| P2 | ORC bounded local capture and metadata-only plugin: recognition, Overview, Schema, Stripe/Column/Stream pages and development selection | Parser/extent/budget/cancellation tests; generated/selection/conformance gates; full automated checks and native Open smoke | Pending P1 |
+| P3 | ORC bounded Preview and guarded Query through the shared runtime | Type/codec support matrix, source-change and failure tests, exact query results, native Preview/Query/Run smoke | Pending P2 and decoder-safety gate |
+| P4 | ORC bounded Stream/index detail and Bytes pages, format marks, complete inspection presentation | Evidence/offset/codec bounds; light/dark/system and minimum-window smoke; native detail and cancellation smoke | Pending P3 |
+| P5 | Avro bounded Header/Writer Schema/Block capture and metadata-only plugin, development selection | Framing/sync/varint/schema/budget tests, generated/selection/conformance gates and native Open smoke | Pending P1 and P4 |
+| P6 | Avro bounded Preview, guarded Query and Block Bytes/detail | Exact/one-smaller codec ceilings, fragmented sync and first-error termination regressions, type support matrix, native Preview/Query/detail smoke | Pending P5 and decoder-safety gate |
+| P7 | Both-format acceptance and current-document reconciliation | All selections pass; native acceptance tied to tested commits; default build remains Parquet; all outstanding limitations explicit | Pending P6 |
+
+## Interfaces and page design
+
+- Each declaration lives in `plugins/formats/<id>/plugin.json`; its native
+  crate uses `prisena-plugin-sdk`. Shared handwritten wiring is the Worker's
+  feature/dependency and operation-conformance fixtures. Registration is
+  generated. Add format-owned marks/copy and generated wire roots only when
+  the implementation actually needs them.
+- Open publishes a complete admitted capture under explicit bounds or fails;
+  retained projections read that capture without source I/O. Detail, Bytes
+  and Preview are declared live reads. Large inventories use deferred pages,
+  paged tables and lazy Outline listings within the existing Document bounds.
+- ORC pages use File, Schema, Stripes, Stripe, Column and Stream subjects.
+  Index/Bloom presence and decoded payload are separate evidence; unsupported
+  encryption or codecs receive actionable failures or honest unavailability.
+- Avro pages use File, Header, Writer Schema, Data Blocks and Data Block
+  subjects. Inventory follows actual framing and sync markers while skipping
+  stored payload where possible; its work is bounded even when the file has
+  no footer directory. Schema inspection preserves unions and named types;
+  Preview/Query document the admitted Arrow mappings separately.
+- A layer page opens with figures, one picture of its parts and then details.
+  Properties, Preview, Physical entries and Bytes use the existing rendering
+  and lifetime rules. Only measured or decoded ranges and fields are drawn.
+  Missing statistics, row mappings or decoder capabilities remain absent.
+- Query returns the format's DataFusion provider and Revision guard to the
+  shared runtime; it does not add an executor or private Run presentation.
+  Providers consume delivered readers/stores rather than reopening paths.
+
+## Verification and merge discipline
+
+The repository has no CI workflow. Every PR records local commands, tested
+commit, results and material limits. Read the entire diff and obtain an
+independent review before merging; resolve actionable findings first. Use the
+verified head SHA when merging and confirm the resulting main commit before
+the next PR. Do not treat the absence of GitHub checks as passing evidence.
+
+- Documentation: facts, local links and `git diff --check`.
+- Dependency probes: independent lockfiles, locked tests and warnings-denied
+  Clippy; inspect the resolved engine/Arrow cohort. Passing probes prove only
+  their named scenarios, not application containment or native integration.
+- Application additions: Rust format, workspace locked tests and
+  warnings-denied Clippy; frontend build and Bun tests; wire, plugin
+  generation/imports, frontend selection, Host and Worker gates. Apply the
+  [repository verification matrix](../AGENTS.md#verification-matrix).
+- Native paths: follow [LOCAL_ACCEPTANCE.md](LOCAL_ACCEPTANCE.md), adding
+  format-specific cases for Open, structure navigation, Preview, Query/Run,
+  source changes, cancellation and Session retirement as those slices land.
+  Browser Mock recordings prove presentation only and must come from real
+  Worker replies. Check all appearance modes and minimum-window behavior.
+- Preserve the canonical Parquet fixture. New format fixtures need a tracked,
+  deterministic generator and must be small, deliberate and described.
+
+## Execution evidence
+
+- P0 began from `main` at `5dc00b6e` on 2026-10-21. The working tree was clean;
+  no open PR targeted this change. Implementation is not yet present.
+- P1 probes run independently under `spikes/`, outside the Cargo workspace.
+  Exact versions, commands, findings and PR/merge references are added when
+  verified; later stages remain pending until their completion gates pass.
