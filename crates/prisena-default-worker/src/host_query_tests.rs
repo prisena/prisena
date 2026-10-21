@@ -1820,6 +1820,23 @@ impl DocumentRecorder<'_> {
                     self.rows(operation);
                     Vec::new()
                 }
+                Block::Bytes { views, .. } => {
+                    // A retained page may defer even its first byte window.
+                    // Record that live read verbatim so the Browser Mock can
+                    // show it without manufacturing bytes or source reads.
+                    for view in views {
+                        if view.length != 0
+                            && view.first_window.is_none()
+                            && let Some(read) = &view.read
+                        {
+                            self.project(&prisena_model::document::OperationRef::with_request(
+                                &read.function_id,
+                                serde_json::json!({ "request": read.request, "window": 0 }),
+                            ));
+                        }
+                    }
+                    Vec::new()
+                }
                 Block::Table { rows, more, .. } => {
                     if let Some(more) = more {
                         self.project(more);

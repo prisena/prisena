@@ -13,8 +13,9 @@ import { freezeWire, validateWire } from "./wire";
  * The Browser Mock's recordings are real Worker responses, never
  * hand-written: `test-data/mock/documents/<plugin>/` holds, for a document
  * plugin, the Open result, the deferred pages, outline listings and custom
- * block projections a bounded crawl met, the first window of every `rows`
- * read, its Query Runs and the operation class of every recorded Function,
+ * block projections a bounded crawl met, each byte view's first live window
+ * when the page defers it, the first window of every `rows` read, its Query
+ * Runs and the operation class of every recorded Function,
  * named by `index.json` (a `prisena-model` `BrowserMockDocumentIndexV1`,
  * re-recorded by the Worker crate's `record_browser_mock_payloads` test). The
  * mock replays them through the same decoders as native results; it proves

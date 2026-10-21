@@ -31,7 +31,7 @@ pass, then start its dependent slice from the merged main branch.
 | --- | --- | --- | --- |
 | P0 | Scope decision, this plan and current-document routing | Review facts, relative links, immutable ADR bodies and `git diff --check` | Merged [#686](https://github.com/prisena/prisena/pull/686) |
 | P1 | Isolated dependency probes for both formats, exact-cohort read/Query evidence and comparison with archived hardening | Locked probe tests and Clippy; no application dependency or support claim; record any failed capability gate explicitly | Merged [#687](https://github.com/prisena/prisena/pull/687); row-reader admission gated |
-| P2 | ORC bounded local capture and metadata-only plugin: recognition, Overview, Schema, Stripe/Column/Stream pages and development selection | Parser/extent/budget/cancellation tests; generated/selection/conformance gates; full automated checks and native Open smoke | Implemented; verification/native acceptance in progress |
+| P2 | ORC bounded local capture and metadata-only plugin: recognition, Overview, Schema, Stripe/Column/Stream pages and development selection | Parser/extent/budget/cancellation tests; generated/selection/conformance gates; full automated checks and native Open smoke | Implemented and locally verified; PR pending |
 | P3 | ORC bounded Preview and guarded Query through the shared runtime | Type/codec support matrix, source-change and failure tests, exact query results, native Preview/Query/Run smoke | Pending P2 and decoder-safety gate |
 | P4 | ORC bounded Stream/index detail and Bytes pages, format marks, complete inspection presentation | Evidence/offset/codec bounds; light/dark/system and minimum-window smoke; native detail and cancellation smoke | Pending P3 |
 | P5 | Avro bounded Header/Writer Schema/Block capture and metadata-only plugin, development selection | Framing/sync/varint/schema/budget tests, generated/selection/conformance gates and native Open smoke | Pending P1 and P4 |
@@ -127,4 +127,30 @@ the next PR. Do not treat the absence of GitHub checks as passing evidence.
   NONE/ZLIB/SNAPPY/LZ4/ZSTD metadata decoding; it rejects encryption, LZO and v2.
   The development selection adds no row decoder, remote source or Generator.
   Its four-row/two-Stripe fixture has a tracked deterministic generator.
-  Native acceptance and PR evidence are recorded when completed.
+  Open retains metadata only; the Stream Bytes page requests its first real
+  source window on demand. No upstream row reader is reachable in this slice.
+- P2 native acceptance on 2026-10-21 binds to `4a239954`, using the ORC
+  development selection in a freshly built debug `Prisena.app`. A disposable
+  fixture opened with four rows, two Stripes and the correct LONG schema.
+  Schema/Stripe/Column/Stream navigation, the streamless STRUCT Column and
+  raw `fe 02 04` at file offsets 3–5 passed. Binary/hex and relative/file
+  offsets agreed. After mutating only the disposable source, retained pages
+  remained readable and a previously unread Bytes window failed
+  `sourceChanged (revision)`. The Session closed cleanly. Light, dark and
+  system appearances passed; system was restored. Parquet retained its
+  Preview/Query controls and a native `SELECT COUNT(*) AS rows FROM data`
+  returned 6,000, with real Run Evidence. This is local development acceptance,
+  not signing, distribution or row-decoder acceptance.
+- P2 automated gates passed: 1,000 workspace Rust unit/doc tests (22 ignored),
+  warnings-denied workspace Clippy, Rust format, 2,357 Bun tests, frontend
+  build, generated plugin/wire/mark checks, plugin import boundaries, eight
+  frontend selections, both engine-free Host targets and the complete Worker
+  feature/selection gate. The ignored recorder produced the ORC Browser Mock
+  documents from actual Worker replies, including deferred first Bytes windows;
+  every recorded payload passes its generated Rust-schema validator. A
+  follow-up replay fix and its regression test affect only the Browser Mock,
+  recorder and test evidence. Browser presentation showed the recorded
+  `fe 02 04` and representative Overview/Bytes layouts at 400×270. The native
+  pass used the normal-sized window; native minimum-window acceptance remains
+  in P4/P7. macOS emitted the existing linker compact-unwind warning; executable
+  and native checks passed.
