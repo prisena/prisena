@@ -17,6 +17,7 @@ import type {
   QueryRunExecution,
 } from "../../types";
 import type { WorkbenchViewId } from "../../workbenchLayout";
+import { runStateIsPending } from "../../workbench/runRecords";
 
 /** One block of the active page, by its position on the page. */
 export interface ActivePageBlock {
@@ -146,8 +147,6 @@ const FILE_VIEWS = [
   "properties",
 ] as const satisfies readonly WorkbenchViewId[];
 
-// A Run is read on its page (ADR-0182): its Tab admits the Explorer, the
-// Outline of its page's addresses and Properties stating the Run.
 const RUN_VIEWS = [
   ...SHELL_VIEWS,
   "properties",
@@ -231,8 +230,9 @@ function projectProperties(
  * with nothing to preview); the Physical entries Tool only while the page it
  * shows has blocks that Tool presents; and the Selected bytes Tool only while
  * it shows a page's Bytes page with the page's bytes (ADR-0178). A Run Tab
- * offers Properties, whose subject is its Run (ADR-0182); its Results, Plan
- * and Profile are its page's, so no Tool is offered for them.
+ * offers Properties, whose subject is its Run, and its Results and Plan
+ * operator Tools once its own evidence has arrived. The editor's transient
+ * publication further determines whether the operator Tool has a selection.
  */
 export function projectActiveTabTools(
   session: InspectionSessionBinding | null,
@@ -249,10 +249,16 @@ export function projectActiveTabTools(
     };
   }
   if (session.tab.kind === "run") {
+    const properties = projectRunProperties(session, session.tab);
+    const delivered = !runStateIsPending(properties.execution.state)
+      && (properties.run !== null
+        || session.runSnapshot == null && session.runEvidence != null);
     return {
       activeTabKind: "run",
-      availableViews: RUN_VIEWS,
-      properties: projectRunProperties(session, session.tab),
+      availableViews: delivered
+        ? [...RUN_VIEWS, "runResults", "planOperator"]
+        : RUN_VIEWS,
+      properties,
       preview: null,
       physicalEntries: null,
       selectedBytes: null,

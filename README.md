@@ -41,12 +41,14 @@ through the generic Inspection Document path with no frontend code of its own
   holds it and what its parts decode to. A remote file's Page reads its detail when you ask.
 - **Query with SQL.** Apache DataFusion executes read-only queries against the
   open file as `data`. Each accepted query gets its own numbered Run Tab: a
-  succeeded Run is read on its page as Results (its rows, or its Arrow batch
-  summaries), Plan (one plan phase, as a map or the engine's text) and Profile
-  (the runtime metrics it kept while Collect metrics is on: its operators by
+  succeeded Run shows its Results (its rows, or its Arrow batch summaries) in
+  the bottom Panel beside its page's Plan (one plan phase, as a map or the
+  engine's text) or Profile (the runtime metrics it kept while Collect
+  metrics is on: its operators by
   share of time with each one's engine summaries and partitions, and every
-  observation in one searchable table), with what it read
-  and the bounds it kept to in Properties; a failed or canceled Run keeps its
+  observation in one searchable table), with the selected Plan operator in
+  the right Side Bar, and what it read and the bounds it kept to in
+  Properties; a failed or canceled Run keeps its
   page, with the plans and partial metrics it left, when it left any. ⌘↩ runs,
   ⌘. cancels and ⌘1–⌘3 show a Run's Results, Plan and Profile; the **Query**
   menu offers the same commands.
@@ -161,8 +163,10 @@ Worker binary ends up.
    SELECT * FROM data LIMIT 100;
    ```
 
-4. Read the new Run's Results, Plan and Profile views from the Tabs on its
-   page; the next Run opens on the view you chose last. A later query
+4. Open Results from the Run page to show its rows or batch summaries in the
+   bottom Panel; its active state follows the Panel, while Plan or Profile
+   stays on the page. Select a Plan operator to read it in the right Side
+   Bar. The next Run opens on the address you chose last. A later query
    creates a new Run without replacing an older open Run. If you navigate away
    while it runs, completion leaves your newer browsing position in place.
 5. To create sample files, choose **Data generator**, select TPC-H tables and

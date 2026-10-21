@@ -109,7 +109,7 @@ describe("the remembered Tool Dock layout", () => {
       expect(fake.written).toHaveLength(1);
       expect(fake.written[0]!.regions.bottomPanel.visible).toBe(false);
       expect(fake.written[0]!.regions.primarySidebar.views).toEqual(["workspaceExplorer", "activeTabOutline"]);
-      expect(fake.written[0]!.regions.secondarySidebar.views).toEqual(["properties"]);
+      expect(fake.written[0]!.regions.secondarySidebar.views).toEqual(["properties", "planOperator"]);
       expect(fake.written[0]!.viewSizes).toEqual({});
     } finally {
       await dom.dispose();

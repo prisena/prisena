@@ -1035,6 +1035,12 @@ export type RunRoute =
   | { readonly root: "run"; readonly view: "plan"; readonly phase: string | null }
   | { readonly root: "run"; readonly view: "profile"; readonly part: RunProfilePart };
 
+/** Independently visible Run readings; follows the Tab and is never persisted. */
+export interface RunEvidenceViews {
+  readonly results: RunResultsPart;
+  readonly editor: Exclude<RunRoute, { view: "results" }> | null;
+}
+
 /**
  * What one Run's page can show (ADR-0182 decision 5): the addresses its own
  * evidence has. A Run without delivered evidence — queued, running, failed
@@ -1155,6 +1161,8 @@ export type InspectionTabBinding = InspectionSessionReference & {
       pinned: boolean;
       /** How its Profile's two lists read; absent, both folded (#655 D1). */
       profileDisclosure?: RunProfileDisclosure;
+      /** Last Results part and central Plan/Profile reading, retained across Tab moves. */
+      evidenceViews?: RunEvidenceViews;
       /** The accepted Run this Tab holds, from acceptance to its end. */
       execution: QueryRunExecution;
       /** Exact producer retained by this immutable Run Tab. */

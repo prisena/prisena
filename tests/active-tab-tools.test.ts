@@ -5,9 +5,10 @@ import {
 } from "../src/formats/frontend";
 import type { DocumentPreviewSlot, InspectionRoute } from "../src/types";
 import { PARQUET_PAGES, mockOverview, parquetDocument, recordedPage, recordedRows } from "./documentFixtures";
-import { sessionBinding } from "./sessionFixtures";
+import { runExecution, sessionBinding } from "./sessionFixtures";
 import { sourceOnlyPlugin } from "./sourceOnlyPlugin";
-import { projectActiveTabTools } from "./workspaceFixtures";
+import { projectActiveTabTools, runTabBinding } from "./workspaceFixtures";
+import { mockQueryRun } from "./tabularFixtures";
 
 function route(pageId: string): Extract<InspectionRoute, { root: "file" }> {
   return pageId === "overview"
@@ -65,6 +66,29 @@ describe("active Tab Tool availability", () => {
     expect(tools.preview?.blocks.map(({ block }) => block.type)).toEqual(["rows"]);
     expect(tools.preview?.slot).toBeNull();
     expect(tools.physicalEntries).toBeNull();
+  });
+
+  test("Run Tools read only the active Run Tab's own terminal evidence", () => {
+    const tab = runTabBinding(mockQueryRun.runId);
+    const delivered = projectActiveTabTools(sessionBinding({ tab, runSnapshot: mockQueryRun }));
+    expect(delivered.availableViews).toEqual([
+      "workspaceExplorer", "activeTabOutline", "properties", "runResults", "planOperator",
+    ]);
+    const file = projectActiveTabTools(sessionBinding({ runSnapshot: mockQueryRun }));
+    expect(file.availableViews).not.toContain("runResults");
+    expect(file.availableViews).not.toContain("planOperator");
+    const waiting = projectActiveTabTools(sessionBinding({ tab: runTabBinding(mockQueryRun.runId, {
+      execution: runExecution({ runId: mockQueryRun.runId, state: "running" }),
+    }), runSnapshot: mockQueryRun }));
+    expect(waiting.availableViews).not.toContain("runResults");
+    const mismatched = projectActiveTabTools(sessionBinding({ tab: runTabBinding("another-run"), runSnapshot: mockQueryRun }));
+    expect(mismatched.availableViews).not.toContain("runResults");
+    expect(mismatched.availableViews).not.toContain("planOperator");
+    const failed = projectActiveTabTools(sessionBinding({ tab: runTabBinding(mockQueryRun.runId, {
+      execution: runExecution({ runId: mockQueryRun.runId, state: "failed" }),
+    }), runEvidence: mockQueryRun.evidence }));
+    expect(failed.availableViews).toContain("runResults");
+    expect(failed.availableViews).toContain("planOperator");
   });
 
   test("the Properties Tool states the file on its landing page and stands it in where a route states none of its own", () => {

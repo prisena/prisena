@@ -1694,12 +1694,12 @@ export type WorkbenchPanelAlignment = ("left" | "center" | "right" | "justify");
  */
 export type WorkbenchPanelPosition = ("bottom" | "left" | "right");
 /**
- * One Tool View the Workbench owns: the closed set of six (ADR-0182).
+ * One Tool View the Workbench owns: the closed set of eight.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "WorkbenchViewId".
  */
-export type WorkbenchViewId = ("workspaceExplorer" | "activeTabOutline" | "properties" | "preview" | "physicalEntries" | "selectedBytes");
+export type WorkbenchViewId = ("workspaceExplorer" | "activeTabOutline" | "properties" | "preview" | "physicalEntries" | "selectedBytes" | "runResults" | "planOperator");
 export type WorkerAvailabilityStatusV1 = ("notStarted" | "starting" | "ready" | "failed" | "stopping");
 export type WorkerJobCatalogState = ("verified" | "unresolved");
 export type WorkerJobPolicyConstraint = ("catalogUnresolved" | "workerUnavailable" | "acknowledgementPending" | "acknowledgementTimedOut" | "policyRejected" | "workerProtocolFailed");
@@ -4907,7 +4907,7 @@ export interface WorkbenchLayoutRegions {
  */
 export interface WorkbenchLayoutState {
     /**
-     * @maxItems 6
+     * @maxItems 8
      */
     readonly collapsedViews: readonly WorkbenchViewId[];
     readonly panelAlignment: WorkbenchPanelAlignment;
@@ -4933,7 +4933,7 @@ export interface WorkbenchRegionState {
     readonly activeViewId: (WorkbenchViewId | null);
     readonly requestedSize: number;
     /**
-     * @maxItems 6
+     * @maxItems 8
      */
     readonly views: readonly WorkbenchViewId[];
     readonly visible: boolean;
@@ -4965,8 +4965,10 @@ export interface WorkbenchStateView {
 export interface WorkbenchViewSizes {
     readonly activeTabOutline?: number;
     readonly physicalEntries?: number;
+    readonly planOperator?: number;
     readonly preview?: number;
     readonly properties?: number;
+    readonly runResults?: number;
     readonly selectedBytes?: number;
     readonly workspaceExplorer?: number;
 }

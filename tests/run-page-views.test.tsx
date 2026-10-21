@@ -174,76 +174,91 @@ const outlineLabels: InspectionNavigationLabels = {
   counted: (label, count) => `${label} (${count})`,
 };
 
-describe("scenario 39: a Run Tab's Tools (ADR-0182 decisions 1 and 6)", () => {
-  test("the fixed Tool set holds six Views, and none of them is a Run Result", () => {
+describe("a Run Tab's docked evidence", () => {
+  test("the fixed Tool set places Results below and Plan operator on the right", () => {
     expect([...WORKBENCH_VIEW_IDS]).toEqual(
-      ["workspaceExplorer", "activeTabOutline", "properties", "preview", "physicalEntries", "selectedBytes"],
+      ["workspaceExplorer", "activeTabOutline", "properties", "preview", "physicalEntries", "selectedBytes", "runResults", "planOperator"],
     );
     const layout = createWorkbenchLayout();
     const placed = Object.values(layout.regions).flatMap((region) => region.views);
     expect([...placed].sort()).toEqual([...WORKBENCH_VIEW_IDS].sort());
-    expect(layout.regions.bottomPanel.views).toEqual(["preview", "physicalEntries", "selectedBytes"]);
-    // No catalog entry names the retired Tool or its rail. The performance
-    // capture's `runResult` code names the result grid it measures, which the
-    // Run page still draws.
-    expect(Object.keys(en).filter((key) => !key.startsWith("performance.")
-      && /runResult|run-result|RunResult/.test(key))).toEqual([]);
+    expect(layout.regions.bottomPanel.views).toEqual(["preview", "physicalEntries", "selectedBytes", "runResults"]);
+    expect(layout.regions.secondarySidebar.views).toContain("planOperator");
+    expect(en["shell.runResultsView"]).toBe("Results");
   });
 
-  test("Explorer, Outline and Properties apply to a Run Tab; the data Tools do not", () => {
+  test("only a delivered Run offers its evidence Tools", () => {
     for (const run of [mockQueryRun, null]) {
       const tools = projectActiveTabTools(runSession(run));
       expect(tools.activeTabKind).toBe("run");
-      expect(tools.availableViews).toEqual(["workspaceExplorer", "activeTabOutline", "properties"]);
+      expect(tools.availableViews).toEqual(["workspaceExplorer", "activeTabOutline", "properties",
+        ...(run ? ["runResults", "planOperator"] as const : [])]);
       expect(tools.properties?.kind).toBe("runProperties");
       expect([tools.preview, tools.physicalEntries, tools.selectedBytes]).toEqual([null, null, null]);
     }
   });
 
-  test("the Panel says it has no Tool for a Run Tab and offers only its close action", async () => {
-    const state = createWorkbenchLayout();
-    const transitions: WorkbenchLayoutTransition[] = [];
-    const views = projectActiveTabTools(runSession(mockQueryRun)).availableViews;
-    const dom = await mountReactDom(<I18nProvider>
-      <WorkbenchDockHost state={state} projection={projectLayout(state, undefined, views)} activity={null}
-        editor={<div>Editor</div>} renderView={(view) => <div>{view}-content</div>}
-        onTransition={(transition) => { transitions.push(transition); }} />
-    </I18nProvider>);
+  test("Results reopens the bottom Panel even at the same Results address, and its active state follows visibility", async () => {
+    const dom = await mountReactDom(workbench(runSession(mockQueryRun)));
+    const resultsControl = () => dom.container.querySelector<HTMLButtonElement>('[data-run-view="results"]')!;
+    const panel = () => dom.container.querySelector<HTMLElement>('section[data-workbench-tool-region="bottomPanel"]');
     try {
-      const panel = dom.container.querySelector<HTMLElement>('[data-workbench-empty-region="bottomPanel"]')!;
-      expect(panel.getAttribute("data-workbench-empty-reason")).toBe("inapplicable");
-      expect(panel.textContent).toContain("The active Tab has no Tool View for this region.");
-      // The Run's Properties is the Secondary Side Bar's.
-      expect(dom.container.textContent).toContain("properties-content");
-      await dom.click(buttonNamed(panel, "Hide Panel"));
-      expect(transitions).toEqual([{ type: "region.toggle", region: "bottomPanel" }]);
+      expect(panel()?.querySelector('[aria-label="Run result rows"]')).not.toBeNull();
+      expect(dom.container.querySelector('.run-page .run-results-view')).toBeNull();
+      expect(resultsControl().getAttribute("aria-pressed")).toBe("true");
+      expect(resultsControl().getAttribute("aria-expanded")).toBe("true");
+      await dom.click(buttonNamed(panel()!, "Close Panel"));
+      expect(panel()).toBeNull();
+      expect(resultsControl().getAttribute("aria-pressed")).toBe("false");
+      await dom.click(resultsControl());
+      expect(panel()?.querySelector('[aria-label="Run result rows"]')).not.toBeNull();
+      expect(resultsControl().getAttribute("aria-pressed")).toBe("true");
+      // Results and the Plan remain readable at once, with one operator inspector.
+      expect(dom.container.querySelector('.run-page .plan-map-view')).not.toBeNull();
+      const inspector = dom.container.querySelector('.plan-node-inspector');
+      expect(inspector?.closest('[data-workbench-tool-region="secondarySidebar"]')).not.toBeNull();
+      expect(dom.container.querySelector('.run-page .plan-node-inspector')).toBeNull();
     } finally { await dom.dispose(); }
   });
 
-  test("a Run that ends, or a view chosen, opens and hides no Region", async () => {
-    const execution = runExecution({ runId: mockQueryRun.runId, state: "running", durationMs: null });
-    const dom = await mountReactDom(workbench(runSession(null, ROWS, execution)));
-    const region = (id: string) => dom.container.querySelector(`section[data-workbench-tool-region="${id}"]`);
+  test("Plan and Profile retain the bottom Results, and a new Run supplies only its own snapshot", async () => {
+    const dom = await mountReactDom(workbench(runSession(mockQueryRun, EXECUTED)));
+    const bottom = () => dom.container.querySelector<HTMLElement>('[data-workbench-tool-region="bottomPanel"]')!;
     try {
-      expect(region("bottomPanel")).not.toBeNull();
-      expect(region("secondarySidebar")).not.toBeNull();
-      // The reader closes the Panel and the Secondary Side Bar while it runs.
-      await dom.click(buttonNamed(region("bottomPanel")!, "Hide Panel"));
-      await dom.click(buttonNamed(dom.container, "Toggle Secondary Side Bar"));
-      expect(region("bottomPanel")).toBeNull();
-      expect(region("secondarySidebar")).toBeNull();
-      // It ends, and the reader reads each of its views: neither comes back.
-      const done = runExecution({ runId: mockQueryRun.runId });
-      for (const route of [ROWS, BATCHES, EXECUTED, OPERATORS]) {
-        await dom.update(workbench(runSession(mockQueryRun, route, done)));
-        expect(dom.container.querySelector(`[data-run-view="${route.view}"][aria-selected="true"]`)).not.toBeNull();
-        expect(region("bottomPanel")).toBeNull();
-        expect(region("secondarySidebar")).toBeNull();
+      await dom.click(dom.container.querySelector<HTMLButtonElement>('[data-run-view="results"]')!);
+      for (const route of [EXECUTED, OPERATORS, BATCHES]) {
+        await dom.update(workbench(runSession(mockQueryRun, route)));
+        expect(bottom().querySelector('.run-results-view')).not.toBeNull();
+        expect(dom.container.querySelector('[data-run-view="results"][aria-pressed="true"]')).not.toBeNull();
       }
-      // Nor does a shown Region hide: Properties stays where the reader put it.
-      await dom.click(buttonNamed(dom.container, "Toggle Secondary Side Bar"));
-      await dom.update(workbench(runSession(mockQueryRun, ROWS, done)));
-      expect(region("secondarySidebar")?.querySelector('[data-workbench-tool-view="properties"]')).not.toBeNull();
+      expect(bottom().textContent).toContain("1 batch");
+      // Results navigation leaves the last central Profile visible.
+      expect(dom.container.querySelector('.run-page .run-profile-view')).not.toBeNull();
+      const other = { ...mockQueryRun, runId: "other-run", totalRows: 19 };
+      await dom.update(workbench(runSession(other, ROWS, runExecution({ runId: other.runId }))));
+      expect(bottom().textContent).toContain("19 rows");
+      expect(bottom().textContent).not.toContain("25 rows");
+      // A stale producer's result cannot appear under another accepted Run.
+      await dom.update(workbench(runSession(mockQueryRun, ROWS, runExecution({ runId: "other-run" }))));
+      expect(bottom().querySelector('.run-results-view')).toBeNull();
+    } finally { await dom.dispose(); }
+  });
+
+  test("the Run Tab restores both readings after its page unmounts", async () => {
+    const saved = (route: RunRoute, editor: Exclude<RunRoute, { view: "results" }>) => {
+      const session = runSession(mockQueryRun, route);
+      if (session.tab.kind !== "run") throw new Error("Expected a Run Tab");
+      return { ...session, tab: { ...session.tab, evidenceViews: { results: "batches" as const, editor } } };
+    };
+    const dom = await mountReactDom(workbench(saved(BATCHES, OBSERVATIONS as Extract<RunRoute, { view: "profile" }>)));
+    try {
+      await dom.update(workbench(sessionBinding()));
+      await dom.update(workbench(saved(BATCHES, OBSERVATIONS as Extract<RunRoute, { view: "profile" }>)));
+      expect(dom.container.querySelector('.run-page .run-profile-view')).not.toBeNull();
+      await dom.update(workbench(saved(EXECUTED, EXECUTED as Extract<RunRoute, { view: "plan" }>)));
+      await dom.update(workbench(sessionBinding()));
+      await dom.update(workbench(saved(EXECUTED, EXECUTED as Extract<RunRoute, { view: "plan" }>)));
+      expect(dom.container.querySelector('[data-workbench-tool-region="bottomPanel"]')?.textContent).toContain("1 batch");
     } finally { await dom.dispose(); }
   });
 

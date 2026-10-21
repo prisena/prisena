@@ -100,7 +100,7 @@ describe("Workbench Dock host", () => {
     expect(markup).toContain('data-workbench-dock-tab-view="properties"');
     expect(markup).toContain('data-workbench-dock-tab-view="preview"');
     expect(markup).not.toContain('data-workbench-dock-tab-view="physicalEntries"');
-    expect(markup).not.toContain('data-workbench-dock-tab-view="runResult"');
+    expect(markup).not.toContain('data-workbench-dock-tab-view="runResults"');
     expect(control(markup, "Maximize Panel")).not.toContain('disabled=""');
     expect(control(markup, "Maximize Panel")).toContain('aria-pressed="false"');
     expect(markup).toContain(
@@ -110,7 +110,7 @@ describe("Workbench Dock host", () => {
       'id="workbench-dock-panel-bottomPanel-properties" role="tabpanel" aria-labelledby="workbench-dock-tab-bottomPanel-properties"',
     );
     expect(markup).toContain("preview-content");
-    expect(markup).not.toContain("runResult-content");
+    expect(markup).not.toContain("runResults-content");
   });
 
   test("renders Physical entries as a peer Bottom Panel tab immediately after Preview", () => {
@@ -125,16 +125,16 @@ describe("Workbench Dock host", () => {
     );
   });
 
-  test("a Run Tab's Tools draw no Panel tab and its Properties beside the page (ADR-0182)", () => {
-    const markup = renderDock(undefined, { views: ["workspaceExplorer", "activeTabOutline", "properties"] });
+  test("a Run Tab draws Results in the Panel and its Properties and Plan operator beside the page", () => {
+    const markup = renderDock(undefined, { views: ["workspaceExplorer", "activeTabOutline", "properties", "runResults", "planOperator"] });
 
-    expect(markup).not.toContain('data-workbench-dock-tab-view="runResult"');
+    expect(markup).toContain('data-workbench-dock-tab-view="runResults"');
     expect(markup).not.toContain('data-workbench-dock-tab-view="preview"');
     expect(markup).not.toContain('data-workbench-dock-tab-view="physicalEntries"');
-    expect(markup).toContain('data-workbench-empty-region="bottomPanel"');
-    expect(markup).toContain('data-workbench-empty-reason="inapplicable"');
+    expect(markup).not.toContain('data-workbench-empty-region="bottomPanel"');
     expect(markup).toContain("properties-content");
-    expect(markup).not.toContain("runResult-content");
+    expect(markup).toContain("runResults-content");
+    expect(markup).toContain("planOperator-content");
     expect(markup).not.toContain("preview-content");
   });
 
@@ -157,7 +157,7 @@ describe("Workbench Dock host", () => {
     )).toBe(1);
     expect(applyLayout(state, { type: "view.reorder", view: "properties", toIndex: 1 })).toMatchObject({
       regions: {
-        bottomPanel: { views: ["preview", "properties", "physicalEntries", "selectedBytes"] },
+        bottomPanel: { views: ["preview", "properties", "physicalEntries", "selectedBytes", "runResults"] },
       },
     });
   });

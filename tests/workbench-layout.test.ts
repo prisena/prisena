@@ -49,13 +49,13 @@ describe("Workbench Layout", () => {
           requestedSize: 280,
         },
         secondarySidebar: {
-          views: ["properties"],
+          views: ["properties", "planOperator"],
           activeViewId: "properties",
           visible: true,
           requestedSize: 360,
         },
         bottomPanel: {
-          views: ["preview", "physicalEntries", "selectedBytes"],
+          views: ["preview", "physicalEntries", "selectedBytes", "runResults"],
           activeViewId: "preview",
           visible: true,
           requestedSize: 220,
@@ -122,11 +122,11 @@ describe("Workbench Layout", () => {
       undefined,
       ["workspaceExplorer", "activeTabOutline", "properties", "preview"],
     );
-    // A Run Tab's Tools: the Explorer, its Outline and the Run's Properties (ADR-0182).
+    // A Run Tab adds its Results and selected Plan operator Tools.
     const runProjection = projectLayout(
       state,
       undefined,
-      ["workspaceExplorer", "activeTabOutline", "properties"],
+      ["workspaceExplorer", "activeTabOutline", "properties", "runResults", "planOperator"],
     );
     const introspectedPageProjection = projectLayout(
       state,
@@ -159,7 +159,7 @@ describe("Workbench Layout", () => {
       regions: {
         bottomPanel: {
           activeViewId: "properties",
-          views: [{ id: "properties", collapsed: false }],
+          views: [{ id: "properties", collapsed: false }, { id: "runResults", collapsed: false }],
         },
       },
     });
@@ -175,7 +175,7 @@ describe("Workbench Layout", () => {
       },
     });
     expect(state.regions.bottomPanel).toEqual({
-      views: ["properties", "preview", "physicalEntries", "selectedBytes"],
+      views: ["properties", "preview", "physicalEntries", "selectedBytes", "runResults"],
       activeViewId: "properties",
       visible: true,
       requestedSize: 220,
@@ -270,12 +270,12 @@ describe("Workbench Layout", () => {
     const runProjection = projectLayout(
       previewActive,
       undefined,
-      ["workspaceExplorer", "activeTabOutline", "properties"],
+      ["workspaceExplorer", "activeTabOutline", "properties", "runResults", "planOperator"],
     );
 
     expect(fileProjection.regions.bottomPanel.activeViewId).toBe("preview");
-    // A Run Tab has no Panel Tool; the Panel keeps the File Tab's active View.
-    expect(runProjection.regions.bottomPanel).toMatchObject({ activeViewId: null, emptyReason: "inapplicable" });
+    // The Run projects Results without replacing the requested File Tool.
+    expect(runProjection.regions.bottomPanel).toMatchObject({ activeViewId: "runResults", emptyReason: null });
     expect(previewActive.regions.bottomPanel.activeViewId).toBe("preview");
   });
 
@@ -495,12 +495,12 @@ describe("Workbench Layout", () => {
           visible: true,
         },
         secondarySidebar: {
-          views: ["activeTabOutline", "properties"],
+          views: ["activeTabOutline", "properties", "planOperator"],
           activeViewId: "activeTabOutline",
           visible: true,
         },
         bottomPanel: {
-          views: ["preview", "physicalEntries", "selectedBytes"],
+          views: ["preview", "physicalEntries", "selectedBytes", "runResults"],
           activeViewId: "preview",
           visible: true,
         },
@@ -510,7 +510,7 @@ describe("Workbench Layout", () => {
     expect(applyLayout(moved, { type: "view.reorder", view: "properties", toIndex: 0 })).toMatchObject({
       regions: {
         secondarySidebar: {
-          views: ["properties", "activeTabOutline"],
+          views: ["properties", "activeTabOutline", "planOperator"],
           activeViewId: "activeTabOutline",
         },
       },
@@ -522,12 +522,12 @@ describe("Workbench Layout", () => {
     expect(moved).toMatchObject({
       regions: {
         bottomPanel: {
-          views: ["properties", "preview", "physicalEntries", "selectedBytes", "activeTabOutline"],
+          views: ["properties", "preview", "physicalEntries", "selectedBytes", "runResults", "activeTabOutline"],
           activeViewId: "activeTabOutline",
         },
         secondarySidebar: {
-          views: [],
-          activeViewId: null,
+          views: ["planOperator"],
+          activeViewId: "planOperator",
           visible: true,
         },
       },
@@ -544,6 +544,7 @@ describe("Workbench Layout", () => {
       MAXIMIZE_PANEL,
       { type: "view.toggleCollapsed", view: "preview" },
       { type: "view.toggleCollapsed", view: "physicalEntries" },
+      { type: "view.toggleCollapsed", view: "runResults" },
     );
     expect(maximized).toMatchObject({
       panelMaximized: true,
@@ -569,8 +570,8 @@ describe("Workbench Layout", () => {
       collapsedViews: ["workspaceExplorer"],
       regions: {
         bottomPanel: {
-          views: ["properties", "preview", "physicalEntries", "selectedBytes", "workspaceExplorer"],
-          activeViewId: "selectedBytes",
+          views: ["properties", "preview", "physicalEntries", "selectedBytes", "runResults", "workspaceExplorer"],
+          activeViewId: "runResults",
           visible: true,
         },
       },
@@ -939,7 +940,10 @@ describe("Workbench Layout sizing (ADR-0174)", () => {
     // A View nobody sized takes the default share, and keeps its own share
     // wherever it is moved.
     expect(projectLayout(createWorkbenchLayout()).regions.secondarySidebar.views)
-      .toEqual([{ id: "properties", collapsed: false, size: DEFAULT_STACKED_VIEW_SIZE }]);
+      .toEqual([
+        { id: "properties", collapsed: false, size: DEFAULT_STACKED_VIEW_SIZE },
+        { id: "planOperator", collapsed: false, size: DEFAULT_STACKED_VIEW_SIZE },
+      ]);
     const moved = applyLayout(sized, moveView("activeTabOutline", "secondarySidebar"));
     expect(projectLayout(moved).regions.secondarySidebar.views)
       .toContainEqual({ id: "activeTabOutline", collapsed: false, size: 433 });

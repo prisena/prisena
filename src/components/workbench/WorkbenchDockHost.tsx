@@ -158,6 +158,16 @@ const VIEW_META: Record<WorkbenchViewId, {
     hint: "shell.selectedBytesHint",
     icon: "bytes",
   },
+  runResults: {
+    title: "shell.runResultsView",
+    hint: "shell.runResultsHint",
+    icon: "results",
+  },
+  planOperator: {
+    title: "shell.planOperatorView",
+    hint: "shell.planOperatorHint",
+    icon: "plan",
+  },
 };
 
 const REGION_META: Record<WorkbenchRegionId, {

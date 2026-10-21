@@ -5,6 +5,19 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Run Results return to the bottom Panel as their own Tool. The Run page's
+  Results control, its Outline address and ⌘1 reveal the Tool; the control's
+  active state follows whether the Dock actually shows it. Plan or Profile
+  stays in the editor, so results and their evidence can be read together.
+  Rows and Batches remain the Run's addresses, and the Tool reads only the
+  active Run Tab's retained producer-bound result. The selected Plan
+  operator's quick look moves from beside the Map to a dedicated Plan
+  operator Tool in the right Side Bar; its Profile and Raw actions still use
+  that Run's evidence. Phase Pair keeps its two inline quick looks. These are
+  Tab-scoped presentation projections, with no new read, refetch or evidence
+  ownership. The eight fixed Tools and their placements are remembered in
+  Workbench state schema 5, with earlier layouts migrated to add the two
+  Tools while keeping the reader's other choices.
 - The Browser Mock shows a Run page for every Capture Outcome it has a real
   recording of, so the partial and not-kept pages can be looked at, not only
   tested (#656 scenarios 10, 15, 26 and 27). The Parquet recording adds a Run

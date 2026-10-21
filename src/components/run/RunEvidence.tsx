@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { pluginRenderPerformance } from "../../api/pluginRenderPerformance";
 import { useI18n, type MessageKey } from "../../i18n";
 import type {
@@ -13,7 +13,7 @@ import type {
   RunRoute,
   RunView,
 } from "../../types";
-import { RUN_VIEWS, offeredRunAddresses } from "../../workbench/runPages";
+import { RUN_VIEWS, offeredRunAddresses, preferredRunPhase } from "../../workbench/runPages";
 import { RUN_VIEW_ICONS, RUN_VIEW_LABELS, runOrdinalName } from "../../workbench/runDisplayName";
 import { projectionNodesByInstance } from "../../workbench/runMetrics";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
@@ -27,6 +27,7 @@ import { DeferredRunProfileView } from "./profile/DeferredRunProfileView";
 import { FOLDED_PROFILE, INITIAL_PROFILE_PAGE, type ProfilePageState } from "./profile/profileState";
 import { RunResultsView } from "./RunResultsView";
 import { RunViewToggle, RunViewToolbar } from "./RunViewToolbar";
+import { RunToolPortal, useRunToolDock, useRunToolPresence } from "../workbench/RunToolDock";
 
 type Translate = ReturnType<typeof useI18n>["t"];
 type Formats = ReturnType<typeof useI18n>["formats"];
@@ -38,11 +39,11 @@ const NO_PLAN_PRESENTATION: PlanPresentationState = Object.freeze({
 });
 
 /**
- * A Run's evidence on its page (ADR-0182 decisions 2 and 4): its Results,
- * one Plan phase or its Profile, one view at a time. A view is chosen by its
+ * A Run's evidence: Results in its Tool, with one Plan phase or Profile in
+ * the Editor. A view is chosen by its
  * evidence Tab or the Outline (`selectRunView`, also ⌘1–⌘3's entry), its second view by
  * its toggle; every choice is a navigation, so Back returns to the view
- * before. The selected operator is read beside the Plan Map, and Plan and
+ * before. The selected operator is read in its Tool, and Plan and
  * Profile lead to each other with the same Operator Instance selected.
  *
  * A succeeded Run reads its Results and its Run Evidence; a failed or
@@ -71,6 +72,29 @@ export function RunEvidence({ session, execution, run, evidence, route, onNaviga
   const id = useId().replaceAll(":", "");
   const { t } = useI18n();
   const name = runOrdinalName(execution.displayOrdinal, t);
+  const dock = useRunToolDock();
+  const tabId = session.tab.tabId;
+  const docked = dock !== null;
+  const active = dock?.activeTabId === tabId;
+  useRunToolPresence("runResults", tabId, docked);
+  // Results has an address for navigation, while Plan/Profile keep the Editor.
+  const primary = useRef<Exclude<RunRoute, { view: "results" }>>(
+    preferredRunPhase(evidence) !== null
+      ? { root: "run", view: "plan", phase: preferredRunPhase(evidence) }
+      : { root: "run", view: "profile", part: "operators" },
+  );
+  if (route.view !== "results") primary.current = route;
+  const remembered = session.tab.kind === "run" ? session.tab.evidenceViews : undefined;
+  const shownRoute = docked && route.view === "results" ? remembered?.editor ?? primary.current : route;
+  const resultsPart = useRef<RunResultsPart>("rows");
+  if (route.view === "results") resultsPart.current = route.part;
+  else if (remembered) resultsPart.current = remembered.results;
+  const reveal = useRef(dock?.reveal);
+  reveal.current = dock?.reveal;
+  const resultAddress = route.view === "results" ? route.part : null;
+  useEffect(() => {
+    if (active && resultAddress !== null) reveal.current?.("runResults");
+  }, [active, execution.runId, resultAddress]);
   // The Run's delivered evidence is on its page: the Query's render commit
   // (a development performance probe; a no-op when none is armed). Its grid
   // reports its own first visible rows, when its Rows are the view shown.
@@ -144,43 +168,49 @@ export function RunEvidence({ session, execution, run, evidence, route, onNaviga
     onNavigate({ root: "run", view: "plan", phase: executed.phase.nativeId });
   };
 
+  const results = run !== null ? (
+    <RunResultsView
+      run={run}
+      part={resultsPart.current}
+      scrollTop={scrollTops.current[resultsPart.current]}
+      onScrollTopChange={(part, top) => { scrollTops.current[part] = top; }}
+      onSelectPart={(part) => onNavigate({ root: "run", view: "results", part })}
+    />
+  ) : (
+    <div className="run-view run-view--empty" role="status">
+      <p>{t(execution.state === "canceled" ? "run.resultsNoneCanceled" : "run.resultsNoneFailed", { name })}</p>
+    </div>
+  );
+  const selectView = (view: RunView) => {
+    if (view === "results" && active) dock?.reveal("runResults");
+    onSelectView(view);
+  };
   return (
     <>
+      {docked && <RunToolPortal view="runResults" tabId={tabId}>{results}</RunToolPortal>}
       <RunEvidenceTabs
         id={id}
-        view={route.view}
+        view={shownRoute.view}
+        resultsShown={docked ? active && dock.shown.has("runResults") : undefined}
         run={run}
         evidence={evidence}
         profile={profile}
-        onSelect={onSelectView}
+        onSelect={selectView}
       />
       <div
         id={`${id}-view`}
-        className={cx("run-page__view", `is-${route.view}`)}
-        role="tabpanel"
-        aria-labelledby={`${id}-tab-${route.view}`}
+        className={cx("run-page__view", `is-${shownRoute.view}`)}
+        role={docked ? "region" : "tabpanel"}
+        aria-labelledby={`${id}-tab-${shownRoute.view}`}
       >
-        {route.view === "results" ? (
-          run !== null ? (
-            <RunResultsView
-              run={run}
-              part={route.part}
-              scrollTop={scrollTops.current[route.part]}
-              onScrollTopChange={(part, top) => { scrollTops.current[part] = top; }}
-              onSelectPart={(part) => onNavigate({ root: "run", view: "results", part })}
-            />
-          ) : (
-            <div className="run-view run-view--empty" role="status">
-              <p>{t(execution.state === "canceled" ? "run.resultsNoneCanceled" : "run.resultsNoneFailed", { name })}</p>
-            </div>
-          )
-        ) : route.view === "plan" ? (
+        {shownRoute.view === "results" ? results : shownRoute.view === "plan" ? (
           <DeferredPlanPane
             runId={execution.runId}
             displayName={name}
             evidence={evidence}
             height="fill"
-            phase={route.phase}
+            phase={shownRoute.phase}
+            toolTabId={docked ? tabId : undefined}
             onSelectPhase={(phase) => onNavigate({ root: "run", view: "plan", phase })}
             presentation={plan}
             onPresentationChange={presentPlan}
@@ -192,7 +222,7 @@ export function RunEvidence({ session, execution, run, evidence, route, onNaviga
             session={session}
             execution={execution}
             reading={profile}
-            part={route.part}
+            part={shownRoute.part}
             selectedInstance={selectedInstance}
             onSelectInstance={selectInstance}
             onShowInPlan={executedProjection ? showInPlan : null}
@@ -256,9 +286,11 @@ function profileCount(profile: RunProfileReading, formats: Formats, t: Translate
  * `selectRunView` the Outline's view rows use. ⌘1–⌘3 choose them too (#658
  * Q3), so each names its key at every width.
  */
-function RunEvidenceTabs({ id, view, run, evidence, profile, onSelect }: {
+function RunEvidenceTabs({ id, view, resultsShown, run, evidence, profile, onSelect }: {
   id: string;
   view: RunView;
+  /** In the Workbench Results reveals a Tool independently of the Editor view. */
+  resultsShown?: boolean;
   run: QueryRun | null;
   evidence: RunEvidenceRecord | null;
   profile: RunProfileReading;
@@ -304,22 +336,24 @@ function RunEvidenceTabs({ id, view, run, evidence, profile, onSelect }: {
     window.requestAnimationFrame(() => document.getElementById(`${id}-tab-${target}`)?.focus());
   };
   return (
-    <div className="run-page__tabs" role="tablist" aria-label={t("run.viewsAria")}>
+    <div className="run-page__tabs" role={resultsShown === undefined ? "tablist" : "group"} aria-label={t("run.viewsAria")}>
       {RUN_VIEWS.map((item, index) => (
         <button
           key={item}
           id={`${id}-tab-${item}`}
           type="button"
-          role="tab"
-          aria-selected={item === view}
-          aria-controls={`${id}-view`}
+          role={resultsShown === undefined ? "tab" : undefined}
+          aria-selected={resultsShown === undefined ? item === view : undefined}
+          aria-pressed={resultsShown === undefined ? undefined : item === "results" ? resultsShown : item === view}
+          aria-expanded={resultsShown !== undefined && item === "results" ? resultsShown : undefined}
+          aria-controls={resultsShown !== undefined && item === "results" ? "run-tool-runResults" : `${id}-view`}
           aria-label={counts[item].label}
           aria-keyshortcuts={queryControlShortcut(item, t).ariaKeyShortcuts}
           title={titleWithShortcut(counts[item].label, queryControlShortcut(item, t), t)}
-          tabIndex={item === view ? 0 : -1}
-          className={cx("run-page__tab", item === view && "is-active")}
+          tabIndex={resultsShown !== undefined || item === view ? 0 : -1}
+          className={cx("run-page__tab", (item === "results" && resultsShown !== undefined ? resultsShown : item === view) && "is-active")}
           data-run-view={item}
-          onClick={() => { if (item !== view) onSelect(item); }}
+          onClick={() => { if (item !== view || resultsShown !== undefined) onSelect(item); }}
           onKeyDown={(event) => onKeyDown(event, index)}
         >
           <WorkbenchIcon name={RUN_VIEW_ICONS[item]} />

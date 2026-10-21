@@ -6,6 +6,7 @@ import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import {
   useWorkbenchActions,
   useWorkbenchLayout,
+  useWorkbenchToolReveal,
 } from "./WorkbenchProjectionContext";
 import { inspectionNavigationLabels } from "./inspectionNavigationLabels";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
@@ -32,6 +33,7 @@ export function SharedTabOutline({
   const { t } = useI18n();
   const { paneMap, activePaneId } = useWorkbenchLayout();
   const workspaceActions = useWorkbenchActions();
+  const revealTool = useWorkbenchToolReveal();
   const [localExpanded, setLocalExpanded] = useState(true);
   const expanded = controlledExpanded ?? localExpanded;
   const setExpanded = (next: boolean) => {
@@ -51,11 +53,13 @@ export function SharedTabOutline({
   const navigate = (route: InspectionRoute) => {
     if (!session || session.tab.closing) return;
     workspaceActions.navigate(session.tab.tabId, route);
+    if (route.root === "run" && route.view === "results") revealTool?.("runResults");
   };
   // A Run view's row chooses the view as its evidence Tab does.
   const selectRunView = (view: RunView) => {
     if (!session || session.tab.closing || session.tab.kind !== "run") return;
     workspaceActions.selectRunView(session.tab.tabId, view);
+    if (view === "results") revealTool?.("runResults");
   };
 
   return (

@@ -6,6 +6,7 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
 } from "react";
 import { useI18n } from "../../i18n";
 import { artifactMetrics, projectionNodesByInstance } from "../../workbench/runMetrics";
@@ -39,6 +40,7 @@ import { usePresentationChoice } from "../../shared/presentationMemory";
 import { WORKBENCH_PRESENTATION } from "../../workbenchState";
 import { cx } from "../../shared/classNames";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
+import { RunToolPortal, useRunToolDock, useRunToolPresence } from "../workbench/RunToolDock";
 
 /**
  * Each plan phase the Run's Worker could not keep, said once with the bound
@@ -77,7 +79,7 @@ export interface PlanProfileLink {
  * A Run page's Plan view (ADR-0182): one delivered plan phase at a time, the
  * phase its address names, drawn as its Map or its authoritative Raw text —
  * a presentation choice, not an address — with the selected operator's quick
- * look beside the Map. The phases are the Run Evidence segment's (ADR-0181
+ * look in the Workbench Tool Dock. The phases are the Run Evidence segment's (ADR-0181
  * decision 3); a phase that did not arrive is unavailable and the view says
  * so, `3 of 4` (#656 scenario 15), and a phase its Worker could not keep is
  * named with the bound it did not fit, once. Metrics are read from the Run's
@@ -94,8 +96,11 @@ export function PlanPane({
   onPresentationChange,
   onShowInProfile,
   undrawnInstance,
+  toolTabId,
 }: {
   runId: string;
+  /** The producing Run Tab; its operator quick look follows the active Tab's Tool Dock. */
+  toolTabId?: string;
   /** The Run's name, for the Phase Pair. */
   displayName?: string;
   /** The Run's evidence; `null` when it delivered none. */
@@ -144,6 +149,7 @@ export function PlanPane({
       onPresentationChange={onPresentationChange}
       onShowInProfile={onShowInProfile ?? null}
       undrawnInstance={undrawnInstance ?? null}
+      toolTabId={toolTabId}
     />
   );
 }
@@ -159,8 +165,10 @@ function PopulatedPlanPane({
   onPresentationChange,
   onShowInProfile,
   undrawnInstance,
+  toolTabId,
 }: {
   runId: string;
+  toolTabId?: string;
   displayName?: string;
   evidence: RunEvidence;
   height: ViewportHeight;
@@ -172,6 +180,8 @@ function PopulatedPlanPane({
   undrawnInstance: number | null;
 }) {
   const { t, formats } = useI18n();
+  const toolDock = useRunToolDock();
+  const dockedInspector = toolDock !== null && toolTabId !== undefined;
   const paneId = useId().replaceAll(":", "");
   const selectedPhaseRef = useRef<HTMLButtonElement | null>(null);
   const compareButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -270,6 +280,7 @@ function PopulatedPlanPane({
     if (resolvePlanRepresentation(artifact, nextView) === nextView) setPreferredView(nextView);
   };
   const selectNode = (nodeId: string) => {
+    if (toolDock && toolDock.activeTabId === toolTabId) toolDock.reveal("planOperator");
     // Another operator ends the Raw line the quick look asked for.
     const rawFocus = new Map(presentation.rawFocus);
     rawFocus.delete(artifact.artifactId);
@@ -478,7 +489,7 @@ function PopulatedPlanPane({
           />
         ) : projection ? (
           <div
-            className="plan-structured-view has-quick-look"
+            className={cx("plan-structured-view", !dockedInspector && "has-quick-look")}
             role="region"
             aria-label={t("plan.map")}
           >
@@ -490,7 +501,7 @@ function PopulatedPlanPane({
                 onSelectNode={selectNode}
               />
             </div>
-            <div className="plan-structured-view__quick-look">
+            <PlanOperatorQuickLook toolTabId={dockedInspector ? toolTabId : undefined}>
               <PlanNodeInspector
                 artifact={artifact}
                 node={selectedNode}
@@ -499,13 +510,30 @@ function PopulatedPlanPane({
                 onShowInProfile={profileLink && selectedNode ? () => profileLink.show(selectedNode.id) : null}
                 onShowInRaw={selectedNode ? () => showInRaw(selectedNode.id) : null}
               />
-            </div>
+            </PlanOperatorQuickLook>
           </div>
         ) : null}
       </div>
       </div>
     </section>
   );
+}
+
+/** Keep the quick look's evidence owned by its Plan while the Dock owns its placement. */
+function PlanOperatorQuickLook({ toolTabId, children }: { toolTabId?: string; children: ReactNode }) {
+  const toolDock = useRunToolDock();
+  useRunToolPresence("planOperator", toolTabId, toolTabId !== undefined);
+  const reveal = useRef(toolDock?.reveal);
+  reveal.current = toolDock?.reveal;
+  const active = toolTabId !== undefined && toolDock?.activeTabId === toolTabId;
+  // Opening a Map or activating its Tab reveals the inspector once. Its own
+  // collapse remains respected through subsequent layout and evidence renders.
+  useEffect(() => {
+    if (active) reveal.current?.("planOperator");
+  }, [active]);
+  return toolTabId !== undefined ? (
+    <RunToolPortal view="planOperator" tabId={toolTabId}>{children}</RunToolPortal>
+  ) : <div className="plan-structured-view__quick-look">{children}</div>;
 }
 
 function preferredArtifact(artifacts: readonly PlanArtifact[]) {

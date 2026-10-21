@@ -234,8 +234,8 @@ mod tests {
         let layout = serde_json::json!({
             "regions": {
                 "primarySidebar": region(serde_json::json!(["workspaceExplorer", "activeTabOutline"]), "workspaceExplorer", 280),
-                "secondarySidebar": region(serde_json::json!(["properties"]), "properties", 360),
-                "bottomPanel": region(serde_json::json!(["preview", "physicalEntries", "selectedBytes"]), "preview", 220),
+                "secondarySidebar": region(serde_json::json!(["properties", "planOperator"]), "properties", 360),
+                "bottomPanel": region(serde_json::json!(["preview", "physicalEntries", "selectedBytes", "runResults"]), "preview", 220),
             },
             "collapsedViews": [],
             "viewSizes": { "workspaceExplorer": 236, "activeTabOutline": 412 },
@@ -270,7 +270,7 @@ mod tests {
             remember(&workspace, &zero_sized).unwrap_err(),
             serde_json::json!("workbenchLayoutInvalid")
         );
-        // The retired Run Result View is no View of schema 4 (ADR-0182): a
+        // The retired Run Result View is no View of schema 5: a
         // body naming it never reaches the document.
         let mut retired = layout.clone();
         retired["regions"]["bottomPanel"]["views"] =

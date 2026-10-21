@@ -66,6 +66,7 @@ import {
 } from "../explorer/WorkspaceExplorer";
 import { AppChrome } from "./AppChrome";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
+import { RunToolDockScope, RunToolTarget, type RunToolViewId } from "./RunToolDock";
 import { AppearanceMenu } from "../overlays/AppearanceMenu";
 import { SettingsWindow } from "../settings/SettingsWindow";
 import { isSettingsShortcut } from "../settings/settingsShortcut";
@@ -277,11 +278,35 @@ function InspectorWorkbenchLayout({
   const activePane = paneMap.get(activePaneId) ?? paneMap.values().next().value
     ?? null;
   const activeSession = activePane?.activeSession ?? null;
+  const [runToolPresence, setRunToolPresence] = useState<ReadonlyMap<string, ReadonlySet<RunToolViewId>>>(new Map());
+  const setToolPresence = useCallback((view: RunToolViewId, tabId: string, present: boolean) => {
+    setRunToolPresence((current) => {
+      const own = current.get(tabId) ?? new Set<RunToolViewId>();
+      if (own.has(view) === present) return current;
+      const next = new Map(current);
+      const views = new Set(own);
+      if (present) views.add(view); else views.delete(view);
+      if (views.size) next.set(tabId, views); else next.delete(tabId);
+      return next;
+    });
+  }, []);
+  const [runToolTargets, setRunToolTargets] = useState<Partial<Record<RunToolViewId, HTMLElement>>>({});
+  const attachRunTool = useCallback((view: RunToolViewId, target: HTMLDivElement | null) => {
+    setRunToolTargets((current) => {
+      if (current[view] === (target ?? undefined)) return current;
+      const next = { ...current };
+      if (target) next[view] = target; else delete next[view];
+      return next;
+    });
+  }, []);
   const activeOpeningTab = activePane?.tabs.find((tab) => tab.tabId === activePane.activeTabId && tab.kind === "opening");
   const activeTabTools = useMemo(
     () => projectActiveTabTools(activeSession, formatCapabilities),
     [activeSession, formatCapabilities],
   );
+  const availableToolViews = useMemo(() => activeTabTools.availableViews.filter((view) => (
+    view !== "planOperator" || runToolPresence.get(activeSession?.tab.tabId ?? "")?.has("planOperator")
+  )), [activeTabTools.availableViews, activeSession?.tab.tabId, runToolPresence]);
   useEffect(() => {
     const element = workbenchRef.current;
     if (!element) return;
@@ -310,11 +335,11 @@ function InspectorWorkbenchLayout({
     () => projectWorkbenchLayoutOrMinimum(
       dockLayout,
       { ...workbenchViewport, activityBarVisible: capabilities.activityBar },
-      activeTabTools.availableViews,
+      availableToolViews,
       windowViews,
     ),
     [
-      activeTabTools.availableViews,
+      availableToolViews,
       capabilities.activityBar,
       dockLayout,
       windowViews,
@@ -340,8 +365,15 @@ function InspectorWorkbenchLayout({
     applyDockTransition({ type: "view.reveal", view: "workspaceExplorer" });
   }, [applyDockTransition, currentRootId]);
   const activeDockViews = useMemo(
-    () => visibleWorkbenchViews(dockProjection),
-    [dockProjection],
+    () => {
+      const shown = new Set(visibleWorkbenchViews(dockProjection));
+      // Connections and Generator replace the Primary Tool stack.
+      if (capabilities.activityBar && activeActivity !== "explorer") {
+        for (const view of dockProjection.regions.primarySidebar.views) shown.delete(view.id);
+      }
+      return shown;
+    },
+    [dockProjection, capabilities.activityBar, activeActivity],
   );
   const explorerVisible = activeDockViews.has("workspaceExplorer");
   const selectActivity = useCallback((activity: WorkbenchActivity) => {
@@ -432,7 +464,11 @@ function InspectorWorkbenchLayout({
     session: activeSession,
     openReadersBusy,
     formatCapabilities,
-    selectRunView: workspaceActions.selectRunView,
+    selectRunView: (tabId, view) => {
+      const selected = workspaceActions.selectRunView(tabId, view);
+      if (selected && view === "results") revealTool("runResults");
+      return selected;
+    },
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
   useEffect(() => {
@@ -458,8 +494,6 @@ function InspectorWorkbenchLayout({
       unlisten?.();
     };
   }, []);
-  // A Run is read on its own page (ADR-0182): no Tool opens when a Run ends
-  // or when one of its views is shown.
   // A Tab that lands on a page's Bytes page shows its Selected bytes Tool
   // (ADR-0178): the byte the page selects is read there.
   const bytesPageKey = activeTabTools.activeTabKind === "file" && activeTabTools.selectedBytes !== null
@@ -521,6 +555,13 @@ function InspectorWorkbenchLayout({
       <OpenConnectionQuickPickContext.Provider value={openFromConnection}>
         <WorkspaceEntryDragContext.Provider value={dragProjection}>
         <WorkbenchToolRevealScope reveal={revealTool}>
+        <RunToolDockScope value={{
+          activeTabId: activeSession?.tab.tabId ?? null,
+          shown: activeDockViews,
+          targets: runToolTargets,
+          reveal: revealTool,
+          setPresence: setToolPresence,
+        }}>
           <WorkbenchDockHost
           state={dockLayout}
           projection={dockProjection}
@@ -612,6 +653,7 @@ function InspectorWorkbenchLayout({
             if (view === "preview") return <PreviewToolView shown={activeDockViews.has("preview")} />;
             if (view === "physicalEntries") return <PhysicalEntriesToolView />;
             if (view === "selectedBytes") return <SelectedBytesToolView />;
+            if (view === "runResults" || view === "planOperator") return <RunToolTarget view={view} attach={attachRunTool} />;
             return assertNeverWorkbenchView(view);
             })()}
             </FormatProviderScope>
@@ -698,6 +740,7 @@ function InspectorWorkbenchLayout({
             </WorkspaceTabDnd>
           )}
           />
+        </RunToolDockScope>
         </WorkbenchToolRevealScope>
         </WorkspaceEntryDragContext.Provider>
       </OpenConnectionQuickPickContext.Provider>

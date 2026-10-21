@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { useState, type ReactNode } from "react";
 import { I18nProvider } from "../src/i18n";
 import { PhasePairNodeEvidence, PlanComparePane } from "../src/components/plan/PlanComparePane";
 import { PlanPane } from "../src/components/plan/PlanPane";
@@ -17,6 +18,7 @@ import {
 import { mockQueryRun } from "./tabularFixtures";
 import { attributeOf, englishMarkup as render, openingTag } from "./markupQueries";
 import { buttonNamed, mountReactDom } from "./reactDomFixture";
+import { RunToolDockScope, type RunToolDockProjection } from "../src/components/workbench/RunToolDock";
 
 describe("the Plan view and its quick look (ADR-0182 decision 4)", () => {
   test("shows one retained phase at a time, its phases a tablist over its artifact", () => {
@@ -52,6 +54,52 @@ describe("the Plan view and its quick look (ADR-0182 decision 4)", () => {
     // Then its key metrics and the ways to the rest.
     expect(markup).toContain("Key metrics");
     expect(markup).toContain(">Show in Raw</button>");
+  });
+
+  test("the Workbench puts the operator quick look only in its active Tab's Tool Dock", async () => {
+    const reveals: string[] = [];
+    const presence: Array<[string, string, boolean]> = [];
+    const reveal: RunToolDockProjection["reveal"] = view => { reveals.push(view); };
+    const setPresence: RunToolDockProjection["setPresence"] = (view, tabId, present) => { presence.push([view, tabId, present]); };
+    const plan = <PlanPane runId={mockQueryRun.runId} evidence={mockQueryRun.evidence} toolTabId="plan-tab" />;
+    const fixture = (activeTabId: string, onReveal = reveal) => (
+      <PlanToolDockFixture activeTabId={activeTabId} reveal={onReveal} setPresence={setPresence}>{plan}</PlanToolDockFixture>
+    );
+    const dom = await mountReactDom(fixture("plan-tab"));
+    try {
+      const target = dom.container.querySelector<HTMLElement>("[data-plan-tool-target]")!;
+      const editor = dom.container.querySelector<HTMLElement>("[data-plan-editor]")!;
+      expect(target.querySelectorAll(".plan-node-inspector")).toHaveLength(1);
+      expect(editor.querySelector(".plan-node-inspector")).toBeNull();
+      expect(editor.querySelector(".has-quick-look")).toBeNull();
+      expect(presence).toEqual([["planOperator", "plan-tab", true]]);
+      expect(reveals).toEqual(["planOperator"]);
+
+      // A layout render after the reader collapses the Tool must keep it closed.
+      await dom.update(fixture("plan-tab", view => { reveals.push(view); }));
+      expect(reveals).toHaveLength(1);
+      // Clicking even the already selected operator explicitly reopens its Tool.
+      await dom.click(editor.querySelector<HTMLElement>(".plan-map-node.is-selected")!);
+      expect(reveals).toHaveLength(2);
+
+      await dom.update(fixture("another-tab"));
+      expect(target.querySelector(".plan-node-inspector")).toBeNull();
+      await dom.update(fixture("plan-tab"));
+      expect(target.querySelector(".plan-node-inspector")).not.toBeNull();
+      expect(reveals).toHaveLength(3);
+
+      // Its Show in Raw action still changes the producing Plan, and retires the Tool.
+      await dom.click(buttonNamed(target, "Show in Raw"));
+      expect(buttonNamed(editor, "Raw").getAttribute("aria-pressed")).toBe("true");
+      expect(target.querySelector(".plan-node-inspector")).toBeNull();
+      expect(presence.at(-1)).toEqual(["planOperator", "plan-tab", false]);
+
+      await dom.click(buttonNamed(editor, "Map"));
+      expect(target.querySelector(".plan-node-inspector")).not.toBeNull();
+      await dom.click(buttonNamed(editor, "Phase pair"));
+      expect(target.querySelector(".plan-node-inspector")).toBeNull();
+      expect(presence.at(-1)).toEqual(["planOperator", "plan-tab", false]);
+    } finally { await dom.dispose(); }
   });
 
   test("offers Profile only for the phase whose operators Profile reads", () => {
@@ -274,4 +322,22 @@ function queryWithArtifact(artifact: PlanArtifact): QueryRun {
     runId: `run · ${artifact.artifactId}`,
     evidence: runEvidenceFor({ ...mockQueryRun.evidence.plan, artifacts: [artifact] }, mockQueryRun.evidence.metrics),
   };
+}
+
+function PlanToolDockFixture({ activeTabId, reveal, setPresence, children }: {
+  activeTabId: string;
+  reveal: RunToolDockProjection["reveal"];
+  setPresence: RunToolDockProjection["setPresence"];
+  children: ReactNode;
+}) {
+  const [target, setTarget] = useState<HTMLDivElement | null>(null);
+  const value: RunToolDockProjection = {
+    activeTabId, reveal, setPresence, shown: new Set(), targets: target ? { planOperator: target } : {},
+  };
+  return (
+    <I18nProvider><RunToolDockScope value={value}>
+      <div data-plan-editor>{children}</div>
+      <div data-plan-tool-target ref={setTarget} />
+    </RunToolDockScope></I18nProvider>
+  );
 }

@@ -1,5 +1,13 @@
 # ADR-0182: Read a Run's evidence on its page and retire the Run Result Tool
 
+> **Presentation update, 2026-10-21:** The owner subsequently requested Run
+> Results in the bottom Panel and the selected Plan operator in the right
+> Side Bar. The current placement, reveal behavior and schema 5 layout are
+> described in [Architecture](../ARCHITECTURE.md#panel-tool-tab-presentation)
+> and [Unreleased changes](../../CHANGELOG.md#unreleased). The Run Route's
+> Results/Plan/Profile addresses, Run ownership and evidence contracts
+> remain. The accepted body below is retained verbatim as history.
+
 - **Status:** Accepted on 2026-10-16 by the repository owner through the
   Query redesign map ([#649](https://github.com/prisena/prisena/issues/649));
   implementation pending. The decisions are recorded in

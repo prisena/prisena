@@ -37,17 +37,19 @@ test("inapplicable Tools keep their assignment and the explicitly requested Pane
     .toMatchObject({ emptyReason: null, activeViewId: "preview", requestedSize: 220 });
 });
 
-test("a Run Tab's Panel has no applicable Tool and its Secondary Side Bar holds the Run's Properties (ADR-0182 decision 6)", () => {
+test("a delivered Run offers Results in the Panel and its Properties and Plan operator beside the page", () => {
   const state = createWorkbenchLayout();
   const run = recordedQueryRun;
   const tools = projectActiveTabTools(sessionBinding({ tab: runTabBinding(run.runId), runSnapshot: run }));
   const projection = projectLayout(state, undefined, tools.availableViews);
-  // The Panel keeps its size and says so; nothing hides or opens by itself.
+  // Availability projects the Run's Tools without changing the requested layout.
   expect(projection.regions.bottomPanel).toMatchObject({
-    emptyReason: "inapplicable", visible: true, requestedSize: 220, views: [],
+    emptyReason: null, visible: true, requestedSize: 220, activeViewId: "runResults",
+    views: [{ id: "runResults", collapsed: false }],
   });
   expect(projection.regions.secondarySidebar).toMatchObject({
     emptyReason: null, visible: true, activeViewId: "properties",
+    views: [{ id: "properties", collapsed: false }, { id: "planOperator", collapsed: false }],
   });
   expect(projection.regions.primarySidebar.views.map(({ id }) => id))
     .toEqual(["workspaceExplorer", "activeTabOutline"]);
@@ -72,7 +74,7 @@ test("the inapplicable Panel explains itself and Hide Panel sends only the exist
     expect(panel.textContent).not.toContain("Move a Tool View here");
     await dom.click(buttonNamed(panel, "Hide Panel"));
     expect(transitions).toEqual([{ type: "region.toggle", region: "bottomPanel" }]);
-    expect(state.regions.bottomPanel.views).toEqual(["preview", "physicalEntries", "selectedBytes"]);
+    expect(state.regions.bottomPanel.views).toEqual(["preview", "physicalEntries", "selectedBytes", "runResults"]);
     expect(state.regions.bottomPanel.visible).toBe(true);
   } finally { await dom.dispose(); }
 });
@@ -92,7 +94,7 @@ test("the Panel's maximize action is one icon for every Tool and sends the same 
   const dom = await mountReactDom(dock(state, transitions, [...generationTools, "preview"]));
   try {
     const maximize = buttonNamed(dom.container, "Maximize Panel");
-    // No Tool labels it any more: the Run Result Tool that did is gone (ADR-0182).
+    // Every Tool keeps the same compact region action.
     expect(maximize.textContent).toBe("");
     await dom.click(maximize);
     expect(transitions).toEqual([{ type: "panel.toggleMaximized" }]);
@@ -117,7 +119,7 @@ test("a Run Tab's Properties Tool states the Run, not its rows", async () => {
     expect(tool.getAttribute("aria-label")).toBe("Properties of Run 1");
     expect(tool.textContent).toContain("Results bounds");
     expect(tool.textContent).toContain("Table Bindings");
-    // The Run's rows are its page's; no grid is drawn here.
+    // The Run's rows belong to its Results Tool; Properties draws no grid.
     expect(dom.container.querySelector('[role="grid"]')).toBeNull();
     expect(active.runSnapshot).toBe(run);
   } finally { await dom.dispose(); }

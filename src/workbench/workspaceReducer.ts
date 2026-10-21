@@ -1406,6 +1406,14 @@ function navigateWorkspaceTab(
       const activated = updateAndActivateTab(state, sourceTab.id, {
         ...sourceTab,
         route: requestedRoute,
+        evidenceViews: {
+          results: requestedRoute.view === "results" ? requestedRoute.part
+            : sourceTab.evidenceViews?.results
+              ?? (sourceTab.route.view === "results" ? sourceTab.route.part : "rows"),
+          editor: requestedRoute.view !== "results" ? requestedRoute
+            : sourceTab.evidenceViews?.editor
+              ?? (sourceTab.route.view !== "results" ? sourceTab.route : null),
+        },
       });
       const runPage = chooseRunRoute(state.runPage, requestedRoute);
       return runPage === state.runPage ? activated : { ...activated, runPage };

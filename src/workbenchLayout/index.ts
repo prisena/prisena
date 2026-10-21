@@ -195,16 +195,16 @@ export function createWorkbenchLayout(): WorkbenchLayoutState {
       },
       // The Properties sheet reads beside the page, as a property sheet docks
       // to the right; the Panel keeps the data Tools that want the Editor's
-      // full width. A Run is read on its own page (ADR-0182), so on a Run Tab
-      // the Panel has no Tool for it and says so.
+      // full width. Run Results use the Panel and the selected Plan operator
+      // is read beside the page, through the same movable Tool Views.
       secondarySidebar: {
-        views: ["properties"],
+        views: ["properties", "planOperator"],
         activeViewId: "properties",
         visible: true,
         requestedSize: DEFAULT_REGION_SIZES.secondarySidebar,
       },
       bottomPanel: {
-        views: ["preview", "physicalEntries", "selectedBytes"],
+        views: ["preview", "physicalEntries", "selectedBytes", "runResults"],
         activeViewId: "preview",
         visible: true,
         requestedSize: DEFAULT_REGION_SIZES.bottomPanel,
@@ -775,7 +775,7 @@ const WORKBENCH_REGION_IDS = [
   "secondarySidebar",
   "bottomPanel",
 ] as const satisfies readonly WorkbenchRegionId[];
-/** Every Tool View the Workbench owns, in their reset order: six since ADR-0182. */
+/** Every Tool View the Workbench owns, in their reset order. */
 export const WORKBENCH_VIEW_IDS = [
   "workspaceExplorer",
   "activeTabOutline",
@@ -783,6 +783,8 @@ export const WORKBENCH_VIEW_IDS = [
   "preview",
   "physicalEntries",
   "selectedBytes",
+  "runResults",
+  "planOperator",
 ] as const satisfies readonly WorkbenchViewId[];
 /**
  * Deterministic order in which column Regions yield space. The Explorer is the
@@ -1227,6 +1229,8 @@ function validateWorkbenchLayoutState(
     preview: 0,
     physicalEntries: 0,
     selectedBytes: 0,
+    runResults: 0,
+    planOperator: 0,
   };
   for (const regionId of WORKBENCH_REGION_IDS) {
     const candidate: unknown = state.regions[regionId];
