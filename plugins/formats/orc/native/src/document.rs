@@ -325,15 +325,17 @@ pub(super) fn open(session: &OrcSession, overview: &DocumentOverviewV1) -> Inspe
             ],
             FILE,
         ),
-        Block::Warnings {
+    ];
+    if !overview.warnings.is_empty() {
+        blocks.push(Block::Warnings {
             items: overview.warnings.clone(),
             tool: Some(BlockTool::Properties),
             icon: None,
             scope: Some("Open Attempt".into()),
             tone: None,
             provenance: None,
-        },
-    ];
+        });
+    }
     if inspection.stripes.len() > WINDOW {
         blocks.insert(2, Block::Warnings {
             items: vec!["The Stripe picture shows the first 100 stripes. The Stripe directory pages through every retained stripe; the Outline follows its shared Session limit.".into()],
