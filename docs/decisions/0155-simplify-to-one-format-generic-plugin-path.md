@@ -5,6 +5,10 @@
 > generic path. It supersedes their continued exclusion only; the V1 removal,
 > architecture and historical body below remain unchanged.
 
+> **Scope update, 2026-10-22:** [ADR-0188](0188-reintroduce-local-delta-and-iceberg-generic-plugins.md)
+> authorizes new local read-only Delta Lake and Iceberg development plugins
+> through the same generic path. The original body remains unchanged.
+
 - **Status:** Accepted on 2026-09-26 by the repository owner after the
   architecture review recorded in the [simplification plan](../SIMPLIFICATION_PLAN.md).
   Execution is staged; each phase records its completion in that plan. This is

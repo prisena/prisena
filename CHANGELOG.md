@@ -5,6 +5,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Approve staged migration of local read-only Delta Lake and Iceberg to the
+  current generic plugin path (ADR-0188). The execution plan separates
+  dependency/source-authority prerequisites, inspection, Preview, Query and
+  native acceptance; this decision adds no implementation or default format.
+
 - Add local read-only Avro OCF through the generic Document and Query/Run
   path: bounded Header/Writer Schema/Block capture, Preview, source-backed SQL
   and stored/decoded Block Bytes. ADR-0187 selects an inventoried checked
