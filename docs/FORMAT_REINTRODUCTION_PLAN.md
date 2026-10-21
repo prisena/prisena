@@ -173,8 +173,8 @@ the next PR. Do not treat the absence of GitHub checks as passing evidence.
   canceled without Results; the next Query returned 3. DELETE was refused.
   With a new unread Session, mutating only the disposable source left Schema
   readable but refused Preview and Query with `sourceChanged (revision)`.
-  Restoring bytes alone did not renew the Session; Open Latest recovered a
-  fresh Revision and returned 3. Light/dark/system appearances passed and
+  After restoring bytes, Open Latest acquired a fresh Revision and Query
+  returned 3. Light/dark/system appearances passed and
   system was restored. Native minimum-window acceptance remains in P4/P7.
 - That pass found an empty Caveats group when row binding succeeded.
   Independently reviewed follow-up `27c0a41d` omits only the empty group,
