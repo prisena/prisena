@@ -117,6 +117,15 @@ Inspection Document each Worker returns. See the
 [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 for why the other formats left the tree.
 
+To open both returning formats beside Parquet in the native development app:
+
+```sh
+PRISENA_BUILD_CONFIG=build-configs/format-development.json bun run dev
+```
+
+Choose the format on Start. Their local development acceptance and current
+limits are recorded in the [execution ledger](docs/FORMAT_REINTRODUCTION_PLAN.md).
+
 ## Requirements
 
 - macOS 26 or newer, with Xcode 26.4 or newer selected by `xcode-select`;

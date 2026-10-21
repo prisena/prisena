@@ -10,7 +10,7 @@ acceptance are recorded separately below.
 
 Add local, read-only ORC and Avro Object Container File plugins through the
 existing generic path. Preserve the default Parquet build. Each format's
-development selection should eventually provide Open, Schema and structure
+development selection now provides Open, Schema and structure
 inspection, bounded Preview, read-only Query and bounded source-byte details.
 Use the current Parquet presentation grammar and shared Tools with each
 format's own subjects and evidence. Generate, remote reading, non-OCF Avro
@@ -31,13 +31,13 @@ pass, then start its dependent slice from the merged main branch.
 | Stage | Deliverable | Completion gate | State |
 | --- | --- | --- | --- |
 | P0 | Scope decision, this plan and current-document routing | Review facts, relative links, immutable ADR bodies and `git diff --check` | Merged [#686](https://github.com/prisena/prisena/pull/686) |
-| P1 | Isolated dependency probes for both formats, exact-cohort read/Query evidence and comparison with archived hardening | Locked probe tests and Clippy; no application dependency or support claim; record any failed capability gate explicitly | Merged [#687](https://github.com/prisena/prisena/pull/687); row-reader admission gated |
+| P1 | Isolated dependency probes for both formats, exact-cohort read/Query evidence and comparison with archived hardening | Locked probe tests and Clippy; no application dependency or support claim; record any failed capability gate explicitly | Merged [#687](https://github.com/prisena/prisena/pull/687); unmodified row readers rejected, checked successors admitted in P3/P6 |
 | P2 | ORC bounded local capture and metadata-only plugin: recognition, Overview, Schema, Stripe/Column/Stream pages and development selection | Parser/extent/budget/cancellation tests; generated/selection/conformance gates; full automated checks and native Open smoke | Merged [#688](https://github.com/prisena/prisena/pull/688) |
 | P3 | ORC bounded Preview and guarded Query through the shared runtime | Type/codec support matrix, source-change and failure tests, exact query results, native Preview/Query/Run smoke | Merged [#689](https://github.com/prisena/prisena/pull/689) |
 | P4 | ORC bounded Stream/index detail and Bytes pages, format marks, complete inspection presentation | Evidence/offset/codec bounds; light/dark/system and minimum-window smoke; native detail and cancellation smoke | Merged [#690](https://github.com/prisena/prisena/pull/690) |
-| P5 | Avro bounded Header/Writer Schema/Block capture and metadata-only plugin, development selection | Framing/sync/varint/schema/budget tests, generated/selection/conformance gates and native Open smoke | Implemented and locally verified with P6; PR pending |
-| P6 | Avro bounded Preview, guarded Query and Block Bytes/detail | Exact/one-smaller codec ceilings, fragmented sync and first-error termination regressions, type support matrix, native Preview/Query/detail smoke | Implemented and locally verified with P5; PR pending |
-| P7 | Both-format acceptance and current-document reconciliation | All selections pass; native acceptance tied to tested commits; default build remains Parquet; all outstanding limitations explicit | Pending P6 |
+| P5 | Avro bounded Header/Writer Schema/Block capture and metadata-only plugin, development selection | Framing/sync/varint/schema/budget tests, generated/selection/conformance gates and native Open smoke | Merged with P6 in [#691](https://github.com/prisena/prisena/pull/691) |
+| P6 | Avro bounded Preview, guarded Query and Block Bytes/detail | Exact/one-smaller codec ceilings, fragmented sync and first-error termination regressions, type support matrix, native Preview/Query/detail smoke | Merged with P5 in [#691](https://github.com/prisena/prisena/pull/691) |
+| P7 | Both-format acceptance and current-document reconciliation | All selections pass; native acceptance tied to tested commits; default build remains Parquet; all outstanding limitations explicit | Complete for local development; evidence and limitations below |
 
 ## Interfaces and page design
 
@@ -308,4 +308,28 @@ the next PR. Do not treat the absence of GitHub checks as passing evidence.
   three actual Workers were ready, System appearance was restored, and the app
   quit through its normal command to retire the remaining Sessions/Workers.
   These are local development checks, not signing/distribution, remote access
-  or default-product promotion. P7 reconciles the merged result next.
+  or default-product promotion.
+
+## Completion on 2026-10-21
+
+P5/P6 merged in [PR #691](https://github.com/prisena/prisena/pull/691) as
+`2247c617`. P7 reconciles that merged tree and the acceptance above; this
+closing change alters documentation only and creates no new native acceptance.
+The approved local development scope is complete: both plugins use the current
+generic Document/Tools/Query path, with real format-owned evidence and no
+frontend module. The existing default selection remains byte-for-byte Parquet.
+
+Use each format's development configuration, or both together:
+
+```sh
+PRISENA_BUILD_CONFIG=build-configs/format-development.json bun run dev
+```
+
+Select the format's button on Start. Local read-only inspection/Preview/Query
+and bounded Bytes are delivered; new Generate, remote reads, table formats,
+non-OCF Avro and default-product promotion remain deferred. Checked-source
+maintenance and all component/type/scan limits remain contractual; metadata
+inspectability does not imply every row mapping is supported. The minimum-size
+checks recorded here are browser presentation checks; native behavior was
+verified in representative windows. A full native size/theme matrix, release
+signing and distribution are outside the recorded acceptance.

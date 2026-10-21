@@ -111,7 +111,10 @@ inspection, bounded Preview and Introspect, read-only SQL and Parquet
 test-data generation. Parquet is the only product format;
 `build-configs/parquet-development.json` adds the Query hold/fail test
 controls, and `build-configs/csv-development.json` adds the development `csv`
-plugin.
+plugin. ORC and Avro OCF have explicit local read-only development selections
+(`orc-development.json`, `avro-development.json`); `format-development.json`
+selects both beside Parquet. Their completed local acceptance and remaining
+limits are in `docs/FORMAT_REINTRODUCTION_PLAN.md`.
 Current architecture and evidence have one entry each: `docs/PRODUCT_MAP.md`
 (capabilities and deferred scope), `docs/ARCHITECTURE.md` (module interfaces
 and lifetime/authority rules), `docs/LOCAL_ACCEPTANCE.md` (the native smoke
