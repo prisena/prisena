@@ -29,9 +29,9 @@ pass, then start its dependent slice from the merged main branch.
 
 | Stage | Deliverable | Completion gate | State |
 | --- | --- | --- | --- |
-| P0 | Scope decision, this plan and current-document routing | Review facts, relative links, immutable ADR bodies and `git diff --check` | In progress |
-| P1 | Isolated dependency probes for both formats, exact-cohort read/Query evidence and comparison with archived hardening | Locked probe tests and Clippy; no application dependency or support claim; record any failed capability gate explicitly | In progress |
-| P2 | ORC bounded local capture and metadata-only plugin: recognition, Overview, Schema, Stripe/Column/Stream pages and development selection | Parser/extent/budget/cancellation tests; generated/selection/conformance gates; full automated checks and native Open smoke | Pending P1 |
+| P0 | Scope decision, this plan and current-document routing | Review facts, relative links, immutable ADR bodies and `git diff --check` | Merged [#686](https://github.com/prisena/prisena/pull/686) |
+| P1 | Isolated dependency probes for both formats, exact-cohort read/Query evidence and comparison with archived hardening | Locked probe tests and Clippy; no application dependency or support claim; record any failed capability gate explicitly | Verified; row-reader admission gated |
+| P2 | ORC bounded local capture and metadata-only plugin: recognition, Overview, Schema, Stripe/Column/Stream pages and development selection | Parser/extent/budget/cancellation tests; generated/selection/conformance gates; full automated checks and native Open smoke | Pending P1; independent of row-decoder admission |
 | P3 | ORC bounded Preview and guarded Query through the shared runtime | Type/codec support matrix, source-change and failure tests, exact query results, native Preview/Query/Run smoke | Pending P2 and decoder-safety gate |
 | P4 | ORC bounded Stream/index detail and Bytes pages, format marks, complete inspection presentation | Evidence/offset/codec bounds; light/dark/system and minimum-window smoke; native detail and cancellation smoke | Pending P3 |
 | P5 | Avro bounded Header/Writer Schema/Block capture and metadata-only plugin, development selection | Framing/sync/varint/schema/budget tests, generated/selection/conformance gates and native Open smoke | Pending P1 and P4 |
@@ -92,7 +92,32 @@ the next PR. Do not treat the absence of GitHub checks as passing evidence.
 ## Execution evidence
 
 - P0 began from `main` at `5dc00b6e` on 2026-10-21. The working tree was clean;
-  no open PR targeted this change. Implementation is not yet present.
+  no open PR targeted this change. [PR #686](https://github.com/prisena/prisena/pull/686)
+  merged as `fbc21426` after local-link/diff checks, exact preservation of the
+  earlier ADR body and independent review. Implementation is not yet present.
 - P1 probes run independently under `spikes/`, outside the Cargo workspace.
-  Exact versions, commands, findings and PR/merge references are added when
-  verified; later stages remain pending until their completion gates pass.
+  [ORC reproduction and source audit](../spikes/orc-reintroduction/README.md)
+  exercise published `orc-rust =0.9.0`; [Avro reproduction and source audit](../spikes/avro-reintroduction/README.md)
+  exercise published `arrow-avro =59.3.0`. Both independent locks preserve every
+  shared Arrow package at 59.3.0 and every DataFusion component at 55.1.0;
+  the application manifest and lock remain unchanged.
+- ORC's three base tests and four Query-feature tests pass, as do format and
+  warnings-denied Clippy checks. The fixture is generated deterministically in
+  memory; SQL uses decoded batches in a `MemTable`, proving type/SQL handoff
+  only. The SQL executable's macOS linker emits a compact-unwind warning;
+  it still executes successfully. Upstream metadata, codec and nested-value
+  allocation paths lack the required checked handoff and resource limits.
+- Avro's eight tests, format and warnings-denied Clippy checks pass, including
+  three test observations that intentionally
+  reproduce unsafe published behavior: fragmented Header sync corruption,
+  accepting a corrupt repeated Block sync marker and a caught short-Snappy
+  panic. Those observations reject the unmodified reader for application
+  input. Codec roundtrips, a small union mapping and in-memory SQL do not
+  establish source-backed provider or native integration.
+- Both probe diffs passed independent source/evidence review with no actionable
+  findings. Their READMEs give exact locked reproduction commands and limits.
+- P2 may implement its own bounded metadata-only parser using public ORC
+  protobuf definitions, initially rejecting encryption and compressed
+  metadata. It must not call the unbounded upstream reader, schema converter
+  or decompressor. P3 and P6 require separate decoder-hardening/source-policy
+  reviews and adversarial bounds tests before Preview/Query admission.
