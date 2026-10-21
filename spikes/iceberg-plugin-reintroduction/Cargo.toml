@@ -1,0 +1,35 @@
+[package]
+name = "iceberg-plugin-reintroduction-spike"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+
+[workspace]
+
+[dependencies]
+async-trait = "0.1"
+bytes = "1"
+datafusion = "=55.1.0"
+futures = "0.3"
+iceberg = { git = "https://github.com/apache/iceberg-rust", rev = "5b82ab99aeaf50bf4f5b3b776ac9cd6380a5f3e3" }
+iceberg-datafusion = { git = "https://github.com/apache/datafusion-iceberg", rev = "b641e5ebe9e92967499ae7e440ba10d7797712df" }
+serde = { version = "1", features = ["derive"] }
+typetag = "0.2"
+
+[dev-dependencies]
+arrow-array = "=59.3.0"
+arrow-schema = "=59.3.0"
+libc = "0.2"
+parquet = { version = "=59.3.0", features = ["arrow"] }
+serde_json = "1"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[profile.dev]
+debug = 0
+incremental = false
+
+[profile.test]
+debug = 0
+incremental = false

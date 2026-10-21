@@ -26,8 +26,8 @@ when a dependency, authority change or decoder warrants separate review.
 
 | Stage | Deliverable | Completion gate | State |
 | --- | --- | --- | --- |
-| P0 | Scope decision, this plan and current-document routing | Facts, links, immutable ADR bodies, independent review, diff check | In progress |
-| P1 | Independent exact-cohort dependency and semantic probes for both formats; historical local feature inventory | Locked tests and strict Clippy; DF55.1/Arrow59.3 graph; real snapshot/deletion/mapping tests; rejected capabilities recorded; application manifests unchanged | Planned |
+| P0 | Scope decision, this plan and current-document routing | Facts, links, immutable ADR bodies, independent review, diff check | Merged [#693](https://github.com/prisena/prisena/pull/693) |
+| P1 | Independent exact-cohort dependency and semantic probes for both formats; historical local feature inventory | Locked tests and strict Clippy; DF55.1/Arrow59.3 graph; real snapshot/deletion/mapping tests; rejected capabilities recorded; application manifests unchanged | Implemented and verified; PR pending |
 | P2 | Generic directory recognition, bounded descriptor-relative member discovery, truthful table summary and confined source-access proof | Generated contracts; no-follow/traversal/FIFO/overflow/cancellation tests; real spawned confined Worker; all affected automated gates and native smoke | Planned |
 | P3 | Delta bounded log/checkpoint capture, immutable Version evidence, metadata-only generic plugin and development selection | Replay/extent/path/budget/source-change tests; paged Documents and real recordings; native Open/navigation | Planned |
 | P4 | Delta snapshot-correct Preview and Query, admitted local detail capabilities | Add/Remove, checkpoints, deletion vectors, mapping, partitions/schema evolution, fresh scans, SQL guard, exact Results/Plan/Profile, cancellation and revision fences; native smoke | Planned |
@@ -128,3 +128,53 @@ or mark this goal complete while a required native gate remains outstanding.
   application. Candidate upstream compatibility is still a probe requirement,
   not an admitted application dependency. No implementation or new native
   acceptance is claimed by P0.
+- P0 merged as `826892e0` in [#693](https://github.com/prisena/prisena/pull/693).
+  Local links and diff checks passed; ADR-0155's original body was compared
+  byte-for-byte. Independent review found missing decision-index routes,
+  corrected before merge. P1 starts from this verified main commit.
+- A disposable forked-process mechanism probe on 2026-10-22 applied the exact
+  current local Worker Seatbelt profile, without source extensions. Delivered
+  file `pread`, directory `fstat` and both Python and libc descriptor-based
+  listing succeeded. Direct and nested member `openat` failed with `EPERM`;
+  no-follow symlink opening failed with `ELOOP`. Unrelated path reads remained
+  denied and the separate allowed scratch control succeeded. This identifies
+  a P2 containment prerequisite; it is not Host/Worker or native acceptance.
+- P1 adds isolated [Delta](../spikes/delta-plugin-reintroduction/README.md) and
+  [Iceberg](../spikes/iceberg-plugin-reintroduction/README.md) probes. Delta
+  uses published `deltalake`/core 1.1.2 and published kernel packages, without
+  Git dependencies. Iceberg uses the official integration's new
+  `apache/datafusion-iceberg` repository at immutable `b641e5eb`, with its
+  matching official core at `5b82ab99`. This is compatibility evidence only;
+  application adoption and any Rust-floor change require a dependency ADR.
+- Both independent locks preserve DataFusion 55.1.0 / Arrow and Parquet
+  59.3.0. Standalone checkers verify Delta's 47 shared package identities and
+  three exact new protobuf helpers, and Iceberg's 46 engine packages plus its
+  two immutable Git identities. Application `Cargo.toml` and `Cargo.lock`
+  remain byte-identical to P0's merged revision.
+- Delta's 13 locked tests pass: real Remove/Add/DV rows and `COUNT(*) = 8`,
+  name/id/nested mapping, schema evolution, partition/stat pruning, V1 and
+  V2/sidecar checkpoints, protocol/catalog/foreign-DV refusals and write
+  denial. Its 66 immutable fixture payloads total 133,757 bytes, with complete
+  file-set, length/hash and no-symlink checks. Independent physical decoding
+  established V1's exact values `[0,0,1,2,3,4,5,6,7,8,9]`; the provider returns
+  that complete vector (11 rows, sum 45). The V2 fixture returns sum 990.
+- Iceberg's seven locked tests pass: v1/v2, explicit historical and empty
+  Snapshots, field-ID rename, position/equality deletes, projection/filter/limit
+  and partition evolution with sequence/partition association. The generated
+  deletion fixture returns exactly `(1,east)` and `(4,west)` through a
+  caller-filled frozen storage inventory. Unknown reads, every mutation
+  method and deserialized authority fail; no default backend participates.
+- Independent review found incomplete Delta fixture-set validation and
+  post-read fixture bounds, corrected before merge. The complete selected
+  inputs and shared engine identities are now checked. Historical local
+  feature inventories explicitly retain CDF/detail and broader malformed-input
+  work for P4/P7. These probes establish neither application source/budget
+  enforcement nor a confined Worker, generic UI or independent-oracle pass.
+- P1 final verification passes for both independent workspaces: rustfmt,
+  locked tests (20 total), all-target warnings-denied Clippy, cohort checkers,
+  local links and diff checks. Independent review confirms the corrected
+  complete fixture inputs and evidence claims, with no remaining actionable
+  findings. macOS emitted the existing large-test-binary compact-unwind linker
+  notice; Delta also reports a transitive `proc-macro-error2` future
+  incompatibility. Both linked test suites execute successfully. Neither
+  notice is suppressed or treated as native acceptance.

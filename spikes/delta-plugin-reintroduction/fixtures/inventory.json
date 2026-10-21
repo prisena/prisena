@@ -1,0 +1,405 @@
+{
+  "archiveCommit": "ba586c9175ae472aae8860a2ce224dc9df6dca9b",
+  "upstreamRepository": "https://github.com/delta-io/delta-rs",
+  "upstreamCommit": "20bdf3c2c62416923fe327bd0e41976627f143ec",
+  "upstreamPrefix": "crates/test/tests/data/",
+  "license": "Apache-2.0",
+  "files": [
+    {
+      "path": "fixtures/checkpoint-v2-table/_delta_log/00000000000000000000.crc",
+      "bytes": 2335,
+      "sha256": "450c25158a73e2ca52e55629167f59ca0e1557be94b6b5c3c9835a77f4db7101",
+      "archivePath": "test-data/delta/checkpoint-v2-table/_delta_log/00000000000000000000.crc"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/_delta_log/00000000000000000000.json",
+      "bytes": 1402,
+      "sha256": "974c97a65a54c952719e7ad83012db9b345ef877367a437977b8b7d48ec2020b",
+      "archivePath": "test-data/delta/checkpoint-v2-table/_delta_log/00000000000000000000.json"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/_delta_log/00000000000000000001.crc",
+      "bytes": 2363,
+      "sha256": "949b2a1ded598a8946c267327dbb2a95a090e9a0d384e33fd761e292179694e3",
+      "archivePath": "test-data/delta/checkpoint-v2-table/_delta_log/00000000000000000001.crc"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/_delta_log/00000000000000000001.json",
+      "bytes": 1845,
+      "sha256": "6feb6dca516f9b755e0d4635b00413118c36e3a81b519aa3cd43413ac5376888",
+      "archivePath": "test-data/delta/checkpoint-v2-table/_delta_log/00000000000000000001.json"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/_delta_log/00000000000000000002.crc",
+      "bytes": 2363,
+      "sha256": "b58096a01d480fdbbe0da9c22a25a7de3613ec53acd94bc7826f86149155a35e",
+      "archivePath": "test-data/delta/checkpoint-v2-table/_delta_log/00000000000000000002.crc"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/_delta_log/00000000000000000002.json",
+      "bytes": 1849,
+      "sha256": "70a60a951fa704edce5a7133edeb9b0f0cc8c0540a6846b394390c461a38e459",
+      "archivePath": "test-data/delta/checkpoint-v2-table/_delta_log/00000000000000000002.json"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/_delta_log/00000000000000000003.crc",
+      "bytes": 2363,
+      "sha256": "233a485f810a1e2a5eeded25fcd02130b23cfd617e5c347287ee2847121d944f",
+      "archivePath": "test-data/delta/checkpoint-v2-table/_delta_log/00000000000000000003.crc"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/_delta_log/00000000000000000003.json",
+      "bytes": 1846,
+      "sha256": "cd272eabf8e5663cd74dcd08e88ded92ad9365542fd3a0d9df1d7dc78898757b",
+      "archivePath": "test-data/delta/checkpoint-v2-table/_delta_log/00000000000000000003.json"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/_delta_log/00000000000000000004.crc",
+      "bytes": 2363,
+      "sha256": "e5636f16d1a43444935f78618cf32440fa6cec9b2c6b7cda1df9c45166337e28",
+      "archivePath": "test-data/delta/checkpoint-v2-table/_delta_log/00000000000000000004.crc"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/_delta_log/00000000000000000004.json",
+      "bytes": 1849,
+      "sha256": "d5643fe6a82a3dd5a127424aa68b64a36ad358504cbfa17d952a90b78c2e95c2",
+      "archivePath": "test-data/delta/checkpoint-v2-table/_delta_log/00000000000000000004.json"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/_delta_log/00000000000000000005.crc",
+      "bytes": 4746,
+      "sha256": "f7cefa876e764c6e1a5d23ebdd249b57686151443e9469ea60c8d6b065b65da3",
+      "archivePath": "test-data/delta/checkpoint-v2-table/_delta_log/00000000000000000005.crc"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/_delta_log/00000000000000000005.json",
+      "bytes": 1140,
+      "sha256": "bc2633b94c9916d9cc4d82bebdf1d87f939ea1f6ff5591097ea41eca9ca08cb7",
+      "archivePath": "test-data/delta/checkpoint-v2-table/_delta_log/00000000000000000005.json"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/_delta_log/00000000000000000006.checkpoint.f5ee283b-37c7-46af-b64c-8f77c6a5c43a.json",
+      "bytes": 5460,
+      "sha256": "0059fe6df2984686d2e4dad6a855b225f4d52e78a385b682bd73bed2987ba2fc",
+      "archivePath": "test-data/delta/checkpoint-v2-table/_delta_log/00000000000000000006.checkpoint.f5ee283b-37c7-46af-b64c-8f77c6a5c43a.json"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/_delta_log/00000000000000000006.crc",
+      "bytes": 2394,
+      "sha256": "8cc848f5b29c35dc2102384cecb84c556007f958fcaece102c9546e894c17ad9",
+      "archivePath": "test-data/delta/checkpoint-v2-table/_delta_log/00000000000000000006.crc"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/_delta_log/00000000000000000006.json",
+      "bytes": 1877,
+      "sha256": "4de52d8f454a0b92f585094e53e068b61da3892e70c1567fbc0886606b09f001",
+      "archivePath": "test-data/delta/checkpoint-v2-table/_delta_log/00000000000000000006.json"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/_delta_log/00000000000000000007.crc",
+      "bytes": 2394,
+      "sha256": "30e193be1dd52cae13048b239477da99ab9c650f95e8299d0cc4eb150c21e83f",
+      "archivePath": "test-data/delta/checkpoint-v2-table/_delta_log/00000000000000000007.crc"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/_delta_log/00000000000000000007.json",
+      "bytes": 1880,
+      "sha256": "75a288b2856b84199fa2f97147d8470ecd0ef70094921f779e502fdc59fa2219",
+      "archivePath": "test-data/delta/checkpoint-v2-table/_delta_log/00000000000000000007.json"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/_delta_log/00000000000000000008.checkpoint.e5ac4dc4-be27-4106-8a55-609707487f83.json",
+      "bytes": 5460,
+      "sha256": "2f8d6c9bd788aaa20359f97af57d513faaa59fbbfd7ab33a1fd7f4ac674e8356",
+      "archivePath": "test-data/delta/checkpoint-v2-table/_delta_log/00000000000000000008.checkpoint.e5ac4dc4-be27-4106-8a55-609707487f83.json"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/_delta_log/00000000000000000008.crc",
+      "bytes": 2394,
+      "sha256": "f2bc89a0ab9fe2308fa6bdb246b8f835f22a645607c86900e130b038330ee1bb",
+      "archivePath": "test-data/delta/checkpoint-v2-table/_delta_log/00000000000000000008.crc"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/_delta_log/00000000000000000008.json",
+      "bytes": 1877,
+      "sha256": "e0c63343f870d60081b04890e22bbbd1c6f8a672c9d6d228decfd0a139c6477b",
+      "archivePath": "test-data/delta/checkpoint-v2-table/_delta_log/00000000000000000008.json"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/_delta_log/00000000000000000009.crc",
+      "bytes": 2394,
+      "sha256": "2de1dcc665d463d89402bf6f1a106079880cb8b34a681867240c35f5a3a25b5c",
+      "archivePath": "test-data/delta/checkpoint-v2-table/_delta_log/00000000000000000009.crc"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/_delta_log/00000000000000000009.json",
+      "bytes": 1880,
+      "sha256": "6b934ddbeb0f8a76710536ec65cbf2a96b2ee765ab1039a947ad1cee5fbf7c46",
+      "archivePath": "test-data/delta/checkpoint-v2-table/_delta_log/00000000000000000009.json"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/_delta_log/_autostats/00000000000000000007.0000000000.stats.json",
+      "bytes": 2427,
+      "sha256": "7665ba2839741f7e3e393aa2339df39652fd33c9ab94297b2e5f16fc1ebdc2c5",
+      "archivePath": "test-data/delta/checkpoint-v2-table/_delta_log/_autostats/00000000000000000007.0000000000.stats.json"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/_delta_log/_last_checkpoint",
+      "bytes": 5744,
+      "sha256": "437492989293ae194d9bf9318e1351dcccb63338e39969a14e6f4ae8d7dd80c7",
+      "archivePath": "test-data/delta/checkpoint-v2-table/_delta_log/_last_checkpoint"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/_delta_log/_sidecars/00000000000000000006.checkpoint.0000000001.0000000001.1a1516f4-8a39-48f0-9ccd-cc3790d824c7.parquet",
+      "bytes": 14740,
+      "sha256": "2933abbaf4a5d5889f0df42f80df8a96518f092a4789c7a0a2b82e512030ad89",
+      "archivePath": "test-data/delta/checkpoint-v2-table/_delta_log/_sidecars/00000000000000000006.checkpoint.0000000001.0000000001.1a1516f4-8a39-48f0-9ccd-cc3790d824c7.parquet"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/_delta_log/_sidecars/00000000000000000008.checkpoint.0000000001.0000000001.d55fb2cb-b8d3-4362-8572-c52142a9da1f.parquet",
+      "bytes": 14972,
+      "sha256": "7e90e80541ae811d80a3d6df3927aa5166793d45aecbd72f407c6a34977a705f",
+      "archivePath": "test-data/delta/checkpoint-v2-table/_delta_log/_sidecars/00000000000000000008.checkpoint.0000000001.0000000001.d55fb2cb-b8d3-4362-8572-c52142a9da1f.parquet"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/part-00000-247edc12-0eb3-44dc-9d39-42b50dbe6a6b.c000.snappy.parquet",
+      "bytes": 1046,
+      "sha256": "4c3152474a8f543038365353cd03212ba0a40a993db30ade84bbc871840ca3ba",
+      "archivePath": "test-data/delta/checkpoint-v2-table/part-00000-247edc12-0eb3-44dc-9d39-42b50dbe6a6b.c000.snappy.parquet"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/part-00000-33e5a956-7506-43d8-bc29-e913eaeb2b73.c000.snappy.parquet",
+      "bytes": 1045,
+      "sha256": "8d5100436bdd402d1ca2ce76625d0d7f7ed12eb15f77cb4848101d4df2ab1772",
+      "archivePath": "test-data/delta/checkpoint-v2-table/part-00000-33e5a956-7506-43d8-bc29-e913eaeb2b73.c000.snappy.parquet"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/part-00000-67938f71-2df1-4c48-ae22-619e370ae0f7.c000.snappy.parquet",
+      "bytes": 1186,
+      "sha256": "c335639a0313aa49c484237eef7a0744309ed372a0627716dbfbb5c436b8a382",
+      "archivePath": "test-data/delta/checkpoint-v2-table/part-00000-67938f71-2df1-4c48-ae22-619e370ae0f7.c000.snappy.parquet"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/part-00000-d10840b2-087e-4acd-b04e-03819588915d.c000.snappy.parquet",
+      "bytes": 1046,
+      "sha256": "7c8146a3c5a661fa72b3643d5f727d458b18a9d4c0fc820c426b64aabeab2809",
+      "archivePath": "test-data/delta/checkpoint-v2-table/part-00000-d10840b2-087e-4acd-b04e-03819588915d.c000.snappy.parquet"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/part-00000-dd0343ab-5277-4dc4-a8eb-4335e15a34d2.c000.snappy.parquet",
+      "bytes": 1044,
+      "sha256": "82ace827c14c6bed9a85e7069dc8f41d18e7329b40f411f3669336b8bb1b02c6",
+      "archivePath": "test-data/delta/checkpoint-v2-table/part-00000-dd0343ab-5277-4dc4-a8eb-4335e15a34d2.c000.snappy.parquet"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/part-00000-e8007055-c633-4323-84a9-db81e7493036.c000.snappy.parquet",
+      "bytes": 1186,
+      "sha256": "c772281e88f5c97883b2b32214c0e04265b23eae29b53605f196ab9783772345",
+      "archivePath": "test-data/delta/checkpoint-v2-table/part-00000-e8007055-c633-4323-84a9-db81e7493036.c000.snappy.parquet"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/part-00000-e9391801-c9e9-4314-95a9-b09261a5fb96.c000.snappy.parquet",
+      "bytes": 1185,
+      "sha256": "decff5affa69f522c85da8b5a4516e215836df17da5ba77fd3643548398c50cc",
+      "archivePath": "test-data/delta/checkpoint-v2-table/part-00000-e9391801-c9e9-4314-95a9-b09261a5fb96.c000.snappy.parquet"
+    },
+    {
+      "path": "fixtures/checkpoint-v2-table/part-00000-fb0df8bb-10ec-48a7-8c4a-f0d38c6b26ae.c000.snappy.parquet",
+      "bytes": 1186,
+      "sha256": "72f50e532061febb45389bc6cfd466e891a24d62c5cc854ad69b2c673c308a5c",
+      "archivePath": "test-data/delta/checkpoint-v2-table/part-00000-fb0df8bb-10ec-48a7-8c4a-f0d38c6b26ae.c000.snappy.parquet"
+    },
+    {
+      "path": "fixtures/simple_table_with_checkpoint/_delta_log/00000000000000000000.json",
+      "bytes": 752,
+      "sha256": "2aeed3abdb4785186ddf85dd3bf99ea2d198717ce675b80de24b3e514e654d8d",
+      "archivePath": "test-data/delta/simple_table_with_checkpoint/_delta_log/00000000000000000000.json"
+    },
+    {
+      "path": "fixtures/simple_table_with_checkpoint/_delta_log/00000000000000000001.json",
+      "bytes": 408,
+      "sha256": "527ac0892432db17493e4305e673c723aad25cd5a93da19bb41b78b0db077639",
+      "archivePath": "test-data/delta/simple_table_with_checkpoint/_delta_log/00000000000000000001.json"
+    },
+    {
+      "path": "fixtures/simple_table_with_checkpoint/_delta_log/00000000000000000002.json",
+      "bytes": 408,
+      "sha256": "2772d01baacd169b8fc9a8e56cc7c1d9f8c79451b74905226a46d33169f40562",
+      "archivePath": "test-data/delta/simple_table_with_checkpoint/_delta_log/00000000000000000002.json"
+    },
+    {
+      "path": "fixtures/simple_table_with_checkpoint/_delta_log/00000000000000000003.json",
+      "bytes": 408,
+      "sha256": "80dfc37282ff981f4f57350e8649edb4a75a42031ee839f5c03f389184a3a9e5",
+      "archivePath": "test-data/delta/simple_table_with_checkpoint/_delta_log/00000000000000000003.json"
+    },
+    {
+      "path": "fixtures/simple_table_with_checkpoint/_delta_log/00000000000000000004.json",
+      "bytes": 408,
+      "sha256": "819b7d65b5072c03aeb800becedd7f020d7504db49c0af9bfbf9ce052ec80785",
+      "archivePath": "test-data/delta/simple_table_with_checkpoint/_delta_log/00000000000000000004.json"
+    },
+    {
+      "path": "fixtures/simple_table_with_checkpoint/_delta_log/00000000000000000005.json",
+      "bytes": 408,
+      "sha256": "557b25cbdcb44cce4e50160401e21309aae82935b39b86f68cb783f95d3779d9",
+      "archivePath": "test-data/delta/simple_table_with_checkpoint/_delta_log/00000000000000000005.json"
+    },
+    {
+      "path": "fixtures/simple_table_with_checkpoint/_delta_log/00000000000000000006.json",
+      "bytes": 408,
+      "sha256": "6ae4ff76bed74573c0871326e298ef693d82f773456643db062639e74cf2c46c",
+      "archivePath": "test-data/delta/simple_table_with_checkpoint/_delta_log/00000000000000000006.json"
+    },
+    {
+      "path": "fixtures/simple_table_with_checkpoint/_delta_log/00000000000000000007.json",
+      "bytes": 408,
+      "sha256": "7250afa6476458552573df55b03636f98815d5280f511942f4415f2ccaafc0e8",
+      "archivePath": "test-data/delta/simple_table_with_checkpoint/_delta_log/00000000000000000007.json"
+    },
+    {
+      "path": "fixtures/simple_table_with_checkpoint/_delta_log/00000000000000000008.json",
+      "bytes": 408,
+      "sha256": "1873f78f54d31235b20f4a59ab1f252ba081783ae09e7858cf2a80d8a8501740",
+      "archivePath": "test-data/delta/simple_table_with_checkpoint/_delta_log/00000000000000000008.json"
+    },
+    {
+      "path": "fixtures/simple_table_with_checkpoint/_delta_log/00000000000000000009.json",
+      "bytes": 408,
+      "sha256": "abe41866c1859d2ff36c713eac43f46afadb8f746d421d2222e71b07f2333763",
+      "archivePath": "test-data/delta/simple_table_with_checkpoint/_delta_log/00000000000000000009.json"
+    },
+    {
+      "path": "fixtures/simple_table_with_checkpoint/_delta_log/00000000000000000010.checkpoint.parquet",
+      "bytes": 11088,
+      "sha256": "b7be7b2614c6b8fd13facd17f4e9f6c936f5a3abdc19da68e46d1b599987bd11",
+      "archivePath": "test-data/delta/simple_table_with_checkpoint/_delta_log/00000000000000000010.checkpoint.parquet"
+    },
+    {
+      "path": "fixtures/simple_table_with_checkpoint/_delta_log/00000000000000000010.json",
+      "bytes": 408,
+      "sha256": "365227e44731b401845150892f858e05245df32c7ff6441c692a8b46292dabce",
+      "archivePath": "test-data/delta/simple_table_with_checkpoint/_delta_log/00000000000000000010.json"
+    },
+    {
+      "path": "fixtures/simple_table_with_checkpoint/_delta_log/_last_checkpoint",
+      "bytes": 25,
+      "sha256": "4c7de4de96e7ae9428f4c5d50805f5506641dffb13bc99bf8210719c2c09ad42",
+      "archivePath": "test-data/delta/simple_table_with_checkpoint/_delta_log/_last_checkpoint"
+    },
+    {
+      "path": "fixtures/simple_table_with_checkpoint/part-00000-136c36f5-639d-4e95-bb0f-15cde3fb14eb-c000.snappy.parquet",
+      "bytes": 442,
+      "sha256": "c176b2e4754df1dc42915444804b9dd547e14b8d8aeca77a0460d8fe26c01354",
+      "archivePath": "test-data/delta/simple_table_with_checkpoint/part-00000-136c36f5-639d-4e95-bb0f-15cde3fb14eb-c000.snappy.parquet"
+    },
+    {
+      "path": "fixtures/simple_table_with_checkpoint/part-00000-1abe25d3-0da6-46c5-98c1-7a69872fd797-c000.snappy.parquet",
+      "bytes": 442,
+      "sha256": "83644825d44f0798237c41fa4f4c89e6e684a6236c49c80c33b75681a669276d",
+      "archivePath": "test-data/delta/simple_table_with_checkpoint/part-00000-1abe25d3-0da6-46c5-98c1-7a69872fd797-c000.snappy.parquet"
+    },
+    {
+      "path": "fixtures/simple_table_with_checkpoint/part-00000-3810fbe0-9892-431d-bcfd-7de5788dfe8d-c000.snappy.parquet",
+      "bytes": 442,
+      "sha256": "972594209a181576c53588e0e9169386600e8cc52cbed18ae8a662230309ed83",
+      "archivePath": "test-data/delta/simple_table_with_checkpoint/part-00000-3810fbe0-9892-431d-bcfd-7de5788dfe8d-c000.snappy.parquet"
+    },
+    {
+      "path": "fixtures/simple_table_with_checkpoint/part-00000-3fa65c69-4e55-4b18-a195-5f1ae583e553-c000.snappy.parquet",
+      "bytes": 442,
+      "sha256": "205d3a4f1fb1a84136d67c06915ee94e1543998024e81da7b9bd2788e536cd3e",
+      "archivePath": "test-data/delta/simple_table_with_checkpoint/part-00000-3fa65c69-4e55-4b18-a195-5f1ae583e553-c000.snappy.parquet"
+    },
+    {
+      "path": "fixtures/simple_table_with_checkpoint/part-00000-72ecc4d6-2e44-4df4-99e6-23f1ac2b7b7c-c000.snappy.parquet",
+      "bytes": 442,
+      "sha256": "9e94339c378ccbc2045a958266e6ae26e83785b75b87e5a5aefded953825b3fe",
+      "archivePath": "test-data/delta/simple_table_with_checkpoint/part-00000-72ecc4d6-2e44-4df4-99e6-23f1ac2b7b7c-c000.snappy.parquet"
+    },
+    {
+      "path": "fixtures/simple_table_with_checkpoint/part-00000-7d239c98-d74b-4b02-b3f6-9f256992c633-c000.snappy.parquet",
+      "bytes": 442,
+      "sha256": "ea78b92b0140c5bca4a55346e24d20e909b1015c49371c0c89422af3f55a6ae6",
+      "archivePath": "test-data/delta/simple_table_with_checkpoint/part-00000-7d239c98-d74b-4b02-b3f6-9f256992c633-c000.snappy.parquet"
+    },
+    {
+      "path": "fixtures/simple_table_with_checkpoint/part-00000-8e7dc8c1-337b-40b8-a411-46d4295da531-c000.snappy.parquet",
+      "bytes": 442,
+      "sha256": "bbc2abf288efec91616f746aef4f7c9f564c5877174adce311a65514a69be6f4",
+      "archivePath": "test-data/delta/simple_table_with_checkpoint/part-00000-8e7dc8c1-337b-40b8-a411-46d4295da531-c000.snappy.parquet"
+    },
+    {
+      "path": "fixtures/simple_table_with_checkpoint/part-00000-9afd9224-729f-4420-a05e-8032113a6568-c000.snappy.parquet",
+      "bytes": 442,
+      "sha256": "29635fa659c33483c0b6ab998783d10c5ed0d9cc8589a96b1e22a8077d20b98d",
+      "archivePath": "test-data/delta/simple_table_with_checkpoint/part-00000-9afd9224-729f-4420-a05e-8032113a6568-c000.snappy.parquet"
+    },
+    {
+      "path": "fixtures/simple_table_with_checkpoint/part-00000-e93060ad-9c8c-4170-a9da-7c6f53f6406b-c000.snappy.parquet",
+      "bytes": 442,
+      "sha256": "c2b9f42646ad5aa755c4c9128f91727ecccd3a36befe5ffe5d111c71c8d8c7c7",
+      "archivePath": "test-data/delta/simple_table_with_checkpoint/part-00000-e93060ad-9c8c-4170-a9da-7c6f53f6406b-c000.snappy.parquet"
+    },
+    {
+      "path": "fixtures/simple_table_with_checkpoint/part-00000-e9c6df9a-e585-4c70-bc1f-de9bd8ae025b-c000.snappy.parquet",
+      "bytes": 442,
+      "sha256": "11afc1014e414e9aa81800310aaecc0d8338466d3fa2f2017c5b04c411537126",
+      "archivePath": "test-data/delta/simple_table_with_checkpoint/part-00000-e9c6df9a-e585-4c70-bc1f-de9bd8ae025b-c000.snappy.parquet"
+    },
+    {
+      "path": "fixtures/simple_table_with_checkpoint/part-00000-f0e955c5-a1e3-4eec-834e-dcc098fc9005-c000.snappy.parquet",
+      "bytes": 442,
+      "sha256": "972594209a181576c53588e0e9169386600e8cc52cbed18ae8a662230309ed83",
+      "archivePath": "test-data/delta/simple_table_with_checkpoint/part-00000-f0e955c5-a1e3-4eec-834e-dcc098fc9005-c000.snappy.parquet"
+    },
+    {
+      "path": "fixtures/table-with-dv-small/_delta_log/00000000000000000000.json",
+      "bytes": 1295,
+      "sha256": "a0186fcb3120e1fe3f26e414588cac5e77209f9a1af70afedf2ba538c1d9b73c",
+      "archivePath": "test-data/delta/table-with-dv-small/_delta_log/00000000000000000000.json"
+    },
+    {
+      "path": "fixtures/table-with-dv-small/_delta_log/00000000000000000001.json",
+      "bytes": 1590,
+      "sha256": "ad163502bb8c3963712d21e459c8cf88d138fa9b10c032f43177ec279971fb0a",
+      "archivePath": "test-data/delta/table-with-dv-small/_delta_log/00000000000000000001.json"
+    },
+    {
+      "path": "fixtures/table-with-dv-small/deletion_vector_61d16c75-6994-46b7-a15b-8b538852e50e.bin",
+      "bytes": 45,
+      "sha256": "980a33e97cc99d3eae91af97ff302c0c99c37883662951fd02ce9dc8e0ca7d79",
+      "archivePath": "test-data/delta/table-with-dv-small/deletion_vector_61d16c75-6994-46b7-a15b-8b538852e50e.bin"
+    },
+    {
+      "path": "fixtures/table-with-dv-small/part-00000-fae5310a-a37d-4e51-827b-c3d5516560ca-c000.snappy.parquet",
+      "bytes": 635,
+      "sha256": "0dc5be52021598ff614c4882e64e1e556fd0f6d4f0592f5f612128b9447c3c29",
+      "archivePath": "test-data/delta/table-with-dv-small/part-00000-fae5310a-a37d-4e51-827b-c3d5516560ca-c000.snappy.parquet"
+    },
+    {
+      "path": "fixtures/table_with_column_mapping/8v/part-00001-69b4a452-aeac-4ffa-bf5c-a0c2833d05eb.c000.zstd.parquet",
+      "bytes": 810,
+      "sha256": "09c7c4e264bee3c3a47b691948191d2bc38f120b23ce94db3828ed455593b636",
+      "archivePath": "test-data/delta/table_with_column_mapping/8v/part-00001-69b4a452-aeac-4ffa-bf5c-a0c2833d05eb.c000.zstd.parquet"
+    },
+    {
+      "path": "fixtures/table_with_column_mapping/BH/part-00000-4d6e745c-8e04-48d9-aa60-438228358f1a.c000.zstd.parquet",
+      "bytes": 890,
+      "sha256": "dadee81445d6346581f92324f50d5f0a00975f5813f1681e1d22a408f0715de6",
+      "archivePath": "test-data/delta/table_with_column_mapping/BH/part-00000-4d6e745c-8e04-48d9-aa60-438228358f1a.c000.zstd.parquet"
+    },
+    {
+      "path": "fixtures/table_with_column_mapping/_delta_log/00000000000000000000.crc",
+      "bytes": 3671,
+      "sha256": "40c09ce0c5fa208901aa58a6c033549c9f0d491e255f6f15ced6f93dedda2a20",
+      "archivePath": "test-data/delta/table_with_column_mapping/_delta_log/00000000000000000000.crc"
+    },
+    {
+      "path": "fixtures/table_with_column_mapping/_delta_log/00000000000000000000.json",
+      "bytes": 2733,
+      "sha256": "ffeadfcb38a72dc2194e1ef5248b5995b1c2e89e4d45c926bca04f27ef5e6282",
+      "archivePath": "test-data/delta/table_with_column_mapping/_delta_log/00000000000000000000.json"
+    }
+  ]
+}
