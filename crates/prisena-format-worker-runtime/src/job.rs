@@ -6129,6 +6129,7 @@ mod tests {
                         canonical_path: path.as_os_str().as_bytes().to_vec(),
                         canonical_metadata_path: Vec::new(),
                         descriptor_ticket: Some(deliver(&path)),
+                        sandbox_extension: None,
                     })),
                 }
             }),

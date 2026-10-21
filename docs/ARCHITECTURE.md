@@ -1258,6 +1258,22 @@ retaining bounded rows and batches; its plan phases and metrics are its Run
 Evidence segment's, bounded by the per-Run budget. Counts, captured collections
 and unavailable/truncated evidence stay distinct.
 
+Directory-backed local source mechanics additionally hold a source-lifetime
+read-only sandbox extension for the exact accepted root (ADR-0189). The Host
+couples descriptor and token preparation and checks their path/device/inode
+binding around issuance; the Worker performs bounded no-follow member opens
+and complete immediate-directory listing through the delivered FD. Directory
+observations are not table Revisions: each returning table plugin must bind
+its format-native Version/Snapshot and exact member closure. Recognition,
+metadata selection and table adapters remain separate migration stages.
+The native immediate-listing helper caps raw work at 16,384 entries including
+dot entries, retained entry/name capacity at 4 MiB, UTF-8 names at 255 bytes,
+relative depth at 32 and relative paths at 4,096 bytes. Callers can narrow
+these fixed ceilings. It uses an independent directory offset, exact
+cancellation/deadline checkpoints and before/after directory witnesses,
+returning a complete listing or failure. No iterator/cursor crosses a native
+or WebView boundary, and this is no table-wide or process RSS allowance.
+
 Source paths enter through native pickers or authorized discovery. The frontend
 submits scoped references and structural intent, not replacement paths, object
 keys or byte offsets. The Host owns Connections and engine-free S3 discovery;
@@ -1337,7 +1353,8 @@ positions.
 The trust model remains one trusted local user. The build identity, scoped
 commands, read-only SQL and process separation do not revoke copied
 credentials. Worker processes are confined by a Seatbelt profile (ADR-0167):
-a compromised decoder reads only the descriptors its Worker holds, writes only
+a compromised decoder reads the descriptors and currently granted read-only
+table-root subtrees its Worker holds, writes only
 its scratch directory and a granted output directory, and reaches the network
 only in a remote-reading plugin; the Host is not confined. Worker source reads and
 generation writes are descriptor-bound, but Workspace discovery remains
@@ -1347,6 +1364,15 @@ separate unfinished work. [Security Policy](../SECURITY.md) records
 threat-model and release gates. Bounded wire payloads and ownership accounts
 are not an aggregate RSS, disk-use, universal local scan-byte or
 whole-application memory ceiling.
+
+Read-only table extensions cover a subtree at process scope, rather than only
+the format's frozen inventory or one Session. Source release explicitly drops
+its extension and fences subsequent work/publication, but cannot recall an
+already opened FD or copied bytes; overlapping root grants can still permit
+process-wide access. The private token is redacted from native Debug and never
+crosses the WebView. Path-based extension issuance retains a non-atomic rename
+race despite before/after root identity checks. These limits and the confined
+proof are owned by [ADR-0189](decisions/0189-grant-local-table-roots-read-only-worker-extensions.md).
 
 ## What is not current
 

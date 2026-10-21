@@ -302,6 +302,13 @@ and sandbox extension ([ADR-0167](decisions/0167-confine-each-worker-process-wit
 joined v3 before any release. The control-message budget of 2026-10-04
 ([plugin guide](PLUGINS.md#the-job-channel)) changed contract bounds and the
 operation contract's semantic revisions, not the descriptor, so it stayed v3.
+
+Local table-root read-only extensions
+([ADR-0189](decisions/0189-grant-local-table-roots-read-only-worker-extensions.md))
+add the private `LocalSourceAuthority.sandbox_extension` token and re-pin the
+protobuf descriptor. The exact build identity changes and paired Host/Worker
+rebuilds are required; protocol remains v3. Standalone file grants still carry
+only their delivered descriptor and must not carry a source-tree token.
 The subsequent executor/scheduling implementation upgrades the existing
 scheduling semantic revision to v2 (Window rotation within each class), and
 the SDK's Query settings profile to `settings.datafusion.<format>.v2` for the

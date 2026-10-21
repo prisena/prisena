@@ -108,6 +108,22 @@ bun run worker:build
 cargo test -p prisena-default-worker --lib spawned_worker -- --ignored
 ```
 
+The table-source prerequisite of ADR-0189 additionally has an ignored native
+runtime mechanism proof:
+
+```sh
+cargo test -p prisena-format-worker-runtime --locked confined_source_tree_mechanism -- --ignored --nocapture
+```
+
+Run it on macOS outside an enclosing sandbox that denies `sandbox_init`.
+It re-executes a confined child, uses the production descriptor inbox/source
+decode/listing/member helpers, and issues fixture tokens directly in its
+test-only parent. It checks read-only subtree access, raw write/outside denial,
+limits, release and existing-FD behavior. This is separate from full Host
+admission and from Delta/Iceberg GUI or semantic acceptance; those need real
+plugins in their later stages. Record completed runs in the
+[table-format ledger](TABLE_FORMAT_PLUGIN_PLAN.md), with their tested commits.
+
 ## Native smoke
 
 This is the current retest checklist for bridge/backend changes, not a

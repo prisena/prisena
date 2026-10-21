@@ -441,6 +441,7 @@ impl Hosted {
                 canonical_path: path.as_os_str().as_bytes().to_vec(),
                 canonical_metadata_path: Vec::new(),
                 descriptor_ticket: Some(ticket),
+                sandbox_extension: None,
             }),
         )
     }
@@ -902,6 +903,7 @@ fn a_rejected_submit_answers_its_status_and_keeps_the_channel() {
             canonical_path: b"/nonexistent".to_vec(),
             canonical_metadata_path: Vec::new(),
             descriptor_ticket: Some("0".repeat(32)),
+            sandbox_extension: None,
         }),
     );
     assert_eq!(

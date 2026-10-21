@@ -8,7 +8,7 @@ use std::{
 // The descriptor is part of the Host/Worker operation contract. This is the
 // descriptor produced by the reference protoc 33.4 for format_worker.proto.
 const EXPECTED_DESCRIPTOR_SHA256: &str =
-    "6c3dcf2099d1efaff442ccc8f29a987b354e14187007ce65f50ada7a7f587f0f";
+    "468d090cc4d262f300832f3f5f276a5eadee880d82d13b7c00b9fd54d920a76d";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-env-changed=PROTOC");
@@ -26,6 +26,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     println!("cargo:rerun-if-changed=proto/format_worker.proto");
     tonic_prost_build::configure()
+        .skip_debug([".prisena.format_worker.v2.LocalSourceAuthority"])
         .boxed(".prisena.format_worker.v2.SourceAuthority.scope.remote")
         .boxed(".prisena.format_worker.v2.JobRequest.body.submit")
         .boxed(".prisena.format_worker.v2.JobEvent.event.snapshot")

@@ -27,8 +27,8 @@ when a dependency, authority change or decoder warrants separate review.
 | Stage | Deliverable | Completion gate | State |
 | --- | --- | --- | --- |
 | P0 | Scope decision, this plan and current-document routing | Facts, links, immutable ADR bodies, independent review, diff check | Merged [#693](https://github.com/prisena/prisena/pull/693) |
-| P1 | Independent exact-cohort dependency and semantic probes for both formats; historical local feature inventory | Locked tests and strict Clippy; DF55.1/Arrow59.3 graph; real snapshot/deletion/mapping tests; rejected capabilities recorded; application manifests unchanged | Implemented and verified; PR pending |
-| P2 | Generic directory recognition, bounded descriptor-relative member discovery, truthful table summary and confined source-access proof | Generated contracts; no-follow/traversal/FIFO/overflow/cancellation tests; real spawned confined Worker; all affected automated gates and native smoke | Planned |
+| P1 | Independent exact-cohort dependency and semantic probes for both formats; historical local feature inventory | Locked tests and strict Clippy; DF55.1/Arrow59.3 graph; real snapshot/deletion/mapping tests; rejected capabilities recorded; application manifests unchanged | Merged [#694](https://github.com/prisena/prisena/pull/694) |
+| P2 | Generic directory recognition, bounded descriptor-relative member discovery, truthful table summary and confined source-access proof | Generated contracts; no-follow/traversal/FIFO/overflow/cancellation tests; real spawned confined Worker; all affected automated gates and native smoke | P2a source authority in progress; remaining slices below |
 | P3 | Delta bounded log/checkpoint capture, immutable Version evidence, metadata-only generic plugin and development selection | Replay/extent/path/budget/source-change tests; paged Documents and real recordings; native Open/navigation | Planned |
 | P4 | Delta snapshot-correct Preview and Query, admitted local detail capabilities | Add/Remove, checkpoints, deletion vectors, mapping, partitions/schema evolution, fresh scans, SQL guard, exact Results/Plan/Profile, cancellation and revision fences; native smoke | Planned |
 | P5 | Iceberg bounded metadata/manifest capture, immutable Snapshot evidence, metadata-only generic plugin and selection | Snapshot/schema/spec IDs, manifests/entries/statuses, metrics/deletes/path/budget tests; real recordings and native Open/navigation | Planned |
@@ -37,6 +37,12 @@ when a dependency, authority change or decoder warrants separate review.
 | P8 | Combined selection, full acceptance and documentation closeout | All automated selections; confined/native workflow at recorded commits; Parquet regression; clean diff and explicit remaining limits | Planned |
 
 ## P1 questions and evidence
+
+P2 is split into reviewable prerequisite slices: P2a source-lifetime read-only
+extensions and bounded member discovery; P2b declarative directory recognition;
+P2c truthful optional file summary; P2d explicit metadata-file/root selection.
+P2a's security contract is [ADR-0189](decisions/0189-grant-local-table-roots-read-only-worker-extensions.md).
+No table plugin is advertised until its required slices pass.
 
 - Archived Delta uses a DF54 provider and an older kernel. Investigate an
   exact published DF55-compatible successor first, with caller-owned,
@@ -178,3 +184,44 @@ or mark this goal complete while a required native gate remains outstanding.
   notice; Delta also reports a transitive `proc-macro-error2` future
   incompatibility. Both linked test suites execute successfully. Neither
   notice is suppressed or treated as native acceptance.
+- P1 merged as `e6b6a681` in [#694](https://github.com/prisena/prisena/pull/694).
+  P2a starts from that verified main revision.
+- A second disposable confined-process probe on 2026-10-22 issued the exact
+  read-only source-root extension of ADR-0189. Member/nested reads and listing
+  succeeded only after consumption; raw write/create/truncate/rename/delete
+  and outside-root reads were denied. Final release denied new member opens;
+  previously opened descriptors still supported `pread`. The scratch control,
+  unchanged-source audit, child timeout/output bounds and reaping passed.
+  This is mechanism evidence only, not production source-decode, supervision
+  or native GUI acceptance.
+- P2a adds ADR-0189's coupled Host grant preparation, source-lifetime read-only
+  extension, redacted native protobuf and complete bounded member discovery.
+  The ordinary runtime suite passes 133 tests (five ignored), including eight
+  new boundary/failure regressions; core/contract/Host targeted suites pass
+  214/46/68 tests. Workspace tests pass 1,104 tests, with 24 ignored.
+- The ignored production runtime mechanism proof passes 37 checks in a real
+  re-executed confined child. It uses the production descriptor inbox/source
+  decoder, independent Rust directory listing and member helpers; its parent
+  issues fixture tokens directly, so it proves neither Host startup/admission
+  nor table semantics. Checkpoints, capacity limits, missing-versus-denied,
+  FIFO/symlink/traversal, raw OS write/outside denial, overlapping grants,
+  explicit release and final Drop are covered. In the post-issue moved-root
+  case, source installation succeeds and member opening returns
+  `SourceChanged`; replacement bytes are never delivered.
+- Frontend build, 11 selected-bundle flavors, 2,367 Bun tests, plugin/mark
+  generation and engine-free Host graph checks pass. The first sandboxed Bun
+  run could not reach the existing Icon Composer `actool` service; rerunning
+  with native test access passes the full suite. Application dependencies and
+  the root lock remain unchanged. Final Rust/Worker/native gates remain
+  pending until recorded below.
+- P2a final automated checks pass: workspace rustfmt and warnings-denied
+  all-target Clippy, regenerated/current 96 wire schemas and both generated
+  TypeScript outputs, all Worker feature/library/catalog combinations, and a
+  fresh default Worker build. All six ignored spawned-Worker tests pass under
+  real confinement, covering Open/Preview/Query, Generate, timings/diagnostics,
+  Worker loss/retry, shutdown and cleanup. The final runtime rerun passes
+  133 ordinary tests plus the 37-check confined proof. Native GUI regression
+  remains pending. Existing macOS compact-unwind linker notices are retained.
+  The sandboxed Worker gate was blocked only by its existing Generate token
+  issuer; the complete rerun with native access passed. A permission-literal
+  Clippy finding in the new test was corrected before the final pass.

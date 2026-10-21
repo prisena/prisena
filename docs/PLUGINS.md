@@ -409,19 +409,51 @@ public plugin interface.
   under a prepared S3 Mount. For a local Open the Host opens the source itself,
   component by component without following a link, and delivers the
   descriptor ([ADR-0165](decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md));
-  the Worker reads only that descriptor. `local_standalone_file` returns it as
+  `local_standalone_file` returns it as
   a `LocalSourceFile` (its path is display text), and
   `open_local_table_member` opens a member below the root's descriptor, one
   normal component at a time, never through a link. The Worker enforces
   read-only access, containment and the format-native Revision. The WebView
   never submits a path, object key or byte offset.
-- A local Revision is what the opened descriptor's `fstat` states: device,
+- Confined table-root sources additionally require a source-lifetime read-only
+  sandbox extension for the exact accepted root
+  ([ADR-0189](decisions/0189-grant-local-table-roots-read-only-worker-extensions.md)).
+  The Host prepares the descriptor/token/private wire together and checks root
+  device/inode around token issue. Standalone files cannot carry that token.
+  The Worker releases the handle explicitly on source release; already opened
+  descriptors and another grant over the same root can remain readable.
+  Per-source Job/read/publication gates still apply. Token bytes are redacted
+  even in nested native protobuf Debug and never enter WebView data or settings.
+- A standalone local file Revision is what the opened descriptor's `fstat` states: device,
   inode, size and modification time, not a content hash. A Session reads the
   object it opened: a file renamed over its path does not affect it, and Open
   Latest Revision opens the path again. Retained projections read no source;
   live reads and Query recheck the Revision and fail with a source failure
   (`sourceChanged`) when the object changed in place. Every read is
   positional, so the Jobs of a Session never move each other's offset.
+- Table directory observations fence member discovery; they are not a table
+  Revision. A format must freeze its selected Version/Snapshot, metadata/member
+  witnesses and required negative observations before publication. Root moves
+  either preserve the delivered object or fail under its extension; an adapter
+  never switches to the replacement at the old display path.
+  The confined post-issue move proof currently observes successful source
+  installation followed by member refusal (`SourceChanged`); it never reads
+  the replacement's bytes. This measured path differs from an unconfined
+  descriptor-only traversal and does not trigger a path fallback.
+- Native table discovery uses `list_local_table_directory` with an explicit
+  `LocalSourceDirectory::Root` or bounded `Descendant`; it never returns a
+  cursor. Hard ceilings are 16,384 raw entries (including `.` and `..`), 4 MiB
+  of retained entry/name capacity, 255 UTF-8 bytes per name, 32 relative
+  components and 4,096 relative-path bytes. Adapters may narrow the policy.
+  Listings use independent directory offsets and bytewise name ordering,
+  check a directory witness before/after, and return complete admitted evidence
+  or a limit/source failure. Symlinks, special files, non-UTF-8 names and
+  absolute, empty or normalized traversal spellings are refused. All member
+  opens are no-follow/nonblocking and require regular files. The listing's
+  checkpoint preserves its exact Job cancellation/deadline failure; source
+  liveness is checked around each operation. Only `ENOENT` becomes
+  `sourceTreeNotFound`; permission and I/O errors are not absence. The retained
+  component allowance is not process RSS or a complete table memory bound.
 - A remote reading Job asks the Host for a fresh credential through the
   Session's original binding; the Worker has no ambient credential chain.
   Vault lock blocks later acquisition only ([Credential Vault](CREDENTIAL_VAULT.md)).
@@ -1791,8 +1823,12 @@ exit.
   extension it holds allows.
 - A plugin whose catalog declares remote reads also gets name resolution and
   outbound connections; a local-only plugin gets no network.
-- Sources and outputs arrive as descriptors, so an adapter opens no path:
-  inside the profile, any path open fails.
+- Standalone sources arrive as descriptors. A table source also carries a
+  read-only extension for its exact root; adapters use bounded no-follow
+  descriptor-relative member operations. Generate holds its separate
+  read-write output extension. Ambient paths outside these grants and scratch
+  remain denied. The extension covers a subtree at process scope, so Session
+  isolation and captured-inventory restrictions also need cooperative gates.
 
 Host and Worker then speak tonic/prost gRPC over two private inherited Unix
 streams: the control lane (Hello, lane watch, the

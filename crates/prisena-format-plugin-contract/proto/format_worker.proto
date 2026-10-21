@@ -135,6 +135,9 @@ message LocalSourceAuthority {
   // The ticket of the descriptor the Host sent on the descriptor lane for
   // this grant: the opened file, or the opened table root directory.
   optional string descriptor_ticket = 4;
+  // Native-only read capability for an accepted table root's subtree. Never
+  // present on a standalone file, and never grants source writes (ADR-0189).
+  optional string sandbox_extension = 5;
 }
 
 message AwsRegionalEndpoint { optional string region = 1; }

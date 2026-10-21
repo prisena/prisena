@@ -44,7 +44,7 @@ pub use recognition::{
     RecognitionCatalog, RecognitionOutcome, RecognitionRejection, RecognitionRejectionCode,
     RecognitionRoot,
 };
-pub use sandbox_extension::issue_read_write_extension;
+pub use sandbox_extension::{issue_read_only_extension, issue_read_write_extension};
 
 pub use prisena_format_plugin_contract as contract;
 pub use prisena_format_plugin_contract::{

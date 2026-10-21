@@ -111,8 +111,11 @@ its first request
 ([ADR-0167](docs/decisions/0167-confine-each-worker-process-with-a-seatbelt-profile.md)),
 and one that cannot exits instead of serving. The profile denies by default
 beyond Apple's base `system.sb` rules.
-- Files: a confined Worker reads only the descriptors it was delivered. It
-  writes only a private scratch directory, where Queries spill and which it
+- Files: a confined Worker reads delivered standalone descriptors and the
+  subtrees of accepted table roots while holding their source-lifetime
+  read-only extensions ([ADR-0189](docs/decisions/0189-grant-local-table-roots-read-only-worker-extensions.md)).
+  Adapters traverse table members relative to the delivered root descriptor,
+  without links. It writes only a private scratch directory, where Queries spill and which it
   removes when it stops, and a Generate Job's output directory, under a
   per-Job sandbox extension the Host issues.
 - Network: only a plugin that reads remote sources gets the network, with
@@ -121,9 +124,11 @@ beyond Apple's base `system.sb` rules.
 - TLS: the Worker loads the system's TLS trust roots before it confines
   itself.
 
-So a malformed file that compromises a decoder cannot read the user's other
-files, plant files outside a granted directory, or, in a local-only plugin,
-reach the network.
+A compromised decoder cannot read outside the descriptors and source subtrees
+currently granted to that Worker, write outside its scratch/granted outputs,
+or, in a local-only plugin, reach the network. A table extension covers its
+whole subtree at process scope, not only the format's captured member inventory.
+Individual source and Session gates remain cooperative within that process.
 
 At startup the Host runs the Worker binary with `--describe`, admits its
 plugins only against the Host's own compiled `BUILD_ID` and protocol version,
@@ -142,8 +147,15 @@ remote scope
 ([ADR-0165](docs/decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md)).
 The Host opens the canonical path component by component without following a
 link; the Worker reads only that descriptor, opens a table member below the
-root's descriptor without links, and never opens, stats or resolves a local
-source path. Remote reading
+root's descriptor without links, and never uses a display path as source
+authority. For a table root, the Host prepares its descriptor and read-only
+token together, checking the path and descriptor device/inode before and after
+token issue. Path-based platform token issuance is not an atomic filesystem
+snapshot. Tokens remain private native capabilities and are redacted in Debug.
+Source release drops the consumed extension and fences new reads/publication;
+it cannot recall opened descriptors or copied bytes. Overlapping grants can
+keep the same subtree readable to the process after one Session releases it.
+Remote reading
 Jobs acquire fresh job-bound credentials after capacity is reserved, through the
 Session's original Binding/Connection Revision. The owning Worker alone reads object bodies,
 validates read-only scope, expiry, format-native Revision and object closure,
