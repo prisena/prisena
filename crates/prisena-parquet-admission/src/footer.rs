@@ -110,6 +110,7 @@ pub enum FooterSyntax {
     WrongFieldType,
     WrongElementType,
     InvalidBoolean,
+    InvalidContainerSize,
     IntegerOverflow,
     OverlongVarint,
     DuplicateField,
@@ -736,15 +737,15 @@ where
     ) -> Result<(), FooterError<E>> {
         self.depth(depth)?;
         let header = self.byte()?;
-        // parquet 59.3 accepts an untyped zero header as an empty byte list;
-        // known typed lists still validate that element type, including empty.
-        let wire = if header == 0 {
-            Wire::Byte
-        } else {
-            self.wire(header & 0x0f)?
-        };
+        // Even an empty List/Set carries a valid element type. Compact's
+        // special zero-only empty Map encoding does not apply here.
+        let wire = self.wire(header & 0x0f)?;
         let count = if header >> 4 == 15 {
-            self.count()?
+            let count = self.count()?;
+            if count < 15 {
+                return Err(self.syntax(FooterSyntax::InvalidContainerSize));
+            }
+            count
         } else {
             usize::from(header >> 4)
         };
@@ -816,7 +817,9 @@ where
         match wire {
             Wire::Bool if field => {}
             Wire::Bool => {
-                if !matches!(self.byte()?, 0..=2) {
+                // Compact element payloads are true=1 or false=2; the
+                // published reader's legacy zero tolerance is not grammar.
+                if !matches!(self.byte()?, 1 | 2) {
                     return Err(self.syntax(FooterSyntax::InvalidBoolean));
                 }
             }

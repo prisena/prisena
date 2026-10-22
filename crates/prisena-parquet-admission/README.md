@@ -37,6 +37,14 @@ Unknown binary bytes remain binary. Fixed duplicate-ID scratch has at most
 128 slots per active struct depth; the scanner builds no tree/list/source buffer
 and allocates no heap of its own. A caller's checkpoint can allocate separately.
 
+The footer checks these [Apache Compact encodings](https://github.com/apache/thrift/blob/master/doc/specs/thrift-compact-protocol.md#boolean-encoding):
+collection booleans accept only `1`/`2`, empty Lists/Sets retain a valid element
+type, and extended List/Set form declares at least 15 elements. Parquet 59.3's
+permissive zero-boolean and zero-List-header reader compatibility is excluded.
+Empty Map's special `0` encoding remains valid. These checks do not establish
+every Compact canonicalization rule. They apply to the new footer preflight;
+the extracted existing Page-header protocol keeps its published behavior.
+
 These conservative table-metadata ceilings may only be narrowed, including to
 zero. They are not the default Parquet product's file limits.
 

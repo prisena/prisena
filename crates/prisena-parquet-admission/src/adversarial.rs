@@ -361,10 +361,7 @@ fn every_known_root_wire_type_and_list_element_type_is_checked_even_when_empty()
                 FooterSyntax::WrongElementType,
             );
         }
-        assert_syntax(
-            &with_field(field, LIST, vec![0]),
-            FooterSyntax::WrongElementType,
-        ); // Upstream empty-byte compatibility is not list<Struct>.
+        assert_syntax(&with_field(field, LIST, vec![0]), FooterSyntax::InvalidType); // An empty List still needs a valid element type.
     }
     for tag in [14, 15] {
         reject(&with_field(100, tag, Vec::new()));
@@ -474,20 +471,83 @@ fn text_and_binary_policies_are_distinct_and_unknown_wire_kinds_are_traversed() 
 }
 
 #[test]
+fn empty_list_and_set_keep_element_types_while_empty_map_has_its_zero_encoding() {
+    for container in [LIST, SET] {
+        assert_syntax(
+            &with_field(100, container, vec![0]),
+            FooterSyntax::InvalidType,
+        );
+        for element in [
+            TRUE, FALSE, BYTE, I16, I32, I64, DOUBLE, BINARY, LIST, SET, MAP, STRUCT, UUID,
+        ] {
+            accept(
+                &with_field(100, container, collection(element, 0, &[])),
+                &FooterLimits::default(),
+            );
+        }
+    }
+    // Known RowGroup lists also retain their Struct element tag when empty.
+    accept(
+        &with_field(4, LIST, list(STRUCT, &[])),
+        &FooterLimits::default(),
+    );
+    accept(&with_field(100, MAP, vec![0]), &FooterLimits::default());
+}
+
+#[test]
+fn extended_list_and_set_sizes_start_at_fifteen() {
+    for container in [LIST, SET] {
+        for count in [0, 14] {
+            let mut extended = vec![0xf0 | BYTE, count];
+            extended.resize(2 + usize::from(count), 0);
+            assert_syntax(
+                &with_field(100, container, extended),
+                FooterSyntax::InvalidContainerSize,
+            );
+        }
+        for count in [15, 16] {
+            let mut extended = vec![0xf0 | BYTE, count];
+            extended.resize(2 + usize::from(count), 0);
+            accept(
+                &with_field(100, container, extended),
+                &FooterLimits::default(),
+            );
+        }
+        accept(
+            &with_field(100, container, collection(BYTE, 0, &[])),
+            &FooterLimits::default(),
+        );
+    }
+}
+
+#[test]
 fn boolean_collection_values_validate_all_elements_and_inline_bool_consumes_no_payload() {
     let reject = |bytes: &[u8]| assert_syntax(bytes, FooterSyntax::InvalidBoolean);
     for tag in [TRUE, FALSE] {
         accept(
-            &with_field(100, LIST, collection(tag, 3, &[0, 1, 2])),
+            &with_field(100, LIST, collection(tag, 2, &[1, 2])),
             &FooterLimits::default(),
         );
-        for bad in [3, 255] {
+        accept(
+            &with_field(100, SET, collection(tag, 2, &[2, 1])),
+            &FooterLimits::default(),
+        );
+        accept(
+            &with_field(100, MAP, map(1, tag, tag, &[1, 2])),
+            &FooterLimits::default(),
+        );
+        for bad in [0, 3, 255] {
             reject(&with_field(100, LIST, collection(tag, 2, &[1, bad])));
             reject(&with_field(100, SET, collection(tag, 1, &[bad])));
             reject(&with_field(
                 100,
                 MAP,
                 map(1, tag, I32, &[vec![bad], integer(1)].concat()),
+            ));
+            reject(&with_field(
+                100,
+                MAP,
+                map(1, I32, tag, &[integer(1), vec![bad]].concat()),
             ));
         }
     }
