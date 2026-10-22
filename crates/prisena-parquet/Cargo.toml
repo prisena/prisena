@@ -7,6 +7,7 @@ edition = "2024"
 rust-version = "1.94"
 
 [dependencies]
+prisena-parquet-admission = { path = "../prisena-parquet-admission" }
 prisena-model = { path = "../prisena-model", features = ["arrow"] }
 # The Quick Look account contract the projection in `quick_look.rs` fills.
 prisena-plugin-parquet-wire = { path = "../../plugins/formats/parquet/wire" }

@@ -16,6 +16,7 @@ members = [
     "crates/prisena-generator",
     "crates/prisena-json",
     "crates/prisena-parquet",
+    "crates/prisena-parquet-admission",
     "crates/prisena-plugin-sdk",
     "crates/prisena-query",
     "crates/prisena-schemas",

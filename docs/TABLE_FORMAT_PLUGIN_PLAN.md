@@ -29,7 +29,7 @@ when a dependency, authority change or decoder warrants separate review.
 | P0 | Scope decision, this plan and current-document routing | Facts, links, immutable ADR bodies, independent review, diff check | Merged [#693](https://github.com/prisena/prisena/pull/693) |
 | P1 | Independent exact-cohort dependency and semantic probes for both formats; historical local feature inventory | Locked tests and strict Clippy; DF55.1/Arrow59.3 graph; real snapshot/deletion/mapping tests; rejected capabilities recorded; application manifests unchanged | Merged [#694](https://github.com/prisena/prisena/pull/694) |
 | P2 | Generic directory recognition, bounded descriptor-relative member discovery, truthful table summary and confined source-access proof | Generated contracts; no-follow/traversal/FIFO/overflow/cancellation tests; real spawned confined Worker; all affected automated gates and native smoke | P2a merged in [#695](https://github.com/prisena/prisena/pull/695); P2b–d merged in [#696](https://github.com/prisena/prisena/pull/696) as `3a60446e`; actual table workflows remain P3/P5 gates |
-| P3 | Delta bounded log/checkpoint capture, immutable Version evidence, metadata-only generic plugin and development selection | Replay/extent/path/budget/source-change tests; paged Documents and real recordings; native Open/navigation | P3a verified in [#698](https://github.com/prisena/prisena/pull/698), source `00168e0e`; P3b checkpoint admission remains required |
+| P3 | Delta bounded log/checkpoint capture, immutable Version evidence, metadata-only generic plugin and development selection | Replay/extent/path/budget/source-change tests; paged Documents and real recordings; native Open/navigation | P3a merged [#698](https://github.com/prisena/prisena/pull/698) as `14099275`, tested source `00168e0e`; P3b-1 foundation in progress; checkpoint admission remains required |
 | P4 | Delta snapshot-correct Preview and Query, admitted local detail capabilities | Add/Remove, checkpoints, deletion vectors, mapping, partitions/schema evolution, fresh scans, SQL guard, exact Results/Plan/Profile, cancellation and revision fences; native smoke | Planned |
 | P5 | Iceberg bounded metadata/manifest capture, immutable Snapshot evidence, metadata-only generic plugin and selection | Snapshot/schema/spec IDs, manifests/entries/statuses, metrics/deletes/path/budget tests; real recordings and native Open/navigation | Planned |
 | P6 | Iceberg snapshot-correct Preview and Query | Position/equality deletes and sequence rules, field IDs/schema evolution, partitions, repeated scans; exact Results/Plan/Profile, SQL guard, cancellation/revision fences; native smoke | Planned |
@@ -50,6 +50,15 @@ JSON history or a latest Version that requires checkpoint decoding, rather
 than selecting an older Version. P3 remains incomplete until P3b passes;
 Preview and Query are P4. This split changes delivery order, not approved
 local scope.
+
+P3b is delivered as three dependent slices: P3b-1 shares the existing bounded
+Parquet header protocol and adds zero-tree Compact footer-shape/count preflight;
+P3b-2 admits the actual metadata/schema construction and selected Page/codec/
+encoding/batch paths; P3b-3 integrates complete checkpoint instances, sidecars,
+JSON tails, Version evidence and native acceptance. P3b-1 is a prerequisite,
+not checkpoint-decoding authority. [ADR-0192](decisions/0192-share-bounded-parquet-protocol-primitives.md)
+refines the former parser-confinement scope without changing any source pin.
+
 
 - Archived Delta uses a DF54 provider and an older kernel. Investigate an
   exact published DF55-compatible successor first, with caller-owned,

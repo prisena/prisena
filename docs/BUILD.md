@@ -33,6 +33,13 @@ The `bun run dev:browser` server also serves the
 `/design/design-system/index.html`. It is never a build input;
 `tsconfig.design-system.json` type-checks it with the frontend.
 
+[ADR-0192](decisions/0192-share-bounded-parquet-protocol-primitives.md) shares
+the unchanged published `polars-parquet-format =0.1.0` bounded Page-header
+protocol through `prisena-parquet-admission`, while Parquet keeps its private
+inspection facade and field recorder. Its footer preflight is a separate
+protocol/count prerequisite; it enables no checkpoint or new row decoding.
+The engine cohort, root lock and native permissions remain unchanged.
+
 [ADR-0186](decisions/0186-adopt-an-inventoried-checked-orc-reader.md) selects
 the inventoried `third_party/orc-rust` snapshot through the root Cargo patch.
 The application lock preserves the published DataFusion/Arrow cohort and all

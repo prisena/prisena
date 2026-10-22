@@ -1,0 +1,12 @@
+[package]
+name = "prisena-parquet-admission"
+version = "0.1.0"
+description = "Bounded Parquet protocol and footer-shape preflight primitives"
+edition = "2024"
+rust-version = "1.94"
+
+[dependencies]
+polars-parquet-format = { version = "=0.1.0", default-features = false }
+
+[dev-dependencies]
+parquet = { workspace = true }

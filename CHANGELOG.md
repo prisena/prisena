@@ -5,6 +5,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Share the existing bounded Parquet Page-header protocol and add a separate
+  zero-tree Compact footer-shape/count preflight as checkpoint prerequisites
+  (ADR-0192). Parquet keeps its private inspection/field recorder and existing
+  behavior. Footer preflight enables no checkpoint or new row decoder.
+
 - Add the intermediate local Delta Lake metadata plugin through the generic
   directory/Inspection Document path. A complete bounded JSON history from
   Version 0 produces Version-bound Overview, Schema, History, Files, Metadata

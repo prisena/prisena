@@ -128,7 +128,9 @@ for authoring, generation and check instructions.
 
 The Cargo workspace root is the repository root:
 `prisena-model` (shared pure contracts), `prisena-json` (bounded JSON
-preflight), `prisena-parquet` (Parquet evidence/readers), `prisena-query` (DataFusion execution), `prisena-generator`
+preflight), `prisena-parquet` (Parquet evidence/readers), `prisena-parquet-admission`
+(shared bounded Page-header protocol and Compact footer-shape preflight),
+`prisena-query` (DataFusion execution), `prisena-generator`
 (TPC-H rows and the Parquet writer), `prisena-capture`/`prisena-csv` (bounded
 capture and CSV reading for the development `csv` plugin), `prisena-orc`
 (bounded ORC metadata, source-neutral preflight and checked row binding),
@@ -216,9 +218,12 @@ performs its own bounded semantic replay. Iceberg adoption, manifest/list
 full-record admission and table row execution remain separate stages. Existing
 checked-reader sources and format dependency isolation remain unchanged.
 
-The Parquet leaf decodes raw Page headers through its private `page_header`
-module and exact `polars-parquet-format 0.1.0` (default features disabled;
-no Polars engine). The existing `parquet.pageHeaderBytes` source ceiling is
+The Parquet leaf retains raw Page-header inspection and field recording in
+its private `page_header` module. The bounded protocol is shared through
+`prisena-parquet-admission` with exact `polars-parquet-format 0.1.0` (default
+features disabled; no Polars engine), under
+[ADR-0192](decisions/0192-share-bounded-parquet-protocol-primitives.md). The
+existing `parquet.pageHeaderBytes` source ceiling is
 independent of the decoder's cumulative allocation-accounting ceiling:
 `pageHeaderBytes × (size_of::<usize>() + size_of::<i16>()) + size_of::<i16>()`,
 or 655,362 bytes for the default 64 KiB header bound on arm64. Unknown-field
@@ -227,6 +232,18 @@ validation. Actual metadata-source delivery includes bounded read-ahead;
 `headerBytes` counts only parser consumption. Metadata names the stored
 compression codec without inventing a writer compression level. See
 [ADR-0161](decisions/0161-upgrade-the-published-engine-and-toolchains.md).
+
+The same helper has a separate allocation-free Compact footer walk over one
+complete immutable FileMetaData body. It counts bounded protocol declarations,
+checks the published 59.3 reader's known field/list wire shapes and preserves
+caller interruption. It supplies no metadata tree, source reader, decompressor
+or row iterator. Its conservative table-metadata profile is not the existing
+Parquet product's file policy. Wire depth/count bounds do not prove flattened
+schema topology, name/path expansion, constructor interpretation or allocation.
+In particular, later handoffs must resolve the published reader's unknown
+collection-boolean skip difference before invoking that reader. Exact limits,
+statistics and deferred admission gates belong to the
+[helper guide](../crates/prisena-parquet-admission/README.md).
 
 ## Types across the WebView boundary
 

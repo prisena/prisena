@@ -4,80 +4,17 @@ use std::cell::Cell;
 use std::io::Read;
 
 use polars_parquet_format::PageHeader;
+use polars_parquet_format::thrift::Result;
 use polars_parquet_format::thrift::protocol::{
-    TCompactInputProtocol, TFieldIdentifier, TInputProtocol, TListIdentifier, TMapIdentifier,
-    TMessageIdentifier, TSetIdentifier, TStructIdentifier, TType,
+    TFieldIdentifier, TInputProtocol, TListIdentifier, TMapIdentifier, TMessageIdentifier,
+    TSetIdentifier, TStructIdentifier, TType,
 };
-use polars_parquet_format::thrift::{Error, ProtocolError, ProtocolErrorKind, Result};
 use prisena_model::document::{MAX_BYTE_FIELD_DEPTH, MAX_BYTE_FIELDS};
+use prisena_parquet_admission::PageHeaderProtocol;
 use serde::Serialize;
 
 pub(crate) fn decode<R: Read>(reader: R, max_header_bytes: u64) -> Result<PageHeader> {
-    let mut protocol = HeaderProtocol(TCompactInputProtocol::new(
-        reader,
-        allocation_bytes(max_header_bytes)?,
-    ));
-    PageHeader::read_from_in_protocol(&mut protocol)
-}
-
-fn allocation_bytes(max_header_bytes: u64) -> Result<usize> {
-    // A forward field may contain a list of empty structs: one wire byte per
-    // element, one usize of container accounting and one i16 of struct
-    // accounting. This bounds allocations without rejecting such headers
-    // inside the existing wire limit. The caller separately limits source I/O.
-    usize::try_from(max_header_bytes)
-        .ok()
-        .and_then(|bytes| bytes.checked_mul(size_of::<usize>() + size_of::<i16>()))
-        .and_then(|bytes| bytes.checked_add(size_of::<i16>()))
-        .ok_or_else(|| {
-            Error::Protocol(ProtocolError {
-                kind: ProtocolErrorKind::SizeLimit,
-                message: "Parquet Page header allocation limit is not addressable".into(),
-            })
-        })
-}
-
-struct HeaderProtocol<R: Read>(TCompactInputProtocol<R>);
-
-macro_rules! forward_reads {
-    ($($name:ident -> $value:ty;)*) => {
-        $(fn $name(&mut self) -> Result<$value> {
-            self.0.$name()
-        })*
-    };
-}
-
-impl<R: Read> TInputProtocol for HeaderProtocol<R> {
-    forward_reads! {
-        read_message_begin -> TMessageIdentifier;
-        read_message_end -> ();
-        read_struct_begin -> Option<TStructIdentifier>;
-        read_struct_end -> ();
-        read_field_begin -> TFieldIdentifier;
-        read_field_end -> ();
-        read_bool -> bool;
-        read_bytes -> Vec<u8>;
-        read_i8 -> i8;
-        read_i16 -> i16;
-        read_i32 -> i32;
-        read_i64 -> i64;
-        read_double -> f64;
-        read_list_begin -> TListIdentifier;
-        read_list_end -> ();
-        read_set_begin -> TSetIdentifier;
-        read_set_end -> ();
-        read_map_begin -> TMapIdentifier;
-        read_map_end -> ();
-        read_byte -> u8;
-    }
-
-    fn read_string(&mut self) -> Result<String> {
-        // PageHeader and its known nested structures have no text fields.
-        // The default unknown-field skip calls read_string for both Thrift
-        // string and binary. Consume arbitrary bytes instead of requiring
-        // UTF-8, preserving forward binary fields and the 64-level skip bound.
-        self.0.read_bytes().map(|_| String::new())
-    }
+    prisena_parquet_admission::decode_page_header(reader, max_header_bytes)
 }
 
 /// One field of a Page header where the decoder read it from the header's
@@ -174,9 +111,9 @@ pub(crate) fn decode_fields(
         inner: header,
         position: &position,
     };
-    let allocation = allocation_bytes(header.len() as u64).map_err(|_| FieldsGap::NotOneHeader)?;
     let mut recorder = FieldRecorder {
-        protocol: HeaderProtocol(TCompactInputProtocol::new(reader, allocation)),
+        protocol: PageHeaderProtocol::new(reader, header.len() as u64)
+            .map_err(|_| FieldsGap::NotOneHeader)?,
         position: &position,
         frames: Vec::new(),
         opening: None,
@@ -345,10 +282,10 @@ struct Reading {
 }
 
 /// A protocol that records where the decoder reads each field while it
-/// reads through [`HeaderProtocol`]. A field the format does not define is
+/// reads through [`PageHeaderProtocol`]. A field the format does not define is
 /// skipped by the header protocol alone, so its insides are one field.
 struct FieldRecorder<'a, R: Read> {
-    protocol: HeaderProtocol<Positioned<'a, R>>,
+    protocol: PageHeaderProtocol<Positioned<'a, R>>,
     position: &'a Cell<u64>,
     frames: Vec<Frame>,
     /// The structure a structure field opens, until it begins.
