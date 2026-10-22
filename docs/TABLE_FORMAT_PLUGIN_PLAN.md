@@ -28,7 +28,7 @@ when a dependency, authority change or decoder warrants separate review.
 | --- | --- | --- | --- |
 | P0 | Scope decision, this plan and current-document routing | Facts, links, immutable ADR bodies, independent review, diff check | Merged [#693](https://github.com/prisena/prisena/pull/693) |
 | P1 | Independent exact-cohort dependency and semantic probes for both formats; historical local feature inventory | Locked tests and strict Clippy; DF55.1/Arrow59.3 graph; real snapshot/deletion/mapping tests; rejected capabilities recorded; application manifests unchanged | Merged [#694](https://github.com/prisena/prisena/pull/694) |
-| P2 | Generic directory recognition, bounded descriptor-relative member discovery, truthful table summary and confined source-access proof | Generated contracts; no-follow/traversal/FIFO/overflow/cancellation tests; real spawned confined Worker; all affected automated gates and native smoke | P2a source authority in progress; remaining slices below |
+| P2 | Generic directory recognition, bounded descriptor-relative member discovery, truthful table summary and confined source-access proof | Generated contracts; no-follow/traversal/FIFO/overflow/cancellation tests; real spawned confined Worker; all affected automated gates and native smoke | P2a affected native smoke verified in [#695](https://github.com/prisena/prisena/pull/695); remaining slices below |
 | P3 | Delta bounded log/checkpoint capture, immutable Version evidence, metadata-only generic plugin and development selection | Replay/extent/path/budget/source-change tests; paged Documents and real recordings; native Open/navigation | Planned |
 | P4 | Delta snapshot-correct Preview and Query, admitted local detail capabilities | Add/Remove, checkpoints, deletion vectors, mapping, partitions/schema evolution, fresh scans, SQL guard, exact Results/Plan/Profile, cancellation and revision fences; native smoke | Planned |
 | P5 | Iceberg bounded metadata/manifest capture, immutable Snapshot evidence, metadata-only generic plugin and selection | Snapshot/schema/spec IDs, manifests/entries/statuses, metrics/deletes/path/budget tests; real recordings and native Open/navigation | Planned |
@@ -235,3 +235,16 @@ or mark this goal complete while a required native gate remains outstanding.
   unlock automatically, so GUI regression and merge remain pending the owner's
   manual unlock. Independent P2b–d preparation continues in a separate managed
   worktree from verified P1 main, keeping the P2a acceptance source clean.
+
+- P2a native source/runtime smoke completed on 2026-10-22 after manual unlock,
+  using the paired app built from `bf6ae6c4` (Host/Worker hashes and actual startup
+  build `812d712eb4f20b37` recorded). [The native record](research/table-source-native-acceptance-20261022.md)
+  covers real Open/Preview/structure/Bytes, exact Query Results/Plan/Profile,
+  read-only refusal, cancel/recovery, source-change fences and fresh Open Latest,
+  Worker epoch loss/Retry/Reopen, Generate/output Open/cancel and FD/quit cleanup.
+  The first unsuccessful Generate-cancel attempt is distinguished from the later
+  canceled unpublished task. Retained Bytes are distinguished from a newly
+  refused unheld window. No full historical GUI matrix or table-plugin support
+  is claimed. Minimum native size was not achieved; P2a has no visual change
+  and P7 keeps the real formats' minimum-window gate. This closes #695's
+  affected native gate; final evidence review and exact-head merge follow.
