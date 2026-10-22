@@ -13,6 +13,7 @@ members = [
     "crates/prisena-csv",
     "crates/prisena-default-worker",
     "crates/prisena-generator",
+    "crates/prisena-json",
     "crates/prisena-parquet",
     "crates/prisena-plugin-sdk",
     "crates/prisena-query",

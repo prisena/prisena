@@ -127,8 +127,8 @@ for authoring, generation and check instructions.
 ## Build and crate boundaries
 
 The Cargo workspace root is the repository root:
-`prisena-model` (shared pure contracts), `prisena-parquet` (Parquet
-evidence/readers), `prisena-query` (DataFusion execution), `prisena-generator`
+`prisena-model` (shared pure contracts), `prisena-json` (bounded JSON
+preflight), `prisena-parquet` (Parquet evidence/readers), `prisena-query` (DataFusion execution), `prisena-generator`
 (TPC-H rows and the Parquet writer), `prisena-capture`/`prisena-csv` (bounded
 capture and CSV reading for the development `csv` plugin), `prisena-orc`
 (bounded ORC metadata, source-neutral preflight and checked row binding),
@@ -202,6 +202,16 @@ the final Revision check. Block detail reads bounded stored/decoded components
 and publishes 16 KiB byte windows in separate coordinate spaces, without record
 positions or Session decoded caches. [The plugin guide](PLUGINS.md#what-a-plugin-is)
 owns its exact source, schema, codec, batch and result ceilings.
+
+The shared `prisena-json` primitive preflights complete JSON syntax and bounded
+allocation/work counts before format construction
+([ADR-0191](decisions/0191-share-bounded-json-allocation-admission.md)). Avro
+uses it for writer-schema JSON under its existing capture ceilings. The caller
+owns exact input bytes, later tree storage and semantic expansion; lexical
+success proves neither a format schema nor an OCF record payload. Delta and
+Iceberg adoption, manifest/list full-record admission and table row execution
+remain separate stages. Existing checked-reader sources and format dependency
+isolation remain unchanged.
 
 The Parquet leaf decodes raw Page headers through its private `page_header`
 module and exact `polars-parquet-format 0.1.0` (default features disabled;

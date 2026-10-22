@@ -39,108 +39,31 @@ impl AvroSchemaNode {
     }
 }
 
-/// Preflight JSON structure/string allocation before serde_json constructs Values.
-/// JSON nodes are capped at 16 per admitted schema node; JSON nesting at three
-/// times schema depth (at most 96), below serde_json's own recursion ceiling.
+/// Retain Avro's JSON nesting/node/string ceilings while sharing complete JSON
+/// syntax admission. Semantic schema/default expansion still belongs below.
 fn preflight(
     text: &str,
     budget: &AvroOpenBudget,
     checkpoint: &mut dyn FnMut() -> Result<(), String>,
 ) -> Result<(), String> {
-    let bytes = text.as_bytes();
-    let mut at = 0;
-    let mut nodes = 0usize;
-    let mut depth = 0usize;
-    // Object keys are decoded individually to detect duplicates even when one
-    // spelling uses JSON escapes. Their total source size is Header-bounded.
-    let mut objects: Vec<Option<(bool, BTreeSet<String>)>> = Vec::new();
-    while at < bytes.len() {
-        if at % 1024 == 0 {
-            checkpoint()?;
-        }
-        match bytes[at] {
-            b'"' => {
-                nodes += 1;
-                let quote = at;
-                at += 1;
-                let start = at;
-                let mut escaped = false;
-                while at < bytes.len() {
-                    let b = bytes[at];
-                    if !escaped && b == b'"' {
-                        break;
-                    }
-                    escaped = !escaped && b == b'\\';
-                    at += 1;
-                    if at - start > budget.max_string_bytes {
-                        return Err("Avro schema string exceeds its byte budget".into());
-                    }
-                    if at % 1024 == 0 {
-                        checkpoint()?;
-                    }
-                }
-                if at == bytes.len() {
-                    return Err("Avro schema has an unterminated JSON string".into());
-                }
-                at += 1;
-                if let Some(Some((expect_key, keys))) = objects.last_mut()
-                    && *expect_key
-                {
-                    let key: String = serde_json::from_slice(&bytes[quote..at])
-                        .map_err(|e| format!("Invalid Avro schema JSON key: {e}"))?;
-                    if !keys.insert(key) {
-                        return Err("Avro schema JSON repeats an object key".into());
-                    }
-                    *expect_key = false;
-                }
-            }
-            b'{' | b'[' => {
-                objects.push(if bytes[at] == b'{' {
-                    Some((true, BTreeSet::new()))
-                } else {
-                    None
-                });
-                nodes += 1;
-                depth += 1;
-                if depth > budget.max_schema_depth * 3 {
-                    return Err("Avro schema JSON nesting exceeds its depth budget".into());
-                }
-                at += 1;
-            }
-            b'}' | b']' => {
-                objects.pop();
-                depth = depth
-                    .checked_sub(1)
-                    .ok_or("Avro schema JSON has an unexpected closing delimiter")?;
-                at += 1;
-            }
-            b',' => {
-                if let Some(Some((expect_key, _))) = objects.last_mut() {
-                    *expect_key = true;
-                }
-                at += 1;
-            }
-            b':' | b' ' | b'\n' | b'\r' | b'\t' => at += 1,
-            _ => {
-                nodes += 1;
-                while at < bytes.len()
-                    && !matches!(
-                        bytes[at],
-                        b',' | b':' | b' ' | b'\n' | b'\r' | b'\t' | b'}' | b']'
-                    )
-                {
-                    at += 1;
-                }
-            }
-        }
-        if nodes > budget.max_schema_nodes * 16 {
-            return Err("Avro schema JSON allocation-node budget exceeded".into());
-        }
-    }
-    if depth != 0 {
-        return Err("Avro schema JSON has unclosed containers".into());
-    }
-    checkpoint()
+    let nodes = budget.max_schema_nodes.saturating_mul(16);
+    let limits = prisena_json::JsonLimits {
+        max_input_bytes: budget.max_header_bytes,
+        max_depth: budget.max_schema_depth.saturating_mul(3),
+        max_nodes: nodes,
+        max_string_bytes: budget.max_string_bytes,
+        max_total_string_bytes: budget.max_header_bytes,
+        max_container_items: nodes,
+        max_total_container_items: nodes,
+        max_number_bytes: budget.max_string_bytes,
+        max_work_steps: budget.max_header_bytes.saturating_mul(64),
+    };
+    prisena_json::preflight(text.as_bytes(), &limits, checkpoint)
+        .map(|_| ())
+        .map_err(|error| match error {
+            prisena_json::JsonError::Interrupted(reason) => reason,
+            error => format!("Avro schema {error}"),
+        })
 }
 
 pub(crate) fn capture(
@@ -418,5 +341,50 @@ impl SchemaCapture<'_> {
             return Err("Avro schema exceeds the retained byte budget".into());
         }
         Ok(id)
+    }
+}
+
+#[cfg(test)]
+mod json_preflight_tests {
+    use super::*;
+
+    #[test]
+    fn shared_preflight_keeps_avros_key_node_depth_and_encoded_string_ceilings() {
+        let budget = AvroOpenBudget {
+            max_schema_nodes: 1,
+            max_schema_depth: 1,
+            max_string_bytes: 6,
+            ..AvroOpenBudget::default()
+        };
+        let pass = |text| preflight(text, &budget, &mut || Ok(()));
+        // Object plus seven key/value pairs is fifteen allocation nodes.
+        assert!(pass(r#"{"a":0,"b":0,"c":0,"d":0,"e":0,"f":0,"g":0}"#).is_ok());
+        assert!(pass(r#"{"a":0,"b":0,"c":0,"d":0,"e":0,"f":0,"g":0,"h":0}"#).is_err());
+        assert!(pass("[[[0]]]").is_ok());
+        assert!(pass("[[[[0]]]]").is_err());
+        assert!(pass(r#""\u0061""#).is_ok());
+        let smaller = AvroOpenBudget {
+            max_string_bytes: 5,
+            ..budget
+        };
+        assert!(preflight(r#""\u0061""#, &smaller, &mut || Ok(())).is_err());
+    }
+
+    #[test]
+    fn shared_preflight_preserves_exact_caller_cancellation_and_deadline_reasons() {
+        let schema = format!("\"{}\"", "a".repeat(8_000));
+        for reason in ["avro-read-admission-checkpoint", "avro-checkpoint-deadline"] {
+            let mut checks = 0;
+            let error = preflight(&schema, &AvroOpenBudget::default(), &mut || {
+                checks += 1;
+                if checks == 2 {
+                    Err(reason.to_owned())
+                } else {
+                    Ok(())
+                }
+            })
+            .unwrap_err();
+            assert_eq!(error, reason);
+        }
     }
 }
