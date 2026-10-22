@@ -29,7 +29,7 @@ when a dependency, authority change or decoder warrants separate review.
 | P0 | Scope decision, this plan and current-document routing | Facts, links, immutable ADR bodies, independent review, diff check | Merged [#693](https://github.com/prisena/prisena/pull/693) |
 | P1 | Independent exact-cohort dependency and semantic probes for both formats; historical local feature inventory | Locked tests and strict Clippy; DF55.1/Arrow59.3 graph; real snapshot/deletion/mapping tests; rejected capabilities recorded; application manifests unchanged | Merged [#694](https://github.com/prisena/prisena/pull/694) |
 | P2 | Generic directory recognition, bounded descriptor-relative member discovery, truthful table summary and confined source-access proof | Generated contracts; no-follow/traversal/FIFO/overflow/cancellation tests; real spawned confined Worker; all affected automated gates and native smoke | P2a merged in [#695](https://github.com/prisena/prisena/pull/695); P2b–d merged in [#696](https://github.com/prisena/prisena/pull/696) as `3a60446e`; actual table workflows remain P3/P5 gates |
-| P3 | Delta bounded log/checkpoint capture, immutable Version evidence, metadata-only generic plugin and development selection | Replay/extent/path/budget/source-change tests; paged Documents and real recordings; native Open/navigation | P3a merged [#698](https://github.com/prisena/prisena/pull/698) as `14099275`, tested source `00168e0e`; P3b-1 foundation in progress; checkpoint admission remains required |
+| P3 | Delta bounded log/checkpoint capture, immutable Version evidence, metadata-only generic plugin and development selection | Replay/extent/path/budget/source-change tests; paged Documents and real recordings; native Open/navigation | P3a merged [#698](https://github.com/prisena/prisena/pull/698) as `14099275`, tested source `00168e0e`; P3b-1 [#699](https://github.com/prisena/prisena/pull/699) verified, exact-head merge pending; checkpoint admission remains required |
 | P4 | Delta snapshot-correct Preview and Query, admitted local detail capabilities | Add/Remove, checkpoints, deletion vectors, mapping, partitions/schema evolution, fresh scans, SQL guard, exact Results/Plan/Profile, cancellation and revision fences; native smoke | Planned |
 | P5 | Iceberg bounded metadata/manifest capture, immutable Snapshot evidence, metadata-only generic plugin and selection | Snapshot/schema/spec IDs, manifests/entries/statuses, metrics/deletes/path/budget tests; real recordings and native Open/navigation | Planned |
 | P6 | Iceberg snapshot-correct Preview and Query | Position/equality deletes and sequence rules, field IDs/schema evolution, partitions, repeated scans; exact Results/Plan/Profile, SQL guard, cancellation/revision fences; native smoke | Planned |
@@ -465,3 +465,43 @@ or mark this goal complete while a required native gate remains outstanding.
   maintainability suggestions; Spec review has no actionable finding. Default
   Parquet selection and existing external dependency/source identities remain
   unchanged.
+
+
+### P3b-1 — shared bounded Parquet protocol prerequisite
+
+- [#699](https://github.com/prisena/prisena/pull/699) starts from verified
+  `14099275`. ADR-0192 shares the existing bounded Page-header protocol in
+  `prisena-parquet-admission`; Parquet retains the private field recorder and
+  all original recorder tests. The root lock adds only this path package and
+  caller edge; external versions and source identities remain unchanged.
+- A separate zero-tree Compact footer walk checks known Parquet 59.3 wire
+  shapes, required/union fields, count/length/depth/work limits, integer widths,
+  duplicate IDs, text UTF-8 and interruption. Independent tests cover every
+  exact/one-smaller limit and scanner allocations. Review found and fixed
+  collection Boolean zero acceptance, empty List/Set types and extended sizes.
+- This enables no upstream untrusted metadata constructor or checkpoint/row
+  decoder. Complete schema expansion, unknown-extension interpretation, Page/
+  codec/level/dictionary/Arrow admission and complete checkpoint recipes remain
+  P3b-2/P3b-3. The source audit and crate guide state these boundaries.
+- Native Parquet regression at `9b7bbb85` passes real Open/Preview, a Data Page
+  V2's exact header field-to-byte selection, decompressed/physical entries,
+  Query 6000 with four plans/255 observations, source-change refusal and fresh
+  Revision recovery. Retained Runs hold two source FDs after File close; all
+  Tab close releases them on the same live Worker, then native Quit ends both
+  processes. [The acceptance record](research/parquet-protocol-native-acceptance-20261022.md)
+  binds executable hashes and exact scope; no new native minimum-frame or
+  checkpoint acceptance is claimed.
+- `04ed32d6` changes only an existing Avro test helper: a real Query can
+  reorder its dictionary while retaining correct symbols, so comparing raw
+  keys to Avro ordinals was a false failure. A deterministic full-record
+  permutation test reproduces it; symbol lookup and wrong/null-symbol checks
+  pass, as do 100 independent cross-batch Query processes. Production behavior
+  is identical to the natively tested source. Independent Standards/Spec
+  incremental review finds no actionable issue.
+- Complete workspace verification passes 1229 tests/24 ignored, strict Clippy,
+  rustfmt and wire generation (98 schemas/two outputs). The helper has 28
+  tests. Frontend verification passes 2390 Bun tests, build, 13 selected bundles
+  and generation/import/Host gates. All 22 Worker selections pass tests and
+  strict Clippy, including the Avro assertion regressions in their feature
+  modes. Both independent review axes have no remaining actionable finding;
+  exact-head merge remains pending at this ledger entry.
