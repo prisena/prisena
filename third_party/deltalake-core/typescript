@@ -1,0 +1,1496 @@
+Script started on 2026-06-14 17:05:17+00:00 [COMMAND="cargo build" TERM="tmux-256color" TTY="/dev/pts/2" COLUMNS="147" LINES="38"]
+[1m[92m   Compiling[0m proc-macro2 v1.0.106
+[1m[92m   Compiling[0m quote v1.0.45
+[1m[92m   Compiling[0m unicode-ident v1.0.24
+[1m[92m   Compiling[0m libc v0.2.186
+[1m[92m   Compiling[0m cfg-if v1.0.4
+[1m[92m   Compiling[0m find-msvc-tools v0.1.9
+[1m[92m   Compiling[0m shlex v2.0.1
+[1m[92m   Compiling[0m serde_core v1.0.228
+[1m[96m    Building[0m [                           ] 0/330: shlex, unicode-ident, proc-macro2(build.rs), serde_core(build.rs), quote(build.rs), libc(bui...[K[1m[92m   Compiling[0m once_cell v1.21.4
+[1m[96m    Building[0m [                           ] 1/330: shlex, unicode-ident, once_cell, proc-macro2(build.rs), serde_core(build.rs), quote(build.rs...[K[1m[92m   Compiling[0m bytes v1.11.1
+[1m[96m    Building[0m [                           ] 2/330: shlex, once_cell, proc-macro2(build.rs), serde_core(build.rs), quote(build.rs), libc(build.r...[K[1m[92m   Compiling[0m libm v0.2.16
+[1m[96m    Building[0m [                           ] 3/330: once_cell, proc-macro2(build.rs), serde_core(build.rs), quote(build.rs), libc(build.rs), fin...[1m[96m    Building[0m [                           ] 4/330: once_cell, proc-macro2(build.rs), serde_core(build.rs), quote(build), libc(build.rs), find-m...[K[1m[92m   Compiling[0m autocfg v1.5.1
+[1m[96m    Building[0m [                           ] 5/330: autocfg, once_cell, proc-macro2(build.rs), serde_core(build.rs), libc(build.rs), find-msvc-t...[K[1m[92m   Compiling[0m serde v1.0.228
+[1m[96m    Building[0m [                           ] 6/330: autocfg, serde(build.rs), once_cell, proc-macro2(build.rs), serde_core(build.rs), libc(build...[K[1m[92m   Compiling[0m version_check v0.9.5
+[1m[96m    Building[0m [                           ] 7/330: autocfg, serde(build.rs), proc-macro2(build.rs), serde_core(build.rs), libc(build.rs), versi...[1m[96m    Building[0m [                           ] 8/330: autocfg, serde_core(build), serde(build.rs), proc-macro2(build.rs), libc(build.rs), version_...[1m[96m    Building[0m [                           ] 9/330: autocfg, serde_core(build), proc-macro2(build), serde(build.rs), libc(build.rs), version_che...[1m[96m    Building[0m [                          ] 10/330: autocfg, serde_core, proc-macro2(build), serde(build.rs), libc(build.rs), version_check, byt...[1m[96m    Building[0m [                          ] 11/330: autocfg, serde_core, proc-macro2(build), serde(build.rs), libc(build), version_check, bytes,...[1m[96m    Building[0m [                          ] 12/330: autocfg, serde_core, proc-macro2(build), serde(build.rs), libc, version_check, bytes, libm(b...[1m[96m    Building[0m [>                         ] 13/330: autocfg, serde_core, proc-macro2, serde(build.rs), libc, version_check, bytes, libm(build.rs)  [1m[96m    Building[0m [>                         ] 14/330: autocfg, serde_core, proc-macro2, serde(build.rs), libm(build), libc, version_check, bytes     [1m[96m    Building[0m [>                         ] 15/330: autocfg, serde_core, proc-macro2, libm, serde(build.rs), libc, version_check, bytes            [1m[96m    Building[0m [>                         ] 16/330: autocfg, serde_core, proc-macro2, libm, serde(build), libc, version_check, bytes               [K[1m[92m   Compiling[0m memchr v2.8.2
+[1m[96m    Building[0m [>                         ] 17/330: autocfg, serde_core, proc-macro2, libm, memchr, libc, version_check, bytes                     [K[1m[92m   Compiling[0m smallvec v1.15.2
+[1m[96m    Building[0m [>                         ] 18/330: autocfg, serde_core, proc-macro2, libm, smallvec, memchr, libc, bytes                          [K[1m[92m   Compiling[0m num-traits v0.2.19
+[1m[96m    Building[0m [>                         ] 19/330: serde_core, proc-macro2, libm, smallvec, memchr, libc, num-traits(build.rs), bytes             [1m[96m    Building[0m [>                         ] 20/330: serde_core, proc-macro2, libm, smallvec, memchr, num-traits(build), libc, bytes                [K[1m[92m   Compiling[0m zerocopy v0.8.52
+[1m[96m    Building[0m [>                         ] 21/330: serde_core, proc-macro2, libm, memchr, num-traits(build), libc, bytes, zerocopy(build.rs)      [1m[96m    Building[0m [>                         ] 22/330: serde_core, proc-macro2, libm, memchr, quote, libc, bytes, zerocopy(build.rs)                  [K[1m[92m   Compiling[0m hashbrown v0.17.1
+[1m[96m    Building[0m [>                         ] 23/330: serde_core, proc-macro2, libm, memchr, quote, libc, hashbrown, zerocopy(build.rs)              [K[1m[92m   Compiling[0m syn v2.0.117
+[1m[96m    Building[0m [>                         ] 24/330: serde_core, proc-macro2, libm, memchr, syn, libc, hashbrown, zerocopy(build.rs)                [K[1m[92m   Compiling[0m bitflags v2.13.0
+[1m[96m    Building[0m [>                         ] 25/330: serde_core, libm, memchr, syn, bitflags, libc, hashbrown, zerocopy(build.rs)                   [1m[96m    Building[0m [=>                        ] 26/330: serde_core, libm, memchr, syn, bitflags, libc, hashbrown, zerocopy(build)                      [K[1m[92m   Compiling[0m itoa v1.0.18
+[1m[96m    Building[0m [=>                        ] 27/330: serde_core, libm, memchr, itoa, syn, bitflags, libc, hashbrown                                 [K[1m[92m   Compiling[0m stable_deref_trait v1.2.1
+[1m[96m    Building[0m [=>                        ] 28/330: serde_core, libm, memchr, stable_deref_trait, syn, bitflags, libc, hashbrown                   [K[1m[92m   Compiling[0m pin-project-lite v0.2.17
+[1m[96m    Building[0m [=>                        ] 29/330: serde_core, libm, memchr, stable_deref_trait, pin-project-lite, syn, libc, hashbrown           [K[1m[92m   Compiling[0m getrandom v0.3.4
+[1m[96m    Building[0m [=>                        ] 30/330: serde_core, libm, memchr, pin-project-lite, syn, getrandom(build.rs), libc, hashbrown          [K[1m[92m   Compiling[0m parking_lot_core v0.9.12
+[1m[96m    Building[0m [=>                        ] 31/330: serde_core, libm, memchr, syn, getrandom(build.rs), libc, hashbrown, parking_lot_core(build.rs)[K[1m[92m   Compiling[0m futures-core v0.3.32
+[1m[96m    Building[0m [=>                        ] 32/330: serde_core, libm, syn, getrandom(build.rs), libc, futures-core, hashbrown, parking_lot_core(...[1m[96m    Building[0m [=>                        ] 33/330: serde_core, libm, parking_lot_core(build), syn, getrandom(build.rs), libc, futures-core, has...[K[1m[92m   Compiling[0m scopeguard v1.2.0
+[1m[96m    Building[0m [=>                        ] 34/330: serde_core, libm, syn, getrandom(build.rs), libc, futures-core, hashbrown, scopeguard          [K[1m[92m   Compiling[0m dunce v1.0.5
+[1m[96m    Building[0m [=>                        ] 35/330: serde_core, libm, syn, getrandom(build.rs), libc, dunce, hashbrown, scopeguard                 [K[1m[92m   Compiling[0m lock_api v0.4.14
+[1m[96m    Building[0m [=>                        ] 36/330: serde_core, libm, syn, getrandom(build.rs), libc, dunce, hashbrown, lock_api                   [1m[96m    Building[0m [=>                        ] 37/330: num-traits, serde_core, libm, syn, libc, dunce, hashbrown, lock_api                            [1m[96m    Building[0m [=>                        ] 38/330: num-traits, serde_core, libm, getrandom(build), syn, libc, hashbrown, lock_api                 [K[1m[92m   Compiling[0m fs_extra v1.3.0
+[1m[96m    Building[0m [==>                       ] 39/330: num-traits, serde_core, libm, fs_extra, syn, libc, hashbrown, lock_api                         [K[1m[92m   Compiling[0m siphasher v1.0.3
+[1m[96m    Building[0m [==>                       ] 40/330: num-traits, serde_core, siphasher, libm, fs_extra, syn, libc, lock_api                         [K[1m[92m   Compiling[0m jobserver v0.1.34
+[1m[96m    Building[0m [==>                       ] 41/330: num-traits, serde_core, siphasher, libm, fs_extra, jobserver, syn, lock_api                    [1m[96m    Building[0m [==>                       ] 42/330: num-traits, serde_core, siphasher, libm, fs_extra, jobserver, getrandom, syn                   [1m[96m    Building[0m [==>                       ] 43/330: num-traits, serde_core, parking_lot_core, libm, fs_extra, jobserver, getrandom, syn            [K[1m[92m   Compiling[0m iana-time-zone v0.1.65
+[1m[96m    Building[0m [==>                       ] 44/330: num-traits, serde_core, parking_lot_core, libm, jobserver, getrandom, iana-time-zone, syn      [K[1m[92m   Compiling[0m cc v1.2.64
+[1m[96m    Building[0m [==>                       ] 45/330: num-traits, serde_core, parking_lot_core, libm, cc, jobserver, iana-time-zone, syn             [K[1m[92m   Compiling[0m futures-sink v0.3.32
+[1m[96m    Building[0m [==>                       ] 46/330: num-traits, serde_core, parking_lot_core, libm, cc, iana-time-zone, syn, futures-sink          [K[1m[92m   Compiling[0m phf_shared v0.12.1
+[1m[96m    Building[0m [==>                       ] 47/330: num-traits, serde_core, libm, cc, iana-time-zone, syn, futures-sink, phf_shared                [K[1m[92m   Compiling[0m errno v0.3.14
+[1m[96m    Building[0m [==>                       ] 48/330: num-traits, serde_core, libm, cc, iana-time-zone, syn, phf_shared, errno                       [K[1m[92m   Compiling[0m ahash v0.8.12
+[1m[96m    Building[0m [==>                       ] 49/330: num-traits, serde_core, cc, iana-time-zone, syn, ahash(build.rs), phf_shared, errno            [K[1m[92m   Compiling[0m chrono-tz v0.10.4
+[1m[96m    Building[0m [==>                       ] 50/330: num-traits, serde_core, cc, syn, chrono-tz(build.rs), ahash(build.rs), phf_shared, errno       [K[1m[92m   Compiling[0m signal-hook-registry v1.4.8
+[1m[96m    Building[0m [===>                      ] 51/330: num-traits, serde_core, cc, signal-hook-registry, syn, chrono-tz(build.rs), ahash(build.rs),...[K[1m[92m   Compiling[0m phf v0.12.1
+[1m[96m    Building[0m [===>                      ] 52/330: num-traits, serde_core, cc, signal-hook-registry, syn, chrono-tz(build.rs), phf, ahash(build...[1m[96m    Building[0m [===>                      ] 53/330: num-traits, serde_core, cc, signal-hook-registry, chrono-tz(build), syn, phf, ahash(build.rs)  [K[1m[92m   Compiling[0m parking_lot v0.12.5
+[1m[96m    Building[0m [===>                      ] 54/330: num-traits, serde_core, cc, signal-hook-registry, syn, phf, ahash(build.rs), parking_lot       [1m[96m    Building[0m [===>                      ] 55/330: num-traits, serde_core, ahash(build), cc, signal-hook-registry, syn, phf, parking_lot          [K[1m[92m   Compiling[0m mio v1.2.1
+[1m[96m    Building[0m [===>                      ] 56/330: num-traits, serde_core, mio, cc, signal-hook-registry, syn, phf, parking_lot                   [K[1m[92m   Compiling[0m socket2 v0.6.4
+[1m[96m    Building[0m [===>                      ] 57/330: num-traits, serde_core, mio, cc, signal-hook-registry, syn, parking_lot, socket2               [K[1m[92m   Compiling[0m num-integer v0.1.46
+[1m[96m    Building[0m [===>                      ] 58/330: serde_core, mio, cc, signal-hook-registry, syn, parking_lot, socket2, num-integer              [K[1m[92m   Compiling[0m fnv v1.0.7
+[1m[96m    Building[0m [===>                      ] 59/330: serde_core, mio, cc, fnv, syn, parking_lot, socket2, num-integer                               [K[1m[92m   Compiling[0m log v0.4.32
+[1m[96m    Building[0m [===>                      ] 60/330: serde_core, mio, cc, syn, log, parking_lot, socket2, num-integer                               [K[1m[92m   Compiling[0m writeable v0.6.3
+[1m[96m    Building[0m [===>                      ] 61/330: serde_core, mio, cc, writeable, syn, parking_lot, socket2, num-integer                         [K[1m[92m   Compiling[0m num-bigint v0.4.6
+[1m[96m    Building[0m [===>                      ] 62/330: serde_core, mio, num-bigint, cc, writeable, syn, socket2, num-integer                          [K[1m[92m   Compiling[0m litemap v0.8.2
+[1m[96m    Building[0m [===>                      ] 63/330: serde_core, mio, num-bigint, cc, writeable, syn, litemap, socket2                              [K[1m[92m   Compiling[0m slab v0.4.12
+[1m[96m    Building[0m [====>                     ] 64/330: slab, serde_core, num-bigint, cc, writeable, syn, litemap, socket2                             [K[1m[92m   Compiling[0m num-complex v0.4.6
+[1m[96m    Building[0m [====>                     ] 65/330: slab, serde_core, num-bigint, cc, syn, litemap, num-complex, socket2                           [K[1m[92m   Compiling[0m futures-channel v0.3.32
+[1m[96m    Building[0m [====>                     ] 66/330: slab, serde_core, futures-channel, num-bigint, cc, syn, litemap, num-complex                   [K[1m[92m   Compiling[0m icu_normalizer_data v2.2.0
+[1m[96m    Building[0m [====>                     ] 67/330: serde_core, futures-channel, num-bigint, cc, icu_normalizer_data(build.rs), syn, litemap, nu...[K[1m[92m   Compiling[0m cmake v0.1.58
+[1m[96m    Building[0m [====>                     ] 68/330: serde_core, futures-channel, num-bigint, cc, icu_normalizer_data(build.rs), syn, cmake, num-...[K[1m[92m   Compiling[0m zeroize v1.9.0
+[1m[96m    Building[0m [====>                     ] 69/330: serde_core, futures-channel, num-bigint, cc, zeroize, syn, cmake, num-complex                  [K[1m[92m   Compiling[0m aws-lc-rs v1.17.0
+[1m[96m    Building[0m [====>                     ] 70/330: serde_core, aws-lc-rs(build.rs), num-bigint, cc, zeroize, syn, cmake, num-complex              [K[1m[92m   Compiling[0m utf8_iter v1.0.4
+[1m[96m    Building[0m [====>                     ] 71/330: aws-lc-rs(build.rs), num-bigint, cc, zeroize, syn, cmake, num-complex, utf8_iter               [K[1m[92m   Compiling[0m icu_properties_data v2.2.0
+[1m[96m    Building[0m [====>                     ] 72/330: aws-lc-rs(build.rs), num-bigint, cc, icu_properties_data(build.rs), syn, cmake, num-complex,...[1m[96m    Building[0m [====>                     ] 73/330: icu_normalizer_data(build), num-bigint, cc, icu_properties_data(build.rs), syn, cmake, num-c...[K[1m[92m   Compiling[0m http v1.4.2
+[1m[96m    Building[0m [====>                     ] 74/330: icu_normalizer_data(build), num-bigint, cc, http, icu_properties_data(build.rs), syn, cmake,...[K[1m[92m   Compiling[0m tracing-core v0.1.36
+[1m[96m    Building[0m [====>                     ] 75/330: num-bigint, cc, http, icu_properties_data(build.rs), syn, cmake, num-complex, tracing-core     [1m[96m    Building[0m [====>                     ] 76/330: num-bigint, cc, http, syn, cmake, num-complex, tracing-core, icu_properties_data(build)        [K[1m[92m   Compiling[0m futures-task v0.3.32
+[1m[96m    Building[0m [=====>                    ] 77/330: num-bigint, cc, http, syn, cmake, num-complex, tracing-core, futures-task                      [K[1m[92m   Compiling[0m percent-encoding v2.3.2
+[1m[96m    Building[0m [=====>                    ] 78/330: num-bigint, cc, http, percent-encoding, syn, num-complex, tracing-core, futures-task           [K[1m[92m   Compiling[0m futures-io v0.3.32
+[1m[96m    Building[0m [=====>                    ] 79/330: num-bigint, cc, http, percent-encoding, syn, tracing-core, futures-task, futures-io            [K[1m[92m   Compiling[0m equivalent v1.0.2
+[1m[96m    Building[0m [=====>                    ] 80/330: num-bigint, cc, http, percent-encoding, syn, equivalent, tracing-core, futures-io              [1m[96m    Building[0m [=====>                    ] 81/330: num-bigint, cc, http, percent-encoding, icu_properties_data, syn, equivalent, tracing-core     [K[1m[92m   Compiling[0m indexmap v2.14.0
+[1m[96m    Building[0m [=====>                    ] 82/330: num-bigint, cc, http, percent-encoding, icu_properties_data, syn, tracing-core, indexmap       [1m[96m    Building[0m [=====>                    ] 83/330: num-bigint, cc, http, icu_properties_data, syn, icu_normalizer_data, tracing-core, indexmap    [K[1m[92m   Compiling[0m rustls-pki-types v1.14.1
+[1m[96m    Building[0m [=====>                    ] 84/330: num-bigint, cc, http, icu_properties_data, syn, rustls-pki-types, tracing-core, indexmap       [K[1m[92m   Compiling[0m getrandom v0.2.17
+[1m[96m    Building[0m [=====>                    ] 85/330: num-bigint, cc, http, getrandom, syn, rustls-pki-types, tracing-core, indexmap                 [K[1m[92m   Compiling[0m base64 v0.22.1
+[1m[96m    Building[0m [=====>                    ] 86/330: base64, num-bigint, cc, http, syn, rustls-pki-types, tracing-core, indexmap                    [K[1m[92m   Compiling[0m aws-lc-sys v0.41.0
+[1m[96m    Building[0m [=====>                    ] 87/330: base64, num-bigint, http, syn, rustls-pki-types, aws-lc-sys(build.rs), tracing-core, indexmap  [K[1m[92m   Compiling[0m ring v0.17.14
+[1m[96m    Building[0m [=====>                    ] 88/330: base64, num-bigint, ring(build.rs), http, syn, rustls-pki-types, aws-lc-sys(build.rs), indexmap[K[1m[92m   Compiling[0m untrusted v0.9.0
+[1m[96m    Building[0m [======>                   ] 89/330: num-bigint, ring(build.rs), http, syn, rustls-pki-types, aws-lc-sys(build.rs), untrusted, in...[K[1m[92m   Compiling[0m lexical-util v1.0.7
+[1m[96m    Building[0m [======>                   ] 90/330: num-bigint, ring(build.rs), http, lexical-util, syn, aws-lc-sys(build.rs), untrusted, indexmap [K[1m[92m   Compiling[0m rustls v0.23.40
+[1m[96m    Building[0m [======>                   ] 91/330: num-bigint, ring(build.rs), http, lexical-util, rustls(build.rs), syn, aws-lc-sys(build.rs),...[K[1m[92m   Compiling[0m http-body v1.0.1
+[1m[96m    Building[0m [======>                   ] 92/330: http-body, num-bigint, ring(build.rs), http, lexical-util, syn, aws-lc-sys(build.rs), indexmap [K[1m[92m   Compiling[0m ryu v1.0.23
+[1m[96m    Building[0m [======>                   ] 93/330: http-body, num-bigint, ring(build.rs), http, lexical-util, ryu, syn, aws-lc-sys(build.rs)      [K[1m[92m   Compiling[0m httparse v1.10.1
+[1m[96m    Building[0m [======>                   ] 94/330: httparse(build.rs), num-bigint, ring(build.rs), http, lexical-util, ryu, syn, aws-lc-sys(bui...[1m[96m    Building[0m [======>                   ] 95/330: httparse(build.rs), num-bigint, http, lexical-util, ryu, syn, aws-lc-sys(build.rs), ring(build)[K[1m[92m   Compiling[0m semver v1.0.28
+[1m[96m    Building[0m [======>                   ] 96/330: httparse(build.rs), num-bigint, http, lexical-util, semver, syn, aws-lc-sys(build.rs), ring(...[1m[96m    Building[0m [======>                   ] 97/330: httparse(build), num-bigint, http, lexical-util, semver, syn, aws-lc-sys(build.rs), ring(build)[K[1m[92m   Compiling[0m form_urlencoded v1.2.2
+[1m[96m    Building[0m [======>                   ] 98/330: num-bigint, http, lexical-util, semver, syn, form_urlencoded, aws-lc-sys(build.rs), ring(build)[K[1m[92m   Compiling[0m generic-array v0.14.7
+[1m[96m    Building[0m [======>                   ] 99/330: http, lexical-util, semver, syn, form_urlencoded, aws-lc-sys(build.rs), ring(build), generic...[K[1m[92m   Compiling[0m try-lock v0.2.5
+[1m[96m    Building[0m [======>                  ] 100/330: http, semver, syn, form_urlencoded, aws-lc-sys(build.rs), ring(build), generic-array(build.r...[K[1m[92m   Compiling[0m zmij v1.0.21
+[1m[96m    Building[0m [======>                  ] 101/330: zmij(build.rs), semver, syn, form_urlencoded, aws-lc-sys(build.rs), ring(build), generic-arr...[K[1m[92m   Compiling[0m object v0.37.3
+[1m[96m    Building[0m [======>                  ] 102/330: zmij(build.rs), object(build.rs), semver, syn, form_urlencoded, aws-lc-sys(build.rs), ring(b...[K[1m[92m   Compiling[0m rustc_version v0.4.1
+[1m[96m    Building[0m [======>                  ] 103/330: zmij(build.rs), object(build.rs), rustc_version, semver, syn, form_urlencoded, aws-lc-sys(bu...[K[1m[92m   Compiling[0m tower-service v0.3.3
+[1m[96m    Building[0m [======>                  ] 104/330: zmij(build.rs), object(build.rs), rustc_version, tower-service, semver, syn, aws-lc-sys(buil...[K[1m[92m   Compiling[0m atomic-waker v1.1.2
+[1m[96m    Building[0m [======>                  ] 105/330: zmij(build.rs), object(build.rs), rustc_version, tower-service, syn, atomic-waker, aws-lc-sy...[K[1m[92m   Compiling[0m subtle v2.6.1
+[1m[96m    Building[0m [=======>                 ] 106/330: zmij(build.rs), object(build.rs), rustc_version, subtle, syn, atomic-waker, aws-lc-sys(build...[1m[96m    Building[0m [=======>                 ] 107/330: object(build.rs), rustc_version, subtle, syn, atomic-waker, aws-lc-sys(build.rs), ring(build...[1m[96m    Building[0m [=======>                 ] 108/330: object(build.rs), rustc_version, subtle, syn, atomic-waker, aws-lc-sys(build.rs), ring(build...[1m[96m    Building[0m [=======>                 ] 109/330: object(build.rs), rustc_version, aws-lc-sys(build), subtle, syn, atomic-waker, ring(build), ...[K[1m[92m   Compiling[0m want v0.3.1
+[1m[96m    Building[0m [=======>                 ] 110/330: object(build.rs), rustc_version, aws-lc-sys(build), subtle, syn, want, ring(build), generic-...[1m[96m    Building[0m [=======>                 ] 111/330: rustc_version, aws-lc-sys(build), subtle, syn, want, object(build), ring(build), generic-arr...[1m[96m    Building[0m [=======>                 ] 112/330: rustc_version, aws-lc-sys(build), subtle, syn, want, object(build), ring(build), httparse      [1m[96m    Building[0m [=======>                 ] 113/330: rustc_version, aws-lc-sys(build), subtle, syn, want, memchr, ring(build), httparse             [K[1m[92m   Compiling[0m pkg-config v0.3.33
+[1m[96m    Building[0m [=======>                 ] 114/330: rustc_version, aws-lc-sys(build), pkg-config, syn, want, memchr, ring(build), httparse         [K[1m[92m   Compiling[0m typenum v1.20.1
+[1m[96m    Building[0m [=======>                 ] 115/330: rustc_version, aws-lc-sys(build), pkg-config, syn, memchr, ring(build), httparse, typenum      [K[1m[92m   Compiling[0m openssl-probe v0.2.1
+[1m[96m    Building[0m [=======>                 ] 116/330: aws-lc-sys(build), pkg-config, openssl-probe, syn, memchr, ring(build), httparse, typenum      [K[1m[92m   Compiling[0m serde_json v1.0.150
+[1m[96m    Building[0m [=======>                 ] 117/330: serde_json(build.rs), aws-lc-sys(build), pkg-config, syn, memchr, ring(build), httparse, typ...[K[1m[92m   Compiling[0m rustls-native-certs v0.8.4
+[1m[96m    Building[0m [=======>                 ] 118/330: serde_json(build.rs), aws-lc-sys(build), pkg-config, rustls-native-certs, syn, memchr, ring(...[1m[96m    Building[0m [========>                ] 119/330: serde_json(build), aws-lc-sys(build), pkg-config, rustls-native-certs, syn, memchr, ring(bui...[1m[96m    Building[0m [========>                ] 120/330: aws-lc-sys(build), pkg-config, rustls-native-certs, zmij, syn, memchr, ring(build), typenum    [K[1m[92m   Compiling[0m zstd-sys v2.0.16+zstd.1.5.7
+[1m[96m    Building[0m [========>                ] 121/330: aws-lc-sys(build), rustls-native-certs, zmij, zstd-sys(build.rs), syn, memchr, ring(build), ...[K[1m[92m   Compiling[0m synstructure v0.13.2
+[1m[96m    Building[0m [========>                ] 122/330: aws-lc-sys(build), zmij, zstd-sys(build.rs), syn, memchr, ring(build), typenum, synstructure   [1m[96m    Building[0m [========>                ] 123/330: aws-lc-sys(build), zstd-sys(build.rs), object, syn, memchr, ring(build), typenum, synstructure [K[1m[92m   Compiling[0m lexical-parse-integer v1.0.6
+[1m[96m    Building[0m [========>                ] 124/330: aws-lc-sys(build), object, syn, memchr, ring(build), lexical-parse-integer, typenum, synstru...[1m[96m    Building[0m [========>                ] 125/330: aws-lc-sys(build), object, syn, memchr, ring(build), lexical-parse-integer, generic-array, s...[K[1m[92m   Compiling[0m lexical-write-integer v1.0.6
+[1m[96m    Building[0m [========>                ] 126/330: lexical-write-integer, aws-lc-sys(build), object, syn, ring(build), lexical-parse-integer, g...[K[1m[92m   Compiling[0m sync_wrapper v1.0.2
+[1m[96m    Building[0m [========>                ] 127/330: lexical-write-integer, sync_wrapper, aws-lc-sys(build), object, syn, ring(build), generic-ar...[K[1m[92m   Compiling[0m aho-corasick v1.1.4
+[1m[96m    Building[0m [========>                ] 128/330: lexical-write-integer, aws-lc-sys(build), aho-corasick, object, syn, ring(build), generic-ar...[K[1m[92m   Compiling[0m rand_core v0.10.1
+[1m[96m    Building[0m [========>                ] 129/330: aws-lc-sys(build), aho-corasick, rand_core, object, syn, ring(build), generic-array, synstru...[K[1m[92m   Compiling[0m getrandom v0.4.2
+[1m[96m    Building[0m [========>                ] 130/330: getrandom(build.rs), aws-lc-sys(build), aho-corasick, rand_core, object, syn, ring(build), g...[K[1m[92m   Compiling[0m tower-layer v0.3.3
+[1m[96m    Building[0m [========>                ] 131/330: getrandom(build.rs), aws-lc-sys(build), aho-corasick, object, syn, ring(build), tower-layer,...[K[1m[92m   Compiling[0m ipnet v2.12.0
+[1m[96m    Building[0m [=========>               ] 132/330: aws-lc-sys(build), aho-corasick, object, syn, ring(build), tower-layer, generic-array, ipnet   [K[1m[92m   Compiling[0m regex-syntax v0.8.11
+[1m[96m    Building[0m [=========>               ] 133/330: regex-syntax, aws-lc-sys(build), aho-corasick, object, syn, ring(build), generic-array, ipnet  [1m[96m    Building[0m [=========>               ] 134/330: regex-syntax, aws-lc-sys(build), aho-corasick, object, syn, getrandom(build), ring(build), i...[K[1m[92m   Compiling[0m lexical-write-float v1.0.6
+[1m[96m    Building[0m [=========>               ] 135/330: regex-syntax, aws-lc-sys(build), aho-corasick, object, syn, lexical-write-float, ring(build)...[K[1m[92m   Compiling[0m lexical-parse-float v1.0.6
+[1m[96m    Building[0m [=========>               ] 136/330: regex-syntax, lexical-parse-float, aws-lc-sys(build), aho-corasick, object, syn, ring(build)...[1m[96m    Building[0m [=========>               ] 137/330: regex-syntax, lexical-parse-float, aws-lc-sys(build), aho-corasick, zstd-sys(build), object,...[1m[96m    Building[0m [=========>               ] 138/330: regex-syntax, aws-lc-sys(build), aho-corasick, zstd-sys(build), object, syn, ring(build), se...[K[1m[92m   Compiling[0m serde_derive v1.0.228
+[1m[96m    Building[0m [=========>               ] 139/330: regex-syntax, aws-lc-sys(build), aho-corasick, zstd-sys(build), object, serde_derive, ring(b...[K[1m[92m   Compiling[0m zerofrom-derive v0.1.7
+[1m[96m    Building[0m [=========>               ] 140/330: regex-syntax, aws-lc-sys(build), aho-corasick, zerofrom-derive, zstd-sys(build), object, ser...[K[1m[92m   Compiling[0m zerocopy-derive v0.8.52
+[1m[96m    Building[0m [=========>               ] 141/330: regex-syntax, aws-lc-sys(build), zerofrom-derive, zstd-sys(build), object, serde_derive, rin...[K[1m[92m   Compiling[0m yoke-derive v0.8.2
+[1m[96m    Building[0m [=========>               ] 142/330: regex-syntax, aws-lc-sys(build), zerofrom-derive, zstd-sys(build), object, yoke-derive, serd...[K[1m[92m   Compiling[0m zerovec-derive v0.11.3
+[1m[96m    Building[0m [=========>               ] 143/330: regex-syntax, aws-lc-sys(build), zerofrom-derive, zstd-sys(build), yoke-derive, serde_derive...[K[1m[92m   Compiling[0m displaydoc v0.2.6
+[1m[96m    Building[0m [=========>               ] 144/330: displaydoc, aws-lc-sys(build), zerofrom-derive, zstd-sys(build), yoke-derive, serde_derive, ...[K[1m[92m   Compiling[0m zerofrom v0.1.8
+[1m[96m    Building[0m [=========>               ] 145/330: displaydoc, aws-lc-sys(build), zerofrom, zstd-sys(build), yoke-derive, serde_derive, zerovec...[K[1m[92m   Compiling[0m tokio-macros v2.7.0
+[1m[96m    Building[0m [==========>              ] 146/330: displaydoc, aws-lc-sys(build), zstd-sys(build), yoke-derive, serde_derive, zerovec-derive, t...[1m[96m    Building[0m [==========>              ] 147/330: displaydoc, zerocopy, aws-lc-sys(build), zstd-sys(build), yoke-derive, serde_derive, zerovec...[K[1m[92m   Compiling[0m futures-macro v0.3.32
+[1m[96m    Building[0m [==========>              ] 148/330: zerocopy, aws-lc-sys(build), futures-macro, zstd-sys(build), yoke-derive, serde_derive, zero...[K[1m[92m   Compiling[0m tokio v1.52.3
+[1m[96m    Building[0m [==========>              ] 149/330: zerocopy, aws-lc-sys(build), futures-macro, zstd-sys(build), yoke-derive, serde_derive, zero...[K[1m[92m   Compiling[0m yoke v0.8.3
+[1m[96m    Building[0m [==========>              ] 150/330: zerocopy, aws-lc-sys(build), futures-macro, yoke, zstd-sys(build), serde_derive, zerovec-der...[1m[96m    Building[0m [==========>              ] 151/330: zerocopy, aws-lc-sys(build), futures-macro, yoke, zstd-sys(build), serde_derive, tokio, ring   [K[1m[92m   Compiling[0m zerovec v0.11.6
+[1m[96m    Building[0m [==========>              ] 152/330: zerocopy, aws-lc-sys(build), futures-macro, zstd-sys(build), zerovec, serde_derive, tokio, ring[1m[96m    Building[0m [==========>              ] 153/330: zerocopy, aws-lc-sys(build), futures-macro, zstd-sys(build), serde, zerovec, tokio, ring       [K[1m[92m   Compiling[0m zerotrie v0.2.4
+[1m[96m    Building[0m [==========>              ] 154/330: zerocopy, aws-lc-sys(build), zstd-sys(build), serde, zerovec, tokio, ring, zerotrie            [K[1m[92m   Compiling[0m futures-util v0.3.32
+[1m[96m    Building[0m [==========>              ] 155/330: zerocopy, aws-lc-sys(build), futures-util, zstd-sys(build), serde, zerovec, tokio, ring        [K[1m[92m   Compiling[0m tinystr v0.8.3
+[1m[96m    Building[0m [==========>              ] 156/330: tinystr, zerocopy, aws-lc-sys(build), futures-util, zstd-sys(build), serde, tokio, ring        [K[1m[92m   Compiling[0m chrono v0.4.45
+[1m[96m    Building[0m [==========>              ] 157/330: tinystr, zerocopy, aws-lc-sys(build), futures-util, zstd-sys(build), tokio, ring, chrono       [K[1m[92m   Compiling[0m arrow-schema v58.3.0
+[1m[96m    Building[0m [==========>              ] 158/330: zerocopy, aws-lc-sys(build), futures-util, zstd-sys(build), tokio, ring, chrono, arrow-schema  [1m[96m    Building[0m [===========>             ] 159/330: zerocopy, aws-lc-sys(build), futures-util, chrono-tz, zstd-sys(build), tokio, chrono, arrow-...[K[1m[92m   Compiling[0m icu_locale_core v2.2.0
+[1m[96m    Building[0m [===========>             ] 160/330: zerocopy, aws-lc-sys(build), futures-util, chrono-tz, icu_locale_core, zstd-sys(build), toki...[K[1m[92m   Compiling[0m potential_utf v0.1.5
+[1m[96m    Building[0m [===========>             ] 161/330: zerocopy, aws-lc-sys(build), futures-util, chrono-tz, icu_locale_core, zstd-sys(build), pote...[K[1m[92m   Compiling[0m icu_collections v2.2.0
+[1m[96m    Building[0m [===========>             ] 162/330: zerocopy, aws-lc-sys(build), futures-util, chrono-tz, icu_locale_core, zstd-sys(build), icu_...[K[1m[92m   Compiling[0m tracing-attributes v0.1.31
+[1m[96m    Building[0m [===========>             ] 163/330: zerocopy, aws-lc-sys(build), tracing-attributes, chrono-tz, icu_locale_core, zstd-sys(build)...[K[1m[92m   Compiling[0m ar_archive_writer v0.5.2
+[1m[96m    Building[0m [===========>             ] 164/330: zerocopy, aws-lc-sys(build), tracing-attributes, chrono-tz, icu_locale_core, zstd-sys(build)...[K[1m[92m   Compiling[0m half v2.7.1
+[1m[96m    Building[0m [===========>             ] 165/330: aws-lc-sys(build), tracing-attributes, chrono-tz, icu_locale_core, zstd-sys(build), ar_archi...[1m[96m    Building[0m [===========>             ] 166/330: aws-lc-sys(build), tracing-attributes, chrono-tz, ahash, zstd-sys(build), ar_archive_writer,...[K[1m[92m   Compiling[0m icu_provider v2.2.0
+[1m[96m    Building[0m [===========>             ] 167/330: aws-lc-sys(build), tracing-attributes, chrono-tz, zstd-sys(build), ar_archive_writer, tokio,...[K[1m[92m   Compiling[0m arrow-buffer v58.3.0
+[1m[96m    Building[0m [===========>             ] 168/330: aws-lc-sys(build), tracing-attributes, chrono-tz, zstd-sys(build), ar_archive_writer, tokio,...[K[1m[92m   Compiling[0m tokio-util v0.7.18
+[1m[96m    Building[0m [===========>             ] 169/330: aws-lc-sys(build), tracing-attributes, chrono-tz, zstd-sys(build), tokio-util, tokio, arrow-...[K[1m[92m   Compiling[0m icu_properties v2.2.0
+[1m[96m    Building[0m [===========>             ] 170/330: aws-lc-sys(build), tracing-attributes, chrono-tz, zstd-sys(build), tokio-util, icu_propertie...[K[1m[92m   Compiling[0m icu_normalizer v2.2.0
+[1m[96m    Building[0m [===========>             ] 171/330: icu_normalizer, aws-lc-sys(build), chrono-tz, zstd-sys(build), tokio-util, icu_properties, t...[K[1m[92m   Compiling[0m tracing v0.1.44
+[1m[96m    Building[0m [============>            ] 172/330: icu_normalizer, aws-lc-sys(build), chrono-tz, zstd-sys(build), icu_properties, tokio, arrow-...[K[1m[92m   Compiling[0m arrow-data v58.3.0
+[1m[96m    Building[0m [============>            ] 173/330: aws-lc-sys(build), chrono-tz, arrow-data, zstd-sys(build), icu_properties, tokio, arrow-buff...[K[1m[92m   Compiling[0m h2 v0.4.14
+[1m[96m    Building[0m [============>            ] 174/330: aws-lc-sys(build), chrono-tz, arrow-data, zstd-sys(build), icu_properties, tokio, arrow-buff...[K[1m[92m   Compiling[0m idna_adapter v1.2.2
+[1m[96m    Building[0m [============>            ] 175/330: aws-lc-sys(build), chrono-tz, arrow-data, zstd-sys(build), icu_properties, idna_adapter, tok...[K[1m[92m   Compiling[0m idna v1.1.0
+[1m[96m    Building[0m [============>            ] 176/330: aws-lc-sys(build), idna, chrono-tz, arrow-data, zstd-sys(build), icu_properties, tokio, h2     [K[1m[92m   Compiling[0m tower v0.5.3
+[1m[96m    Building[0m [============>            ] 177/330: aws-lc-sys(build), idna, chrono-tz, arrow-data, zstd-sys(build), tower, tokio, h2              [K[1m[92m   Compiling[0m url v2.5.8
+[1m[96m    Building[0m [============>            ] 178/330: aws-lc-sys(build), idna, chrono-tz, arrow-data, zstd-sys(build), tokio, url, h2                [K[1m[92m   Compiling[0m regex-automata v0.4.14
+[1m[96m    Building[0m [============>            ] 179/330: aws-lc-sys(build), chrono-tz, arrow-data, zstd-sys(build), regex-automata, tokio, url, h2      [K[1m[92m   Compiling[0m flatbuffers v25.12.19
+[1m[96m    Building[0m [============>            ] 180/330: aws-lc-sys(build), flatbuffers(build.rs), chrono-tz, arrow-data, zstd-sys(build), regex-auto...[K[1m[92m   Compiling[0m cpufeatures v0.3.0
+[1m[96m    Building[0m [============>            ] 181/330: aws-lc-sys(build), chrono-tz, arrow-data, zstd-sys(build), regex-automata, cpufeatures, url, h2[K[1m[92m   Compiling[0m chacha20 v0.10.0
+[1m[96m    Building[0m [============>            ] 182/330: aws-lc-sys(build), chrono-tz, arrow-data, zstd-sys(build), regex-automata, url, h2, chacha20   [1m[96m    Building[0m [============>            ] 183/330: aws-lc-sys(build), chrono-tz, zstd-sys(build), regex-automata, flatbuffers(build), url, h2, ...[K[1m[92m   Compiling[0m tower-http v0.6.11
+[1m[96m    Building[0m [============>            ] 184/330: tower-http, aws-lc-sys(build), chrono-tz, zstd-sys(build), regex-automata, url, h2, chacha20   [K[1m[92m   Compiling[0m psm v0.1.31
+[1m[96m    Building[0m [=============>           ] 185/330: tower-http, aws-lc-sys(build), chrono-tz, psm(build.rs), zstd-sys(build), regex-automata, ur...[K[1m[92m   Compiling[0m lexical-core v1.0.6
+[1m[96m    Building[0m [=============>           ] 186/330: tower-http, lexical-core, aws-lc-sys(build), chrono-tz, psm(build.rs), zstd-sys(build), rege...[1m[96m    Building[0m [=============>           ] 187/330: tower-http, aws-lc-sys(build), chrono-tz, psm(build.rs), zstd-sys(build), regex-automata, ge...[K[1m[92m   Compiling[0m crypto-common v0.1.7
+[1m[96m    Building[0m [=============>           ] 188/330: aws-lc-sys(build), chrono-tz, psm(build.rs), zstd-sys(build), regex-automata, getrandom, cry...[K[1m[92m   Compiling[0m block-buffer v0.10.4
+[1m[96m    Building[0m [=============>           ] 189/330: aws-lc-sys(build), chrono-tz, psm(build.rs), zstd-sys(build), block-buffer, regex-automata, ...[K[1m[92m   Compiling[0m http-body-util v0.1.3
+[1m[96m    Building[0m [=============>           ] 190/330: http-body-util, aws-lc-sys(build), chrono-tz, psm(build.rs), zstd-sys(build), block-buffer, ...[K[1m[92m   Compiling[0m atoi v2.0.0
+[1m[96m    Building[0m [=============>           ] 191/330: http-body-util, aws-lc-sys(build), chrono-tz, zstd-sys(build), block-buffer, regex-automata,...[K[1m[92m   Compiling[0m thiserror v2.0.18
+[1m[96m    Building[0m [=============>           ] 192/330: http-body-util, aws-lc-sys(build), chrono-tz, zstd-sys(build), regex-automata, atoi, thiserr...[K[1m[92m   Compiling[0m zstd-safe v7.2.4
+[1m[96m    Building[0m [=============>           ] 193/330: zstd-safe(build.rs), http-body-util, aws-lc-sys(build), chrono-tz, zstd-sys(build), regex-au...[K[1m[92m   Compiling[0m ident_case v1.0.1
+[1m[96m    Building[0m [=============>           ] 194/330: ident_case, http-body-util, aws-lc-sys(build), chrono-tz, zstd-sys(build), regex-automata, t...[K[1m[92m   Compiling[0m strsim v0.11.1
+[1m[96m    Building[0m [=============>           ] 195/330: ident_case, aws-lc-sys(build), chrono-tz, zstd-sys(build), regex-automata, thiserror(build.r...[K[1m[92m   Compiling[0m alloc-no-stdlib v3.0.0
+[1m[96m    Building[0m [=============>           ] 196/330: aws-lc-sys(build), chrono-tz, zstd-sys(build), regex-automata, thiserror(build.rs), strsim, ...[1m[96m    Building[0m [=============>           ] 197/330: thiserror(build), aws-lc-sys(build), chrono-tz, zstd-sys(build), regex-automata, strsim, all...[K[1m[92m   Compiling[0m alloc-stdlib v0.2.3
+[1m[96m    Building[0m [==============>          ] 198/330: thiserror(build), aws-lc-sys(build), chrono-tz, zstd-sys(build), regex-automata, strsim, h2,...[K[1m[92m   Compiling[0m digest v0.10.7
+[1m[96m    Building[0m [==============>          ] 199/330: digest, aws-lc-sys(build), chrono-tz, zstd-sys(build), regex-automata, strsim, h2, alloc-stdlib[K[1m[92m   Compiling[0m darling_core v0.20.11
+[1m[96m    Building[0m [==============>          ] 200/330: digest, aws-lc-sys(build), chrono-tz, zstd-sys(build), regex-automata, strsim, darling_core, h2[K[1m[92m   Compiling[0m arrow-array v58.3.0
+[1m[96m    Building[0m [==============>          ] 201/330: aws-lc-sys(build), arrow-array, chrono-tz, zstd-sys(build), regex-automata, strsim, darling_...[1m[96m    Building[0m [==============>          ] 202/330: aws-lc-sys(build), arrow-array, chrono-tz, psm(build), zstd-sys(build), regex-automata, darl...[K[1m[92m   Compiling[0m rand v0.10.1
+[1m[96m    Building[0m [==============>          ] 203/330: rand, aws-lc-sys(build), arrow-array, chrono-tz, zstd-sys(build), regex-automata, darling_co...[1m[96m    Building[0m [==============>          ] 204/330: rand, aws-lc-sys(build), arrow-array, zstd-sys(build), regex-automata, flatbuffers, darling_...[1m[96m    Building[0m [==============>          ] 205/330: rand, aws-lc-sys(build), arrow-array, zstd-sys, regex-automata, flatbuffers, darling_core, h2  [1m[96m    Building[0m [==============>          ] 206/330: rand, zstd-safe(build), aws-lc-sys(build), arrow-array, regex-automata, flatbuffers, darling...[K[1m[92m   Compiling[0m serde_urlencoded v0.7.1
+[1m[96m    Building[0m [==============>          ] 207/330: rand, aws-lc-sys(build), arrow-array, regex-automata, flatbuffers, serde_urlencoded, darling...[K[1m[92m   Compiling[0m thiserror-impl v2.0.18
+[1m[96m    Building[0m [==============>          ] 208/330: rand, thiserror-impl, aws-lc-sys(build), arrow-array, regex-automata, serde_urlencoded, darl...[K[1m[92m   Compiling[0m stacker v0.1.24
+[1m[96m    Building[0m [==============>          ] 209/330: rand, thiserror-impl, aws-lc-sys(build), arrow-array, stacker(build.rs), regex-automata, dar...[K[1m[92m   Compiling[0m regex v1.12.4
+[1m[96m    Building[0m [==============>          ] 210/330: rand, thiserror-impl, aws-lc-sys(build), arrow-array, regex-automata, regex, darling_core, h2  [K[1m[92m   Compiling[0m hyper v1.10.1
+[1m[96m    Building[0m [==============>          ] 211/330: thiserror-impl, aws-lc-sys(build), arrow-array, regex-automata, regex, darling_core, h2, hyper [K[1m[92m   Compiling[0m csv-core v0.1.13
+[1m[96m    Building[0m [===============>         ] 212/330: csv-core, thiserror-impl, aws-lc-sys(build), arrow-array, regex-automata, darling_core, h2, ...[K[1m[92m   Compiling[0m byteorder v1.5.0
+[1m[96m    Building[0m [===============>         ] 213/330: thiserror-impl, aws-lc-sys(build), arrow-array, regex-automata, byteorder, darling_core, h2,...[K[1m[92m   Compiling[0m either v1.16.0
+[1m[96m    Building[0m [===============>         ] 214/330: thiserror-impl, aws-lc-sys(build), arrow-array, either, regex-automata, darling_core, h2, hyper[K[1m[92m   Compiling[0m paste v1.0.15
+[1m[96m    Building[0m [===============>         ] 215/330: paste(build.rs), aws-lc-sys(build), arrow-array, either, regex-automata, darling_core, h2, h...[K[1m[92m   Compiling[0m simdutf8 v0.1.5
+[1m[96m    Building[0m [===============>         ] 216/330: paste(build.rs), aws-lc-sys(build), arrow-array, simdutf8, regex-automata, darling_core, h2,...[K[1m[92m   Compiling[0m same-file v1.0.6
+[1m[96m    Building[0m [===============>         ] 217/330: aws-lc-sys(build), arrow-array, simdutf8, regex-automata, same-file, darling_core, h2, hyper   [K[1m[92m   Compiling[0m snap v1.1.1
+[1m[96m    Building[0m [===============>         ] 218/330: aws-lc-sys(build), arrow-array, regex-automata, same-file, snap(build.rs), darling_core, h2,...[K[1m[92m   Compiling[0m hyper-util v0.1.20
+[1m[96m    Building[0m [===============>         ] 219/330: aws-lc-sys(build), arrow-array, hyper-util, regex-automata, snap(build.rs), darling_core, h2...[1m[96m    Building[0m [===============>         ] 220/330: aws-lc-sys(build), arrow-array, hyper-util, snap(build), regex-automata, darling_core, h2, h...[K[1m[92m   Compiling[0m walkdir v2.5.0
+[1m[96m    Building[0m [===============>         ] 221/330: walkdir, aws-lc-sys(build), arrow-array, hyper-util, regex-automata, darling_core, h2, hyper   [1m[96m    Building[0m [===============>         ] 222/330: paste(build), aws-lc-sys(build), arrow-array, hyper-util, regex-automata, darling_core, h2, ...[K[1m[92m   Compiling[0m itertools v0.14.0
+[1m[96m    Building[0m [===============>         ] 223/330: aws-lc-sys(build), arrow-array, hyper-util, itertools, regex-automata, darling_core, h2, hyper [1m[96m    Building[0m [===============>         ] 224/330: aws-lc-sys(build), arrow-array, hyper-util, itertools, regex-automata, darling_core, thiserr...[K[1m[92m   Compiling[0m darling_macro v0.20.11
+[1m[96m    Building[0m [================>        ] 225/330: aws-lc-sys(build), arrow-array, hyper-util, darling_macro, itertools, regex-automata, thiser...[K[1m[92m   Compiling[0m csv v1.4.0
+[1m[96m    Building[0m [================>        ] 226/330: aws-lc-sys(build), arrow-array, hyper-util, darling_macro, itertools, csv, regex-automata, h...[K[1m[92m   Compiling[0m arrow-select v58.3.0
+[1m[96m    Building[0m [================>        ] 227/330: aws-lc-sys(build), arrow-array, hyper-util, darling_macro, itertools, csv, regex-automata, a...[1m[96m    Building[0m [================>        ] 228/330: aws-lc-sys(build), arrow-array, hyper-util, itertools, csv, regex-automata, arrow-select, st...[1m[96m    Building[0m [================>        ] 229/330: aws-lc-sys(build), arrow-array, hyper-util, itertools, csv, regex-automata, arrow-select, zs...[1m[96m    Building[0m [================>        ] 230/330: aws-lc-sys(build), arrow-array, hyper-util, itertools, csv, regex-automata, arrow-select, psm  [K[1m[92m   Compiling[0m md-5 v0.10.6
+[1m[96m    Building[0m [================>        ] 231/330: aws-lc-sys(build), arrow-array, hyper-util, md-5, itertools, csv, regex-automata, arrow-select [K[1m[92m   Compiling[0m brotli-decompressor v5.0.2
+[1m[96m    Building[0m [================>        ] 232/330: aws-lc-sys(build), arrow-array, hyper-util, md-5, itertools, csv, arrow-select, brotli-decom...[K[1m[92m   Compiling[0m ppv-lite86 v0.2.21
+[1m[96m    Building[0m [================>        ] 233/330: aws-lc-sys(build), arrow-array, hyper-util, itertools, csv, arrow-select, brotli-decompresso...[K[1m[92m   Compiling[0m futures-executor v0.3.32
+[1m[96m    Building[0m [================>        ] 234/330: futures-executor, aws-lc-sys(build), arrow-array, hyper-util, itertools, arrow-select, brotl...[K[1m[92m   Compiling[0m quick-xml v0.39.4
+[1m[96m    Building[0m [================>        ] 235/330: quick-xml, aws-lc-sys(build), arrow-array, hyper-util, itertools, arrow-select, brotli-decom...[K[1m[92m   Compiling[0m async-trait v0.1.89
+[1m[96m    Building[0m [================>        ] 236/330: quick-xml, async-trait, aws-lc-sys(build), arrow-array, hyper-util, itertools, arrow-select,...[K[1m[92m   Compiling[0m ordered-float v2.10.1
+[1m[96m    Building[0m [================>        ] 237/330: quick-xml, async-trait, aws-lc-sys(build), arrow-array, hyper-util, arrow-select, ordered-fl...[K[1m[92m   Compiling[0m rand_core v0.9.5
+[1m[96m    Building[0m [=================>       ] 238/330: quick-xml, async-trait, aws-lc-sys(build), arrow-array, rand_core, arrow-select, ordered-flo...[K[1m[92m   Compiling[0m proc-macro-error-attr2 v2.0.0
+[1m[96m    Building[0m [=================>       ] 239/330: quick-xml, async-trait, proc-macro-error-attr2, aws-lc-sys(build), arrow-array, rand_core, a...[K[1m[92m   Compiling[0m integer-encoding v3.0.4
+[1m[96m    Building[0m [=================>       ] 240/330: quick-xml, async-trait, proc-macro-error-attr2, aws-lc-sys(build), arrow-array, integer-enco...[K[1m[92m   Compiling[0m lazy_static v1.5.0
+[1m[96m    Building[0m [=================>       ] 241/330: quick-xml, proc-macro-error-attr2, aws-lc-sys(build), arrow-array, integer-encoding, arrow-s...[K[1m[92m   Compiling[0m humantime v2.3.0
+[1m[96m    Building[0m [=================>       ] 242/330: quick-xml, humantime, proc-macro-error-attr2, aws-lc-sys(build), arrow-array, integer-encodi...[K[1m[92m   Compiling[0m crossbeam-utils v0.8.21
+[1m[96m    Building[0m [=================>       ] 243/330: quick-xml, humantime, proc-macro-error-attr2, aws-lc-sys(build), arrow-array, crossbeam-util...[K[1m[92m   Compiling[0m heck v0.5.0
+[1m[96m    Building[0m [=================>       ] 244/330: quick-xml, humantime, proc-macro-error-attr2, aws-lc-sys(build), arrow-array, crossbeam-util...[K[1m[92m   Compiling[0m zlib-rs v0.6.3
+[1m[96m    Building[0m [=================>       ] 245/330: quick-xml, humantime, aws-lc-sys(build), arrow-array, crossbeam-utils(build.rs), zlib-rs, ar...[K[1m[92m   Compiling[0m twox-hash v2.1.2
+[1m[96m    Building[0m [=================>       ] 246/330: quick-xml, humantime, aws-lc-sys(build), arrow-array, zlib-rs, twox-hash, arrow-select, heck   [K[1m[92m   Compiling[0m arrow-ord v58.3.0
+[1m[96m    Building[0m [=================>       ] 247/330: quick-xml, humantime, aws-lc-sys(build), arrow-array, zlib-rs, twox-hash, arrow-select, arro...[K[1m[92m   Compiling[0m arrow-ipc v58.3.0
+[1m[96m    Building[0m [=================>       ] 248/330: quick-xml, aws-lc-sys(build), arrow-array, zlib-rs, twox-hash, arrow-select, arrow-ord, arro...[K[1m[92m   Compiling[0m alloc-no-stdlib v2.0.4
+[1m[96m    Building[0m [=================>       ] 249/330: quick-xml, aws-lc-sys(build), arrow-array, zlib-rs, arrow-select, arrow-ord, alloc-no-stdlib...[K[1m[92m   Compiling[0m brotli v8.0.3
+[1m[96m    Building[0m [=================>       ] 250/330: quick-xml, aws-lc-sys(build), arrow-array, zlib-rs, brotli, arrow-select, arrow-ord, arrow-ipc [K[1m[92m   Compiling[0m lz4_flex v0.13.1
+[1m[96m    Building[0m [==================>      ] 251/330: aws-lc-sys(build), arrow-array, lz4_flex, zlib-rs, brotli, arrow-select, arrow-ord, arrow-ipc  [K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<ZopfliNode>` is not satisfied[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:56:22[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m56[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mimpl BrotliAlloc for StandardAlloc {}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m                      [0m[0m[1m[38;5;9m^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<ZopfliNode>` is not implemented for `StandardAlloc`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m   [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+[0m[1m[38;5;10mnote[0m[0m: required by a bound in `BrotliAlloc`[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:51:7[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m33[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait BrotliAlloc:[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m           [0m[0m[1m[38;5;12m-----------[0m[0m [0m[0m[1m[38;5;12mrequired by a bound in this trait[0m
+[0m[1m[38;5;12m...[0m
+[0m[1m[38;5;12m51[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m    + Allocator<ZopfliNode>[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m       [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mrequired by this bound in `BrotliAlloc`[0m
+
+[1m[96m    Building[0m [==================>      ] 251/330: aws-lc-sys(build), arrow-array, lz4_flex, zlib-rs, brotli, arrow-select, arrow-ord, arrow-ipc  [K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<HuffmanTree>` is not satisfied[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:56:22[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m56[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mimpl BrotliAlloc for StandardAlloc {}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m                      [0m[0m[1m[38;5;9m^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<HuffmanTree>` is not implemented for `StandardAlloc`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m   [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+[0m[1m[38;5;10mnote[0m[0m: required by a bound in `BrotliAlloc`[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:50:7[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m33[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait BrotliAlloc:[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m           [0m[0m[1m[38;5;12m-----------[0m[0m [0m[0m[1m[38;5;12mrequired by a bound in this trait[0m
+[0m[1m[38;5;12m...[0m
+[0m[1m[38;5;12m50[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m    + Allocator<HuffmanTree>[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m       [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mrequired by this bound in `BrotliAlloc`[0m
+
+[1m[96m    Building[0m [==================>      ] 251/330: aws-lc-sys(build), arrow-array, lz4_flex, zlib-rs, brotli, arrow-select, arrow-ord, arrow-ipc  [K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<ContextType>` is not satisfied[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:56:22[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m56[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mimpl BrotliAlloc for StandardAlloc {}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m                      [0m[0m[1m[38;5;9m^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<ContextType>` is not implemented for `StandardAlloc`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m   [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+[0m[1m[38;5;10mnote[0m[0m: required by a bound in `BrotliAlloc`[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:49:7[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m33[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait BrotliAlloc:[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m           [0m[0m[1m[38;5;12m-----------[0m[0m [0m[0m[1m[38;5;12mrequired by a bound in this trait[0m
+[0m[1m[38;5;12m...[0m
+[0m[1m[38;5;12m49[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m    + Allocator<ContextType>[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m       [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mrequired by this bound in `BrotliAlloc`[0m
+
+[1m[96m    Building[0m [==================>      ] 251/330: aws-lc-sys(build), arrow-array, lz4_flex, zlib-rs, brotli, arrow-select, arrow-ord, arrow-ipc  [K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<HistogramPair>` is not satisfied[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:56:22[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m56[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mimpl BrotliAlloc for StandardAlloc {}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m                      [0m[0m[1m[38;5;9m^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<HistogramPair>` is not implemented for `StandardAlloc`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m   [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+[0m[1m[38;5;10mnote[0m[0m: required by a bound in `BrotliAlloc`[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:48:7[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m33[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait BrotliAlloc:[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m           [0m[0m[1m[38;5;12m-----------[0m[0m [0m[0m[1m[38;5;12mrequired by a bound in this trait[0m
+[0m[1m[38;5;12m...[0m
+[0m[1m[38;5;12m48[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m    + Allocator<HistogramPair>[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m       [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mrequired by this bound in `BrotliAlloc`[0m
+
+[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<HistogramDistance>` is not satisfied[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:56:22[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m56[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mimpl BrotliAlloc for StandardAlloc {}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m                      [0m[0m[1m[38;5;9m^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<HistogramDistance>` is not implemented for `StandardAlloc`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m   [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+[0m[1m[38;5;10mnote[0m[0m: required by a bound in `BrotliAlloc`[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:47:7[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m33[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait BrotliAlloc:[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m           [0m[0m[1m[38;5;12m-----------[0m[0m [0m[0m[1m[38;5;12mrequired by a bound in this trait[0m
+[0m[1m[38;5;12m...[0m
+[0m[1m[38;5;12m47[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m    + Allocator<HistogramDistance>[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m       [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mrequired by this bound in `BrotliAlloc`[0m
+
+[1m[96m    Building[0m [==================>      ] 251/330: aws-lc-sys(build), arrow-array, lz4_flex, zlib-rs, brotli, arrow-select, arrow-ord, arrow-ipc  [K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<HistogramCommand>` is not satisfied[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:56:22[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m56[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mimpl BrotliAlloc for StandardAlloc {}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m                      [0m[0m[1m[38;5;9m^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<HistogramCommand>` is not implemented for `StandardAlloc`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m   [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+[0m[1m[38;5;10mnote[0m[0m: required by a bound in `BrotliAlloc`[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:46:7[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m33[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait BrotliAlloc:[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m           [0m[0m[1m[38;5;12m-----------[0m[0m [0m[0m[1m[38;5;12mrequired by a bound in this trait[0m
+[0m[1m[38;5;12m...[0m
+[0m[1m[38;5;12m46[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m    + Allocator<HistogramCommand>[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m       [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mrequired by this bound in `BrotliAlloc`[0m
+
+[1m[96m    Building[0m [==================>      ] 251/330: aws-lc-sys(build), arrow-array, lz4_flex, zlib-rs, brotli, arrow-select, arrow-ord, arrow-ipc  [K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<HistogramLiteral>` is not satisfied[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:56:22[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m56[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mimpl BrotliAlloc for StandardAlloc {}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m                      [0m[0m[1m[38;5;9m^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<HistogramLiteral>` is not implemented for `StandardAlloc`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m   [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+[0m[1m[38;5;10mnote[0m[0m: required by a bound in `BrotliAlloc`[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:45:7[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m33[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait BrotliAlloc:[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m           [0m[0m[1m[38;5;12m-----------[0m[0m [0m[0m[1m[38;5;12mrequired by a bound in this trait[0m
+[0m[1m[38;5;12m...[0m
+[0m[1m[38;5;12m45[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m    + Allocator<HistogramLiteral>[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m       [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mrequired by this bound in `BrotliAlloc`[0m
+
+[1m[96m    Building[0m [==================>      ] 251/330: aws-lc-sys(build), arrow-array, lz4_flex, zlib-rs, brotli, arrow-select, arrow-ord, arrow-ipc  [K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<interface::Command<SliceOffset>>` is not satisfied[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:56:22[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m56[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mimpl BrotliAlloc for StandardAlloc {}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m                      [0m[0m[1m[38;5;9m^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<interface::Command<SliceOffset>>` is not implemented for `StandardAlloc`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m   [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+[0m[1m[38;5;10mnote[0m[0m: required by a bound in `BrotliAlloc`[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:44:7[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m33[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait BrotliAlloc:[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m           [0m[0m[1m[38;5;12m-----------[0m[0m [0m[0m[1m[38;5;12mrequired by a bound in this trait[0m
+[0m[1m[38;5;12m...[0m
+[0m[1m[38;5;12m44[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m    + Allocator<StaticCommand>[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m       [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mrequired by this bound in `BrotliAlloc`[0m
+
+[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<PDF>` is not satisfied[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:56:22[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m56[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mimpl BrotliAlloc for StandardAlloc {}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m                      [0m[0m[1m[38;5;9m^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<PDF>` is not implemented for `StandardAlloc`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m   [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+[0m[1m[38;5;10mnote[0m[0m: required by a bound in `BrotliAlloc`[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:43:7[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m33[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait BrotliAlloc:[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m           [0m[0m[1m[38;5;12m-----------[0m[0m [0m[0m[1m[38;5;12mrequired by a bound in this trait[0m
+[0m[1m[38;5;12m...[0m
+[0m[1m[38;5;12m43[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m    + Allocator<PDF>[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m       [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mrequired by this bound in `BrotliAlloc`[0m
+
+[1m[96m    Building[0m [==================>      ] 251/330: aws-lc-sys(build), arrow-array, lz4_flex, zlib-rs, brotli, arrow-select, arrow-ord, arrow-ipc  [K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<Compat16x16>` is not satisfied[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:56:22[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m56[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mimpl BrotliAlloc for StandardAlloc {}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m                      [0m[0m[1m[38;5;9m^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<Compat16x16>` is not implemented for `StandardAlloc`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m   [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+[0m[1m[38;5;10mnote[0m[0m: required by a bound in `BrotliAlloc`[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:42:7[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m33[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait BrotliAlloc:[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m           [0m[0m[1m[38;5;12m-----------[0m[0m [0m[0m[1m[38;5;12mrequired by a bound in this trait[0m
+[0m[1m[38;5;12m...[0m
+[0m[1m[38;5;12m42[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m    + Allocator<s16>[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m       [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mrequired by this bound in `BrotliAlloc`[0m
+
+[1m[96m    Building[0m [==================>      ] 251/330: aws-lc-sys(build), arrow-array, lz4_flex, zlib-rs, brotli, arrow-select, arrow-ord, arrow-ipc  [K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<CompatF8>` is not satisfied[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:56:22[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m56[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mimpl BrotliAlloc for StandardAlloc {}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m                      [0m[0m[1m[38;5;9m^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<CompatF8>` is not implemented for `StandardAlloc`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m   [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+[0m[1m[38;5;10mnote[0m[0m: required by a bound in `BrotliAlloc`[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:41:7[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m33[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait BrotliAlloc:[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m           [0m[0m[1m[38;5;12m-----------[0m[0m [0m[0m[1m[38;5;12mrequired by a bound in this trait[0m
+[0m[1m[38;5;12m...[0m
+[0m[1m[38;5;12m41[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m    + Allocator<v8>[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m       [0m[0m[1m[38;5;10m^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mrequired by this bound in `BrotliAlloc`[0m
+
+[1m[96m    Building[0m [==================>      ] 251/330: aws-lc-sys(build), arrow-array, lz4_flex, zlib-rs, brotli, arrow-select, arrow-ord, arrow-ipc  [K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<f32>` is not satisfied[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:56:22[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m56[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mimpl BrotliAlloc for StandardAlloc {}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m                      [0m[0m[1m[38;5;9m^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<f32>` is not implemented for `StandardAlloc`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m   [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+[0m[1m[38;5;10mnote[0m[0m: required by a bound in `BrotliAlloc`[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:40:7[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m33[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait BrotliAlloc:[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m           [0m[0m[1m[38;5;12m-----------[0m[0m [0m[0m[1m[38;5;12mrequired by a bound in this trait[0m
+[0m[1m[38;5;12m...[0m
+[0m[1m[38;5;12m40[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m    + Allocator<super::util::floatX>[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m       [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mrequired by this bound in `BrotliAlloc`[0m
+
+[1m[96m    Building[0m [==================>      ] 251/330: aws-lc-sys(build), arrow-array, lz4_flex, zlib-rs, brotli, arrow-select, arrow-ord, arrow-ipc  [K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<command::Command>` is not satisfied[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:56:22[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m56[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mimpl BrotliAlloc for StandardAlloc {}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m                      [0m[0m[1m[38;5;9m^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<command::Command>` is not implemented for `StandardAlloc`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m   [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+[0m[1m[38;5;10mnote[0m[0m: required by a bound in `BrotliAlloc`[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:39:7[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m33[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait BrotliAlloc:[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m           [0m[0m[1m[38;5;12m-----------[0m[0m [0m[0m[1m[38;5;12mrequired by a bound in this trait[0m
+[0m[1m[38;5;12m...[0m
+[0m[1m[38;5;12m39[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m    + Allocator<Command>[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m       [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mrequired by this bound in `BrotliAlloc`[0m
+
+[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<u64>` is not satisfied[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:56:22[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m56[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mimpl BrotliAlloc for StandardAlloc {}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m                      [0m[0m[1m[38;5;9m^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<u64>` is not implemented for `StandardAlloc`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m   [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+[0m[1m[38;5;10mnote[0m[0m: required by a bound in `BrotliAlloc`[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:38:7[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m33[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait BrotliAlloc:[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m           [0m[0m[1m[38;5;12m-----------[0m[0m [0m[0m[1m[38;5;12mrequired by a bound in this trait[0m
+[0m[1m[38;5;12m...[0m
+[0m[1m[38;5;12m38[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m    + Allocator<u64>[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m       [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mrequired by this bound in `BrotliAlloc`[0m
+
+[1m[96m    Building[0m [==================>      ] 251/330: aws-lc-sys(build), arrow-array, lz4_flex, zlib-rs, brotli, arrow-select, arrow-ord, arrow-ipc  [K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<u32>` is not satisfied[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:56:22[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m56[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mimpl BrotliAlloc for StandardAlloc {}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m                      [0m[0m[1m[38;5;9m^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<u32>` is not implemented for `StandardAlloc`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m   [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+[0m[1m[38;5;10mnote[0m[0m: required by a bound in `BrotliAlloc`[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:37:7[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m33[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait BrotliAlloc:[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m           [0m[0m[1m[38;5;12m-----------[0m[0m [0m[0m[1m[38;5;12mrequired by a bound in this trait[0m
+[0m[1m[38;5;12m...[0m
+[0m[1m[38;5;12m37[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m    + Allocator<u32>[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m       [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mrequired by this bound in `BrotliAlloc`[0m
+
+[1m[96m    Building[0m [==================>      ] 251/330: aws-lc-sys(build), arrow-array, lz4_flex, zlib-rs, brotli, arrow-select, arrow-ord, arrow-ipc  [K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<i32>` is not satisfied[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:56:22[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m56[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mimpl BrotliAlloc for StandardAlloc {}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m                      [0m[0m[1m[38;5;9m^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<i32>` is not implemented for `StandardAlloc`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m   [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+[0m[1m[38;5;10mnote[0m[0m: required by a bound in `BrotliAlloc`[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:36:7[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m33[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait BrotliAlloc:[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m           [0m[0m[1m[38;5;12m-----------[0m[0m [0m[0m[1m[38;5;12mrequired by a bound in this trait[0m
+[0m[1m[38;5;12m...[0m
+[0m[1m[38;5;12m36[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m    + Allocator<i32>[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m       [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mrequired by this bound in `BrotliAlloc`[0m
+
+[1m[96m    Building[0m [==================>      ] 251/330: aws-lc-sys(build), arrow-array, lz4_flex, zlib-rs, brotli, arrow-select, arrow-ord, arrow-ipc  [K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<u16>` is not satisfied[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:56:22[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m56[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mimpl BrotliAlloc for StandardAlloc {}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m                      [0m[0m[1m[38;5;9m^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<u16>` is not implemented for `StandardAlloc`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m   [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+[0m[1m[38;5;10mnote[0m[0m: required by a bound in `BrotliAlloc`[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:35:7[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m33[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait BrotliAlloc:[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m           [0m[0m[1m[38;5;12m-----------[0m[0m [0m[0m[1m[38;5;12mrequired by a bound in this trait[0m
+[0m[1m[38;5;12m34[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m    Allocator<u8>[0m
+[0m[1m[38;5;12m35[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m    + Allocator<u16>[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m       [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mrequired by this bound in `BrotliAlloc`[0m
+
+[1m[96m    Building[0m [==================>      ] 251/330: aws-lc-sys(build), arrow-array, lz4_flex, zlib-rs, brotli, arrow-select, arrow-ord, arrow-ipc  [K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<u8>` is not satisfied[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:56:22[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m56[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mimpl BrotliAlloc for StandardAlloc {}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m                      [0m[0m[1m[38;5;9m^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<u8>` is not implemented for `StandardAlloc`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m   [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+[0m[1m[38;5;10mnote[0m[0m: required by a bound in `BrotliAlloc`[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:34:5[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m33[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait BrotliAlloc:[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m           [0m[0m[1m[38;5;12m-----------[0m[0m [0m[0m[1m[38;5;12mrequired by a bound in this trait[0m
+[0m[1m[38;5;12m34[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m    Allocator<u8>[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m     [0m[0m[1m[38;5;10m^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mrequired by this bound in `BrotliAlloc`[0m
+
+[1m[96m    Building[0m [==================>      ] 251/330: aws-lc-sys(build), arrow-array, lz4_flex, zlib-rs, brotli, arrow-select, arrow-ord, arrow-ipc  [K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<u8>` is not satisfied[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/reader.rs:66:5[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m66[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;9m/[0m[0m [0m[0m    CompressorReaderCustomAlloc<[0m
+[0m[1m[38;5;12m67[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;9m|[0m[0m [0m[0m        R,[0m
+[0m[1m[38;5;12m68[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;9m|[0m[0m [0m[0m        <StandardAlloc as Allocator<u8>>::AllocatedMemory,[0m
+[0m[1m[38;5;12m69[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;9m|[0m[0m [0m[0m        StandardAlloc,[0m
+[0m[1m[38;5;12m70[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;9m|[0m[0m [0m[0m    >,[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;9m|_____^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<u8>` is not implemented for `StandardAlloc`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m   [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+
+[1m[96m    Building[0m [==================>      ] 251/330: aws-lc-sys(build), arrow-array, lz4_flex, zlib-rs, brotli, arrow-select, arrow-ord, arrow-ipc  [K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<u8>` is not satisfied[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/writer.rs:75:5[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m75[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;9m/[0m[0m [0m[0m    CompressorWriterCustomAlloc<[0m
+[0m[1m[38;5;12m76[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;9m|[0m[0m [0m[0m        W,[0m
+[0m[1m[38;5;12m77[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;9m|[0m[0m [0m[0m        <StandardAlloc as Allocator<u8>>::AllocatedMemory,[0m
+[0m[1m[38;5;12m78[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;9m|[0m[0m [0m[0m        StandardAlloc,[0m
+[0m[1m[38;5;12m79[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;9m|[0m[0m [0m[0m    >,[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;9m|_____^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<u8>` is not implemented for `StandardAlloc`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m   [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+
+[1m[96m    Building[0m [==================>      ] 251/330: aws-lc-sys(build), arrow-array, lz4_flex, zlib-rs, brotli, arrow-select, arrow-ord, arrow-ipc  [K[1m[92m   Compiling[0m strum_macros v0.27.2
+[1m[96m    Building[0m [==================>      ] 252/330: strum_macros, aws-lc-sys(build), arrow-array, zlib-rs, brotli, arrow-select, arrow-ord, arro...[K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<u8>` is not satisfied[0m
+[0m   [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/reader.rs:77:37[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m77[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m        let buffer = allocate::<u8, _>([0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m                                     [0m[0m[1m[38;5;9m^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<u8>` is not implemented for `StandardAlloc`[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m   [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m   [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m [0m[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m [0m[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m   [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m   [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m    [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+[0m[1m[38;5;10mnote[0m[0m: required by a bound in `combined_alloc::allocate`[0m
+[0m   [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:524:30[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m524[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub(crate) fn allocate<T, A: Allocator<T>>(alloc: &mut A, len: usize) -> A::AllocatedMemory {[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m                              [0m[0m[1m[38;5;10m^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mrequired by this bound in `allocate`[0m
+
+[1m[96m    Building[0m [==================>      ] 252/330: strum_macros, aws-lc-sys(build), arrow-array, zlib-rs, brotli, arrow-select, arrow-ord, arro...[K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<u8>` is not satisfied[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/reader.rs:81:9[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m81[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m        CompressorReader::<R>(CompressorReaderCustomAlloc::new(r, buffer, alloc, q, lgwin))[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m         [0m[0m[1m[38;5;9m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<u8>` is not implemented for `StandardAlloc`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m   [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+
+[1m[96m    Building[0m [==================>      ] 252/330: strum_macros, aws-lc-sys(build), arrow-array, zlib-rs, brotli, arrow-select, arrow-ord, arro...[K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<u8>` is not satisfied[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/reader.rs:77:22[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m77[0m[0m [0m[0m[1m[38;5;12m|[0m[0m   [0m[0m        let buffer = allocate::<u8, _>([0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;9m ______________________^[0m
+[0m[1m[38;5;12m78[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;9m|[0m[0m [0m[0m            &mut alloc,[0m
+[0m[1m[38;5;12m79[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;9m|[0m[0m [0m[0m            if buffer_size == 0 { 4096 } else { buffer_size },[0m
+[0m[1m[38;5;12m80[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;9m|[0m[0m [0m[0m        );[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;9m|_________^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<u8>` is not implemented for `StandardAlloc`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m   [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+
+[1m[96m    Building[0m [==================>      ] 252/330: strum_macros, aws-lc-sys(build), arrow-array, zlib-rs, brotli, arrow-select, arrow-ord, arro...[K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<u8>` is not satisfied[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/reader.rs:86:9[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m86[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m        (reader.0).0.state.0.params = params.clone();[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m         [0m[0m[1m[38;5;9m^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<u8>` is not implemented for `StandardAlloc`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m   [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+
+[1m[96m    Building[0m [==================>      ] 252/330: strum_macros, aws-lc-sys(build), arrow-array, zlib-rs, brotli, arrow-select, arrow-ord, arro...[K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<u8>` is not satisfied[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/reader.rs:91:9[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m91[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m        self.0.get_ref()[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m         [0m[0m[1m[38;5;9m^^^^^^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<u8>` is not implemented for `StandardAlloc`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m   [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+
+[1m[96m    Building[0m [==================>      ] 252/330: strum_macros, aws-lc-sys(build), arrow-array, zlib-rs, brotli, arrow-select, arrow-ord, arro...[K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<u8>` is not satisfied[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/reader.rs:94:9[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m94[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m        self.0.into_inner()[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m         [0m[0m[1m[38;5;9m^^^^^^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<u8>` is not implemented for `StandardAlloc`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m   [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+
+[1m[96m    Building[0m [==================>      ] 252/330: strum_macros, aws-lc-sys(build), arrow-array, zlib-rs, brotli, arrow-select, arrow-ord, arro...[K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<u8>` is not satisfied[0m
+[0m   [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/reader.rs:101:9[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m101[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m        self.0.read(buf)[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m         [0m[0m[1m[38;5;9m^^^^^^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<u8>` is not implemented for `StandardAlloc`[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m   [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m   [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m [0m[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m [0m[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m   [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m   [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m    [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+
+[1m[96m    Building[0m [==================>      ] 252/330: strum_macros, aws-lc-sys(build), arrow-array, zlib-rs, brotli, arrow-select, arrow-ord, arro...[K[1m[92m   Compiling[0m arrow-cast v58.3.0
+[1m[96m    Building[0m [==================>      ] 253/330: strum_macros, aws-lc-sys(build), arrow-cast, zlib-rs, brotli, arrow-select, arrow-ord, arrow...[K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<u8>` is not satisfied[0m
+[0m   [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/writer.rs:86:37[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m86[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m        let buffer = allocate::<u8, _>([0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m                                     [0m[0m[1m[38;5;9m^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<u8>` is not implemented for `StandardAlloc`[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m   [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m   [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m [0m[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m [0m[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m   [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m   [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m    [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+[0m[1m[38;5;10mnote[0m[0m: required by a bound in `combined_alloc::allocate`[0m
+[0m   [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/combined_alloc.rs:524:30[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m524[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub(crate) fn allocate<T, A: Allocator<T>>(alloc: &mut A, len: usize) -> A::AllocatedMemory {[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m                              [0m[0m[1m[38;5;10m^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mrequired by this bound in `allocate`[0m
+
+[1m[96m    Building[0m [==================>      ] 253/330: strum_macros, aws-lc-sys(build), arrow-cast, zlib-rs, brotli, arrow-select, arrow-ord, arrow...[K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<u8>` is not satisfied[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/writer.rs:90:9[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m90[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m        CompressorWriter::<W>(CompressorWriterCustomAlloc::new(w, buffer, alloc, q, lgwin))[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m         [0m[0m[1m[38;5;9m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<u8>` is not implemented for `StandardAlloc`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m   [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+
+[1m[96m    Building[0m [==================>      ] 253/330: strum_macros, aws-lc-sys(build), arrow-cast, zlib-rs, brotli, arrow-select, arrow-ord, arrow...[K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<u8>` is not satisfied[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/writer.rs:86:22[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m86[0m[0m [0m[0m[1m[38;5;12m|[0m[0m   [0m[0m        let buffer = allocate::<u8, _>([0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;9m ______________________^[0m
+[0m[1m[38;5;12m87[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;9m|[0m[0m [0m[0m            &mut alloc,[0m
+[0m[1m[38;5;12m88[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;9m|[0m[0m [0m[0m            if buffer_size == 0 { 4096 } else { buffer_size },[0m
+[0m[1m[38;5;12m89[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;9m|[0m[0m [0m[0m        );[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;9m|_________^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<u8>` is not implemented for `StandardAlloc`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m   [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+
+[1m[96m    Building[0m [==================>      ] 253/330: strum_macros, aws-lc-sys(build), arrow-cast, zlib-rs, brotli, arrow-select, arrow-ord, arrow...[K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<u8>` is not satisfied[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/writer.rs:95:9[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m95[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m        (writer.0).0.state.params = params.clone();[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m         [0m[0m[1m[38;5;9m^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<u8>` is not implemented for `StandardAlloc`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m  [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m   [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m   [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m   [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+
+[1m[96m    Building[0m [==================>      ] 253/330: strum_macros, aws-lc-sys(build), arrow-cast, zlib-rs, brotli, arrow-select, arrow-ord, arrow...[K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<u8>` is not satisfied[0m
+[0m   [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/writer.rs:100:9[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m100[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m        self.0.get_ref()[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m         [0m[0m[1m[38;5;9m^^^^^^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<u8>` is not implemented for `StandardAlloc`[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m   [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m   [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m [0m[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m [0m[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m   [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m   [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m    [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+
+[1m[96m    Building[0m [==================>      ] 253/330: strum_macros, aws-lc-sys(build), arrow-cast, zlib-rs, brotli, arrow-select, arrow-ord, arrow...[K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<u8>` is not satisfied[0m
+[0m   [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/writer.rs:103:9[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m103[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m        self.0.get_mut()[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m         [0m[0m[1m[38;5;9m^^^^^^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<u8>` is not implemented for `StandardAlloc`[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m   [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m   [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m [0m[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m [0m[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m   [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m   [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m    [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+
+[1m[96m    Building[0m [==================>      ] 253/330: strum_macros, aws-lc-sys(build), arrow-cast, zlib-rs, brotli, arrow-select, arrow-ord, arrow...[K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<u8>` is not satisfied[0m
+[0m   [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/writer.rs:106:9[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m106[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m        self.0.into_inner()[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m         [0m[0m[1m[38;5;9m^^^^^^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<u8>` is not implemented for `StandardAlloc`[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m   [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m   [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m [0m[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m [0m[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m   [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m   [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m    [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+
+[1m[96m    Building[0m [==================>      ] 253/330: strum_macros, aws-lc-sys(build), arrow-cast, zlib-rs, brotli, arrow-select, arrow-ord, arrow...[K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<u8>` is not satisfied[0m
+[0m   [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/writer.rs:113:9[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m113[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m        self.0.write(buf)[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m         [0m[0m[1m[38;5;9m^^^^^^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<u8>` is not implemented for `StandardAlloc`[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m   [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m   [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m [0m[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m [0m[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m   [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m   [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m    [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+
+[1m[96m    Building[0m [==================>      ] 253/330: strum_macros, aws-lc-sys(build), arrow-cast, zlib-rs, brotli, arrow-select, arrow-ord, arrow...[K[0m[1m[38;5;9merror[E0277][0m[0m[1m: the trait bound `StandardAlloc: alloc::Allocator<u8>` is not satisfied[0m
+[0m   [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/enc/writer.rs:116:9[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;12m116[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m        self.0.flush()[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m         [0m[0m[1m[38;5;9m^^^^^^[0m[0m [0m[0m[1m[38;5;9mthe trait `alloc::Allocator<u8>` is not implemented for `StandardAlloc`[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m[1m[38;5;10mnote[0m[0m: there are [0m[0m[1m[35mmultiple different versions[0m[0m of crate `[0m[0m[1m[35malloc_no_stdlib[0m[0m` in the dependency graph[0m
+[0m   [0m[0m[1m[38;5;12m--> [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-2.0.4/src/stack_allocator.rs:6:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m6[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait Allocator<T> {[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;10m^^^^^^^^^^^^^^^^^^^^^^[0m[0m [0m[0m[1m[38;5;10mthis is the required trait[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m   [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/brotli-8.0.3/src/lib.rs:18:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m [0m[0m[1m[38;5;12m18[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_no_stdlib as alloc;[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a direct dependency of the current crate[0m
+[0m [0m[0m[1m[38;5;12m19[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0m#[cfg(feature = "std")][0m
+[0m [0m[0m[1m[38;5;12m20[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mextern crate alloc_stdlib;[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m--------------------------[0m[0m [0m[0m[1m[38;5;12mone version of crate `alloc_no_stdlib` used here, as a dependency of crate `alloc_stdlib`[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m   [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-stdlib-0.2.3/src/std_alloc.rs:4:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m4[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub struct StandardAlloc{}[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m------------------------[0m[0m [0m[0m[1m[38;5;12mthis type doesn't implement the required trait[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m   [0m[0m[1m[38;5;12m::: [0m[0m/home/tyler/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/alloc-no-stdlib-3.0.0/src/allocated_memory/mod.rs:8:1[0m
+[0m    [0m[0m[1m[38;5;12m|[0m
+[0m  [0m[0m[1m[38;5;12m8[0m[0m [0m[0m[1m[38;5;12m|[0m[0m [0m[0mpub trait SliceWrapper<T> {[0m
+[0m    [0m[0m[1m[38;5;12m|[0m[0m [0m[0m[1m[38;5;12m-------------------------[0m[0m [0m[0m[1m[38;5;12mthis is the found trait[0m
+[0m    [0m[0m[1m[38;5;12m= [0m[0m[1mhelp[0m[0m: you can use `[0m[0m[1m[35mcargo tree[0m[0m` to explore your dependency tree[0m
+
+[1m[96m    Building[0m [==================>      ] 253/330: strum_macros, aws-lc-sys(build), arrow-cast, zlib-rs, brotli, arrow-select, arrow-ord, arrow...[K[1m[92m   Compiling[0m arrow-string v58.3.0
+[1m[96m    Building[0m [==================>      ] 254/330: strum_macros, aws-lc-sys(build), arrow-cast, zlib-rs, brotli, arrow-select, arrow-ord, arrow...[K[0m[1mFor more information about this error, try `rustc --explain E0277`.[0m
+[1m[96m    Building[0m [==================>      ] 254/330: strum_macros, aws-lc-sys(build), arrow-cast, zlib-rs, brotli, arrow-select, arrow-ord, arrow...[K[1m[91merror[0m: could not compile `brotli` (lib) due to 36 previous errors
+[1m[33mwarning[0m: build failed, waiting for other jobs to finish...
+[1m[96m    Building[0m [==================>      ] 255/330: strum_macros, aws-lc-sys(build), arrow-cast, zlib-rs, arrow-select, arrow-ord, arrow-string    [1m[96m    Building[0m [==================>      ] 256/330: aws-lc-sys(build), arrow-cast, zlib-rs, arrow-select, arrow-ord, arrow-string                  [1m[96m    Building[0m [==================>      ] 257/330: aws-lc-sys(build), arrow-cast, arrow-select, arrow-ord, arrow-string                           [1m[96m    Building[0m [==================>      ] 258/330: aws-lc-sys(build), arrow-cast, arrow-ord, arrow-string                                         [1m[96m    Building[0m [==================>      ] 259/330: aws-lc-sys(build), arrow-cast, arrow-ord                                                       [1m[96m    Building[0m [==================>      ] 260/330: aws-lc-sys(build), arrow-cast                                                                  [1m[96m    Building[0m [==================>      ] 261/330: aws-lc-sys(build)                                                                              ^C
+Script done on 2026-06-14 17:05:53+00:00 [COMMAND_EXIT_CODE="130"]

@@ -9,3 +9,7 @@ third_party/arrow-avro/checked-reader.patch whitespace=-blank-at-eol
 # line. Unified-diff context includes a single space on otherwise blank lines.
 third_party/orc-rust/README.md whitespace=-blank-at-eof
 third_party/orc-rust/checked-reader.patch whitespace=-blank-at-eol
+
+# Preserve the inventoried core archive transcript and unified-diff context.
+third_party/deltalake-core/typescript whitespace=-blank-at-eol
+third_party/deltalake-core/read-context.patch whitespace=-blank-at-eol

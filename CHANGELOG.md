@@ -5,6 +5,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add an excluded, inventoried Delta provider read-context source proof
+  (ADR-0194): explicit metadata-engine, data/DV-footer and pre-conversion
+  admission hooks, complete Add URL checks and closed serde/COUNT behavior.
+  It preserves the official provider and exact engine cohort. Application
+  dependencies and metadata-only Delta capabilities stay unchanged; production
+  row admission and native Preview/SQL remain subsequent gates.
+
 - Connect bounded Delta checkpoint/base-plus-tail replay to native metadata
   Open: exact checkpoint/sidecar source closure, complete recipe Revision,
   checkpoint/member facts and Bytes, retained tombstones/transactions/domain

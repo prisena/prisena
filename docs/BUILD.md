@@ -79,6 +79,28 @@ Run `bun run avro-source:check` and the independent locked `checks/` harness
 when changing this source; its [source guide](../third_party/arrow-avro/README.prisena.md)
 records archive identity, exact limits and commands.
 
+[ADR-0194](decisions/0194-inventory-delta-provider-read-context-source.md)
+inventories published deltalake-core 1.1.2 with a read-context source patch
+selected only by its independent checks workspace. The root application graph
+and Delta metadata-only capabilities are unchanged. Its
+[source guide](../third_party/deltalake-core/README.prisena.md) records full
+archive/patch identity, trusted-fixture limits and the independent Rust 1.95
+floor; this does not change the application floor.
+
+Run the independent gates from the repository root:
+
+```sh
+python3 third_party/deltalake-core/verify-source.py
+python3 third_party/deltalake-core/checks/verify-cohort.py
+cargo test --manifest-path third_party/deltalake-core/checks/Cargo.toml --lib --locked --offline -j 2
+cargo fmt --manifest-path third_party/deltalake-core/checks/Cargo.toml -- --check
+cargo clippy --manifest-path third_party/deltalake-core/checks/Cargo.toml --all-targets --locked --offline -j 2 -- -D warnings
+```
+
+Offline runs require the locked packages to be cached. Each excluded harness
+owns its normal target directory; its passing checks do not accept a native
+Preview/Query workflow or a production checked reader.
+
 `tauri.conf.json` runs `bun run icon && bun run scripts/build-worker.ts && bun run dev:browser`
 before `tauri dev` and `bun run icon && bun run scripts/build-worker.ts --release --sidecar && bun run build`
 before `tauri build`. `run-dev.sh` builds the

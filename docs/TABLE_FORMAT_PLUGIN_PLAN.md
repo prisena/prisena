@@ -29,8 +29,8 @@ when a dependency, authority change or decoder warrants separate review.
 | P0 | Scope decision, this plan and current-document routing | Facts, links, immutable ADR bodies, independent review, diff check | Merged [#693](https://github.com/prisena/prisena/pull/693) |
 | P1 | Independent exact-cohort dependency and semantic probes for both formats; historical local feature inventory | Locked tests and strict Clippy; DF55.1/Arrow59.3 graph; real snapshot/deletion/mapping tests; rejected capabilities recorded; application manifests unchanged | Merged [#694](https://github.com/prisena/prisena/pull/694) |
 | P2 | Generic directory recognition, bounded descriptor-relative member discovery, truthful table summary and confined source-access proof | Generated contracts; no-follow/traversal/FIFO/overflow/cancellation tests; real spawned confined Worker; all affected automated gates and native smoke | P2a merged in [#695](https://github.com/prisena/prisena/pull/695); P2b–d merged in [#696](https://github.com/prisena/prisena/pull/696) as `3a60446e`; actual table workflows remain P3/P5 gates |
-| P3 | Delta bounded log/checkpoint capture, immutable Version evidence, metadata-only generic plugin and development selection | Replay/extent/path/budget/source-change tests; paged Documents and real recordings; native Open/navigation | P3a merged [#698](https://github.com/prisena/prisena/pull/698) as `14099275`, tested source `00168e0e`; P3b-1 merged [#699](https://github.com/prisena/prisena/pull/699) as `15158676`; P3b-2 merged [#700](https://github.com/prisena/prisena/pull/700) as 4f50e993; P3b-3a merged [#701](https://github.com/prisena/prisena/pull/701) as 21975e9b; P3b-3b verified in [#702](https://github.com/prisena/prisena/pull/702), native tested source `b753ff93` |
-| P4 | Delta snapshot-correct Preview and Query, admitted local detail capabilities | Add/Remove, checkpoints, deletion vectors, mapping, partitions/schema evolution, fresh scans, SQL guard, exact Results/Plan/Profile, cancellation and revision fences; native smoke | Planned |
+| P3 | Delta bounded log/checkpoint capture, immutable Version evidence, metadata-only generic plugin and development selection | Replay/extent/path/budget/source-change tests; paged Documents and real recordings; native Open/navigation | P3a merged [#698](https://github.com/prisena/prisena/pull/698) as `14099275`, tested source `00168e0e`; P3b-1 merged [#699](https://github.com/prisena/prisena/pull/699) as `15158676`; P3b-2 merged [#700](https://github.com/prisena/prisena/pull/700) as 4f50e993; P3b-3a merged [#701](https://github.com/prisena/prisena/pull/701) as 21975e9b; P3b-3b merged [#702](https://github.com/prisena/prisena/pull/702) as `f78197d5`, native tested source `b753ff93` |
+| P4 | Delta snapshot-correct Preview and Query, admitted local detail capabilities | Add/Remove, checkpoints, deletion vectors, mapping, partitions/schema evolution, fresh scans, SQL guard, exact Results/Plan/Profile, cancellation and revision fences; native smoke | P4a excluded source proof in progress; application Preview/SQL remain unimplemented |
 | P5 | Iceberg bounded metadata/manifest capture, immutable Snapshot evidence, metadata-only generic plugin and selection | Snapshot/schema/spec IDs, manifests/entries/statuses, metrics/deletes/path/budget tests; real recordings and native Open/navigation | Planned |
 | P6 | Iceberg snapshot-correct Preview and Query | Position/equality deletes and sequence rules, field IDs/schema evolution, partitions, repeated scans; exact Results/Plan/Profile, SQL guard, cancellation/revision fences; native smoke | Planned |
 | P7 | Complete format-owned structure/detail presentation and local feature reconciliation | Each historical local feature classified and tested or explicitly limited; all appearance modes and 400×270; no invented evidence or format branches in shared UI | Planned |
@@ -658,3 +658,35 @@ or mark this goal complete while a required native gate remains outstanding.
   presentation evidence. The separately confined Worker additionally opens
   V2 Parquet; the unconfigured opt-in pressure probe is disclosed separately.
   P3 is locally accepted; P4/P5/P6/P7/P8 remain required.
+
+
+- P3b-3b merged as f78197d5dbe8de6134ea851e1616227840b71e86 in
+  [#702](https://github.com/prisena/prisena/pull/702); its tree equals final
+  publication head 5a9327c6. The primary checkout updated from the clean tested
+  implementation to the clean squash merge after checking documentation-only
+  differences.
+
+### P4a — excluded provider read-context source proof (in progress)
+
+- Begin from verified f78197d5. The complete published core 1.1.2 archive is
+  inventoried under third_party/deltalake-core, with seven modified files and
+  one new API module. Only the independent checks workspace selects it.
+  [ADR-0194](decisions/0194-inventory-delta-provider-read-context-source.md)
+  separates this source choice from later application adoption and Rust-floor
+  decisions.
+- Actual scan Sessions reach metadata-engine and reader hooks; direct DV
+  physical footers have a separate hook, and selected DV descriptors are
+  admitted before conversion. Full selected Add URLs reach a required
+  admission callback before query/fragment information can be lost. Checked
+  pruning errors propagate. Serde loses authority but retains required intent;
+  checked COUNT cannot fold unverified Add counts.
+- Preserve actual DeltaScanExec and default caller semantics. Trusted
+  delegation and explicit owner/started-task probes establish their recorded
+  scopes only. Production checked handlers, streaming Page/Arrow and DV
+  preflight, finite descriptor closure, full producer drain, Preview/SQL and
+  native integration remain later P4 slices. P5/P6/P7/P8 remain required.
+- Source/cohort verifiers pass: complete 4036-file published inventory and
+  exact patch; all 433 other P1 registry identities are unchanged and 47
+  shared engine packages still match the application. The eight-file source
+  patch passes locked offline library compilation. Tests and independent
+  final review remain in progress.
