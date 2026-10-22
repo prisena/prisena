@@ -41,6 +41,8 @@ build contracts; consult the ledger when reviewing that migration.
 - The Cargo workspace root is the repository root. Shell-free leaf crates:
   `prisena-model` (pure contracts), `prisena-json` (bounded JSON preflight),
   `prisena-parquet` (Parquet evidence/readers),
+  `prisena-parquet-admission` (shared bounded Page-header protocol and
+  table-metadata footer-shape preflight),
   `prisena-query` (DataFusion execution), `prisena-generator` (TPC-H rows and
   the Parquet writer), `prisena-orc` (bounded ORC metadata/checked rows),
   `prisena-avro` (bounded OCF capture/checked rows),
@@ -162,10 +164,14 @@ native lifecycle contracts.
   Page-header scanning, inline value decoding, and Page Detail parsing behind
   the focused `parquet_inspection` module rather than a generic cross-format
   structure interface.
-- The private Page-header decoder uses exact `polars-parquet-format 0.1.0`
-  with default features disabled, behind `prisena-parquet/src/page_header.rs`.
-  Preserve its source/allocation bounds and unknown binary-field handling;
-  revalidate them on upgrade (ADR-0161). Keep the Tauri command facade small; move
+- The private Parquet Page-header facade and field recorder stay behind
+  `prisena-parquet/src/page_header.rs`. ADR-0192 shares its bounded protocol
+  through `prisena-parquet-admission`, using exact `polars-parquet-format 0.1.0`
+  with default features disabled. Preserve the separate source/allocation
+  bounds and unknown binary-field handling; revalidate them on upgrade
+  (ADR-0161/0192). Footer preflight alone admits no metadata materializer or rows;
+  read `crates/prisena-parquet-admission/README.md` before changing its limits,
+  wire-shape map or callers. Keep the Tauri command facade small; move
   substantial parsing or query behavior into focused modules rather than
   growing `lib.rs`.
 - Add or update Rust tests for Workspace bounds, metadata/Page parsing, paging

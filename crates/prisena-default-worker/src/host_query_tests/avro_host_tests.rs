@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use datafusion::arrow::array::{
     Array, BinaryArray, BooleanArray, Date32Array, Decimal128Array, DictionaryArray,
-    FixedSizeBinaryArray, Int64Array, ListArray, MapArray, StringArray, StructArray,
+    FixedSizeBinaryArray, Int32Array, Int64Array, ListArray, MapArray, StringArray, StructArray,
     TimestampMicrosecondArray, UnionArray,
 };
 use datafusion::arrow::datatypes::Int32Type;
@@ -110,6 +110,11 @@ pub(super) fn assert_rich_rows(batches: &[RecordBatch], expected_ids: &[i64]) {
             .as_any()
             .downcast_ref::<DictionaryArray<Int32Type>>()
             .unwrap();
+        let category_symbols = category
+            .values()
+            .as_any()
+            .downcast_ref::<StringArray>()
+            .unwrap();
         let values = batch
             .column(9)
             .as_any()
@@ -165,7 +170,24 @@ pub(super) fn assert_rich_rows(batches: &[RecordBatch], expected_ids: &[i64]) {
             assert_eq!(day.value(row), 20_089 + (id % 31) as i32);
             assert_eq!(payload.value(row), [id as u8, (id >> 8) as u8, 0, 255]);
             assert_eq!(code.value(row), [b'P', b'R', (id >> 8) as u8, id as u8]);
-            assert_eq!(category.keys().value(row), (id % 3) as i32);
+            // Query kernels may rebuild dictionary order. Its local key is
+            // not the Avro enum ordinal; the referenced symbol is the value.
+            assert!(!category.is_null(row), "category row is null for ID {id}");
+            let category_key = usize::try_from(category.keys().value(row))
+                .expect("category dictionary key is nonnegative");
+            assert!(
+                category_key < category_symbols.len(),
+                "category dictionary key is in range"
+            );
+            assert!(
+                !category_symbols.is_null(category_key),
+                "category dictionary value is null for ID {id}"
+            );
+            assert_eq!(
+                category_symbols.value(category_key),
+                ["A", "B", "C"][(id % 3) as usize],
+                "category symbol for row ID {id}"
+            );
             let array = values.value(row);
             let array = array.as_any().downcast_ref::<Int64Array>().unwrap();
             assert_eq!(
@@ -205,6 +227,109 @@ pub(super) fn assert_rich_rows(batches: &[RecordBatch], expected_ids: &[i64]) {
         }
     }
     assert_eq!(ids, expected_ids);
+}
+
+// Exercise the same rich-row assertion used after Preview and Query, with
+// valid dictionary encoding whose local keys differ from Avro symbol ordinals.
+fn rich_rows_with_permuted_category_dictionary() -> Vec<RecordBatch> {
+    let source = Source::rich(3, 2);
+    let hosted = HostedPlugin::start("avro");
+    let (session, _) = source.open(&hosted);
+    #[cfg(feature = "query")]
+    let frame = hosted.function_query("avro.query", &session, "SELECT * FROM data ORDER BY id");
+    #[cfg(not(feature = "query"))]
+    let frame = hosted
+        .live_read(
+            "avro.preview.v1",
+            &session,
+            json!({"request":{},"offset":0,"limit":3}),
+        )
+        .unwrap();
+    let (_, _, batches) = decode_frame(&frame);
+    batches
+        .into_iter()
+        .map(|batch| {
+            let category = batch
+                .column(8)
+                .as_any()
+                .downcast_ref::<DictionaryArray<Int32Type>>()
+                .unwrap();
+            let original = category
+                .values()
+                .as_any()
+                .downcast_ref::<StringArray>()
+                .unwrap();
+            let keys = category
+                .keys()
+                .iter()
+                .map(|key| {
+                    key.map(|key| match original.value(key as usize) {
+                        "A" => 1,
+                        "B" => 2,
+                        "C" => 0,
+                        value => panic!("unexpected fixture category: {value}"),
+                    })
+                })
+                .collect::<Vec<_>>();
+            let permuted = DictionaryArray::<Int32Type>::try_new(
+                Int32Array::from(keys),
+                Arc::new(StringArray::from(vec!["C", "A", "B"])),
+            )
+            .unwrap();
+            let mut columns = batch.columns().to_vec();
+            columns[8] = Arc::new(permuted);
+            RecordBatch::try_new(batch.schema(), columns).unwrap()
+        })
+        .collect()
+}
+
+#[test]
+fn rich_row_assertions_accept_permuted_enum_dictionary_keys() {
+    let batches = rich_rows_with_permuted_category_dictionary();
+    let category = batches[0]
+        .column(8)
+        .as_any()
+        .downcast_ref::<DictionaryArray<Int32Type>>()
+        .unwrap();
+    assert_eq!(
+        category.keys().value(0),
+        2,
+        "ID1 is B, now at dictionary key2"
+    );
+    assert_rich_rows(&batches, &[1, 2, 3]);
+}
+
+fn rich_rows_with_corrupt_category_value(value: Option<&str>) -> Vec<RecordBatch> {
+    let mut batches = rich_rows_with_permuted_category_dictionary();
+    let first = &batches[0];
+    let category = first
+        .column(8)
+        .as_any()
+        .downcast_ref::<DictionaryArray<Int32Type>>()
+        .unwrap();
+    let corrupt = DictionaryArray::<Int32Type>::try_new(
+        category.keys().clone(),
+        Arc::new(StringArray::from(vec![Some("C"), Some("A"), value])),
+    )
+    .unwrap();
+    let mut columns = first.columns().to_vec();
+    columns[8] = Arc::new(corrupt);
+    batches[0] = RecordBatch::try_new(first.schema(), columns).unwrap();
+    batches
+}
+
+#[test]
+#[should_panic(expected = "category symbol for row ID")]
+fn rich_row_assertions_reject_wrong_enum_symbol_after_key_remapping() {
+    let batches = rich_rows_with_corrupt_category_value(Some("wrong-symbol"));
+    assert_rich_rows(&batches, &[1, 2, 3]);
+}
+
+#[test]
+#[should_panic(expected = "category dictionary value is null")]
+fn rich_row_assertions_reject_null_enum_symbol_after_key_remapping() {
+    let batches = rich_rows_with_corrupt_category_value(None);
+    assert_rich_rows(&batches, &[1, 2, 3]);
 }
 
 fn inspection(bytes: &[u8]) -> prisena_avro::AvroInspection {

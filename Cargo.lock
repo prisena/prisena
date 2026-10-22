@@ -4527,10 +4527,19 @@ dependencies = [
  "futures",
  "polars-parquet-format",
  "prisena-model",
+ "prisena-parquet-admission",
  "prisena-plugin-parquet-wire",
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "prisena-parquet-admission"
+version = "0.1.0"
+dependencies = [
+ "parquet",
+ "polars-parquet-format",
 ]
 
 [[package]]

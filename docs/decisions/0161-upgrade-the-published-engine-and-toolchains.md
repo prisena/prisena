@@ -1,3 +1,10 @@
+> **Parser ownership follow-up (2026-10-22):**
+> [ADR-0192](0192-share-bounded-parquet-protocol-primitives.md) permits the
+> unchanged pinned bounded Page-header protocol in the source-neutral
+> `prisena-parquet-admission` module. Parquet's inspection/field recorder stays
+> private; the engine, source pin, parser limits and original body below remain
+> in force.
+
 # ADR-0161: Upgrade the published engine and toolchains
 
 - **Status:** Accepted
