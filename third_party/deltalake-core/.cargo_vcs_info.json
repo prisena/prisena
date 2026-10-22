@@ -1,0 +1,7 @@
+{
+  "git": {
+    "sha1": "9308b125a5451c8ba425b3c536284bc530128e6c",
+    "dirty": true
+  },
+  "path_in_vcs": "crates/core"
+}
