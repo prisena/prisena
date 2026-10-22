@@ -1319,3 +1319,18 @@ exact-head merge after completed independent source, integration and evidence
 reviews. P3/P5 must subsequently prove
 the real table-specific native chooser, recognition and Document workflows;
 neither helper tests nor Browser Mock presentation closes those gates.
+
+
+## Shared JSON admission: affected Avro native regression (2026-10-22)
+
+[The scoped JSON record](research/json-admission-native-acceptance-20261022.md)
+binds implementation `a84630bb` to a fresh `avro-development` paired app and
+executable hashes. Explicit Avro Open/read/Query preserved the demo's 3/6/−6
+aggregates; the equivalent escaped duplicate schema key failed before Session
+publication, and the next valid Open succeeded without manual Retry. Parquet
+Open/count remained 6,000. Both live Workers released their fixture descriptors
+before native Quit ended Host and Workers. The record excludes the earlier
+wrong-entry routing failure from parser evidence. Workspace 1,148/24 ignored,
+checked Avro inventory/harness, four affected Worker modes and frontend gates
+passed. It does not claim the full Worker combination gate or a new historical,
+appearance, loss/cancel/source-change matrix; real table plugins remain later.
