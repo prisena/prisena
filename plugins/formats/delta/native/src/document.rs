@@ -312,10 +312,13 @@ pub(super) fn open(i: &DeltaInspection, overview: &DocumentOverviewV1) -> Inspec
                 BlockProvenance::SourceArtifact,
             ),
             warning(
-                &format!(
-                    "Complete JSON action replay covers commits {} through {}. Checkpoint, data-file, deletion-vector and CDF payloads were not read or validated. This metadata-only capture states no logical snapshot row total and offers no Preview or Query.",
-                    i.recipe.first_version, i.recipe.last_version
-                ),
+                &match (&i.recipe.base, &i.recipe.tail) {
+                    (None, Some(tail)) => format!(
+                        "Complete JSON action replay covers commits {} through {}. Checkpoint, data-file, deletion-vector and CDF payloads were not read or validated. This metadata-only capture states no logical snapshot row total and offers no Preview or Query.",
+                        tail.first_version, tail.last_version
+                    ),
+                    _ => "The JSON-only Document does not yet present checkpoint replay evidence. No data-file, deletion-vector or CDF payloads were read; Preview and Query remain unadmitted.".into(),
+                },
                 "Replay coverage",
             ),
             warning(
@@ -518,7 +521,8 @@ pub(super) fn files(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFai
             vec![
                 link(file_descriptor(n as u32)),
                 cell(&f.relative_path),
-                number_cell(f.added_version),
+                f.added_version
+                    .map_or_else(|| Value::absent("not established"), number_cell),
                 byte_cell(f.size),
                 f.declared_records.map_or_else(
                     || Value::absent("not declared"),
@@ -591,7 +595,11 @@ pub(super) fn file(i: &DeltaInspection, ordinal: u32) -> Result<Page, AdapterFai
             vec![
                 key("Add path", cell(&f.identity.path)),
                 key("Decoded local reference", cell(&f.relative_path)),
-                key("Added version", Value::count(f.added_version)),
+                key(
+                    "Added version",
+                    f.added_version
+                        .map_or_else(|| Value::absent("not established"), Value::count),
+                ),
                 key("Declared file bytes", bytes(f.size)),
                 key(
                     "Declared modification timestamp",
@@ -660,7 +668,7 @@ pub(super) fn file(i: &DeltaInspection, ordinal: u32) -> Result<Page, AdapterFai
         FILE,
         blocks,
     );
-    add_log_action(&mut p, Some(f.added_version));
+    add_log_action(&mut p, f.added_version);
     if f.stats_raw.is_some() {
         p.actions
             .push(link(raw_descriptor("stats", 0, Some(ordinal), None)));

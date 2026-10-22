@@ -4409,7 +4409,11 @@ dependencies = [
 name = "prisena-delta"
 version = "0.1.0"
 dependencies = [
+ "arrow-array",
+ "arrow-schema",
+ "parquet",
  "prisena-json",
+ "prisena-parquet-admission",
  "serde",
  "serde_json",
 ]

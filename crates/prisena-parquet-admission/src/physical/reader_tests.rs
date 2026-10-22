@@ -111,7 +111,7 @@ fn individually_valid_map_columns_with_different_entry_or_container_presence_sto
         let prepared = prepare(&bytes, PhysicalLimits::default(), &mut control).unwrap();
         let held = control.live.get();
         let before = arrow_handoffs();
-        let result = prepared.visit_batches(&[0, 1], 16, &mut control, |_| Ok(()));
+        let result = prepared.visit_batches(&[0, 1], 16, &mut control, |_, _| Ok(()));
         assert!(
             matches!(
                 result,
@@ -133,7 +133,7 @@ fn individually_valid_optional_struct_columns_must_agree_on_parent_presence_befo
     let mut control = Control::default();
     let prepared = prepare(&bytes, PhysicalLimits::default(), &mut control).unwrap();
     let before = arrow_handoffs();
-    let result = prepared.visit_batches(&[0, 1], 16, &mut control, |_| Ok(()));
+    let result = prepared.visit_batches(&[0, 1], 16, &mut control, |_, _| Ok(()));
     assert!(
         matches!(
             result,
@@ -152,8 +152,9 @@ fn visitor_errors_survive_arrow_and_scopes_drain_before_a_fresh_retry() {
     let prepared = prepare(&bytes, PhysicalLimits::default(), &mut control).unwrap();
     let baseline = control.live.get();
     let before = arrow_handoffs();
-    let result =
-        prepared.visit_batches(&[0, 1], 1, &mut control, |_| Err("original-visitor-error"));
+    let result = prepared.visit_batches(&[0, 1], 1, &mut control, |_, _| {
+        Err("original-visitor-error")
+    });
     assert!(matches!(
         result,
         Err(PhysicalError::Interrupted("original-visitor-error"))
@@ -161,7 +162,7 @@ fn visitor_errors_survive_arrow_and_scopes_drain_before_a_fresh_retry() {
     assert!(arrow_handoffs() > before);
     assert_eq!(control.live.get(), baseline);
     let stats = prepared
-        .visit_batches(&[0, 1], 1, &mut control, |batch| {
+        .visit_batches(&[0, 1], 1, &mut control, |batch, _| {
             assert_eq!(batch.num_rows(), 1);
             Ok(())
         })

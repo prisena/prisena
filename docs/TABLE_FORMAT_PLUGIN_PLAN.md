@@ -29,7 +29,7 @@ when a dependency, authority change or decoder warrants separate review.
 | P0 | Scope decision, this plan and current-document routing | Facts, links, immutable ADR bodies, independent review, diff check | Merged [#693](https://github.com/prisena/prisena/pull/693) |
 | P1 | Independent exact-cohort dependency and semantic probes for both formats; historical local feature inventory | Locked tests and strict Clippy; DF55.1/Arrow59.3 graph; real snapshot/deletion/mapping tests; rejected capabilities recorded; application manifests unchanged | Merged [#694](https://github.com/prisena/prisena/pull/694) |
 | P2 | Generic directory recognition, bounded descriptor-relative member discovery, truthful table summary and confined source-access proof | Generated contracts; no-follow/traversal/FIFO/overflow/cancellation tests; real spawned confined Worker; all affected automated gates and native smoke | P2a merged in [#695](https://github.com/prisena/prisena/pull/695); P2b–d merged in [#696](https://github.com/prisena/prisena/pull/696) as `3a60446e`; actual table workflows remain P3/P5 gates |
-| P3 | Delta bounded log/checkpoint capture, immutable Version evidence, metadata-only generic plugin and development selection | Replay/extent/path/budget/source-change tests; paged Documents and real recordings; native Open/navigation | P3a merged [#698](https://github.com/prisena/prisena/pull/698) as `14099275`, tested source `00168e0e`; P3b-1 merged [#699](https://github.com/prisena/prisena/pull/699) as `15158676`; P3b-2 checked physical helper verified in [#700](https://github.com/prisena/prisena/pull/700); checkpoint integration remains required |
+| P3 | Delta bounded log/checkpoint capture, immutable Version evidence, metadata-only generic plugin and development selection | Replay/extent/path/budget/source-change tests; paged Documents and real recordings; native Open/navigation | P3a merged [#698](https://github.com/prisena/prisena/pull/698) as `14099275`, tested source `00168e0e`; P3b-1 merged [#699](https://github.com/prisena/prisena/pull/699) as `15158676`; P3b-2 merged [#700](https://github.com/prisena/prisena/pull/700) as 4f50e993; P3b-3a pure state path in progress; native checkpoint integration remains required |
 | P4 | Delta snapshot-correct Preview and Query, admitted local detail capabilities | Add/Remove, checkpoints, deletion vectors, mapping, partitions/schema evolution, fresh scans, SQL guard, exact Results/Plan/Profile, cancellation and revision fences; native smoke | Planned |
 | P5 | Iceberg bounded metadata/manifest capture, immutable Snapshot evidence, metadata-only generic plugin and selection | Snapshot/schema/spec IDs, manifests/entries/statuses, metrics/deletes/path/budget tests; real recordings and native Open/navigation | Planned |
 | P6 | Iceberg snapshot-correct Preview and Query | Position/equality deletes and sequence rules, field IDs/schema evolution, partitions, repeated scans; exact Results/Plan/Profile, SQL guard, cancellation/revision fences; native smoke | Planned |
@@ -55,7 +55,10 @@ P3b is delivered as three dependent slices: P3b-1 shares the existing bounded
 Parquet header protocol and adds zero-tree Compact footer-shape/count preflight;
 P3b-2 admits the actual metadata/schema construction and selected Page/codec/
 encoding/batch paths; P3b-3 integrates complete checkpoint instances, sidecars,
-JSON tails, Version evidence and native acceptance. P3b-1 is a prerequisite,
+JSON tails, Version evidence and native acceptance. P3b-3a first implements
+the complete pure state path using actual checked physical decoding; P3b-3b
+connects native source closure, retained Documents, recordings and native
+acceptance. Both are required. P3b-1 is a prerequisite,
 not checkpoint-decoding authority. [ADR-0192](decisions/0192-share-bounded-parquet-protocol-primitives.md)
 refines the former parser-confinement scope without changing any source pin.
 
@@ -552,3 +555,32 @@ or mark this goal complete while a required native gate remains outstanding.
 - No application selection enables this optional physical helper, and no new
   native checkpoint acceptance is claimed. P3b-3 must integrate and natively
   verify the complete checkpoint/sidecar/JSON-tail recipe before P3 is complete.
+
+
+### P3b-3a — complete pure checkpoint state path (in progress)
+
+- Begins from verified merged main 4f50e993 in #700; the merge tree equals
+  independently reviewed publication head d846621d. Adds an explicit optional
+  Delta checkpoint entry with actual checked physical reading, no fake decoder.
+- Complete classic/multipart/V2 JSON/Parquet recipes and exact sidecars feed
+  shared typed action constructors and one state reducer, followed by the exact
+  JSON tail. Origins distinguish base state from real historical commits.
+  Native Open remains on its JSON-only entry.
+- Physical and semantic allocations share one stack ledger through RAII permits
+  and a current-control batch callback. Source members are counted once, all
+  661 external Cargo package/version/source/checksum identities stay unchanged.
+- Integration tests exposed the standard all-null CDC schema column and a
+  noncanonical List name in generated fixtures. The former is recognized while
+  real CDC state rows still refuse; the fixture now uses the admitted element
+  name without relaxing production physical checks.
+- Independent semantic audit found path uniqueness, signed transaction values,
+  required-field/presence, domain and per-commit uniqueness gaps. All six
+  groups are fixed and independently rechecked with zero remaining findings;
+  signed transactions and missing required fields also have actual Parquet
+  regressions. The complete checkpoint suite passes 119 unit tests plus one
+  doc test in both isolated/default and preserve_order JSON-map graphs, with
+  strict Clippy. Real 13/5/7-row checkpoint/sidecar state and all generated
+  topologies pass. Default/native-plugin and helper component checks pass;
+  full workspace checks, final two-axis review and the current native JSON
+  regression remain pending. P3b-3b and P4/P5/P6/P7/P8
+  remain required.

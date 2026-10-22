@@ -135,7 +135,7 @@ preflight), `prisena-parquet` (Parquet evidence/readers), `prisena-parquet-admis
 capture and CSV reading for the development `csv` plugin), `prisena-orc`
 (bounded ORC metadata, source-neutral preflight and checked row binding),
 `prisena-avro` (bounded OCF capture and checked rows), `prisena-delta`
-(bounded complete JSON-action metadata replay),
+(bounded JSON replay and optional checkpoint state reconstruction),
 `prisena-format-plugin-contract`/`-host`/`-worker-runtime` (the plugin
 contract, native admission and Worker runtime),
 `prisena-credential-vault` (the SQLCipher vault), `prisena-plugin-sdk` (what a
@@ -1385,6 +1385,18 @@ or a changed discovery hint leave V fixed. No data-file/row provider exists
 in this slice; checkpoint decoding and Preview/Query remain in the
 [migration plan](TABLE_FORMAT_PLUGIN_PLAN.md). Exact Delta limits are owned by
 [PLUGINS.md](PLUGINS.md#what-a-plugin-is).
+
+The optional prisena-delta/checkpoints leaf entry reconstructs captured
+checkpoint/sidecar state and an exact JSON tail through the shared checked
+physical helper. It has no native caller yet. JSON and typed Parquet actions
+share semantic constructors and one reducer; checkpoint state never becomes
+invented commit history. A stack ledger joins cumulative semantic/source
+allowances with RAII physical/lexical permits, and the current batch visitor
+can charge its copies before allocation. The existing native semantic covering
+reservation is not doubled. The
+[leaf guide](../crates/prisena-delta/README.md#optional-checkpoint-replay-p3b-3a)
+owns limits, evidence and API details; native source closure, Document and
+acceptance remain the table plan's next gate.
 
 ## Credentials, security and persistence
 

@@ -1,12 +1,20 @@
 [package]
 name = "prisena-delta"
 version = "0.1.0"
-description = "Bounded source-neutral Delta JSON log inspection"
+description = "Bounded source-neutral Delta log and checkpoint inspection"
 edition = "2024"
 rust-version = "1.94"
 publish = false
 
+[features]
+default = []
+checkpoints = ["dep:arrow-array", "dep:arrow-schema", "dep:parquet", "dep:prisena-parquet-admission"]
+
 [dependencies]
+arrow-array = { workspace = true, optional = true }
+arrow-schema = { workspace = true, optional = true }
+parquet = { workspace = true, optional = true }
+prisena-parquet-admission = { path = "../prisena-parquet-admission", features = ["physical"], optional = true }
 prisena-json = { path = "../prisena-json" }
 serde = "1"
 serde_json = "1"

@@ -46,7 +46,7 @@ build contracts; consult the ledger when reviewing that migration.
   `prisena-query` (DataFusion execution), `prisena-generator` (TPC-H rows and
   the Parquet writer), `prisena-orc` (bounded ORC metadata/checked rows),
   `prisena-avro` (bounded OCF capture/checked rows),
-  `prisena-delta` (bounded JSON-action metadata replay), and
+  `prisena-delta` (bounded JSON and optional checkpoint metadata replay), and
   `prisena-capture`/`prisena-csv` (bounded capture and
   CSV reading for the development `csv` plugin).
   `prisena-format-plugin-contract`/`-host`/`-worker-runtime` own the plugin
@@ -84,7 +84,9 @@ build contracts; consult the ledger when reviewing that migration.
   plugins. Before changing their dependencies, directory recognition/source
   authority, adapters or acceptance, read `docs/TABLE_FORMAT_PLUGIN_PLAN.md`.
   Archived V1 code remains reference material; the plan separates approved
-  scope, implementation and verified native behavior.
+  scope, implementation and verified native behavior. The
+  [Delta leaf guide](crates/prisena-delta/README.md) owns its optional checkpoint
+  API and feature-mode checks; a default workspace run does not enable it.
 - For Worker source/output authority, Sessions, Jobs and the Job channel,
   Query, generation, admission, Hello, recognition, registration and live
   Callability, read the matching section of `docs/PLUGINS.md`; for build

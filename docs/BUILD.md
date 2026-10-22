@@ -48,6 +48,14 @@ subset and resource contracts are in its
 [guide](../crates/prisena-parquet-admission/README.md#physical-verification).
 Pure-helper tests establish no native checkpoint acceptance.
 
+The Delta leaf's optional checkpoints feature adds pure checkpoint/sidecar
+state replay on that checked physical path. Application selections still use
+the JSON-only native entry. The
+[Delta guide](../crates/prisena-delta/README.md#optional-checkpoint-replay-p3b-3a)
+owns the default/checkpoints and JSON-map feature test matrix. A default
+workspace run alone does not enable that mode; enable
+--features prisena-delta/checkpoints explicitly for its workspace checks.
+
 [ADR-0186](decisions/0186-adopt-an-inventoried-checked-orc-reader.md) selects
 the inventoried `third_party/orc-rust` snapshot through the root Cargo patch.
 The application lock preserves the published DataFusion/Arrow cohort and all
