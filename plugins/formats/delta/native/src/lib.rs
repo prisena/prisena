@@ -34,6 +34,7 @@ use declaration::DeltaFunctions;
 mod declaration;
 mod document;
 mod input;
+mod log_version;
 pub use declaration::{MANIFEST, create};
 
 const MIB: u64 = 1024 * 1024;
@@ -133,7 +134,7 @@ struct RawRequest {
     #[serde(default)]
     file: Option<u32>,
     #[serde(default)]
-    version: Option<u64>,
+    version: Option<log_version::LogVersion>,
 }
 fn request<T: for<'de> Deserialize<'de>>(bytes: &[u8], subject: &str) -> Result<T, AdapterFailure> {
     if bytes
@@ -446,7 +447,7 @@ impl DeltaFunctions for DeltaAdapter {
             own.section.name(),
             own.offset,
             own.file,
-            own.version,
+            own.version.map(log_version::LogVersion::get),
         )?)?))
     }
     fn checkpoint(

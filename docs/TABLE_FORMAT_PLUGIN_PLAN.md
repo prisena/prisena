@@ -632,3 +632,17 @@ or mark this goal complete while a required native gate remains outstanding.
 - Complete workspace/selection checks, final independent two-axis review and
   source-bound native checkpoint acceptance are still pending. P4 onward
   remains required; this entry is implementation progress, not acceptance.
+
+- Initial independent Standards review at 4cfebc01 found two P2 evidence/
+  identity issues and one P3 guide mismatch; Spec review found one P2 null/
+  string distinction issue. Corrections mark decoded/escaped value Code as
+  decoder-native, preserve explicit source value types, and mint canonical
+  decimal log identities. Unsafe numeric private identities refuse; safe old
+  numeric requests remain compatible. A real Bun parser/stringifier roundtrip
+  above the safe-integer bound then successfully requests actual retained
+  original JSON and Bytes through the Host.
+- The corrected native component passes 27 tests; Delta-only Worker passes
+  43 tests/11 ignored, and the explicit Bun interoperability gate passes.
+  Real Worker projections were re-recorded, and all 72 affected frontend/
+  recording checks pass. Final review rechecks and complete/native gates
+  remain pending.

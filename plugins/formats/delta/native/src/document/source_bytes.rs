@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "subject", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) enum BytesRequest {
     Checkpoint { member: u32 },
-    Log { version: u64 },
+    Log { version: LogVersion },
     Schema {},
     Stats { file: u32 },
 }
@@ -30,7 +30,7 @@ fn subject<'a>(
         BytesRequest::Log { version } => (
             i.captured_logs
                 .iter()
-                .find(|log| log.version == *version)
+                .find(|log| log.version == version.get())
                 .ok_or_else(|| failure("delta-bytes-log"))?
                 .bytes
                 .as_ref(),

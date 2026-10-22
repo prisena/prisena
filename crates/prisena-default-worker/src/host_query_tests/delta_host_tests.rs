@@ -24,6 +24,8 @@ use super::*;
 mod checkpoint_fixtures;
 #[path = "delta_checkpoint_host_tests.rs"]
 mod checkpoint_tests;
+#[path = "delta_large_version_tests.rs"]
+mod large_version_tests;
 
 pub(super) const FIXTURE_NAME: &str = "delta-json-v1";
 pub(super) const CHECKPOINT_FIXTURE_NAME: &str = "delta-checkpoint-v2";

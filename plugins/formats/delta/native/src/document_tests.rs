@@ -836,9 +836,14 @@ fn control_character_values_have_complete_valid_escaped_windows_with_fixed_stora
         )
         .unwrap();
         p.validate().unwrap();
-        let Block::Code { text, .. } = &p.blocks[1] else {
+        assert_eq!(row_value(&p, "Source value type"), &Value::text("string"));
+        let Block::Code {
+            text, provenance, ..
+        } = &p.blocks[1]
+        else {
             panic!()
         };
+        assert_eq!(*provenance, Some(BlockProvenance::DecoderNative));
         assert!(text.len() <= MAX_CODE_BYTES);
         representation.push_str(text);
         offset += text.len();
@@ -880,7 +885,7 @@ fn literal_c1_original_json_and_decoded_schema_stats_use_exact_retained_byte_vie
     }
     let subjects = [
         (
-            BytesRequest::Log { version: 0 },
+            BytesRequest::Log { version: 0.into() },
             raw(&i, "log", 0, None, Some(0)).unwrap(),
             i.captured_logs[0].bytes.as_ref(),
             Some(0),
@@ -982,7 +987,16 @@ fn retained_byte_subjects_are_closed_and_never_infer_missing_values() {
     }
     let mut i = fixture();
     assert!(bytes(&i, BytesRequest::Checkpoint { member: 0 }, 0).is_err());
-    assert!(bytes(&i, BytesRequest::Log { version: 999 }, 0).is_err());
+    assert!(
+        bytes(
+            &i,
+            BytesRequest::Log {
+                version: 999.into()
+            },
+            0
+        )
+        .is_err()
+    );
     assert!(bytes(&i, BytesRequest::Stats { file: 999 }, 0).is_err());
     i.active_files[0].stats_raw = None;
     assert!(bytes(&i, BytesRequest::Stats { file: 0 }, 0).is_err());
@@ -995,5 +1009,165 @@ fn retained_byte_subjects_are_closed_and_never_infer_missing_values() {
         let decoded: prisena_model::document::DocumentBytesWindowV1 =
             serde_json::from_slice(&encoded).unwrap();
         decoded.validate().unwrap();
+    }
+}
+
+#[test]
+fn original_logs_and_decoded_string_code_keep_distinct_provenance() {
+    let mut i = fixture();
+    i.active_files[0].stats_raw = Some("{\"numRecords\":3}".into());
+    for (section, file, version, expected) in [
+        ("log", None, Some(0), BlockProvenance::SourceArtifact),
+        ("schema", None, None, BlockProvenance::DecoderNative),
+        ("stats", Some(0), None, BlockProvenance::DecoderNative),
+    ] {
+        let p = raw(&i, section, 0, file, version).unwrap();
+        p.validate().unwrap();
+        let Block::Code { provenance, .. } = &p.blocks[1] else {
+            panic!()
+        };
+        assert_eq!(*provenance, Some(expected));
+    }
+}
+
+fn assert_retained_value_type(page: &Page, kind: &str, text: &str) {
+    page.validate().unwrap();
+    assert_eq!(row_value(page, "Source value type"), &Value::text(kind));
+    let Block::Code {
+        text: actual,
+        provenance,
+        ..
+    } = &page.blocks[1]
+    else {
+        panic!()
+    };
+    assert_eq!(actual, text);
+    assert_eq!(*provenance, Some(BlockProvenance::DecoderNative));
+}
+
+#[test]
+fn nullable_partition_and_tag_catalogs_and_complete_values_keep_null_distinct_from_strings() {
+    let nullable = BTreeMap::from([
+        ("0-null".into(), None),
+        ("1-string-null".into(), Some("null".into())),
+        ("2-empty".into(), Some(String::new())),
+    ]);
+    let mut i = checkpoint_fixture();
+    i.active_files[0].partition_values = nullable.clone();
+    i.active_files[0].tags = nullable.clone();
+    i.tombstones[0].partition_values = nullable.clone();
+    i.tombstones[0].tags = nullable;
+    for request in [
+        json!({"section":"fileFields","entry":0}),
+        json!({"section":"tombstones","entry":0}),
+    ] {
+        let page = state(&i, own(request)).unwrap();
+        page.validate().unwrap();
+        let Block::Table{columns,rows,..}=page.blocks.iter().find(|block|matches!(block,Block::Table{title:Some(title),..}if title=="Declared partition values and tags")).unwrap() else {panic!()};
+        assert_eq!(columns[3].label, "Value type");
+        assert_eq!(rows.len(), 6);
+        for section in ["Partition", "Tag"] {
+            for (name, kind, text) in [
+                ("0-null", "null", "null"),
+                ("1-string-null", "string", "null"),
+                ("2-empty", "string", ""),
+            ] {
+                let row = rows
+                    .iter()
+                    .find(|row| row[1] == Value::text(section) && row[2] == Value::text(name))
+                    .unwrap();
+                assert_eq!(row[3], Value::text(kind));
+                assert_eq!(row[4], Value::text(text));
+                let Value::Link {
+                    target: LinkTarget::DeferredPage { page },
+                    ..
+                } = &row[0]
+                else {
+                    panic!()
+                };
+                let full = value(&i, own(page.load.request.clone())).unwrap();
+                assert_retained_value_type(&full, kind, text);
+                let mut name_request = page.load.request.clone();
+                name_request["part"] = json!("name");
+                let full_name = value(&i, own(name_request)).unwrap();
+                assert_retained_value_type(&full_name, "string", name);
+            }
+        }
+    }
+}
+
+#[test]
+fn metadata_nullable_and_json_values_keep_their_actual_type_in_complete_value_pages() {
+    use prisena_delta::{
+        DeltaInput, DeltaListingLimits, DeltaLogEntry, DeltaLogEntryKind, DeltaOpenBudget,
+    };
+    struct Memory(Arc<[u8]>);
+    impl DeltaInput for Memory {
+        type Error = &'static str;
+        fn list_log(&mut self, _: DeltaListingLimits) -> Result<Vec<DeltaLogEntry>, Self::Error> {
+            Ok(vec![DeltaLogEntry {
+                name: "00000000000000000000.json".into(),
+                kind: DeltaLogEntryKind::File,
+                bytes: self.0.len() as u64,
+            }])
+        }
+        fn capture(&mut self, path: &str, limit: usize) -> Result<Arc<[u8]>, Self::Error> {
+            if path != "_delta_log/00000000000000000000.json" || self.0.len() > limit {
+                return Err("unexpected source capture");
+            }
+            Ok(Arc::clone(&self.0))
+        }
+        fn checkpoint(&mut self) -> Result<(), Self::Error> {
+            Ok(())
+        }
+    }
+    let values = json!({"1-string-null":"null","2-empty":""});
+    let actions = [
+        json!({"protocol":{"minReaderVersion":1,"minWriterVersion":2}}),
+        json!({"metaData":{"id":"actual-json-types","format":{"provider":"parquet","options":values},"schemaString":json!({"type":"struct","fields":[{"name":"id","type":"long","nullable":true,"metadata":{}}]}).to_string(),"partitionColumns":[],"configuration":values}}),
+    ];
+    let mut text = Vec::new();
+    for action in actions {
+        serde_json::to_writer(&mut text, &action).unwrap();
+        text.push(b'\n');
+    }
+    let mut i =
+        prisena_delta::inspect(&mut Memory(Arc::from(text)), &DeltaOpenBudget::default()).unwrap();
+    // Actual format-option strings above come from admitted JSON. The following
+    // nullable DTOs exercise projection fidelity only: the current leaf refuses
+    // null configuration/options, and this presentation test does not admit them.
+    i.metadata.configuration.insert("0-null".into(), None);
+    i.metadata
+        .format_options
+        .insert("0-null".into(), DeltaJsonValue::null());
+    let page = metadata(&i, 0).unwrap();
+    page.validate().unwrap();
+    let Block::Table { rows, .. } = &page.blocks[2] else {
+        panic!()
+    };
+    for section in ["Configuration", "Format option"] {
+        for (name, kind, text) in [
+            ("0-null", "null", "null"),
+            ("1-string-null", "string", "null"),
+            ("2-empty", "string", ""),
+        ] {
+            let row = rows
+                .iter()
+                .find(|row| row[1] == Value::text(section) && row[2] == Value::text(name))
+                .unwrap();
+            assert_eq!(row[3], Value::text(kind));
+            let Value::Link {
+                target: LinkTarget::DeferredPage { page },
+                ..
+            } = &row[0]
+            else {
+                panic!()
+            };
+            let full = value(&i, own(page.load.request.clone())).unwrap();
+            assert_retained_value_type(&full, kind, text);
+            let mut name_request = page.load.request.clone();
+            name_request["part"] = json!("name");
+            assert_retained_value_type(&value(&i, own(name_request)).unwrap(), "string", name);
+        }
     }
 }

@@ -2,6 +2,8 @@
 
 use std::collections::BTreeSet;
 
+use super::log_version::LogVersion;
+
 use prisena_delta::{DeltaFile, DeltaInspection};
 use prisena_format_worker_runtime::AdapterFailure;
 use prisena_model::document::{
@@ -200,7 +202,7 @@ fn raw_descriptor(
         format!("{subject} · byte {offset}"),
         FILE,
         "raw",
-        json!({"section":section,"offset":offset,"file":file,"version":version}),
+        json!({"section":section,"offset":offset,"file":file,"version":version.map(LogVersion::from)}),
     )
 }
 fn file_descriptor(ordinal: u32) -> PageDescriptor {
@@ -1013,7 +1015,9 @@ pub(super) fn raw(
                     .bytes,
             )
             .map_err(|_| failure("delta-raw-utf8"))?,
-            BytesRequest::Log { version },
+            BytesRequest::Log {
+                version: version.into(),
+            },
         ),
         ("stats", Some(file), None) => (
             i.active_files
@@ -1034,7 +1038,11 @@ pub(super) fn raw(
             tool: None,
             icon: Some(FILE.into()),
             tone: None,
-            provenance: Some(BlockProvenance::SourceArtifact),
+            provenance: Some(if section == "log" {
+                BlockProvenance::SourceArtifact
+            } else {
+                BlockProvenance::DecoderNative
+            }),
         }
     } else {
         source_bytes::block(i, &source, "Exact retained UTF-8 bytes")?

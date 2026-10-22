@@ -376,15 +376,18 @@ fn map_text<'a>(
     map: &'a std::collections::BTreeMap<String, Option<String>>,
     entry: u32,
     part: TextPart,
-) -> Result<Cow<'a, str>, AdapterFailure> {
+) -> Result<(Cow<'a, str>, &'static str), AdapterFailure> {
     let (name, value) = map
         .iter()
         .nth(entry as usize)
         .ok_or_else(|| failure("delta-value-entry"))?;
-    Ok(Cow::Borrowed(match part {
-        TextPart::Name => name,
-        TextPart::Value => value.as_deref().unwrap_or("null"),
-    }))
+    Ok(match part {
+        TextPart::Name => (Cow::Borrowed(name), "string"),
+        TextPart::Value => (
+            Cow::Borrowed(value.as_deref().unwrap_or("null")),
+            if value.is_some() { "string" } else { "null" },
+        ),
+    })
 }
 /// serde writes through a fixed-size UTF-8 grid. Escaping a retained control
 /// character must not allocate a whole expanded copy of a large string.
@@ -511,24 +514,29 @@ pub(crate) fn value(i: &DeltaInspection, request: ValueRequest) -> Result<Page, 
     let mut origin: Option<&DeltaActionOrigin> = None;
     let mut metadata_origin = None;
     let mut member_origin = None;
-    let text: Cow<'_, str> = match &request {
+    let (text, source_value_type): (Cow<'_, str>, &'static str) = match &request {
         ValueRequest::Metadata { entry, part, .. } => {
             let field = metadata_entry(i, *entry as usize)
                 .ok_or_else(|| failure("delta-value-metadata"))?;
             metadata_origin = Some(field.origin);
-            match part {
+            let source_value_type = match part {
+                TextPart::Name => "string",
+                TextPart::Value => field.value.kind(),
+            };
+            let text = match part {
                 TextPart::Name => field.name,
                 TextPart::Value => match field.value {
                     MetadataValue::String(s) => Cow::Borrowed(s),
                     MetadataValue::Nullable(s) => Cow::Borrowed(s.unwrap_or("null")),
                     MetadataValue::Json(s) => match &**s {
-                        Json::String(s) => Cow::Borrowed(s),
+                        Json::String(s) => Cow::Borrowed(s.as_str()),
                         _ => Cow::Owned(
                             serde_json::to_string(s).map_err(|_| failure("delta-value"))?,
                         ),
                     },
                 },
-            }
+            };
+            (text, source_value_type)
         }
         ValueRequest::FilePartition {
             file, entry, part, ..
@@ -557,12 +565,15 @@ pub(crate) fn value(i: &DeltaInspection, request: ValueRequest) -> Result<Page, 
                 .get(*file as usize)
                 .ok_or_else(|| failure("delta-value-file"))?;
             origin = Some(&f.origin);
-            Cow::Borrowed(
-                &f.deletion_vector
-                    .as_ref()
-                    .ok_or_else(|| failure("delta-value-dv"))?
-                    .identity
-                    .path_or_inline,
+            (
+                Cow::Borrowed(
+                    &f.deletion_vector
+                        .as_ref()
+                        .ok_or_else(|| failure("delta-value-dv"))?
+                        .identity
+                        .path_or_inline,
+                ),
+                "string",
             )
         }
         ValueRequest::TombstonePartition {
@@ -592,10 +603,13 @@ pub(crate) fn value(i: &DeltaInspection, request: ValueRequest) -> Result<Page, 
                 .get(*entry as usize)
                 .ok_or_else(|| failure("delta-value-tombstone"))?;
             origin = Some(&f.origin);
-            Cow::Borrowed(
-                f.stats_raw
-                    .as_deref()
-                    .ok_or_else(|| failure("delta-value-stats"))?,
+            (
+                Cow::Borrowed(
+                    f.stats_raw
+                        .as_deref()
+                        .ok_or_else(|| failure("delta-value-stats"))?,
+                ),
+                "string",
             )
         }
         ValueRequest::TombstoneDeletionVector { entry, .. } => {
@@ -604,12 +618,15 @@ pub(crate) fn value(i: &DeltaInspection, request: ValueRequest) -> Result<Page, 
                 .get(*entry as usize)
                 .ok_or_else(|| failure("delta-value-tombstone"))?;
             origin = Some(&f.origin);
-            Cow::Borrowed(
-                &f.deletion_vector
-                    .as_ref()
-                    .ok_or_else(|| failure("delta-value-dv"))?
-                    .identity
-                    .path_or_inline,
+            (
+                Cow::Borrowed(
+                    &f.deletion_vector
+                        .as_ref()
+                        .ok_or_else(|| failure("delta-value-dv"))?
+                        .identity
+                        .path_or_inline,
+                ),
+                "string",
             )
         }
         ValueRequest::TransactionAppId { entry, .. } => {
@@ -618,7 +635,7 @@ pub(crate) fn value(i: &DeltaInspection, request: ValueRequest) -> Result<Page, 
                 .get(*entry as usize)
                 .ok_or_else(|| failure("delta-value-transaction"))?;
             origin = Some(&t.origin);
-            Cow::Borrowed(&t.app_id)
+            (Cow::Borrowed(&t.app_id), "string")
         }
         ValueRequest::DomainConfiguration { entry, part, .. } => {
             let d = i
@@ -626,18 +643,24 @@ pub(crate) fn value(i: &DeltaInspection, request: ValueRequest) -> Result<Page, 
                 .get(*entry as usize)
                 .ok_or_else(|| failure("delta-value-domain"))?;
             origin = Some(&d.origin);
-            Cow::Borrowed(match part {
-                TextPart::Name => &d.domain,
-                TextPart::Value => &d.configuration,
-            })
+            (
+                Cow::Borrowed(match part {
+                    TextPart::Name => &d.domain,
+                    TextPart::Value => &d.configuration,
+                }),
+                "string",
+            )
         }
         ValueRequest::UnprojectedField { member, entry, .. } => {
             member_origin = Some(*member);
-            Cow::Borrowed(
-                checkpoint::member(i, *member)?
-                    .unprojected_fields
-                    .get(*entry as usize)
-                    .ok_or_else(|| failure("delta-value-field"))?,
+            (
+                Cow::Borrowed(
+                    checkpoint::member(i, *member)?
+                        .unprojected_fields
+                        .get(*entry as usize)
+                        .ok_or_else(|| failure("delta-value-field"))?,
+                ),
+                "string",
             )
         }
     };
@@ -663,6 +686,7 @@ pub(crate) fn value(i: &DeltaInspection, request: ValueRequest) -> Result<Page, 
             facts(
                 "Retained value coordinates",
                 vec![
+                    key("Source value type", Value::text(source_value_type)),
                     key("Total representation UTF-8 bytes", byte_value(total as u64)),
                     key("Byte offset", byte_value(start as u64)),
                     key("Window bytes", byte_value((end - start) as u64)),
@@ -677,10 +701,10 @@ pub(crate) fn value(i: &DeltaInspection, request: ValueRequest) -> Result<Page, 
                 tool: None,
                 icon: Some(FILE.into()),
                 tone: None,
-                provenance: Some(BlockProvenance::SourceArtifact),
+                provenance: Some(BlockProvenance::DecoderNative),
             },
             warning(
-                "This window contains a decoded retained string, name, null spelling or rendered retained value. Strings with control characters use an explicitly escaped JSON string spelling. Its offsets count that representation, not source-file bytes. It is not original JSON or a Parquet row serialized into JSON; the source link leads to actual captured provenance.",
+                "This window contains a decoded retained string, name, null spelling or rendered retained value. The source value type distinguishes null from a string containing the word null; null uses a canonical spelling, not source string bytes. Strings with control characters use an explicitly escaped JSON string spelling. Its offsets count that representation, not source-file bytes. It is not original JSON or a Parquet row serialized into JSON; the source link leads to actual captured provenance.",
                 "Value representation",
             ),
         ],

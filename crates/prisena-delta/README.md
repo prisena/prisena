@@ -109,7 +109,16 @@ The first command writes/verifies the create-new checkpoint fixture and prints
 a disposable native smoke copy. Existing fixture contents must match exactly;
 no helper silently overwrites them. The older write_disposable_delta_fixture
 still creates the separate JSON smoke source. Recording uses real Worker
-projections, not hand-written replies. Neither command changes the canonical
+projections, not hand-written replies.
+
+An explicit interoperability gate runs the real Bun JSON parser/stringifier
+on Worker-minted requests above JavaScript's safe-integer bound, then sends
+the resulting original-log and Bytes requests through the actual Host:
+
+~~~sh
+cargo test -p prisena-default-worker --locked --no-default-features --features plugin-delta --lib delta_large_log_versions_survive_javascript -- --ignored
+~~~
+ Neither command changes the canonical
 Parquet fixture or other formats' recordings.
 
 

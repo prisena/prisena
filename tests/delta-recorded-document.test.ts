@@ -151,7 +151,7 @@ test("real checkpoint files distinguish unknown base Add versions from the captu
     const detail = page(file.load, file.id);
     expect(target(fact(detail, "Action origin")).load).toMatchObject(index === 0
       ? { functionId: "delta.checkpoint", request: { member: 1 } }
-      : { functionId: "delta.raw", request: { section: "log", version: 9 } });
+      : { functionId: "delta.raw", request: { section: "log", version: "9" } });
   }
 });
 
@@ -213,13 +213,13 @@ test("snapshot state retains signed transactions and removed domain actions with
   expect(transactions.total).toBe(1);
   expect(transactions.rows[0]?.[1]).toEqual({ kind: "text", value: "fixture-writer" });
   expect(transactions.rows[0]?.[2]).toEqual({ kind: "text", value: "-2" });
-  expect(target(transactions.rows[0]?.[4]).load).toMatchObject({ functionId: "delta.raw", request: { version: 9 } });
+  expect(target(transactions.rows[0]?.[4]).load).toMatchObject({ functionId: "delta.raw", request: { version: "9" } });
   const domains = table(listed("domains"));
   expect(domains.total).toBe(1);
   expect(domains.rows[0]?.[1]).toEqual({ kind: "text", value: "fixture-domain" });
   expect(domains.rows[0]?.[2]).toEqual({ kind: "boolean", value: true });
   expect(textWindows(target(domains.rows[0]?.[3]).load)).toEqual({ text: '{"phase":"removed"}', windows: 1 });
-  expect(target(domains.rows[0]?.[4]).load).toMatchObject({ functionId: "delta.raw", request: { version: 9 } });
+  expect(target(domains.rows[0]?.[4]).load).toMatchObject({ functionId: "delta.raw", request: { version: "9" } });
 });
 
 test("decoded long tags continue only their own field and unread physical fields stay explicit", () => {
@@ -229,6 +229,9 @@ test("decoded long tags continue only their own field and unread physical fields
   const valueLink = tag.map((value) => value.kind === "link" ? target(value) : null)
     .find((entry) => entry?.load.request.subject === "fileTag" && entry.load.request.part === "value");
   if (!valueLink) throw new Error("The tag's decoded value has its own bounded window route");
+  const valuePage = projected(valueLink.load);
+  expect(fact(valuePage, "Source value type")).toEqual({ kind: "text", value: "string" });
+  expect(valuePage.blocks.find((block) => block.type === "code")?.provenance).toBe("decoderNative");
   const tagText = textWindows(valueLink.load);
   expect(tagText).toEqual({ text: "checkpoint·证据".repeat(1200), windows: 2 });
   expect(encoder.encode(tagText.text).length).toBe(21_600);

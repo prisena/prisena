@@ -334,6 +334,7 @@ fn declared_values(
                 link(value::descriptor(request(tag, item as u32))),
                 Value::text(section),
                 cell(name),
+                Value::text(if text.is_some() { "string" } else { "null" }),
                 text.as_deref().map_or_else(|| Value::text("null"), cell),
             ]
         })
@@ -344,6 +345,7 @@ fn declared_columns() -> Vec<TableColumn> {
         column("value", "Complete value", ValueKind::Link),
         column("section", "Section", ValueKind::Text),
         column("name", "Name", ValueKind::Text),
+        column("type", "Value type", ValueKind::Text),
         column("text", "Decoded value", ValueKind::Text),
     ]
 }
