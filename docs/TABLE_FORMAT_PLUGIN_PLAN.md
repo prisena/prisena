@@ -526,8 +526,12 @@ or mark this goal complete while a required native gate remains outstanding.
 - Initial joint tests found and fixed the historical absent dictionary-offset
   layout, while explicitly selecting the intended PLAIN fallback in V2 writer
   fixtures. Preparation now shares one cumulative work budget. The helper has
-  68 passing tests and strict Clippy with `physical`; the 13/5/7-row immutable
+  70 passing tests and strict Clippy with `physical`; the 13/5/7-row immutable
   checkpoint/sidecar samples match the trusted reader. Default mode has 28
   passing tests/Clippy. Independent decoder source audit found no actionable
   issue; its suggested 512-column dictionary allocation stress test passes.
-  Full workspace verification and two-axis review remain pending.
+  Initial Standards and Spec reviews each found the same decoded-byte counter
+  mismatch: Page headers were omitted. The implementation now counts every
+  consumed header with decoded payloads before allocation; single-page,
+  dictionary/multi-page and cross-Row-Group exact/one-smaller regressions pass.
+  Full workspace verification and the review recheck remain pending.

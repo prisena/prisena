@@ -28,6 +28,7 @@ pub(super) struct CheckedColumn {
     pub num_rows: u64,
     pub num_values: u64,
     pub expanded_binary_bytes: u64,
+    /// Decoded payload plus every consumed Page header, including dictionaries.
     pub decoded_bytes: u64,
     pub dictionary_bytes: u64,
     pub dictionary_values: u64,
@@ -129,7 +130,6 @@ pub(super) fn scan_column<C: PhysicalControl>(
     let mut dictionary: Option<Dictionary> = None;
     let mut work = Work::new(limits.max_work_steps);
     let mut at = 0usize;
-    let mut decoded_with_headers = 0usize;
     let mut buffers_owned = 0usize;
     let mut data_seen = false;
     let mut expected_data_offset = data_offset;
@@ -147,6 +147,15 @@ pub(super) fn scan_column<C: PhysicalControl>(
         if header_bytes == 0 || header_bytes > limits.max_header_bytes {
             return Err(PhysicalError::Limit("header-bytes"));
         }
+        // The zero-tree prefix gives the exact header extent before the raw
+        // header materializer allocates. Header bytes share the decoded budget.
+        let with_header = add(out.decoded_bytes as usize, header_bytes, "decoded-total")?;
+        if with_header > limits.max_decoded_bytes {
+            return Err(PhysicalError::Limit("decoded-bytes"));
+        }
+        if with_header > declared_decoded {
+            return Err(invalid("column-decoded-total"));
+        }
         work.step(header_bytes, control)?;
         let mut cursor = Cursor::new(&input[..header_bytes]);
         let header = crate::decode_page_header(&mut cursor, header_bytes as u64)
@@ -160,17 +169,12 @@ pub(super) fn scan_column<C: PhysicalControl>(
         if stored > limits.max_page_bytes || decoded > limits.max_page_bytes {
             return Err(PhysicalError::Limit("page-bytes"));
         }
-        decoded_with_headers = add(
-            decoded_with_headers,
-            add(header_bytes, decoded, "page-decoded-size")?,
-            "column-decoded-size",
-        )?;
-        if decoded_with_headers > declared_decoded {
-            return Err(invalid("column-decoded-total"));
-        }
-        let total_decoded = add(out.decoded_bytes as usize, decoded, "decoded-total")?;
+        let total_decoded = add(with_header, decoded, "decoded-total")?;
         if total_decoded > limits.max_decoded_bytes {
             return Err(PhysicalError::Limit("decoded-bytes"));
+        }
+        if total_decoded > declared_decoded {
+            return Err(invalid("column-decoded-total"));
         }
         at = add(at, header_bytes, "page-extent")?;
         let body_end = add(at, stored, "page-extent")?;
@@ -437,7 +441,7 @@ pub(super) fn scan_column<C: PhysicalControl>(
         control.checkpoint().map_err(PhysicalError::Interrupted)?;
     }
     if out.levels.len() != values
-        || decoded_with_headers != declared_decoded
+        || out.decoded_bytes != declared_decoded as u64
         || dictionary_offset.is_some() && dictionary.is_none()
         || values == 0 && !out.pages.is_empty()
     {

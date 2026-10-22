@@ -84,11 +84,13 @@ fn chunk(
     let mut decoded = 0usize;
     let mut data = 4;
     let mut dictionary = None;
+    let mut data_seen = false;
     for (header, body) in pages {
         if header.type_ == PageType::DICTIONARY_PAGE {
             dictionary = Some(source.len() as i64);
-        } else if dictionary.is_some() {
+        } else if !data_seen {
             data = source.len() as i64;
+            data_seen = true;
         }
         let (bytes, n) = encode(header, body);
         source.extend(bytes);
@@ -496,4 +498,87 @@ fn an_undeclared_initial_dictionary_uses_only_its_exact_observed_end_for_data() 
         )
         .is_err()
     );
+}
+
+#[test]
+fn decoded_budget_counts_the_single_page_header_at_exact_and_one_smaller() {
+    let header = data_header(1, WireEncoding::PLAIN, 4);
+    let (encoded, _) = encode(&header, &[0; 4]);
+    let header_bytes = encoded.len() - 4;
+    let (source, metadata) = chunk(
+        Type::INT32,
+        0,
+        0,
+        &[(header, vec![0; 4])],
+        1,
+        Compression::UNCOMPRESSED,
+    );
+    let exact = metadata.uncompressed_size() as usize;
+    assert_eq!(exact, header_bytes + 4);
+    let limits = PhysicalLimits {
+        max_decoded_bytes: exact,
+        ..PhysicalLimits::default()
+    };
+    let checked = scan_column(&source, &metadata, false, &limits, &mut Control::default()).unwrap();
+    assert_eq!(checked.decoded_bytes, exact as u64);
+    for cap in [exact - 1, header_bytes - 1] {
+        assert!(matches!(
+            scan_column(
+                &source,
+                &metadata,
+                false,
+                &PhysicalLimits {
+                    max_decoded_bytes: cap,
+                    ..limits
+                },
+                &mut Control::default()
+            ),
+            Err(PhysicalError::Limit("decoded-bytes"))
+        ));
+    }
+}
+
+#[test]
+fn decoded_budget_counts_dictionary_and_every_following_data_page_header() {
+    let dictionary = PageHeader::new(
+        PageType::DICTIONARY_PAGE,
+        4,
+        4,
+        None,
+        None,
+        None,
+        DictionaryPageHeader::new(1, WireEncoding::PLAIN, false),
+        None,
+    );
+    let first = data_header(2, WireEncoding::RLE_DICTIONARY, 2);
+    let second = data_header(1, WireEncoding::RLE_DICTIONARY, 2);
+    let bodies = [
+        (dictionary, 42i32.to_le_bytes().to_vec()),
+        (first, vec![0, 4]),
+        (second, vec![0, 2]),
+    ];
+    let expected = bodies.iter().map(|(h, b)| encode(h, b).1).sum::<usize>();
+    let (source, metadata) = chunk(Type::INT32, 0, 0, &bodies, 3, Compression::UNCOMPRESSED);
+    assert_eq!(metadata.uncompressed_size() as usize, expected);
+    let limits = PhysicalLimits {
+        max_decoded_bytes: expected,
+        ..PhysicalLimits::default()
+    };
+    let checked = scan_column(&source, &metadata, false, &limits, &mut Control::default()).unwrap();
+    assert_eq!(checked.pages.len(), 3);
+    assert_eq!(checked.decoded_bytes, expected as u64);
+    assert!(expected > 8); // 8 payload bytes; the rest is all three actual headers.
+    assert!(matches!(
+        scan_column(
+            &source,
+            &metadata,
+            false,
+            &PhysicalLimits {
+                max_decoded_bytes: expected - 1,
+                ..limits
+            },
+            &mut Control::default()
+        ),
+        Err(PhysicalError::Limit("decoded-bytes"))
+    ));
 }

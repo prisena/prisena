@@ -567,6 +567,7 @@ fn a_selected_unadmitted_codec_refuses_and_keeps_no_reader_reservations() {
 fn cumulative_page_and_expansion_limits_do_not_restart_at_row_group_boundaries() {
     let bytes = flat_fixture(Compression::SNAPPY, true, WriterVersion::PARQUET_2_0);
     let mut baseline = Control::new();
+    let decoded_total;
     {
         let prepared = prepare(&bytes, PhysicalLimits::default(), &mut baseline).unwrap();
         let stats = prepared
@@ -575,15 +576,23 @@ fn cumulative_page_and_expansion_limits_do_not_restart_at_row_group_boundaries()
         // Each of two row groups has id/label dictionary+data and bool data.
         assert_eq!(stats.pages, 10);
         assert_eq!(stats.expanded_binary_bytes, 15);
+        decoded_total = usize::try_from(stats.decoded_bytes).unwrap();
+        assert!(decoded_total > 15);
     }
     baseline.assert_drained();
-    for narrow_pages in [false, true] {
-        let mut limits = PhysicalLimits::default();
-        if narrow_pages {
-            limits.max_pages = 9;
-        } else {
-            limits.max_expanded_binary_bytes = 14;
-        }
+    let page_limit = PhysicalLimits {
+        max_pages: 9,
+        ..PhysicalLimits::default()
+    };
+    let expansion_limit = PhysicalLimits {
+        max_expanded_binary_bytes: 14,
+        ..PhysicalLimits::default()
+    };
+    let decoded_limit = PhysicalLimits {
+        max_decoded_bytes: decoded_total - 1,
+        ..PhysicalLimits::default()
+    };
+    for limits in [page_limit, expansion_limit, decoded_limit] {
         let mut control = Control::new();
         let prepared = prepare(&bytes, limits, &mut control).unwrap();
         let mut delivered = 0;
@@ -594,12 +603,27 @@ fn cumulative_page_and_expansion_limits_do_not_restart_at_row_group_boundaries()
             })
             .unwrap_err();
         assert!(matches!(error, PhysicalError::Limit(_)), "{error:?}");
-        // The complete first group fits either bound, while their cumulative
-        // total does not. No second group may be delivered as a success.
+        // The complete first group fits each bound; their cumulative total
+        // does not. No second group may be delivered as a success.
         assert_eq!(delivered, 2);
         drop(prepared);
         control.assert_drained();
     }
+    let exact = PhysicalLimits {
+        max_decoded_bytes: decoded_total,
+        ..PhysicalLimits::default()
+    };
+    let mut control = Control::new();
+    let prepared = prepare(&bytes, exact, &mut control).unwrap();
+    assert_eq!(
+        prepared
+            .visit_batches(&[0, 1, 2], 2, &mut control, |_| Ok(()))
+            .unwrap()
+            .decoded_bytes,
+        decoded_total as u64
+    );
+    drop(prepared);
+    control.assert_drained();
 }
 
 fn repeated_dictionary_fixture() -> Vec<u8> {
