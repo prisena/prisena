@@ -2,6 +2,7 @@ use std::ffi::OsStr;
 use std::fmt;
 use std::fs::{self, File};
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
@@ -15,7 +16,7 @@ use prisena_format_plugin_contract::grpc_wire::{
     source_authority,
 };
 use prisena_format_plugin_contract::{MAX_REMOTE_LOCATION_BYTES, MAX_SOURCE_PATH_BYTES};
-use prisena_format_plugin_host::open_without_links;
+use prisena_format_plugin_host::{issue_read_only_extension, open_without_links};
 
 use crate::application_settings::{
     Addressing, ConnectionEndpoint, RegionBinding, TransportSecurity,
@@ -49,6 +50,32 @@ pub(crate) struct ResolvedCredential {
     pub(crate) material: CredentialMaterial,
 }
 
+/// One dispatch's inseparable descriptor and native control grant. The token
+/// is never retained on the accepted source or minted again for Session Jobs.
+pub(crate) struct PreparedLocalGrant {
+    descriptor: File,
+    wire: SourceAuthority,
+}
+
+impl PreparedLocalGrant {
+    pub(crate) fn descriptor(&self) -> &File {
+        &self.descriptor
+    }
+
+    pub(crate) fn into_wire(mut self, ticket: String) -> SourceAuthority {
+        if let Some(source_authority::Scope::Local(local)) = self.wire.scope.as_mut() {
+            local.descriptor_ticket = Some(ticket);
+        }
+        self.wire
+    }
+}
+
+impl fmt::Debug for PreparedLocalGrant {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("PreparedLocalGrant([REDACTED])")
+    }
+}
+
 impl DelegatedSource {
     pub(crate) fn local(
         source_reference: String,
@@ -61,12 +88,14 @@ impl DelegatedSource {
                 canonical_path: canonical_exact(path, false)?,
                 canonical_metadata_path: Vec::new(),
                 descriptor_ticket: None,
+                sandbox_extension: None,
             },
             LocalSourceSelection::TableRoot(path) => LocalSourceAuthority {
                 form: LocalSourceForm::TableRoot as i32,
                 canonical_path: canonical_exact(path, true)?,
                 canonical_metadata_path: Vec::new(),
                 descriptor_ticket: None,
+                sandbox_extension: None,
             },
             LocalSourceSelection::TableRootWithMetadata { root, metadata } => {
                 let canonical_root = canonical_exact_path(root, true)?;
@@ -81,6 +110,7 @@ impl DelegatedSource {
                     canonical_path: encode_path(&canonical_root)?,
                     canonical_metadata_path: encode_path(&canonical_metadata)?,
                     descriptor_ticket: None,
+                    sandbox_extension: None,
                 }
             }
         };
@@ -212,29 +242,52 @@ impl DelegatedSource {
         self.wire.clone()
     }
 
-    /// The descriptor a local grant delivers to the Worker (ADR-0165),
-    /// opened now on its canonical path without following a link: the file,
-    /// or the table root directory. A remote grant has none.
-    pub(crate) fn open_local_descriptor(&self) -> Result<Option<File>, SelectedHostError> {
+    /// Prepare a local Open grant once at dispatch. Standalone files carry
+    /// only their descriptor; a table additionally receives read-only subtree
+    /// authority bound to this exact no-follow root descriptor (ADR-0189).
+    pub(crate) fn prepare_local_grant(
+        &self,
+    ) -> Result<Option<PreparedLocalGrant>, SelectedHostError> {
+        self.prepare_local_grant_with_issuer(issue_read_only_extension)
+    }
+
+    fn prepare_local_grant_with_issuer(
+        &self,
+        issue: impl FnOnce(&Path) -> std::io::Result<String>,
+    ) -> Result<Option<PreparedLocalGrant>, SelectedHostError> {
         let Some(source_authority::Scope::Local(local)) = self.wire.scope.as_ref() else {
             return Ok(None);
         };
-        let directory =
-            LocalSourceForm::try_from(local.form).ok() != Some(LocalSourceForm::StandaloneFile);
-        let path = Path::new(OsStr::from_bytes(&local.canonical_path));
-        open_without_links(path, directory)
-            .map(Some)
-            .map_err(|_| authority_error("local-source"))
-    }
-
-    /// This grant as the wire states it, naming the descriptor delivered
-    /// under `ticket`.
-    pub(crate) fn wire_with_descriptor(&self, ticket: String) -> SourceAuthority {
-        let mut wire = self.wire.clone();
-        if let Some(source_authority::Scope::Local(local)) = wire.scope.as_mut() {
-            local.descriptor_ticket = Some(ticket);
+        if local.descriptor_ticket.is_some() || local.sandbox_extension.is_some() {
+            return Err(authority_error("local-source"));
         }
-        wire
+        let form =
+            LocalSourceForm::try_from(local.form).map_err(|_| authority_error("local-source"))?;
+        let directory = match form {
+            LocalSourceForm::StandaloneFile => false,
+            LocalSourceForm::TableRoot | LocalSourceForm::TableRootWithMetadata => true,
+            LocalSourceForm::Unspecified => return Err(authority_error("local-source")),
+        };
+        let path = Path::new(OsStr::from_bytes(&local.canonical_path));
+        let descriptor =
+            open_without_links(path, directory).map_err(|_| authority_error("local-source"))?;
+        let mut wire = self.wire.clone();
+        if directory {
+            let witness = descriptor
+                .metadata()
+                .map_err(|_| authority_error("local-source"))?;
+            ensure_same_root(path, &witness)?;
+            let token = issue(path).map_err(|_| authority_error("source-read-extension"))?;
+            ensure_same_root(path, &witness)?;
+            if !prisena_format_plugin_contract::grpc::valid_sandbox_extension(&token) {
+                return Err(authority_error("source-read-extension"));
+            }
+            let Some(source_authority::Scope::Local(local)) = wire.scope.as_mut() else {
+                return Err(authority_error("local-source"));
+            };
+            local.sandbox_extension = Some(token);
+        }
+        Ok(Some(PreparedLocalGrant { descriptor, wire }))
     }
 
     pub(crate) fn credential_intent(&self) -> Option<SessionAccessIntent> {
@@ -312,6 +365,19 @@ impl DelegatedSource {
         };
         Ok(ResolvedCredential { material })
     }
+}
+
+/// No-follow traversal on both sides of issuance ties the path-only macOS
+/// issuer to the descriptor sent on SCM_RIGHTS. This cannot make those three
+/// separate syscalls atomic against an arbitrary concurrent rename.
+fn ensure_same_root(path: &Path, expected: &fs::Metadata) -> Result<(), SelectedHostError> {
+    let observed = open_without_links(path, true)
+        .and_then(|file| file.metadata())
+        .map_err(|_| authority_error("source-root-changed"))?;
+    if !observed.is_dir() || observed.dev() != expected.dev() || observed.ino() != expected.ino() {
+        return Err(authority_error("source-root-changed"));
+    }
+    Ok(())
 }
 
 impl fmt::Debug for DelegatedSource {
@@ -409,6 +475,141 @@ mod tests {
         AccessIntent, ConnectionAuthority, ConnectionChangeIntent, ConnectionMutationOutcome,
         ConnectionMutationTarget, CredentialSourceIntent, RegistryDerivedTarget,
     };
+
+    fn table_source(root: &Path) -> DelegatedSource {
+        DelegatedSource::local("source-table".into(), LocalSourceSelection::TableRoot(root))
+            .unwrap()
+    }
+
+    #[test]
+    fn local_dispatch_couples_the_exact_root_descriptor_wire_and_read_token() {
+        let directory = tempfile::tempdir().unwrap();
+        let canonical = directory.path().canonicalize().unwrap();
+        let source = table_source(&canonical);
+        let prepared = source
+            .prepare_local_grant_with_issuer(|path| {
+                assert_eq!(path, canonical);
+                Ok("dummy-read-capability".into())
+            })
+            .unwrap()
+            .unwrap();
+        let metadata = prepared.descriptor().metadata().unwrap();
+        assert_eq!(metadata.ino(), fs::metadata(&canonical).unwrap().ino());
+        assert!(metadata.is_dir());
+        assert_eq!(format!("{prepared:?}"), "PreparedLocalGrant([REDACTED])");
+        let wire = prepared.into_wire("a".repeat(32));
+        let Some(source_authority::Scope::Local(local)) = wire.scope else {
+            panic!("prepared local grant");
+        };
+        assert_eq!(
+            local.sandbox_extension.as_deref(),
+            Some("dummy-read-capability")
+        );
+        assert_eq!(
+            local.descriptor_ticket.as_deref(),
+            Some("a".repeat(32).as_str())
+        );
+        let Some(source_authority::Scope::Local(original)) = source.wire().scope else {
+            panic!("retained accepted source");
+        };
+        assert!(original.sandbox_extension.is_none());
+        assert!(original.descriptor_ticket.is_none());
+    }
+
+    #[test]
+    fn standalone_dispatch_never_issues_or_carries_a_table_extension() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("file.parquet");
+        fs::write(&path, b"fixture").unwrap();
+        let mut source = DelegatedSource::local(
+            "source-file".into(),
+            LocalSourceSelection::StandaloneFile(&path),
+        )
+        .unwrap();
+        let prepared = source
+            .prepare_local_grant_with_issuer(|_| {
+                panic!("standalone dispatch must not issue a token")
+            })
+            .unwrap()
+            .unwrap();
+        assert!(prepared.descriptor().metadata().unwrap().is_file());
+        let Some(source_authority::Scope::Local(local)) = prepared.into_wire("a".repeat(32)).scope
+        else {
+            panic!("standalone grant");
+        };
+        assert!(local.sandbox_extension.is_none());
+        if let Some(source_authority::Scope::Local(local)) = source.wire.scope.as_mut() {
+            local.sandbox_extension = Some("unexpected-native-token".into());
+        }
+        assert!(source.prepare_local_grant().is_err());
+    }
+
+    #[test]
+    fn root_replacement_during_token_issue_refuses_the_entire_grant() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("table");
+        fs::create_dir(&root).unwrap();
+        let source = table_source(&root);
+        let failure = source
+            .prepare_local_grant_with_issuer(|path| {
+                fs::rename(path, directory.path().join("parked"))?;
+                fs::create_dir(path)?;
+                Ok("dummy-read-capability".into())
+            })
+            .unwrap_err();
+        assert_eq!(failure.subject, "source-root-changed");
+        assert!(!format!("{failure:?}").contains("dummy-read-capability"));
+    }
+
+    #[test]
+    fn symlink_replacement_and_platform_errors_never_publish_a_token() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("table");
+        let outside = directory.path().join("outside");
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(&outside).unwrap();
+        let source = table_source(&root);
+        let failure = source
+            .prepare_local_grant_with_issuer(|path| {
+                fs::rename(path, directory.path().join("parked"))?;
+                std::os::unix::fs::symlink(&outside, path)?;
+                Ok("dummy-read-capability".into())
+            })
+            .unwrap_err();
+        assert_eq!(failure.subject, "source-root-changed");
+        let source = table_source(&outside);
+        let failure = source
+            .prepare_local_grant_with_issuer(|_| {
+                Err(std::io::Error::other("platform-error-secret-sentinel"))
+            })
+            .unwrap_err();
+        assert_eq!(failure.subject, "source-read-extension");
+        assert!(!format!("{failure:?}").contains("platform-error-secret-sentinel"));
+        assert!(
+            source
+                .prepare_local_grant_with_issuer(|_| Ok("has space".into()))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn explicit_metadata_cannot_expand_the_accepted_table_root() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("table");
+        fs::create_dir(&root).unwrap();
+        let outside = directory.path().join("outside.metadata.json");
+        fs::write(&outside, b"{}").unwrap();
+        assert!(
+            DelegatedSource::local(
+                "source-table".into(),
+                LocalSourceSelection::TableRootWithMetadata {
+                    root: &root,
+                    metadata: &outside
+                },
+            )
+            .is_err()
+        );
+    }
 
     #[tokio::test]
     async fn remote_source_freezes_the_complete_mount_binding_and_selection() {

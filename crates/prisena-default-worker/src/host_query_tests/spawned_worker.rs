@@ -633,6 +633,7 @@ fn spawned_worker_serves_the_document_preview_and_query_then_stops_cleanly() {
                     canonical_path: demo.as_os_str().as_bytes().to_vec(),
                     canonical_metadata_path: Vec::new(),
                     descriptor_ticket: Some(ticket),
+                    sandbox_extension: None,
                 })),
             }),
             output_authority: None,

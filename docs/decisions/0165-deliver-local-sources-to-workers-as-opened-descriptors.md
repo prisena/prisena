@@ -1,5 +1,10 @@
 # ADR-0165: Deliver local sources to Workers as opened descriptors
 
+> **Refinement, 2026-10-22:** [ADR-0189](0189-grant-local-table-roots-read-only-worker-extensions.md)
+> adds a source-lifetime read-only extension for confined table-root member
+> access. Delivered descriptor and no-follow traversal remain mandatory;
+> the original body below is preserved.
+
 - **Status:** Accepted for the owner-requested plugin platform plan (phase 8b)
 - **Date:** 2026-10-03
 - **Partially supersedes:** ADR-0140's local delegation, where the Worker

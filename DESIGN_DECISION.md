@@ -17,7 +17,7 @@ Numbered navigation notices are not decision bodies.
 | --- | --- | --- |
 | Product, build selection and dependencies | [Product Map](docs/PRODUCT_MAP.md), [Build](docs/BUILD.md) | [ADR-0149](docs/decisions/0149-focus-the-default-product-on-parquet.md), [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md), [ADR-0161](docs/decisions/0161-upgrade-the-published-engine-and-toolchains.md), [ADR-0184](docs/decisions/0184-reintroduce-orc-and-avro-through-generic-plugins.md), [ADR-0188](docs/decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md) |
 | Plugin declaration, admission and generated wire types | [Plugin guide](docs/PLUGINS.md) | [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md), [ADR-0153](docs/decisions/0153-keep-frontend-plugin-state-in-workbench-owned-slots.md) |
-| Worker availability, authority and Sessions | [Plugin lifecycle](docs/PLUGINS.md), [Architecture](docs/ARCHITECTURE.md) | [ADR-0139](docs/decisions/0139-track-format-worker-availability-independently.md), [ADR-0140](docs/decisions/0140-delegate-session-source-authority-to-format-workers.md), [ADR-0165](docs/decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md), [ADR-0167](docs/decisions/0167-confine-each-worker-process-with-a-seatbelt-profile.md), [ADR-0141](docs/decisions/0141-own-inspection-sessions-in-format-workers.md), [ADR-0145](docs/decisions/0145-derive-frontend-capability-availability-from-live-worker-state.md) |
+| Worker availability, authority and Sessions | [Plugin lifecycle](docs/PLUGINS.md), [Architecture](docs/ARCHITECTURE.md) | [ADR-0139](docs/decisions/0139-track-format-worker-availability-independently.md), [ADR-0140](docs/decisions/0140-delegate-session-source-authority-to-format-workers.md), [ADR-0165](docs/decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md), [ADR-0167](docs/decisions/0167-confine-each-worker-process-with-a-seatbelt-profile.md), [ADR-0189](docs/decisions/0189-grant-local-table-roots-read-only-worker-extensions.md), [ADR-0141](docs/decisions/0141-own-inspection-sessions-in-format-workers.md), [ADR-0145](docs/decisions/0145-derive-frontend-capability-availability-from-live-worker-state.md) |
 | Jobs, Query and generation | [Plugin operations](docs/PLUGINS.md), [Generator](docs/DATA_GENERATOR.md) | [ADR-0142](docs/decisions/0142-run-worker-operations-as-asynchronous-jobs.md), [ADR-0143](docs/decisions/0143-route-query-by-target-kind-and-capability.md), [ADR-0146](docs/decisions/0146-own-generation-publication-and-helpers-in-the-worker.md), [ADR-0166](docs/decisions/0166-deliver-generation-output-parents-as-opened-descriptors.md), [ADR-0162](docs/decisions/0162-recover-known-job-observation-timeouts.md), [ADR-0163](docs/decisions/0163-transfer-claimed-result-ownership-to-the-workbench.md), [ADR-0164](docs/decisions/0164-preserve-bounded-operation-diagnostics.md), [ADR-0168](docs/decisions/0168-carry-each-connections-jobs-on-one-ordered-channel.md), [ADR-0180](docs/decisions/0180-give-every-accepted-query-run-its-own-run-tab.md), [ADR-0181](docs/decisions/0181-deliver-a-runs-complete-metric-evidence-to-the-workbench.md), [ADR-0183](docs/decisions/0183-hold-a-runs-staged-evidence-to-its-limit.md) |
 | Credentials, settings and S3 access | [Credential Vault](docs/CREDENTIAL_VAULT.md), [S3 remote reading](docs/S3_REMOTE_READING.md), [Application Settings](docs/APPLICATION_SETTINGS.md) | [ADR-0152](docs/decisions/0152-own-credentials-in-a-user-controlled-sqlcipher-vault.md), [ADR-0053](docs/decisions/0053-persist-connections-and-issue-native-access-capabilities.md), [ADR-0054](docs/decisions/0054-guard-remote-objects-at-one-native-capability-boundary.md), [ADR-0102](docs/decisions/0102-adopt-application-settings-across-three-domains.md), [ADR-0176](docs/decisions/0176-support-a-persisted-high-refresh-preference-on-macos.md), [ADR-0183](docs/decisions/0183-hold-a-runs-staged-evidence-to-its-limit.md) |
 | Capture, budgets and evidence | [Inspection contracts](docs/agents/inspection-contracts.md), [Architecture](docs/ARCHITECTURE.md) | [ADR-0041](docs/decisions/0041-add-bounded-parquet-page-detail-evidence.md), [ADR-0178](docs/decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md), [ADR-0050](docs/decisions/0050-publish-structure-snapshots-at-one-validated-boundary.md), [ADR-0051](docs/decisions/0051-freeze-format-native-structure-arenas-behind-a-capture-runtime.md), [ADR-0052](docs/decisions/0052-admit-structure-snapshots-through-a-versioned-budget-policy.md) |
@@ -88,6 +88,9 @@ Numbered navigation notices are not decision bodies.
 - ADR-0140 retains source forms, Session-bound authority, remote scope,
   credentials and revocation; ADR-0165 owns local delivery: the Host opens the
   source and the Worker reads only the descriptor it delivers.
+  ADR-0189 adds source-lifetime read-only extensions for confined table-root
+  member discovery, preserving descriptor-relative traversal and defining
+  process-scope/release limits.
 - ADR-0139–0143 and ADR-0145–0146 retain Worker authority and lifetime contracts;
   ADR-0155 removes their historical package/build assumptions and owns the
   Document/Arrow/Channel path. Current implementation and acceptance are
@@ -128,6 +131,7 @@ successor notes above and the owning contract before applying an older clause.
 
 ### Foundation, scope, dependencies and build
 
+- [ADR-0189: Grant local table roots read-only Worker extensions](docs/decisions/0189-grant-local-table-roots-read-only-worker-extensions.md)
 - [ADR-0188: Reintroduce local read-only Delta Lake and Iceberg through generic plugins](docs/decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md)
 - [ADR-0187: Adopt an inventoried checked Avro reader](docs/decisions/0187-adopt-an-inventoried-checked-avro-reader.md)
 - [ADR-0186: Adopt an inventoried checked ORC reader](docs/decisions/0186-adopt-an-inventoried-checked-orc-reader.md)
@@ -282,7 +286,7 @@ successor notes above and the owning contract before applying an older clause.
 
 ## Record policy
 
-New records continue after **ADR-0188**; archived numbers remain reserved.
+New records continue after **ADR-0189**; archived numbers remain reserved.
 [The domain documentation policy](docs/agents/domain.md#when-to-write-a-decision-record)
 owns the criteria for new records, immutable bodies and selective archival.
 Current behavior belongs in its owning guide, with UI/copy/presentation changes

@@ -5,6 +5,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add confined local table-source primitives for the Delta/Iceberg migration:
+  source-lifetime read-only root extensions and bounded no-follow member
+  discovery. Standalone files keep descriptor-only access. ADR-0189 states
+  process-wide subtree scope, explicit release and already-issued-FD limits;
+  directory recognition and table adapters remain later stages.
+
 - Approve staged migration of local read-only Delta Lake and Iceberg to the
   current generic plugin path (ADR-0188). The execution plan separates
   dependency/source-authority prerequisites, inspection, Preview, Query and

@@ -1,15 +1,16 @@
-use std::ffi::{CString, OsString};
+use std::ffi::OsString;
 use std::fmt;
 use std::fs::File;
-use std::os::fd::{AsRawFd, FromRawFd};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::path::{Component, Path, PathBuf};
+use std::os::unix::ffi::OsStringExt;
+use std::path::{Path, PathBuf};
 use std::sync::{
-    Arc,
+    Arc, Mutex,
     atomic::{AtomicBool, Ordering},
 };
 
-use prisena_format_plugin_contract::grpc::{valid_descriptor_ticket, valid_wire_id};
+use prisena_format_plugin_contract::grpc::{
+    valid_descriptor_ticket, valid_sandbox_extension, valid_wire_id,
+};
 use prisena_format_plugin_contract::grpc_wire::{
     LocalSourceAuthority, LocalSourceForm, RemoteAddressing, RemoteEndpoint, RemoteRegionBinding,
     RemoteSelectionKind, RemoteSourceAuthority, RemoteTransportSecurity, SourceAuthority,
@@ -20,7 +21,12 @@ use prisena_format_plugin_contract::{
 };
 use tonic::Status;
 
+use crate::AdapterFailure;
 use crate::descriptor_lane::DescriptorInbox;
+use crate::local_tree::{
+    self, LocalSourceDirectory, LocalSourceDirectoryListing, LocalSourceTreeLimits,
+};
+use crate::sandbox::SandboxExtension;
 
 #[derive(Clone)]
 pub struct AdapterSourceAuthority {
@@ -32,6 +38,8 @@ struct SourceGrant {
     scope: AdapterSourceScope,
     revoked: AtomicBool,
     released: AtomicBool,
+    /// Retired promptly on release/revocation, independently of Job references.
+    extension: Mutex<Option<SandboxExtension>>,
 }
 
 enum AdapterSourceScope {
@@ -118,13 +126,15 @@ impl AdapterSourceAuthority {
             .filter(|value| valid_wire_id(value, 96))
             .ok_or_else(|| Status::invalid_argument("source reference is invalid"))?
             .to_owned();
-        let scope = match wire.scope {
+        let (scope, extension) = match wire.scope {
             Some(source_authority::Scope::Local(local)) => {
-                AdapterSourceScope::Local(decode_local(local, descriptors)?)
+                let (local, extension) = decode_local(local, descriptors)?;
+                (AdapterSourceScope::Local(local), extension)
             }
-            Some(source_authority::Scope::Remote(remote)) => {
-                AdapterSourceScope::Remote(Box::new(decode_remote(*remote)?))
-            }
+            Some(source_authority::Scope::Remote(remote)) => (
+                AdapterSourceScope::Remote(Box::new(decode_remote(*remote)?)),
+                None,
+            ),
             None => return Err(Status::invalid_argument("source scope is required")),
         };
         Ok(Self {
@@ -133,6 +143,7 @@ impl AdapterSourceAuthority {
                 scope,
                 revoked: AtomicBool::new(false),
                 released: AtomicBool::new(false),
+                extension: Mutex::new(extension),
             }),
         })
     }
@@ -210,35 +221,34 @@ impl AdapterSourceAuthority {
         else {
             return Err(AdapterSourceAccessError::OutsideScope);
         };
-        let components = relative
-            .components()
-            .map(|component| match component {
-                Component::Normal(name) => CString::new(name.as_bytes()).ok(),
-                _ => None,
-            })
-            .collect::<Option<Vec<_>>>()
-            .filter(|components| !components.is_empty())
-            .ok_or(AdapterSourceAccessError::OutsideScope)?;
-        let mut parent = Arc::clone(directory);
-        for (index, name) in components.iter().enumerate() {
-            let last = index + 1 == components.len();
-            let flags = libc::O_RDONLY
-                | libc::O_CLOEXEC
-                | libc::O_NOFOLLOW
-                | if last { 0 } else { libc::O_DIRECTORY };
-            let opened = unsafe { libc::openat(parent.as_raw_fd(), name.as_ptr(), flags) };
-            if opened < 0 {
-                return Err(AdapterSourceAccessError::SourceChanged);
-            }
-            parent = Arc::new(unsafe { File::from_raw_fd(opened) });
-        }
-        if !parent.metadata().is_ok_and(|metadata| metadata.is_file()) {
-            return Err(AdapterSourceAccessError::SourceChanged);
-        }
+        let member =
+            local_tree::open_member(self, directory, relative).map_err(local_tree::access_error)?;
+        self.authorize_live()?;
         Ok(LocalSourceFile {
-            descriptor: parent,
+            descriptor: member,
             path: root.join(relative),
         })
+    }
+
+    /// Capture a complete bounded immediate directory listing. The checkpoint
+    /// retains its exact cancellation/deadline failure. No path or offset is
+    /// supplied by a WebView and no listing cursor escapes this native call.
+    pub fn list_local_table_directory(
+        &self,
+        directory: LocalSourceDirectory<'_>,
+        limits: LocalSourceTreeLimits,
+        checkpoint: impl FnMut() -> Result<(), AdapterFailure>,
+    ) -> Result<LocalSourceDirectoryListing, AdapterFailure> {
+        self.authorize_live().map_err(local_tree::access_failure)?;
+        let AdapterSourceScope::Local(LocalScope::TableRoot {
+            directory: root, ..
+        }) = &self.inner.scope
+        else {
+            return Err(local_tree::access_failure(
+                AdapterSourceAccessError::OutsideScope,
+            ));
+        };
+        local_tree::list_directory(self, root, directory, limits, checkpoint)
     }
 
     /// Authorizes a key relative to the retained Mounted Root and returns the
@@ -282,10 +292,22 @@ impl AdapterSourceAuthority {
 
     pub(crate) fn install_revocation(&self) {
         self.inner.revoked.store(true, Ordering::Release);
+        self.retire_extension();
     }
 
     pub(crate) fn release(&self) {
         self.inner.released.store(true, Ordering::Release);
+        self.retire_extension();
+    }
+
+    fn retire_extension(&self) {
+        let extension = self
+            .inner
+            .extension
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        drop(extension);
     }
 
     pub(crate) fn authorize_live(&self) -> Result<(), AdapterSourceAccessError> {
@@ -312,7 +334,7 @@ impl fmt::Debug for AdapterSourceAuthority {
 fn decode_local(
     wire: LocalSourceAuthority,
     descriptors: &DescriptorInbox,
-) -> Result<LocalScope, Status> {
+) -> Result<(LocalScope, Option<SandboxExtension>), Status> {
     let form = LocalSourceForm::try_from(wire.form)
         .ok()
         .filter(|form| *form != LocalSourceForm::Unspecified)
@@ -339,16 +361,21 @@ fn decode_local(
         ));
     }
     let descriptor = Arc::new(descriptor);
-    match form {
+    let scope = match form {
         LocalSourceForm::StandaloneFile => {
             if !wire.canonical_metadata_path.is_empty() {
                 return Err(Status::invalid_argument(
                     "standalone source carries metadata path",
                 ));
             }
-            Ok(LocalScope::StandaloneFile {
+            if wire.sandbox_extension.is_some() {
+                return Err(Status::invalid_argument(
+                    "standalone source carries a sandbox extension",
+                ));
+            }
+            LocalScope::StandaloneFile {
                 file: LocalSourceFile { descriptor, path },
-            })
+            }
         }
         LocalSourceForm::TableRoot => {
             if !wire.canonical_metadata_path.is_empty() {
@@ -356,11 +383,11 @@ fn decode_local(
                     "table root source carries metadata path",
                 ));
             }
-            Ok(LocalScope::TableRoot {
+            LocalScope::TableRoot {
                 root: path,
                 directory: descriptor,
                 metadata: None,
-            })
+            }
         }
         LocalSourceForm::TableRootWithMetadata => {
             let metadata = decode_path(wire.canonical_metadata_path, "metadata path")?;
@@ -369,14 +396,46 @@ fn decode_local(
                     "metadata path is outside the table root",
                 ));
             }
-            Ok(LocalScope::TableRoot {
+            let relative = metadata
+                .strip_prefix(&path)
+                .map_err(|_| Status::invalid_argument("metadata path is outside the table root"))?;
+            local_tree::validate_relative(relative).map_err(|_| {
+                Status::invalid_argument("metadata path is not a bounded table member")
+            })?;
+            LocalScope::TableRoot {
                 root: path,
                 directory: descriptor,
                 metadata: Some(metadata),
-            })
+            }
         }
         LocalSourceForm::Unspecified => unreachable!(),
-    }
+    };
+    let extension = if directory {
+        match wire.sandbox_extension.as_deref() {
+            Some(token) if valid_sandbox_extension(token) => {
+                Some(SandboxExtension::consume(token).ok_or_else(|| {
+                    Status::failed_precondition(
+                        "delegated table source sandbox extension is unavailable",
+                    )
+                })?)
+            }
+            Some(_) => {
+                return Err(Status::invalid_argument(
+                    "delegated table source sandbox extension is invalid",
+                ));
+            }
+            None if crate::sandbox::is_confined() => {
+                return Err(Status::failed_precondition(
+                    "delegated table source sandbox extension is required",
+                ));
+            }
+            // The unconfined unit harness proves descriptor mechanics only.
+            None => None,
+        }
+    } else {
+        None
+    };
+    Ok((scope, extension))
 }
 
 fn decode_remote(wire: RemoteSourceAuthority) -> Result<RemoteScope, Status> {
@@ -527,6 +586,14 @@ fn decode_path(bytes: Vec<u8>, name: &str) -> Result<PathBuf, Status> {
     if bytes.is_empty() || bytes.len() > MAX_SOURCE_PATH_BYTES || bytes.contains(&0) {
         return Err(Status::invalid_argument(format!("{name} is invalid")));
     }
+    if bytes != b"/"
+        && bytes
+            .split(|byte| *byte == b'/')
+            .skip(1)
+            .any(|part| part.is_empty() || part == b"." || part == b"..")
+    {
+        return Err(Status::invalid_argument(format!("{name} is not canonical")));
+    }
     let path = PathBuf::from(OsString::from_vec(bytes));
     if !path.is_absolute() {
         return Err(Status::invalid_argument(format!("{name} is not absolute")));
@@ -578,6 +645,7 @@ mod tests {
                     .map(|path| path.as_os_str().as_bytes().to_vec())
                     .unwrap_or_default(),
                 descriptor_ticket: Some(ticket),
+                sandbox_extension: None,
             })),
         }
     }
@@ -812,4 +880,455 @@ mod tests {
             AdapterSourceAccessError::OutsideScope
         );
     }
+
+    fn table_source(path: &Path) -> AdapterSourceAuthority {
+        let (host, inbox) = lane();
+        AdapterSourceAuthority::decode(
+            local(
+                &host,
+                "table-source",
+                LocalSourceForm::TableRoot,
+                &path.canonicalize().unwrap(),
+                None,
+            ),
+            &inbox,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn table_listing_is_complete_sorted_and_exactly_bounded() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("abc"), b"abc").unwrap();
+        std::fs::write(root.path().join("z"), b"z").unwrap();
+        std::fs::create_dir(root.path().join("dir")).unwrap();
+        let source = table_source(root.path());
+        let listing = source
+            .list_local_table_directory(
+                LocalSourceDirectory::Root,
+                LocalSourceTreeLimits::default(),
+                || Ok(()),
+            )
+            .unwrap();
+        assert_eq!(
+            listing
+                .entries
+                .iter()
+                .map(|entry| entry.name.as_str())
+                .collect::<Vec<_>>(),
+            ["abc", "dir", "z"]
+        );
+        assert_eq!(listing.raw_entries, 5); // Dot entries pay work, not retention.
+        assert_eq!(listing.entries[0].kind, crate::LocalSourceEntryKind::File);
+        assert_eq!(listing.entries[0].witness.length, 3);
+        assert_eq!(
+            listing.entries[1].kind,
+            crate::LocalSourceEntryKind::Directory
+        );
+        let exact = LocalSourceTreeLimits {
+            raw_entries: listing.raw_entries,
+            retained_bytes: listing.retained_bytes,
+            ..LocalSourceTreeLimits::default()
+        };
+        assert_eq!(
+            source
+                .list_local_table_directory(LocalSourceDirectory::Root, exact, || Ok(()))
+                .unwrap(),
+            listing
+        );
+        let entry_error = source
+            .list_local_table_directory(
+                LocalSourceDirectory::Root,
+                LocalSourceTreeLimits {
+                    raw_entries: listing.raw_entries - 1,
+                    ..exact
+                },
+                || Ok(()),
+            )
+            .unwrap_err();
+        assert_eq!(entry_error.code, "sourceTreeEntryLimit");
+        let byte_error = source
+            .list_local_table_directory(
+                LocalSourceDirectory::Root,
+                LocalSourceTreeLimits {
+                    retained_bytes: listing.retained_bytes - 1,
+                    ..exact
+                },
+                || Ok(()),
+            )
+            .unwrap_err();
+        assert_eq!(byte_error.code, "sourceTreeByteLimit");
+        assert_eq!(
+            source
+                .list_local_table_directory(
+                    LocalSourceDirectory::Root,
+                    LocalSourceTreeLimits {
+                        name_bytes: 3,
+                        ..exact
+                    },
+                    || Ok(())
+                )
+                .unwrap(),
+            listing
+        );
+        assert_eq!(
+            source
+                .list_local_table_directory(
+                    LocalSourceDirectory::Root,
+                    LocalSourceTreeLimits {
+                        name_bytes: 2,
+                        ..exact
+                    },
+                    || Ok(())
+                )
+                .unwrap_err()
+                .code,
+            "sourceTreeNameLimit"
+        );
+        assert_eq!(
+            source
+                .list_local_table_directory(
+                    LocalSourceDirectory::Root,
+                    LocalSourceTreeLimits {
+                        raw_entries: 16_385,
+                        ..exact
+                    },
+                    || Ok(())
+                )
+                .unwrap_err()
+                .code,
+            "sourceTreeInvalidPolicy"
+        );
+    }
+
+    #[test]
+    fn raw_relative_spellings_and_exact_source_reference_limits_are_checked() {
+        use std::os::unix::ffi::OsStringExt;
+        for invalid in [
+            "",
+            "/absolute",
+            "./file",
+            "file/",
+            "a//b",
+            "a/./b",
+            "a/../b",
+            "nul\0file",
+        ] {
+            assert_eq!(
+                local_tree::validate_relative(Path::new(invalid))
+                    .unwrap_err()
+                    .code,
+                "sourceOutsideScope",
+                "{invalid:?}"
+            );
+        }
+        assert_eq!(
+            local_tree::validate_relative(Path::new(&OsString::from_vec(vec![0xff])))
+                .unwrap_err()
+                .code,
+            "sourceOutsideScope"
+        );
+        assert!(local_tree::validate_relative(Path::new(&"a".repeat(255))).is_ok());
+        assert_eq!(
+            local_tree::validate_relative(Path::new(&"a".repeat(256)))
+                .unwrap_err()
+                .code,
+            "sourceTreeNameLimit"
+        );
+        assert!(local_tree::validate_relative(Path::new(&vec!["a"; 32].join("/"))).is_ok());
+        assert_eq!(
+            local_tree::validate_relative(Path::new(&vec!["a"; 33].join("/")))
+                .unwrap_err()
+                .code,
+            "sourceTreeDepthLimit"
+        );
+        let mut parts = vec!["a".repeat(127); 32];
+        parts[31].push('a');
+        let exact = parts.join("/");
+        assert_eq!(exact.len(), 4096);
+        assert!(local_tree::validate_relative(Path::new(&exact)).is_ok());
+        assert_eq!(
+            local_tree::validate_relative(Path::new(&(exact + "a")))
+                .unwrap_err()
+                .code,
+            "sourceTreePathLimit"
+        );
+    }
+
+    #[test]
+    fn listing_depth_counts_the_entry_and_never_normalizes_its_directory() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("a/b")).unwrap();
+        std::fs::write(root.path().join("a/b/c"), b"c").unwrap();
+        let source = table_source(root.path());
+        let exact = LocalSourceTreeLimits {
+            depth: 3,
+            ..LocalSourceTreeLimits::default()
+        };
+        assert_eq!(
+            source
+                .list_local_table_directory(
+                    LocalSourceDirectory::Descendant(Path::new("a/b")),
+                    exact,
+                    || Ok(())
+                )
+                .unwrap()
+                .entries[0]
+                .name,
+            "c"
+        );
+        assert_eq!(
+            source
+                .list_local_table_directory(
+                    LocalSourceDirectory::Descendant(Path::new("a/b")),
+                    LocalSourceTreeLimits { depth: 2, ..exact },
+                    || Ok(())
+                )
+                .unwrap_err()
+                .code,
+            "sourceTreeDepthLimit"
+        );
+        assert_eq!(
+            source
+                .list_local_table_directory(
+                    LocalSourceDirectory::Descendant(Path::new("a/./b")),
+                    exact,
+                    || Ok(())
+                )
+                .unwrap_err()
+                .code,
+            "sourceOutsideScope"
+        );
+    }
+
+    #[test]
+    fn directory_readers_have_independent_enumeration_offsets() {
+        let root = tempfile::tempdir().unwrap();
+        for index in 0..64 {
+            std::fs::write(root.path().join(format!("file-{index:02}")), b"x").unwrap();
+        }
+        let source = table_source(root.path());
+        let barrier = Arc::new(std::sync::Barrier::new(3));
+        let workers = (0..2)
+            .map(|_| {
+                let source = source.clone();
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    source
+                        .list_local_table_directory(
+                            LocalSourceDirectory::Root,
+                            LocalSourceTreeLimits::default(),
+                            || Ok(()),
+                        )
+                        .unwrap()
+                })
+            })
+            .collect::<Vec<_>>();
+        barrier.wait();
+        let mut listings = workers.into_iter().map(|worker| worker.join().unwrap());
+        let first = listings.next().unwrap();
+        assert_eq!(first.entries.len(), 64);
+        assert_eq!(first, listings.next().unwrap());
+    }
+
+    #[test]
+    fn listing_preserves_checkpoint_failures_and_fences_source_release() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("file"), b"x").unwrap();
+        let source = table_source(root.path());
+        let mut checkpoints = 0;
+        let canceled = source
+            .list_local_table_directory(
+                LocalSourceDirectory::Root,
+                LocalSourceTreeLimits::default(),
+                || {
+                    checkpoints += 1;
+                    if checkpoints == 7 {
+                        Err(AdapterFailure::new("canceled", "sentinelJob"))
+                    } else {
+                        Ok(())
+                    }
+                },
+            )
+            .unwrap_err();
+        assert_eq!(
+            (canceled.code.as_str(), canceled.subject.as_str()),
+            ("canceled", "sentinelJob")
+        );
+        let mut checkpoints = 0;
+        let released = source
+            .list_local_table_directory(
+                LocalSourceDirectory::Root,
+                LocalSourceTreeLimits::default(),
+                || {
+                    checkpoints += 1;
+                    if checkpoints == 7 {
+                        source.release();
+                    }
+                    Ok(())
+                },
+            )
+            .unwrap_err();
+        assert_eq!(released.code, "sourceReleased");
+        source.release(); // Idempotent even while this clone remains retained.
+        assert_eq!(
+            source
+                .open_local_table_member(Path::new("file"))
+                .unwrap_err(),
+            AdapterSourceAccessError::Released
+        );
+    }
+
+    #[test]
+    fn directory_changes_are_not_published_as_a_complete_listing() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("file"), b"x").unwrap();
+        let source = table_source(root.path());
+        let mut checkpoints = 0;
+        let failure = source
+            .list_local_table_directory(
+                LocalSourceDirectory::Root,
+                LocalSourceTreeLimits::default(),
+                || {
+                    checkpoints += 1;
+                    if checkpoints == 5 {
+                        std::fs::write(root.path().join("late"), b"x").unwrap();
+                    }
+                    Ok(())
+                },
+            )
+            .unwrap_err();
+        assert_eq!(failure.code, "sourceChanged");
+    }
+
+    #[test]
+    fn listing_distinguishes_missing_from_denied_and_refuses_special_files() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let source = table_source(root.path());
+        assert_eq!(
+            source
+                .list_local_table_directory(
+                    LocalSourceDirectory::Descendant(Path::new("missing")),
+                    LocalSourceTreeLimits::default(),
+                    || Ok(())
+                )
+                .unwrap_err()
+                .code,
+            "sourceTreeNotFound"
+        );
+        let denied = root.path().join("denied");
+        std::fs::create_dir(&denied).unwrap();
+        std::fs::set_permissions(&denied, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if unsafe { libc::geteuid() } != 0 {
+            assert_eq!(
+                source
+                    .list_local_table_directory(
+                        LocalSourceDirectory::Descendant(Path::new("denied")),
+                        LocalSourceTreeLimits::default(),
+                        || Ok(())
+                    )
+                    .unwrap_err()
+                    .code,
+                "sourceUnavailable"
+            );
+        }
+        std::fs::set_permissions(&denied, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::os::unix::fs::symlink("denied", root.path().join("link")).unwrap();
+        assert_eq!(
+            source
+                .list_local_table_directory(
+                    LocalSourceDirectory::Root,
+                    LocalSourceTreeLimits::default(),
+                    || Ok(())
+                )
+                .unwrap_err()
+                .code,
+            "sourceChanged"
+        );
+        std::fs::remove_file(root.path().join("link")).unwrap();
+        let fifo = std::ffi::CString::new(root.path().join("fifo").as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let other = source.clone();
+        let reader = std::thread::spawn(move || {
+            sender
+                .send(other.open_local_table_member(Path::new("fifo")))
+                .unwrap()
+        });
+        assert_eq!(
+            receiver
+                .recv_timeout(std::time::Duration::from_secs(2))
+                .expect("FIFO open must not block")
+                .unwrap_err(),
+            AdapterSourceAccessError::SourceChanged
+        );
+        reader.join().unwrap();
+        assert_eq!(
+            source
+                .list_local_table_directory(
+                    LocalSourceDirectory::Root,
+                    LocalSourceTreeLimits::default(),
+                    || Ok(())
+                )
+                .unwrap_err()
+                .code,
+            "sourceChanged"
+        );
+        std::fs::remove_file(root.path().join("fifo")).unwrap();
+        let _socket = std::os::unix::net::UnixDatagram::bind(root.path().join("socket")).unwrap();
+        assert!(
+            source
+                .list_local_table_directory(
+                    LocalSourceDirectory::Root,
+                    LocalSourceTreeLimits::default(),
+                    || Ok(())
+                )
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn source_extension_shape_errors_are_sanitized_before_installation() {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("file");
+        std::fs::write(&file, b"x").unwrap();
+        let (host, inbox) = lane();
+        for (form, path, token) in [
+            (
+                LocalSourceForm::StandaloneFile,
+                file.as_path(),
+                "secret-sentinel",
+            ),
+            (
+                LocalSourceForm::TableRoot,
+                root.path(),
+                "bad token sentinel",
+            ),
+            (LocalSourceForm::TableRoot, root.path(), ""),
+            (LocalSourceForm::TableRoot, root.path(), "secret-sentinel"),
+        ] {
+            let mut grant = local(
+                &host,
+                "token-test",
+                form,
+                &path.canonicalize().unwrap(),
+                None,
+            );
+            if let Some(source_authority::Scope::Local(local)) = grant.scope.as_mut() {
+                local.sandbox_extension = Some(token.to_owned());
+            }
+            let error = AdapterSourceAuthority::decode(grant, &inbox).unwrap_err();
+            assert!(!error.to_string().contains("sentinel"));
+            assert!(matches!(
+                error.code(),
+                tonic::Code::InvalidArgument | tonic::Code::FailedPrecondition
+            ));
+        }
+    }
 }
+
+#[cfg(test)]
+#[path = "source_tree_native_tests.rs"]
+mod source_tree_native_tests;

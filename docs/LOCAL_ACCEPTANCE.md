@@ -1,6 +1,6 @@
 # Local Acceptance
 
-Last reconciled: 2026-10-21. Acceptance binds to a Git commit, not a receipt
+Last reconciled: 2026-10-22. Acceptance binds to a Git commit, not a receipt
 ([ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 removed the receipt/package admission system on 2026-09-26). Editing this page
 does not perform another acceptance run.
@@ -107,6 +107,22 @@ not a WKWebView pass and do not replace the native smoke below.
 bun run worker:build
 cargo test -p prisena-default-worker --lib spawned_worker -- --ignored
 ```
+
+The table-source prerequisite of ADR-0189 additionally has an ignored native
+runtime mechanism proof:
+
+```sh
+cargo test -p prisena-format-worker-runtime --locked confined_source_tree_mechanism -- --ignored --nocapture
+```
+
+Run it on macOS outside an enclosing sandbox that denies `sandbox_init`.
+It re-executes a confined child, uses the production descriptor inbox/source
+decode/listing/member helpers, and issues fixture tokens directly in its
+test-only parent. It checks read-only subtree access, raw write/outside denial,
+limits, release and existing-FD behavior. This is separate from full Host
+admission and from Delta/Iceberg GUI or semantic acceptance; those need real
+plugins in their later stages. Record completed runs in the
+[table-format ledger](TABLE_FORMAT_PLUGIN_PLAN.md), with their tested commits.
 
 ## Native smoke
 
@@ -1243,3 +1259,15 @@ binds the completed non-GUI experiments to clean source, actual compiler inputs
 and binary/fixture hashes. After the Lead review fixed a Worker send-path loss,
 every warm and cold Recording/Watching run has complete coverage and a qualified
 A/B contrast. These comparisons do not become a GUI or release sign-off.
+
+
+## P2a table-source native prerequisite (2026-10-22)
+
+[The source-authority native record](research/table-source-native-acceptance-20261022.md)
+binds the completed affected Parquet smoke to implementation `bf6ae6c4`, paired
+executable hashes and actual Host startup identity. Source-change refusal,
+unheld Bytes windows, cancellation/recovery, Worker Retry, Generate and Session
+FD cleanup were observed through the native app. It does not establish table
+plugin semantics, the full historical GUI matrix or minimum-window acceptance;
+P2a changes no frontend/layout. [The migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md)
+retains the pending format and combined gates.

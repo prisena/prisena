@@ -5,9 +5,10 @@
 //! denies everything except what the process needs to run: the system's
 //! base rules (libraries, time zones, the services every process uses),
 //! signals to itself and `sysctl` reads. Local sources and outputs arrive as
-//! descriptors (ADR-0165, ADR-0166), so a confined Worker opens no path at
-//! all; a Generate Job writes beneath its output directory under a sandbox
-//! extension the Host issued for that Job ([`SandboxExtension`]). A plugin
+//! descriptors (ADR-0165, ADR-0166). Standalone files use only their delivered
+//! descriptors; table sources receive a read-only extension for descriptor-
+//! relative member acquisition. Generate receives a separate read-write
+//! extension for its output directory ([`SandboxExtension`]). A plugin
 //! that reads remote sources also gets the network, as the system's
 //! `system-network` rules grant it, and outbound connections.
 
@@ -50,6 +51,7 @@ impl Confinement {
              (import \"system.sb\")\n\
              (allow signal (target self))\n\
              (allow sysctl-read)\n\
+             (allow file-read* (extension \"com.apple.app-sandbox.read\"))\n\
              (allow file-read* file-write* (extension \"com.apple.app-sandbox.read-write\"))\n",
         );
         if let Some(scratch) = &self.scratch {
@@ -121,8 +123,8 @@ pub fn scratch_directory() -> Option<&'static Path> {
     SCRATCH.get().map(PathBuf::as_path)
 }
 
-/// A consumed sandbox extension: while held, the confined process may read
-/// and write beneath the path the Host issued it for. Released on drop.
+/// A consumed sandbox extension. Its issued class grants either table reads
+/// or output reads/writes beneath the exact Host root. Released on drop.
 #[derive(Debug)]
 pub(crate) struct SandboxExtension {
     handle: i64,

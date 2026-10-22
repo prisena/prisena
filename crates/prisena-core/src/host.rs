@@ -2542,14 +2542,16 @@ impl Workbench {
             }
         };
         // An Open's local grant names the descriptor the Host opens now and
-        // delivers ahead of the Job (ADR-0165); the Worker opens no path.
+        // delivers ahead of the Job, coupled to a table's read-only extension
+        // for that exact directory (ADR-0165, ADR-0189).
         let source_authority = match (opening, source.as_ref()) {
-            (true, Some(source)) => Some(match source.open_local_descriptor()? {
-                Some(descriptor) => source.wire_with_descriptor(
-                    route
+            (true, Some(source)) => Some(match source.prepare_local_grant()? {
+                Some(prepared) => {
+                    let ticket = route
                         .connection
-                        .deliver_descriptor(std::os::fd::AsFd::as_fd(&descriptor))?,
-                ),
+                        .deliver_descriptor(std::os::fd::AsFd::as_fd(prepared.descriptor()))?;
+                    prepared.into_wire(ticket)
+                }
                 None => source.wire(),
             }),
             _ => None,

@@ -1,5 +1,10 @@
 # ADR-0167: Confine each Worker process with a Seatbelt profile
 
+> **Refinement, 2026-10-22:** [ADR-0189](0189-grant-local-table-roots-read-only-worker-extensions.md)
+> adds the read-only extension class for accepted table roots, with explicit
+> source release and per-Session containment limits. The original body below
+> is preserved; Generate retains its separate read-write extension.
+
 - **Status:** Accepted for the owner-requested plugin platform plan (phase 8d)
 - **Date:** 2026-10-04
 - **Builds on:** [ADR-0165](0165-deliver-local-sources-to-workers-as-opened-descriptors.md)

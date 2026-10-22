@@ -97,7 +97,7 @@ pub fn valid_descriptor_ticket(value: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
-/// The longest sandbox extension token an output grant carries (ADR-0167).
+/// The longest native sandbox token a source or output grant carries.
 pub const MAX_SANDBOX_EXTENSION_BYTES: usize = 2_048;
 
 /// A sandbox extension token as the Host issued it: printable ASCII with no
@@ -127,6 +127,14 @@ pub fn valid_wire_id(value: &str, maximum: usize) -> bool {
 
 pub mod wire {
     tonic::include_proto!("prisena.format_worker.v2");
+}
+
+// This generated type is nested in Debug-derived submit/request envelopes.
+// Its bearer token and display paths must never reach those diagnostics.
+impl std::fmt::Debug for wire::LocalSourceAuthority {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("LocalSourceAuthority([REDACTED])")
+    }
 }
 
 pub const FILE_DESCRIPTOR_SET: &[u8] =
@@ -286,6 +294,35 @@ impl TransferValidator {
 mod tests {
     use super::*;
 
+    #[test]
+    fn native_local_capability_round_trips_but_nested_debug_is_redacted() {
+        use prost::Message;
+        let source = wire::SourceAuthority {
+            source_reference: Some("source-table".into()),
+            scope: Some(wire::source_authority::Scope::Local(
+                wire::LocalSourceAuthority {
+                    form: wire::LocalSourceForm::TableRoot as i32,
+                    canonical_path: b"/native-only-path-sentinel".to_vec(),
+                    canonical_metadata_path: Vec::new(),
+                    descriptor_ticket: Some("a".repeat(32)),
+                    sandbox_extension: Some("dummy-source-token-sentinel".into()),
+                },
+            )),
+        };
+        let decoded = wire::SourceAuthority::decode(source.encode_to_vec().as_slice()).unwrap();
+        let Some(wire::source_authority::Scope::Local(local)) = decoded.scope else {
+            panic!("decoded local authority");
+        };
+        assert_eq!(
+            local.sandbox_extension.as_deref(),
+            Some("dummy-source-token-sentinel")
+        );
+        let debug = format!("{source:?}");
+        assert!(debug.contains("LocalSourceAuthority([REDACTED])"));
+        assert!(!debug.contains("dummy-source-token-sentinel"));
+        assert!(!debug.contains("native-only-path-sentinel"));
+    }
+
     fn context() -> wire::CallContext {
         wire::CallContext {
             worker_epoch: Some("worker-epoch".into()),
@@ -431,6 +468,7 @@ mod tests {
                     canonical_path: vec![b'p'; crate::MAX_SOURCE_PATH_BYTES],
                     canonical_metadata_path: vec![b'm'; crate::MAX_SOURCE_PATH_BYTES],
                     descriptor_ticket: Some("a".repeat(DESCRIPTOR_TICKET_BYTES)),
+                    sandbox_extension: Some("e".repeat(MAX_SANDBOX_EXTENSION_BYTES)),
                 },
             )),
         };

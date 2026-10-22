@@ -8,6 +8,7 @@ mod evidence;
 mod generation;
 mod grpc;
 mod job;
+mod local_tree;
 mod native;
 mod query_policy;
 mod query_resources;
@@ -33,6 +34,10 @@ pub use job::{
     AdapterCredential, AdapterFailure, AdapterJob, AdapterReadPolicy, AdapterResult,
     AdapterResultPolicy, FormatWorkerAdapter, JobExecutionContext, JobRuntimePolicy,
     RetainedProjectionRequest,
+};
+pub use local_tree::{
+    LocalSourceDirectory, LocalSourceDirectoryEntry, LocalSourceDirectoryListing,
+    LocalSourceEntryKind, LocalSourceTreeLimits, LocalSourceWitness,
 };
 pub use native::{NativeWorkerProcessConfig, NativeWorkerProcessError, run_native_worker_process};
 pub use prisena_format_plugin_contract::worker_diagnostics::Stage as DiagnosticStage;

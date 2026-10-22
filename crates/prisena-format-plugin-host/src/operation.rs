@@ -2173,6 +2173,45 @@ fn streams_are_distinct(left: &StdUnixStream, right: &StdUnixStream) -> io::Resu
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn host_request_and_prepared_job_debug_hide_source_bearer_capabilities() {
+        use prisena_format_plugin_contract::grpc_wire::{
+            LocalSourceAuthority, LocalSourceForm, source_authority,
+        };
+        let request = super::HostJobRequest {
+            operation_key: "synthetic.open.v1".into(),
+            owner: Default::default(),
+            session_id: None,
+            private_request: Vec::new(),
+            source_reference: None,
+            connection_revision: None,
+            source_authority: Some(prisena_format_plugin_contract::grpc_wire::SourceAuthority {
+                source_reference: Some("source-native".into()),
+                scope: Some(source_authority::Scope::Local(LocalSourceAuthority {
+                    form: LocalSourceForm::TableRoot as i32,
+                    canonical_path: b"/source-path-sentinel".to_vec(),
+                    canonical_metadata_path: Vec::new(),
+                    descriptor_ticket: Some("a".repeat(32)),
+                    sandbox_extension: Some("dummy-token-do-not-log-sentinel".into()),
+                })),
+            }),
+            output_authority: None,
+        };
+        let prepared = super::PreparedHostJob {
+            sequence: 1,
+            request: prisena_format_plugin_contract::grpc_wire::SubmitJobRequest {
+                source_authority: request.source_authority.clone(),
+                ..Default::default()
+            },
+            retryable_staged_input: None,
+        };
+        for debug in [format!("{request:?}"), format!("{prepared:?}")] {
+            assert!(debug.contains("LocalSourceAuthority([REDACTED])"));
+            assert!(!debug.contains("dummy-token-do-not-log-sentinel"));
+            assert!(!debug.contains("source-path-sentinel"));
+        }
+    }
+
     use super::*;
     #[test]
     #[ignore = "local release actual CountedIo Off per-poll wrapper microbenchmark"]
@@ -3025,6 +3064,7 @@ mod tests {
                             canonical_path: vec![b'p'; path_bytes],
                             canonical_metadata_path: Vec::new(),
                             descriptor_ticket: None,
+                            sandbox_extension: None,
                         },
                     ),
                 ),
