@@ -28,7 +28,7 @@ when a dependency, authority change or decoder warrants separate review.
 | --- | --- | --- | --- |
 | P0 | Scope decision, this plan and current-document routing | Facts, links, immutable ADR bodies, independent review, diff check | Merged [#693](https://github.com/prisena/prisena/pull/693) |
 | P1 | Independent exact-cohort dependency and semantic probes for both formats; historical local feature inventory | Locked tests and strict Clippy; DF55.1/Arrow59.3 graph; real snapshot/deletion/mapping tests; rejected capabilities recorded; application manifests unchanged | Merged [#694](https://github.com/prisena/prisena/pull/694) |
-| P2 | Generic directory recognition, bounded descriptor-relative member discovery, truthful table summary and confined source-access proof | Generated contracts; no-follow/traversal/FIFO/overflow/cancellation tests; real spawned confined Worker; all affected automated gates and native smoke | P2a merged with affected native smoke verified in [#695](https://github.com/prisena/prisena/pull/695); P2b–d draft [#696](https://github.com/prisena/prisena/pull/696), combined gates pending |
+| P2 | Generic directory recognition, bounded descriptor-relative member discovery, truthful table summary and confined source-access proof | Generated contracts; no-follow/traversal/FIFO/overflow/cancellation tests; real spawned confined Worker; all affected automated gates and native smoke | P2a merged in [#695](https://github.com/prisena/prisena/pull/695); P2b–d [#696](https://github.com/prisena/prisena/pull/696) combined automated/affected native gates and independent reviews pass, exact-head merge pending |
 | P3 | Delta bounded log/checkpoint capture, immutable Version evidence, metadata-only generic plugin and development selection | Replay/extent/path/budget/source-change tests; paged Documents and real recordings; native Open/navigation | Planned |
 | P4 | Delta snapshot-correct Preview and Query, admitted local detail capabilities | Add/Remove, checkpoints, deletion vectors, mapping, partitions/schema evolution, fresh scans, SQL guard, exact Results/Plan/Profile, cancellation and revision fences; native smoke | Planned |
 | P5 | Iceberg bounded metadata/manifest capture, immutable Snapshot evidence, metadata-only generic plugin and selection | Snapshot/schema/spec IDs, manifests/entries/statuses, metrics/deletes/path/budget tests; real recordings and native Open/navigation | Planned |
@@ -336,3 +336,39 @@ or mark this goal complete while a required native gate remains outstanding.
   P2a prerequisites are now complete; combined Rust/Worker/native acceptance
   for the rebased P2b–d implementation remains pending. Source/fixture review
   corrections were included in the original implementation commit.
+
+
+- P2b–d integrated against verified P2a main `a0a57593`. Frontend verification
+  at `848edb02` passes 2,385 Bun tests, build, all 11 selections and the
+  plugin/mark/import/Host graph gates. The subsequent independently reviewed
+  Rust-only consumer fix `b4df8408` reads ordinary-file facts from retained
+  source evidence and updates two known-file `file_size: Some(real_bytes)`
+  assertions; it changes no frontend or generated wire inputs. At that combined
+  implementation, workspace tests
+  pass 1,132 with 24 ignored, strict all-target Clippy/rustfmt pass, and all
+  98 schemas plus both generated TypeScript outputs are current.
+- The combined complete Worker gate first stopped at its disk guard (code 75).
+  Only this task's completed test executables (8.4 GiB) were cleaned, then the
+  entire gate restarted and passed with code zero. Fresh Worker build, all
+  six ignored spawned-Worker tests and the 37-check confined runtime proof
+  also pass. Existing compact-unwind linker and frontend large-chunk notices
+  remain documented; neither interrupted work nor mechanism evidence is
+  relabeled as a GUI pass.
+- [The P2b–d native record](research/table-directory-native-acceptance-20261022.md)
+  binds the paired app to `b4df8408`, actual startup build `31e1ee56e4920128`
+  and executable/fixture hashes. Native chooser cancellation left no Opening
+  or Worker; Open/known-file summary/first Preview, exact aggregate
+  Results/Plan/Profile, valid DDL refusal, real Query cancel/recovery, Workspace
+  file entry, fresh Open Latest, source-change Query refusal and restored
+  source recovery, plus published nation output Open, were observed. Browser
+  System/Light/Dark screenshots use actual 400×270 viewports. The native idle
+  Worker loss/Retry/Reopen returned Ready at the observed epoch-2 identity,
+  then nation Query returned 25 / ALGERIA. After all 13 test tabs closed, the
+  live restarted Worker had no fixture FD paths; native Quit ended Host and
+  Worker with a clean capture-command exit. Initial epoch-1 observation,
+  fresh Preview/Bytes mutation, Generate cancel and native minimum-window
+  acceptance are not claimed in this run; the earlier P2a record stays
+  separate. No directory plugin exists yet, so P3/P5 retain the actual
+  directory/two-picker format workflow gates. Independent evidence review
+  confirmed the hashes, counts, links and these scope limits with no remaining
+  actionable finding. Exact-head merge remains before this prerequisite closes.

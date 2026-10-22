@@ -1272,7 +1272,7 @@ plugin semantics, the full historical GUI matrix or minimum-window acceptance;
 P2a changes no frontend/layout. [The migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md)
 retains the pending format and combined gates.
 
-## Table prerequisites P2b–d: automated verification, GUI pending (2026-10-22)
+## Table prerequisites P2b–d: integrated verification (2026-10-22)
 
 Pre-rebase implementation `8763232d` in draft
 [#696](https://github.com/prisena/prisena/pull/696) adds generic source-v10
@@ -1302,10 +1302,20 @@ The Retry regression fixture now contains its actual file discovery Entry;
 production directory Opens keep their required fresh-selection behavior.
 
 P2a subsequently completed its affected native smoke and merged as `a0a57593`
-in [#695](https://github.com/prisena/prisena/pull/695), as recorded above. The
-P2b–d branch integrates against that verified main; draft
-[#696](https://github.com/prisena/prisena/pull/696) still requires combined
-workspace/Worker/spawned-process checks, browser/native regression and
-commit-bound acceptance. P3/P5 must subsequently prove the real table-specific
-native chooser, recognition and Document workflows. Neither these unit tests
-nor Browser Mock presentation closes those gates.
+in [#695](https://github.com/prisena/prisena/pull/695), as recorded above.
+[The combined P2b–d record](research/table-directory-native-acceptance-20261022.md)
+binds the integrated Rust/native source to `b4df8408`, with frontend checks at
+`848edb02` before its Rust-only consumer fix. The combined workspace run passes
+1,132 tests (24 ignored), workspace Clippy/format and all 98 wire schemas; the
+complete Worker gate, fresh build, six spawned-Worker tests and 37-check
+confined proof pass. The browser presentation checks use actual 400×270
+System/Light/Dark viewports. Native Parquet chooser/source entry, known-file
+summary, Query/cancel/recovery, source mutation/Open Latest and published-output
+Open, Worker loss/Retry/Reopen and final FD/quit cleanup have passed. The
+record states the narrower scope, including untested fresh Preview/Bytes
+mutation, Generate cancel and native minimum size. Draft
+[#696](https://github.com/prisena/prisena/pull/696) awaits
+exact-head merge after completed independent source, integration and evidence
+reviews. P3/P5 must subsequently prove
+the real table-specific native chooser, recognition and Document workflows;
+neither helper tests nor Browser Mock presentation closes those gates.
