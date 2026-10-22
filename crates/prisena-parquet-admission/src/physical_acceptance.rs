@@ -138,7 +138,7 @@ fn flat_v1_v2_plain_and_dictionary_rows_match_independent_expected_values() {
                 assert_eq!(prepared.schema().num_columns(), 3);
                 let mut row_ordinal = 0;
                 let stats = prepared
-                    .visit_batches(&[0, 1, 2], 2, &mut control, |batch| {
+                    .visit_batches(&[0, 1, 2], 2, &mut control, |batch, _| {
                         let ids = batch
                             .column(0)
                             .as_any()
@@ -258,7 +258,7 @@ fn immutable_checkpoint_and_sidecars_match_the_trusted_published_reader() {
         let mut reference_row = 0;
         let mut observed = 0;
         let stats = prepared
-            .visit_batches(&selected, 2, &mut control, |actual| {
+            .visit_batches(&selected, 2, &mut control, |actual, _| {
                 for row in 0..actual.num_rows() {
                     while reference_row == reference[reference_batch].num_rows() {
                         reference_batch += 1;
@@ -296,7 +296,7 @@ fn every_observed_checkpoint_preserves_the_original_stop_and_releases_permits() 
     {
         let prepared = prepare(&bytes, PhysicalLimits::default(), &mut baseline).unwrap();
         prepared
-            .visit_batches(&[0, 1, 2], 2, &mut baseline, |_| Ok(()))
+            .visit_batches(&[0, 1, 2], 2, &mut baseline, |_, _| Ok(()))
             .unwrap();
     }
     baseline.assert_drained();
@@ -306,7 +306,7 @@ fn every_observed_checkpoint_preserves_the_original_stop_and_releases_permits() 
         control.fail_at = Some(fail_at);
         let result = (|| {
             let prepared = prepare(&bytes, PhysicalLimits::default(), &mut control)?;
-            prepared.visit_batches(&[0, 1, 2], 2, &mut control, |_| Ok(()))?;
+            prepared.visit_batches(&[0, 1, 2], 2, &mut control, |_, _| Ok(()))?;
             Ok::<_, PhysicalError<Stop>>(())
         })();
         assert_eq!(
@@ -325,7 +325,7 @@ fn a_visitor_failure_stops_after_one_batch_and_releases_all_new_owners() {
     let mut visits = 0;
     let result = (|| {
         let prepared = prepare(&bytes, PhysicalLimits::default(), &mut control)?;
-        prepared.visit_batches(&[0, 1, 2], 1, &mut control, |_| {
+        prepared.visit_batches(&[0, 1, 2], 1, &mut control, |_, _| {
             visits += 1;
             Err(Stop::Visitor)
         })?;
@@ -354,7 +354,7 @@ fn independent_allocator_peak_fits_the_overlapping_working_reservations() {
     let mut control = Control::new();
     let (result, allocations) = count_allocations(|| {
         let prepared = prepare(&bytes, PhysicalLimits::default(), &mut control)?;
-        let stats = prepared.visit_batches(&[0, 1, 2], 2, &mut control, |_| Ok(()))?;
+        let stats = prepared.visit_batches(&[0, 1, 2], 2, &mut control, |_, _| Ok(()))?;
         assert_eq!(stats.rows, 4);
         drop(prepared);
         Ok::<_, PhysicalError<Stop>>(())
@@ -383,7 +383,7 @@ fn invalid_projection_and_widened_limits_refuse_without_leaking_prepared_storage
         let prepared = prepare(&bytes, PhysicalLimits::default(), &mut control).unwrap();
         assert!(
             prepared
-                .visit_batches(selection, 2, &mut control, |_| Ok(()))
+                .visit_batches(selection, 2, &mut control, |_, _| Ok(()))
                 .is_err()
         );
         drop(prepared);
@@ -466,7 +466,7 @@ fn canonical_maps_and_lists_keep_null_empty_and_nullable_entries_distinct() {
     assert_eq!(prepared.schema().num_columns(), 3);
     let mut ordinal = 0;
     let stats = prepared
-        .visit_batches(&[0, 1, 2], 2, &mut control, |batch| {
+        .visit_batches(&[0, 1, 2], 2, &mut control, |batch, _| {
             let maps = batch.column(0).as_any().downcast_ref::<MapArray>().unwrap();
             let lists = batch
                 .column(1)
@@ -539,7 +539,7 @@ fn canonical_maps_and_lists_keep_null_empty_and_nullable_entries_distinct() {
     // A partial MAP projection cannot establish the key/value alignment guard.
     assert!(
         prepared
-            .visit_batches(&[0], 2, &mut control, |_| Ok(()))
+            .visit_batches(&[0], 2, &mut control, |_, _| Ok(()))
             .is_err()
     );
     drop(prepared);
@@ -556,7 +556,7 @@ fn a_selected_unadmitted_codec_refuses_and_keeps_no_reader_reservations() {
     let mut control = Control::new();
     let prepared = prepare(&bytes, PhysicalLimits::default(), &mut control).unwrap();
     let error = prepared
-        .visit_batches(&[0, 1, 2], 2, &mut control, |_| Ok(()))
+        .visit_batches(&[0, 1, 2], 2, &mut control, |_, _| Ok(()))
         .unwrap_err();
     assert!(matches!(error, PhysicalError::Unsupported(_)), "{error:?}");
     drop(prepared);
@@ -571,7 +571,7 @@ fn cumulative_page_and_expansion_limits_do_not_restart_at_row_group_boundaries()
     {
         let prepared = prepare(&bytes, PhysicalLimits::default(), &mut baseline).unwrap();
         let stats = prepared
-            .visit_batches(&[0, 1, 2], 2, &mut baseline, |_| Ok(()))
+            .visit_batches(&[0, 1, 2], 2, &mut baseline, |_, _| Ok(()))
             .unwrap();
         // Each of two row groups has id/label dictionary+data and bool data.
         assert_eq!(stats.pages, 10);
@@ -597,7 +597,7 @@ fn cumulative_page_and_expansion_limits_do_not_restart_at_row_group_boundaries()
         let prepared = prepare(&bytes, limits, &mut control).unwrap();
         let mut delivered = 0;
         let error = prepared
-            .visit_batches(&[0, 1, 2], 2, &mut control, |batch| {
+            .visit_batches(&[0, 1, 2], 2, &mut control, |batch, _| {
                 delivered += batch.num_rows();
                 Ok(())
             })
@@ -617,7 +617,7 @@ fn cumulative_page_and_expansion_limits_do_not_restart_at_row_group_boundaries()
     let prepared = prepare(&bytes, exact, &mut control).unwrap();
     assert_eq!(
         prepared
-            .visit_batches(&[0, 1, 2], 2, &mut control, |_| Ok(()))
+            .visit_batches(&[0, 1, 2], 2, &mut control, |_, _| Ok(()))
             .unwrap()
             .decoded_bytes,
         decoded_total as u64
@@ -656,7 +656,7 @@ fn dictionary_amplification_is_reserved_before_arrow_and_refuses_one_smaller_out
     let mut control = Control::new();
     let (result, allocations) = count_allocations(|| {
         let prepared = prepare(&bytes, PhysicalLimits::default(), &mut control)?;
-        let stats = prepared.visit_batches(&[0], 64, &mut control, |batch| {
+        let stats = prepared.visit_batches(&[0], 64, &mut control, |batch, _| {
             let labels = batch
                 .column(0)
                 .as_any()
@@ -694,7 +694,7 @@ fn dictionary_amplification_is_reserved_before_arrow_and_refuses_one_smaller_out
     let prepared = prepare(&bytes, limits, &mut control).unwrap();
     let mut visits = 0;
     let error = prepared
-        .visit_batches(&[0], 64, &mut control, |_| {
+        .visit_batches(&[0], 64, &mut control, |_, _| {
             visits += 1;
             Ok(())
         })
@@ -738,7 +738,7 @@ fn widest_empty_dictionaries_keep_decoder_fixed_overhead_within_the_joint_permit
     let (result, allocations) = count_allocations(|| {
         let prepared = prepare(&bytes, PhysicalLimits::default(), &mut control)?;
         assert_eq!(prepared.schema().num_columns(), 512);
-        let stats = prepared.visit_batches(&selected, 1, &mut control, |batch| {
+        let stats = prepared.visit_batches(&selected, 1, &mut control, |batch, _| {
             assert_eq!(batch.num_columns(), 512);
             for column in batch.columns() {
                 let text = column.as_any().downcast_ref::<StringArray>().unwrap();
@@ -762,5 +762,30 @@ fn widest_empty_dictionaries_keep_decoder_fixed_overhead_within_the_joint_permit
         allocations.unmatched_deallocation_bytes, 0,
         "{allocations:?}"
     );
+    control.assert_drained();
+}
+
+#[test]
+fn a_visitor_can_refuse_a_semantic_reservation_through_its_current_control() {
+    let bytes = flat_fixture(Compression::SNAPPY, true, WriterVersion::PARQUET_2_0);
+    let mut control = Control::new();
+    let prepared = prepare(&bytes, PhysicalLimits::default(), &mut control).unwrap();
+    let metadata_only = control.ledger.live.load(Ordering::SeqCst);
+    let mut visits = 0;
+    let result = prepared.visit_batches(&[0, 1, 2], 1, &mut control, |_, current| {
+        visits += 1;
+        let live = current.ledger.live.load(Ordering::SeqCst);
+        assert!(
+            live > metadata_only,
+            "scan and Arrow permits are still held"
+        );
+        current.limit = live;
+        let _semantic_permit = current.reserve(1)?;
+        panic!("a semantic allocation must not follow a refused reservation");
+    });
+    assert_eq!(result.unwrap_err().into_interrupted(), Some(Stop::Budget));
+    assert_eq!(visits, 1);
+    assert_eq!(control.ledger.live.load(Ordering::SeqCst), metadata_only);
+    drop(prepared);
     control.assert_drained();
 }

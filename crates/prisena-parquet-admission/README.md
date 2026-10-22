@@ -208,7 +208,9 @@ Actual owned capacities are checked against those prior allowances. Each Row
 Group drains before the next; Page/decoded/dictionary/expansion/work totals
 remain cumulative across the file.
 
-The visitor is trusted application code: semantic copies use the same ledger,
+The visitor receives the borrowed RecordBatch and the current mutable control.
+It can checkpoint and reserve semantic copies while the helper permits remain
+live. The visitor is trusted application code: semantic copies use the same ledger,
 and any retained Arrow buffer clones need a covering permit. A borrowed
 RecordBatch does not prevent Arc cloning. Helper reservations cover no arbitrary
 caller allocations. The read-stat peak is the conservative held metadata/read

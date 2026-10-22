@@ -24,6 +24,12 @@ impl DeltaJsonValue {
     pub fn null() -> Self {
         Self(Value::Null)
     }
+    /// A typed string cell has directly measurable capacity and no hidden map.
+    /// This does not turn a typed Parquet row into original JSON evidence.
+    #[cfg(any(feature = "checkpoints", test))]
+    pub(crate) fn string(value: String) -> Self {
+        Self(Value::String(value))
+    }
 }
 impl Deref for DeltaJsonValue {
     type Target = Value;
@@ -118,6 +124,7 @@ pub struct DeltaDeletionVector {
     pub identity: DeltaDvIdentity,
     pub size_in_bytes: u64,
     pub cardinality: u64,
+    pub max_row_index: Option<u64>,
 }
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub struct DeltaFileIdentity {
@@ -129,7 +136,8 @@ pub struct DeltaFile {
     pub identity: DeltaFileIdentity,
     /// Decoded once and validated; only this spelling may be used for future I/O.
     pub relative_path: String,
-    pub added_version: u64,
+    pub added_version: Option<u64>,
+    pub origin: DeltaActionOrigin,
     pub size: u64,
     pub modification_time: Option<i64>,
     pub data_change: bool,
@@ -138,7 +146,77 @@ pub struct DeltaFile {
     pub stats_raw: Option<String>,
     pub stats: Option<DeltaJsonValue>,
     pub declared_records: Option<u64>,
+    pub tags: BTreeMap<String, Option<String>>,
+    pub base_row_id: Option<u64>,
+    pub default_row_commit_version: Option<u64>,
+    pub clustering_provider: Option<String>,
 }
+/// JSON tail line numbers are one-based, including blank NDJSON lines.
+/// Checkpoint member ordinals index recipe.members followed by recipe.sidecars.
+/// Member/row ordinals are zero-based; JSON-root rows are actual
+/// NDJSON line ordinals including blanks, and Parquet rows are actual row ordinals.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum DeltaActionOrigin {
+    Json {
+        version: u64,
+        line: usize,
+    },
+    Checkpoint {
+        version: u64,
+        member: usize,
+        row: u64,
+    },
+}
+impl DeltaActionOrigin {
+    pub fn added_version(&self) -> Option<u64> {
+        match self {
+            Self::Json { version, .. } => Some(*version),
+            Self::Checkpoint { .. } => None,
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeltaTombstone {
+    pub identity: DeltaFileIdentity,
+    pub relative_path: String,
+    pub deletion_vector: Option<DeltaDeletionVector>,
+    pub deletion_timestamp: Option<i64>,
+    pub data_change: Option<bool>,
+    pub extended_file_metadata: Option<bool>,
+    pub size: Option<u64>,
+    pub stats_raw: Option<String>,
+    pub stats: Option<DeltaJsonValue>,
+    pub declared_records: Option<u64>,
+    pub partition_values: BTreeMap<String, Option<String>>,
+    pub tags: BTreeMap<String, Option<String>>,
+    pub base_row_id: Option<u64>,
+    pub default_row_commit_version: Option<u64>,
+    pub origin: DeltaActionOrigin,
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DeltaTransaction {
+    pub app_id: String,
+    /// Application transaction version is signed, independent of table Version.
+    pub version: i64,
+    pub last_updated: Option<i64>,
+    pub origin: DeltaActionOrigin,
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DeltaDomainMetadata {
+    pub domain: String,
+    pub configuration: String,
+    pub removed: bool,
+    pub origin: DeltaActionOrigin,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeltaChangeData {
+    pub raw_path: String,
+    pub relative_path: String,
+    pub size: u64,
+    pub partition_values: BTreeMap<String, Option<String>>,
+    pub origin: DeltaActionOrigin,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum DeltaReferenceKind {
     Data,
@@ -186,6 +264,98 @@ pub struct DeltaJsonRecipe {
     pub first_version: u64,
     pub last_version: u64,
 }
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum DeltaCheckpointInstance {
+    Classic,
+    Multipart { parts: u32 },
+    Uuid { filename: String },
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DeltaCheckpointFormat {
+    V1,
+    V2Json,
+    V2Parquet,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DeltaCheckpointEncoding {
+    Json,
+    Parquet,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DeltaCheckpointMemberRole {
+    Root,
+    Part,
+    Sidecar,
+}
+#[derive(Clone, Eq, PartialEq)]
+pub struct DeltaCheckpointMember {
+    pub relative_path: String,
+    pub bytes: Arc<[u8]>,
+    pub declared_size: u64,
+    pub role: DeltaCheckpointMemberRole,
+    pub part: Option<u32>,
+    pub encoding: DeltaCheckpointEncoding,
+    pub action_count: usize,
+    pub physical_stats: Option<DeltaCheckpointPhysicalStats>,
+    pub unprojected_fields: Vec<String>,
+}
+impl fmt::Debug for DeltaCheckpointMember {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DeltaCheckpointMember")
+            .field("relative_path", &self.relative_path)
+            .field("bytes", &self.bytes.len())
+            .field("declared_size", &self.declared_size)
+            .field("role", &self.role)
+            .field("part", &self.part)
+            .field("encoding", &self.encoding)
+            .field("action_count", &self.action_count)
+            .field("physical_stats", &self.physical_stats)
+            .field("unprojected_fields", &self.unprojected_fields)
+            .finish()
+    }
+}
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct DeltaCheckpointPhysicalStats {
+    pub rows: usize,
+    pub batches: usize,
+    pub row_groups: usize,
+    pub column_chunks: usize,
+    pub pages: usize,
+    pub physical_values: usize,
+    pub decoded_bytes: u64,
+    pub dictionary_bytes: u64,
+    pub expanded_binary_bytes: u64,
+    pub work_steps: usize,
+    pub peak_working_bytes_upper_bound: u64,
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DeltaCheckpointMetadata {
+    pub version: u64,
+    pub tags: BTreeMap<String, Option<String>>,
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DeltaSidecarDeclaration {
+    pub raw_path: String,
+    pub relative_path: String,
+    pub size_in_bytes: u64,
+    pub modification_time: Option<i64>,
+    pub tags: BTreeMap<String, Option<String>>,
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DeltaCheckpointRecipe {
+    pub version: u64,
+    pub instance: DeltaCheckpointInstance,
+    pub format: DeltaCheckpointFormat,
+    pub members: Vec<DeltaCheckpointMember>,
+    pub sidecars: Vec<DeltaCheckpointMember>,
+    pub checkpoint_metadata: Option<DeltaCheckpointMetadata>,
+    pub sidecar_declarations: Vec<DeltaSidecarDeclaration>,
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DeltaReplayRecipe {
+    pub base: Option<DeltaCheckpointRecipe>,
+    pub tail: Option<DeltaJsonRecipe>,
+}
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum DeltaRowUnadmitted {
     MetadataOnly,
@@ -201,17 +371,26 @@ pub enum DeltaCoverage {
     /// Every action of every commit 0..=Version was admitted and replayed.
     /// This says nothing about checkpoint, data, DV or CDF payload validity.
     CompleteJsonActionReplay,
+    CompleteCheckpointReplay {
+        checkpoint_version: u64,
+    },
 }
 #[derive(Clone, Debug)]
 pub struct DeltaInspection {
     pub version: u64,
     pub latest_observed_version: u64,
     pub requested_version: Option<u64>,
-    pub recipe: DeltaJsonRecipe,
+    pub recipe: DeltaReplayRecipe,
     pub protocol: DeltaProtocol,
     pub metadata: DeltaMetadata,
     pub history: Vec<DeltaCommit>,
     pub active_files: Vec<DeltaFile>,
+    pub tombstones: Vec<DeltaTombstone>,
+    pub transactions: Vec<DeltaTransaction>,
+    /// Latest domainMetadata action per domain, including JSON-tail removal
+    /// evidence. This is not a claim that removed domains remain active.
+    /// Checkpoint bases contain only non-removed domain state.
+    pub domains: Vec<DeltaDomainMetadata>,
     pub referenced_files: Vec<DeltaReference>,
     pub captured_logs: Vec<DeltaCapturedLog>,
     pub last_checkpoint: Option<DeltaCheckpointHint>,

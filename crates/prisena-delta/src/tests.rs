@@ -98,9 +98,12 @@ fn complete_capture_keeps_real_optional_facts_and_no_row_claim() {
     assert_eq!(x.version, 0);
     assert_eq!(
         x.recipe,
-        DeltaJsonRecipe {
-            first_version: 0,
-            last_version: 0
+        DeltaReplayRecipe {
+            base: None,
+            tail: Some(DeltaJsonRecipe {
+                first_version: 0,
+                last_version: 0
+            }),
         }
     );
     assert_eq!(x.active_files.len(), 1);
@@ -128,13 +131,14 @@ fn add_remove_identity_includes_dv_and_offset_not_size_or_cardinality() {
     a["add"]["deletionVector"] = dv(1);
     let mut b = a.clone();
     b["add"]["deletionVector"] = dv(2);
-    m.commit(0, &[protocol(), metadata(id_fields()), a, b]);
+    m.commit(0, &[protocol(), metadata(id_fields()), a]);
     let mut r = remove("part.parquet");
     let mut d = dv(1);
     d["sizeInBytes"] = json!(99);
     d["cardinality"] = json!(7);
     r["remove"]["deletionVector"] = d;
-    m.commit(1, &[r]);
+    // Add-new may precede Remove-old within one valid atomic DV transition.
+    m.commit(1, &[b, r]);
     let x = read(&mut m);
     assert_eq!(x.active_files.len(), 1);
     assert_eq!(
@@ -267,7 +271,7 @@ fn unknown_actions_fail_instead_of_publishing_partial_active_state() {
 #[test]
 fn unknown_reader_features_remain_inspectable_and_explicitly_unadmitted() {
     let mut m = Memory::default();
-    m.commit(0,&[json!({"protocol":{"minReaderVersion":99,"minWriterVersion":99,"readerFeatures":["catalogManaged","futureFeature"]}}),metadata(id_fields())]);
+    m.commit(0,&[json!({"protocol":{"minReaderVersion":99,"minWriterVersion":99,"readerFeatures":["catalogManaged","futureFeature"],"writerFeatures":[]}}),metadata(id_fields())]);
     let x = read(&mut m);
     assert!(
         x.rows_unadmitted

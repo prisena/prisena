@@ -153,7 +153,7 @@ impl DeltaInspection {
     /// Independent final semantic-arena allowance for Session admission/seal.
     /// Includes final Vec capacities, owned String capacities, typed BTreeMap
     /// policy nodes and immutable recursive JSON ownership. Excludes shared raw bodies
-    /// AND their Arc control blocks for captured_logs/last_checkpoint, which
+    /// AND their Arc control blocks for logs/hints/checkpoint members/sidecars, which
     /// the SDK frozen-input audit already charges. Inline Arc handles are
     /// naturally included in Self/Vec slots. No cumulative dropped state is
     /// charged here; retained_bytes_upper_bound remains separate provenance.
@@ -189,6 +189,52 @@ impl DeltaInspection {
             if let Some(stats) = &file.stats {
                 a.value(stats)?;
             }
+            a.string_map(&file.tags)?;
+            a.optional(&file.clustering_provider)?;
+        }
+        a.vec(&self.tombstones)?;
+        for file in &self.tombstones {
+            a.identity(&file.identity)?;
+            a.string(&file.relative_path)?;
+            if let Some(dv) = &file.deletion_vector {
+                a.string(&dv.identity.path_or_inline)?;
+            }
+            a.string_map(&file.partition_values)?;
+            a.string_map(&file.tags)?;
+            a.optional(&file.stats_raw)?;
+            if let Some(stats) = &file.stats {
+                a.value(stats)?;
+            }
+        }
+        a.vec(&self.transactions)?;
+        for txn in &self.transactions {
+            a.string(&txn.app_id)?;
+        }
+        a.vec(&self.domains)?;
+        for domain in &self.domains {
+            a.string(&domain.domain)?;
+            a.string(&domain.configuration)?;
+        }
+        if let Some(base) = &self.recipe.base {
+            if let DeltaCheckpointInstance::Uuid { filename } = &base.instance {
+                a.string(filename)?;
+            }
+            for members in [&base.members, &base.sidecars] {
+                a.vec(members)?;
+                for member in members {
+                    a.string(&member.relative_path)?;
+                    a.strings(&member.unprojected_fields)?;
+                }
+            }
+            if let Some(metadata) = &base.checkpoint_metadata {
+                a.string_map(&metadata.tags)?;
+            }
+            a.vec(&base.sidecar_declarations)?;
+            for sidecar in &base.sidecar_declarations {
+                a.string(&sidecar.raw_path)?;
+                a.string(&sidecar.relative_path)?;
+                a.string_map(&sidecar.tags)?;
+            }
         }
         a.vec(&self.referenced_files)?;
         for r in &self.referenced_files {
@@ -223,75 +269,142 @@ pub(crate) fn json_heap_allowance(stats: &prisena_json::JsonStats) -> Option<u64
 }
 
 #[cfg(test)]
-mod allocation_tests {
+pub(crate) mod allocation_tests {
     use super::*;
     use std::alloc::{GlobalAlloc, Layout, System};
     use std::cell::Cell;
+
+    #[derive(Clone, Copy, Debug, Default)]
+    pub(crate) struct AllocationStats {
+        pub calls: usize,
+        pub requested_bytes: usize,
+        pub max_request: usize,
+        pub live_requested_bytes: usize,
+        pub peak_requested_bytes: usize,
+        pub unmatched_deallocation_bytes: usize,
+    }
     #[derive(Clone, Copy, Default)]
     struct Count {
         enabled: bool,
-        live: usize,
-        peak: usize,
+        stats: AllocationStats,
     }
-    thread_local! {static COUNT:Cell<Count>=const{Cell::new(Count{enabled:false,live:0,peak:0})};}
+    thread_local! {
+        static COUNT: Cell<Count> = const { Cell::new(Count {
+            enabled: false,
+            stats: AllocationStats {
+                calls: 0, requested_bytes: 0, max_request: 0,
+                live_requested_bytes: 0, peak_requested_bytes: 0,
+                unmatched_deallocation_bytes: 0,
+            },
+        }) };
+    }
     struct Measured;
     #[global_allocator]
     static ALLOCATOR: Measured = Measured;
-    fn change(old: usize, new: usize) {
+    fn allocated(bytes: usize) {
         let _ = COUNT.try_with(|cell| {
             let mut c = cell.get();
             if c.enabled {
-                c.live = c.live.saturating_sub(old).saturating_add(new);
-                c.peak = c.peak.max(c.live);
+                c.stats.calls = c.stats.calls.saturating_add(1);
+                c.stats.requested_bytes = c.stats.requested_bytes.saturating_add(bytes);
+                c.stats.max_request = c.stats.max_request.max(bytes);
+                c.stats.live_requested_bytes = c.stats.live_requested_bytes.saturating_add(bytes);
+                c.stats.peak_requested_bytes = c
+                    .stats
+                    .peak_requested_bytes
+                    .max(c.stats.live_requested_bytes);
                 cell.set(c);
             }
         });
     }
+    fn deallocated(bytes: usize) {
+        let _ = COUNT.try_with(|cell| {
+            let mut c = cell.get();
+            if c.enabled {
+                c.stats.unmatched_deallocation_bytes = c
+                    .stats
+                    .unmatched_deallocation_bytes
+                    .saturating_add(bytes.saturating_sub(c.stats.live_requested_bytes));
+                c.stats.live_requested_bytes = c.stats.live_requested_bytes.saturating_sub(bytes);
+                cell.set(c);
+            }
+        });
+    }
+    // Requested Layout sizes of this thread's synchronous call only. Realloc
+    // conservatively overlaps the old/new blocks. Outside owners stay alive;
+    // every new measured owner must drain before the closure returns. These
+    // observations do not measure allocator internals or process RSS.
     unsafe impl GlobalAlloc for Measured {
         unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            allocated(layout.size());
             let p = unsafe { System.alloc(layout) };
-            if !p.is_null() {
-                change(0, layout.size());
+            if p.is_null() {
+                deallocated(layout.size());
             }
             p
         }
         unsafe fn dealloc(&self, p: *mut u8, layout: Layout) {
-            change(layout.size(), 0);
+            deallocated(layout.size());
             unsafe { System.dealloc(p, layout) }
         }
         unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+            allocated(layout.size());
             let p = unsafe { System.alloc_zeroed(layout) };
-            if !p.is_null() {
-                change(0, layout.size());
+            if p.is_null() {
+                deallocated(layout.size());
             }
             p
         }
         unsafe fn realloc(&self, p: *mut u8, old: Layout, new: usize) -> *mut u8 {
+            allocated(new);
             let p = unsafe { System.realloc(p, old, new) };
-            if !p.is_null() {
-                change(old.size(), new);
-            }
+            deallocated(if p.is_null() { new } else { old.size() });
             p
         }
     }
-    fn measured<T>(f: impl FnOnce() -> T) -> (T, usize) {
-        COUNT.with(|c| {
-            c.set(Count {
+    pub(crate) fn count_allocations<T>(run: impl FnOnce() -> T) -> (T, AllocationStats) {
+        assert!(
+            !COUNT.with(|c| c.get().enabled),
+            "allocation probes cannot nest"
+        );
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                COUNT.with(|cell| {
+                    let mut c = cell.get();
+                    c.enabled = false;
+                    cell.set(c);
+                });
+            }
+        }
+        COUNT.with(|cell| {
+            cell.set(Count {
                 enabled: true,
                 ..Count::default()
             })
         });
-        let result = f();
-        let count = COUNT.with(|c| {
-            let old = c.get();
-            c.set(Count::default());
-            old
+        let reset = Reset;
+        let value = run();
+        let stats = COUNT.with(|cell| {
+            let mut c = cell.get();
+            c.enabled = false;
+            cell.set(c);
+            c.stats
         });
+        drop(reset);
+        (value, stats)
+    }
+    fn measured<T>(run: impl FnOnce() -> T) -> (T, usize) {
+        let (value, stats) = count_allocations(run);
         assert_eq!(
-            count.live, 0,
-            "tracked values must drop before ending measurement"
+            stats.live_requested_bytes, 0,
+            "tracked values must drop before ending measurement: {stats:?}"
         );
-        (result, count.peak)
+        assert_eq!(
+            stats.unmatched_deallocation_bytes, 0,
+            "pre-existing owners must remain alive during measurement: {stats:?}"
+        );
+        (value, stats.peak_requested_bytes)
     }
     #[test]
     fn low_occupancy_btree_chain_exposes_old_formula_and_fits_admitted_allowances() {
@@ -363,14 +476,18 @@ mod allocation_tests {
             Ok::<_, std::convert::Infallible>(())
         })
         .unwrap();
-        let (semantic, peak) = measured(|| {
+        let ((semantic, retained), peak) = measured(|| {
             let value: Value = serde_json::from_str(&raw).unwrap();
             let mut a = Account::default();
             a.value(&value).unwrap();
+            let retained = COUNT.with(|count| count.get().stats.live_requested_bytes);
             drop(value);
-            a.0
+            (a.0, retained)
         });
+        // The cumulative parse allowance covers the conservative overlap of
+        // old/new realloc blocks. Final audit covers only the completed Value;
+        // construction scratch and old Vec capacities have already drained.
         assert!(peak as u64 <= json_heap_allowance(&stats).unwrap());
-        assert!(peak as u64 <= semantic);
+        assert!(retained as u64 <= semantic);
     }
 }

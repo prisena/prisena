@@ -1,22 +1,31 @@
-//! Complete bounded Delta JSON-action capture, without row reading or source authority.
+//! Bounded Delta metadata replay over immutable, caller-captured bytes.
 //!
-//! The caller supplies a complete bounded immediate `_delta_log` listing,
-//! immutable captured member bytes and cooperative checkpoints. This leaf
-//! selects an exact Version and requires every JSON commit from zero to it.
-//! Checkpoints are selection hints only: missing history is a typed refusal,
-//! never a fallback to an older Version. Rows, checkpoint decoding, CDF and
-//! deletion-vector payloads are not admitted by this metadata-only API.
+//! Default entry points require complete JSON history from zero; the optional
+//! checkpoints entry reconstructs a complete base and exact JSON tail. The
+//! caller retains source authority/witnesses and original cooperative errors.
+//! Neither route reads data files or deletion-vector/CDF payloads, or grants
+//! Preview/SQL authority. The native plugin still uses the default entry.
 
+mod actions;
 mod allowance;
 mod budget;
+#[cfg(feature = "checkpoints")]
+mod checkpoint;
+#[cfg(feature = "checkpoints")]
+mod checkpoint_replay;
+#[cfg(feature = "checkpoints")]
+mod checkpoint_rows;
 mod json;
 mod path;
+mod reconcile;
 mod replay;
 mod schema;
 mod types;
 
 pub use allowance::DeltaAllowanceOverflow;
 pub use budget::{DeltaLimit, DeltaOpenBudget};
+#[cfg(feature = "checkpoints")]
+pub use checkpoint::{DeltaCheckpointInput, DeltaCheckpointMemberRequest};
 pub use prisena_json::JsonError as DeltaJsonError;
 pub use types::*;
 
@@ -79,6 +88,13 @@ pub enum DeltaError<E> {
     OutsideScope {
         subject: &'static str,
     },
+    #[cfg(feature = "checkpoints")]
+    CheckpointPhysical {
+        kind: DeltaPhysicalFailure,
+        reason: &'static str,
+    },
+    #[cfg(feature = "checkpoints")]
+    CheckpointFooter(prisena_parquet_admission::FooterError<std::convert::Infallible>),
     AmbiguousPath,
     SourceChanged,
     NoVersion,
@@ -93,6 +109,14 @@ pub enum DeltaError<E> {
         selected: u64,
         missing: u64,
     },
+}
+
+#[cfg(feature = "checkpoints")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DeltaPhysicalFailure {
+    Invalid,
+    Unsupported,
+    Limit,
 }
 
 impl<E> DeltaError<E> {
@@ -128,6 +152,12 @@ impl<E: fmt::Display> fmt::Display for DeltaError<E> {
             Self::OutsideScope { subject } => {
                 write!(f, "Delta {subject} is outside the admitted relative scope")
             }
+            #[cfg(feature = "checkpoints")]
+            Self::CheckpointPhysical { kind, reason } => {
+                write!(f, "Delta checkpoint physical {kind:?}: {reason}")
+            }
+            #[cfg(feature = "checkpoints")]
+            Self::CheckpointFooter(error) => write!(f, "Delta checkpoint {error}"),
             Self::AmbiguousPath => {
                 f.write_str("Distinct Delta path spellings resolve to the same member")
             }
@@ -168,3 +198,26 @@ pub fn inspect_at_version<I: DeltaInput>(
 
 #[cfg(test)]
 mod tests;
+
+/// Complete bounded checkpoint state and contiguous JSON-tail replay. This
+/// explicit optional API requires checkpoint/sidecar source authority; the
+/// application's JSON-only Open does not call it until native closure acceptance.
+#[cfg(feature = "checkpoints")]
+pub fn inspect_with_checkpoint_replay<I: DeltaCheckpointInput>(
+    input: &mut I,
+    budget: &DeltaOpenBudget,
+) -> Result<DeltaInspection, DeltaError<I::Error>> {
+    checkpoint_replay::inspect(input, budget, None)
+}
+
+#[cfg(feature = "checkpoints")]
+pub fn inspect_with_checkpoint_replay_at_version<I: DeltaCheckpointInput>(
+    input: &mut I,
+    budget: &DeltaOpenBudget,
+    version: u64,
+) -> Result<DeltaInspection, DeltaError<I::Error>> {
+    checkpoint_replay::inspect(input, budget, Some(version))
+}
+
+#[cfg(all(test, feature = "checkpoints"))]
+mod checkpoint_acceptance;

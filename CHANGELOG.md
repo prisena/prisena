@@ -5,6 +5,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add an optional pure Delta checkpoint state path through the checked Parquet
+  helper: exact instances and sidecars, shared JSON/typed-action reconciliation,
+  real Version/member origins and one temporary/semantic memory account.
+  The native plugin continues to use JSON-only Open; checkpoint source closure,
+  Documents and native acceptance remain the next migration slice.
+
+
 - Add an opt-in checked physical Parquet memory reader for table checkpoint
   prerequisites: resource admission before constructors, strict Page/payload
   preflight and Map/Struct alignment before Arrow batches. Supported codecs,

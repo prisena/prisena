@@ -1,4 +1,4 @@
-# prisena-delta: bounded JSON metadata slice (P3a)
+# prisena-delta: bounded log and checkpoint metadata
 
 This pure leaf has no SDK, Host, filesystem, DataFusion or row-provider edge.
 `DeltaInput` supplies a complete bounded immediate `_delta_log` listing,
@@ -6,12 +6,14 @@ immutable member bytes and the original cancellation/deadline error. The caller
 must enforce listing/read limits before source allocation and retain source
 witnesses. No ambient path or replacement-byte fallback exists here.
 
+The native plugin still uses the default P3a JSON-only entry points.
 `inspect` selects the highest canonical JSON/checkpoint Version, including
 `_last_checkpoint`; `inspect_at_version` explicitly selects history. Every JSON
 commit from zero through that Version must exist. Complete JSON can bypass
 checkpoint payloads. Missing history fails, never silently selects an older
 Version. Single, multipart and V2 checkpoint names are selection hints only.
-Checkpoint decoding remains required P3b work; P3 is not complete with this leaf.
+The optional pure checkpoint mode below is P3b-3a. Native checkpoint source closure,
+Document presentation and acceptance remain P3b-3b; P3 is not complete with this leaf.
 
 The shipped ceilings below may be narrowed, including to zero, but not raised.
 A narrower limit may reject an input before another nominal ceiling is reached.
@@ -37,7 +39,8 @@ native DataFusion graph unifies `preserve_order`, selecting IndexMap 2.14.0.
 Compile-time slot-layout guards cover both backends. `DeltaJsonValue` exposes
 retained trees read-only, preventing remove/clear/reserve from hiding excess
 IndexMap capacity behind its private API. The allowance covers BTree nodes and
-fresh IndexMap vector/hash growth. Initial listing indexes charge 2,048/entry.
+fresh IndexMap vector/hash growth. Default listing indexes charge 2,048/entry; the optional complete-instance index
+charges 4,096/entry before collection.
 Thread-local allocation tests exercise deep empty-key chains, wide escaped
 arrays, object growth boundaries and cloning under both feature combinations.
 Revalidate formulas/layout tests on dependency/toolchain changes.
@@ -69,8 +72,9 @@ or validated. Absolute DV references are refused. CDC paths are separate change
 references, never active data rows. Unknown reader features remain inspectable
 with explicit row-unadmitted reasons, without implying reader support.
 
-Coverage is `CompleteJsonActionReplay`, always metadata-only. No checkpoint,
-data-file, DV/CDF payload, Preview or SQL reading is admitted. Errors distinguish
+Default coverage is `CompleteJsonActionReplay`, always metadata-only. This
+entry reads no checkpoint, data-file or DV/CDF payload and admits no Preview
+or SQL. The separate optional checkpoint API has the coverage described below. Errors distinguish
 `Limit`/`InvalidBudget`/`Allocation`, JSON syntax, malformed semantic input,
 `UnsupportedAction`, `OutsideScope`/`AmbiguousPath`, `SourceChanged`, no/missing
 Version, `MissingHistory` and `CheckpointRequired`. `into_input_error` preserves
@@ -102,3 +106,123 @@ Existing fixture files must match; the helper never overwrites them. The
 ignored `write_disposable_delta_fixture` test creates a separate native smoke
 copy and prints its root. Neither command changes the canonical Parquet fixture
 `test-data/prisena-demo.parquet` or the other formats' recordings.
+
+
+## Optional checkpoint replay (P3b-3a)
+
+The explicit checkpoints feature adds inspect_with_checkpoint_replay and
+inspect_with_checkpoint_replay_at_version over DeltaCheckpointInput. Its
+additional typed member-capture request identifies a validated checkpoint or
+sidecar path, role, declared size and byte ceiling. Existing JSON-only inputs
+need no new source method. The feature uses the existing locked Arrow/Parquet
+59.3 cohort through the source-neutral prisena-parquet-admission/physical
+helper; it imports no declared format leaf, SDK, Host, provider or filesystem.
+
+This mode selects a fixed target Version and the highest complete checkpoint
+base at or before it, followed by every exact JSON tail commit. Without a base
+it requires JSON 0..V. Multipart instances require all parts of one version and
+part count. Complete alternatives use the exact kernel's UUID / larger
+multipart / classic ordering. Higher incomplete canonical heads and hints
+beyond the actual observed head refuse; a stale Discovery hint cannot replace
+actual manifest bytes or retarget a complete recipe. An unreadable selected
+member never causes fallback to older state.
+
+Classic files are classified by their actual contents. V1 multipart, V2 JSON
+or Parquet manifests, inline file actions and exact Parquet sidecar closure
+use the same state reducer. V2 requires both v2Checkpoint feature declarations
+and the feature's minimum protocol versions. A V2 root uses all inline file
+actions or all sidecars; mixed placement refuses. Multipart cannot declare
+the V2 feature. These follow the primary
+[checkpoint specification](https://github.com/delta-io/delta/blob/master/PROTOCOL.md#v2-spec)
+and [feature contract](https://github.com/delta-io/delta/blob/master/PROTOCOL.md#v2-checkpoint-table-feature).
+Unknown future protocol versions/features remain metadata-only evidence with
+explicit row-unadmitted reasons; they grant no row-reader support.
+
+Sidecar spellings resolve once beneath the fixed _delta_log/_sidecars scope.
+Absolute, foreign, traversing and aliased references refuse before capture;
+sidecars admit only file actions and cannot introduce recursive sidecars or
+non-file state. All selected roots, parts, sidecars and tail members are
+captured in full within the aggregate limits. The caller still owns descriptor
+witnesses and the final source fence; this pure helper cannot establish native
+source closure.
+
+Optional coverage is CompleteCheckpointReplay with its real base Version,
+or CompleteJsonActionReplay when no base is selected. Both describe metadata
+capture and replay, without granting data-row validity or execution authority.
+
+Checkpoint state is unordered. Current Adds are unique by path, while Add/
+Remove identity also includes the DV descriptor's storage/path/offset. Base
+state never creates a historical DeltaCommit. JSON commits then update the
+same reducer in order, with state validation at each completed commit. A
+checkpoint Add has added_version=None and an actual member/row origin.
+Checkpoint JSON row origins mean zero-based physical NDJSON line positions;
+Parquet origins mean zero-based physical record ordinals. Member ordinals
+index roots/parts followed by sidecars. Only real tail commitInfo supplies
+timestamps and operations; an empty tail yields no invented history.
+
+Transaction versions are signed application values; later commits may
+decrease them. Duplicate transaction/application or domain keys within one
+commit refuse. Base domains cannot be removed tombstones. The domains
+collection retains the latest domain action, including explicit removals in
+the tail, as inspection evidence; it is not an unfiltered active-domain list.
+Required source fields refuse when missing or null instead of acquiring empty
+collection defaults.
+
+Parquet batches are produced only by the checked physical helper. Typed
+borrowed-row validation and precharges precede owned String/Vec/map copies;
+actual schemaString and stats JSON separately pass the shared JSON preflight.
+No Arrow row is serialized into purported original JSON. The known standard
+all-null CDC schema column can be present, but an actual CDC checkpoint row
+refuses. Unprojected stats_parsed/partitionValues_parsed leaf paths remain
+explicitly unread schema evidence; their values, structured statistics and
+logical row totals are not fabricated. The helper guide owns the exact codec,
+encoding, logical type and record-boundary restrictions.
+
+Additional limits are independently narrowing:
+
+| Axis | Ceiling |
+| --- | --- |
+| One checkpoint/manifest/sidecar member | 1 MiB |
+| Parts per instance / referenced sidecars | 32 / 32 |
+| All captured metadata members, including hint and JSON tail | 128 |
+| All captured metadata bytes | 8 MiB |
+| JSON tail commits, including an empty tail | 64 |
+| All source actions/metadata records | 16,384 |
+
+The inherited physical ceilings and the 64 MiB cumulative retained / joint
+working policy still apply. Their cross-product is not promised to fit.
+A stack WorkingLedger combines cumulative source/semantic allowances and
+live RAII temporary permits. Metadata, Pages, Arrow batches and semantic
+copies therefore overlap in one account. The current control reaches the
+batch visitor directly; no old Job context, Rc/RefCell workaround, second
+runtime or independent physical arena is retained. Every temporary permit
+drains before final inspection publication or an error.
+
+The legacy max_json_work budget also charges the optional typed-copy and
+projection work. Physical preparation and visit work remain separately bounded
+per member by the helper; visit statistics do not include preparation work.
+Physical byte/Page/row counters describe captured metadata records and
+decoding, not filesystem delivery or table data rows. Their helper peak
+excludes caller copies; the Delta working peak includes its live shared
+ledger. Final semantic audit excludes raw captured Arc bodies/control blocks,
+which the native SDK owns once when this mode is integrated.
+
+Tests use the inventoried 13-row V1 checkpoint and 5/7-row sidecars, plus
+disposable reproducible Arrow-writer multipart and V2 Parquet fixtures.
+The stock reference reader receives only the exact immutable trusted fixture;
+generated and malformed inputs reach only the checked helper. Allocation
+probes distinguish construction peak from final retained capacity, count
+requested Layout sizes with conservative realloc overlap, and keep source
+owners outside the measured closure. They establish neither RSS nor native
+application acceptance.
+
+~~~sh
+cargo test -p prisena-delta --locked --no-default-features
+cargo test -p prisena-delta --locked --features checkpoints
+cargo test -p prisena-delta --locked --features checkpoints,serde_json/preserve_order
+cargo clippy -p prisena-delta --all-targets --locked --features checkpoints,serde_json/preserve_order -- -D warnings
+~~~
+
+No application build selection enables this entry yet. Native source closure,
+retained checkpoint Documents, recordings and fixed-commit native acceptance
+remain P3b-3b. Data-file Preview/SQL and DV execution remain P4.

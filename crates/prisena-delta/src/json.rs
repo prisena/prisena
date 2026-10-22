@@ -28,13 +28,16 @@ pub(crate) fn parse<I: DeltaInput>(
     let lexical = (bytes.len() as u64)
         .checked_mul(256)
         .ok_or(DeltaError::Allocation)?;
-    meter.working(lexical)?;
+    let lexical_permit = meter.working(lexical)?;
     let stats = prisena_json::preflight(bytes, &limits, || input.checkpoint()).map_err(
         |error| match error {
             JsonError::Interrupted(error) => DeltaError::Input(error),
             error => DeltaError::Json { scope, error },
         },
     )?;
+    // Preflight owns no surviving scratch; keep outer physical permits live,
+    // but release this lexical scope before the separate Value construction.
+    drop(lexical_permit);
     meter.nodes = meter
         .nodes
         .checked_add(stats.nodes)

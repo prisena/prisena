@@ -1,8 +1,9 @@
 use super::*;
 use prisena_delta::{
-    DeltaActionCounts, DeltaCapturedLog, DeltaCommit, DeltaCoverage, DeltaDeletionVector,
-    DeltaDvIdentity, DeltaDvStorage, DeltaFileIdentity, DeltaJsonRecipe, DeltaJsonValue,
-    DeltaMetadata, DeltaProtocol, DeltaRowUnadmitted, DeltaSchema, DeltaSchemaNode,
+    DeltaActionCounts, DeltaActionOrigin, DeltaCapturedLog, DeltaCommit, DeltaCoverage,
+    DeltaDeletionVector, DeltaDvIdentity, DeltaDvStorage, DeltaFileIdentity, DeltaJsonRecipe,
+    DeltaJsonValue, DeltaMetadata, DeltaProtocol, DeltaReplayRecipe, DeltaRowUnadmitted,
+    DeltaSchema, DeltaSchemaNode,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -13,9 +14,12 @@ fn fixture() -> DeltaInspection {
         version: 0,
         latest_observed_version: 0,
         requested_version: None,
-        recipe: DeltaJsonRecipe {
-            first_version: 0,
-            last_version: 0,
+        recipe: DeltaReplayRecipe {
+            base: None,
+            tail: Some(DeltaJsonRecipe {
+                first_version: 0,
+                last_version: 0,
+            }),
         },
         protocol: DeltaProtocol {
             min_reader_version: 1,
@@ -83,7 +87,11 @@ fn fixture() -> DeltaInspection {
                 }),
             },
             relative_path: "data/part zero.parquet".into(),
-            added_version: 0,
+            added_version: Some(0),
+            origin: DeltaActionOrigin::Json {
+                version: 0,
+                line: 3,
+            },
             size: 128,
             modification_time: None,
             data_change: true,
@@ -96,12 +104,20 @@ fn fixture() -> DeltaInspection {
                 },
                 size_in_bytes: 10,
                 cardinality: 8,
+                max_row_index: None,
             }),
             stats_raw: Some(r#"{"numRecords":1000}"#.into()),
             // Projection uses stats_raw and declared_records, not this tree.
             stats: Some(DeltaJsonValue::null()),
             declared_records: Some(1000),
+            tags: BTreeMap::new(),
+            base_row_id: None,
+            default_row_commit_version: None,
+            clustering_provider: None,
         }],
+        tombstones: vec![],
+        transactions: vec![],
+        domains: vec![],
         referenced_files: vec![],
         captured_logs: vec![],
         last_checkpoint: None,

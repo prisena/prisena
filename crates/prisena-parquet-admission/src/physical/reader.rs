@@ -317,12 +317,14 @@ impl<P> PreparedParquet<'_, P> {
     /// Decode the complete requested physical projection, one RG at a time.
     /// The visitor must not retain batch/array/buffer Arcs without an independent
     /// covering caller permit; borrowed RecordBatch alone cannot enforce that.
+    /// The current control is available while the batch is alive so semantic
+    /// copies can share its reservation ledger and cooperative checkpoints.
     pub fn visit_batches<C: PhysicalControl>(
         &self,
         selected_leaves: &[usize],
         batch_rows: usize,
         control: &mut C,
-        mut visitor: impl FnMut(&RecordBatch) -> std::result::Result<(), C::Error>,
+        mut visitor: impl FnMut(&RecordBatch, &mut C) -> std::result::Result<(), C::Error>,
     ) -> Result<PhysicalReadStats, C> {
         control.checkpoint().map_err(PhysicalError::Interrupted)?;
         if batch_rows == 0 || batch_rows > self.limits.max_batch_rows {
@@ -498,7 +500,7 @@ impl<P> PreparedParquet<'_, P> {
                     return Err(PhysicalError::Invalid("decoded-row-count"));
                 }
                 work.step(batch.num_rows(), control)?;
-                visitor(&batch).map_err(PhysicalError::Interrupted)?;
+                visitor(&batch, control).map_err(PhysicalError::Interrupted)?;
                 control.checkpoint().map_err(PhysicalError::Interrupted)?;
                 stats.rows = total(stats.rows, batch.num_rows(), "row-count")?;
                 stats.batches = total(stats.batches, 1, "batch-count")?;
