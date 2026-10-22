@@ -272,6 +272,7 @@ Parquet writer's controls and output semantics.
 | `csv` | Open, Metadata Preview, Data Preview, Query | Development only (`csv-development.json`); no frontend module |
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream/index detail and Bytes | Local read-only development (`orc-development.json`); no frontend module |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes/detail | Local read-only OCF development (`avro-development.json`); no frontend module |
+| `delta` | Open and Metadata Preview: Version-bound Schema, History, Files, Metadata and raw JSON pages | Local metadata-only development (`delta-development.json`); complete JSON history from 0 is required; checkpoint decoding, Preview and Query remain in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) |
 
 New independent Open/Generate for a format uses the format's Settings choice
 when it names a plugin the Worker described, otherwise the format's described

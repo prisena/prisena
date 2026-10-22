@@ -1,0 +1,109 @@
+{
+  "schemaVersion": "prisena-browser-mock-documents-v1",
+  "pluginId": "delta",
+  "source": "test-data/delta-json-v1",
+  "open": "open.json",
+  "classes": {
+    "delta.files": "retainedProjection",
+    "delta.history": "retainedProjection",
+    "delta.metadata": "retainedProjection",
+    "delta.raw": "retainedProjection",
+    "delta.schema": "retainedProjection"
+  },
+  "projections": [
+    {
+      "functionId": "delta.schema",
+      "request": {},
+      "file": "projection-000.json"
+    },
+    {
+      "functionId": "delta.raw",
+      "request": {
+        "section": "schema",
+        "offset": 0,
+        "file": null,
+        "version": null
+      },
+      "file": "projection-001.json"
+    },
+    {
+      "functionId": "delta.raw",
+      "request": {
+        "section": "log",
+        "offset": 0,
+        "file": null,
+        "version": 1
+      },
+      "file": "projection-002.json"
+    },
+    {
+      "functionId": "delta.raw",
+      "request": {
+        "section": "log",
+        "offset": 16384,
+        "file": null,
+        "version": 1
+      },
+      "file": "projection-003.json"
+    },
+    {
+      "functionId": "delta.history",
+      "request": {},
+      "file": "projection-004.json"
+    },
+    {
+      "functionId": "delta.raw",
+      "request": {
+        "section": "log",
+        "offset": 0,
+        "file": null,
+        "version": 0
+      },
+      "file": "projection-005.json"
+    },
+    {
+      "functionId": "delta.files",
+      "request": {},
+      "file": "projection-006.json"
+    },
+    {
+      "functionId": "delta.files",
+      "request": {
+        "file": 0
+      },
+      "file": "projection-007.json"
+    },
+    {
+      "functionId": "delta.raw",
+      "request": {
+        "section": "stats",
+        "offset": 0,
+        "file": 0,
+        "version": null
+      },
+      "file": "projection-008.json"
+    },
+    {
+      "functionId": "delta.metadata",
+      "request": {},
+      "file": "projection-009.json"
+    },
+    {
+      "functionId": "delta.files",
+      "request": {
+        "outline": true
+      },
+      "file": "projection-010.json"
+    },
+    {
+      "functionId": "delta.raw",
+      "request": {
+        "section": "stats",
+        "file": 0
+      },
+      "file": "projection-011.json"
+    }
+  ],
+  "rows": [],
+  "query": null
+}

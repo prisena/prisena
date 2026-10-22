@@ -8,6 +8,7 @@ import {
   PLUGIN_MANIFEST_CSV,
   PLUGIN_MANIFEST_ORC,
   PLUGIN_MANIFEST_AVRO,
+  PLUGIN_MANIFEST_DELTA,
   type FormatId,
   type PluginId,
   type PluginManifest,
@@ -18,6 +19,7 @@ declare const __PRISENA_PLUGIN_SELECTED_PARQUET__: boolean;
 declare const __PRISENA_PLUGIN_SELECTED_CSV__: boolean;
 declare const __PRISENA_PLUGIN_SELECTED_ORC__: boolean;
 declare const __PRISENA_PLUGIN_SELECTED_AVRO__: boolean;
+declare const __PRISENA_PLUGIN_SELECTED_DELTA__: boolean;
 declare const __PRISENA_QUERY__: boolean;
 declare const __PRISENA_GENERATE__: boolean;
 
@@ -25,6 +27,7 @@ export const PLUGIN_SELECTED_PARQUET: boolean = typeof __PRISENA_PLUGIN_SELECTED
 export const PLUGIN_SELECTED_CSV: boolean = typeof __PRISENA_PLUGIN_SELECTED_CSV__ === "undefined" ? true : __PRISENA_PLUGIN_SELECTED_CSV__;
 export const PLUGIN_SELECTED_ORC: boolean = typeof __PRISENA_PLUGIN_SELECTED_ORC__ === "undefined" ? true : __PRISENA_PLUGIN_SELECTED_ORC__;
 export const PLUGIN_SELECTED_AVRO: boolean = typeof __PRISENA_PLUGIN_SELECTED_AVRO__ === "undefined" ? true : __PRISENA_PLUGIN_SELECTED_AVRO__;
+export const PLUGIN_SELECTED_DELTA: boolean = typeof __PRISENA_PLUGIN_SELECTED_DELTA__ === "undefined" ? true : __PRISENA_PLUGIN_SELECTED_DELTA__;
 export const BUILD_QUERY: boolean = typeof __PRISENA_QUERY__ === "undefined" ? true : __PRISENA_QUERY__;
 export const BUILD_GENERATE: boolean = typeof __PRISENA_GENERATE__ === "undefined" ? true : __PRISENA_GENERATE__;
 
@@ -37,6 +40,7 @@ export const SELECTED_PLUGIN_MANIFESTS: readonly PluginManifest[] = Object.freez
   ...(PLUGIN_SELECTED_CSV ? [PLUGIN_MANIFEST_CSV] : []),
   ...(PLUGIN_SELECTED_ORC ? [PLUGIN_MANIFEST_ORC] : []),
   ...(PLUGIN_SELECTED_AVRO ? [PLUGIN_MANIFEST_AVRO] : []),
+  ...(PLUGIN_SELECTED_DELTA ? [PLUGIN_MANIFEST_DELTA] : []),
 ]);
 
 export const BUILT_PLUGIN_IDS: readonly PluginId[] = Object.freeze(

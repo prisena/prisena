@@ -1,0 +1,585 @@
+//! Real compiled Delta adapter/runtime/Host tests over generated local tables.
+//! Fixtures contain complete JSON 0..1; Parquet files are real test data, but
+//! Delta P3 does not read or validate their payloads or expose logical rows.
+
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::Write;
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use datafusion::arrow::array::{ArrayRef, Int64Array, StringArray};
+use datafusion::arrow::datatypes::{DataType, Field, Schema};
+use datafusion::parquet::arrow::ArrowWriter;
+use datafusion::parquet::file::properties::WriterProperties;
+use prisena_model::document::{
+    Block, DocumentOutlineResultV1, DocumentPageResultV1, OpenDocumentResultV1, Page, Value,
+};
+use serde_json::{Value as Json, json};
+
+use super::*;
+
+pub(super) const FIXTURE_NAME: &str = "delta-json-v1";
+const COMMIT_TIME: i64 = 1_735_689_600_000;
+static NEXT_SOURCE: AtomicU64 = AtomicU64::new(1);
+
+pub(super) struct Source {
+    pub(super) root: PathBuf,
+    cleanup: Option<PathBuf>,
+}
+impl Source {
+    pub(super) fn new() -> Self {
+        let parent = std::env::temp_dir().join(format!(
+            "prisena-delta-host-{}-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos(),
+            NEXT_SOURCE.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir(&parent).unwrap();
+        let root = parent.join(FIXTURE_NAME);
+        write_fixture(&root);
+        Self {
+            root: root.canonicalize().unwrap(),
+            cleanup: Some(parent),
+        }
+    }
+    /// One neutral directory, with the same generated source saved beside the
+    /// other canonical fixtures. Existing content must match; never overwrite.
+    pub(super) fn recording() -> Self {
+        let tracked = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../test-data")
+            .canonicalize()
+            .unwrap()
+            .join(FIXTURE_NAME);
+        write_fixture(&tracked);
+        let parent = PathBuf::from("/tmp/prisena-browser-mock");
+        std::fs::create_dir_all(&parent).unwrap();
+        let root = parent.join(FIXTURE_NAME);
+        write_fixture(&root);
+        Self {
+            root: root.canonicalize().unwrap(),
+            cleanup: None,
+        }
+    }
+    pub(super) fn log(&self, version: u64) -> PathBuf {
+        self.root.join(format!("_delta_log/{version:020}.json"))
+    }
+    pub(super) fn open(&self, hosted: &HostedPlugin) -> (String, OpenDocumentResultV1) {
+        let (session, bytes) = open_table(hosted, &self.root, "open-delta", b"{}").unwrap();
+        let open: OpenDocumentResultV1 = serde_json::from_slice(&bytes).unwrap();
+        open.validate().unwrap();
+        (session, open)
+    }
+    pub(super) fn log_bytes(&self) -> u64 {
+        (0..=1)
+            .map(|v| std::fs::metadata(self.log(v)).unwrap().len())
+            .sum()
+    }
+}
+impl Drop for Source {
+    fn drop(&mut self) {
+        if let Some(parent) = &self.cleanup {
+            let _ = std::fs::remove_dir_all(parent);
+        }
+    }
+}
+
+fn parquet(ids: &[i64], region: &str, evolved: bool) -> Vec<u8> {
+    let mut fields = vec![
+        Field::new("id", DataType::Int64, false),
+        Field::new("label", DataType::Utf8, true),
+        Field::new("region", DataType::Utf8, true),
+    ];
+    let mut arrays: Vec<ArrayRef> = vec![
+        Arc::new(Int64Array::from(ids.to_vec())),
+        Arc::new(StringArray::from(
+            ids.iter()
+                .map(|id| Some(format!("row-{id} · 测试")))
+                .collect::<Vec<_>>(),
+        )),
+        Arc::new(StringArray::from(vec![Some(region); ids.len()])),
+    ];
+    if evolved {
+        fields.push(Field::new("score", DataType::Int64, true));
+        arrays.push(Arc::new(Int64Array::from(
+            ids.iter().map(|id| Some(id * 10)).collect::<Vec<_>>(),
+        )));
+    }
+    let schema = Arc::new(Schema::new(fields));
+    let batch = RecordBatch::try_new(Arc::clone(&schema), arrays).unwrap();
+    let props = WriterProperties::builder()
+        .set_created_by("prisena Delta P3 fixture".into())
+        .set_max_row_group_row_count(Some(2))
+        .build();
+    let mut bytes = Vec::new();
+    {
+        let mut writer = ArrowWriter::try_new(&mut bytes, schema, Some(props)).unwrap();
+        writer.write(&batch).unwrap();
+        writer.close().unwrap();
+    }
+    bytes
+}
+fn schema(evolved: bool) -> String {
+    let mut fields = vec![
+        json!({"name":"id","type":"long","nullable":false,"metadata":{}}),
+        json!({"name":"label","type":"string","nullable":true,"metadata":{}}),
+        json!({"name":"region","type":"string","nullable":true,"metadata":{}}),
+    ];
+    if evolved {
+        fields.push(json!({"name":"score","type":"long","nullable":true,"metadata":{}}));
+    }
+    json!({"type":"struct","fields":fields}).to_string()
+}
+fn metadata(evolved: bool) -> Json {
+    json!({"metaData":{"id":"11111111-2222-4333-8444-555555555555","name":"Local Delta JSON metadata","description":"Complete JSON replay fixture; payload reading is not admitted by P3","format":{"provider":"parquet","options":{}},"schemaString":schema(evolved),"partitionColumns":["region"],"configuration":{"delta.appendOnly":"false","fixture.longValue":if evolved { "retained · 证据 ".repeat(1200) } else { "initial".into() }},"createdTime":COMMIT_TIME}})
+}
+fn add(path: &str, size: usize, region: &str, records: u64, minimum: i64, maximum: i64) -> Json {
+    json!({"add":{"path":path,"partitionValues":{"region":region},"size":size,"modificationTime":COMMIT_TIME,"dataChange":true,"stats":json!({"numRecords":records,"minValues":{"id":minimum},"maxValues":{"id":maximum},"nullCount":{"id":0,"label":0}}).to_string()}})
+}
+fn ndjson(actions: &[Json]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for action in actions {
+        serde_json::to_writer(&mut out, action).unwrap();
+        out.push(b'\n');
+    }
+    out
+}
+fn fixture_files() -> BTreeMap<&'static str, Vec<u8>> {
+    let old = parquet(&[1, 2], "east", false);
+    let current = parquet(&[3, 4, 5], "west", true);
+    let zero = ndjson(&[
+        json!({"protocol":{"minReaderVersion":1,"minWriterVersion":2}}),
+        metadata(false),
+        add("region=east/part-00000.parquet", old.len(), "east", 2, 1, 2),
+        json!({"commitInfo":{"timestamp":COMMIT_TIME,"operation":"WRITE","operationParameters":{"mode":"Append"}}}),
+    ]);
+    let one = ndjson(&[
+        metadata(true),
+        json!({"remove":{"path":"region=east/part-00000.parquet","deletionTimestamp":COMMIT_TIME+1000,"dataChange":true}}),
+        add(
+            "region=west/part-00001.parquet",
+            current.len(),
+            "west",
+            3,
+            3,
+            5,
+        ),
+        // This real declaration omits timestamp; never replace it by file mtime.
+        json!({"commitInfo":{"operation":"MERGE"}}),
+    ]);
+    BTreeMap::from([
+        ("_delta_log/00000000000000000000.json", zero),
+        ("_delta_log/00000000000000000001.json", one),
+        ("region=east/part-00000.parquet", old),
+        ("region=west/part-00001.parquet", current),
+    ])
+}
+fn write_fixture(root: &Path) {
+    let expected = fixture_files();
+    if root.exists() {
+        for (relative, bytes) in &expected {
+            let path = root.join(relative);
+            let meta = std::fs::symlink_metadata(&path).unwrap();
+            assert!(meta.is_file() && !meta.file_type().is_symlink());
+            assert_eq!(meta.len(), bytes.len() as u64);
+            assert_eq!(
+                &std::fs::read(path).unwrap(),
+                bytes,
+                "fixture {relative} differs; regenerate intentionally"
+            );
+        }
+        return;
+    }
+    std::fs::create_dir(root).unwrap();
+    for (relative, bytes) in expected {
+        let path = root.join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut file = File::options()
+            .write(true)
+            .create_new(true)
+            .open(path)
+            .unwrap();
+        file.write_all(&bytes).unwrap();
+        file.set_modified(UNIX_EPOCH + Duration::from_millis(super::RECORDED_MODIFIED_MILLIS))
+            .unwrap();
+    }
+}
+
+pub(super) fn open_table(
+    hosted: &HostedPlugin,
+    root: &Path,
+    request_id: &str,
+    payload: &[u8],
+) -> Result<(String, Vec<u8>), Box<JobSnapshot>> {
+    hosted
+        .workbench
+        .accept_local_source(
+            "delta.open.v1",
+            request_id,
+            LocalSourceSelection::TableRoot(root),
+        )
+        .unwrap();
+    let job = hosted
+        .workbench
+        .submit_job(
+            "delta.open.v1",
+            &FormatJobTarget::Opening {
+                open_request_id: request_id.into(),
+            },
+            PrivateFormatPayload::new(payload.to_vec()).unwrap(),
+            HostedPlugin::policy(),
+        )
+        .unwrap();
+    let terminal = hosted.wait_terminal(&job);
+    if state(&terminal) != JobState::Succeeded {
+        return Err(Box::new(terminal));
+    }
+    let result = hosted.workbench.fetch_result(&job).unwrap().unwrap();
+    let session = hosted
+        .workbench
+        .accept_decoded_result(&job, terminal.result.unwrap())
+        .unwrap()
+        .attachment
+        .unwrap()
+        .session_handle;
+    Ok((session, result.private_result))
+}
+fn projected(hosted: &HostedPlugin, session: &str, operation: &str, request: Json) -> Page {
+    let result: DocumentPageResultV1 = serde_json::from_value(hosted.project(
+        operation,
+        session,
+        &serde_json::to_vec(&request).unwrap(),
+    ))
+    .unwrap();
+    result.validate().unwrap();
+    result.page
+}
+fn value<'a>(page: &'a Page, label: &str) -> &'a Value {
+    page.blocks
+        .iter()
+        .filter_map(|b| match b {
+            Block::KeyValues { rows, .. } => Some(rows),
+            _ => None,
+        })
+        .flatten()
+        .find(|r| r.label == label)
+        .map(|r| &r.value)
+        .unwrap()
+}
+
+#[test]
+fn delta_host_opens_a_real_directory_recipe_and_every_retained_function() {
+    let source = Source::new();
+    let hosted = HostedPlugin::start("delta");
+    let (session, open) = source.open(&hosted);
+    assert_eq!(open.overview.source_name, FIXTURE_NAME);
+    assert_eq!(open.overview.file_size, None);
+    assert_eq!(open.overview.modified_at, None);
+    assert!(open.overview.query_tables.is_empty());
+    let overview = serde_json::to_value(&open.overview).unwrap();
+    assert!(overview.get("fileSize").is_none());
+    assert!(overview.get("modifiedAt").is_none());
+    let landing = &open.document.pages[0];
+    assert_eq!(value(landing, "Selected version"), &Value::count(1));
+    assert_eq!(value(landing, "Active files"), &Value::count(1));
+    assert_eq!(value(landing, "JSON commits"), &Value::count(2));
+    assert_eq!(
+        value(landing, "Captured log bytes"),
+        &Value::bytes(source.log_bytes())
+    );
+    assert!(!hosted.describes_function("delta.query"));
+    assert!(!hosted.describes_function("delta.preview"));
+    assert!(hosted.live_reads.is_empty());
+    let no_query = hosted
+        .workbench
+        .submit_session_query(
+            "delta.query",
+            &session,
+            PrivateFormatPayload::new(br#"{"sql":"SELECT * FROM data"}"#.to_vec()).unwrap(),
+            HostedPlugin::policy(),
+        )
+        .unwrap_err();
+    assert_eq!(
+        no_query.code,
+        prisena_core::SelectedHostErrorCode::UnknownOperation
+    );
+    let schema = projected(&hosted, &session, "delta.schema.v1", json!({}));
+    assert!(
+        matches!(&schema.blocks[0],Block::TreeTable { total:Some(5),rows,.. } if rows.iter().any(|r| r.cells[0]==Value::text("score")))
+    );
+    let history = projected(&hosted, &session, "delta.history.v1", json!({}));
+    let Block::Table { rows, .. } = &history.blocks[0] else {
+        panic!()
+    };
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0][2], Value::timestamp("2025-01-01T00:00:00.000Z"));
+    assert_eq!(rows[1][2], Value::absent("not declared"));
+    assert_eq!(rows[1][3], Value::text("MERGE"));
+    let files = projected(&hosted, &session, "delta.files.v1", json!({}));
+    assert!(
+        matches!(&files.blocks[0],Block::Table{total:Some(1),rows,..} if rows[0][1]==Value::text("region=west/part-00001.parquet") && rows[0][4]==Value::text("3"))
+    );
+    let _: Page = projected(&hosted, &session, "delta.files.v1", json!({"file":0}));
+    let outline: DocumentOutlineResultV1 =
+        serde_json::from_value(hosted.project("delta.files.v1", &session, br#"{"outline":true}"#))
+            .unwrap();
+    outline.validate().unwrap();
+    assert_eq!(outline.nodes.len(), 1);
+    let _: Page = projected(&hosted, &session, "delta.metadata.v1", json!({}));
+    for request in [
+        json!({"section":"schema"}),
+        json!({"section":"log","version":0}),
+        json!({"section":"log","version":1}),
+        json!({"section":"stats","file":0}),
+    ] {
+        projected(&hosted, &session, "delta.raw.v1", request);
+    }
+    for request in [
+        json!({"section":"schema","offset":1}),
+        json!({"section":"log","version":999}),
+        json!({"section":"stats","file":999}),
+    ] {
+        let error = hosted
+            .workbench
+            .project_retained(
+                "delta.raw.v1",
+                &session,
+                PrivateFormatPayload::new(serde_json::to_vec(&request).unwrap()).unwrap(),
+            )
+            .unwrap_err();
+        assert_eq!(error.operation_failure.unwrap().code, "invalidWindow");
+    }
+}
+
+#[test]
+fn delta_source_revision_binds_the_recipe_without_per_open_authority_or_clock_nonces() {
+    let source = Source::new();
+    let hosted = HostedPlugin::start("delta");
+    let revision = |request_id| {
+        let (_, bytes) = open_table(&hosted, &source.root, request_id, b"{}").unwrap();
+        let open: OpenDocumentResultV1 = serde_json::from_slice(&bytes).unwrap();
+        open.validate().unwrap();
+        open.overview.source_revision
+    };
+    let first = revision("revision-first");
+    assert_eq!(revision("revision-second"), first);
+    let original = std::fs::read_to_string(source.log(0)).unwrap();
+    let changed = original.replace("\"WRITE\"", "\"APPEND\"");
+    assert_ne!(changed, original);
+    std::fs::write(source.log(0), changed).unwrap();
+    assert_ne!(revision("revision-changed-log"), first);
+}
+
+#[test]
+fn delta_retained_projections_need_no_source_io_after_the_log_changes_or_disappears() {
+    let source = Source::new();
+    let hosted = HostedPlugin::start("delta");
+    let (session, _) = source.open(&hosted);
+    let requests = [
+        ("delta.schema.v1", json!({})),
+        ("delta.history.v1", json!({})),
+        ("delta.files.v1", json!({})),
+        ("delta.files.v1", json!({"file":0})),
+        ("delta.metadata.v1", json!({})),
+        ("delta.raw.v1", json!({"section":"log","version":1})),
+    ];
+    let before = requests
+        .iter()
+        .map(|(op, r)| hosted.project(op, &session, &serde_json::to_vec(r).unwrap()))
+        .collect::<Vec<_>>();
+    std::fs::write(source.log(0), b"changed").unwrap();
+    std::fs::remove_dir_all(source.root.join("_delta_log")).unwrap();
+    for ((op, r), expected) in requests.iter().zip(before) {
+        assert_eq!(
+            hosted.project(op, &session, &serde_json::to_vec(r).unwrap()),
+            expected
+        );
+    }
+    assert!(
+        hosted
+            .workbench
+            .release_session_reference(&session, prisena_core::SessionReferenceKind::File)
+            .unwrap()
+    );
+}
+
+#[test]
+fn delta_open_refuses_checkpoint_dependent_or_incomplete_history_without_fallback() {
+    for checkpoint in [false, true] {
+        let source = Source::new();
+        std::fs::remove_file(source.log(0)).unwrap();
+        if checkpoint {
+            std::fs::copy(
+                source.root.join("region=east/part-00000.parquet"),
+                source
+                    .root
+                    .join("_delta_log/00000000000000000001.checkpoint.parquet"),
+            )
+            .unwrap();
+        }
+        let hosted = HostedPlugin::start("delta");
+        let failed = open_table(&hosted, &source.root, "refused-history", b"{}").unwrap_err();
+        assert_eq!(state(&failed), JobState::Failed);
+        assert_eq!(
+            failure_code(&failed).as_deref(),
+            Some(if checkpoint {
+                "deltaUnsupported"
+            } else {
+                "deltaInvalidMetadata"
+            })
+        );
+        assert!(failed.result.is_none());
+    }
+}
+#[test]
+fn delta_open_distinguishes_budgets_unsupported_actions_and_json_syntax() {
+    for (content, expected) in [
+        (vec![b' '; 1024 * 1024 + 1], "deltaBudgetExceeded"),
+        (b"{\"futureAction\":{}}\n".to_vec(), "deltaUnsupported"),
+        (b"{\"add\":{]".to_vec(), "deltaInvalidMetadata"),
+    ] {
+        let source = Source::new();
+        std::fs::write(source.log(1), content).unwrap();
+        let hosted = HostedPlugin::start("delta");
+        let failed = open_table(&hosted, &source.root, "refused-source", b"{}").unwrap_err();
+        assert_eq!(state(&failed), JobState::Failed);
+        assert_eq!(failure_code(&failed).as_deref(), Some(expected));
+        assert!(failed.result.is_none());
+    }
+}
+#[test]
+fn delta_open_preserves_native_source_failures_instead_of_calling_them_json_errors() {
+    let source = Source::new();
+    std::fs::remove_file(source.log(0)).unwrap();
+    std::os::unix::fs::symlink(
+        source.root.join("region=east/part-00000.parquet"),
+        source.log(0),
+    )
+    .unwrap();
+    let hosted = HostedPlugin::start("delta");
+    let failed = open_table(&hosted, &source.root, "refused-symlink", b"{}").unwrap_err();
+    assert_eq!(state(&failed), JobState::Failed);
+    assert_eq!(failure_code(&failed).as_deref(), Some("sourceChanged"));
+    assert!(failed.result.is_none());
+}
+
+#[test]
+fn delta_open_rejects_unadmitted_version_selection_and_nonobject_requests() {
+    let source = Source::new();
+    let hosted = HostedPlugin::start("delta");
+    for (id, request) in [
+        ("version-is-not-admitted", br#"{"version":0}"#.as_slice()),
+        ("null-is-not-an-object", b"null".as_slice()),
+        ("array-is-not-an-object", b"[]".as_slice()),
+    ] {
+        let failed = open_table(&hosted, &source.root, id, request).unwrap_err();
+        assert_eq!(state(&failed), JobState::Failed);
+        assert_eq!(
+            failure_code(&failed).as_deref(),
+            Some("privateSchemaMismatch")
+        );
+        assert!(failed.result.is_none());
+    }
+}
+
+/// Gate before delegating to the real adapter so cancellation is deterministic
+/// without substituting metadata or inventing a production source factory.
+struct BeforeCapture {
+    inner: Arc<dyn prisena_plugin_sdk::adapter::DefaultFormatAdapter>,
+    entered: std::sync::mpsc::SyncSender<()>,
+}
+impl prisena_plugin_sdk::adapter::DefaultFormatAdapter for BeforeCapture {
+    fn contribution(
+        &self,
+        platform: &prisena_format_plugin_contract::PlatformIdentity,
+    ) -> prisena_plugin_sdk::catalog::AdapterContribution {
+        self.inner.contribution(platform)
+    }
+    fn execute(
+        &self,
+        job: prisena_format_worker_runtime::AdapterJob,
+        context: prisena_format_worker_runtime::JobExecutionContext,
+    ) -> Result<
+        prisena_format_worker_runtime::AdapterResult,
+        prisena_format_worker_runtime::AdapterFailure,
+    > {
+        self.entered.send(()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !context.is_cancelled() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(
+            context.is_cancelled(),
+            "the Host must cancel the gated Open"
+        );
+        self.inner.execute(job, context)
+    }
+    fn project_retained(
+        &self,
+        request: prisena_format_worker_runtime::RetainedProjectionRequest,
+    ) -> Result<
+        prisena_format_worker_runtime::AdapterResult,
+        prisena_format_worker_runtime::AdapterFailure,
+    > {
+        self.inner.project_retained(request)
+    }
+    fn release_session(&self, id: &str) {
+        self.inner.release_session(id);
+    }
+    fn release_owner(&self, owner: &prisena_format_plugin_contract::grpc_wire::OwnerReference) {
+        self.inner.release_owner(owner);
+    }
+    fn revoke_connection_revision(
+        &self,
+        revision: &str,
+    ) -> Result<(), prisena_format_worker_runtime::AdapterFailure> {
+        self.inner.revoke_connection_revision(revision)
+    }
+}
+#[test]
+fn delta_open_honors_host_cancellation_before_real_capture() {
+    let source = Source::new();
+    let (entered, receiver) = std::sync::mpsc::sync_channel(1);
+    let hosted = HostedPlugin::start_with_adapter("delta", move |inner| {
+        Arc::new(BeforeCapture { inner, entered })
+    });
+    hosted
+        .workbench
+        .accept_local_source(
+            "delta.open.v1",
+            "cancel-delta",
+            LocalSourceSelection::TableRoot(&source.root),
+        )
+        .unwrap();
+    let job = hosted
+        .workbench
+        .submit_job(
+            "delta.open.v1",
+            &FormatJobTarget::Opening {
+                open_request_id: "cancel-delta".into(),
+            },
+            PrivateFormatPayload::new(b"{}".to_vec()).unwrap(),
+            HostedPlugin::policy(),
+        )
+        .unwrap();
+    receiver.recv_timeout(Duration::from_secs(5)).unwrap();
+    hosted.workbench.cancel_job(&job).unwrap();
+    let canceled = hosted.wait_terminal(&job);
+    assert_eq!(state(&canceled), JobState::Canceled, "{canceled:?}");
+    assert!(canceled.result.is_none());
+}
+
+#[test]
+#[ignore = "creates a persistent, create-new disposable Delta table for native smoke"]
+fn write_disposable_delta_fixture() {
+    let mut source = Source::new();
+    eprintln!(
+        "PRISENA_DELTA_FIXTURE {}",
+        json!({"root":source.root,"selectedVersion":1,"activeFiles":1,"jsonCommits":2,"capturedLogBytes":source.log_bytes(),"declaredPhysicalRecords":3,"dataPayloadsAdmitted":false})
+    );
+    source.cleanup = None;
+}

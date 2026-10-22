@@ -29,7 +29,7 @@ when a dependency, authority change or decoder warrants separate review.
 | P0 | Scope decision, this plan and current-document routing | Facts, links, immutable ADR bodies, independent review, diff check | Merged [#693](https://github.com/prisena/prisena/pull/693) |
 | P1 | Independent exact-cohort dependency and semantic probes for both formats; historical local feature inventory | Locked tests and strict Clippy; DF55.1/Arrow59.3 graph; real snapshot/deletion/mapping tests; rejected capabilities recorded; application manifests unchanged | Merged [#694](https://github.com/prisena/prisena/pull/694) |
 | P2 | Generic directory recognition, bounded descriptor-relative member discovery, truthful table summary and confined source-access proof | Generated contracts; no-follow/traversal/FIFO/overflow/cancellation tests; real spawned confined Worker; all affected automated gates and native smoke | P2a merged in [#695](https://github.com/prisena/prisena/pull/695); P2b–d merged in [#696](https://github.com/prisena/prisena/pull/696) as `3a60446e`; actual table workflows remain P3/P5 gates |
-| P3 | Delta bounded log/checkpoint capture, immutable Version evidence, metadata-only generic plugin and development selection | Replay/extent/path/budget/source-change tests; paged Documents and real recordings; native Open/navigation | Planned |
+| P3 | Delta bounded log/checkpoint capture, immutable Version evidence, metadata-only generic plugin and development selection | Replay/extent/path/budget/source-change tests; paged Documents and real recordings; native Open/navigation | In progress: P3a implements complete JSON history and metadata-only plugin; P3b checkpoint admission remains required |
 | P4 | Delta snapshot-correct Preview and Query, admitted local detail capabilities | Add/Remove, checkpoints, deletion vectors, mapping, partitions/schema evolution, fresh scans, SQL guard, exact Results/Plan/Profile, cancellation and revision fences; native smoke | Planned |
 | P5 | Iceberg bounded metadata/manifest capture, immutable Snapshot evidence, metadata-only generic plugin and selection | Snapshot/schema/spec IDs, manifests/entries/statuses, metrics/deletes/path/budget tests; real recordings and native Open/navigation | Planned |
 | P6 | Iceberg snapshot-correct Preview and Query | Position/equality deletes and sequence rules, field IDs/schema evolution, partitions, repeated scans; exact Results/Plan/Profile, SQL guard, cancellation/revision fences; native smoke | Planned |
@@ -43,6 +43,13 @@ extensions and bounded member discovery; P2b declarative directory recognition;
 P2c truthful optional file summary; P2d explicit metadata-file/root selection.
 P2a's security contract is [ADR-0189](decisions/0189-grant-local-table-roots-read-only-worker-extensions.md).
 No table plugin is advertised until its required slices pass.
+
+P3 is split into P3a (complete JSON history from Version 0 and metadata-only
+plugin) and P3b (bounded checkpoint capture and replay). P3a refuses missing
+JSON history or a latest Version that requires checkpoint decoding, rather
+than selecting an older Version. P3 remains incomplete until P3b passes;
+Preview and Query are P4. This split changes delivery order, not approved
+local scope.
 
 - Archived Delta uses a DF54 provider and an older kernel. Investigate an
   exact published DF55-compatible successor first, with caller-owned,

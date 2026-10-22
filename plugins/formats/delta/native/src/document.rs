@@ -1,0 +1,958 @@
+//! Pure retained projections of a bounded JSON-action replay. No source I/O.
+
+use std::collections::BTreeSet;
+
+use prisena_delta::{DeltaFile, DeltaInspection};
+use prisena_format_worker_runtime::AdapterFailure;
+use prisena_model::document::{
+    Block, BlockProvenance, BlockTool, Breadcrumb, DocumentOverviewV1, InspectionDocumentV1,
+    KeyValueRow, KeyValuesLayout, LinkTarget, MAX_CODE_BYTES, MAX_EXACT_INTEGER, MAX_TEXT_BYTES,
+    OperationRef, OutlineNode, Page, PageDescriptor, TableColumn, TreeTableExpansion, TreeTableRow,
+    Value, ValueKind,
+};
+use serde_json::{Value as Json, json};
+
+const WINDOW: usize = 100;
+const FOLDER: &str = "folder";
+const FILE: &str = "dataFile";
+const SCHEMA: &str = "schema";
+
+fn failure(subject: &'static str) -> AdapterFailure {
+    AdapterFailure::new("invalidWindow", subject)
+}
+fn operation(function: &str, request: Json) -> OperationRef {
+    OperationRef::with_request(format!("delta.{function}"), request)
+}
+fn key(label: &str, value: Value) -> KeyValueRow {
+    KeyValueRow::new(label, value)
+}
+fn cell(text: &str) -> Value {
+    if text.len() > MAX_TEXT_BYTES {
+        Value::absent("long value retained in source JSON")
+    } else if text
+        .chars()
+        .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+    {
+        Value::absent("escaped value retained in source JSON")
+    } else {
+        Value::text(text)
+    }
+}
+fn bytes(value: u64) -> Value {
+    if value <= MAX_EXACT_INTEGER {
+        Value::bytes(value)
+    } else {
+        Value::text(format!("{value} bytes"))
+    }
+}
+fn byte_cell(value: u64) -> Value {
+    if value <= MAX_EXACT_INTEGER {
+        Value::bytes(value)
+    } else {
+        Value::absent("exact declared size retained in file detail and source JSON")
+    }
+}
+fn number_cell(value: u64) -> Value {
+    if value <= MAX_EXACT_INTEGER {
+        Value::count(value)
+    } else {
+        Value::absent("exact integer retained in source JSON")
+    }
+}
+fn timestamp(value: Option<i64>) -> Value {
+    match value {
+        Some(millis) => match chrono::DateTime::<chrono::Utc>::from_timestamp_millis(millis) {
+            Some(time) => {
+                Value::timestamp(time.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+            }
+            None => Value::absent("timestamp outside renderer range; see source JSON"),
+        },
+        None => Value::absent("not declared"),
+    }
+}
+fn column(id: &str, label: &str, kind: ValueKind) -> TableColumn {
+    TableColumn {
+        id: id.into(),
+        label: label.into(),
+        kind,
+        tone: None,
+        level: None,
+    }
+}
+fn facts(title: &str, rows: Vec<KeyValueRow>, metrics: bool, provenance: BlockProvenance) -> Block {
+    Block::KeyValues {
+        title: Some(title.into()),
+        rows,
+        layout: metrics.then_some(KeyValuesLayout::Metrics),
+        tool: None,
+        icon: Some(FOLDER.into()),
+        tone: None,
+        provenance: Some(provenance),
+    }
+}
+fn properties(title: &str, rows: Vec<KeyValueRow>, provenance: BlockProvenance) -> Block {
+    let mut block = facts(title, rows, false, provenance);
+    if let Block::KeyValues { tool, .. } = &mut block {
+        *tool = Some(BlockTool::Properties);
+    }
+    block
+}
+fn warning(message: &str, scope: &str) -> Block {
+    Block::Warnings {
+        items: vec![message.into()],
+        scope: Some(scope.into()),
+        tool: None,
+        icon: None,
+        tone: None,
+        provenance: None,
+    }
+}
+fn page(id: impl Into<String>, title: impl Into<String>, icon: &str, blocks: Vec<Block>) -> Page {
+    let title = title.into();
+    Page {
+        id: id.into(),
+        title: title.clone(),
+        kind: Some(title.clone()),
+        icon: Some(icon.into()),
+        breadcrumbs: vec![Breadcrumb::with_icon(title, icon)],
+        tags: Vec::new(),
+        actions: Vec::new(),
+        blocks,
+        load: None,
+        detail: None,
+    }
+}
+fn descriptor(
+    id: impl Into<String>,
+    title: impl Into<String>,
+    icon: &str,
+    function: &str,
+    request: Json,
+) -> PageDescriptor {
+    let title = title.into();
+    PageDescriptor {
+        id: id.into(),
+        title: title.clone(),
+        kind: Some(title.clone()),
+        icon: Some(icon.into()),
+        breadcrumbs: vec![Breadcrumb::with_icon(title, icon)],
+        load: operation(function, request),
+    }
+}
+fn deferred(d: PageDescriptor) -> Page {
+    Page {
+        id: d.id,
+        title: d.title,
+        kind: d.kind,
+        icon: d.icon,
+        breadcrumbs: d.breadcrumbs,
+        tags: Vec::new(),
+        actions: Vec::new(),
+        blocks: Vec::new(),
+        load: Some(d.load),
+        detail: None,
+    }
+}
+fn link(d: PageDescriptor) -> Value {
+    Value::icon_link(
+        d.title.clone(),
+        LinkTarget::DeferredPage {
+            page: Box::new(d.clone()),
+        },
+        d.icon.unwrap_or_else(|| FILE.into()),
+    )
+}
+fn raw_descriptor(
+    section: &str,
+    offset: usize,
+    file: Option<u32>,
+    version: Option<u64>,
+) -> PageDescriptor {
+    let subject = match (section, file, version) {
+        ("schema", _, _) => "Declared schemaString".to_owned(),
+        ("log", _, Some(version)) => format!("JSON log Version {version}"),
+        ("stats", Some(file), _) => format!("File #{file} stats string"),
+        _ => "Source JSON".to_owned(),
+    };
+    descriptor(
+        format!(
+            "raw-{section}-{}-{offset}",
+            version
+                .or(file.map(u64::from))
+                .map_or_else(|| "current".into(), |v| v.to_string())
+        ),
+        format!("{subject} · byte {offset}"),
+        FILE,
+        "raw",
+        json!({"section":section,"offset":offset,"file":file,"version":version}),
+    )
+}
+fn file_descriptor(ordinal: u32) -> PageDescriptor {
+    descriptor(
+        format!("file-{ordinal}"),
+        format!("File #{ordinal}"),
+        FILE,
+        "files",
+        json!({"file":ordinal}),
+    )
+}
+fn start(offset: u32, total: usize, subject: &'static str) -> Result<usize, AdapterFailure> {
+    let offset = offset as usize;
+    if offset > total || (offset == total && total != 0) {
+        Err(failure(subject))
+    } else {
+        Ok(offset)
+    }
+}
+fn table(
+    title: &str,
+    columns: Vec<TableColumn>,
+    rows: Vec<Vec<Value>>,
+    offset: usize,
+    total: usize,
+    function: &str,
+) -> Block {
+    let next = offset + rows.len();
+    Block::Table {
+        title: Some(title.into()),
+        columns,
+        rows,
+        offset: Some(offset as u64),
+        total: Some(total as u64),
+        more: (next < total).then(|| operation(function, json!({"offset":next}))),
+        previous: (offset > 0)
+            .then(|| operation(function, json!({"offset":offset.saturating_sub(WINDOW)}))),
+        tool: None,
+        icon: Some(FILE.into()),
+        tone: None,
+        provenance: Some(BlockProvenance::SourceArtifact),
+    }
+}
+fn latest_action(i: &DeltaInspection, metadata: bool) -> Option<u64> {
+    i.history
+        .iter()
+        .filter(|c| {
+            if metadata {
+                c.counts.metadata > 0
+            } else {
+                c.counts.protocol > 0
+            }
+        })
+        .map(|c| c.version)
+        .max()
+}
+fn add_log_action(page: &mut Page, version: Option<u64>) {
+    if let Some(version) = version {
+        page.actions
+            .push(link(raw_descriptor("log", 0, None, Some(version))));
+    }
+}
+
+pub(super) fn open(i: &DeltaInspection, overview: &DocumentOverviewV1) -> InspectionDocumentV1 {
+    let log_bytes = i.captured_logs.iter().map(|l| l.bytes.len() as u64).sum();
+    let mut landing = page(
+        "overview",
+        "Overview",
+        FOLDER,
+        vec![
+            facts(
+                "JSON replay",
+                vec![
+                    key("Selected version", Value::count(i.version)),
+                    key("Active files", Value::count(i.active_files.len() as u64)),
+                    key("JSON commits", Value::count(i.captured_logs.len() as u64)),
+                    key("Captured log bytes", bytes(log_bytes)),
+                ],
+                true,
+                BlockProvenance::DecoderNative,
+            ),
+            properties(
+                "Source",
+                vec![
+                    key("Root path", Value::path(&overview.source_path)),
+                    key("Revision", Value::revision(&overview.source_revision)),
+                ],
+                BlockProvenance::ObservedRead,
+            ),
+            facts(
+                "Measured reads",
+                vec![key(
+                    "Metadata source bytes read",
+                    bytes(i.metadata_source_bytes),
+                )],
+                false,
+                BlockProvenance::ObservedRead,
+            ),
+            facts(
+                "Capture allowances",
+                vec![
+                    key("Retained allowance", bytes(i.retained_bytes_upper_bound)),
+                    key(
+                        "Peak working allowance",
+                        bytes(i.peak_working_bytes_upper_bound),
+                    ),
+                ],
+                false,
+                BlockProvenance::DecoderNative,
+            ),
+            facts(
+                "Declared table",
+                vec![
+                    key("Table ID", cell(&i.metadata.id)),
+                    key(
+                        "Name",
+                        i.metadata
+                            .name
+                            .as_deref()
+                            .map_or_else(|| Value::absent("not declared"), cell),
+                    ),
+                    key("Format provider", cell(&i.metadata.format_provider)),
+                ],
+                false,
+                BlockProvenance::SourceArtifact,
+            ),
+            warning(
+                &format!(
+                    "Complete JSON action replay covers commits {} through {}. Checkpoint, data-file, deletion-vector and CDF payloads were not read or validated. This metadata-only capture states no logical snapshot row total and offers no Preview or Query.",
+                    i.recipe.first_version, i.recipe.last_version
+                ),
+                "Replay coverage",
+            ),
+            warning(
+                "Capture allowances are conservative component accounts, not allocator measurements or process RSS. Long or escaped values remain available in canonical source-JSON windows.",
+                "Evidence bounds",
+            ),
+        ],
+    );
+    landing.breadcrumbs.clear();
+    let specifications = [
+        ("schema", "Schema", SCHEMA),
+        ("history", "History", FILE),
+        ("files", "Files", FILE),
+        ("metadata", "Metadata", FOLDER),
+    ];
+    let mut outline = vec![OutlineNode {
+        id: "overview".into(),
+        label: "Overview".into(),
+        icon: Some(FOLDER.into()),
+        page_id: Some("overview".into()),
+        ..Default::default()
+    }];
+    let mut pages = vec![landing];
+    for (id, title, icon) in specifications {
+        outline.push(OutlineNode {
+            id: id.into(),
+            label: title.into(),
+            icon: Some(icon.into()),
+            page_id: Some(id.into()),
+            count: match id {
+                "schema" => Some(i.metadata.schema.nodes.len() as u64),
+                "history" => Some(i.history.len() as u64),
+                "files" => Some(i.active_files.len() as u64),
+                _ => None,
+            },
+            more: (id == "files" && !i.active_files.is_empty())
+                .then(|| operation("files", json!({"outline":true}))),
+            ..Default::default()
+        });
+        pages.push(deferred(descriptor(id, title, icon, id, json!({}))));
+    }
+    InspectionDocumentV1::new("Delta table", outline, pages)
+}
+
+pub(super) fn schema(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFailure> {
+    let nodes = &i.metadata.schema.nodes;
+    let offset = start(offset, nodes.len(), "delta-schema")?;
+    let end = (offset + WINDOW).min(nodes.len());
+    let mut ids = BTreeSet::new();
+    for selected in offset..end {
+        let mut current = Some(selected);
+        while let Some(id) = current {
+            let node = nodes
+                .get(id)
+                .ok_or_else(|| failure("delta-schema-parent"))?;
+            if node.ordinal != id || node.parent.is_some_and(|parent| parent >= id) {
+                return Err(failure("delta-schema-parent"));
+            }
+            ids.insert(id);
+            current = node.parent;
+        }
+    }
+    let mut rows = Vec::new();
+    for id in ids {
+        let node = &nodes[id];
+        let mut depth = 1u8;
+        let mut parent = node.parent;
+        while let Some(id) = parent {
+            depth = depth
+                .checked_add(1)
+                .filter(|d| *d <= 32)
+                .ok_or_else(|| failure("delta-schema-depth"))?;
+            parent = nodes
+                .get(id)
+                .ok_or_else(|| failure("delta-schema-parent"))?
+                .parent;
+        }
+        rows.push(TreeTableRow {
+            id: format!("field-{id}"),
+            parent_id: node.parent.map(|id| format!("field-{id}")),
+            depth,
+            cells: vec![
+                cell(&node.name),
+                Value::count(node.ordinal as u64),
+                cell(&node.data_type),
+                node.nullable
+                    .map_or_else(|| Value::absent("not declared"), Value::boolean),
+                node.mapping_id.map_or_else(
+                    || Value::absent("not declared"),
+                    |id| Value::text(id.to_string()),
+                ),
+                node.physical_name
+                    .as_deref()
+                    .map_or_else(|| Value::absent("not declared"), cell),
+            ],
+            link: None,
+            icon: Some(SCHEMA.into()),
+        });
+    }
+    let mut p = page(
+        "schema",
+        "Schema",
+        SCHEMA,
+        vec![
+            Block::TreeTable {
+                title: Some("Declared schema nodes".into()),
+                columns: vec![
+                    column("name", "Name", ValueKind::Text),
+                    column("ordinal", "Ordinal", ValueKind::Number),
+                    column("type", "Type", ValueKind::Text),
+                    column("nullable", "Nullable", ValueKind::Boolean),
+                    column("mapping", "Mapping ID", ValueKind::Text),
+                    column("physical", "Physical name", ValueKind::Text),
+                ],
+                rows,
+                expanded: TreeTableExpansion::All {},
+                filterable: true,
+                total: Some(nodes.len() as u64),
+                more: (end < nodes.len()).then(|| operation("schema", json!({"offset":end}))),
+                tool: None,
+                icon: Some(SCHEMA.into()),
+                tone: None,
+                provenance: Some(BlockProvenance::SourceArtifact),
+            },
+            warning(
+                "Pages contain 100 captured nodes plus their ancestor context. Types and mapping IDs are declared metadata; no Arrow mapping or data-file field binding is admitted.",
+                "Schema scope",
+            ),
+        ],
+    );
+    p.actions
+        .push(link(raw_descriptor("schema", 0, None, None)));
+    add_log_action(&mut p, latest_action(i, true));
+    Ok(p)
+}
+
+pub(super) fn history(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFailure> {
+    let offset = start(offset, i.history.len(), "delta-history")?;
+    let rows = i
+        .history
+        .iter()
+        .skip(offset)
+        .take(WINDOW)
+        .map(|c| {
+            vec![
+                link(raw_descriptor("log", 0, None, Some(c.version))),
+                number_cell(c.version),
+                timestamp(c.timestamp),
+                c.operation
+                    .as_deref()
+                    .map_or_else(|| Value::absent("not declared"), cell),
+                number_cell(c.counts.add),
+                number_cell(c.counts.remove),
+                number_cell(c.counts.metadata),
+                number_cell(c.counts.protocol),
+                number_cell(c.counts.cdc),
+            ]
+        })
+        .collect();
+    Ok(page(
+        "history",
+        "History",
+        FILE,
+        vec![
+            table(
+                "Captured commit declarations",
+                vec![
+                    column("log", "Source JSON", ValueKind::Link),
+                    column("version", "Version", ValueKind::Number),
+                    column("timestamp", "commitInfo timestamp", ValueKind::Timestamp),
+                    column("operation", "Operation", ValueKind::Text),
+                    column("add", "Add", ValueKind::Number),
+                    column("remove", "Remove", ValueKind::Number),
+                    column("metadata", "Metadata", ValueKind::Number),
+                    column("protocol", "Protocol", ValueKind::Number),
+                    column("cdc", "CDF actions", ValueKind::Number),
+                ],
+                rows,
+                offset,
+                i.history.len(),
+                "history",
+            ),
+            warning(
+                "Timestamps and operations are present only when commitInfo declared them. No filesystem time fills a missing commit fact. Action counts describe JSON metadata, not logical rows or decoded CDF data.",
+                "History scope",
+            ),
+        ],
+    ))
+}
+
+pub(super) fn files(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFailure> {
+    let offset = start(offset, i.active_files.len(), "delta-files")?;
+    let rows = i
+        .active_files
+        .iter()
+        .enumerate()
+        .skip(offset)
+        .take(WINDOW)
+        .map(|(n, f)| {
+            vec![
+                link(file_descriptor(n as u32)),
+                cell(&f.relative_path),
+                number_cell(f.added_version),
+                byte_cell(f.size),
+                f.declared_records.map_or_else(
+                    || Value::absent("not declared"),
+                    |n| Value::text(n.to_string()),
+                ),
+                Value::boolean(f.deletion_vector.is_some()),
+                Value::count(f.partition_values.len() as u64),
+            ]
+        })
+        .collect();
+    Ok(page(
+        "files",
+        "Files",
+        FILE,
+        vec![
+            table(
+                "Active Add references",
+                vec![
+                    column("file", "File", ValueKind::Link),
+                    column("path", "Decoded relative reference", ValueKind::Text),
+                    column("version", "Added version", ValueKind::Number),
+                    column("size", "Declared file bytes", ValueKind::Bytes),
+                    column("records", "Declared physical records", ValueKind::Text),
+                    column("dv", "DV declaration", ValueKind::Boolean),
+                    column("partitions", "Partition values", ValueKind::Number),
+                ],
+                rows,
+                offset,
+                i.active_files.len(),
+                "files",
+            ),
+            warning(
+                "Active references result from JSON Add/Remove replay. File sizes, partition values, statistics and DV descriptors are declared metadata. Data files and DV payloads were not opened; numRecords is not a logical snapshot row count.",
+                "File scope",
+            ),
+        ],
+    ))
+}
+
+pub(super) fn file_outline(
+    i: &DeltaInspection,
+    offset: u32,
+) -> Result<(Vec<OutlineNode>, Option<OperationRef>), AdapterFailure> {
+    let offset = start(offset, i.active_files.len(), "delta-file-outline")?;
+    let end = (offset + WINDOW).min(i.active_files.len());
+    let nodes = (offset..end)
+        .map(|n| OutlineNode {
+            id: format!("file-{n}"),
+            label: format!("File #{n}"),
+            icon: Some(FILE.into()),
+            deferred_page: Some(file_descriptor(n as u32)),
+            ..Default::default()
+        })
+        .collect();
+    Ok((
+        nodes,
+        (end < i.active_files.len())
+            .then(|| operation("files", json!({"outline":true,"offset":end}))),
+    ))
+}
+
+pub(super) fn file(i: &DeltaInspection, ordinal: u32) -> Result<Page, AdapterFailure> {
+    let f = i
+        .active_files
+        .get(ordinal as usize)
+        .ok_or_else(|| failure("delta-file"))?;
+    let mut blocks = vec![
+        properties(
+            "Declared Add",
+            vec![
+                key("Add path", cell(&f.identity.path)),
+                key("Decoded local reference", cell(&f.relative_path)),
+                key("Added version", Value::count(f.added_version)),
+                key("Declared file bytes", bytes(f.size)),
+                key(
+                    "Declared modification timestamp",
+                    timestamp(f.modification_time),
+                ),
+                key("dataChange", Value::boolean(f.data_change)),
+            ],
+            BlockProvenance::SourceArtifact,
+        ),
+        facts(
+            "Declared statistics",
+            vec![
+                key(
+                    "Physical records",
+                    f.declared_records
+                        .map_or_else(|| Value::absent("not declared"), Value::count),
+                ),
+                key(
+                    "Stats string bytes",
+                    f.stats_raw
+                        .as_ref()
+                        .map_or_else(|| Value::absent("not declared"), |s| bytes(s.len() as u64)),
+                ),
+            ],
+            false,
+            BlockProvenance::SourceArtifact,
+        ),
+    ];
+    let partitions = f
+        .partition_values
+        .iter()
+        .take(WINDOW)
+        .map(|(name, value)| {
+            vec![
+                cell(name),
+                Value::text(if value.is_some() { "string" } else { "null" }),
+                value.as_deref().map_or_else(|| Value::text("null"), cell),
+            ]
+        })
+        .collect();
+    blocks.push(Block::Table {
+        title: Some("Declared partition values".into()),
+        columns: vec![
+            column("name", "Name", ValueKind::Text),
+            column("type", "JSON type", ValueKind::Text),
+            column("value", "Decoded value", ValueKind::Text),
+        ],
+        rows: partitions,
+        offset: None,
+        total: Some(f.partition_values.len() as u64),
+        more: None,
+        previous: None,
+        tool: None,
+        icon: Some(SCHEMA.into()),
+        tone: None,
+        provenance: Some(BlockProvenance::SourceArtifact),
+    });
+    if f.partition_values.len() > WINDOW {
+        blocks.push(warning("The first 100 declared partition values are shown here. The source Add log preserves every partition name and value.", "Partition representation"));
+    }
+    blocks.push(dv(f));
+    blocks.push(warning("These are retained Add-action declarations. No physical file Open, DV decode, row filtering or logical snapshot count is performed here. Values too large for a cell remain available in the source JSON.", "Declared metadata"));
+    let mut p = page(
+        format!("file-{ordinal}"),
+        format!("File #{ordinal}"),
+        FILE,
+        blocks,
+    );
+    add_log_action(&mut p, Some(f.added_version));
+    if f.stats_raw.is_some() {
+        p.actions
+            .push(link(raw_descriptor("stats", 0, Some(ordinal), None)));
+    }
+    Ok(p)
+}
+fn dv(f: &DeltaFile) -> Block {
+    let rows = match &f.deletion_vector {
+        None => vec![key("Descriptor", Value::absent("not declared"))],
+        Some(dv) => vec![
+            key(
+                "Storage",
+                Value::text(match dv.identity.storage {
+                    prisena_delta::DeltaDvStorage::Inline => "inline",
+                    prisena_delta::DeltaDvStorage::UuidRelative => "UUID-relative",
+                }),
+            ),
+            key("Declared identity", cell(&dv.identity.path_or_inline)),
+            key(
+                "Offset",
+                dv.identity
+                    .offset
+                    .map_or_else(|| Value::absent("not declared"), Value::count),
+            ),
+            key("Declared bytes", bytes(dv.size_in_bytes)),
+            key("Declared cardinality", Value::count(dv.cardinality)),
+            key("Payload", Value::absent("not read")),
+        ],
+    };
+    facts(
+        "Deletion vector declaration",
+        rows,
+        false,
+        BlockProvenance::SourceArtifact,
+    )
+}
+
+fn json_type(value: &Json) -> &'static str {
+    match value {
+        Json::Null => "null",
+        Json::Bool(_) => "boolean",
+        Json::Number(_) => "number",
+        Json::String(_) => "string",
+        Json::Array(_) => "array",
+        Json::Object(_) => "object",
+    }
+}
+fn json_cell(value: &Json) -> Value {
+    match value {
+        Json::String(s) => cell(s),
+        Json::Null => Value::text("null"),
+        Json::Bool(v) => Value::text(v.to_string()),
+        Json::Number(v) => Value::text(v.to_string()),
+        _ => Value::absent("structured value retained in source JSON"),
+    }
+}
+pub(super) fn metadata(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFailure> {
+    let m = &i.metadata;
+    let total = m.configuration.len()
+        + m.format_options.len()
+        + m.partition_columns.len()
+        + i.protocol.reader_features.len()
+        + i.protocol.writer_features.len();
+    let entries = m
+        .configuration
+        .iter()
+        .map(|(k, v)| {
+            vec![
+                Value::text("Configuration"),
+                cell(k),
+                Value::text(if v.is_some() { "string" } else { "null" }),
+                v.as_deref().map_or_else(|| Value::text("null"), cell),
+            ]
+        })
+        .chain(m.format_options.iter().map(|(k, v)| {
+            vec![
+                Value::text("Format option"),
+                cell(k),
+                Value::text(json_type(v)),
+                json_cell(v),
+            ]
+        }))
+        .chain(m.partition_columns.iter().enumerate().map(|(n, v)| {
+            vec![
+                Value::text("Partition column"),
+                Value::text(n.to_string()),
+                Value::text("string"),
+                cell(v),
+            ]
+        }))
+        .chain(i.protocol.reader_features.iter().enumerate().map(|(n, v)| {
+            vec![
+                Value::text("Reader feature"),
+                Value::text(n.to_string()),
+                Value::text("string"),
+                cell(v),
+            ]
+        }))
+        .chain(i.protocol.writer_features.iter().enumerate().map(|(n, v)| {
+            vec![
+                Value::text("Writer feature"),
+                Value::text(n.to_string()),
+                Value::text("string"),
+                cell(v),
+            ]
+        }));
+    let offset = start(offset, total, "delta-metadata")?;
+    let mut p = page(
+        "metadata",
+        "Metadata",
+        FOLDER,
+        vec![
+            properties(
+                "Declared table metadata",
+                vec![
+                    key("Table ID", cell(&m.id)),
+                    key(
+                        "Name",
+                        m.name
+                            .as_deref()
+                            .map_or_else(|| Value::absent("not declared"), cell),
+                    ),
+                    key(
+                        "Description",
+                        m.description
+                            .as_deref()
+                            .map_or_else(|| Value::absent("not declared"), cell),
+                    ),
+                    key("Format provider", cell(&m.format_provider)),
+                    key("Created timestamp", timestamp(m.created_time)),
+                ],
+                BlockProvenance::SourceArtifact,
+            ),
+            facts(
+                "Declared protocol",
+                vec![
+                    key(
+                        "Minimum reader version",
+                        Value::count(i.protocol.min_reader_version.into()),
+                    ),
+                    key(
+                        "Minimum writer version",
+                        Value::count(i.protocol.min_writer_version.into()),
+                    ),
+                ],
+                false,
+                BlockProvenance::SourceArtifact,
+            ),
+            table(
+                "Decoded metadata entries",
+                vec![
+                    column("section", "Section", ValueKind::Text),
+                    column("name", "Name / ordinal", ValueKind::Text),
+                    column("type", "JSON type", ValueKind::Text),
+                    column("value", "Decoded value", ValueKind::Text),
+                ],
+                entries.skip(offset).take(WINDOW).collect(),
+                offset,
+                total,
+                "metadata",
+            ),
+            facts(
+                "Observed log selection",
+                vec![
+                    key("Selected version", Value::count(i.version)),
+                    key(
+                        "Latest observed Version",
+                        Value::count(i.latest_observed_version),
+                    ),
+                    key(
+                        "Requested version",
+                        i.requested_version
+                            .map_or_else(|| Value::absent("latest selected"), Value::count),
+                    ),
+                    key(
+                        "Checkpoint filenames observed",
+                        Value::count(i.checkpoint_versions.len() as u64),
+                    ),
+                    key(
+                        "_last_checkpoint",
+                        if i.last_checkpoint.is_some() {
+                            Value::text("captured as a hint; not used for replay")
+                        } else {
+                            Value::absent("not present")
+                        },
+                    ),
+                ],
+                false,
+                BlockProvenance::ObservedRead,
+            ),
+            warning(
+                "Protocol features, configuration and partition declarations are inspectable metadata. This slice does not admit their row semantics or checkpoint/DV/CDF payloads. Source JSON preserves full values and original numeric spelling.",
+                "Semantic admission",
+            ),
+        ],
+    );
+    add_log_action(&mut p, latest_action(i, true));
+    let protocol = latest_action(i, false);
+    if protocol != latest_action(i, true) {
+        add_log_action(&mut p, protocol);
+    }
+    Ok(p)
+}
+
+/// Fixed windows are computed from zero, so arbitrary byte offsets cannot mint pages.
+fn json_window(text: &str, offset: u32) -> Result<(usize, usize, Option<usize>), AdapterFailure> {
+    let requested = offset as usize;
+    let mut start = 0usize;
+    let mut previous = None;
+    loop {
+        let mut end = start.saturating_add(MAX_CODE_BYTES).min(text.len());
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        if start == requested {
+            return Ok((start, end, previous));
+        }
+        if end >= text.len() || end > requested {
+            return Err(failure("delta-raw"));
+        }
+        previous = Some(start);
+        start = end;
+    }
+}
+
+pub(super) fn raw(
+    i: &DeltaInspection,
+    section: &str,
+    offset: u32,
+    file: Option<u32>,
+    version: Option<u64>,
+) -> Result<Page, AdapterFailure> {
+    let text = match (section, file, version) {
+        ("schema", None, None) => i.metadata.schema.raw.as_str(),
+        ("log", None, Some(version)) => std::str::from_utf8(
+            &i.captured_logs
+                .iter()
+                .find(|log| log.version == version)
+                .ok_or_else(|| failure("delta-raw-log"))?
+                .bytes,
+        )
+        .map_err(|_| failure("delta-raw-utf8"))?,
+        ("stats", Some(file), None) => i
+            .active_files
+            .get(file as usize)
+            .and_then(|f| f.stats_raw.as_deref())
+            .ok_or_else(|| failure("delta-raw-stats"))?,
+        _ => return Err(failure("delta-raw-section")),
+    };
+    let (start, end, previous) = json_window(text, offset)?;
+    let d = raw_descriptor(section, start, file, version);
+    let mut p = page(
+        d.id,
+        d.title,
+        FILE,
+        vec![
+            facts(
+                "Retained JSON coordinates",
+                vec![
+                    key("Total bytes", bytes(text.len() as u64)),
+                    key("Byte offset", bytes(start as u64)),
+                    key("Window bytes", bytes((end - start) as u64)),
+                ],
+                true,
+                BlockProvenance::DecoderNative,
+            ),
+            Block::Code {
+                title: Some(format!("UTF-8 bytes {start}–{end}")),
+                language: "json".into(),
+                text: text[start..end].into(),
+                tool: None,
+                icon: Some(FILE.into()),
+                tone: None,
+                provenance: Some(BlockProvenance::SourceArtifact),
+            },
+            warning(
+                "This window preserves retained JSON text and can begin or end inside JSON syntax. schema and stats are the declared string contents after JSON-string decoding; log windows are original captured log bytes. No record byte positions or physical child-file authority are inferred.",
+                "Source representation",
+            ),
+        ],
+    );
+    if end < text.len() {
+        p.actions
+            .push(link(raw_descriptor(section, end, file, version)));
+    }
+    if let Some(previous) = previous {
+        p.actions
+            .push(link(raw_descriptor(section, previous, file, version)));
+    }
+    Ok(p)
+}
+
+#[cfg(test)]
+#[path = "document_tests.rs"]
+mod tests;

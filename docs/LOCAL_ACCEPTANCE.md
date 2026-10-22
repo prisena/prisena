@@ -68,6 +68,26 @@ check light/dark/system and minimum-window presentation, and verify both other
 formats still work in the combined build. Record exact tested commits and
 actual observations in the execution ledger; this checklist alone proves none.
 
+The intermediate Delta metadata selection is
+`build-configs/delta-development.json`. Use **Delta Lake table** on Start and
+choose a disposable directory copy of `test-data/delta-json-v1`. Canceling the
+native directory picker must leave no Session. A real Open must show Version 1,
+one surviving Add reference and two captured JSON commits; Schema includes
+`score`, History has a real timestamp on Version 0 and an explicit absence on
+Version 1. Browse Files, File #0, Metadata and both original log windows; the
+long configuration value must remain accessible through raw JSON paging.
+The common file size/source time remain absent; Session opening time is present.
+No Data Preview or Query is admitted for Delta in this slice. Open the parent
+through Explorer and confirm `_delta_log` recognition and directory Open use
+that root. Mutating/removing a disposable selected log leaves already retained
+pages readable; Open Latest performs a fresh acquisition and refuses missing
+history. Test malformed/escaped duplicate JSON, checkpoint-required history,
+close/release and Parquet regression. Check appearance modes and minimum-size
+presentation for the new generic pages. The
+[table migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) distinguishes this
+checklist from completed native observations; checkpoint and row stages remain
+required before the approved migration is complete.
+
 ## Automated gate
 
 From the repository root:

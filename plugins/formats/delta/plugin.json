@@ -1,0 +1,47 @@
+{
+  "schemaVersion": "prisena-format-plugin-source-v10",
+  "id": "delta",
+  "formatId": "delta",
+  "targetKind": "deltaTable",
+  "targetShape": "directory",
+  "capabilities": [
+    "open",
+    "metadataPreview"
+  ],
+  "functions": {
+    "delta.files": "retainedProjection",
+    "delta.history": "retainedProjection",
+    "delta.metadata": "retainedProjection",
+    "delta.open": "open",
+    "delta.raw": "retainedProjection",
+    "delta.recognize": "control",
+    "delta.schema": "retainedProjection"
+  },
+  "sources": [
+    "localDirectory"
+  ],
+  "recognition": {
+    "directory": {
+      "markers": [
+        {
+          "path": "_delta_log",
+          "kind": "directory"
+        }
+      ]
+    }
+  },
+  "open": {
+    "label": "app.deltaTable",
+    "hint": "app.deltaLocalHint",
+    "icon": "folder",
+    "order": 50,
+    "picker": "directory"
+  },
+  "messages": {
+    "entry": "i18n/en.ts",
+    "moduleExport": "deltaMessages"
+  },
+  "native": {
+    "adapter": "DeltaAdapter"
+  }
+}

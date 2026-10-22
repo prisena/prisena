@@ -30,6 +30,7 @@ http = { version = "1", optional = true }
 # A local source's read-only scan store (`local_source.rs`); `remote` adds
 # the S3 transport.
 object_store.workspace = true
+prisena-capture = { path = "../prisena-capture" }
 prisena-format-plugin-contract = { path = "../prisena-format-plugin-contract" }
 prisena-format-worker-runtime = { path = "../prisena-format-worker-runtime" }
 prisena-model = { path = "../prisena-model", features = ["arrow"] }

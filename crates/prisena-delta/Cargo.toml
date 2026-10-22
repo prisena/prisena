@@ -1,0 +1,12 @@
+[package]
+name = "prisena-delta"
+version = "0.1.0"
+description = "Bounded source-neutral Delta JSON log inspection"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+
+[dependencies]
+prisena-json = { path = "../prisena-json" }
+serde = "1"
+serde_json = "1"

@@ -214,20 +214,91 @@ impl AdapterSourceAuthority {
         &self,
         relative: &Path,
     ) -> Result<LocalSourceFile, AdapterSourceAccessError> {
-        self.authorize_live()?;
+        self.open_local_table_member_checked(relative, || Ok(()))
+            .map_err(local_tree::access_error)
+    }
+
+    /// The same descriptor-relative open, retaining exact checkpoint and I/O
+    /// classification instead of the compatibility access-error projection.
+    pub fn open_local_table_member_checked(
+        &self,
+        relative: &Path,
+        checkpoint: impl FnMut() -> Result<(), AdapterFailure>,
+    ) -> Result<LocalSourceFile, AdapterFailure> {
+        self.authorize_live().map_err(local_tree::access_failure)?;
         let AdapterSourceScope::Local(LocalScope::TableRoot {
             root, directory, ..
         }) = &self.inner.scope
         else {
-            return Err(AdapterSourceAccessError::OutsideScope);
+            return Err(local_tree::access_failure(
+                AdapterSourceAccessError::OutsideScope,
+            ));
         };
-        let member =
-            local_tree::open_member(self, directory, relative).map_err(local_tree::access_error)?;
-        self.authorize_live()?;
+        let member = local_tree::open_member(self, directory, relative, checkpoint)?;
+        self.authorize_live().map_err(local_tree::access_failure)?;
         Ok(LocalSourceFile {
             descriptor: member,
             path: root.join(relative),
         })
+    }
+
+    /// The Host's accepted table-root label, for Overview/provenance only.
+    /// Members still open through the retained descriptor, never this path.
+    pub fn local_table_root_path(&self) -> Option<&Path> {
+        match &self.inner.scope {
+            AdapterSourceScope::Local(LocalScope::TableRoot { root, .. }) => Some(root),
+            _ => None,
+        }
+    }
+
+    /// Exact native selected metadata member, never a root inferred from data.
+    pub fn explicit_metadata_relative_path(&self) -> Option<&Path> {
+        match &self.inner.scope {
+            AdapterSourceScope::Local(LocalScope::TableRoot {
+                root,
+                metadata: Some(metadata),
+                ..
+            }) => metadata.strip_prefix(root).ok(),
+            _ => None,
+        }
+    }
+
+    /// Convert only a normal relative reference or an absolute path under the
+    /// Host's exact accepted root. This never opens a display path or grows scope.
+    /// This is a filesystem reference; format URI parsing belongs to its leaf.
+    pub fn local_table_relative_reference(
+        &self,
+        reference: &Path,
+    ) -> Result<PathBuf, AdapterFailure> {
+        self.authorize_live().map_err(local_tree::access_failure)?;
+        let AdapterSourceScope::Local(LocalScope::TableRoot { root, .. }) = &self.inner.scope
+        else {
+            return Err(local_tree::access_failure(
+                AdapterSourceAccessError::OutsideScope,
+            ));
+        };
+        let text = reference
+            .to_str()
+            .ok_or_else(|| local_tree::access_failure(AdapterSourceAccessError::OutsideScope))?;
+        let components = text.strip_prefix('/').unwrap_or(text);
+        if text.len() > MAX_SOURCE_PATH_BYTES
+            || components
+                .split('/')
+                .any(|part| matches!(part, "" | "." | ".."))
+        {
+            return Err(local_tree::access_failure(
+                AdapterSourceAccessError::OutsideScope,
+            ));
+        }
+        let relative = if reference.is_absolute() {
+            reference
+                .strip_prefix(root)
+                .map_err(|_| local_tree::access_failure(AdapterSourceAccessError::OutsideScope))?
+        } else {
+            reference
+        };
+        local_tree::validate_relative(relative)?;
+        Ok(relative.to_owned())
     }
 
     /// Capture a complete bounded immediate directory listing. The checkpoint
@@ -310,7 +381,9 @@ impl AdapterSourceAuthority {
         drop(extension);
     }
 
-    pub(crate) fn authorize_live(&self) -> Result<(), AdapterSourceAccessError> {
+    /// Pure liveness fence for readers of already-held descriptors. It grants
+    /// no descriptor, path, token, or new source authority.
+    pub fn authorize_live(&self) -> Result<(), AdapterSourceAccessError> {
         if self.inner.released.load(Ordering::Acquire) {
             Err(AdapterSourceAccessError::Released)
         } else if self.inner.revoked.load(Ordering::Acquire) {
@@ -776,6 +849,42 @@ mod tests {
         );
         let source = AdapterSourceAuthority::decode(grant, &inbox).unwrap();
         assert_eq!(source.explicit_metadata_path(), Some(metadata.as_path()));
+        assert_eq!(source.local_table_root_path(), Some(root.as_path()));
+        assert_eq!(
+            source.explicit_metadata_relative_path(),
+            Some(Path::new("metadata.json"))
+        );
+        assert_eq!(
+            source
+                .local_table_relative_reference(&root.join("year=2026/data.parquet"))
+                .unwrap(),
+            Path::new("year=2026/data.parquet")
+        );
+        for refused in [
+            root.as_path(),
+            directory.path(),
+            Path::new("../outside.parquet"),
+            Path::new("year=2026//data.parquet"),
+        ] {
+            assert!(source.local_table_relative_reference(refused).is_err());
+        }
+        let stop = AdapterFailure::new("callerDeadline", "original");
+        assert_eq!(
+            source
+                .open_local_table_member_checked(Path::new("year=2026/data.parquet"), || Err(
+                    stop.clone()
+                ))
+                .unwrap_err(),
+            stop
+        );
+        assert_eq!(
+            source
+                .open_local_table_member_checked(Path::new("missing"), || Ok(()))
+                .unwrap_err()
+                .code,
+            "sourceTreeNotFound"
+        );
+
         let member = source
             .open_local_table_member(Path::new("year=2026/data.parquet"))
             .unwrap();

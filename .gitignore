@@ -2,6 +2,8 @@
 *.parquet
 *.pq
 !/test-data/prisena-demo.parquet
+!/test-data/delta-json-v1/region=east/part-00000.parquet
+!/test-data/delta-json-v1/region=west/part-00001.parquet
 *.png
 !docs/assets/prisena-optical-layer-concept.png
 !docs/assets/icon-concepts/prisena-ocean-glass-light.png

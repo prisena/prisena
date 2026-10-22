@@ -214,7 +214,13 @@ async function main(): Promise<void> {
     await writeFile(avroOnlyConfig, JSON.stringify({
       schemaVersion: "prisena-build-selection-v2", plugins: ["avro"], formats: [], query: true, generate: [],
     }));
+    const deltaOnlyConfig = join(outputRoot, "delta-only.json");
+    await writeFile(deltaOnlyConfig, JSON.stringify({
+      schemaVersion: "prisena-build-selection-v2", plugins: ["delta"], formats: [], query: false, generate: [],
+    }));
     const profiles: Profile[] = [
+      { name: "delta-only", configPath: deltaOnlyConfig, plugins: ["delta"], query: false, generate: false },
+      { name: "delta-development", configPath: join(repositoryRoot, "build-configs/delta-development.json"), plugins: ["parquet", "delta"], query: true, generate: true },
       { name: "avro-only", configPath: avroOnlyConfig, plugins: ["avro"], query: true, generate: false },
       { name: "avro-development", configPath: join(repositoryRoot, "build-configs/avro-development.json"), plugins: ["parquet", "avro"], query: true, generate: true },
       { name: "format-development", configPath: join(repositoryRoot, "build-configs/format-development.json"), plugins: ["parquet", "orc", "avro"], query: true, generate: true },

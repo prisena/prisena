@@ -17,6 +17,20 @@ const MAX_NAME_BYTES: usize = 255;
 const MAX_DEPTH: usize = 32;
 const MAX_PATH_BYTES: usize = 4_096;
 
+/// Accounted scratch policy for one directory walk/listing, additional to its
+/// retained entries. The 64 KiB native DIR allowance is a conservative policy,
+/// not a proved libc allocation/RSS bound. Darwin's temporary dirent name may
+/// be 1024 bytes before the adapter's narrower 255-byte admission rejects it.
+/// Components additionally own their Vec/CStrings before a directory opens.
+pub const LOCAL_TABLE_LISTING_SCRATCH_BYTES: usize = 64 * 1024
+    + MAX_PATH_BYTES
+    + MAX_DEPTH * (std::mem::size_of::<CString>() + 1)
+    + 1025
+    + std::mem::size_of::<rustix::fs::DirEntry>()
+    + std::mem::size_of::<Dir>()
+    + std::mem::size_of::<File>()
+    + 2 * std::mem::size_of::<usize>();
+
 /// Explicitly select the delivered root, or one normal relative directory.
 #[derive(Clone, Copy, Debug)]
 pub enum LocalSourceDirectory<'a> {
@@ -234,10 +248,10 @@ pub(crate) fn open_member(
     source: &AdapterSourceAuthority,
     root: &Arc<File>,
     relative: &Path,
+    mut check: impl FnMut() -> Result<(), AdapterFailure>,
 ) -> Result<Arc<File>, AdapterFailure> {
     let components = components(relative, LocalSourceTreeLimits::default())?;
     let mut parent = root.clone();
-    let mut check = || Ok(());
     for (index, name) in components.iter().enumerate() {
         parent = open_child(
             source,
@@ -250,7 +264,7 @@ pub(crate) fn open_member(
     if !metadata(source, &parent, &mut check)?.is_file() {
         return Err(failure("sourceChanged"));
     }
-    live(source)?;
+    checkpoint(source, &mut check)?;
     Ok(parent)
 }
 

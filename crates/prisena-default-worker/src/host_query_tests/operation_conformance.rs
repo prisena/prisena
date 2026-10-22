@@ -52,6 +52,20 @@ fn case(key: &'static str, class: OperationClassV1, exercise: Exercise) -> Opera
 fn driver(plugin: &str) -> Driver {
     use OperationClassV1::{LiveRead, RetainedProjection};
     match plugin {
+        #[cfg(feature = "plugin-delta")]
+        "delta" => Driver {
+            source: super::delta_documents::FIXTURE_NAME,
+            rows: 0, // Metadata-only: this is not an admitted logical row total.
+            open: "delta.open.v1",
+            query_tables: &[],
+            cases: vec![
+                case("delta.schema.v1", RetainedProjection, delta_schema),
+                case("delta.history.v1", RetainedProjection, delta_history),
+                case("delta.files.v1", RetainedProjection, delta_files),
+                case("delta.metadata.v1", RetainedProjection, delta_metadata),
+                case("delta.raw.v1", RetainedProjection, delta_raw),
+            ],
+        },
         #[cfg(feature = "plugin-avro")]
         "avro" => Driver {
             source: "avro-demo-v1.avro",
@@ -280,16 +294,34 @@ fn every_compiled_operation_has_a_successful_semantic_fixture() {
         );
         assert!(!recognition.cancellable && !recognition.requires_execution_permit);
         assert!(recognition.required_authority.is_empty());
-        assert!(!plugin.manifest.recognition.extensions.is_empty());
-
+        use prisena_format_plugin_contract::InspectionTargetShapeV1;
+        match plugin.manifest.target_shape {
+            InspectionTargetShapeV1::File => {
+                assert!(!plugin.manifest.recognition.extensions.is_empty());
+                assert!(plugin.manifest.recognition.directory_markers.is_empty());
+            }
+            InspectionTargetShapeV1::Directory => {
+                assert!(plugin.manifest.recognition.extensions.is_empty());
+                assert!(!plugin.manifest.recognition.directory_markers.is_empty());
+            }
+        }
+        #[cfg(feature = "plugin-delta")]
+        let delta_source =
+            (plugin.manifest.id == "delta").then(super::delta_documents::Source::new);
+        #[cfg(feature = "plugin-delta")]
+        let source = delta_source
+            .as_ref()
+            .map_or_else(|| fixture(driver.source), |source| source.root.clone());
+        #[cfg(not(feature = "plugin-delta"))]
+        let source = fixture(driver.source);
+        let selection = match plugin.manifest.target_shape {
+            InspectionTargetShapeV1::File => LocalSourceSelection::StandaloneFile(&source),
+            InspectionTargetShapeV1::Directory => LocalSourceSelection::TableRoot(&source),
+        };
         let hosted = HostedPlugin::start(plugin.manifest.id);
         hosted
             .workbench
-            .accept_local_source(
-                driver.open,
-                "conformance-open",
-                LocalSourceSelection::StandaloneFile(&fixture(driver.source)),
-            )
+            .accept_local_source(driver.open, "conformance-open", selection)
             .unwrap();
         let job = hosted
             .workbench
@@ -341,7 +373,8 @@ fn every_compiled_operation_has_a_successful_semantic_fixture() {
     feature = "plugin-parquet",
     feature = "plugin-csv",
     feature = "plugin-orc",
-    feature = "plugin-avro"
+    feature = "plugin-avro",
+    feature = "plugin-delta"
 ))]
 #[should_panic(expected = "every callable operation needs a valid fixture")]
 fn coverage_rejects_a_catalog_operation_without_a_fixture() {
@@ -352,6 +385,100 @@ fn coverage_rejects_a_catalog_operation_without_a_fixture() {
     let mut driver = driver(plugin.manifest.id);
     driver.cases.pop();
     check_coverage(&driver, &assembly.catalog().operation_catalog().operations);
+}
+
+#[cfg(feature = "plugin-delta")]
+fn delta_schema(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    let schema = page(hosted, session, operation, json!({}), "schema");
+    assert!(
+        matches!(&schema.blocks[0], Block::TreeTable { total: Some(5), rows, .. }
+        if rows.iter().any(|row| row.cells[0] == Value::text("score")))
+    );
+}
+#[cfg(feature = "plugin-delta")]
+fn delta_history(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    let history = page(hosted, session, operation, json!({}), "history");
+    let Block::Table { total, rows, .. } = &history.blocks[0] else {
+        panic!()
+    };
+    assert_eq!(*total, Some(2));
+    assert_eq!(rows[0][2], Value::timestamp("2025-01-01T00:00:00.000Z"));
+    assert_eq!(rows[1][2], Value::absent("not declared"));
+    assert_eq!(rows[1][3], Value::text("MERGE"));
+}
+#[cfg(feature = "plugin-delta")]
+fn delta_files(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    let inventory = page(hosted, session, operation, json!({}), "files");
+    assert!(
+        matches!(&inventory.blocks[0], Block::Table { total: Some(1), rows, .. }
+        if rows[0][1] == Value::text("region=west/part-00001.parquet")
+        && rows[0][4] == Value::text("3"))
+    );
+    let file = page(hosted, session, operation, json!({"file":0}), "file-0");
+    assert!(file.detail.is_none()); // Retained detail needs no live read.
+    assert!(
+        file.blocks
+            .iter()
+            .any(|block| matches!(block, Block::KeyValues { rows, .. }
+        if rows.iter().any(|row| row.label == "Physical records" && row.value == Value::count(3))))
+    );
+    outline(
+        hosted,
+        session,
+        operation,
+        json!({"outline":true}),
+        "file-0",
+    );
+}
+#[cfg(feature = "plugin-delta")]
+fn delta_metadata(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    let metadata = page(hosted, session, operation, json!({}), "metadata");
+    assert!(
+        metadata
+            .blocks
+            .iter()
+            .any(|block| matches!(block, Block::Table { rows, .. }
+        if rows.iter().any(|row| row.contains(&Value::text("fixture.longValue")))))
+    );
+    // The omitted long cell retains an operation linking the original JSON,
+    // rather than becoming an empty or fabricated short value.
+    assert!(!metadata.actions.is_empty());
+}
+#[cfg(feature = "plugin-delta")]
+fn delta_raw(hosted: &HostedPlugin, session: &str, operation: &OperationDeclarationV1, _: &Driver) {
+    for (request, expected) in [
+        (json!({"section":"schema"}), "raw-schema-current-0"),
+        (json!({"section":"log", "version":0}), "raw-log-0-0"),
+        (json!({"section":"log", "version":1}), "raw-log-1-0"),
+        (json!({"section":"stats", "file":0}), "raw-stats-0-0"),
+    ] {
+        let raw = page(hosted, session, operation, request, expected);
+        assert!(
+            raw.blocks
+                .iter()
+                .any(|block| matches!(block, Block::Code { text, .. } if !text.is_empty()))
+        );
+    }
 }
 
 #[cfg(feature = "plugin-avro")]

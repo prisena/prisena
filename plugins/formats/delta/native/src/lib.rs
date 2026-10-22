@@ -1,0 +1,442 @@
+//! Bounded local Delta JSON metadata through the generic plugin path.
+use std::mem::size_of;
+use std::sync::Arc;
+use std::time::Instant;
+
+use prisena_capture::{
+    CaptureFailure, CaptureLimits, CaptureRuntime, ResourceDelta, RetainedAudit,
+};
+use prisena_delta::{
+    DeltaError, DeltaInspection, DeltaJsonError, DeltaListingLimits, DeltaOpenBudget,
+};
+use prisena_format_plugin_contract::grpc_wire::OwnerReference;
+use prisena_format_plugin_contract::{OperationDiagnosticV1, OperationFailureStage};
+use prisena_format_worker_runtime::{
+    AdapterFailure, AdapterJob, AdapterLocalSourceForm, AdapterResult, JobExecutionContext,
+    RetainedProjectionRequest, WorkerTimingStage,
+};
+use prisena_model::document::DocumentOverviewV1;
+use prisena_plugin_sdk::document_support::{
+    encode_document_page, encode_open_document, encode_outline_children,
+};
+use prisena_plugin_sdk::local_table::{FrozenTableInput, TableInputCapture, TableInputLimits};
+use prisena_plugin_sdk::plugin::PluginSessions;
+use prisena_plugin_sdk::plugin_support::decode;
+use prisena_plugin_sdk::session_admission::SessionAdmission;
+use prisena_plugin_sdk::session_store::SessionStore;
+use serde::Deserialize;
+
+use declaration::DeltaFunctions;
+#[path = "declaration.generated.rs"]
+mod declaration;
+mod document;
+mod input;
+pub use declaration::{MANIFEST, create};
+
+const MIB: u64 = 1024 * 1024;
+const SEMANTIC_WORKING: u64 = 64 * MIB;
+const TRANSIENT_WORKING: u64 = 8 * MIB;
+const RETAINED_CEILING: u64 = 64 * MIB;
+const WARNING: &str = "Local JSON metadata only: complete bounded JSON action replay from Version 0. Checkpoint, data-file, deletion-vector and CDF payloads are not read; Preview and Query are not admitted.";
+
+pub(crate) struct DeltaAdapter {
+    sessions: SessionStore<DeltaSession>,
+}
+struct DeltaSession {
+    source_reference: String,
+    source: FrozenTableInput,
+    inspection: DeltaInspection,
+}
+impl DeltaSession {
+    fn retained_audit(&self) -> Result<RetainedAudit, AdapterFailure> {
+        let mut audit = self.source.retained_audit();
+        let semantic = self.inspection.semantic_retained_allowance().map_err(|_| {
+            budget_failure(
+                "semantic-retention",
+                "Delta final semantic retention allowance overflowed.",
+            )
+        })?;
+        let shell = size_of::<Self>()
+            .checked_sub(size_of::<FrozenTableInput>() + size_of::<DeltaInspection>())
+            .ok_or_else(|| {
+                budget_failure(
+                    "session-retention",
+                    "Delta Session storage accounting overflowed.",
+                )
+            })?;
+        audit.retained_bytes = audit
+            .retained_bytes
+            .checked_add(semantic)
+            .and_then(|bytes| bytes.checked_add((shell + 2 * size_of::<usize>()) as u64))
+            .and_then(|bytes| bytes.checked_add(self.source_reference.capacity() as u64))
+            .ok_or_else(|| {
+                budget_failure(
+                    "session-retention",
+                    "Delta Session storage accounting overflowed.",
+                )
+            })?;
+        Ok(audit)
+    }
+}
+impl DeltaAdapter {
+    fn new(admission: Arc<SessionAdmission>) -> Self {
+        Self {
+            sessions: SessionStore::new(admission),
+        }
+    }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OpenRequest {}
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct WindowRequest {
+    #[serde(default)]
+    offset: u32,
+}
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct FilesRequest {
+    #[serde(default)]
+    offset: u32,
+    #[serde(default)]
+    file: Option<u32>,
+    #[serde(default)]
+    outline: bool,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum RawSection {
+    Schema,
+    Log,
+    Stats,
+}
+impl RawSection {
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Schema => "schema",
+            Self::Log => "log",
+            Self::Stats => "stats",
+        }
+    }
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RawRequest {
+    section: RawSection,
+    #[serde(default)]
+    offset: u32,
+    #[serde(default)]
+    file: Option<u32>,
+    #[serde(default)]
+    version: Option<u64>,
+}
+fn request<T: for<'de> Deserialize<'de>>(bytes: &[u8], subject: &str) -> Result<T, AdapterFailure> {
+    if bytes
+        .iter()
+        .find(|byte| !matches!(byte, b' ' | b'\r' | b'\n' | b'\t'))
+        != Some(&b'{')
+    {
+        return Err(AdapterFailure::new("privateSchemaMismatch", subject));
+    }
+    decode(bytes, subject)
+}
+fn result(private_result: Vec<u8>) -> AdapterResult {
+    AdapterResult {
+        private_result,
+        published_session_id: None,
+        query_run: None,
+        generation_result: None,
+    }
+}
+fn diagnostic(code: &str, subject: &str, message: &str) -> AdapterFailure {
+    AdapterFailure::new(code, subject).with_diagnostic(OperationDiagnosticV1::public_message(
+        OperationFailureStage::Execution,
+        message,
+    ))
+}
+fn budget_failure(subject: &str, message: &str) -> AdapterFailure {
+    diagnostic("deltaBudgetExceeded", subject, message)
+}
+fn capture_failure(error: CaptureFailure) -> AdapterFailure {
+    match error {
+        CaptureFailure::Canceled => AdapterFailure::canceled(),
+        CaptureFailure::DeadlineExceeded { .. } => {
+            AdapterFailure::new("openDeadlineExceeded", "delta")
+        }
+        error => budget_failure(
+            "capture",
+            &format!("Delta bounded capture could not complete: {error}"),
+        ),
+    }
+}
+fn leaf_failure(error: DeltaError<input::InputError>) -> AdapterFailure {
+    let error = match error.into_input_error() {
+        Ok(input) => return input.0,
+        Err(error) => error,
+    };
+    let (code, subject, message) = match &error {
+        DeltaError::Limit { .. } | DeltaError::InvalidBudget | DeltaError::Allocation => {
+            ("deltaBudgetExceeded", "metadata", error.to_string())
+        }
+        DeltaError::Json { scope, error } => {
+            let code = match error {
+                DeltaJsonError::Limit { .. }
+                | DeltaJsonError::Allocation { .. }
+                | DeltaJsonError::UnsupportedDepthLimit { .. } => "deltaBudgetExceeded",
+                _ => "deltaInvalidMetadata",
+            };
+            (code, *scope, error.to_string())
+        }
+        DeltaError::SourceChanged => return AdapterFailure::new("sourceChanged", "revision"),
+        DeltaError::CheckpointRequired { .. } => {
+            ("deltaUnsupported", "checkpoint", error.to_string())
+        }
+        DeltaError::UnsupportedAction { .. } => (
+            "deltaUnsupported",
+            "action",
+            "Delta log contains an action not admitted by this metadata-only slice.".into(),
+        ),
+        _ => ("deltaInvalidMetadata", "metadata", error.to_string()),
+    };
+    diagnostic(code, subject, &message)
+}
+
+impl DeltaFunctions for DeltaAdapter {
+    fn open(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        let _: OpenRequest = request(&job.private_request, "delta-open")?;
+        let source_started = Instant::now();
+        let authority = job
+            .source
+            .as_ref()
+            .filter(|source| {
+                !source.is_remote()
+                    && source.local_form() == Some(AdapterLocalSourceForm::TableRoot)
+            })
+            .ok_or_else(|| AdapterFailure::new("unsupportedSource", "delta-local-table-root"))?;
+        let root = authority
+            .local_table_root_path()
+            .ok_or_else(|| AdapterFailure::new("sourceUnavailable", "table-root"))?;
+        let owner = job
+            .owner
+            .window_id
+            .as_deref()
+            .ok_or_else(|| AdapterFailure::new("missingOwner", "window"))?;
+        let retained_limit = RETAINED_CEILING
+            .min(
+                job.read_policy
+                    .session_retained_mib
+                    .checked_mul(MIB)
+                    .ok_or_else(|| AdapterFailure::new("invalidReadPolicy", "retention"))?,
+            )
+            .min(self.sessions.retained_headroom(job.read_policy)?);
+        if retained_limit == 0 {
+            return Err(AdapterFailure::new("sessionRetentionLimit", "delta"));
+        }
+        let deadline_millis = job
+            .read_policy
+            .open_deadline_seconds
+            .checked_mul(1000)
+            .filter(|millis| *millis > 0)
+            .ok_or_else(|| AdapterFailure::new("invalidReadPolicy", "deadline"))?;
+        let budget = DeltaOpenBudget {
+            max_retained_bytes: retained_limit,
+            ..DeltaOpenBudget::default()
+        };
+        let raw_entries = budget
+            .max_log_entries
+            .checked_add(2)
+            .ok_or_else(|| budget_failure("log-entries", "Delta listing allowance overflowed."))?;
+        let max_members = budget.max_commits + 1;
+        let mut limits = TableInputLimits {
+            max_metadata_file_bytes: budget.max_commit_bytes as u64,
+            max_metadata_bytes: budget.max_source_bytes,
+            max_listings: 1,
+            max_raw_entries: raw_entries,
+            max_members,
+            max_descriptors: max_members + 5,
+            ..TableInputLimits::default()
+        };
+        limits.directory.raw_entries = raw_entries;
+        limits.directory.name_bytes = budget.max_name_bytes;
+        let capture_runtime = CaptureRuntime::new(
+            "delta-json-input-v1",
+            CaptureLimits {
+                retained_bytes: retained_limit,
+                accounted_high_water_bytes: retained_limit + SEMANTIC_WORKING + TRANSIENT_WORKING,
+                metadata_source_read_bytes: budget.max_source_bytes,
+                witnessed_subjects: (raw_entries + max_members) as u64,
+                provider_paths: (raw_entries + max_members) as u64,
+                opaque_handles: limits.max_descriptors as u64,
+                deadline_millis,
+                max_blocking_tasks: 1,
+                max_open_subjects: 1,
+            },
+        )
+        .map_err(capture_failure)?;
+        context.authorize_read_attempt()?;
+        let capture = TableInputCapture::new(authority.clone(), capture_runtime.clone(), limits)?;
+        let semantic_working = capture_runtime
+            .reserve(ResourceDelta::default().working_bytes(SEMANTIC_WORKING))
+            .map_err(capture_failure)?;
+        let mut input = input::NativeInput::new(
+            capture,
+            &context,
+            &capture_runtime,
+            root,
+            DeltaListingLimits {
+                max_entries: budget.max_log_entries,
+                max_name_bytes: budget.max_name_bytes,
+            },
+        );
+        context.report_timing(WorkerTimingStage::OpenSource, source_started.elapsed());
+        context.report_progress("capture", 0, None);
+        let read_started = Instant::now();
+        let inspection = prisena_delta::inspect(&mut input, &budget).map_err(leaf_failure)?;
+        context.admit_read_completion()?;
+        context.report_timing(WorkerTimingStage::OpenRead, read_started.elapsed());
+        let document_started = Instant::now();
+        let document_working = capture_runtime
+            .reserve(ResourceDelta::default().working_bytes(TRANSIENT_WORKING))
+            .map_err(capture_failure)?;
+        let id = format!("session-{}", job.job_id);
+        let overview = DocumentOverviewV1 {
+            session_id: id.clone(),
+            source_name: root
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "Delta table".into()),
+            source_path: root.display().to_string(),
+            source_revision: input.revision(inspection.version)?,
+            file_size: None,
+            modified_at: None,
+            warnings: vec![WARNING.into()],
+            query_columns: Vec::new(),
+            query_tables: Vec::new(),
+        };
+        let private_result =
+            encode_open_document(overview.clone(), document::open(&inspection, &overview))?;
+        drop(overview);
+        if private_result.len() as u64 > job.result_policy.payload_bytes {
+            return Err(AdapterFailure::new("resultTooLarge", "delta-document"));
+        }
+        // Encode retained evidence first; ALL discovery and required inputs must
+        // still agree at the final native fence before any Session can publish.
+        let source = input.finish()?;
+        let session = DeltaSession {
+            source_reference: authority.source_reference().to_owned(),
+            source,
+            inspection,
+        };
+        let audit = session.retained_audit()?;
+        let source_audit = session.source.retained_audit();
+        let semantic = audit
+            .retained_bytes
+            .checked_sub(source_audit.retained_bytes)
+            .ok_or_else(|| {
+                budget_failure("retention", "Delta final arena allowance overflowed.")
+            })?;
+        capture_runtime
+            .reserve(ResourceDelta::default().retained_bytes(semantic))
+            .map_err(capture_failure)?
+            .commit()
+            .map_err(capture_failure)?;
+        drop(document_working);
+        drop(semantic_working);
+        capture_runtime.seal(audit).map_err(capture_failure)?;
+        capture_runtime.check_live().map_err(capture_failure)?;
+        context.admit_read_completion()?;
+        self.sessions
+            .publish(&id, owner, audit.retained_bytes, job.read_policy, session)?;
+        context.report_timing(WorkerTimingStage::OpenDocument, document_started.elapsed());
+        context.report_progress("publish", 1, Some(1));
+        Ok(AdapterResult {
+            private_result,
+            published_session_id: Some(id),
+            query_run: None,
+            generation_result: None,
+        })
+    }
+    fn schema(
+        &self,
+        projection: RetainedProjectionRequest,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        let own: WindowRequest = request(&projection.private_request, "delta-schema")?;
+        let session = self.sessions.get(&projection.session_id, "delta-schema")?;
+        Ok(result(encode_document_page(document::schema(
+            &session.inspection,
+            own.offset,
+        )?)?))
+    }
+    fn history(
+        &self,
+        projection: RetainedProjectionRequest,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        let own: WindowRequest = request(&projection.private_request, "delta-history")?;
+        let session = self.sessions.get(&projection.session_id, "delta-history")?;
+        Ok(result(encode_document_page(document::history(
+            &session.inspection,
+            own.offset,
+        )?)?))
+    }
+    fn metadata(
+        &self,
+        projection: RetainedProjectionRequest,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        let own: WindowRequest = request(&projection.private_request, "delta-metadata")?;
+        let session = self
+            .sessions
+            .get(&projection.session_id, "delta-metadata")?;
+        Ok(result(encode_document_page(document::metadata(
+            &session.inspection,
+            own.offset,
+        )?)?))
+    }
+    fn files(
+        &self,
+        projection: RetainedProjectionRequest,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        let own: FilesRequest = request(&projection.private_request, "delta-files")?;
+        let session = self.sessions.get(&projection.session_id, "delta-files")?;
+        if own.outline {
+            if own.file.is_some() {
+                return Err(AdapterFailure::new("invalidRequest", "delta-files"));
+            }
+            let (nodes, more) = document::file_outline(&session.inspection, own.offset)?;
+            return Ok(result(encode_outline_children(nodes, more)?));
+        }
+        let page = match own.file {
+            Some(file) if own.offset == 0 => document::file(&session.inspection, file)?,
+            Some(_) => return Err(AdapterFailure::new("invalidRequest", "delta-file")),
+            None => document::files(&session.inspection, own.offset)?,
+        };
+        Ok(result(encode_document_page(page)?))
+    }
+    fn raw(&self, projection: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure> {
+        let own: RawRequest = request(&projection.private_request, "delta-raw")?;
+        let session = self.sessions.get(&projection.session_id, "delta-raw")?;
+        Ok(result(encode_document_page(document::raw(
+            &session.inspection,
+            own.section.name(),
+            own.offset,
+            own.file,
+            own.version,
+        )?)?))
+    }
+}
+impl PluginSessions for DeltaAdapter {
+    fn release_session(&self, session_id: &str) {
+        self.sessions.release_session(session_id);
+    }
+    fn release_owner(&self, owner: &OwnerReference) {
+        self.sessions.release_owner(owner);
+    }
+}
+
+#[cfg(test)]
+mod tests;

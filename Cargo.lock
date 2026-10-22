@@ -4392,6 +4392,7 @@ dependencies = [
  "prisena-model",
  "prisena-plugin-avro",
  "prisena-plugin-csv",
+ "prisena-plugin-delta",
  "prisena-plugin-orc",
  "prisena-plugin-parquet",
  "prisena-plugin-sdk",
@@ -4402,6 +4403,15 @@ dependencies = [
  "sha2 0.10.9",
  "tokio",
  "url",
+]
+
+[[package]]
+name = "prisena-delta"
+version = "0.1.0"
+dependencies = [
+ "prisena-json",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -4557,6 +4567,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "prisena-plugin-delta"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "prisena-capture",
+ "prisena-delta",
+ "prisena-format-plugin-contract",
+ "prisena-format-worker-runtime",
+ "prisena-model",
+ "prisena-plugin-sdk",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+]
+
+[[package]]
 name = "prisena-plugin-orc"
 version = "0.1.0"
 dependencies = [
@@ -4617,6 +4644,7 @@ dependencies = [
  "futures-util",
  "http",
  "object_store",
+ "prisena-capture",
  "prisena-format-plugin-contract",
  "prisena-format-worker-runtime",
  "prisena-model",

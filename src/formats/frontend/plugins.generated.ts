@@ -7,12 +7,14 @@ import {
   PLUGIN_SELECTED_CSV,
   PLUGIN_SELECTED_ORC,
   PLUGIN_SELECTED_AVRO,
+  PLUGIN_SELECTED_DELTA,
 } from "../../buildSelection";
 import {
   PLUGIN_MANIFEST_PARQUET,
   PLUGIN_MANIFEST_CSV,
   PLUGIN_MANIFEST_ORC,
   PLUGIN_MANIFEST_AVRO,
+  PLUGIN_MANIFEST_DELTA,
 } from "./manifests.generated";
 import { pluginDeclaration, type CompiledPlugin } from "./pluginCapabilities";
 import { defineDocumentPlugin } from "./documentPlugin";
@@ -38,5 +40,8 @@ export const BUNDLED_PLUGINS: readonly CompiledPlugin[] = Object.freeze([
   )] : []),
   ...(PLUGIN_SELECTED_AVRO ? [defineDocumentPlugin(
     pluginDeclaration(PLUGIN_MANIFEST_AVRO, BUILD_QUERY, BUILD_GENERATE),
+  )] : []),
+  ...(PLUGIN_SELECTED_DELTA ? [defineDocumentPlugin(
+    pluginDeclaration(PLUGIN_MANIFEST_DELTA, BUILD_QUERY, BUILD_GENERATE),
   )] : []),
 ]);
