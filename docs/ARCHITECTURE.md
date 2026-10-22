@@ -129,7 +129,7 @@ for authoring, generation and check instructions.
 The Cargo workspace root is the repository root:
 `prisena-model` (shared pure contracts), `prisena-json` (bounded JSON
 preflight), `prisena-parquet` (Parquet evidence/readers), `prisena-parquet-admission`
-(shared bounded Page-header protocol and Compact footer-shape preflight),
+(shared bounded protocols and an optional checked physical memory reader),
 `prisena-query` (DataFusion execution), `prisena-generator`
 (TPC-H rows and the Parquet writer), `prisena-capture`/`prisena-csv` (bounded
 capture and CSV reading for the development `csv` plugin), `prisena-orc`
@@ -244,6 +244,28 @@ In particular, later handoffs must resolve the published reader's unknown
 collection-boolean skip difference before invoking that reader. Exact limits,
 statistics and deferred admission gates belong to the
 [helper guide](../crates/prisena-parquet-admission/README.md).
+
+The helper's optional `physical` feature adds a source-free `prepare` /
+`visit_batches` boundary. The closed footer profile rejects unknown fields
+before typed construction; borrowed capture proves flattened schema, amplified
+paths and complete chunk extents under reservations. Its strict header and
+payload passes validate levels, dictionaries and expanded output; cross-column
+Map/Struct coherence precedes Arrow construction. Only checked Page buffers
+enter the public FileReader/RowGroupReader-to-Arrow route, with no serialized
+reader, schema hint or file fallback. The default protocol-only caller keeps
+its existing behavior and lightweight dependency closure.
+
+The current control owns a shared ledger; metadata/capture, scanning and Arrow
+scopes reserve before construction and overlap under one ceiling. Prepared
+metadata borrows immutable input and holds a permit, without retaining a Job
+control. Each visit is fresh, drains a Row Group before advancing and preserves
+original control/visitor failures. The caller accounts retained buffer clones
+and semantic copies and supplies the source Revision fences; this memory helper
+performs no filesystem delivery or source-identity acquisition. Its exact
+subset, atomic-unit limits and policy counters belong to the helper guide.
+No application table adapter calls this feature yet: checkpoint recipe/replay
+and native acceptance remain P3b-3, and Delta/Iceberg row providers remain later
+stages of the table migration.
 
 ## Types across the WebView boundary
 

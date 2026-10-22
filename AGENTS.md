@@ -42,7 +42,7 @@ build contracts; consult the ledger when reviewing that migration.
   `prisena-model` (pure contracts), `prisena-json` (bounded JSON preflight),
   `prisena-parquet` (Parquet evidence/readers),
   `prisena-parquet-admission` (shared bounded Page-header protocol and
-  table-metadata footer-shape preflight),
+  table-metadata footer preflight and optional checked memory reader),
   `prisena-query` (DataFusion execution), `prisena-generator` (TPC-H rows and
   the Parquet writer), `prisena-orc` (bounded ORC metadata/checked rows),
   `prisena-avro` (bounded OCF capture/checked rows),
@@ -90,6 +90,10 @@ build contracts; consult the ledger when reviewing that migration.
   Callability, read the matching section of `docs/PLUGINS.md`; for build
   selection and the build identity, read `docs/BUILD.md`. The five former
   `FORMAT_PLUGIN_*` guides are archived under `docs/research/` as history.
+- **Parquet physical helper:** before changing its footer/physical preparation,
+  Page/payload/Arrow handoff or budgets, read the
+  [helper guide](crates/prisena-parquet-admission/README.md) and run both feature
+  modes. Application checkpoint integration remains a separate table-plan gate.
 - **Checked readers:** ADR-0186 and ADR-0187 select inventoried snapshots of
   `orc-rust` and `arrow-avro` through root Cargo patches. Preserve their complete
   source inventories, exact patches and upstream manifests/licenses; run

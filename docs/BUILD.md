@@ -40,6 +40,14 @@ inspection facade and field recorder. Its footer preflight is a separate
 protocol/count prerequisite; it enables no checkpoint or new row decoding.
 The engine cohort, root lock and native permissions remain unchanged.
 
+The helper's opt-in `physical` feature uses the same locked Parquet/Arrow
+59.3 cohort and existing bytes/CRC/Snappy packages. It selects no experimental
+feature or source patch and is not yet enabled by an application plugin. Run
+both helper feature modes when changing that interface; commands, exact
+subset and resource contracts are in its
+[guide](../crates/prisena-parquet-admission/README.md#physical-verification).
+Pure-helper tests establish no native checkpoint acceptance.
+
 [ADR-0186](decisions/0186-adopt-an-inventoried-checked-orc-reader.md) selects
 the inventoried `third_party/orc-rust` snapshot through the root Cargo patch.
 The application lock preserves the published DataFusion/Arrow cohort and all

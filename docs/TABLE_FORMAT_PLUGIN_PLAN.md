@@ -29,7 +29,7 @@ when a dependency, authority change or decoder warrants separate review.
 | P0 | Scope decision, this plan and current-document routing | Facts, links, immutable ADR bodies, independent review, diff check | Merged [#693](https://github.com/prisena/prisena/pull/693) |
 | P1 | Independent exact-cohort dependency and semantic probes for both formats; historical local feature inventory | Locked tests and strict Clippy; DF55.1/Arrow59.3 graph; real snapshot/deletion/mapping tests; rejected capabilities recorded; application manifests unchanged | Merged [#694](https://github.com/prisena/prisena/pull/694) |
 | P2 | Generic directory recognition, bounded descriptor-relative member discovery, truthful table summary and confined source-access proof | Generated contracts; no-follow/traversal/FIFO/overflow/cancellation tests; real spawned confined Worker; all affected automated gates and native smoke | P2a merged in [#695](https://github.com/prisena/prisena/pull/695); P2b–d merged in [#696](https://github.com/prisena/prisena/pull/696) as `3a60446e`; actual table workflows remain P3/P5 gates |
-| P3 | Delta bounded log/checkpoint capture, immutable Version evidence, metadata-only generic plugin and development selection | Replay/extent/path/budget/source-change tests; paged Documents and real recordings; native Open/navigation | P3a merged [#698](https://github.com/prisena/prisena/pull/698) as `14099275`, tested source `00168e0e`; P3b-1 [#699](https://github.com/prisena/prisena/pull/699) verified, exact-head merge pending; checkpoint admission remains required |
+| P3 | Delta bounded log/checkpoint capture, immutable Version evidence, metadata-only generic plugin and development selection | Replay/extent/path/budget/source-change tests; paged Documents and real recordings; native Open/navigation | P3a merged [#698](https://github.com/prisena/prisena/pull/698) as `14099275`, tested source `00168e0e`; P3b-1 merged [#699](https://github.com/prisena/prisena/pull/699) as `15158676`; P3b-2 checked physical helper verified in [#700](https://github.com/prisena/prisena/pull/700); checkpoint integration remains required |
 | P4 | Delta snapshot-correct Preview and Query, admitted local detail capabilities | Add/Remove, checkpoints, deletion vectors, mapping, partitions/schema evolution, fresh scans, SQL guard, exact Results/Plan/Profile, cancellation and revision fences; native smoke | Planned |
 | P5 | Iceberg bounded metadata/manifest capture, immutable Snapshot evidence, metadata-only generic plugin and selection | Snapshot/schema/spec IDs, manifests/entries/statuses, metrics/deletes/path/budget tests; real recordings and native Open/navigation | Planned |
 | P6 | Iceberg snapshot-correct Preview and Query | Position/equality deletes and sequence rules, field IDs/schema evolution, partitions, repeated scans; exact Results/Plan/Profile, SQL guard, cancellation/revision fences; native smoke | Planned |
@@ -505,3 +505,50 @@ or mark this goal complete while a required native gate remains outstanding.
   strict Clippy, including the Avro assertion regressions in their feature
   modes. Both independent review axes have no remaining actionable finding;
   exact-head merge remains pending at this ledger entry.
+
+- P3b-1 merged as `15158676dc5c9c1870d91eb13dd81bdf6bd18694` in
+  [#699](https://github.com/prisena/prisena/pull/699); its tree matches the
+  reviewed `5c1f7d08` publication head. P3b-2 begins from that verified main.
+
+### P3b-2 — checked physical Parquet helper
+
+- Extends the same crate behind explicit `physical`; the default Header/footer
+  surface stays lightweight. Published Parquet/Arrow 59.3, bytes/CRC and Snappy
+  dependencies already exist in the root lock; only dependency edges change.
+  No experimental feature, new Variant dependency or source patch is selected.
+- Strict two-pass footer capture, flattened schema/path/extent proof and
+  constructor reservations precede metadata construction. Selected complete
+  Page payloads, levels, dictionary indices/expansion and cross-column
+  Map/Struct coherence precede public checked-Page-to-Arrow handoff.
+- This is a pure memory helper with unit acceptance, not a Delta Open route.
+  Checkpoint instance/sidecar closure, replay, Version identity and actual native
+  checkpoint acceptance remain P3b-3; table Preview/Query remain P4/P6.
+- Initial joint tests found and fixed the historical absent dictionary-offset
+  layout, while explicitly selecting the intended PLAIN fallback in V2 writer
+  fixtures. Preparation now shares one cumulative work budget. The helper has
+  70 passing tests and strict Clippy with `physical`; the 13/5/7-row immutable
+  checkpoint/sidecar samples match the trusted reader. Default mode has 28
+  passing tests/Clippy. Independent decoder source audit found no actionable
+  issue; its suggested 512-column dictionary allocation stress test passes.
+  Initial Standards and Spec reviews each found the same decoded-byte counter
+  mismatch: Page headers were omitted. The implementation now counts every
+  consumed header with decoded payloads before allocation; single-page,
+  dictionary/multi-page and cross-Row-Group exact/one-smaller regressions pass.
+  Standards and Spec rechecks each have zero remaining actionable findings.
+- Final implementation source `5a1986f7d8bfc2ca4f7090e86fcff4ff2c2baecf`
+  in [#700](https://github.com/prisena/prisena/pull/700) passes Rust format,
+  1,271 workspace tests (24 ignored) and strict workspace Clippy with
+  `--features prisena-parquet-admission/physical`. Workspace feature unification
+  exposed one empty-array assertion inference ambiguity; using `is_empty()`
+  preserves the regression and the complete rerun passes. Wire remains at
+  98 current schemas and two matching generated outputs.
+- The complete Worker gate passes all 22 feature selections and their strict
+  Clippy checks, SDK/native-plugin/isolated-writer modes and graph gates.
+  Frontend verification passes 2,390 Bun tests, build, all 13 selection bundles,
+  plugin/mark generation, import-boundary tests and the engine-free Host gate.
+  Icon compilation requires the native Xcode service outside the filesystem
+  sandbox; the complete frontend rerun in that environment passes. All 661
+  external Cargo package/version/source/checksum identities are unchanged.
+- No application selection enables this optional physical helper, and no new
+  native checkpoint acceptance is claimed. P3b-3 must integrate and natively
+  verify the complete checkpoint/sidecar/JSON-tail recipe before P3 is complete.

@@ -1,9 +1,10 @@
-# Bounded Parquet protocol primitives (P3b-1)
+# Bounded Parquet protocols and selected physical reading
 
 This source-neutral crate owns the shared Page-header protocol and a separate
 Compact footer-shape/count preflight. It owns no path, descriptor, source grant,
-Job runtime, Session, DataFusion provider or presentation. It enables no
-checkpoint or new row decoder. [ADR-0192](../../docs/decisions/0192-share-bounded-parquet-protocol-primitives.md)
+Job runtime, Session, DataFusion provider or presentation. The default feature
+set stays protocol-only; the optional physical helper below is not yet an
+application checkpoint or row route. [ADR-0192](../../docs/decisions/0192-share-bounded-parquet-protocol-primitives.md)
 refines ADR-0161's parser location while preserving its source and bounds.
 
 ## Existing Page-header protocol
@@ -77,7 +78,7 @@ Thrift IDL or the header parser's format schema. The
 [independent source audit](../../docs/research/parquet-footer-schema-20261022.md)
 records the exact field/source inventory and compatibility limits.
 
-## Passing is not metadata or row admission
+## Standalone footer preflight is not metadata or row admission
 
 This preflight is a protocol prerequisite. It invokes no upstream untrusted
 metadata builder. Wire depth does not bound a flattened schema's logical depth;
@@ -109,3 +110,143 @@ checkpoint footer bytes. Malformed inputs go only through the preflight. Local
 allocation probes cover valid and huge-declaration refusal paths; their zero
 heap result applies to the synchronous scanner call, not upstream construction,
 callback behavior, the process or RSS.
+
+
+## Optional checked physical reader (P3b-2)
+
+The explicit physical Cargo feature adds physical::prepare,
+PreparedParquet::schema and PreparedParquet::visit_batches. No application
+plugin calls it yet. Checkpoint instance/sidecar closure, Delta replay and native
+Open remain P3b-3; table Preview/Query and provider adoption remain P4/P6.
+
+The caller supplies immutable bytes and a PhysicalControl over its current
+shared working ledger. A prepared object borrows those bytes and retains a
+metadata permit; it stores no path, FD, Job runtime or cancellation callback.
+Each visit uses its supplied current control and fresh Page/decoder state.
+Original control and visitor errors survive through into_interrupted.
+
+Preparation checks PAR1 framing and a closed-profile pass of the same Compact
+walker before allocating a borrowed schema/count/extent capture. Unknown
+footer fields, external ColumnChunk paths, crypto and geo statistics are refused.
+Flattened topology, repetition, primitive/logical consistency, sibling names and
+field IDs, complete leaf paths, row/column totals and non-overlapping in-file
+chunk ranges are checked before published metadata/SchemaDescriptor construction.
+Encoding/column/size statistics are skipped; embedded Arrow schema metadata
+never directs construction.
+
+Selected complete chunks then pass a strict known Page-header prefix check,
+the existing bounded raw decoder, CRC checks, exact stored/decoded extents and
+payload validation. Snappy uses the already locked public snap raw API: declared
+output length is checked before allocation, and actual output must match exactly.
+This uses no private compression API, experimental feature or new Variant package.
+
+The initial value subset is BOOLEAN, signed INT32/INT64 and binary/UTF-8
+BYTE_ARRAY; PLAIN, PLAIN_DICTIONARY/RLE_DICTIONARY and BOOLEAN-only RLE.
+A dictionary Page's PLAIN_DICTIONARY header is its admitted PLAIN payload alias.
+Nonzero levels use RLE/hybrid streams; an unused zero-maximum level may retain
+RLE or BIT_PACKED as its tag. GZIP/Brotli/ZSTD/LZ4, DELTA encodings, byte-stream
+split, selected INT96/fixed/decimal/extension/view types, legacy list forms and
+nested repetition are unadmitted. The existing Parquet product retains its own
+independent codec/type scope.
+
+Optional Structs and canonical scalar Lists/UTF-8 key-value Maps are supported
+with at most one repeated ancestor. MAP key/value projection must be complete.
+Before Arrow, sibling Struct presence and Map row/entry traces must agree;
+null/empty containers and null values remain distinct. Each data Page must
+start on a record boundary. PLAIN lengths/UTF-8, levels, dictionary order,
+prefixes/indices, padding and expanded binary output are checked before their
+published value reader runs.
+
+Private public-trait FileReader/RowGroupReader adapters contain only checked
+Page buffers. Parquet's existing Arc<dyn FileReader> implementation supplies
+RowGroups. Raw row/column methods explicitly refuse; there is no ChunkReader,
+serialized reader or file fallback. Each internal metadata view contains one
+real selected Row Group and its row count, with the validated shared schema.
+FieldLevels uses no Arrow hint. Only then does try_new_with_row_groups produce
+bounded batches.
+
+A legacy absent dictionary_page_offset is accepted only when the first
+observed Page at the chunk start is its sole dictionary; the first Data Page
+must follow that validated dictionary exactly. Explicit dictionary/Data Page
+offsets remain exact. The source declaration and observed layout remain
+distinct facts; the helper does not fabricate a declared offset.
+
+### Physical ceilings and ownership
+
+Every field may be narrowed. Individual axis ceilings do not promise their
+cross-product fits: construction/read scopes must also fit one joint working
+ceiling before allocation. The inherited footer ceilings above remain in force.
+
+| Axis | Shipped ceiling |
+| --- | --- |
+| Immutable member / footer body | 8 MiB / 256 KiB |
+| Schema nodes / logical depth (root zero) / leaves | 2048 / 32 / 512 |
+| Schema name / aggregate leaf path bytes / components | 1024 B / 4 MiB / 16384 |
+| Root rows / Row Groups / all declared column values | 16384 / 32 / 262144 |
+| Selected physical levels across all Row Groups | 262144 |
+| Selected Pages / header bytes | 4096 / 64 KiB |
+| One stored or decoded Page payload | 2 MiB |
+| Dictionary entries / dictionary bytes | 16384 / 8 MiB |
+| One scalar / expanded binary bytes | 64 KiB / 32 MiB |
+| Aggregate decoded bytes, including Page headers | 32 MiB |
+| Physical values per repeated row / batch rows | 4096 / 256 |
+| Charged work per preparation or visit | 64 Mi steps |
+| Joint helper working reservation | 64 MiB |
+
+The source buffer belongs to the caller and is counted once by its capture
+ledger. Preparation reserves capture and metadata construction before creating
+them. Its two footer passes, semantic loops, bounded constructor and final
+verification share a cumulative work policy. Each footer pass is clamped to
+the remaining work before it runs. Visits likewise keep one cumulative work
+account across projection, all selected chunks/Row Groups and Arrow units.
+
+Visits reserve projection/Page plans and scanning storage before collecting
+them. After payload preflight observes actual dictionary expansion, another
+Arrow permit precedes FieldLevels, selection-view metadata, decoders and batches.
+Held metadata, scanning and Arrow permits fit the single working ceiling.
+Actual owned capacities are checked against those prior allowances. Each Row
+Group drains before the next; Page/decoded/dictionary/expansion/work totals
+remain cumulative across the file.
+
+The visitor is trusted application code: semantic copies use the same ledger,
+and any retained Arrow buffer clones need a covering permit. A borrowed
+RecordBatch does not prevent Arc cloning. Helper reservations cover no arbitrary
+caller allocations. The read-stat peak is the conservative held metadata/read
+policy; already-drained preparation scratch, caller copies, allocator internals
+and RSS are separate.
+
+Scanner checkpoints use charged steps or bounded byte quanta. Snappy, published
+metadata/schema construction and an Arrow batch are bounded atomic units with
+checks before/after. No hard mid-codec/mid-Arrow interrupt or syscall-latency
+guarantee is claimed. Deadline/cancellation errors never become unsupported
+features or successful partial reads.
+
+PhysicalReadStats gives observed rows/batches/Page/level/byte counts. Reads are
+of captured memory, not new filesystem delivery. Charged work means policy
+units, not measured CPU instructions; reservation bounds do not mean RSS.
+
+### Physical verification
+
+Independent hostile payloads and trusted V1/V2 writer fixtures exercise plain/
+dictionary, Snappy/uncompressed, optional Struct and null/empty Map/List values.
+Real individually valid columns with contradictory Map/Struct levels refuse
+before a test-only Arrow handoff sentinel. Three immutable P1 checkpoint/sidecar
+fixtures (13/5/7 rows) match the published reader row by row; only these trusted
+bytes reach that reference constructor.
+
+Tests cancel at every observed checkpoint, preserve visitor/shared-ledger
+failures, drain permits and check cumulative cross-Row-Group caps. A test-only
+System allocator counts requested Layout sizes, conservatively overlapping
+old/new realloc blocks. New owners drain inside the measured closure; this is
+tested synchronous allocation accounting, not process memory. Stress cases
+include a small dictionary input expanding to 2 MiB of text and 512 flat
+dictionary columns whose decoders each have fixed internal storage.
+
+Run both modes: a default workspace check alone does not enable physical.
+
+~~~sh
+cargo test -p prisena-parquet-admission --locked --no-default-features
+cargo clippy -p prisena-parquet-admission --all-targets --locked --no-default-features -- -D warnings
+cargo test -p prisena-parquet-admission --locked --features physical
+cargo clippy -p prisena-parquet-admission --all-targets --locked --features physical -- -D warnings
+~~~
