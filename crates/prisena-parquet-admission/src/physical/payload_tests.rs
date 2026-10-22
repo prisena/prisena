@@ -45,7 +45,7 @@ fn hybrid_exact_counts_zero_width_and_only_last_bitpack_padding() {
     assert_eq!(walk(&[6, 1], 1, 3).unwrap(), [1, 1, 1]);
     assert_eq!(walk(&[3, 0b101], 1, 3).unwrap(), [1, 0, 1]);
     assert_eq!(walk(&[6], 0, 3).unwrap(), [0, 0, 0]);
-    assert_eq!(walk(&[], 0, 0).unwrap(), []);
+    assert!(walk(&[], 0, 0).unwrap().is_empty());
     for (bytes, width, n) in [
         (&[0][..], 1, 1),
         (&[1], 1, 1),
