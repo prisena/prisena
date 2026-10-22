@@ -1,7 +1,7 @@
 # ADR-0194: Inventory Delta provider read-context source
 
 - **Date:** 2026-10-22
-- **Status:** Proposed; independent checks and review pending.
+- **Status:** Accepted; excluded source proof only.
 - **Scope:** Excluded P4a source/harness proof under ADR-0188. A root Cargo patch,
   application adoption, application Rust-floor change and row capability require
   a later decision.

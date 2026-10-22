@@ -23,8 +23,11 @@ revision/drain remain later P4 gates.
 
 The lock preserves all 433 other P1 registry identities, changes core to the
 inventoried local source and adds this local harness package. The actual-lock
-cohort verifier and locked offline library/test compilation pass. Final tests
-and strict Clippy are in progress; no native acceptance is claimed.
+cohort verifier, locked offline 31-test suite (nine baseline/22 new), strict
+all-target harness Clippy and format checks pass at clean source 2d9026e7.
+The [proof record](../../../docs/research/delta-provider-read-context-proof-20261022.md)
+labels actual facade/blocking ownership experiments and remaining production
+admission/drain gates; no native acceptance is claimed.
 No Cargo profile overrides are selected here.
 
 Run from the repository root with the locked packages cached:

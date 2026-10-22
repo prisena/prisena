@@ -69,9 +69,25 @@ Run from the repository root:
     cargo fmt --manifest-path third_party/deltalake-core/checks/Cargo.toml -- --check
     cargo clippy --manifest-path third_party/deltalake-core/checks/Cargo.toml --all-targets --locked --offline -j 2 -- -D warnings
 
+
+Check the eight changed/new source files without reformatting immutable
+upstream children:
+
+    rustfmt --edition 2024 --check --config skip_children=true \
+      third_party/deltalake-core/src/delta_datafusion/mod.rs \
+      third_party/deltalake-core/src/delta_datafusion/read_context.rs \
+      third_party/deltalake-core/src/delta_datafusion/table_provider.rs \
+      third_party/deltalake-core/src/delta_datafusion/table_provider/next/mod.rs \
+      third_party/deltalake-core/src/delta_datafusion/table_provider/next/scan/exec.rs \
+      third_party/deltalake-core/src/delta_datafusion/table_provider/next/scan/mod.rs \
+      third_party/deltalake-core/src/delta_datafusion/table_provider/next/scan/replay.rs \
+      third_party/deltalake-core/src/delta_datafusion/table_provider/next/scan/runtime_filter.rs
+
 The independent manifest uses ordinary Cargo profiles and its own target/.
-Its source and cohort verifiers are separate gates. Tests/validation are
-being completed before this source decision is published. The path dependency
+Its source and cohort verifiers are separate gates. At clean implementation
+2d9026e7, all 31 tests, strict harness Clippy, harness/source format and the
+source/cohort gates pass. The [source-bound proof](../../docs/research/delta-provider-read-context-proof-20261022.md)
+records actual producers, limits and corrected test assumptions. The path dependency
 retains eight compiler warnings in untouched upstream code; the macOS test
 linker also reports its large __eh_frame warning, and proc-macro-error2 2.0.1
 has a future-incompatibility notice. These are disclosed separately from the
