@@ -4538,8 +4538,13 @@ dependencies = [
 name = "prisena-parquet-admission"
 version = "0.1.0"
 dependencies = [
+ "arrow-array",
+ "arrow-schema",
+ "bytes",
+ "crc32fast",
  "parquet",
  "polars-parquet-format",
+ "snap",
 ]
 
 [[package]]

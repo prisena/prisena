@@ -5,6 +5,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add an opt-in checked physical Parquet memory reader for table checkpoint
+  prerequisites: resource admission before constructors, strict Page/payload
+  preflight and Map/Struct alignment before Arrow batches. Supported codecs,
+  types and limits are explicit; no application plugin calls it yet. The
+  default Parquet product and Delta JSON-only scope stay unchanged.
+
 - Share the existing bounded Parquet Page-header protocol and add a separate
   zero-tree Compact footer-shape/count preflight as checkpoint prerequisites
   (ADR-0192). Parquet keeps its private inspection/field recorder and existing

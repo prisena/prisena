@@ -65,6 +65,16 @@ fn parse_shape(schema: NodeKind, body: &[u8]) -> Result<FooterStats, FooterError
         limits: &limits,
         checkpoint: || Ok(()),
         next_check: CHECKPOINT_STEPS,
+        #[cfg(feature = "physical")]
+        strict: false,
+        #[cfg(feature = "physical")]
+        capture: None,
+        #[cfg(feature = "physical")]
+        field_owner: NodeKind::Unknown,
+        #[cfg(feature = "physical")]
+        field_id: 0,
+        #[cfg(feature = "physical")]
+        field_boolean: false,
         stats: FooterStats::default(),
     };
     p.structure(schema, 0)?;

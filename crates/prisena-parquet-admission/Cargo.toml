@@ -1,11 +1,21 @@
 [package]
 name = "prisena-parquet-admission"
 version = "0.1.0"
-description = "Bounded Parquet protocol and footer-shape preflight primitives"
+description = "Bounded Parquet protocols and checked physical row primitives"
 edition = "2024"
 rust-version = "1.94"
 
+[features]
+default = []
+physical = ["dep:arrow-array", "dep:arrow-schema", "dep:bytes", "dep:crc32fast", "dep:parquet", "dep:snap"]
+
 [dependencies]
+arrow-array = { workspace = true, optional = true }
+arrow-schema = { workspace = true, optional = true }
+bytes = { version = "=1.12.1", optional = true }
+crc32fast = { version = "=1.5.0", optional = true }
+snap = { version = "=1.1.2", optional = true }
+parquet = { workspace = true, optional = true }
 polars-parquet-format = { version = "=0.1.0", default-features = false }
 
 [dev-dependencies]

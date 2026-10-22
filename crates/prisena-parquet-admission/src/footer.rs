@@ -7,6 +7,12 @@
 
 use std::fmt;
 
+#[cfg(feature = "physical")]
+#[path = "footer_capture.rs"]
+mod capture;
+#[cfg(feature = "physical")]
+pub(crate) use capture::{Capture as FooterCapture, ChunkRecord, RowRecord, SchemaRecord};
+
 const HARD_DEPTH: usize = 32;
 const HARD_FIELDS_PER_STRUCT: usize = 128;
 const CHECKPOINT_STEPS: usize = 1024;
@@ -119,6 +125,8 @@ pub enum FooterSyntax {
     InvalidUtf8,
     InvalidUnion,
     NonEmptyMarker,
+    /// The physical-only closed profile refuses this otherwise bounded field.
+    UnadmittedField,
 }
 
 /// Offsets and fixed classifications only; no source excerpts or allocations.
@@ -176,6 +184,16 @@ pub fn preflight_footer<E>(
         limits,
         checkpoint,
         next_check: CHECKPOINT_STEPS,
+        #[cfg(feature = "physical")]
+        strict: false,
+        #[cfg(feature = "physical")]
+        capture: None,
+        #[cfg(feature = "physical")]
+        field_owner: NodeKind::Unknown,
+        #[cfg(feature = "physical")]
+        field_id: 0,
+        #[cfg(feature = "physical")]
+        field_boolean: false,
         stats: FooterStats {
             input_bytes: bytes.len(),
             ..FooterStats::default()
@@ -257,6 +275,14 @@ enum NodeKind {
     Aes,
     ColumnCrypto,
     ColumnKey,
+    #[cfg(feature = "physical")]
+    PageHeader,
+    #[cfg(feature = "physical")]
+    DataPage,
+    #[cfg(feature = "physical")]
+    DataPageV2,
+    #[cfg(feature = "physical")]
+    DictionaryPage,
 }
 #[derive(Clone, Copy)]
 enum Element {
@@ -311,6 +337,14 @@ impl NodeKind {
             Self::KeyValue | Self::ColumnKey => bits(&[1]),
             Self::BoundingBox => bits(&[1, 2, 3, 4]),
             Self::Decimal | Self::Timestamp | Self::Integer => bits(&[1, 2]),
+            #[cfg(feature = "physical")]
+            Self::PageHeader => bits(&[1, 2, 3]),
+            #[cfg(feature = "physical")]
+            Self::DataPage => bits(&[1, 2, 3, 4]),
+            #[cfg(feature = "physical")]
+            Self::DataPageV2 => bits(&[1, 2, 3, 4, 5, 6]),
+            #[cfg(feature = "physical")]
+            Self::DictionaryPage => bits(&[1, 2]),
             _ => 0,
         }
     }
@@ -397,19 +431,47 @@ fn known(schema: NodeKind, id: i16) -> Option<Spec> {
         (ColumnCrypto, 2) => Struct(ColumnKey),
         (ColumnKey, 1) => List(EText, General),
         (ColumnKey, 2) => Binary,
+        #[cfg(feature = "physical")]
+        (PageHeader, 1..=3) => NonNegativeI32,
+        #[cfg(feature = "physical")]
+        (PageHeader, 4) => I32,
+        #[cfg(feature = "physical")]
+        (PageHeader, 5) => Struct(DataPage),
+        #[cfg(feature = "physical")]
+        (PageHeader, 6) => Struct(Empty),
+        #[cfg(feature = "physical")]
+        (PageHeader, 7) => Struct(DictionaryPage),
+        #[cfg(feature = "physical")]
+        (PageHeader, 8) => Struct(DataPageV2),
+        #[cfg(feature = "physical")]
+        (DataPage, 1..=4) | (DataPageV2, 1..=6) | (DictionaryPage, 1 | 2) => NonNegativeI32,
+        #[cfg(feature = "physical")]
+        (DataPage, 5) | (DataPageV2, 8) => Struct(Statistics),
+        #[cfg(feature = "physical")]
+        (DataPageV2, 7) | (DictionaryPage, 3) => Bool,
         _ => return None,
     })
 }
 
-struct Parser<'a, F> {
+struct Parser<'a, 'l, F> {
     bytes: &'a [u8],
     at: usize,
-    limits: &'a FooterLimits,
+    limits: &'l FooterLimits,
     checkpoint: F,
     next_check: usize,
+    #[cfg(feature = "physical")]
+    strict: bool,
+    #[cfg(feature = "physical")]
+    capture: Option<&'l mut FooterCapture<'a>>,
+    #[cfg(feature = "physical")]
+    field_owner: NodeKind,
+    #[cfg(feature = "physical")]
+    field_id: i16,
+    #[cfg(feature = "physical")]
+    field_boolean: bool,
     stats: FooterStats,
 }
-impl<F, E> Parser<'_, F>
+impl<'a, F, E> Parser<'a, '_, F>
 where
     F: FnMut() -> Result<(), E>,
 {
@@ -531,6 +593,12 @@ where
         self.depth(depth)?;
         self.work(1)?;
         self.stats.structs += 1;
+        #[cfg(feature = "physical")]
+        if let Some(capture) = self.capture.as_mut()
+            && !capture.begin(schema)
+        {
+            return Err(self.limit(FooterLimit::Fields));
+        }
         let mut last_id = 0_i16;
         let mut ids = [0_i16; HARD_FIELDS_PER_STRUCT];
         let mut count = 0;
@@ -579,6 +647,29 @@ where
             {
                 seen |= 1 << bit;
             }
+            #[cfg(feature = "physical")]
+            if self.strict
+                && (known(schema, id).is_none()
+                    || matches!(schema, NodeKind::File) && id == 4 && seen & (1 << 2) == 0
+                    || matches!(
+                        (schema, id),
+                        (NodeKind::File, 8 | 9)
+                            | (NodeKind::ColumnChunk, 1 | 8 | 9)
+                            | (NodeKind::ColumnMetadata, 17)
+                            | (NodeKind::LogicalType, 16..=18)
+                    ))
+            {
+                return Err(self.syntax(FooterSyntax::UnadmittedField));
+            }
+            #[cfg(feature = "physical")]
+            {
+                self.field_owner = schema;
+                self.field_id = id;
+                self.field_boolean = header & 0x0f == 1;
+                if let Some(capture) = self.capture.as_mut() {
+                    capture.field(schema, id);
+                }
+            }
             if let Some(spec) = known(schema, id) {
                 self.value(spec, wire, depth + 1)?;
             } else {
@@ -592,6 +683,10 @@ where
         let required = schema.required();
         if seen & required != required {
             return Err(self.syntax(FooterSyntax::MissingRequiredField));
+        }
+        #[cfg(feature = "physical")]
+        if let Some(capture) = self.capture.as_mut() {
+            capture.end(schema);
         }
         Ok(())
     }
@@ -613,20 +708,30 @@ where
             return Err(self.syntax(FooterSyntax::WrongFieldType));
         }
         match spec {
-            Spec::Bool => {} // The field header carries its value.
+            Spec::Bool =>
+            {
+                #[cfg(feature = "physical")]
+                if let Some(capture) = self.capture.as_mut() {
+                    capture.boolean(self.field_owner, self.field_id, self.field_boolean);
+                }
+            }
             Spec::Byte => {
-                self.byte()?;
+                let n = i64::from(self.byte()? as i8);
+                self.observe_number(n);
             }
             Spec::I32 => {
-                self.integer(32)?;
+                let n = self.integer(32)?;
+                self.observe_number(n);
             }
             Spec::NonNegativeI16 => {
                 let n = self.integer(16)?;
                 self.nonnegative(n)?;
+                self.observe_number(n);
             }
             Spec::NonNegativeI32 => {
                 let n = self.integer(32)?;
                 self.nonnegative(n)?;
+                self.observe_number(n);
             }
             Spec::SchemaChildren => {
                 let n = self.integer(32)?;
@@ -636,10 +741,12 @@ where
                 if n > self.limits.max_schema_elements as u64 {
                     return Err(self.limit(FooterLimit::SchemaElements));
                 }
+                self.observe_number(n as i64);
             }
             Spec::NonNegativeI64 => {
                 let n = self.integer(64)?;
                 self.nonnegative(n)?;
+                self.observe_number(n);
             }
             Spec::FileRows | Spec::GroupRows | Spec::ColumnValues => {
                 let n = self.integer(64)?;
@@ -652,6 +759,7 @@ where
                 if n > max {
                     return Err(self.limit(axis));
                 }
+                self.observe_number(n as i64);
                 match spec {
                     Spec::FileRows => self.stats.declared_rows = n,
                     Spec::GroupRows => {
@@ -679,6 +787,14 @@ where
         }
         Ok(())
     }
+    fn observe_number(&mut self, n: i64) {
+        #[cfg(feature = "physical")]
+        if let Some(capture) = self.capture.as_mut() {
+            capture.number(self.field_owner, self.field_id, n);
+        }
+        #[cfg(not(feature = "physical"))]
+        let _ = n;
+    }
     fn binary(&mut self, text: bool) -> Result<(), FooterError<E>> {
         let length = self.unsigned()?;
         let length =
@@ -701,8 +817,16 @@ where
         let start = self.at;
         self.skip_bytes(length)?;
         if text {
-            std::str::from_utf8(&self.bytes[start..self.at])
+            let text = std::str::from_utf8(&self.bytes[start..self.at])
                 .map_err(|_| self.syntax(FooterSyntax::InvalidUtf8))?;
+            #[cfg(feature = "physical")]
+            if let Some(capture) = self.capture.as_mut()
+                && !capture.text(self.field_owner, self.field_id, text)
+            {
+                return Err(self.limit(FooterLimit::TotalContainerItems));
+            }
+            #[cfg(not(feature = "physical"))]
+            let _ = text;
             self.stats.text_bytes += length;
         }
         self.stats.binary_values += 1;
@@ -761,6 +885,10 @@ where
             }
         }
         self.items(count)?;
+        #[cfg(feature = "physical")]
+        if let Some(capture) = self.capture.as_mut() {
+            capture.list(self.field_owner, self.field_id, count);
+        }
         match role {
             ListRole::Schema => {
                 self.bound(
@@ -794,7 +922,17 @@ where
             self.work(1)?;
             match element {
                 Some(Element::I32) => {
-                    self.integer(32)?;
+                    let value = self.integer(32)?;
+                    #[cfg(feature = "physical")]
+                    if self.strict
+                        && matches!(self.field_owner, NodeKind::ColumnMetadata)
+                        && self.field_id == 2
+                        && !matches!(value, 0 | 2..=9)
+                    {
+                        return Err(self.syntax(FooterSyntax::UnadmittedField));
+                    }
+                    #[cfg(not(feature = "physical"))]
+                    let _ = value;
                 }
                 Some(Element::NonNegativeI64) => {
                     let n = self.integer(64)?;
@@ -863,3 +1001,81 @@ where
 #[cfg(test)]
 #[path = "footer_tests.rs"]
 mod tests;
+
+#[cfg(feature = "physical")]
+pub(crate) fn physical_footer<'a, 'l, E>(
+    bytes: &'a [u8],
+    limits: &'l FooterLimits,
+    capture: Option<&'l mut FooterCapture<'a>>,
+    checkpoint: impl FnMut() -> Result<(), E>,
+) -> Result<FooterStats, FooterError<E>> {
+    let mut parser = Parser {
+        bytes,
+        at: 0,
+        limits,
+        checkpoint,
+        next_check: CHECKPOINT_STEPS,
+        strict: true,
+        capture,
+        field_owner: NodeKind::Unknown,
+        field_id: 0,
+        field_boolean: false,
+        stats: FooterStats {
+            input_bytes: bytes.len(),
+            ..FooterStats::default()
+        },
+    };
+    parser.check()?;
+    validate_limits(limits)?;
+    parser.bound(FooterLimit::InputBytes, bytes.len(), limits.max_input_bytes)?;
+    parser.structure(NodeKind::File, 0)?;
+    if parser.at != bytes.len() {
+        return Err(parser.syntax(FooterSyntax::TrailingInput));
+    }
+    parser.check()?;
+    Ok(parser.stats)
+}
+
+#[cfg(feature = "physical")]
+pub(crate) fn preflight_page_header_prefix<E>(
+    bytes: &[u8],
+    checkpoint: impl FnMut() -> Result<(), E>,
+) -> Result<usize, crate::physical::PhysicalError<E>> {
+    use crate::physical::PhysicalError;
+    let limits = FooterLimits {
+        max_input_bytes: 64 * 1024,
+        max_binary_bytes: 64 * 1024,
+        max_total_binary_bytes: 64 * 1024,
+        ..FooterLimits::default()
+    };
+    let mut parser = Parser {
+        bytes: &bytes[..bytes.len().min(limits.max_input_bytes)],
+        at: 0,
+        limits: &limits,
+        checkpoint,
+        next_check: CHECKPOINT_STEPS,
+        strict: true,
+        capture: None,
+        field_owner: NodeKind::Unknown,
+        field_id: 0,
+        field_boolean: false,
+        stats: FooterStats::default(),
+    };
+    let result = (|| {
+        parser.check()?;
+        parser.structure(NodeKind::PageHeader, 0)?;
+        parser.check()?;
+        Ok(parser.at)
+    })();
+    result.map_err(|error| match error {
+        FooterError::Interrupted(error) => PhysicalError::Interrupted(error),
+        FooterError::Limit { .. } | FooterError::InvalidPolicy { .. } => {
+            PhysicalError::Limit("Page header protocol")
+        }
+        FooterError::Syntax {
+            kind: FooterSyntax::UnadmittedField,
+            ..
+        } => PhysicalError::Unsupported("Page header extension"),
+        FooterError::Syntax { .. } => PhysicalError::Invalid("Page header Compact grammar"),
+    })
+}

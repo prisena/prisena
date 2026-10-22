@@ -1,4 +1,4 @@
-//! Source-neutral bounded protocol primitives; no source authority or row admission.
+//! Source-neutral bounded protocols and optional checked physical rows; no source authority.
 mod footer;
 mod header;
 
@@ -9,3 +9,9 @@ pub use header::{PageHeaderProtocol, decode_page_header, page_header_allocation_
 
 #[cfg(test)]
 mod adversarial;
+
+#[cfg(feature = "physical")]
+pub mod physical;
+
+#[cfg(all(test, feature = "physical"))]
+mod physical_acceptance;
