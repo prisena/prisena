@@ -3,8 +3,10 @@
 This source-neutral crate owns the shared Page-header protocol and a separate
 Compact footer-shape/count preflight. It owns no path, descriptor, source grant,
 Job runtime, Session, DataFusion provider or presentation. The default feature
-set stays protocol-only; the optional physical helper below serves bounded
-Delta checkpoint metadata, not the later streaming table row route. [ADR-0192](../../docs/decisions/0192-share-bounded-parquet-protocol-primitives.md)
+set stays protocol-only. The optional physical helper below serves bounded
+Delta checkpoint metadata and an owned captured-source reader used by the P4b
+excluded FileSource proof. That proof grants no application Delta row, range-read
+or large-table authority. [ADR-0192](../../docs/decisions/0192-share-bounded-parquet-protocol-primitives.md)
 refines ADR-0161's parser location while preserving its source and bounds.
 
 ## Existing Page-header protocol
@@ -113,10 +115,11 @@ heap result applies to the synchronous scanner call, not upstream construction,
 callback behavior, the process or RSS.
 
 
-## Optional checked physical reader (P3b-2)
+## Optional checked physical readers
 
-The explicit physical Cargo feature adds physical::prepare,
-PreparedParquet::schema and PreparedParquet::visit_batches. The native Delta
+The P3b-2 borrowed path under the explicit physical Cargo feature exposes
+physical::prepare, PreparedParquet::schema and PreparedParquet::visit_batches.
+The native Delta
 metadata adapter calls it through its pure leaf, which owns instance/sidecar
 closure and replay. Native acceptance is tracked separately in P3b-3b; table
 Preview/Query and provider adoption remain P4/P6.
@@ -217,7 +220,66 @@ and any retained Arrow buffer clones need a covering permit. A borrowed
 RecordBatch does not prevent Arc cloning. Helper reservations cover no arbitrary
 caller allocations. The read-stat peak is the conservative held metadata/read
 policy; already-drained preparation scratch, caller copies, allocator internals
-and RSS are separate.
+and RSS are separate. This borrowed visitor keeps its existing one-working-batch
+allowance, constructor order and checkpoint behavior.
+
+### Owned captured-source reader (P4b excluded proof)
+
+The same `physical` feature exposes `prepare_owned`, `OwnedPreparedParquet::reader`
+and `OwnedBatches`. Preparation accepts an already captured immutable
+`Arc<[u8]>`, a caller-supplied `source_owner`, the same limits and the current
+`PhysicalControl`. The owned preparation retains checked metadata and its
+covering source owner; clones share those owners, and each `reader` starts fresh
+Page/decoder state with its supplied current control. Source ownership creates
+no new source authority or allocation capacity. The caller still charges the
+captured source once and uses one shared ledger for overlapping scans and its
+own storage. No unchecked metadata, raw async reader or serialized-reader
+fallback is exposed: both reader forms share the checked Pages/RowGroups and
+synchronous `try_new_with_row_groups` handoff described above.
+
+Each yielded `OwnedPhysicalBatch` exposes a borrowed `batch()` and an exact
+`first_physical_row()`. This is the global file-order row position before any
+filtering: it combines the verified preceding Row Group row totals with the
+current group's decoded rows. Declared Row Group ordinals, including duplicate
+ordinals, never determine the position. `is_complete()` becomes true only after
+all Row Groups reach verified EOF and the final file row/value totals agree;
+early drop, cancellation and errors do not establish completeness. Original
+control failures remain available through `into_interrupted`.
+
+An empty physical projection refuses before Arrow rather than synthesizing rows
+from footer counts. A caller serving an empty user projection, such as COUNT,
+must still decode a nonempty admitted physical projection to establish row
+positions; the excluded FileSource proof reads all physical leaves before its
+user projection.
+
+Before every actual Arrow batch `next`, the owned reader admits another full
+checked scan/Arrow retention envelope in addition to its working batch. The
+single 64 MiB helper ceiling includes checked metadata and owner storage, scan
+storage, current Arrow work, the lease account and all outstanding output leases
+from that scan. Retaining batches can therefore refuse the next constructor
+before allocation. Ownership/control Arc storage is also reserved before its
+construction. Per-Row-Group working state drains normally; retained output
+leases continue to participate when a later Row Group opens. The caller's
+shared ledger additionally covers source storage and concurrent scans.
+
+`into_parts()` explicitly returns `(RecordBatch, first_physical_row,
+PhysicalBatchLease)`. The lease keeps its covering permits, checked source and
+metadata owners alive. A caller extracting the bare batch must retain that
+separate lease until the actual returned arrays and every downstream buffer
+clone have quiesced, including after producer or stream EOF. With SDK
+`blocking_batch_source`, its opaque `SourceWorkingOwner` can be passed as the
+covering source owner: it retains the same prior Query memory-pool charge;
+cloning it grants no extra allowance. Keep leases in the current Query owner,
+never an Inspection Session, and admit lease containers and caller adaptations
+separately. Producer drain proves the reader stopped; it does not prove
+consumers released their arrays.
+
+This remains the finite profile above: at most 8 MiB per captured member and
+16384 physical rows, with the same pinned type/codec subset and 256-row batch
+ceiling. The independent deltalake-core `checks/` FileSource proof exercises
+this route outside the application dependency graph. Application Delta rows,
+range/data profiles and large-table support remain later admission/integration
+gates in [the migration ledger](../../docs/TABLE_FORMAT_PLUGIN_PLAN.md).
 
 Scanner checkpoints use charged steps or bounded byte quanta. Snappy, published
 metadata/schema construction and an Arrow batch are bounded atomic units with
@@ -244,7 +306,13 @@ System allocator counts requested Layout sizes, conservatively overlapping
 old/new realloc blocks. New owners drain inside the measured closure; this is
 tested synchronous allocation accounting, not process memory. Stress cases
 include a small dictionary input expanding to 2 MiB of text and 512 flat
-dictionary columns whose decoders each have fixed internal storage.
+dictionary columns whose decoders each have fixed internal storage. Owned
+reader cases cover global row positions across duplicate-ordinal Row Groups,
+fresh scans, retained batches across advancement and reader drop, original
+cancellation/reservation failures, refusal before constructors, joint retention
+limits and an independent allocator peak with retained cross-group batches.
+These helper checks do not establish full excluded-harness or native table-row
+acceptance.
 
 Run both isolated feature modes. Native Delta enables physical in workspace
 checks; the helper default API must also be tested without that caller.

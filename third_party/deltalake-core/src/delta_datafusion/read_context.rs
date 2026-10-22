@@ -4,12 +4,12 @@ use crate::kernel::DeletionVectorDescriptor;
 use bytes::Bytes;
 use datafusion::{
     catalog::Session,
-    common::{DataFusionError, Result},
+    common::{DataFusionError, Result, config::TableParquetOptions},
     datasource::physical_plan::parquet::ParquetFileReaderFactory,
-    execution::object_store::ObjectStoreUrl,
+    execution::{TaskContext, object_store::ObjectStoreUrl},
     physical_plan::metrics::ExecutionPlanMetricsSet,
 };
-use datafusion_datasource::PartitionedFile;
+use datafusion_datasource::{PartitionedFile, TableSchema, file::FileSource};
 use delta_kernel::{Engine, EvaluationHandler, JsonHandler, ParquetHandler, StorageHandler};
 use futures::future::BoxFuture;
 use object_store::ObjectMeta;
@@ -20,6 +20,57 @@ use parquet::{
 };
 use std::{fmt::Debug, ops::Range, sync::Arc};
 use url::Url;
+
+/// Frozen inputs to one store's physical-file reader selection.
+///
+/// The exact TableSchema separates physical file columns, the synthetic file-ID
+/// partition column and any physical RowNumber virtual column. Custom sources
+/// must preserve these roles and field order, not merely a flattened schema.
+#[derive(Debug)]
+pub struct DeltaFileSourceRequest<'a> {
+    /// The exact virtual store selected by the admitted Add-file closure.
+    pub store_url: &'a ObjectStoreUrl,
+    /// Full, unprojected physical/partition/virtual schema required by Delta.
+    pub table_schema: &'a TableSchema,
+    /// Parquet policy resolved from this scan's actual frozen Session.
+    pub parquet_options: &'a TableParquetOptions,
+}
+
+/// An explicit physical-file read path beneath the official DeltaScanExec.
+///
+/// A custom FileSource is never replaced by a default reader on failure.
+/// Returning a factory preserves the ordinary ParquetSource implementation;
+/// it does not establish checked Page/Arrow admission by itself.
+pub enum DeltaFileSource {
+    /// Use the stock ParquetSource with this caller-owned raw reader factory.
+    ParquetReaderFactory(Arc<dyn ParquetFileReaderFactory>),
+    /// Use the caller's checked FileSource, without constructing a stock factory.
+    ///
+    /// It must begin unprojected and unfiltered, preserve the request's complete
+    /// TableSchema, and refuse byte-range repartitioning for this whole-file
+    /// profile. It may decline later projection/filter/sort pushdowns; Delta
+    /// retains residual predicates and safe limits outside the source.
+    ///
+    /// The implementation owns its constructor admission and must retain its
+    /// covering context/account in all source clones, openers/morsels and streams.
+    /// The enclosing Delta plan does not own independently escaping work for it.
+    FileSource(Arc<dyn FileSource>),
+}
+
+impl Debug for DeltaFileSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::ParquetReaderFactory(factory) => f
+                .debug_tuple("ParquetReaderFactory")
+                .field(factory)
+                .finish(),
+            Self::FileSource(source) => f
+                .debug_struct("FileSource")
+                .field("file_type", &source.file_type())
+                .finish(),
+        }
+    }
+}
 
 /// One operation's non-serializable source, memory and cooperative lifetime.
 ///
@@ -38,6 +89,16 @@ use url::Url;
 pub trait DeltaReadContext: Debug + Send + Sync + 'static {
     /// Check cancellation, deadline and source revocation before a handoff.
     fn checkpoint(&self) -> Result<()>;
+    /// Validate the actual execution context before any child starts work.
+    ///
+    /// Sources bound to planning-time resources override this to require the
+    /// same Query's Session, runtime, memory pool and relevant frozen settings.
+    /// A plan collected with another TaskContext must fail before child reads
+    /// or allocations, rather than charging a different planning-time pool.
+    /// Existing factory callers retain their cooperative checkpoint behavior.
+    fn validate_execution(&self, _context: &TaskContext) -> Result<()> {
+        self.checkpoint()
+    }
     /// Create a fresh checked metadata engine for this scan's actual Session.
     fn kernel_engine(&self, session: &dyn Session) -> Result<Arc<dyn Engine>>;
     /// Create checked range/metadata readers for this exact store identity.
@@ -47,6 +108,20 @@ pub trait DeltaReadContext: Debug + Send + Sync + 'static {
         session: &dyn Session,
         store_url: &ObjectStoreUrl,
     ) -> Result<Arc<dyn ParquetFileReaderFactory>>;
+    /// Select one explicit physical-file reader using the actual Session.
+    ///
+    /// Existing factory callers keep their stock ParquetSource path. A caller
+    /// selecting a custom FileSource overrides this method; the old factory
+    /// method is not called on that branch, even if custom construction fails.
+    fn file_source(
+        &self,
+        session: &dyn Session,
+        request: DeltaFileSourceRequest<'_>,
+    ) -> Result<DeltaFileSource> {
+        self.parquet_reader_factory(session, request.store_url)
+            .map(DeltaFileSource::ParquetReaderFactory)
+    }
+
     /// Replace the separate direct DV physical-footer materializer.
     fn deletion_vector_metadata<'a>(
         &'a self,
@@ -126,15 +201,20 @@ impl Engine for ScopedEngine {
     }
 }
 
-pub(crate) fn scoped_factory(
+pub(crate) fn scoped_file_source(
     context: Arc<dyn DeltaReadContext>,
     session: &dyn Session,
-    store_url: &ObjectStoreUrl,
-) -> Result<Arc<dyn ParquetFileReaderFactory>> {
+    request: DeltaFileSourceRequest<'_>,
+) -> Result<DeltaFileSource> {
     context.checkpoint()?;
-    let inner = context.parquet_reader_factory(session, store_url)?;
+    let source = context.file_source(session, request)?;
     context.checkpoint()?;
-    Ok(Arc::new(ScopedFactory { inner, context }))
+    Ok(match source {
+        DeltaFileSource::ParquetReaderFactory(inner) => {
+            DeltaFileSource::ParquetReaderFactory(Arc::new(ScopedFactory { inner, context }))
+        }
+        DeltaFileSource::FileSource(source) => DeltaFileSource::FileSource(source),
+    })
 }
 
 #[derive(Debug)]

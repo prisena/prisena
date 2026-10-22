@@ -3,7 +3,9 @@
 This is an inventoried copy of the complete published deltalake-core 1.1.2
 archive. Only the independent checks/ workspace selects its read-context patch.
 [ADR-0194](../../docs/decisions/0194-inventory-delta-provider-read-context-source.md)
-records its source policy. It is excluded from the application workspace and changes neither the root
+records its original source policy;
+[ADR-0195](../../docs/decisions/0195-admit-owned-checked-data-handoff.md)
+adds the excluded custom FileSource and owned-buffer handoff. It is excluded from the application workspace and changes neither the root
 Cargo.toml/Cargo.lock nor Delta's current metadata-only plugin capabilities.
 
 ## Source identity
@@ -52,11 +54,49 @@ until explicitly rebound. The checked route refuses mutation entry points and
 the bare-vector deletion_vectors export because that API cannot carry ownership
 of its returned mask buffers. Default providers retain those upstream APIs.
 
+## Custom FileSource and finite owned proof
+
+The explicit DeltaFileSource choice keeps the old Parquet factory path and adds
+an optional caller-owned FileSource. Delta validates complete TableSchema
+roles/order, no initial projection/filter and no byte-range repartitioning.
+Custom failures never construct a stock factory. Residual predicates precede
+safe limits; DV input keeps every selected file's physical positions until its
+mask is applied. The exact official whole-file file-ID predicate may still
+keep/drop a file, without claiming avoided reads.
+
+The checked-data feature uses actual checked Page/RowGroups batches and SDK
+blocking_batch_source beneath the real DeltaScanExec. Its current-Query owner
+retains explicit batch leases and the same prior 96 MiB pool reservation after
+producer/stream EOF. The helper's 64 MiB joint ledger includes live retained
+batches. Caller containers and physical-to-Delta adaptation are separately
+prepaid within that prior allowance. A naked Arrow clone does not carry a lease;
+the finite proof retains its Query owner until every derived buffer is dead.
+
+FileSource cannot obtain an execution TaskContext from its opener API. The
+adapter binds its captured Session/runtime/pool/frozen options and validates
+the actual execution context at the outer DeltaScanExec before child work.
+Executing a separately extracted child, legacy provider or CDF route is outside
+this complete-plan proof. It creates no replacement runtime or Session.
+
+This is a finite whole-input proof: 64 files/8 MiB aggregate source, 64 file
+executions, 256 retained batches per file, existing 16,384-row physical profile.
+The adapter currently admits Boolean/Int32/Int64/Utf8/Binary, exact file-ID
+partitions and physical RowNumber, with explicit nullable-evolution rules.
+Its current-Query registration mutex atomically closes all future source
+registration before draining the captured SDK producers. A complete plan
+already past execution validation still cannot register later work. Cancellation
+keeps its original error. Empty active inventories bind at the actual metadata
+engine hook and return COUNT 0 without a data reader or source reservation.
+Unsupported casts/views/nesting refuse. Metadata replay and DV conversion still
+delegate trusted fixture handlers, not production admission.
+
 ## Independent checks and remaining authority
 
 checks/Cargo.toml selects this core only through its local source patch. Its
-lock preserves the P1 graph: 433 other registry package identities remain
-unchanged; one local harness package is added. DataFusion stays 55.1.0,
+lock preserves 433 other P1 registry identities, adds one local harness and
+26 exact package identities already in the application lock. Three enumerated
+feature-edge additions come from the optional SDK dependency; verify-cohort.py
+checks the complete allowlist, sources/checksums and baseline dependency edges. DataFusion stays 55.1.0,
 Arrow/Parquet 59.3.0 and object_store 0.13.2. The kernel 0.28.1 and default
 engine 0.28.0 remain the exact published registry packages. The excluded
 workspace requires Rust 1.95; it does not change Prisena's application floor.
@@ -66,8 +106,10 @@ Run from the repository root:
     python3 third_party/deltalake-core/verify-source.py
     python3 third_party/deltalake-core/checks/verify-cohort.py
     cargo test --manifest-path third_party/deltalake-core/checks/Cargo.toml --lib --locked --offline -j 2
+    cargo test --manifest-path third_party/deltalake-core/checks/Cargo.toml --features checked-data --lib --locked --offline -j 2
     cargo fmt --manifest-path third_party/deltalake-core/checks/Cargo.toml -- --check
     cargo clippy --manifest-path third_party/deltalake-core/checks/Cargo.toml --all-targets --locked --offline -j 2 -- -D warnings
+    cargo clippy --manifest-path third_party/deltalake-core/checks/Cargo.toml --features checked-data --all-targets --locked --offline -j 2 -- -D warnings
 
 
 Check the eight changed/new source files without reformatting immutable
@@ -93,8 +135,8 @@ linker also reports its large __eh_frame warning, and proc-macro-error2 2.0.1
 has a future-incompatibility notice. These are disclosed separately from the
 strict Clippy gate for the harness; no global lint suppression is selected.
 
-This seam supplies no production checked JSON/checkpoint handler, streaming
-Page/Arrow reader, DV framing/Roaring/mask preflight, finite descriptor-backed
-input closure, frozen Query account or complete producer-drain proof.
+The owned proof does not supply the production range-backed Page/Arrow profile,
+complete checked JSON/checkpoint engine, DV framing/Roaring/mask preflight,
+finite descriptor-backed closure or whole-Query producer-drain proof.
 Those are later P4 admission and native Preview/SQL gates. The current app
 continues to expose Delta metadata only; Iceberg and P4–P8 remain required.

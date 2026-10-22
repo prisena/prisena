@@ -93,9 +93,17 @@ Run the independent gates from the repository root:
 python3 third_party/deltalake-core/verify-source.py
 python3 third_party/deltalake-core/checks/verify-cohort.py
 cargo test --manifest-path third_party/deltalake-core/checks/Cargo.toml --lib --locked --offline -j 2
+cargo test --manifest-path third_party/deltalake-core/checks/Cargo.toml --features checked-data --lib --locked --offline -j 2
 cargo fmt --manifest-path third_party/deltalake-core/checks/Cargo.toml -- --check
 cargo clippy --manifest-path third_party/deltalake-core/checks/Cargo.toml --all-targets --locked --offline -j 2 -- -D warnings
+cargo clippy --manifest-path third_party/deltalake-core/checks/Cargo.toml --features checked-data --all-targets --locked --offline -j 2 -- -D warnings
 ```
+
+The optional `checked-data` proof (ADR-0195) also exercises the shared SDK and
+owned physical helper; run their workspace tests and strict Clippy, including
+both default and `--features physical` helper modes. Its 26 extra package
+identities match the application lock, with three fixed feature-edge expansions.
+The default 31-test source route remains independently runnable.
 
 Offline runs require the locked packages to be cached. Each excluded harness
 owns its normal target directory; its passing checks do not accept a native

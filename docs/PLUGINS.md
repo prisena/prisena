@@ -578,17 +578,38 @@ metrics from that exact plan (with `off`, none: the Executed phase is drawn and
 displayed without runtime metrics and no spill observation reads them), and
 encodes the Run frame within the Job's row, cell and byte bounds.
 
-A synchronous format reader can use SDK `blocking_source::blocking_source_table`.
-Each physical execution reserves its declared working allowance from the
-Query memory pool before creating a fresh source iterator on a blocking
-worker. The queue holds one batch; the producer checks both its consumer and
-the plugin's Job/source checkpoint between bounded work units. Iteration
-stops after the first error. The stream and producer hold working admission
-until their resources drain, including SQL LIMIT and canceled consumers.
+A synchronous format reader can use SDK `blocking_source::blocking_source_table`
+or `blocking_source::blocking_batch_source` for a direct batch stream. The
+latter's `execute` uses the actual execution `TaskContext`, including its Query
+memory pool and frozen batch size; it creates no replacement Session or runtime.
+Each physical execution reserves its declared working allowance before creating
+a fresh source iterator on a blocking worker. The direct batch factory receives
+`(batch_size, checkpoint, SourceWorkingOwner)`; the table wrapper preserves its
+existing two-argument factory. The opaque owner retains the same prior
+memory-pool reservation. Cloning it extends that charge's lifetime and grants
+no extra source authority or allocation capacity.
+
+The queue holds one batch; the producer checks both its consumer and the
+plugin's Job/source checkpoint between bounded work units. Iteration stops
+after the first error. The stream and producer hold working admission until
+their resources drain, including SQL LIMIT and canceled consumers. A checked
+reader returning a bare `RecordBatch` must separately retain its covering batch
+lease and, when needed, `SourceWorkingOwner` until the returned arrays and all
+downstream clones actually quiesce. EOF does not release that obligation. All
+overlapping allocations must fit the original declared allowance; caller
+adaptations and lease containers also need admission. These owners belong to
+the current Query, never the Inspection Session.
+
 The returned `SourceDrain` closes registration and waits for every scheduled
-or running producer's actual Drop. A plugin using this helper must await it
+or running producer's actual Drop. A plugin using either helper must await it
 in its `QueryTableGuard` before the final source Revision fence; retaining
 the physical plan alone does not establish that its reader has stopped.
+Producer drain does not establish that downstream consumers released their
+arrays or their separate leases. The owned Parquet helper's finite profile and
+the P4b excluded FileSource proof are described in its
+[guide](../crates/prisena-parquet-admission/README.md#owned-captured-source-reader-p4b-excluded-proof);
+these SDK interfaces grant no application Delta row, range-read or large-table
+admission.
 
 The shared executor uses the leaf's preparation/drain interface: preparation
 returns a `PlannedRun` holding the actual root and the first three plan

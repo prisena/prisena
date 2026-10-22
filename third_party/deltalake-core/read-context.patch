@@ -6,25 +6,25 @@
  pub(crate) use session::{SessionResolveContext, resolve_session_state};
 +mod read_context;
  mod table_provider;
-+pub use read_context::DeltaReadContext;
++pub use read_context::{DeltaFileSource, DeltaFileSourceRequest, DeltaReadContext};
  pub(crate) mod utils;
  
  impl From<DeltaTableError> for DataFusionError {
 --- a/src/delta_datafusion/read_context.rs
 +++ b/src/delta_datafusion/read_context.rs
-@@ -0,0 +1,213 @@
+@@ -0,0 +1,293 @@
 +//! Caller-owned checked read implementations for the Delta provider.
 +//! This seam is not itself a parser, budget, source authority or executor.
 +use crate::kernel::DeletionVectorDescriptor;
 +use bytes::Bytes;
 +use datafusion::{
 +    catalog::Session,
-+    common::{DataFusionError, Result},
++    common::{DataFusionError, Result, config::TableParquetOptions},
 +    datasource::physical_plan::parquet::ParquetFileReaderFactory,
-+    execution::object_store::ObjectStoreUrl,
++    execution::{TaskContext, object_store::ObjectStoreUrl},
 +    physical_plan::metrics::ExecutionPlanMetricsSet,
 +};
-+use datafusion_datasource::PartitionedFile;
++use datafusion_datasource::{PartitionedFile, TableSchema, file::FileSource};
 +use delta_kernel::{Engine, EvaluationHandler, JsonHandler, ParquetHandler, StorageHandler};
 +use futures::future::BoxFuture;
 +use object_store::ObjectMeta;
@@ -35,6 +35,57 @@
 +};
 +use std::{fmt::Debug, ops::Range, sync::Arc};
 +use url::Url;
++
++/// Frozen inputs to one store's physical-file reader selection.
++///
++/// The exact TableSchema separates physical file columns, the synthetic file-ID
++/// partition column and any physical RowNumber virtual column. Custom sources
++/// must preserve these roles and field order, not merely a flattened schema.
++#[derive(Debug)]
++pub struct DeltaFileSourceRequest<'a> {
++    /// The exact virtual store selected by the admitted Add-file closure.
++    pub store_url: &'a ObjectStoreUrl,
++    /// Full, unprojected physical/partition/virtual schema required by Delta.
++    pub table_schema: &'a TableSchema,
++    /// Parquet policy resolved from this scan's actual frozen Session.
++    pub parquet_options: &'a TableParquetOptions,
++}
++
++/// An explicit physical-file read path beneath the official DeltaScanExec.
++///
++/// A custom FileSource is never replaced by a default reader on failure.
++/// Returning a factory preserves the ordinary ParquetSource implementation;
++/// it does not establish checked Page/Arrow admission by itself.
++pub enum DeltaFileSource {
++    /// Use the stock ParquetSource with this caller-owned raw reader factory.
++    ParquetReaderFactory(Arc<dyn ParquetFileReaderFactory>),
++    /// Use the caller's checked FileSource, without constructing a stock factory.
++    ///
++    /// It must begin unprojected and unfiltered, preserve the request's complete
++    /// TableSchema, and refuse byte-range repartitioning for this whole-file
++    /// profile. It may decline later projection/filter/sort pushdowns; Delta
++    /// retains residual predicates and safe limits outside the source.
++    ///
++    /// The implementation owns its constructor admission and must retain its
++    /// covering context/account in all source clones, openers/morsels and streams.
++    /// The enclosing Delta plan does not own independently escaping work for it.
++    FileSource(Arc<dyn FileSource>),
++}
++
++impl Debug for DeltaFileSource {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        match self {
++            Self::ParquetReaderFactory(factory) => f
++                .debug_tuple("ParquetReaderFactory")
++                .field(factory)
++                .finish(),
++            Self::FileSource(source) => f
++                .debug_struct("FileSource")
++                .field("file_type", &source.file_type())
++                .finish(),
++        }
++    }
++}
 +
 +/// One operation's non-serializable source, memory and cooperative lifetime.
 +///
@@ -53,6 +104,16 @@
 +pub trait DeltaReadContext: Debug + Send + Sync + 'static {
 +    /// Check cancellation, deadline and source revocation before a handoff.
 +    fn checkpoint(&self) -> Result<()>;
++    /// Validate the actual execution context before any child starts work.
++    ///
++    /// Sources bound to planning-time resources override this to require the
++    /// same Query's Session, runtime, memory pool and relevant frozen settings.
++    /// A plan collected with another TaskContext must fail before child reads
++    /// or allocations, rather than charging a different planning-time pool.
++    /// Existing factory callers retain their cooperative checkpoint behavior.
++    fn validate_execution(&self, _context: &TaskContext) -> Result<()> {
++        self.checkpoint()
++    }
 +    /// Create a fresh checked metadata engine for this scan's actual Session.
 +    fn kernel_engine(&self, session: &dyn Session) -> Result<Arc<dyn Engine>>;
 +    /// Create checked range/metadata readers for this exact store identity.
@@ -62,6 +123,20 @@
 +        session: &dyn Session,
 +        store_url: &ObjectStoreUrl,
 +    ) -> Result<Arc<dyn ParquetFileReaderFactory>>;
++    /// Select one explicit physical-file reader using the actual Session.
++    ///
++    /// Existing factory callers keep their stock ParquetSource path. A caller
++    /// selecting a custom FileSource overrides this method; the old factory
++    /// method is not called on that branch, even if custom construction fails.
++    fn file_source(
++        &self,
++        session: &dyn Session,
++        request: DeltaFileSourceRequest<'_>,
++    ) -> Result<DeltaFileSource> {
++        self.parquet_reader_factory(session, request.store_url)
++            .map(DeltaFileSource::ParquetReaderFactory)
++    }
++
 +    /// Replace the separate direct DV physical-footer materializer.
 +    fn deletion_vector_metadata<'a>(
 +        &'a self,
@@ -141,15 +216,20 @@
 +    }
 +}
 +
-+pub(crate) fn scoped_factory(
++pub(crate) fn scoped_file_source(
 +    context: Arc<dyn DeltaReadContext>,
 +    session: &dyn Session,
-+    store_url: &ObjectStoreUrl,
-+) -> Result<Arc<dyn ParquetFileReaderFactory>> {
++    request: DeltaFileSourceRequest<'_>,
++) -> Result<DeltaFileSource> {
 +    context.checkpoint()?;
-+    let inner = context.parquet_reader_factory(session, store_url)?;
++    let source = context.file_source(session, request)?;
 +    context.checkpoint()?;
-+    Ok(Arc::new(ScopedFactory { inner, context }))
++    Ok(match source {
++        DeltaFileSource::ParquetReaderFactory(inner) => {
++            DeltaFileSource::ParquetReaderFactory(Arc::new(ScopedFactory { inner, context }))
++        }
++        DeltaFileSource::FileSource(source) => DeltaFileSource::FileSource(source),
++    })
 +}
 +
 +#[derive(Debug)]
@@ -443,6 +523,17 @@
                  "DeltaScan insert_into requires a runtime log_store handle".to_string(),
 --- a/src/delta_datafusion/table_provider/next/scan/exec.rs
 +++ b/src/delta_datafusion/table_provider/next/scan/exec.rs
+@@ -30,8 +30,8 @@
+ use datafusion::physical_plan::{
+     ChildrenPropertiesMode, DisplayAs, DisplayFormatType, ExecutionPlan,
+     InputDistributionRequirements, PhysicalExpr, ReplaceChildrenOptions, Statistics,
+-    coalesce_partitions::CoalescePartitionsExec, stream::RecordBatchStreamAdapter,
+-    union::UnionExec,
++    coalesce_partitions::CoalescePartitionsExec, filter::FilterExec,
++    stream::RecordBatchStreamAdapter, union::UnionExec,
+ };
+ use datafusion::scalar::ScalarValue;
+ use datafusion_datasource::{file_scan_config::FileScanConfig, source::DataSourceExec};
 @@ -46,6 +46,7 @@
  use super::plan::KernelScanPlan;
  use super::runtime_filter::RuntimeScanFilePruner;
@@ -480,7 +571,25 @@
      }
  
      /// Read only the files that `pruner` keeps. The scan then executes its input when it is
-@@ -402,7 +411,8 @@
+@@ -275,6 +284,17 @@
+                     visit(input, expected, sources, file_filter_id, observed)?;
+                 }
+                 return Ok(());
++            }
++            if let Some(filter) = plan.downcast_ref::<FilterExec>() {
++                // Only the official pruner's whole-file predicate is safe here.
++                // Partial row SQL filters would invalidate DV physical positions.
++                if file_filter_id.is_none()
++                    || filter.predicate().expression_id() != file_filter_id
++                    || filter.projection().is_some()
++                {
++                    return plan_err!("DV child has an unsupported residual row filter");
++                }
++                return visit(filter.input(), expected, sources, file_filter_id, observed);
+             }
+             let Some(source_exec) = plan.downcast_ref::<DataSourceExec>() else {
+                 return plan_err!("DV child contains unsupported node {}", plan.name());
+@@ -402,7 +422,8 @@
          }
  
          stats.column_statistics = new_stats;
@@ -490,15 +599,18 @@
              // Child statistics describe physical Parquet rows. This node reports conservative
              // bounds unless the DV index contains numRecords.
              stats = stats.to_inexact();
-@@ -529,6 +539,7 @@
+@@ -529,6 +550,10 @@
          partition: usize,
          context: Arc<TaskContext>,
      ) -> Result<SendableRecordBatchStream> {
 +        checkpoint(self.read_context.as_ref())?;
++        if let Some(read_context) = &self.read_context {
++            read_context.validate_execution(context.as_ref())?;
++        }
          // Normal planning enforces this through EnforceDistribution. Keep this check for
          // callers that build DeltaScanExec directly or replace its child plan.
          let retains_row_index = self.scan_plan.contract.retained_row_index_field().is_some();
-@@ -565,6 +576,7 @@
+@@ -565,6 +590,7 @@
          };
  
          Ok(Box::pin(DeltaScanStream {
@@ -506,7 +618,7 @@
              scan_plan: Arc::clone(&self.scan_plan),
              kernel_type: Arc::clone(self.scan_plan.scan.logical_schema()).into(),
              input,
-@@ -744,6 +756,8 @@
+@@ -744,6 +770,8 @@
      pending: VecDeque<RecordBatch>,
      /// Cached schema adapter for efficient batch adaptation across batches
      schema_adapter: super::SchemaAdapter,
@@ -515,7 +627,7 @@
  }
  
  impl DeltaScanStream {
-@@ -905,6 +919,9 @@
+@@ -905,6 +933,9 @@
      type Item = Result<RecordBatch>;
  
      fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
@@ -525,7 +637,7 @@
          if let Some(batch) = self.pending.pop_front() {
              return self
                  .baseline_metrics
-@@ -2907,6 +2924,7 @@
+@@ -2907,6 +2938,7 @@
              )
          });
          DeltaScanStream {
@@ -535,18 +647,27 @@
              input,
 --- a/src/delta_datafusion/table_provider/next/scan/mod.rs
 +++ b/src/delta_datafusion/table_provider/next/scan/mod.rs
-@@ -81,6 +81,10 @@
+@@ -48,6 +48,8 @@
+         ExecutionPlan, PhysicalExpr,
+         coalesce_partitions::CoalescePartitionsExec,
+         empty::EmptyExec,
++        filter::FilterExec,
++        limit::LocalLimitExec,
+         metrics::{ExecutionPlanMetricsSet, Gauge, MetricBuilder},
+         union::UnionExec,
+     },
+@@ -81,6 +83,10 @@
  pub(crate) use self::runtime_filter::RuntimeFileFilter;
  use self::runtime_filter::RuntimeScanFilePruner;
  use super::{FileSelection, ResolvedFileSelection};
 +use crate::delta_datafusion::{
-+    DeltaReadContext,
-+    read_context::{admit_data_file, checkpoint, scoped_factory},
++    DeltaFileSource, DeltaFileSourceRequest, DeltaReadContext,
++    read_context::{admit_data_file, checkpoint, scoped_file_source},
 +};
  use crate::{
      DeltaTableError,
      delta_datafusion::{
-@@ -130,8 +134,11 @@
+@@ -130,8 +136,11 @@
      limit: Option<usize>,
      file_selection: Option<&ResolvedFileSelection>,
      runtime_filter: Option<&RuntimeFileFilter>,
@@ -559,7 +680,7 @@
          && selection.active_file_ids.is_empty()
      {
          return Ok(Arc::new(EmptyExec::new(
-@@ -145,11 +152,16 @@
+@@ -145,11 +154,16 @@
          config.clone(),
          stream,
          file_selection,
@@ -577,7 +698,7 @@
          let map_file = |(file_index, f): (usize, &ScanFileContext)| {
              Ok((
                  compact_internal_file_id(file_index),
-@@ -201,6 +213,7 @@
+@@ -201,6 +215,7 @@
              engine,
              &replayed.files,
              replayed.files_scanned.clone(),
@@ -585,7 +706,7 @@
              // The file id is the partition column after the Parquet file columns
              Column::new(
                  scan_plan.contract.file_id_field.name(),
-@@ -209,7 +222,15 @@
+@@ -209,7 +224,15 @@
          ))
      });
  
@@ -602,7 +723,7 @@
  }
  
  /// Load deletion-vector keep masks for the selected files.
-@@ -223,12 +244,14 @@
+@@ -223,12 +246,14 @@
      config: &DeltaScanConfig,
      stream: ScanMetadataStream,
      file_selection: Option<&ResolvedFileSelection>,
@@ -617,7 +738,7 @@
          stream,
      );
      while stream.try_next().await?.is_some() {}
-@@ -265,9 +288,15 @@
+@@ -265,9 +290,15 @@
      selection: &FileSelection,
      scan_plan: &KernelScanPlan,
      stream: ScanMetadataStream,
@@ -635,7 +756,7 @@
      if requested_file_ids.is_empty() {
          return Ok(ResolvedFileSelection::new(
              HashSet::new(),
-@@ -281,6 +310,7 @@
+@@ -281,6 +312,7 @@
          scan_plan.scan.table_root(),
          stream,
          &mut missing_file_ids,
@@ -643,7 +764,7 @@
      )
      .await?;
      let mut missing_file_ids: Vec<_> = missing_file_ids.into_iter().collect();
-@@ -298,22 +328,37 @@
+@@ -298,22 +330,37 @@
  async fn resolve_input_file_ids_on_blocking_pool(
      selection: &FileSelection,
      table_root: &Url,
@@ -686,7 +807,7 @@
          let file_id = file_url.to_string();
          if missing_file_ids.remove(&file_id) {
              selected_active_file_ids.insert(file_id);
-@@ -328,9 +373,12 @@
+@@ -328,9 +375,12 @@
  async fn for_each_selected_file(
      table_root: &Url,
      mut stream: ScanMetadataStream,
@@ -699,7 +820,7 @@
          let (data, mut selection_vector) = scan_data.scan_files.into_parts();
          let batch: RecordBatch = ArrowEngineData::try_from_engine_data(data)
              .map_err(DeltaTableError::from)?
-@@ -340,10 +388,9 @@
+@@ -340,10 +390,9 @@
  
          for (idx, selected) in selection_vector.into_iter().enumerate() {
              if selected {
@@ -713,7 +834,7 @@
                  if !f(file_url) {
                      return Ok(());
                  }
-@@ -359,12 +406,14 @@
+@@ -359,12 +408,14 @@
      scan_config: DeltaScanConfig,
      stream: ScanMetadataStream,
      file_selection: Option<&ResolvedFileSelection>,
@@ -728,7 +849,7 @@
          stream,
      );
      let mut files = Vec::new();
-@@ -545,7 +594,9 @@
+@@ -545,7 +596,9 @@
      replayed: ReplayedScanFiles,
      limit: Option<usize>,
      file_pruner: Option<Arc<RuntimeScanFilePruner>>,
@@ -738,7 +859,7 @@
      let ReplayedScanFiles {
          files,
          transforms,
-@@ -563,6 +614,7 @@
+@@ -563,6 +616,7 @@
      // Add a compact scan file id as a partition value for file correlation.
      // The exec maps that id back to the public file path only when the file column is projected.
      let to_partitioned_file = |(file_index, f): (usize, ScanFileContext)| {
@@ -746,7 +867,7 @@
          if let Some(part_stata) = &f.partitions {
              update_partition_stats(part_stata, &f.stats, &mut partition_stats)?;
          }
-@@ -585,9 +637,18 @@
+@@ -585,9 +639,18 @@
              // No predicate to prune on (#4522): keep only num_rows/total_byte_size, no
              // per-file column vector. Assign directly so `with_statistics` doesn't add a
              // partition-column entry; table-level column stats are rebuilt below.
@@ -767,7 +888,7 @@
          }
          Ok::<_, DataFusionError>((f.file_url.as_object_store_url(), partitioned_file))
      };
-@@ -620,9 +681,11 @@
+@@ -620,9 +683,11 @@
              let mask = masks.remove(&id);
              if let Some(mask) = mask {
                  uses_dv_cache[index] = true;
@@ -782,7 +903,7 @@
                  footer_tasks.push((
                      id.clone(),
                      store_url.clone(),
-@@ -652,18 +715,24 @@
+@@ -652,18 +717,24 @@
          }
          let loaded = futures::stream::iter(footer_tasks)
              .map(|(id, store_url, object_meta, log_count, mask)| {
@@ -818,7 +939,7 @@
                      let count = validate_dv_parquet_metadata(
                          &metadata,
                          log_count,
-@@ -699,12 +768,11 @@
+@@ -699,12 +770,11 @@
          .into_group_map()
          .into_iter()
          .map(|((store, uses_dv_cache), files)| {
@@ -836,7 +957,7 @@
              (store, files, has_deletion_vectors, cache)
          });
  
-@@ -726,6 +794,7 @@
+@@ -726,6 +796,7 @@
          &file_id_field,
          predicate,
          file_pruner.as_ref().map(|pruner| pruner.predicate()),
@@ -844,7 +965,7 @@
      )
      .await?;
      let pq_plan = if has_deletion_vectors && pq_plan.properties().partitioning.partition_count() > 1
-@@ -746,7 +815,8 @@
+@@ -746,7 +817,8 @@
          partition_stats,
          metrics,
      )
@@ -854,7 +975,34 @@
  
      Ok(Arc::new(exec))
  }
-@@ -934,7 +1004,9 @@
+@@ -914,6 +986,26 @@
+     file_groups
+ }
+ 
++fn validate_custom_file_source(source: &dyn FileSource, expected: &TableSchema) -> Result<()> {
++    let actual = source.table_schema();
++    if actual.file_schema() != expected.file_schema()
++        || actual.table_partition_cols() != expected.table_partition_cols()
++        || actual.virtual_columns() != expected.virtual_columns()
++        || actual.table_schema() != expected.table_schema()
++    {
++        return plan_err!(
++            "Custom Delta FileSource changed physical/partition/virtual schema roles"
++        );
++    }
++    if source.projection().is_some() || source.filter().is_some() {
++        return plan_err!("Custom Delta FileSource must begin unprojected and unfiltered");
++    }
++    if source.supports_repartitioning() {
++        return plan_err!("Custom Delta FileSource must disable byte-range repartitioning");
++    }
++    Ok(())
++}
++
+ #[allow(clippy::too_many_arguments)]
+ async fn get_read_plan(
+     state: &dyn Session,
+@@ -934,7 +1026,9 @@
      // rows, and the deletion vector of a file must see all rows of that file. This predicate is
      // always set, because it keeps or removes a file with all its rows.
      file_predicate: Option<Arc<dyn PhysicalExpr>>,
@@ -864,7 +1012,7 @@
      let mut plans = Vec::new();
  
      // Relax nested-field nullability on the schema handed to the parquet source:
-@@ -953,10 +1025,14 @@
+@@ -953,11 +1047,6 @@
      let adapter_factory = Arc::new(DeltaPhysicalExprAdapterFactory);
  
      for (store_url, files, has_deletion_vectors, scan_cache) in files_by_store.into_iter() {
@@ -872,18 +1020,201 @@
 -        let metadata_cache = scan_cache
 -            .unwrap_or_else(|| state.runtime_env().cache_manager.get_file_metadata_cache());
 -        let reader_factory = Arc::new(CachedParquetFileReaderFactory::new(store, metadata_cache));
-+        let reader_factory = if let Some(context) = &read_context {
-+            scoped_factory(Arc::clone(context), state, &store_url)?
+-
+         // NOTE: In the "next" provider, DataFusion's Parquet scan partition fields are file-id
+         // only. Delta partition columns/values are injected via kernel transforms and handled
+         // above Parquet, so they are not part of the Parquet partition schema here.
+@@ -974,60 +1063,103 @@
+             builder.build()
+         };
+         let full_table_schema = table_schema.table_schema().clone();
+-        let mut file_source = ParquetSource::new(table_schema)
+-            .with_table_parquet_options(pq_options.clone())
+-            .with_parquet_file_reader_factory(reader_factory);
+-
+-        // TODO(roeap); we might be able to also push selection vectors into the read plan
+-        // by creating parquet access plans. However we need to make sure this does not
+-        // interfere with other delta features like row ids.
+-        if !has_deletion_vectors && let Some(pred) = predicate {
+-            match state.create_physical_expr(pred.clone(), &parquet_predicate_df_schema) {
+-                Ok(physical) => match adapter_factory
+-                    .create(parquet_predicate_schema.clone(), full_read_schema.clone())
+-                {
+-                    Ok(adapter) => match adapter.rewrite(physical) {
+-                        Ok(rewritten) => {
+-                            file_source = file_source
+-                                .with_predicate(rewritten)
+-                                .with_pushdown_filters(true);
+-                        }
++        let selected_source = if let Some(context) = &read_context {
++            scoped_file_source(
++                Arc::clone(context),
++                state,
++                DeltaFileSourceRequest {
++                    store_url: &store_url,
++                    table_schema: &table_schema,
++                    parquet_options: &pq_options,
++                },
++            )?
 +        } else {
 +            let store = state.runtime_env().object_store(&store_url)?;
 +            let metadata_cache = scan_cache
 +                .unwrap_or_else(|| state.runtime_env().cache_manager.get_file_metadata_cache());
-+            Arc::new(CachedParquetFileReaderFactory::new(store, metadata_cache))
++            DeltaFileSource::ParquetReaderFactory(Arc::new(CachedParquetFileReaderFactory::new(
++                store,
++                metadata_cache,
++            )))
++        };
++        let (file_source, residual_filter, custom_source) = match selected_source {
++            DeltaFileSource::ParquetReaderFactory(reader_factory) => {
++                let mut file_source = ParquetSource::new(table_schema)
++                    .with_table_parquet_options(pq_options.clone())
++                    .with_parquet_file_reader_factory(reader_factory);
++
++                // TODO(roeap); we might be able to also push selection vectors into the read plan
++                // by creating parquet access plans. However we need to make sure this does not
++                // interfere with other delta features like row ids.
++                if !has_deletion_vectors && let Some(pred) = predicate {
++                    match state.create_physical_expr(pred.clone(), &parquet_predicate_df_schema) {
++                        Ok(physical) => match adapter_factory
++                            .create(parquet_predicate_schema.clone(), full_read_schema.clone())
++                        {
++                            Ok(adapter) => match adapter.rewrite(physical) {
++                                Ok(rewritten) => {
++                                    file_source = file_source
++                                        .with_predicate(rewritten)
++                                        .with_pushdown_filters(true);
++                                }
++                                Err(err) => {
++                                    debug!(
++                                        predicate = ?pred,
++                                        schema = ?parquet_predicate_schema,
++                                        error = %err,
++                                        "Skipping parquet predicate pushdown because predicate adaptation to the read schema failed"
++                                    );
++                                }
++                            },
++                            Err(err) => {
++                                debug!(
++                                    predicate = ?pred,
++                                    schema = ?parquet_predicate_schema,
++                                    error = %err,
++                                    "Skipping parquet predicate pushdown because predicate adapter creation failed"
++                                );
++                            }
++                        },
+                         Err(err) => {
+                             debug!(
+                                 predicate = ?pred,
+                                 schema = ?parquet_predicate_schema,
+                                 error = %err,
+-                                "Skipping parquet predicate pushdown because predicate adaptation to the read schema failed"
++                                "Skipping parquet predicate pushdown because predicate binding failed"
+                             );
+                         }
+-                    },
+-                    Err(err) => {
+-                        debug!(
+-                            predicate = ?pred,
+-                            schema = ?parquet_predicate_schema,
+-                            error = %err,
+-                            "Skipping parquet predicate pushdown because predicate adapter creation failed"
+-                        );
+                     }
+-                },
+-                Err(err) => {
+-                    debug!(
+-                        predicate = ?pred,
+-                        schema = ?parquet_predicate_schema,
+-                        error = %err,
+-                        "Skipping parquet predicate pushdown because predicate binding failed"
+-                    );
+                 }
++
++                if let Some(file_predicate) = &file_predicate {
++                    let predicate = match file_source.filter() {
++                        Some(predicate) => conjunction([predicate, Arc::clone(file_predicate)]),
++                        None => Arc::clone(file_predicate),
++                    };
++                    file_source = file_source.with_predicate(predicate);
++                }
++                (Arc::new(file_source) as Arc<dyn FileSource>, None, false)
+             }
+-        }
+-
+-        if let Some(file_predicate) = &file_predicate {
+-            let predicate = match file_source.filter() {
+-                Some(predicate) => conjunction([predicate, Arc::clone(file_predicate)]),
+-                None => Arc::clone(file_predicate),
+-            };
+-            file_source = file_source.with_predicate(predicate);
+-        }
++            DeltaFileSource::FileSource(source) => {
++                validate_custom_file_source(source.as_ref(), &table_schema)?;
++                let mut residual = Vec::new();
++                // Partial row filtering must never precede Delta's DV mask.
++                if !has_deletion_vectors && let Some(predicate) = predicate {
++                    let physical = state
++                        .create_physical_expr(predicate.clone(), &parquet_predicate_df_schema)?;
++                    let adapter = adapter_factory
++                        .create(parquet_predicate_schema.clone(), full_read_schema.clone())?;
++                    residual.push(adapter.rewrite(physical)?);
++                }
++                // This keeps/drops entire files by the file-ID partition literal,
++                // preserving every physical RowNumber of a kept file for DVs.
++                if let Some(file_predicate) = &file_predicate {
++                    residual.push(Arc::clone(file_predicate));
++                }
++                let residual = (!residual.is_empty()).then(|| conjunction(residual));
++                (source, residual, true)
++            }
 +        };
  
-         // NOTE: In the "next" provider, DataFusion's Parquet scan partition fields are file-id
-         // only. Delta partition columns/values are injected via kernel transforms and handled
-@@ -1248,6 +1324,7 @@
+         let file_groups = partitioned_files_to_file_groups(files);
+         let full_table_width = full_table_schema.fields().len();
+@@ -1042,10 +1174,15 @@
+         }
+ 
+         let file_group_count = file_groups.len();
+-        let builder = FileScanConfigBuilder::new(store_url, Arc::new(file_source))
++        let builder = FileScanConfigBuilder::new(store_url, file_source)
+             .with_file_groups(file_groups)
+             .with_statistics(statistics)
+-            .with_limit(if has_deletion_vectors { None } else { limit })
++            // Custom reads cannot consume a limit before residual evaluation.
++            .with_limit(if has_deletion_vectors || custom_source {
++                None
++            } else {
++                limit
++            })
+             .with_expr_adapter(Some(adapter_factory.clone() as _));
+         let builder = if has_deletion_vectors {
+             builder
+@@ -1055,7 +1192,22 @@
+         };
+         let config = builder.build();
+ 
+-        plans.push(DataSourceExec::from_data_source(config) as Arc<dyn ExecutionPlan>);
++        let mut plan = DataSourceExec::from_data_source(config) as Arc<dyn ExecutionPlan>;
++        if let Some(predicate) = residual_filter {
++            plan = Arc::new(
++                FilterExec::try_new(predicate, plan)?
++                    .with_batch_size(state.config().batch_size())?,
++            );
++        }
++        if custom_source
++            && !has_deletion_vectors
++            && let Some(limit) = limit
++        {
++            // The per-partition hint follows residuals; DataFusion retains the
++            // statement's final global limit. DVs receive no partial row limit.
++            plan = Arc::new(LocalLimitExec::new(plan, limit));
++        }
++        plans.push(plan);
+     }
+ 
+     Ok(match plans.len() {
+@@ -1248,6 +1400,7 @@
              &FileSelection::from_file_paths(Vec::<String>::new()),
              &scan_plan,
              stream,
@@ -891,7 +1222,7 @@
          )
          .await?;
  
-@@ -1283,6 +1360,7 @@
+@@ -1283,6 +1436,7 @@
              engine,
              None,
              Some(&selection),
@@ -899,7 +1230,7 @@
              None,
          )
          .await?;
-@@ -1717,6 +1795,7 @@
+@@ -1717,6 +1871,7 @@
              &file_id_field,
              None,
              None,
@@ -907,7 +1238,7 @@
          )
          .await?;
          let batches = collect(plan, session.task_ctx()).await?;
-@@ -1739,6 +1818,7 @@
+@@ -1739,6 +1894,7 @@
              &parquet_predicate_schema,
              Some(1),
              &file_id_field,
@@ -915,7 +1246,7 @@
              None,
              None,
          )
-@@ -1768,6 +1848,7 @@
+@@ -1768,6 +1924,7 @@
              &parquet_predicate_schema_extended,
              Some(1),
              &file_id_field,
@@ -923,7 +1254,7 @@
              None,
              None,
          )
-@@ -1845,6 +1926,7 @@
+@@ -1845,6 +2002,7 @@
              &file_id_field,
              None,
              None,
@@ -931,7 +1262,7 @@
          )
          .await?;
          let batches = collect(plan, session.task_ctx()).await?;
-@@ -1884,6 +1966,7 @@
+@@ -1884,6 +2042,7 @@
              &file_id_field,
              None,
              None,
@@ -939,7 +1270,7 @@
          )
          .await?;
          let batches = collect(plan, session.task_ctx()).await?;
-@@ -2072,6 +2155,7 @@
+@@ -2072,6 +2231,7 @@
              &file_id_field,
              None,
              None,
@@ -947,7 +1278,7 @@
          )
          .await?;
          let batches = collect(plan, session.task_ctx()).await?;
-@@ -2137,6 +2221,7 @@
+@@ -2137,6 +2297,7 @@
              &file_id_field,
              Some(&predicate),
              None,
@@ -955,7 +1286,7 @@
          )
          .await?;
          let batches = collect(plan, session.task_ctx()).await?;
-@@ -2200,6 +2285,7 @@
+@@ -2200,6 +2361,7 @@
              None,
              &file_id_field,
              Some(&predicate),
@@ -963,15 +1294,7 @@
              None,
          )
          .await?;
-@@ -2278,6 +2364,7 @@
-             &file_id_field,
-             Some(&predicate),
-             None,
-+            None,
-         )
-         .await?;
-         let batches = collect(plan, session.task_ctx()).await?;
-@@ -2352,6 +2439,7 @@
+@@ -2278,6 +2440,7 @@
              &file_id_field,
              Some(&predicate),
              None,
@@ -979,7 +1302,7 @@
          )
          .await?;
          let batches = collect(plan, session.task_ctx()).await?;
-@@ -2427,6 +2515,7 @@
+@@ -2352,6 +2515,7 @@
              &file_id_field,
              Some(&predicate),
              None,
@@ -987,7 +1310,15 @@
          )
          .await?;
          let batches = collect(plan, session.task_ctx()).await?;
-@@ -2514,6 +2603,7 @@
+@@ -2427,6 +2591,7 @@
+             &file_id_field,
+             Some(&predicate),
+             None,
++            None,
+         )
+         .await?;
+         let batches = collect(plan, session.task_ctx()).await?;
+@@ -2514,6 +2679,7 @@
              &file_id_field,
              Some(&predicate),
              None,

@@ -256,10 +256,13 @@ reader, schema hint or file fallback. The default protocol-only caller keeps
 its existing behavior and lightweight dependency closure.
 
 The current control owns a shared ledger; metadata/capture, scanning and Arrow
-scopes reserve before construction and overlap under one ceiling. Prepared
-metadata borrows immutable input and holds a permit, without retaining a Job
-control. Each visit is fresh, drains a Row Group before advancing and preserves
-original control/visitor failures. The caller accounts retained buffer clones
+scopes reserve before construction and overlap under one ceiling. The borrowed
+prepared metadata retains a permit, without retaining a Job control. Each visit
+is fresh, drains a Row Group before advancing and preserves original failures.
+The optional owned counterpart shares immutable captured bytes/metadata and
+returns source-order batches with separate retention leases. Outstanding
+leases join the same ceiling before another Arrow unit is constructed; current
+control and source owners remain explicit, with no path or raw-reader escape. The caller accounts retained buffer clones
 and semantic copies and supplies the source Revision fences; this memory helper
 performs no filesystem delivery or source-identity acquisition. Its exact
 subset, atomic-unit limits and policy counters belong to the helper guide.
@@ -500,6 +503,17 @@ Plan operator renders through the Plan operator Tool in the right Side Bar.
 Plugins never see SQL and define no private Run type. Exact bounds and header
 fields are documented in the plugin guide's
 [payloads](PLUGINS.md#payloads-across-the-boundary) section.
+
+SDK synchronous scans share one producer/account/drain module. The direct
+`blocking_batch_source` variant admits working bytes in the supplied actual
+TaskContext before its three-argument factory; `blocking_source_table` preserves
+its two-argument table adapter. `SourceWorkingOwner` clones extend that same
+prior memory charge, without enlarging it. The optional owned physical helper
+returns checked source-order batches with explicit retention leases. An adapter
+keeps each lease until all derived Arrow buffers quiesce; producer drain alone
+does not release downstream storage. Caller containers and all overlapping
+leases fit the same original allowance. [ADR-0195](decisions/0195-admit-owned-checked-data-handoff.md)
+selects the excluded finite Delta proof, not an application row reader.
 
 The frontend validates the complete frame and header bounds before Arrow
 decoding. A body view whose backing offset is not aligned to eight bytes is
