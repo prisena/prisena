@@ -96,9 +96,10 @@ same offsets. A later materializer handoff must reject unadmitted cases or use
 a reviewed checked implementation, rather than treating preflight success as
 its authority. No new upstream source patch is selected here.
 
-The current Header-only Parquet caller is unchanged in behavior. Delta's JSON
-metadata plugin remains JSON-only. The remaining checkpoint and row gates stay
-in [the migration ledger](../../docs/TABLE_FORMAT_PLUGIN_PLAN.md).
+The existing Header-only Parquet caller is unchanged in behavior. Delta's native
+metadata plugin also uses the optional checked physical reader below for its
+checkpoint replay. Remaining table-row gates and source-bound native acceptance
+stay in [the migration ledger](../../docs/TABLE_FORMAT_PLUGIN_PLAN.md).
 
 ```sh
 cargo test -p prisena-parquet-admission --locked
