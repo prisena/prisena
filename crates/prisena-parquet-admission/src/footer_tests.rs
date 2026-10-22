@@ -35,7 +35,7 @@ fn canonical_fixture_counts_are_wire_declarations_and_match_trusted_reference() 
             .iter()
             .flat_map(|group| group.columns())
             .map(|column| column.num_values() as u64)
-            .sum()
+            .sum::<u64>()
     );
     assert!(stats.schema_elements > 15);
     assert!(stats.text_bytes > 0 && stats.binary_bytes >= stats.text_bytes);
@@ -53,7 +53,7 @@ fn immutable_checkpoint_and_sidecar_footers_pass_protocol_only() {
         let reference = parquet::file::metadata::ParquetMetaDataReader::decode_metadata(footer).unwrap();
         assert_eq!(stats.declared_rows, reference.file_metadata().num_rows() as u64);
         assert_eq!(stats.row_groups, reference.num_row_groups());
-        assert_eq!(stats.column_chunks, reference.row_groups().iter().map(|g| g.num_columns()).sum());
+        assert_eq!(stats.column_chunks, reference.row_groups().iter().map(|g| g.num_columns()).sum::<usize>());
     }
 }
 
