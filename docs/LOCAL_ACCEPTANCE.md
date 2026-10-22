@@ -1382,3 +1382,19 @@ wrong-entry routing failure from parser evidence. Workspace 1,148/24 ignored,
 checked Avro inventory/harness, four affected Worker modes and frontend gates
 passed. It does not claim the full Worker combination gate or a new historical,
 appearance, loss/cancel/source-change matrix; real table plugins remain later.
+
+
+## Delta checkpoint metadata integration (2026-10-22)
+
+[The scoped checkpoint record](research/delta-checkpoint-native-acceptance-20261022.md)
+binds b753ff93 and paired executable hashes to native V2 JSON-root/checked
+Parquet-sidecar Open, base/tail state and captured Bytes, exact large Version
+routes, typed nullable values, immutable old Tabs/Open Latest and member
+refusal/recovery. JSON-only Open, Parquet Preview/count 6000/Plan/Profile,
+retained Run ownership, source-descriptor release on both live Workers and
+observed Quit pass. Complete locked checks pass 1384 Rust tests/24 ignored,
+2395 Bun tests, 22 Worker/13 frontend selections and generated/dependency gates.
+Separate recorded Browser Mock views cover System/Light/Dark/400×270.
+The record distinguishes the V2 Parquet confined-Worker case and the unconfigured
+opt-in pressure probe from GUI acceptance. Delta Preview/SQL, Iceberg and the
+remaining migration matrix are not accepted by this record.

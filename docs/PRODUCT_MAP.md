@@ -31,9 +31,10 @@ development plugins through the same generic path
 ([ADR-0188](decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md)).
 Delta has a bounded metadata implementation with JSON and checked checkpoint
 replay; its Preview/SQL and the Iceberg plugin remain unfinished. The
-[migration plan](TABLE_FORMAT_PLUGIN_PLAN.md) tracks source-bound native
-acceptance separately from implementation. Remote stores, catalogs, Generate and default inclusion
-are deferred.
+[checkpoint metadata native acceptance](research/delta-checkpoint-native-acceptance-20261022.md)
+is source-bound; the [migration plan](TABLE_FORMAT_PLUGIN_PLAN.md) retains the
+unfinished Preview/SQL, Iceberg and combined stages. Remote stores, catalogs,
+Generate and default inclusion are deferred.
 
 ## Product focus
 
