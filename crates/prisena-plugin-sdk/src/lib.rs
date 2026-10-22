@@ -28,6 +28,7 @@ pub mod blocking_source;
 pub mod catalog;
 pub mod document_support;
 pub mod local_source;
+pub mod local_table;
 pub mod plugin;
 pub mod plugin_support;
 #[cfg(feature = "remote")]

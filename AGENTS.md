@@ -43,7 +43,8 @@ build contracts; consult the ledger when reviewing that migration.
   `prisena-parquet` (Parquet evidence/readers),
   `prisena-query` (DataFusion execution), `prisena-generator` (TPC-H rows and
   the Parquet writer), `prisena-orc` (bounded ORC metadata/checked rows),
-  `prisena-avro` (bounded OCF capture/checked rows), and
+  `prisena-avro` (bounded OCF capture/checked rows),
+  `prisena-delta` (bounded JSON-action metadata replay), and
   `prisena-capture`/`prisena-csv` (bounded capture and
   CSV reading for the development `csv` plugin).
   `prisena-format-plugin-contract`/`-host`/`-worker-runtime` own the plugin
@@ -54,13 +55,15 @@ build contracts; consult the ledger when reviewing that migration.
   the one plugin guide, before changing plugin composition, Worker ownership,
   Inspection Document presentation, or Run presentation. Every plugin is
   presented through its
-  Inspection Document. Four `plugins/formats/<id>/plugin.json` documents
+  Inspection Document. Five `plugins/formats/<id>/plugin.json` documents
   (schema `prisena-format-plugin-source-v10`) exist: `parquet`, the default
   product, whose frontend module adds only its Quick Look block renderer and
   SQL defaults; `csv`, a development-only plugin with no frontend module
   (`build-configs/csv-development.json`); `orc`, a local read-only
   development plugin (`build-configs/orc-development.json`); `avro` is the
-  corresponding local read-only OCF plugin (`build-configs/avro-development.json`).
+  corresponding local read-only OCF plugin (`build-configs/avro-development.json`);
+  `delta` is an intermediate local metadata-only table plugin
+  (`build-configs/delta-development.json`).
   Capability subsets and several plugins of one format are unit-tested with
   synthetic declarations, not with extra repository plugins. Nothing else
   enumerates formats; a new format is one declaration with its native crate
@@ -120,7 +123,9 @@ controls, and `build-configs/csv-development.json` adds the development `csv`
 plugin. ORC and Avro OCF have explicit local read-only development selections
 (`orc-development.json`, `avro-development.json`); `format-development.json`
 selects both beside Parquet. Their completed local acceptance and remaining
-limits are in `docs/FORMAT_REINTRODUCTION_PLAN.md`.
+limits are in `docs/FORMAT_REINTRODUCTION_PLAN.md`. Delta metadata has its own
+`delta-development.json` selection. Read `docs/TABLE_FORMAT_PLUGIN_PLAN.md`
+for its JSON-only admission, unfinished checkpoint/row stages and native gates.
 Current architecture and evidence have one entry each: `docs/PRODUCT_MAP.md`
 (capabilities and deferred scope), `docs/ARCHITECTURE.md` (module interfaces
 and lifetime/authority rules), `docs/LOCAL_ACCEPTANCE.md` (the native smoke

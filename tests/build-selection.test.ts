@@ -53,6 +53,17 @@ describe("build selection and the Query test controls", () => {
     expect(workerFeatures(defaults, PLUGIN_MANIFESTS)).not.toContain("plugin-avro");
   });
 
+  test("Delta metadata is an explicit development selection with Parquet retaining Query and Generate", () => {
+    const selection = parseBuildSelection(config("delta-development.json"), PLUGIN_MANIFESTS);
+    expect(selection.plugins).toEqual(["parquet", "delta"]);
+    expect(workerFeatures(selection, PLUGIN_MANIFESTS))
+      .toEqual(["generate", "plugin-delta", "plugin-parquet", "query", "query-test-controls"]);
+    expect(selection.generate).toEqual(["parquet"]);
+    const delta = PLUGIN_MANIFESTS.find((plugin) => plugin.id === "delta");
+    expect(delta?.capabilities).toEqual(["open", "metadataPreview"]);
+    expect(parseBuildSelection(config("default.json"), PLUGIN_MANIFESTS).plugins).toEqual(["parquet"]);
+  });
+
   test("the combined format development build compiles both readers through one shared Worker surface", () => {
     const selection = parseBuildSelection(config("format-development.json"), PLUGIN_MANIFESTS);
     expect(selection.plugins).toEqual(["parquet", "orc", "avro"]);

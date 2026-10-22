@@ -232,6 +232,40 @@ export const PLUGIN_MANIFEST_AVRO = Object.freeze({
   ]
 } as const);
 
+export const PLUGIN_MANIFEST_DELTA = Object.freeze({
+  "id": "delta",
+  "providerId": "prisena.plugin.delta.v1",
+  "formatId": "delta",
+  "targetKind": "deltaTable",
+  "targetShape": "directory",
+  "capabilities": [
+    "open",
+    "metadataPreview"
+  ],
+  "functions": [
+    "delta.files",
+    "delta.history",
+    "delta.metadata",
+    "delta.open",
+    "delta.raw",
+    "delta.recognize",
+    "delta.schema"
+  ],
+  "open": {
+    "label": "app.deltaTable",
+    "hint": "app.deltaLocalHint",
+    "icon": "folder",
+    "order": 50,
+    "picker": "directory",
+    "start": null,
+    "progress": null
+  },
+  "frontend": null,
+  "generator": null,
+  "querySettings": [],
+  "levels": []
+} as const);
+
 /**
  * Every declared plugin in `open.order`, for build tooling and types. The
  * application reads the selected subset from `src/buildSelection.ts`.
@@ -241,6 +275,7 @@ export const PLUGIN_MANIFESTS = Object.freeze([
   PLUGIN_MANIFEST_CSV,
   PLUGIN_MANIFEST_ORC,
   PLUGIN_MANIFEST_AVRO,
+  PLUGIN_MANIFEST_DELTA,
 ] as const);
 
 export type PluginManifest = (typeof PLUGIN_MANIFESTS)[number];

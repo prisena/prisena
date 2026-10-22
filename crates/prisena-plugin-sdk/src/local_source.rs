@@ -106,6 +106,10 @@ impl LocalSource {
             + 2 * std::mem::size_of::<usize>()) as u64
     }
 
+    pub(crate) fn descriptor(&self) -> &File {
+        &self.file
+    }
+
     pub fn witness(&self) -> FileWitness {
         self.witness
     }
@@ -246,7 +250,7 @@ impl fmt::Debug for LocalSource {
     }
 }
 
-#[cfg(feature = "test-support")]
+#[cfg(any(test, feature = "test-support"))]
 impl LocalSource {
     /// A source over `file` as though a grant had delivered it at `path`,
     /// for a plugin's own tests.

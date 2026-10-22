@@ -45,15 +45,74 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `csv` | Open, Metadata Preview, Data Preview, Query; no frontend module | Development only (`build-configs/csv-development.json`) |
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream Bytes; no frontend module | Development only (`build-configs/orc-development.json`) |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes; no frontend module | Development only (`build-configs/avro-development.json`) |
+| `delta` | Open, Metadata Preview; no frontend module | Metadata-only local development (`build-configs/delta-development.json`) |
 
 These are the only declarations. Capability subsets and several plugins of one
 format are unit-tested with synthetic declarations (`tests/sourceOnlyPlugin.ts`,
 the Worker's catalog tests), not with extra repository plugins.
 
-Local read-only Delta Lake and Iceberg development plugins are approved but
-not yet implemented under [ADR-0188](decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md).
-Their [migration plan](TABLE_FORMAT_PLUGIN_PLAN.md) separates dependency and
+Local read-only Delta Lake and Iceberg development plugins are approved under
+[ADR-0188](decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md).
+Delta has an intermediate JSON metadata implementation; checkpoint decoding,
+row execution and Iceberg remain incomplete. The
+[migration plan](TABLE_FORMAT_PLUGIN_PLAN.md) separates dependency and
 directory-authority prerequisites, adapter delivery and native acceptance.
+
+The `delta` plugin accepts one native local table-root grant and recognizes
+only a literal `_delta_log` directory. It selects the latest Version observed
+in a complete bounded immediate log listing, then requires every JSON commit
+from 0 through that Version. Checkpoint filenames and `_last_checkpoint` are
+selection hints; this slice does not decode checkpoints. Missing required
+JSON history fails explicitly, including when a checkpoint is needed, and
+never opens an older Version as a fallback. The pure `prisena-delta` leaf
+replays Add/Remove identities (including declared DV identity), protocol,
+metadata and history. Unknown actions are refused; reader features, mapping,
+DV/CDF declarations and non-Parquet providers remain visible metadata with
+explicit row-admission limitations. Data files, DVs and CDF payloads are not read.
+
+Its generic Document offers Overview, Schema, History, Files, file detail,
+Metadata and raw schema/log/statistics pages. Tables use 100-entry windows;
+Schema windows retain ancestor context. Raw text uses canonical UTF-8 windows
+of at most 16 KiB. Declared sizes, record statistics and timestamps are
+labelled as declarations; absent commit timestamps stay absent. The common
+table overview omits file size and source modification time and keeps the
+independent Session publication time. All five projection functions use only
+retained bytes and normalized evidence, including after source changes.
+The plugin has no Data Preview, Query, Generate or frontend module; selecting
+`delta-development.json` also selects Parquet for its ordinary capabilities.
+
+Open permits at most 1,024 immediate log entries (1,026 raw entries including
+`.`/`..`), 64 JSON commits, 1 MiB per commit and 8 MiB captured source bytes.
+Each action is at most 64 KiB; action count is 16,384. JSON admission permits
+262,144 nodes, depth 32, 8 MiB aggregate source string bytes and 64 Mi work
+steps. Embedded schema is at most 32 KiB, 512 nodes and depth 16; statistics
+JSON is at most 32 KiB; distinct references are at most 256. References must
+be unambiguous normal relative UTF-8 paths, at most 4,096 bytes and 32
+components, each at most 255 bytes. Absolute/foreign URLs, traversal, aliases
+and absolute DV references are refused before any corresponding member I/O.
+Admitted JSON trees are immutable so the engine-unified IndexMap layout keeps
+its fresh-deserialization capacity bound; default BTreeMap layouts are also
+checked. The leaf has separate cumulative retained and peak working policy allowances
+of 64 MiB each; these are not RSS measurements. A separate final semantic
+arena audit counts final capacities and BTree/JSON policy allowances. SDK
+raw input retention, final semantic retention and Session storage combine at
+one capture seal, within the tighter of 64 MiB and the Job/Worker retention
+headroom. See the [leaf guide](../crates/prisena-delta/README.md) for details.
+
+The SDK freezes descriptor-backed inputs. The log listing and checkpoint hint
+are discovery observations: all must still match at Open publication, but
+future commits/hint changes do not move a published Version. Selected JSON
+members are required observations, retained by descriptor and exact bytes.
+Source Revision hashes the real root/log-directory identity, selected Version,
+member witnesses and bytes; it uses neither an acquisition ID nor a clock.
+No permanent Open Job context/deadline is retained. Retained projections do
+no I/O; later source operations must use their own Job runtime and verify the
+frozen required members. These input facilities alone do not admit row scans.
+
+P3a local native acceptance and exact tested source/executable hashes are
+recorded in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) and its
+[native record](research/delta-json-native-acceptance-20261022.md). This is
+metadata acceptance only; remaining table stages stay required.
 
 Local read-only ORC and Avro OCF development plugins are approved scope under
 [ADR-0184](decisions/0184-reintroduce-orc-and-avro-through-generic-plugins.md).

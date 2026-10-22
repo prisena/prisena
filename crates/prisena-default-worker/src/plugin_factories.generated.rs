@@ -16,6 +16,11 @@ pub(crate) const COMPILED: &[crate::plugin::CompiledPlugin] = &[
         manifest: prisena_plugin_csv::MANIFEST,
         create: prisena_plugin_csv::create,
     },
+    #[cfg(feature = "plugin-delta")]
+    crate::plugin::CompiledPlugin {
+        manifest: prisena_plugin_delta::MANIFEST,
+        create: prisena_plugin_delta::create,
+    },
     #[cfg(feature = "plugin-orc")]
     crate::plugin::CompiledPlugin {
         manifest: prisena_plugin_orc::MANIFEST,

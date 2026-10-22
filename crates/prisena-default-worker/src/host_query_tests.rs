@@ -53,6 +53,10 @@ mod spawned_worker;
 #[path = "host_query_tests/avro_host_tests.rs"]
 mod avro_documents;
 
+#[cfg(feature = "plugin-delta")]
+#[path = "host_query_tests/delta_host_tests.rs"]
+mod delta_documents;
+
 #[cfg(all(feature = "plugin-parquet", feature = "query"))]
 #[path = "host_runtime_probes.rs"]
 mod runtime_probes;
@@ -1655,11 +1659,43 @@ struct OutcomeStatements {
     feature = "plugin-parquet",
     feature = "plugin-csv",
     feature = "plugin-orc",
-    feature = "plugin-avro"
+    feature = "plugin-avro",
+    feature = "plugin-delta"
 ))]
 #[test]
 #[ignore = "writes test-data/mock; run explicitly to re-record the Browser Mock fixtures"]
 fn record_browser_mock_payloads() {
+    #[cfg(feature = "plugin-delta")]
+    {
+        let source = delta_documents::Source::recording();
+        let hosted = HostedPlugin::start("delta");
+        let (session, open) =
+            delta_documents::open_table(&hosted, &source.root, "record-delta", b"{}").unwrap();
+        record_open_document_payloads(
+            &hosted,
+            "delta",
+            delta_documents::FIXTURE_NAME,
+            ("delta.open.v1", session, open),
+            "",
+            None,
+            |recorder| {
+                // The normal crawl visits schema, both history logs, the
+                // active file and long-value raw windows. Explicitly retain
+                // the active file's declared statistics string as well.
+                if let Some(value) =
+                    recorder.project(&prisena_model::document::OperationRef::with_request(
+                        "delta.raw",
+                        serde_json::json!({"section":"stats", "file":0}),
+                    ))
+                {
+                    let result: prisena_model::document::DocumentPageResultV1 =
+                        serde_json::from_value(value).unwrap();
+                    result.validate().unwrap();
+                    recorder.page(&result.page);
+                }
+            },
+        );
+    }
     #[cfg(feature = "plugin-avro")]
     record_document_payloads(
         "avro",
@@ -2029,11 +2065,6 @@ fn record_document_payloads(
     outcomes: Option<OutcomeStatements>,
     extra: impl FnOnce(&mut DocumentRecorder<'_>),
 ) {
-    use prisena_model::browser_mock::{
-        BROWSER_MOCK_DOCUMENTS_SCHEMA_V1, BrowserMockDocumentIndexV1, RecordedOperationClass,
-        RecordedQuery, RecordedQueryRun,
-    };
-    use prisena_model::document::OpenDocumentResultV1;
     let hosted = HostedPlugin::start(plugin_id);
     // Record from a copy at a neutral location so no checkout path enters a
     // tracked fixture. The copy keeps the fixture's bytes but not its mtime:
@@ -2055,6 +2086,35 @@ fn record_document_payloads(
     let (session, open) = hosted
         .open_file(open_operation, &copy.canonicalize().unwrap(), b"{}")
         .unwrap();
+    record_open_document_payloads(
+        &hosted,
+        plugin_id,
+        source,
+        (open_operation, session, open),
+        query,
+        outcomes,
+        extra,
+    );
+}
+
+/// The directory fixture opens with a TableRoot grant; file fixtures keep the
+/// existing StandaloneFile setup above. Recording after Open is shared, and
+/// every payload still comes from the real Worker/Host Session.
+fn record_open_document_payloads(
+    hosted: &HostedPlugin,
+    plugin_id: &str,
+    source: &str,
+    opened: (&str, String, Vec<u8>),
+    query: &str,
+    outcomes: Option<OutcomeStatements>,
+    extra: impl FnOnce(&mut DocumentRecorder<'_>),
+) {
+    use prisena_model::browser_mock::{
+        BROWSER_MOCK_DOCUMENTS_SCHEMA_V1, BrowserMockDocumentIndexV1, RecordedOperationClass,
+        RecordedQuery, RecordedQueryRun,
+    };
+    use prisena_model::document::OpenDocumentResultV1;
+    let (open_operation, session, open) = opened;
     let document: OpenDocumentResultV1 = serde_json::from_slice(&open).unwrap();
     document.validate().unwrap();
     let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -2066,7 +2126,7 @@ fn record_document_payloads(
     std::fs::create_dir_all(&directory).unwrap();
     std::fs::write(directory.join("open.json"), &open).unwrap();
     let mut recorder = DocumentRecorder {
-        hosted: &hosted,
+        hosted,
         session: session.clone(),
         directory: directory.clone(),
         recorded: std::collections::BTreeSet::new(),
@@ -2126,7 +2186,7 @@ fn record_document_payloads(
         let (partial, not_kept) = match outcomes {
             Some(outcomes) => (
                 Some(record_failed_run(
-                    &hosted,
+                    hosted,
                     &query_function,
                     &session,
                     outcomes.partial,
@@ -2134,7 +2194,7 @@ fn record_document_payloads(
                     "query-partial",
                 )),
                 Some(record_not_kept_run(
-                    &hosted,
+                    hosted,
                     &query_function,
                     &session,
                     &outcomes,

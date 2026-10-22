@@ -132,6 +132,8 @@ preflight), `prisena-parquet` (Parquet evidence/readers), `prisena-query` (DataF
 (TPC-H rows and the Parquet writer), `prisena-capture`/`prisena-csv` (bounded
 capture and CSV reading for the development `csv` plugin), `prisena-orc`
 (bounded ORC metadata, source-neutral preflight and checked row binding),
+`prisena-avro` (bounded OCF capture and checked rows), `prisena-delta`
+(bounded complete JSON-action metadata replay),
 `prisena-format-plugin-contract`/`-host`/`-worker-runtime` (the plugin
 contract, native admission and Worker runtime),
 `prisena-credential-vault` (the SQLCipher vault), `prisena-plugin-sdk` (what a
@@ -208,10 +210,11 @@ allocation/work counts before format construction
 ([ADR-0191](decisions/0191-share-bounded-json-allocation-admission.md)). Avro
 uses it for writer-schema JSON under its existing capture ceilings. The caller
 owns exact input bytes, later tree storage and semantic expansion; lexical
-success proves neither a format schema nor an OCF record payload. Delta and
-Iceberg adoption, manifest/list full-record admission and table row execution
-remain separate stages. Existing checked-reader sources and format dependency
-isolation remain unchanged.
+success proves neither a format schema nor an OCF record payload. Delta uses
+it before JSON action, embedded schema and statistics construction, then
+performs its own bounded semantic replay. Iceberg adoption, manifest/list
+full-record admission and table row execution remain separate stages. Existing
+checked-reader sources and format dependency isolation remain unchanged.
 
 The Parquet leaf decodes raw Page headers through its private `page_header`
 module and exact `polars-parquet-format 0.1.0` (default features disabled;
@@ -1311,6 +1314,38 @@ Root/Entry/generation and asks only for metadata. A canceled chooser cannot
 install a late source; pending cleanup refuses prepared/dispatched Jobs.
 Common Document file size/source time are optional omitted facts; Session
 opening time remains a separate required publication fact.
+
+`prisena-plugin-sdk::local_table` captures immutable descriptor-backed table
+inputs without format semantics. It retains exact metadata bytes, complete
+namespaces and member witnesses, with no ambient filesystem fallback. Any
+capture failure poisons publication. `finish` verifies every observation;
+a frozen input later verifies only required namespaces/members with a fresh
+Job runtime. Discovery observations establish the Open recipe but are not
+rechecked to select a newer Version. Required members may only be upgraded
+from discovery. A retained byte projection performs no I/O; a bounded member
+read fences the held descriptor before/after each 64 KiB quantum, accounts
+actual delivered source bytes and keeps its working reservation alive through
+the last returned `Bytes` clone. No frozen input retains the Open runtime,
+Job context or deadline.
+
+SDK ceilings are 64 listings, 65,536 aggregate raw entries, 512 members,
+1 MiB per metadata member, 8 MiB metadata total, 4 MiB retained paths,
+517 descriptors and 1 MiB per explicit read, in addition to the runtime
+no-follow tree ceilings. Adapters may tighten them. Directory listing and
+member-open temporary descriptors are admitted before opening; the final
+retained audit independently measures the frozen input contribution.
+
+The Delta metadata adapter tightens these for a single complete `_delta_log`
+listing and at most 64 JSON commits plus one hint. It freezes Version 0..V
+replay through `prisena-delta`, then builds the Document, verifies every
+Open observation, combines raw/semantic/Session retention, seals once and
+publishes. Its Revision derives from actual directory identity, Version,
+selected JSON witnesses and bytes; acquisition IDs and clocks do not define
+source identity. Published projections are pure retained evidence. New commits
+or a changed discovery hint leave V fixed. No data-file/row provider exists
+in this slice; checkpoint decoding and Preview/Query remain in the
+[migration plan](TABLE_FORMAT_PLUGIN_PLAN.md). Exact Delta limits are owned by
+[PLUGINS.md](PLUGINS.md#what-a-plugin-is).
 
 ## Credentials, security and persistence
 

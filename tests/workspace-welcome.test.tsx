@@ -4,6 +4,7 @@ import { I18nProvider, messages as catalog } from "../src/i18n";
 import { WorkspaceWelcome } from "../src/components/workbench/WorkspaceWelcome";
 import { openableFormatManifests } from "../src/formats/frontend/targetPresentation";
 import { elements, labelled, textOf } from "./markupQueries";
+import { SEMANTIC_MARK_BY_ID, WORKBENCH_ICON_BINDINGS } from "../src/generated/semanticMarks";
 
 /** One target row per format a selected plugin presents, in Open-menu order. */
 const openable = openableFormatManifests();
@@ -75,8 +76,14 @@ describe("Workspace Welcome", () => {
     )));
     expect(targets).toContain("Parquet file");
     expect(targets).toContain(".parquet · .pq");
-    // Each format keeps its own mark rather than a generic file glyph.
-    for (const manifest of openable) expect(targets).toContain(`workbench-icon--${manifest.open.icon}`);
+    // Each target uses its declared registry mark, authored or provider-backed.
+    const rows = elements(targets, (tag) => tag.startsWith("<li"));
+    openable.forEach((manifest, index) => {
+      const rendition = SEMANTIC_MARK_BY_ID[WORKBENCH_ICON_BINDINGS[manifest.open.icon]].renditions.standard;
+      const iconClass = rendition.kind === "provider"
+        ? `codicon-${rendition.name}` : `workbench-icon--${manifest.open.icon}`;
+      expect(rows[index]).toContain(iconClass);
+    });
     // Three Start commands and one row per target, and nothing else clickable.
     expect(markup.match(/<button/g) ?? []).toHaveLength(3 + openable.length);
   });

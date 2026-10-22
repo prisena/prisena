@@ -9,7 +9,7 @@ query from its execution plan to its Arrow output in one macOS application.
 **Parquet is the only format in the default product.** ORC, Avro, CSV,
 Paimon, Iceberg, Delta Lake and Hudi were removed from the tree under
 [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md);
-their source is preserved on the Git branch `archive/v1-formats-20260926`. CSV, ORC and Avro OCF have since returned as explicit development plugins
+their source is preserved on the Git branch `archive/v1-formats-20260926`. CSV, ORC, Avro OCF and Delta Lake metadata have since returned as explicit development plugins
 through the generic Inspection Document path, with no frontend modules of
 their own. They are not part of the default product.
 
@@ -108,9 +108,10 @@ capabilities from native acceptance. The default product remains Parquet.
 | CSV (`.csv`, `.tsv`) | Development configuration only: Open under `csv-standard-v1`, Overview, Schema and sample rows pages, and SQL; no generation |
 | ORC (`.orc`) | `orc-development.json`: bounded local inspection, Schema, Stripe/Column/Stream pages, Row Index/Bloom details, raw Stream Bytes, Preview and read-only SQL through the checked reader; no generation or remote reading |
 | Avro OCF (`.avro`) | `avro-development.json`: bounded Header, Writer Schema and Data Block inspection, stored/decoded Block Bytes, Preview and read-only SQL; local only, no generation |
+| Delta Lake (local table directory) | `delta-development.json`: bounded complete JSON commit replay from Version 0, Overview, Schema, History, Files, Metadata and raw JSON; metadata only. Checkpoint decoding, Preview and SQL remain migration stages |
 
-Four plugins are declared under `plugins/formats/`: the default `parquet`
-plugin (all five capabilities) and development `csv`, `orc` and `avro` plugins.
+Five plugins are declared under `plugins/formats/`: the default `parquet`
+plugin (all five capabilities) and development `csv`, `orc`, `avro` and `delta` plugins.
 The development plugins have no frontend modules: the Workbench presents the
 Inspection Document each Worker returns. See the
 [Product Map](docs/PRODUCT_MAP.md) for current scope and
@@ -125,6 +126,11 @@ PRISENA_BUILD_CONFIG=build-configs/format-development.json bun run dev
 
 Choose the format on Start. Their local development acceptance and current
 limits are recorded in the [execution ledger](docs/FORMAT_REINTRODUCTION_PLAN.md).
+For the intermediate Delta metadata plugin, use
+`PRISENA_BUILD_CONFIG=build-configs/delta-development.json bun run dev` and
+choose **Delta Lake table** on Start. The
+[table migration ledger](docs/TABLE_FORMAT_PLUGIN_PLAN.md) separates delivered
+metadata from remaining checkpoint, row and Iceberg work and native verification.
 
 ## Requirements
 

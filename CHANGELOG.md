@@ -5,6 +5,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add the intermediate local Delta Lake metadata plugin through the generic
+  directory/Inspection Document path. A complete bounded JSON history from
+  Version 0 produces Version-bound Overview, Schema, History, Files, Metadata
+  and raw JSON pages. Directory discovery and selected member witnesses have
+  separate roles; retained pages read no source. Checkpoint decoding, Preview,
+  SQL and Iceberg remain migration stages. Default builds remain Parquet.
+
 - Share bounded JSON preflight through `prisena-json`, with Avro writer-schema
   capture as its first caller (ADR-0191). Format semantics and the checked
   Avro source policy remain separate. Delta/Iceberg integration and complete
