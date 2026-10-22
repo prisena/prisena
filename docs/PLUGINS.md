@@ -109,6 +109,11 @@ No permanent Open Job context/deadline is retained. Retained projections do
 no I/O; later source operations must use their own Job runtime and verify the
 frozen required members. These input facilities alone do not admit row scans.
 
+P3a local native acceptance and exact tested source/executable hashes are
+recorded in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) and its
+[native record](research/delta-json-native-acceptance-20261022.md). This is
+metadata acceptance only; remaining table stages stay required.
+
 Local read-only ORC and Avro OCF development plugins are approved scope under
 [ADR-0184](decisions/0184-reintroduce-orc-and-avro-through-generic-plugins.md).
 ORC and Avro inspection, bounded Preview and guarded Query are implemented. The [execution plan](FORMAT_REINTRODUCTION_PLAN.md) records acceptance
