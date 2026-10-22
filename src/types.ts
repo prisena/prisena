@@ -1079,8 +1079,8 @@ export interface InspectionSessionReference {
   sourceName: string;
   sourcePath: string;
   sourceRevision: string;
-  fileSize: number;
-  modifiedAt: string;
+  fileSize: DocumentOverview["fileSize"];
+  modifiedAt: DocumentOverview["modifiedAt"];
   openedAt: string;
   duplicateOrdinal: number;
   /** Live, or lost once the directory proved this Session's Worker epoch ended. */

@@ -120,18 +120,18 @@ describe("the Workbench admits a Run only from its Session's frozen producer", (
 
   test("a seeded Run obeys the same admission as a published one", () => {
     const overview = { ...mockOverview, sessionId: "session-seeded", worker: producer };
-    const shared = createInspectorWorkspaceState(overview, mockQueryRun);
+    const shared = createInspectorWorkspaceState(overview, mockQueryRun, [], "2026-10-22T00:00:00.000Z");
     expect(runTabs(shared)).toHaveLength(0);
     expect(shared.sessions["session-seeded"]?.runs).toEqual([]);
     const privateRun = mockParquetPluginRun("run-seeded");
-    const seeded = createInspectorWorkspaceState(overview, privateRun);
+    const seeded = createInspectorWorkspaceState(overview, privateRun, [], "2026-10-22T00:00:00.000Z");
     const [tab] = runTabs(seeded);
     expect(tab?.kind === "run" && tab.run).toEqual({ ...privateRun, displayOrdinal: 1 });
     expect(seeded.sessions["session-seeded"]?.runs.map((record) => record.runId)).toEqual(["run-seeded"]);
     // The seed lands on its File Tab, its Run one Tab away.
     expect(seeded.panes["pane-1"]?.activeTabId).toBe("session-seeded");
     const { worker: _producer, ...withoutProducer } = overview;
-    const producerless = createInspectorWorkspaceState(withoutProducer, mockQueryRun);
+    const producerless = createInspectorWorkspaceState(withoutProducer, mockQueryRun, [], "2026-10-22T00:00:00.000Z");
     expect(runTabs(producerless)).toHaveLength(1);
   });
 
@@ -208,7 +208,7 @@ describe("Browser Mock publishes its recorded Run as the Session's producer", ()
     expect(run.evidence.origin).toBe("browserMock");
     expect(run.evidence.capture).toEqual({ outcome: "complete" });
     let state = reduce(createInspectorWorkspaceState(), { type: "session/opened",
-      placement: "current", session: { overview, openedAt: overview.modifiedAt } });
+      placement: "current", session: { overview, openedAt: "2026-10-22T00:00:00.000Z" } });
     state = running(state, overview.sessionId, "attempt-mock", run.runId);
     state = reduce(state, { type: "run/succeeded", sessionId: overview.sessionId,
       attemptId: "attempt-mock", query: run });

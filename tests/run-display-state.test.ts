@@ -21,7 +21,7 @@ function publish(
 }
 
 test("Run ordinals are Workspace-wide, stable and never reused after closing", () => {
-  let state = createInspectorWorkspaceState({ ...mockOverview, sessionId: "source" });
+  let state = createInspectorWorkspaceState({ ...mockOverview, sessionId: "source" }, undefined, [], "2026-10-22T00:00:00.000Z");
   state = reduce(state, {
     type: "session/opened",
     placement: "current",
@@ -41,7 +41,7 @@ test("Run ordinals are Workspace-wide, stable and never reused after closing", (
 
 test("Run tab projection uses an ordinal and collapsed SQL rather than the handle", () => {
   const state = publish(
-    createInspectorWorkspaceState({ ...mockOverview, sessionId: "source" }),
+    createInspectorWorkspaceState({ ...mockOverview, sessionId: "source" }, undefined, [], "2026-10-22T00:00:00.000Z"),
     "job-handle-secret-detail",
     " SELECT\n  COUNT(*)   FROM data ",
   );
@@ -51,7 +51,7 @@ test("Run tab projection uses an ordinal and collapsed SQL rather than the handl
 });
 
 test("unsubmitted attempts do not consume an ordinal or mutate the native result", () => {
-  const empty = createInspectorWorkspaceState({ ...mockOverview, sessionId: "source" });
+  const empty = createInspectorWorkspaceState({ ...mockOverview, sessionId: "source" }, undefined, [], "2026-10-22T00:00:00.000Z");
   expect(reduce(empty, {
     type: "run/succeeded", sessionId: "source", attemptId: "attempt-never", query: mockQueryRun,
   })).toBe(empty);
@@ -66,7 +66,7 @@ test("unsubmitted attempts do not consume an ordinal or mutate the native result
 });
 
 test("Editor Windows project the owner's Run name and keep it when returned", () => {
-  let state = publish(createInspectorWorkspaceState({ ...mockOverview, sessionId: "source" }), "opaque", "SELECT 7");
+  let state = publish(createInspectorWorkspaceState({ ...mockOverview, sessionId: "source" }, undefined, [], "2026-10-22T00:00:00.000Z"), "opaque", "SELECT 7");
   const run = Object.values(state.tabs).find((tab) => tab.kind === "run")!;
   const binding = projectInspectionTab(run, state.sessions.source);
   state = reduce(state, { type: "editor-window/detach", tabId: run.id, windowId: "editor" });

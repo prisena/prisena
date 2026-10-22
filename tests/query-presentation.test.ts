@@ -6,7 +6,7 @@ import { presentQueryTab } from "../src/workbench/queryPresentation";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
 
 function detached() {
-  const completed = completeRun(createInspectorWorkspaceState(mockOverview), mockOverview.sessionId, mockQueryRun);
+  const completed = completeRun(createInspectorWorkspaceState(mockOverview, undefined, [], "2026-10-22T00:00:00.000Z"), mockOverview.sessionId, mockQueryRun);
   const run = Object.values(completed.tabs).find((tab) => tab.kind === "run")!;
   const state = reduce(completed, { type: "editor-window/detach", tabId: run.id, windowId: "editor-1" });
   return { state, runId: run.id };

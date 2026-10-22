@@ -454,6 +454,7 @@ describe("native inspector data layer", () => {
     expect(await native.cancelOpenRequest("open-1")).toBe("accepted");
     await expect(opening).rejects.toThrow("canceled");
     expect(host.commands()).toContain("cancel_format_job");
+    expect(host.commands()).not.toContain("cancel_local_open_source");
     expect(host.lastJob().events.at(-1)).toEqual({ kind: "canceled", jobId: host.lastJob().jobId });
     const [snapshot] = await native.getOpenRequests(["open-1"]);
     expect(snapshot?.status).toBe("canceled");
@@ -482,6 +483,77 @@ describe("native inspector data layer", () => {
     });
   });
 
+  for (const source of ["workspace", "reopen"] as const) {
+    test.each(["accepted", "lost"] as const)(`cancel during deferred ${source} acceptance disposes the source before its %s reply`, async (reply) => {
+      let received!: () => void;
+      let release!: () => void;
+      const accepted = new Promise<void>((resolve) => { received = resolve; });
+      const delayed = new Promise<void>((resolve) => { release = resolve; });
+      const id = `cancel-${source}-${reply}`;
+      const command = source === "workspace" ? "accept_workspace_entry_source" : "reopen_session_source";
+      const { host, native } = api({
+        job: () => ({ privatePayload: parquetOpenResult() }),
+        afterSourceAccepted: async (actual, requestId) => {
+          if (actual !== command || requestId !== id) return;
+          received();
+          await delayed;
+          if (reply === "lost") throw new Error("Native acceptance reply lost");
+        },
+      });
+      await listWorkspace(native);
+      if (source === "reopen") await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "seed-reopen");
+      const priorJobs = host.jobs.size;
+      const pending = source === "workspace"
+        ? native.activateWorkspaceEntry("root-1", "entry-1", "fresh", id)
+        : native.openLatestRevision("session-handle-0001", id);
+      await accepted;
+      expect(host.hasPendingSource(id)).toBe(true);
+      expect(await native.cancelOpenRequest(id)).toBe("accepted");
+      expect(host.hasPendingSource(id)).toBe(false);
+      expect(host.jobs.size).toBe(priorJobs);
+      expect(host.calls.at(-1)).toEqual({ command: "cancel_local_open_source", args: { request: { openRequestId: id } } });
+      release();
+      await expect(pending).rejects.toThrow(reply === "lost" ? "Native acceptance reply lost" : "canceled");
+      expect(host.hasPendingSource(id)).toBe(false);
+      expect(host.jobs.size).toBe(priorJobs);
+      expect((await native.getOpenRequests([id]))[0]?.status).toBe("canceled");
+    });
+
+    test(`a lost ${source} acceptance reply cleans its undispatched source without a cancel request`, async () => {
+      const id = `lost-${source}`;
+      const { host, native } = api({
+        job: () => ({ privatePayload: parquetOpenResult() }),
+        afterSourceAccepted: async (_command, requestId) => {
+          if (requestId === id) throw new Error("Native acceptance reply lost");
+        },
+      });
+      await listWorkspace(native);
+      if (source === "reopen") await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "seed-lost-reopen");
+      const priorJobs = host.jobs.size;
+      const pending = source === "workspace"
+        ? native.activateWorkspaceEntry("root-1", "entry-1", "fresh", id)
+        : native.openLatestRevision("session-handle-0001", id);
+      await expect(pending).rejects.toThrow("Native acceptance reply lost");
+      expect(host.hasPendingSource(id)).toBe(false);
+      expect(host.jobs.size).toBe(priorJobs);
+      expect(host.calls.at(-1)).toEqual({ command: "cancel_local_open_source", args: { request: { openRequestId: id } } });
+      expect((await native.getOpenRequests([id]))[0]?.status).toBe("failed");
+    });
+  }
+
+  test("cancel before a reopened source acquisition starts leaves no unused native fence", async () => {
+    const { host, native } = api({ job: () => ({ privatePayload: parquetOpenResult() }) });
+    await listWorkspace(native);
+    await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "selection-seed");
+    // The producer choice awaits an implementation before acquiring the source.
+    const pending = native.openLatestRevision("session-handle-0001", "cancel-selection");
+    expect(await native.cancelOpenRequest("cancel-selection")).toBe("accepted");
+    await expect(pending).rejects.toThrow("canceled");
+    expect(host.commands()).not.toContain("reopen_session_source");
+    expect(host.commands()).not.toContain("cancel_local_open_source");
+    expect(host.jobs.size).toBe(1);
+  });
+
   test("picks a local source, opens what the host recognized, and reports a canceled picker", async () => {
     const { host, native } = api({
       job: () => ({ privatePayload: parquetOpenResult() }),
@@ -501,6 +573,61 @@ describe("native inspector data layer", () => {
     expect(host.calls.find(call => call.command === "pick_local_open_source")?.args).toEqual({
       request: { openRequestId: "open-1", kind: "file", operationKeys: { parquet: "parquet.open.v1" }, workerGroupIds: { parquet: "prisena.plugin.parquet.v1" } },
     });
+  });
+
+  test("an explicit metadata tuple stays native and the Worker Open request remains empty", async () => {
+    const { host, native } = api({
+      job: ({ payload }) => { expect(payload).toEqual({}); return { privatePayload: parquetOpenResult() }; },
+      command: (command) => command === "pick_local_open_source"
+        ? { kind: "accepted", sourceReference: "native-tuple", formatId: "parquet", selection: "tableRootWithMetadata", displayName: "table", displayPath: "/workspace/table" }
+        : workspaceCommands(command, undefined),
+    });
+    expect((await native.pickSource("metadata-open", "tableWithMetadata", ["parquet"])).file?.sessionId).toBe("session-handle-0001");
+    const request = host.calls.find((call) => call.command === "pick_local_open_source")?.args;
+    expect(request).toEqual({ request: { openRequestId: "metadata-open", kind: "tableWithMetadata", operationKeys: { parquet: "parquet.open.v1" }, workerGroupIds: { parquet: "prisena.plugin.parquet.v1" } } });
+    expect(JSON.stringify(request)).not.toContain("/workspace");
+  });
+
+  test("cancel during a native metadata chooser disposes a late accepted source without dispatch", async () => {
+    let finish: ((value: unknown) => void) | undefined;
+    const chosen = new Promise<unknown>((resolve) => { finish = resolve; });
+    const { host, native } = api({
+      job: () => { throw new Error("Canceled picker must never dispatch"); },
+      command: (command) => command === "pick_local_open_source" ? chosen : workspaceCommands(command, undefined),
+    });
+    const pending = native.pickSource("metadata-cancel", "tableWithMetadata", ["parquet"]);
+    while (!host.commands().includes("pick_local_open_source")) await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(await native.cancelOpenRequest("metadata-cancel")).toBe("accepted");
+    finish?.({ kind: "accepted", sourceReference: "late-native-tuple", formatId: "parquet", selection: "tableRootWithMetadata", displayName: "table", displayPath: "/workspace/table" });
+    expect(await pending).toEqual({ canceled: true, file: null });
+    expect(host.commands().filter((command) => command === "cancel_local_open_source")).toHaveLength(1);
+    expect(host.hasPendingSource("metadata-cancel")).toBe(false);
+    expect(host.commands()).not.toContain("dispatch_format_operation");
+    expect((await native.getOpenRequests(["metadata-cancel"]))[0]?.status).toBe("canceled");
+  });
+
+  test("a refused native tuple reply disposes any unprepared source it might have installed", async () => {
+    const { host, native } = api({ job: () => { throw new Error("Refused tuple must never dispatch"); },
+      command: (command) => command === "pick_local_open_source"
+        ? { kind: "accepted", sourceReference: "malformed", formatId: "parquet", selection: "bad-kind", displayName: "table", displayPath: "/workspace/table" }
+        : workspaceCommands(command, undefined),
+    });
+    await expect(native.pickSource("metadata-refused", "tableWithMetadata", ["parquet"])).rejects.toThrow();
+    expect(host.commands()).toContain("cancel_local_open_source");
+    expect(host.commands()).not.toContain("dispatch_format_operation");
+    expect(await host.transport<boolean>("cancel_local_open_source", { request: { openRequestId: "metadata-refused" } })).toBe(false);
+  });
+
+  test("a changed Workspace listing generation removes stale entries before activation", async () => {
+    let generation = 1;
+    const { host, native } = api({ job: () => ({ privatePayload: parquetOpenResult() }), command: (command, args) => {
+      if (command === "list_workspace_entries") return { rootId: root.rootId, generation, items: generation === 1 ? entries : [], truncated: false };
+      return workspaceCommands(command, args);
+    } });
+    await listWorkspace(native); generation = 2;
+    await native.listWorkspaceEntries(root.rootId, undefined, undefined, 100);
+    await expect(native.activateWorkspaceEntry(root.rootId, "entry-1", "fresh", "stale-entry")).rejects.toThrow("not listed");
+    expect(host.commands()).not.toContain("accept_workspace_entry_source");
   });
 
   test("rejects a malformed generation request before it reaches the Host", async () => {
@@ -564,6 +691,43 @@ describe("native inspector data layer", () => {
     expect(host.calls.find((call) => call.command === "accept_published_generation_output")?.args).toEqual({
       request: { operationKey: "parquet.open.v1", workerGroupId: "prisena.plugin.parquet.v1", outputReference: "generated-output-1", openRequestId: "open-generated" },
     });
+  });
+
+  test("cancel during published-output acceptance disposes its pending source without another Open Job", async () => {
+    let received!: () => void;
+    let release!: () => void;
+    const accepted = new Promise<void>((resolve) => { received = resolve; });
+    const delayed = new Promise<void>((resolve) => { release = resolve; });
+    const { host, native } = api({
+      job: () => ({ generationResult: generationResultEnvelope({
+        directoryName: "tpch-cancel-output", totalRows: 5, totalBytes: 1024,
+        outputs: [{ table: "region", format: "parquet", targetKind: "parquetFile", rowCount: 5,
+          byteCount: 1024, relativeOpenPath: "parquet/region.parquet" }],
+      }) }),
+      afterSourceAccepted: async (command) => {
+        if (command === "accept_published_generation_output") { received(); await delayed; }
+      },
+    });
+    await listWorkspace(native);
+    const { createGenerationDraft, generationRequest } = await import("../src/generator/generationModel");
+    const request = generationRequest({ ...createGenerationDraft(), tables: ["region"], directoryName: "tpch-cancel-output" }, root);
+    if (!request) throw new Error("draft did not form a request");
+    const started = await native.generator.startGeneration(request);
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      if ((await native.generator.getGenerationState())?.phase === "completed") break;
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    }
+    expect((await native.generator.getGenerationState())?.phase).toBe("completed");
+    const priorJobs = host.jobs.size;
+    const pending = native.generator.openGeneratedTarget(started.jobId, "generated-output-1", "cancel-published");
+    await accepted;
+    expect(host.hasPendingSource("cancel-published")).toBe(true);
+    expect(await native.cancelOpenRequest("cancel-published")).toBe("accepted");
+    expect(host.hasPendingSource("cancel-published")).toBe(false);
+    release();
+    await expect(pending).rejects.toThrow("canceled");
+    expect(host.jobs.size).toBe(priorJobs);
+    expect((await native.getOpenRequests(["cancel-published"]))[0]?.status).toBe("canceled");
   });
 
   test.each(["progress", "publication"] as const)("refuses generation %s that disagrees with the accepted tables", async (seam) => {

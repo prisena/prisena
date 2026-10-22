@@ -84,7 +84,7 @@ afterEach(() => {
 });
 
 function harness(seed: DocumentOverview = overview, formatFunctions: FormatCapabilities = completeNativeCapabilities()) {
-  const ref: { current: InspectorWorkspaceState } = { current: createInspectorWorkspaceState(seed) };
+  const ref: { current: InspectorWorkspaceState } = { current: createInspectorWorkspaceState(seed, undefined, [], "2026-10-22T00:00:00.000Z") };
   const dispatch = (action: InspectorWorkspaceAction) => {
     const result = reduceWorkspaceAction(ref.current, action);
     if (!result.accepted) return false;

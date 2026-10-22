@@ -11,6 +11,7 @@ mod editor_windows;
 mod format_plugin_runtime;
 mod host;
 mod job_events;
+mod local_source_picker;
 #[cfg(target_os = "macos")]
 mod macos_credential_sheet;
 #[cfg(target_os = "macos")]

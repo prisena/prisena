@@ -445,7 +445,11 @@ export function useWorkspaceSources({
       dispatch({ type: "workspace/set-error", category: "query", error: t("query.quickRunBusy") });
       return;
     }
-    if (options.mode === "focusOrOpen" && !options.openToSide) {
+    const entry = snapshot.workspaceRoot?.root.rootId === rootId
+      ? Object.values(snapshot.workspaceRoot.collections).flatMap((page) => page.items)
+        .find((entry) => entry.entryId === entryId)
+      : undefined;
+    if (entry?.structuralKind === "file" && options.mode === "focusOrOpen" && !options.openToSide) {
       const pending = Object.values(snapshot.tabs).find((tab) => tab.kind === "opening" && tab.failure === null
         && tab.target.replay?.kind === "workspaceEntry" && tab.target.replay.rootId === rootId && tab.target.replay.entryId === entryId);
       const paneId = pending ? findTabPaneId(snapshot, pending.id) : null;
@@ -458,10 +462,7 @@ export function useWorkspaceSources({
       Boolean(options.openToSide),
     );
     const requestedMode = options.openToSide ? "fresh" : options.mode;
-    const entry = snapshot.workspaceRoot?.root.rootId === rootId
-      ? Object.values(snapshot.workspaceRoot.collections).flatMap((page) => page.items)
-        .find((entry) => entry.entryId === entryId)
-      : undefined;
+
     const candidate = entry?.recognition.status === "candidate" ? entry.recognition.targetKind : null;
     const openRequestId = startTrackedOpen({
       sourceName: entry?.name ?? null,

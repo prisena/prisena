@@ -21,22 +21,20 @@ use prisena_core::host_api::{
     FormatDispatchRequest, FormatDispatchResponse, FormatGenerationRequest,
     FormatJobEvidenceChunkEnvelope, FormatJobIdRequest, FormatJobReceipt, FormatJobResultEnvelope,
     FormatJobResultRequest, FormatPayloadKind, FormatQueryRequest, LocalOpenSourceRequest,
-    LocalOpenSourceResponse, LocalPickKind, LocalSourceSelectionKind, NativeMenuEventTarget,
-    NewPluginOperationKind, NewPluginOperationSelection, PickGenerationDirectoryResponse,
-    PickWorkspaceRootResponse, PluginPerformanceOperation, PluginPerformanceOutcome,
-    PluginPerformanceStage, PrivatePayloadObject, PublishedGenerationDirectoryRequest,
-    PublishedGenerationOutputRequest, RetainedProjectionEnvelope, RetainedProjectionRequest,
-    SessionPresentationResponse, SessionSourceReopenRequest, WorkspaceSourceRequest,
-    encode_framed_response,
+    LocalOpenSourceResponse, NativeMenuEventTarget, NewPluginOperationKind,
+    NewPluginOperationSelection, PickGenerationDirectoryResponse, PickWorkspaceRootResponse,
+    PluginPerformanceOperation, PluginPerformanceOutcome, PluginPerformanceStage,
+    PrivatePayloadObject, PublishedGenerationDirectoryRequest, PublishedGenerationOutputRequest,
+    RetainedProjectionEnvelope, RetainedProjectionRequest, SessionPresentationResponse,
+    SessionSourceReopenRequest, WorkspaceSourceRequest, encode_framed_response,
 };
 use prisena_core::workspace_root::{
     SelectedWorkspaceRegistry, WorkspaceEntryPage, WorkspaceEntryRecognitionBatch,
-    WorkspaceFormatRecognition, WorkspaceFormatRecognizer, WorkspaceRootSummary,
+    WorkspaceFormatRecognizer, WorkspaceRootSummary,
 };
 use prisena_core::{
-    FormatJobTarget, HostEvidenceChunk, LocalSourceSelection, PrivateFormatPayload,
-    ProcessWorkbenchRuntime, SelectedHostError, SessionReferenceKind, Workbench,
-    WorkspaceSourceSelection,
+    FormatJobTarget, HostEvidenceChunk, PrivateFormatPayload, ProcessWorkbenchRuntime,
+    SelectedHostError, SessionReferenceKind, Workbench, WorkspaceSourceSelection,
 };
 #[cfg(test)]
 use prisena_format_plugin_host::contract::WorkerJobSettingsV1;
@@ -175,6 +173,44 @@ impl SelectedHostState {
         Ok(workbench)
     }
 
+    /// Source acquisition never creates an owner for a delayed invocation.
+    /// Native setup/window builders register each live Workbench in advance.
+    fn source_workbench<R: Runtime>(
+        &self,
+        window: &WebviewWindow<R>,
+    ) -> Result<Arc<Workbench>, String> {
+        self.registered_source_workbench(window.label(), || {
+            window
+                .app_handle()
+                .get_webview_window(window.label())
+                .is_some()
+        })
+    }
+
+    fn registered_source_workbench(
+        &self,
+        window_id: &str,
+        has_native_window: impl FnOnce() -> bool,
+    ) -> Result<Arc<Workbench>, String> {
+        // Match the established bind-local/bind-remote Host -> Manager order.
+        // Presence and the existing owner lookup must share this critical
+        // section: a legacy lazy lookup cannot substitute a new owner between
+        // an old presence observation and this acquisition's owner lookup.
+        let windows = self
+            .inner
+            .windows
+            .lock()
+            .map_err(|_| "selectedHostStateUnavailable".to_owned())?;
+        if !has_native_window() {
+            return Err("sourceOwnerWindowUnavailable".into());
+        }
+        windows
+            .workbenches
+            .get(window_id)
+            .cloned()
+            .ok_or_else(|| "sourceOwnerWindowUnavailable".into())
+    }
+
     /// Follow one dispatched Job on its Channel until its terminal event;
     /// the watch answers the Job's credential requests through `credentials`.
     fn watch_job(
@@ -278,6 +314,7 @@ impl SelectedHostState {
             }
             windows.workbenches.remove(window_id)
         });
+        crate::local_source_picker::retire_owner(window_id);
         if let Some(workbench) = workbench {
             tauri::async_runtime::spawn_blocking(move || {
                 let _ = workbench.shutdown();
@@ -301,6 +338,8 @@ impl SelectedHostState {
         for workbench in workbenches {
             let _ = workbench.shutdown();
         }
+        // All owner/source fences precede the only process-wide picker reset.
+        crate::local_source_picker::shutdown();
     }
 
     fn release_workspace(&self, window_id: &str) {
@@ -1130,16 +1169,20 @@ fn accept_published_generation_output<R: Runtime>(
     format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
     request: PublishedGenerationOutputRequest,
 ) -> Result<String, String> {
-    let selected = format_plugins
-        .select_operation(&request.operation_key, request.worker_group_id.as_deref())?;
-    state
-        .workbench(window.label())?
-        .accept_published_output_source_qualified(
-            &selected,
-            &request.open_request_id,
-            &request.output_reference,
-        )
-        .map_err(command_error)
+    let workbench = state.source_workbench(&window)?;
+    let guard =
+        crate::local_source_picker::PickerGuard::reserve(&workbench, &request.open_request_id)?;
+    guard.accept_source(|| {
+        let selected = format_plugins
+            .select_operation(&request.operation_key, request.worker_group_id.as_deref())?;
+        workbench
+            .accept_published_output_source_qualified(
+                &selected,
+                &request.open_request_id,
+                &request.output_reference,
+            )
+            .map_err(command_error)
+    })
 }
 
 #[tauri::command]
@@ -1253,9 +1296,14 @@ async fn accept_workspace_entry_source<R: Runtime>(
     registry: State<'_, connection_runtime::ApplicationRegistryState>,
     request: WorkspaceSourceRequest,
 ) -> Result<String, String> {
+    let workbench = state.source_workbench(&window)?;
+    let guard =
+        crate::local_source_picker::PickerGuard::reserve(&workbench, &request.open_request_id)?;
+    if guard.canceled()? {
+        return Err("localSourceAcceptanceCanceled".into());
+    }
     let selected = format_plugins
         .select_operation(&request.operation_key, request.worker_group_id.as_deref())?;
-    let workbench = state.workbench(window.label())?;
     let root_id = match &request.selection {
         WorkspaceSourceSelection::StandaloneFile { root_id, .. }
         | WorkspaceSourceSelection::TableRoot { root_id, .. }
@@ -1280,19 +1328,28 @@ async fn accept_workspace_entry_source<R: Runtime>(
                 })
                 .await?,
         ),
-        None => None,
+        None => {
+            crate::local_source_picker::validate_workspace_source_shape(
+                &request.selection,
+                |shape| format_plugins.validate_local_source_shape(&selected, shape),
+            )?;
+            None
+        }
     };
     tauri::async_runtime::spawn_blocking(move || {
-        workbench.accept_workspace_source_qualified(
-            &selected,
-            &request.open_request_id,
-            request.selection,
-            remote_authority,
-        )
+        guard.accept_source(|| {
+            workbench
+                .accept_workspace_source_qualified(
+                    &selected,
+                    &request.open_request_id,
+                    request.selection,
+                    remote_authority,
+                )
+                .map_err(command_error)
+        })
     })
     .await
     .map_err(|_| "formatPluginSourceAcceptanceFailed".to_owned())?
-    .map_err(command_error)
 }
 
 /// Resolve the plugin for new independent work on `format_id` once, before any
@@ -1345,101 +1402,32 @@ async fn pick_local_open_source<R: Runtime>(
     let parent = presenting
         .and_then(|label| app.get_webview_window(&label))
         .unwrap_or_else(|| window.clone());
-    let kind = request.kind;
-    let selected = tokio::task::spawn_blocking(move || {
-        let dialog = app.dialog().file().set_parent(&parent);
-        match kind {
-            LocalPickKind::File => dialog
-                .set_title(native_shell_copy::OPEN_FILE)
-                .blocking_pick_file(),
-            LocalPickKind::Directory => dialog
-                .set_title(native_shell_copy::OPEN_FOLDER)
-                .blocking_pick_folder(),
-        }
-    })
+    crate::local_source_picker::pick(
+        app,
+        parent,
+        state.source_workbench(&window)?,
+        format_plugins.inner().clone(),
+        request,
+    )
     .await
-    .map_err(|_| "openPickerFailed".to_owned())?;
-    let Some(path) = selected else {
-        return Ok(LocalOpenSourceResponse::Canceled);
-    };
-    let path = path
-        .into_path()
-        .map_err(|_| "openPickerNonLocal".to_owned())?;
-    let workbench = state.workbench(window.label())?;
-    let recognizer = format_plugins.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        accept_picked_path(&workbench, &recognizer, &request, &path)
-    })
-    .await
-    .map_err(|_| "formatPluginSourceAcceptanceFailed".to_owned())?
 }
 
-fn accept_picked_path(
-    workbench: &Workbench,
-    recognizer: &format_plugin_runtime::FormatPluginRuntime,
-    request: &LocalOpenSourceRequest,
-    path: &std::path::Path,
-) -> Result<LocalOpenSourceResponse, String> {
-    let metadata =
-        std::fs::symlink_metadata(path).map_err(|_| "openPickerUnavailable".to_owned())?;
-    if metadata.file_type().is_symlink() || !(metadata.is_file() || metadata.is_dir()) {
-        return Err("openPickerUnavailable".to_owned());
+#[tauri::command]
+async fn cancel_local_open_source<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    request: prisena_core::host_api::LocalOpenSourceCancelRequest,
+) -> Result<prisena_core::host_api::LocalOpenSourceCancelResponse, String> {
+    if !valid_wire_id(&request.open_request_id, 96) {
+        return Err("invalidOpenRequest".into());
     }
-    let canonical = path
-        .canonicalize()
-        .map_err(|_| "openPickerUnavailable".to_owned())?;
-    let display_path = canonical.to_string_lossy().into_owned();
-    let (Some(parent), Some(name)) = (canonical.parent(), canonical.file_name()) else {
-        return Ok(LocalOpenSourceResponse::NotRecognized { display_path });
-    };
-    let display_name = name.to_string_lossy().into_owned();
-    let bound = recognizer
-        .bind_local_root(parent)
-        .map_err(|_| "formatPluginRecognizerUnavailable".to_owned())?;
-    let format_id = match bound.recognize(std::path::Path::new(name)) {
-        WorkspaceFormatRecognition::NotTarget => {
-            return Ok(LocalOpenSourceResponse::NotRecognized { display_path });
-        }
-        WorkspaceFormatRecognition::Unavailable { code, retryable } => {
-            return Ok(LocalOpenSourceResponse::Unavailable {
-                display_path,
-                code,
-                retryable,
-            });
-        }
-        WorkspaceFormatRecognition::Candidate { format_id } => format_id,
-    };
-    let Some(operation_key) = request.operation_keys.get(&format_id) else {
-        return Err("formatPluginOperationUnavailable".to_owned());
-    };
-    let selected = recognizer.select_operation(
-        operation_key,
-        request.worker_group_ids.get(&format_id).map(String::as_str),
-    )?;
-    let (selection, selection_kind, metadata_relative_path) = if metadata.is_dir() {
-        (
-            LocalSourceSelection::TableRoot(&canonical),
-            LocalSourceSelectionKind::TableRoot,
-            None,
-        )
-    } else {
-        (
-            LocalSourceSelection::StandaloneFile(&canonical),
-            LocalSourceSelectionKind::StandaloneFile,
-            None,
-        )
-    };
-    let source_reference = workbench
-        .accept_local_source_qualified(&selected, &request.open_request_id, selection)
-        .map_err(command_error)?;
-    Ok(LocalOpenSourceResponse::Accepted {
-        source_reference,
-        format_id,
-        selection: selection_kind,
-        display_name,
-        display_path,
-        metadata_relative_path,
+    let workbench = state.source_workbench(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::local_source_picker::cancel(&workbench, &request.open_request_id)
     })
+    .await
+    .map_err(|_| "localPickerCancellationFailed".to_owned())?
+    .map(prisena_core::host_api::LocalOpenSourceCancelResponse)
 }
 
 #[tauri::command]
@@ -1475,26 +1463,32 @@ fn reopen_session_source<R: Runtime>(
     if !valid_wire_id(&request.open_request_id, 96) {
         return Err(r#"{"code":"invalidIdentity","subject":"open-request"}"#.to_owned());
     }
-    let workbench = state.workbench(window.label())?;
-    match request.operation_key.as_deref() {
-        Some(operation_key) => {
-            let selected = format_plugins
-                .select_operation(operation_key, request.worker_group_id.as_deref())?;
-            workbench.reopen_session_source_qualified(
+    let workbench = state.source_workbench(&window)?;
+    let guard =
+        crate::local_source_picker::PickerGuard::reserve(&workbench, &request.open_request_id)?;
+    guard.accept_source(|| {
+        match request.operation_key.as_deref() {
+            Some(operation_key) => {
+                let selected = format_plugins
+                    .select_operation(operation_key, request.worker_group_id.as_deref())?;
+                workbench.reopen_session_source_qualified(
+                    &request.session_handle,
+                    &request.open_request_id,
+                    &selected,
+                )
+            }
+            None if request.worker_group_id.is_none() => workbench.reopen_session_source(
                 &request.session_handle,
                 &request.open_request_id,
-                &selected,
-            )
+                None,
+            ),
+            None => return Err("formatPluginProviderSelectionMismatch".to_owned()),
         }
-        None if request.worker_group_id.is_none() => {
-            workbench.reopen_session_source(&request.session_handle, &request.open_request_id, None)
-        }
-        None => return Err("formatPluginProviderSelectionMismatch".to_owned()),
-    }
-    .map_err(command_error)
+        .map_err(command_error)
+    })
 }
 
-fn command_error(error: SelectedHostError) -> String {
+pub(crate) fn command_error(error: SelectedHostError) -> String {
     serde_json::to_string(&error).unwrap_or_else(|_| "selectedHostFailure".into())
 }
 
@@ -1709,6 +1703,7 @@ fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
         close_format_session,
         accept_workspace_entry_source,
         pick_local_open_source,
+        cancel_local_open_source,
         resolve_new_plugin_operation,
         read_session_presentation,
         reopen_session_source,
@@ -2402,6 +2397,85 @@ mod tests {
         assert!(!Arc::ptr_eq(&first, &second));
         assert_eq!(first.window_id(), "window-a");
         assert_eq!(second.window_id(), "window-b");
+    }
+
+    #[test]
+    fn source_workbench_never_registers_or_recreates_a_retired_native_owner() {
+        use tauri::test::{mock_builder, mock_context, noop_assets};
+        use tauri::{WebviewUrl, WebviewWindowBuilder};
+
+        let app = mock_builder().build(mock_context(noop_assets())).unwrap();
+        let window = WebviewWindowBuilder::new(&app, "source-owner-test", WebviewUrl::default())
+            .build()
+            .unwrap();
+        let state = SelectedHostState::default();
+        assert!(state.source_workbench(&window).is_err());
+        assert!(state.inner.windows.lock().unwrap().workbenches.is_empty());
+        let workbench = state.workbench(window.label()).unwrap();
+        assert!(Arc::ptr_eq(
+            &workbench,
+            &state.source_workbench(&window).unwrap()
+        ));
+        state.retire_window(window.label());
+        // Finish release as well: a lazy lookup could recreate the label now.
+        workbench.shutdown().unwrap();
+        assert!(state.source_workbench(&window).is_err());
+        assert!(state.inner.windows.lock().unwrap().workbenches.is_empty());
+        assert!(
+            crate::local_source_picker::PickerGuard::reserve(&workbench, "retired-request")
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn source_workbench_rechecks_native_presence_after_legacy_owner_recreation() {
+        let state = SelectedHostState::default();
+        let label = "source-owner-interleaving";
+        let old = state.workbench(label).unwrap();
+        let native_present = AtomicBool::new(true);
+        // Model the reviewed interleaving: a stale observer saw the Window,
+        // retirement completed, then an unrelated legacy command recreated
+        // the same registry label before the source acquisition continued.
+        assert!(native_present.load(Ordering::Acquire));
+        {
+            let mut windows = state.inner.windows.lock().unwrap();
+            old.fence();
+            windows.workbenches.remove(label);
+        }
+        crate::local_source_picker::retire_owner(label);
+        old.shutdown().unwrap();
+        native_present.store(false, Ordering::Release);
+        let recreated = state.workbench(label).unwrap();
+        assert!(!Arc::ptr_eq(&old, &recreated));
+        let result = state.registered_source_workbench(label, || {
+            assert!(matches!(
+                state.inner.windows.try_lock(),
+                Err(std::sync::TryLockError::WouldBlock)
+            ));
+            native_present.load(Ordering::Acquire)
+        });
+        assert!(result.is_err());
+        assert!(Arc::ptr_eq(
+            &recreated,
+            state
+                .inner
+                .windows
+                .lock()
+                .unwrap()
+                .workbenches
+                .get(label)
+                .unwrap()
+        ));
+        recreated.fence();
+        state
+            .inner
+            .windows
+            .lock()
+            .unwrap()
+            .workbenches
+            .remove(label);
+        crate::local_source_picker::retire_owner(label);
+        recreated.shutdown().unwrap();
     }
 
     #[tokio::test]

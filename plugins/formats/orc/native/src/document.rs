@@ -292,9 +292,15 @@ pub(super) fn open(session: &OrcSession, overview: &DocumentOverviewV1) -> Inspe
             "Source",
             vec![
                 key("Path", Value::path(&overview.source_path)),
-                key("Size", Value::bytes(overview.file_size)),
+                key("Size", Value::bytes(inspection.file_size)),
                 key("Revision", Value::revision(&overview.source_revision)),
-                key("Modified", Value::timestamp(&overview.modified_at)),
+                key(
+                    "Modified",
+                    Value::timestamp(
+                        chrono::DateTime::<chrono::Utc>::from(session.source.modified())
+                            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+                    ),
+                ),
             ],
             FILE,
         ),

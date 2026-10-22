@@ -5,6 +5,9 @@
 
 pub(crate) const FILE: &str = "File";
 pub(crate) const OPEN_FILE: &str = "Open File…";
+pub(crate) const PICKER_RESTART_REQUIRED: &str = "Native source chooser cancellation capacity is exhausted. Restart Prisena to reset chooser state.";
+pub(crate) const OPEN_TABLE_ROOT: &str = "Choose Table Root Folder";
+pub(crate) const OPEN_TABLE_METADATA: &str = "Choose Table Metadata File";
 pub(crate) const OPEN_FOLDER: &str = "Open Folder…";
 pub(crate) const NEW_WINDOW: &str = "New Window";
 pub(crate) const SETTINGS: &str = "Settings…";

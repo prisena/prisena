@@ -4,7 +4,8 @@
     "LocalSourceSelectionKind": {
       "enum": [
         "standaloneFile",
-        "tableRoot"
+        "tableRoot",
+        "tableRootWithMetadata"
       ],
       "type": "string"
     }

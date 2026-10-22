@@ -677,9 +677,10 @@ export function decodeOpenDocument(
     "Inspection Document Open result", {}, performance && { ...performance, stage: "pluginValidate" });
   return measurePluginPerformance(performance, "pluginModel", () => {
     const overview = result.overview;
-    for (const key of ["sessionId", "sourceName", "sourcePath", "sourceRevision", "modifiedAt"] as const) {
+    for (const key of ["sessionId", "sourceName", "sourcePath", "sourceRevision"] as const) {
       bytes(overview[key], DOCUMENT_BOUNDS.textBytes, `Open ${key}`);
     }
+    if (overview.modifiedAt !== undefined) bytes(overview.modifiedAt, DOCUMENT_BOUNDS.textBytes, "Open modifiedAt");
     for (const warning of overview.warnings) bytes(warning, DOCUMENT_BOUNDS.textBytes, "Open warning");
     const queryColumns = new Set<string>();
     for (const name of overview.queryColumns ?? []) {

@@ -621,11 +621,21 @@ pub struct WorkspaceSourceRequest {
 }
 
 /// What the native picker shows.
-#[derive(Clone, Copy, Debug, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum LocalPickKind {
     File,
     Directory,
+    TableWithMetadata,
+}
+
+/// An existing local directory Entry, resolved natively before and after the chooser.
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LocalMetadataWorkspaceEntry {
+    pub root_id: String,
+    pub entry_id: String,
+    pub generation: u64,
 }
 
 /// `pick_local_open_source`: one native picker, recognition and acceptance.
@@ -637,6 +647,10 @@ pub struct LocalOpenSourceRequest {
     pub worker_group_ids: BTreeMap<String, String>,
     pub open_request_id: String,
     pub kind: LocalPickKind,
+    /// Only tableWithMetadata may use an opaque live directory Entry as its root.
+    #[serde(default)]
+    #[schemars(skip_serializing_if = "Option::is_none")]
+    pub workspace_entry: Option<LocalMetadataWorkspaceEntry>,
     /// The chosen Open operation of each named format, by format.
     pub operation_keys: BTreeMap<String, String>,
     /// The native label of the window that asked, when it is an Editor Window.
@@ -650,6 +664,32 @@ pub struct LocalOpenSourceRequest {
 pub enum LocalSourceSelectionKind {
     StandaloneFile,
     TableRoot,
+    TableRootWithMetadata,
+}
+
+/// Cancel one Window-owned native chooser or dispose its un-dispatched source.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LocalOpenSourceCancelRequest {
+    #[schemars(regex = "WIRE_ID_PATTERN")]
+    pub open_request_id: String,
+}
+
+/// Native chooser cancellation keeps its existing JSON boolean representation.
+#[derive(Debug, Serialize)]
+#[serde(transparent)]
+pub struct LocalOpenSourceCancelResponse(pub bool);
+
+impl JsonSchema for LocalOpenSourceCancelResponse {
+    fn schema_name() -> String {
+        "LocalOpenSourceCancelResponse".into()
+    }
+    fn is_referenceable() -> bool {
+        true
+    }
+    fn json_schema(generator: &mut schemars::r#gen::SchemaGenerator) -> schemars::schema::Schema {
+        <bool as JsonSchema>::json_schema(generator)
+    }
 }
 
 /// The reply of `pick_local_open_source`.

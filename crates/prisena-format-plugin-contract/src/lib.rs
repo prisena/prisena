@@ -47,6 +47,8 @@ pub const MAX_FORMAT_IDENTIFIER_BYTES: usize = 64;
 pub const MAX_FUNCTION_ID_BYTES: usize = 96;
 pub const MAX_FUNCTIONS_PER_PLUGIN: usize = 128;
 pub const MAX_RECOGNITION_EXTENSIONS: usize = 16;
+pub const MAX_RECOGNITION_MARKERS: usize = 4;
+pub const MAX_RECOGNITION_MARKER_DEPTH: usize = 4;
 pub const MAX_MAGIC_PATTERN_BYTES: usize = 64;
 pub const MAX_RECOGNITION_BYTES_PER_CANDIDATE: usize = 4096;
 pub const MAX_ID_BYTES: usize = 96;
@@ -385,7 +387,7 @@ pub enum InspectionTargetShapeV1 {
     Directory,
 }
 
-/// Offline file recognition a plugin manifest declares: a candidate file
+/// Offline file or directory recognition a plugin manifest declares. A file
 /// matches when its name ends with one extension (ASCII case-insensitive) and
 /// every declared magic matches its first or last bytes. With
 /// `magic_extensionless`, a local file whose name has no `.` (such as Hive's
@@ -393,7 +395,11 @@ pub enum InspectionTargetShapeV1 {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PluginRecognitionV1 {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extensions: Vec<String>,
+    /// Literal AND predicates below a directory candidate, never table state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub directory: Option<DirectoryRecognitionV1>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub magic_start_hex: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -402,6 +408,29 @@ pub struct PluginRecognitionV1 {
     /// so it never applies to a remote listing.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub magic_extensionless: bool,
+}
+
+/// Every marker must match; no wildcard, listing or payload read is implied.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DirectoryRecognitionV1 {
+    #[schemars(length(min = 1, max = "MAX_RECOGNITION_MARKERS"))]
+    pub markers: Vec<RecognitionMarkerV1>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RecognitionMarkerV1 {
+    #[schemars(length(min = 1, max = "MAX_RELATIVE_PATH_BYTES"))]
+    pub path: String,
+    pub kind: RecognitionMarkerKindV1,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum RecognitionMarkerKindV1 {
+    File,
+    Directory,
 }
 
 /// What `prisena-default-worker --describe` prints: every plugin compiled into
@@ -551,6 +580,7 @@ mod tests {
             target_shape: InspectionTargetShapeV1::File,
             open_order: 10,
             recognition: PluginRecognitionV1 {
+                directory: None,
                 extensions: vec![".parquet".into()],
                 magic_start_hex: Some("50415231".into()),
                 magic_end_hex: None,
@@ -745,5 +775,31 @@ mod tests {
             assert!(!schema.contains(retired), "{retired}");
         }
         assert!(schema.contains("pluginId"));
+    }
+
+    #[test]
+    fn directory_recognition_serializes_only_its_closed_literal_predicates() {
+        let json = r#"{"directory":{"markers":[{"path":"meta/hint","kind":"file"}]}}"#;
+        let recognition: PluginRecognitionV1 = serde_json::from_str(json).unwrap();
+        assert!(recognition.extensions.is_empty());
+        assert_eq!(
+            recognition.directory.as_ref().unwrap().markers[0].kind,
+            RecognitionMarkerKindV1::File
+        );
+        assert_eq!(
+            serde_json::to_value(&recognition).unwrap(),
+            serde_json::from_str::<serde_json::Value>(json).unwrap()
+        );
+        for invalid in [
+            r#"{"directory":{"markers":[],"optional":true}}"#,
+            r#"{"directory":{"markers":[{"path":"meta","kind":"symlink"}]}}"#,
+            r#"{"directory":{"markers":[{"path":"meta","kind":"file","optional":true}]}}"#,
+            r#"{"directory":{"markers":[{"path":"meta"}]}}"#,
+        ] {
+            assert!(
+                serde_json::from_str::<PluginRecognitionV1>(invalid).is_err(),
+                "{invalid}"
+            );
+        }
     }
 }

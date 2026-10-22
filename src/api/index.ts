@@ -1,3 +1,4 @@
+import type { LocalPickKind } from "../generated/wire/types";
 import { browserOpen, browserOpenSnapshots, cancelBrowserRequest, setBrowserQueryRunning } from "./browserOpenRequests";
 import { BUILD_GENERATOR, isBuiltFormatId } from "../buildSelection";
 import { formatIdOfTargetKind, targetKindOfFormat } from "../formats/frontend/catalog";
@@ -760,7 +761,7 @@ export const inspectorApi = {
   async pickLocalOpenSource(
     openRequestId: string,
     targetKind: TargetKind,
-    picker: "file" | "directory",
+    picker: LocalPickKind,
     presentingWindow?: string,
   ): Promise<PickResult> {
     const formatId = formatIdOfTargetKind(targetKind);

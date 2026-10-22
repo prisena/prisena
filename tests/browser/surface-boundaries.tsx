@@ -82,7 +82,7 @@ const RUN_TAB_TOOLS = ["workspaceExplorer", "activeTabOutline", "properties"] as
 const landingRoute = overviewFileRoute(overview.targetKind);
 let state = inspectorWorkspaceReducer(createInspectorWorkspaceState(), {
   type: "session/opened", placement: "current",
-  session: { overview, openedAt: overview.modifiedAt, route: { root: "file", file: landingRoute } },
+  session: { overview, openedAt: "2026-10-22T00:00:00.000Z", route: { root: "file", file: landingRoute } },
 });
 const projected = projectSessionState(state, overview.sessionId)!;
 let session: InspectionSessionBinding = { ...projected, actions };

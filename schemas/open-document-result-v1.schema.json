@@ -1348,12 +1348,14 @@
       "description": "The common Session identity an Open result publishes beside its document.",
       "properties": {
         "fileSize": {
+          "description": "The exact byte extent of a single file, absent for a table target.",
           "format": "uint64",
           "maximum": 9007199254740991,
           "minimum": 0,
           "type": "integer"
         },
         "modifiedAt": {
+          "description": "Filesystem modification time when it describes this target itself.",
           "maxLength": 4096,
           "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]+$",
           "type": "string"
@@ -1407,8 +1409,6 @@
         }
       },
       "required": [
-        "fileSize",
-        "modifiedAt",
         "sessionId",
         "sourceName",
         "sourcePath",

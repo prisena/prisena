@@ -215,7 +215,7 @@ describe("seeding every recorded Run (`?seedRuns=recorded`)", () => {
     expect(further.map((run) => [run.input.sql, run.input.captureProfile.runtimeMetrics])).toEqual([
       [query.sql, "off"], [partial.sql, "collect"], [notKept.sql, "collect"],
     ]);
-    const state = createInspectorWorkspaceState(overview, first, further.map(seededRunOf));
+    const state = createInspectorWorkspaceState(overview, first, further.map(seededRunOf), "2026-10-22T00:00:00.000Z");
     const runs = Object.values(state.tabs).flatMap((tab) => tab.kind === "run" ? [tab] : [])
       .sort((left, right) => left.execution.displayOrdinal - right.execution.displayOrdinal);
     expect(runs.map((tab) => [tab.execution.displayOrdinal, tab.execution.state, tab.evidence?.capture.outcome])).toEqual([

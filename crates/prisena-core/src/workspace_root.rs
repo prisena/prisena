@@ -657,6 +657,49 @@ impl SelectedWorkspaceRegistry {
         }
     }
 
+    /// Resolve an actual listed local directory for an explicit native metadata
+    /// chooser. The Workspace Root itself has no invented child Entry identity.
+    /// Re-run this check after the dialog, immediately before source acceptance.
+    pub fn resolve_local_picker_directory(
+        &self,
+        root_id: &str,
+        entry_id: &str,
+        generation: u64,
+    ) -> Result<PathBuf, SelectedHostError> {
+        let state = lock(&self.root)?;
+        let root = state
+            .as_ref()
+            .filter(|root| root.summary.root_id == root_id && root.generation == generation)
+            .ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-generation")
+            })?;
+        let base = root.local_path()?;
+        let record = root
+            .entries
+            .get(entry_id)
+            .filter(|record| record.entry.structural_kind == WorkspaceStructuralKind::Directory)
+            .ok_or_else(|| {
+                SelectedHostError::new(
+                    SelectedHostErrorCode::InvalidAuthority,
+                    "workspace-table-root",
+                )
+            })?;
+        let path = base.join(&record.relative_path);
+        if !path.starts_with(base) || path == base {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidAuthority,
+                "workspace-table-root",
+            ));
+        }
+        prisena_format_plugin_host::open_without_links(&path, true).map_err(|_| {
+            SelectedHostError::new(
+                SelectedHostErrorCode::InvalidAuthority,
+                "workspace-table-root",
+            )
+        })?;
+        Ok(path)
+    }
+
     pub(crate) fn resolve_entry(
         &self,
         root_id: &str,
@@ -1098,6 +1141,50 @@ mod tests {
         }));
         assert!(registry.remove(&root.root_id).unwrap());
         assert!(registry.current().unwrap().is_none());
+    }
+
+    #[test]
+    fn metadata_picker_directory_is_a_real_local_entry_of_the_live_generation() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::create_dir(directory.path().join("table")).unwrap();
+        fs::write(directory.path().join("metadata.json"), b"{}").unwrap();
+        let registry = SelectedWorkspaceRegistry::default();
+        let root = registry
+            .bind_local(directory.path().to_owned(), &Recognizer)
+            .unwrap();
+        let page = registry.list(&root.root_id, None, None, None).unwrap();
+        let table = page
+            .items
+            .iter()
+            .find(|entry| entry.name == "table")
+            .unwrap();
+        let file = page
+            .items
+            .iter()
+            .find(|entry| entry.name == "metadata.json")
+            .unwrap();
+        assert_eq!(
+            registry
+                .resolve_local_picker_directory(&root.root_id, &table.entry_id, page.generation)
+                .unwrap(),
+            directory.path().canonicalize().unwrap().join("table")
+        );
+        assert!(
+            registry
+                .resolve_local_picker_directory(&root.root_id, &file.entry_id, page.generation)
+                .is_err()
+        );
+        assert!(
+            registry
+                .resolve_local_picker_directory(&root.root_id, &root.root_id, page.generation)
+                .is_err()
+        );
+        registry.list(&root.root_id, None, None, None).unwrap();
+        assert!(
+            registry
+                .resolve_local_picker_directory(&root.root_id, &table.entry_id, page.generation)
+                .is_err()
+        );
     }
 
     #[test]

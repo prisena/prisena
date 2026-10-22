@@ -77,7 +77,7 @@ test("the Run page names the Run by its number, retaining the exact handle in it
 });
 
 test("breadcrumb and navigation labels project the owner's admitted name", () => {
-  const state = createInspectorWorkspaceState({ ...mockOverview, sessionId: "source" }, run);
+  const state = createInspectorWorkspaceState({ ...mockOverview, sessionId: "source" }, run, [], "2026-10-22T00:00:00.000Z");
   const tab = Object.values(state.tabs).find((tab) => tab.kind === "run")!;
   if (tab.kind !== "run") throw Error("Missing Run");
   const projected = projectSessionState(state, tab.id)!;

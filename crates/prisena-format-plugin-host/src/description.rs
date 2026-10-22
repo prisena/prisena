@@ -262,6 +262,7 @@ pub(crate) fn admit_description_bytes(
             )),
         })
         .collect::<Vec<_>>();
+    refuse_conflicting_format_shapes(&mut entries);
     refuse_aggregate_overflow(&mut entries);
     let entries = unique_entries(entries);
     let admitted = entries
@@ -383,10 +384,28 @@ fn admit_plugin(
             return Err(StartupAdmissionDiagnosticCode::WorkerProtocolFailure);
         }
     }
+    if plugin.target_shape == InspectionTargetShapeV1::Directory
+        && plugin
+            .operation_catalog
+            .operations
+            .iter()
+            .filter(|operation| operation.class == OperationClassV1::Open)
+            .any(|operation| {
+                operation
+                    .required_authority
+                    .contains(&OperationAuthorityKindV1::LocalFileRead)
+                    && !operation
+                        .required_authority
+                        .contains(&OperationAuthorityKindV1::LocalDirectoryRead)
+            })
+    {
+        return Err(StartupAdmissionDiagnosticCode::InvalidRecognitionRule);
+    }
     let recognition = compile_plugin_recognition(
         &plugin.format_id,
-        source_modes(&plugin.operation_catalog),
+        source_modes(&plugin.operation_catalog, plugin.target_shape),
         &plugin.recognition,
+        plugin.target_shape,
     )?;
     Ok(DescribedPlugin {
         plugin_id: plugin.id.clone(),
@@ -402,7 +421,7 @@ fn admit_plugin(
 
 /// How a recognized source can be opened, from the authority the plugin's
 /// Open operations declare: local descriptors and/or the remote proxy.
-fn source_modes(catalog: &OperationCatalogV1) -> Vec<SourceMode> {
+fn source_modes(catalog: &OperationCatalogV1, shape: InspectionTargetShapeV1) -> Vec<SourceMode> {
     let authority = catalog
         .operations
         .iter()
@@ -410,15 +429,44 @@ fn source_modes(catalog: &OperationCatalogV1) -> Vec<SourceMode> {
         .flat_map(|operation| operation.required_authority.iter().copied())
         .collect::<BTreeSet<_>>();
     let mut modes = Vec::new();
-    if authority.contains(&OperationAuthorityKindV1::LocalFileRead)
-        || authority.contains(&OperationAuthorityKindV1::LocalDirectoryRead)
-    {
+    let local = match shape {
+        InspectionTargetShapeV1::File => OperationAuthorityKindV1::LocalFileRead,
+        InspectionTargetShapeV1::Directory => OperationAuthorityKindV1::LocalDirectoryRead,
+    };
+    if authority.contains(&local) {
         modes.push(SourceMode::LocalFd);
     }
     if authority.contains(&OperationAuthorityKindV1::RemoteRead) {
         modes.push(SourceMode::RemoteProxy);
     }
     modes
+}
+
+fn refuse_conflicting_format_shapes(entries: &mut [PluginEntry]) {
+    let mut formats = std::collections::BTreeMap::new();
+    let mut conflicts = BTreeSet::new();
+    for entry in entries.iter() {
+        if let PluginEntry::Described(plugin) = entry {
+            let shape = (
+                plugin.target_shape,
+                plugin.operation_catalog.inspection_target_kinds.clone(),
+            );
+            if let Some(previous) = formats.insert(plugin.format_id.clone(), shape.clone())
+                && previous != shape
+            {
+                conflicts.insert(plugin.format_id.clone());
+            }
+        }
+    }
+    for entry in entries {
+        if matches!(entry, PluginEntry::Described(plugin) if conflicts.contains(&plugin.format_id))
+        {
+            refuse(
+                entry,
+                StartupAdmissionDiagnosticCode::InvalidRecognitionRule,
+            );
+        }
+    }
 }
 
 fn refuse_aggregate_overflow(entries: &mut [PluginEntry]) {
@@ -587,6 +635,7 @@ pub(crate) mod tests {
             target_shape: InspectionTargetShapeV1::File,
             open_order: 10,
             recognition: PluginRecognitionV1 {
+                directory: None,
                 extensions: vec![".parquet".into(), ".pq".into()],
                 magic_start_hex: Some("50415231".into()),
                 magic_end_hex: Some("50415231".into()),
@@ -875,6 +924,7 @@ pub(crate) mod tests {
         probe.format_id = "csvProbe".into();
         probe.target_kind = target.clone();
         probe.recognition = PluginRecognitionV1 {
+            directory: None,
             extensions: vec![".csv".into()],
             magic_start_hex: None,
             magic_end_hex: None,
@@ -917,5 +967,56 @@ pub(crate) mod tests {
             plugin_description("parquet"),
         ]);
         assert_eq!(entries(&described).len(), 1);
+    }
+
+    #[test]
+    fn described_directory_recognition_matches_shape_and_local_open_authority() {
+        use prisena_format_plugin_contract::{
+            DirectoryRecognitionV1, RecognitionMarkerKindV1, RecognitionMarkerV1,
+        };
+        let mut plugin = plugin_description("directory-probe");
+        // The native target identity stays opaque; shape and declared authority
+        // determine filesystem mechanics, never a format-name switch.
+        plugin.target_shape = InspectionTargetShapeV1::Directory;
+        plugin.recognition = PluginRecognitionV1 {
+            extensions: Vec::new(),
+            magic_start_hex: None,
+            magic_end_hex: None,
+            magic_extensionless: false,
+            directory: Some(DirectoryRecognitionV1 {
+                markers: vec![RecognitionMarkerV1 {
+                    path: "meta".into(),
+                    kind: RecognitionMarkerKindV1::Directory,
+                }],
+            }),
+        };
+        assert!(matches!(
+            admit_plugin(&plugin, &platform()),
+            Err(StartupAdmissionDiagnosticCode::InvalidRecognitionRule)
+        ));
+        for operation in &mut plugin.operation_catalog.operations {
+            if operation.class == OperationClassV1::Open {
+                operation.required_authority = vec![OperationAuthorityKindV1::LocalDirectoryRead];
+            }
+        }
+        let directory = admit_plugin(&plugin, &platform()).unwrap();
+        assert_eq!(directory.recognition.source_modes, [SourceMode::LocalFd]);
+        let mut file = plugin_description("file-probe");
+        // Parquet-like file declarations retain directory-member access.
+        for operation in &mut file.operation_catalog.operations {
+            if operation.class == OperationClassV1::Open {
+                operation
+                    .required_authority
+                    .push(OperationAuthorityKindV1::LocalDirectoryRead);
+            }
+        }
+        let file = admit_plugin(&file, &platform()).unwrap();
+        assert!(file.recognition.source_modes.contains(&SourceMode::LocalFd));
+        let mut peers = vec![
+            PluginEntry::Described(Box::new(directory)),
+            PluginEntry::Described(Box::new(file)),
+        ];
+        refuse_conflicting_format_shapes(&mut peers);
+        assert!(peers.iter().all(|entry| matches!(entry, PluginEntry::Refused(plugin) if plugin.code == StartupAdmissionDiagnosticCode::InvalidRecognitionRule)));
     }
 }

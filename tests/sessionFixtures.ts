@@ -76,7 +76,7 @@ export function fileTabBinding(
     sourceRevision: overview.sourceRevision,
     fileSize: overview.fileSize,
     modifiedAt: overview.modifiedAt,
-    openedAt: overview.modifiedAt,
+    openedAt: "2026-10-22T00:00:00.000Z",
     duplicateOrdinal: 1,
     presentation: { state: "live" },
     resourceReport: "notReported",

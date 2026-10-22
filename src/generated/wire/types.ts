@@ -796,6 +796,7 @@ export type HighRefreshRateApplication = ("pending" | "applied" | "unavailable" 
  * via the `definition` "InspectionTargetShapeV1".
  */
 export type InspectionTargetShapeV1 = ("file" | "directory");
+export type LocalOpenSourceCancelResponse = boolean;
 /**
  * The reply of `pick_local_open_source`.
  *
@@ -827,8 +828,8 @@ export type LocalOpenSourceResponse = ({
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "LocalPickKind".
  */
-export type LocalPickKind = ("file" | "directory");
-export type LocalSourceSelectionKind = ("standaloneFile" | "tableRoot");
+export type LocalPickKind = ("file" | "directory" | "tableWithMetadata");
+export type LocalSourceSelectionKind = ("standaloneFile" | "tableRoot" | "tableRootWithMetadata");
 /**
  * The engine's semantic category, kept as declared: an explicit `uncategorized` differs from none.
  *
@@ -1421,6 +1422,7 @@ export type QuickLookSubject = ({
  * via the `definition` "RatioMergeStrategyV1".
  */
 export type RatioMergeStrategyV1 = ("addPartAddTotal" | "addPartSetTotal" | "setPartAddTotal");
+export type RecognitionMarkerKindV1 = ("file" | "directory");
 /**
  * What a recorded Function costs, as the real Worker's catalog states it.
  *
@@ -1779,6 +1781,8 @@ export interface WireRoots {
     readonly FormatJobResultEnvelope: FormatJobResultEnvelope;
     readonly FormatJobResultRequest: FormatJobResultRequest;
     readonly FormatQueryRequest: FormatQueryRequest;
+    readonly LocalOpenSourceCancelRequest: LocalOpenSourceCancelRequest;
+    readonly LocalOpenSourceCancelResponse: LocalOpenSourceCancelResponse;
     readonly LocalOpenSourceRequest: LocalOpenSourceRequest;
     readonly LocalOpenSourceResponse: LocalOpenSourceResponse;
     readonly LocalPluginDefaultView: LocalPluginDefaultView;
@@ -2115,6 +2119,22 @@ export interface CredentialVaultProjection {
     readonly mode: (CredentialVaultMode | null);
     readonly state: CredentialVaultStateKind;
 }
+/**
+ * Every marker must match; no wildcard, listing or payload read is implied.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "DirectoryRecognitionV1".
+ */
+export interface DirectoryRecognitionV1 {
+    /**
+     * @minItems 1
+     * @maxItems 4
+     */
+    readonly markers: [
+        RecognitionMarkerV1,
+        ...readonly (RecognitionMarkerV1)[]
+    ];
+}
 export interface DocumentBadge {
     readonly label: string;
     readonly tone: DocumentBadgeTone;
@@ -2374,8 +2394,14 @@ export interface DocumentOutlineResultV1 {
  * via the `definition` "DocumentOverviewV1".
  */
 export interface DocumentOverviewV1 {
-    readonly fileSize: number;
-    readonly modifiedAt: string;
+    /**
+     * The exact byte extent of a single file, absent for a table target.
+     */
+    readonly fileSize?: number;
+    /**
+     * Filesystem modification time when it describes this target itself.
+     */
+    readonly modifiedAt?: string;
     /**
      * The Query table `data`'s column names as SQL reads them, in schema order: each top-level field, and a struct's members as `parent.member`. List and map members have no such name and are not listed. SQL completion offers them; absent when the plugin states none.
      *
@@ -3073,6 +3099,26 @@ export interface InspectionDocument {
     readonly title: string;
 }
 /**
+ * An existing local directory Entry, resolved natively before and after the chooser.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "LocalMetadataWorkspaceEntry".
+ */
+export interface LocalMetadataWorkspaceEntry {
+    readonly entryId: string;
+    readonly generation: number;
+    readonly rootId: string;
+}
+/**
+ * Cancel one Window-owned native chooser or dispose its un-dispatched source.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "LocalOpenSourceCancelRequest".
+ */
+export interface LocalOpenSourceCancelRequest {
+    readonly openRequestId: string;
+}
+/**
  * `pick_local_open_source`: one native picker, recognition and acceptance.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
@@ -3097,6 +3143,10 @@ export interface LocalOpenSourceRequest {
     readonly workerGroupIds: {
         readonly [k: string]: string;
     };
+    /**
+     * Only tableWithMetadata may use an opaque live directory Entry as its root.
+     */
+    readonly workspaceEntry?: LocalMetadataWorkspaceEntry;
 }
 /**
  * The narrow read-only plugin defaults of a second application process: the effective whole-plugin default of every format the Worker described, keyed by format identity.
@@ -3817,13 +3867,17 @@ export interface PluginPerformanceSnapshot {
     readonly schemaVersion: "prisena-plugin-performance-v1";
 }
 /**
- * Offline file recognition a plugin manifest declares: a candidate file matches when its name ends with one extension (ASCII case-insensitive) and every declared magic matches its first or last bytes. With `magic_extensionless`, a local file whose name has no `.` (such as Hive's `000000_0`) matches on its declared magic alone.
+ * Offline file or directory recognition a plugin manifest declares. A file matches when its name ends with one extension (ASCII case-insensitive) and every declared magic matches its first or last bytes. With `magic_extensionless`, a local file whose name has no `.` (such as Hive's `000000_0`) matches on its declared magic alone.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "PluginRecognitionV1".
  */
 export interface PluginRecognitionV1 {
-    readonly extensions: readonly string[];
+    /**
+     * Literal AND predicates below a directory candidate, never table state.
+     */
+    readonly directory?: DirectoryRecognitionV1;
+    readonly extensions?: readonly string[];
     readonly magicEndHex?: string;
     /**
      * Requires a start or end magic. Object-store discovery reads no bytes, so it never applies to a remote listing.
@@ -4394,6 +4448,10 @@ export interface RawPlanEvidence {
     readonly mediaType: "text/plain";
     readonly originalBytes: number;
     readonly text: string;
+}
+export interface RecognitionMarkerV1 {
+    readonly kind: RecognitionMarkerKindV1;
+    readonly path: string;
 }
 /**
  * A Run of a statement of its own that failed after its execution started: no Results, and the partial Run Evidence it left (ADR-0180 decision 10, ADR-0181 decision 3), claimed as the WebView claims an evidence-only result.

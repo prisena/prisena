@@ -222,6 +222,17 @@ impl FormatPluginRuntime {
         .map_err(availability_error)
     }
 
+    pub(crate) fn validate_local_source_shape(
+        &self,
+        selection: &ValidatedOperationSelection,
+        shape: prisena_format_plugin_host::contract::InspectionTargetShapeV1,
+    ) -> Result<(), String> {
+        self.supervisor()
+            .ok_or_else(|| BLOCKED_INVOKE_CODE.to_owned())?
+            .validate_local_source_shape(selection, shape)
+            .map_err(availability_error)
+    }
+
     /// A whole-plugin default names a described plugin that opens `format_id`.
     pub(crate) fn validate_plugin_default(
         &self,
@@ -492,6 +503,7 @@ mod selected_tests {
                 magic_start_hex: None,
                 magic_end_hex: None,
                 magic_extensionless: false,
+                directory: None,
             },
             functions,
             operation_catalog,

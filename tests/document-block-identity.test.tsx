@@ -96,7 +96,7 @@ describe("Document block identity across whole-page replacement", () => {
 
   test("clears every File Tab of the replaced Session while leaving another Session untouched", () => {
     const source = overview([rowsBlock("A"), rowsBlock("B")]);
-    let state = createInspectorWorkspaceState(source);
+    let state = createInspectorWorkspaceState(source, undefined, [], "2026-10-22T00:00:00.000Z");
     const sessionId = source.sessionId;
     const original = Object.values(state.tabs).find((tab) => tab.kind === "file")!;
     if (original.kind !== "file") throw new Error("Expected a File Tab");

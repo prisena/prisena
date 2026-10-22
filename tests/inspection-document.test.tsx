@@ -525,6 +525,21 @@ describe("Inspection Document decoding", () => {
       .toThrow('must be "prisena-open-document-v1" at /schemaVersion');
   });
 
+  test("keeps absent target size and filesystem time absent without changing known zero", () => {
+    const withoutFacts = decodeOpen(openWith((_document, open) => {
+      delete object(open.overview).fileSize;
+      delete object(open.overview).modifiedAt;
+    }));
+    expect(withoutFacts.fileSize).toBeUndefined();
+    expect(withoutFacts.modifiedAt).toBeUndefined();
+    const zero = decodeOpen(openWith((_document, open) => { object(open.overview).fileSize = 0; }));
+    expect(zero.fileSize).toBe(0);
+    for (const field of ["fileSize", "modifiedAt"]) {
+      expect(() => decodeOpen(openWith((_document, open) => { object(open.overview)[field] = null; }))).toThrow();
+    }
+    expect(() => decodeOpen(openWith((_document, open) => { object(open.overview).modifiedAt = ""; }))).toThrow();
+  });
+
   test("admits the Properties Tool for any page's facts, badges and caveats, and nothing else", () => {
     const facts = { type: "keyValues", title: "Source", tool: "properties", rows: [{ label: "Size", value: { kind: "bytes", value: 47 } }] };
     const onLanding = (block: Json) => decodeInspectionDocument(documentJson([pageJson("landing", [block])])).pages[0]!.blocks[0]!;

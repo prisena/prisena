@@ -50,6 +50,21 @@ const page = parquetPageRoute;
 const REDUCED_OPEN_ONLY = ["parquet.recognize", "parquet.open"];
 
 describe("Inspector Workbench shell", () => {
+  test("File and Run Tab hover facts omit absent table size/time while known zero remains visible", () => {
+    for (const route of [{ root: "query" }, { root: "run", view: "results", part: "rows" }] as const) {
+      const current = session("summary-source", route);
+      current.tab = { ...current.tab, fileSize: undefined, modifiedAt: undefined };
+      const absent = openingTag(renderOne(current), "id", "inspection-tab-summary-source");
+      expect(absent).not.toContain("File size:");
+      expect(absent).not.toContain("Modified:");
+      expect(absent).toContain("Opened:");
+      current.tab = { ...current.tab, fileSize: 0 };
+      const known = openingTag(renderOne(current), "id", "inspection-tab-summary-source");
+      expect(known).toContain("File size: 0 B");
+      expect(known).not.toContain("Modified:");
+    }
+  });
+
   test("a running Run shows its own page with Cancel while the editor page keeps its SQL in view", () => {
     const running = session("query-source", { root: "run", view: "results", part: "rows" });
     if (running.tab.kind !== "run") throw Error("Expected Run Tab");

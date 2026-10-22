@@ -71,6 +71,7 @@ pub const MANIFEST: PluginManifest = PluginManifest {
     ],
     source_authorities: &[OperationAuthorityKindV1::LocalFileRead],
     recognition: PluginRecognition {
+        directory_markers: &[],
         extensions: &[".orc"],
         magic_start_hex: Some("4f5243"),
         magic_end_hex: None,

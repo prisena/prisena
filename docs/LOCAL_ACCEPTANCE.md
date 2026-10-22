@@ -1271,3 +1271,51 @@ FD cleanup were observed through the native app. It does not establish table
 plugin semantics, the full historical GUI matrix or minimum-window acceptance;
 P2a changes no frontend/layout. [The migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md)
 retains the pending format and combined gates.
+
+## Table prerequisites P2b–d: integrated verification (2026-10-22)
+
+Pre-rebase implementation `8763232d` in draft
+[#696](https://github.com/prisena/prisena/pull/696) adds generic source-v10
+directory-marker recognition,
+optional file facts, explicit root/metadata selection and guarded native source
+acquisition. No current declaration exposes a directory target; this is not
+Delta/Iceberg native acceptance.
+
+The five guarded source/cancel commands require a currently registered native
+Window and an existing Workbench. Presence and owner lookup share the Host
+registry mutex; a stale queued invocation cannot lazily create a replacement
+owner. Unit regressions cover retirement/release/recreation, source shape,
+metadata containment/root replacement, pre-registration and in-flight cancel,
+failed preparation, bounded state and overflow refusal. Client tests cover
+accepted/lost/malformed replies and preserve prepared Job cancellation.
+
+The following automated results describe pre-rebase implementation `8763232d`
+from P1 main. They are historical evidence, not verification of the combined
+P2a/P2b–d tree.
+
+Automated verification passed: 402 tests across model/contract/Host/core/schema
+crates (four ignored), 127 Tauri library tests (four ignored), warnings-denied
+all-target Clippy for those packages, 2,385 Bun tests, frontend build and all
+11 bundle selections. All 98 schemas and both generated TypeScript wire
+outputs were current; plugin, mark, import and engine-free Host gates passed.
+The Retry regression fixture now contains its actual file discovery Entry;
+production directory Opens keep their required fresh-selection behavior.
+
+P2a subsequently completed its affected native smoke and merged as `a0a57593`
+in [#695](https://github.com/prisena/prisena/pull/695), as recorded above.
+[The combined P2b–d record](research/table-directory-native-acceptance-20261022.md)
+binds the integrated Rust/native source to `b4df8408`, with frontend checks at
+`848edb02` before its Rust-only consumer fix. The combined workspace run passes
+1,132 tests (24 ignored), workspace Clippy/format and all 98 wire schemas; the
+complete Worker gate, fresh build, six spawned-Worker tests and 37-check
+confined proof pass. The browser presentation checks use actual 400×270
+System/Light/Dark viewports. Native Parquet chooser/source entry, known-file
+summary, Query/cancel/recovery, source mutation/Open Latest and published-output
+Open, Worker loss/Retry/Reopen and final FD/quit cleanup have passed. The
+record states the narrower scope, including untested fresh Preview/Bytes
+mutation, Generate cancel and native minimum size. Draft
+[#696](https://github.com/prisena/prisena/pull/696) awaits
+exact-head merge after completed independent source, integration and evidence
+reviews. P3/P5 must subsequently prove
+the real table-specific native chooser, recognition and Document workflows;
+neither helper tests nor Browser Mock presentation closes those gates.

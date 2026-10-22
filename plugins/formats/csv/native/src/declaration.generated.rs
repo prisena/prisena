@@ -51,6 +51,7 @@ pub const MANIFEST: PluginManifest = PluginManifest {
     ],
     source_authorities: &[OperationAuthorityKindV1::LocalFileRead],
     recognition: PluginRecognition {
+        directory_markers: &[],
         extensions: &[".csv", ".tsv"],
         magic_start_hex: None,
         magic_end_hex: None,

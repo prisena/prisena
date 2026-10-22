@@ -2450,7 +2450,7 @@ mod csv_documents {
         let hosted = HostedPlugin::start("csv");
         let (_, result) = open_sample(&hosted);
         assert_eq!(result.overview.source_name, "csv-standard-v1.csv");
-        assert_eq!(result.overview.file_size, 47);
+        assert_eq!(result.overview.file_size, Some(47));
         assert!(result.overview.source_revision.starts_with("rev·"));
         assert!(result.overview.warnings.is_empty());
         let pages = result

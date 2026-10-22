@@ -216,7 +216,7 @@ and the frontend is not.
 
 ## The declaration
 
-`plugins/formats/<id>/plugin.json` is a closed `prisena-format-plugin-source-v9`
+`plugins/formats/<id>/plugin.json` is a closed `prisena-format-plugin-source-v10`
 document of at most 1 MiB; unknown fields fail and the plugin directory holds
 nothing else but its native crate, `native/`, its optional wire crate,
 `wire/` (package `prisena-plugin-<id>-wire`), and its optional `frontend/`,
@@ -224,7 +224,7 @@ nothing else but its native crate, `native/`, its optional wire crate,
 
 | Field | Rule |
 | --- | --- |
-| `schemaVersion` | `prisena-format-plugin-source-v9` |
+| `schemaVersion` | `prisena-format-plugin-source-v10` |
 | `id` | Lowercase kebab-case, at most 64 bytes, equal to the directory name |
 | `formatId` | Lowercase alphanumeric, at most 64 bytes (`parquet`, `csv`); it prefixes Function ids and operation keys. Several plugins may share a format |
 | `targetKind` | Lower-camel Inspection target (`parquetFile`). Plugins of one format declare the same target and shape; a target belongs to one format |
@@ -232,8 +232,8 @@ nothing else but its native crate, `native/`, its optional wire crate,
 | `capabilities` | Unique subset of `open`, `metadataPreview`, `dataPreview`, `query`, `generate`; `open` is mandatory |
 | `functions` | An object from each Function id to its class, at most 128 entries in sorted order. Ids are `<formatId>.<kebab-name>` of at most 96 bytes whose snake-case form is not a Rust keyword or a `PluginSessions` method |
 | `sources` | What the plugin's Open, live reads and Query may read, in this order: `localFile`, `localDirectory`, `remote`; at least one |
-| `recognition` | `extensions`: 1–16 unique lowercase extensions of at most 24 bytes (`.parquet`; the Host also refuses an empty list, `missingRecognitionRule`); optional `magic.start`/`magic.end`: printable ASCII (`PAR1`) or `0x`-prefixed lowercase hex, 1–64 bytes; optional `magic.extensionless` (`true` needs a start or end magic): a local file whose name has no `.`, such as Hive's `000000_0`, is recognized by its magic alone |
-| `open` | `label` and `hint` (keys of `src/i18n/en.ts`), `icon` (a Workbench icon name), `order` (unique, 0–65535), `picker` (`file` or `directory`), optional `start` (`label`, `help`), optional `progress` (`label`, `detail`, `icon`): what one unit of a local Open's metadata capture is, which the Open page names that count by, such as Parquet's Row Groups |
+| `recognition` | File: `extensions` (1–16 unique lowercase extensions, at most 24 bytes each) plus optional `magic.start`/`magic.end` (printable ASCII or lowercase hex, 1–64 bytes) and `magic.extensionless`. Directory: only `directory.markers`, 1–4 literal `{path, kind: "file" \| "directory"}` predicates, all required; see Recognition below |
+| `open` | `label` and `hint` (keys of `src/i18n/en.ts`), `icon` (a Workbench icon name), `order` (unique, 0–65535), `picker` (`file`, `directory` or `tableWithMetadata`), optional `start` (`label`, `help`), optional `progress` (`label`, `detail`, `icon`): what one unit of a local Open's metadata capture is, which the Open page names that count by, such as Parquet's Row Groups |
 | `frontend` | Optional `{entry, moduleExport}`: a `.ts`/`.tsx` file under the plugin's `frontend/`, named relative to the plugin directory (`frontend/parquet.ts`), that exports it |
 | `generator` | `{entry, moduleExport}`: a `.ts` file under the plugin's `generator/` (`generator/parquet.ts`), present exactly when `generate` is declared; one Generator per format |
 | `messages` | Optional `{entry, moduleExport}`: a `.ts` file under the plugin's `i18n/` (`i18n/en.ts`) exporting the plugin's own message catalog, merged into the application's when the plugin is selected; the declaration's own keys (`open.label` and the rest) may be in it |
@@ -259,14 +259,17 @@ the authority it requires (an Open, live read or Query requires the declared
 `sources`, a generation the output transaction, a projection or control
 nothing), the Query profiles of the engine-backed Function, and the Worker
 features a build enables (`plugin-<id>`, `query`, `generate`). `open.picker`
-chooses the native dialog; `targetShape` decides how a picked or generated
-source is accepted.
+chooses the native dialog intent independently of `targetShape`: file targets
+use `file`, directory targets use `directory` or `tableWithMetadata`. The latter
+authorizes one explicitly chosen root plus one contained metadata file.
+`targetShape` still decides the generated target shape. See
+[ADR-0190](decisions/0190-recognize-directory-targets-and-select-explicit-metadata.md).
 
 The `csv` declaration needs no frontend module:
 
 ```json
 {
-  "schemaVersion": "prisena-format-plugin-source-v9",
+  "schemaVersion": "prisena-format-plugin-source-v10",
   "id": "csv",
   "formatId": "csv",
   "targetKind": "csvFile",
@@ -2385,7 +2388,48 @@ unchanged, so `PRISENA_TRACE_PLUGIN_PERF` records and stderr output are the
 same with or without the line; the line alone does not start the opt-in Job
 frame sampler. It keeps numbers only, in memory, for the session.
 
+## Optional target facts
+
+`DocumentOverviewV1.fileSize` and `modifiedAt` are optional omitted output
+facts. A known empty file reports zero bytes; unknown or inapplicable facts
+are absent and the File/Run tooltip omits their rows. Directory st_size,
+selected metadata-file bytes and commit/Snapshot time do not stand in for
+whole-table file facts. A plugin can publish separately labelled, measured or
+declared facts with their provenance in its Document. Session `openedAt`
+records publication time independently of source modification time. Existing
+file adapters continue emitting the same known facts and JSON shape.
+
 ## Recognition
+
+Directory rules contain no file extensions or magic. Every marker is a literal
+normal relative UTF-8 path of at most 512 bytes, four components and 128 bytes
+per component. Duplicate paths, empty/dot/parent components, absolute paths,
+colon, backslash and control text fail admission. All 1–4 markers must match;
+there are at most 16 component probes per plugin and no enumeration or payload
+reads. The Host retains no-follow descriptors/witnesses for candidates,
+intermediates and observed markers, rechecking positive and negative results.
+Only ENOENT means missing. An opposite ordinary kind does not match; symlinks,
+special files and other I/O failures refuse recognition. This is a bounded,
+non-atomic hint, not a table Revision. Local eligibility derives from actual
+Open source authority; remote-only formats cause no local probes.
+
+`tableWithMetadata` opens one qualified directory-format implementation. Native
+code chooses a root and then a contained regular metadata file, revalidating
+the held root identity; it performs no latest-file search. An Explorer directory
+provides opaque Root/Entry/generation and skips only the root chooser, with
+native generation checks before and after the metadata dialog. An explicitly
+chosen nonconventional layout need not match directory markers. No chooser
+path becomes a WebView-supplied authority. The same cancellation guard covers chooser, direct Workspace, Open Latest
+and published-output source acceptance, disposing only undispatched tuples; a prepared Job retains normal Job cancel
+and drain. Directory Opens are fresh; file focus reuse remains unchanged.
+Native selection state is bounded to 64 active, 64 early-canceled and 64
+recent completed IDs. Each OpenRequestId is used for one native invocation;
+completed history is not permanent anti-replay. An unconsumed early fence is
+not evicted. An early cancellation beyond capacity latches new unmatched
+selection refusal until application restart (complete Host shutdown); owner
+retirement and slot reuse cannot erase that refusal. Existing cleanup and Job
+cancellation remain available.
+No current repository declaration uses a directory picker yet.
 
 Recognition rules come from each plugin's declaration, reach the Host through
 `--describe`, and are compiled at admission (`recognition.rs`). A file

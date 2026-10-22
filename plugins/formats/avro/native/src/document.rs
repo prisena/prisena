@@ -257,7 +257,13 @@ pub(super) fn open(session: &AvroSession, overview: &DocumentOverviewV1) -> Insp
             vec![
                 key("Path", Value::path(&overview.source_path)),
                 key("Revision", Value::revision(&overview.source_revision)),
-                key("Modified", Value::timestamp(&overview.modified_at)),
+                key(
+                    "Modified",
+                    Value::timestamp(
+                        chrono::DateTime::<chrono::Utc>::from(session.source.modified())
+                            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+                    ),
+                ),
                 key("Size", Value::bytes(i.file_size)),
             ],
             FILE,

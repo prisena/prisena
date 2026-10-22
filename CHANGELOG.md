@@ -5,11 +5,19 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add generic directory recognition through bounded literal markers and an
+  explicit native root-plus-metadata picker. Explorer directory Opens keep
+  their metadata choice fresh; canceling a chooser fences late acceptance.
+  Common file size and source modification time may be omitted when unknown,
+  and tooltips keep known zero values. Source-v10 and the regenerated wire
+  contracts require paired Host/Worker builds (ADR-0190). These prerequisites
+  add no Delta/Iceberg declaration or product support.
+
 - Add confined local table-source primitives for the Delta/Iceberg migration:
   source-lifetime read-only root extensions and bounded no-follow member
   discovery. Standalone files keep descriptor-only access. ADR-0189 states
   process-wide subtree scope, explicit release and already-issued-FD limits;
-  directory recognition and table adapters remain later stages.
+  table adapters remain later stages.
 
 - Approve staged migration of local read-only Delta Lake and Iceberg to the
   current generic plugin path (ADR-0188). The execution plan separates

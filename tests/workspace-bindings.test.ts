@@ -17,6 +17,23 @@ import { noopSessionActions } from "./sessionFixtures";
 const inspectorActions: SessionActions = noopSessionActions();
 
 describe("Workspace Pane binding projector", () => {
+  test("absent source facts preserve binding identity and the explicit opening clock", () => {
+    const { fileSize, modifiedAt, ...overview } = mockOverview;
+    expect(fileSize).toBeGreaterThanOrEqual(0);
+    expect(modifiedAt).toBeDefined();
+    const openedAt = "2026-10-22T01:02:03.000Z";
+    const state = createInspectorWorkspaceState(overview, undefined, [], openedAt);
+    const project = createWorkspacePaneBindingsProjector(() => inspectorActions);
+    const initial = project(state);
+    expect(initial[0]?.activeSession?.tab.fileSize).toBeUndefined();
+    expect(initial[0]?.activeSession?.tab.modifiedAt).toBeUndefined();
+    expect(initial[0]?.activeSession?.tab.openedAt).toBe(openedAt);
+    expect(project(state)).toBe(initial);
+    const unrelated = inspectorWorkspaceReducer(state, { type: "workspace/set-error", error: "test" });
+    expect(project(unrelated)).toBe(initial);
+    expect(() => createInspectorWorkspaceState(overview)).toThrow("requires its opening time");
+  });
+
   test("projects a plugin's Run as the one shared Run in every binding slot", () => {
     const providerId = BUNDLED_PLUGINS[0]!.declaration.providerId;
     const run: QueryRun = mockParquetPluginRun("run-private");

@@ -330,6 +330,12 @@ is `nextAdmission`. Correcting this scope changes the verified catalog hash and
 build identity, requiring another paired build; it changes no protobuf shape,
 settings ranges, engine profile or resource-enforcement behavior.
 
+Source-v10 adds bounded directory markers to the Worker description and
+separates `tableWithMetadata` picker intent from directory target shape.
+Document file size/source time may be omitted, and native chooser requests and
+cancellation use regenerated Rust wire contracts (ADR-0190). Rebuild paired
+Host/Worker for this contract change; protocol v3 remains unchanged.
+
 There is still no separate plugin version negotiation.
 
 This is the identity of the contract sources, not of the whole application or
