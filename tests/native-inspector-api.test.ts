@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
+import { createFormatCapabilitiesFromDirectory } from "../src/formats/frontend";
+import { PARQUET_FUNCTION_IDS, directoryWire, implementationWire } from "./formatCapabilityFixtures";
 import { tableFromArrays } from "apache-arrow";
 import { documentRowsFrame, queryFrame } from "./tabularFixtures";
 import type { WorkspaceEntry } from "../src/types";
-import { completeNativeCapabilities, createFakeHost, generationResultEnvelope, parquetOpenResult, queryRunEnvelope, type FakeHostScript } from "./nativeHostFake";
+import { completeNativeCapabilities, createFakeHost, functionClass, generationResultEnvelope, parquetOpenResult, queryRunEnvelope, type FakeHostScript } from "./nativeHostFake";
 import { runInput } from "./runFixtures";
 
 const capabilities = completeNativeCapabilities();
@@ -28,10 +30,10 @@ function workspaceCommands(command: string, args: Record<string, unknown> | unde
   throw new Error(`unexpected command ${command}`);
 }
 
-function api(script: FakeHostScript) {
+function api(script: FakeHostScript, suppliedCapabilities = capabilities) {
   const host = createFakeHost({ command: workspaceCommands, ...script });
   const native = createNativeInspectorApi({
-    capabilities: () => capabilities,
+    capabilities: () => suppliedCapabilities,
     transport: host.transport,
     channel: host.channel,
     now: () => 1_000,
@@ -275,10 +277,51 @@ describe("native inspector data layer", () => {
     // A window of a view whose length changed is refused, and its result discarded.
     await expect(native.readDocumentBytes("session-handle-0001", view, 1, 16_388)).rejects.toThrow("not the 16388 its page states");
     expect(host.commands().at(-1)).toBe("discard_format_job_result");
-    // A byte view's read is a live read of the producer's own: nothing else.
+    // Other operation classes and foreign producers never become byte reads.
     await expect(native.readDocumentBytes("session-handle-0001",
-      { functionId: "parquet.row-groups", request: {} }, 0, 3)).rejects.toThrow("is not a document liveRead operation");
+      { functionId: "parquet.query", request: {} }, 0, 3)).rejects.toThrow("is not a document liveRead or retainedProjection operation");
     await expect(native.readDocumentBytes("session-handle-0001", view, -1, 3)).rejects.toThrow();
+  });
+
+  test("reads retained byte windows through one framed projection with the same coherence checks", async () => {
+    // The directory class, rather than a format-specific frontend branch,
+    // decides whether the producer retained these bytes at Open.
+    const retainedBytes = createFormatCapabilitiesFromDirectory(directoryWire({
+      implementations: PARQUET_FUNCTION_IDS.map((functionId) => implementationWire({
+        functionId,
+        operationKey: functionId + ".v1",
+        class: functionId === "parquet.page-bytes" ? "retainedProjection" : functionClass(functionId),
+      })),
+    }));
+    const view = { functionId: "parquet.page-bytes", request: { member: 2 } };
+    let returnedWindow = 1;
+    const { host, native } = api({
+      job: ({ operationKey }) => {
+        expect(operationKey).toBe("parquet.open.v1");
+        return { privatePayload: parquetOpenResult() };
+      },
+      projection: (operationKey, sessionHandle, payload) => {
+        expect(operationKey).toBe("parquet.page-bytes.v1");
+        expect(sessionHandle).toBe("session-handle-0001");
+        expect(payload).toEqual({ request: view.request, window: 1 });
+        return { schemaVersion: "prisena-document-bytes-v1", window: returnedWindow, length: 16_387, hex: "0a0b0c" };
+      },
+    }, retainedBytes);
+    await listWorkspace(native);
+    await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-1");
+    const before = host.commands().length;
+    expect((await native.readDocumentBytes("session-handle-0001", view, 1, 16_387)).hex).toBe("0a0b0c");
+    expect(host.commands().slice(before)).toEqual(["project_retained_format_evidence"]);
+    await expect(native.readDocumentBytes("session-handle-0001", view, 1, 16_388))
+      .rejects.toThrow("not the 16388 its page states");
+    returnedWindow = 2;
+    await expect(native.readDocumentBytes("session-handle-0001", view, 1, 16_387)).rejects.toThrow();
+    expect(host.commands().slice(before)).toEqual(Array(3).fill("project_retained_format_evidence"));
+    const beforeRefusal = host.commands().length;
+    await expect(native.readDocumentBytes("session-handle-0001",
+      { functionId: "csv.schema", request: {} }, 0, 3)).rejects.toThrow("its producer does not declare");
+    await expect(native.readDocumentBytes("session-handle-0001", view, -1, 3)).rejects.toThrow();
+    expect(host.commands().length).toBe(beforeRefusal);
   });
 
   test("runs a Query through dispatch_format_query and binds the Run to the Session's Overview", async () => {

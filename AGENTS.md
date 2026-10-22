@@ -86,7 +86,8 @@ build contracts; consult the ledger when reviewing that migration.
   Archived V1 code remains reference material; the plan separates approved
   scope, implementation and verified native behavior. The
   [Delta leaf guide](crates/prisena-delta/README.md) owns its optional checkpoint
-  API and feature-mode checks; a default workspace run does not enable it.
+  API and feature-mode checks; native Delta enables it, while isolated leaf
+  tests must select checkpoints explicitly.
 - For Worker source/output authority, Sessions, Jobs and the Job channel,
   Query, generation, admission, Hello, recognition, registration and live
   Callability, read the matching section of `docs/PLUGINS.md`; for build
@@ -95,7 +96,7 @@ build contracts; consult the ledger when reviewing that migration.
 - **Parquet physical helper:** before changing its footer/physical preparation,
   Page/payload/Arrow handoff or budgets, read the
   [helper guide](crates/prisena-parquet-admission/README.md) and run both feature
-  modes. Application checkpoint integration remains a separate table-plan gate.
+  modes. Native checkpoint acceptance is recorded separately in the table plan.
 - **Checked readers:** ADR-0186 and ADR-0187 select inventoried snapshots of
   `orc-rust` and `arrow-avro` through root Cargo patches. Preserve their complete
   source inventories, exact patches and upstream manifests/licenses; run
@@ -133,7 +134,7 @@ plugin. ORC and Avro OCF have explicit local read-only development selections
 selects both beside Parquet. Their completed local acceptance and remaining
 limits are in `docs/FORMAT_REINTRODUCTION_PLAN.md`. Delta metadata has its own
 `delta-development.json` selection. Read `docs/TABLE_FORMAT_PLUGIN_PLAN.md`
-for its JSON-only admission, unfinished checkpoint/row stages and native gates.
+for bounded JSON/checkpoint admission, unfinished row stages and native gates.
 Current architecture and evidence have one entry each: `docs/PRODUCT_MAP.md`
 (capabilities and deferred scope), `docs/ARCHITECTURE.md` (module interfaces
 and lifetime/authority rules), `docs/LOCAL_ACCEPTANCE.md` (the native smoke

@@ -263,9 +263,9 @@ original control/visitor failures. The caller accounts retained buffer clones
 and semantic copies and supplies the source Revision fences; this memory helper
 performs no filesystem delivery or source-identity acquisition. Its exact
 subset, atomic-unit limits and policy counters belong to the helper guide.
-No application table adapter calls this feature yet: checkpoint recipe/replay
-and native acceptance remain P3b-3, and Delta/Iceberg row providers remain later
-stages of the table migration.
+The development Delta adapter uses this feature only for bounded checkpoint
+metadata. Delta/Iceberg data-file row providers remain later stages of the
+table migration; memory-helper tests are not native acceptance.
 
 ## Types across the WebView boundary
 
@@ -1289,7 +1289,12 @@ by the view's Worker-minted request and a window ordinal of the fixed grid,
 never by a file offset or byte range. It is not an arbitrary byte-range
 reader: the Worker reads only inside the Page its retained inventory places
 and refuses a window the view does not have, and the block holds at most 32
-windows. Where the reader was on a Bytes page (`src/workbench/documentBytesPlace.ts`)
+windows. A producer may instead serve a captured byte view through its
+retained projection ([ADR-0193](decisions/0193-allow-retained-byte-window-projections.md)):
+the same request/window validator uses one framed projection, no source I/O
+or Job. Only live windows wait for a running Query; retained windows still
+require the owning Tab/Session and producing Worker epoch.
+Where the reader was on a Bytes page (`src/workbench/documentBytesPlace.ts`)
 is presentation only: the view, the selection and the top row for the 64
 most recent pages, never bytes. A Parquet Session folds every leaf
 column's storage across its Row Groups (bytes, values, nulls, codecs,
@@ -1374,29 +1379,37 @@ no-follow tree ceilings. Adapters may tighten them. Directory listing and
 member-open temporary descriptors are admitted before opening; the final
 retained audit independently measures the frozen input contribution.
 
-The Delta metadata adapter tightens these for a single complete `_delta_log`
-listing and at most 64 JSON commits plus one hint. It freezes Version 0..V
-replay through `prisena-delta`, then builds the Document, verifies every
-Open observation, combines raw/semantic/Session retention, seals once and
-publishes. Its Revision derives from actual directory identity, Version,
-selected JSON witnesses and bytes; acquisition IDs and clocks do not define
-source identity. Published projections are pure retained evidence. New commits
-or a changed discovery hint leave V fixed. No data-file/row provider exists
-in this slice; checkpoint decoding and Preview/Query remain in the
-[migration plan](TABLE_FORMAT_PLUGIN_PLAN.md). Exact Delta limits are owned by
-[PLUGINS.md](PLUGINS.md#what-a-plugin-is).
+The Delta metadata adapter tightens these for one complete `_delta_log`
+listing, at most 64 actual JSON tail commits, 32 checkpoint parts, 32 sidecars
+and 128 captured metadata members. Open selects one complete checkpoint
+instance at or below the fixed Version, then its contiguous JSON tail; without
+a base it requires JSON 0..V. Exact sidecars come only from the admitted
+manifest's fixed `_delta_log/_sidecars` descendants. They are captured through
+SDK source authority without a whole-sidecar-directory scan or ambient stat.
+Root/part captures compare the complete listing witness before reading.
+The SDK's captured-member witness getter returns the held observation with
+zero I/O; it does not substitute for the final verification fence.
 
-The optional prisena-delta/checkpoints leaf entry reconstructs captured
-checkpoint/sidecar state and an exact JSON tail through the shared checked
-physical helper. It has no native caller yet. JSON and typed Parquet actions
-share semantic constructors and one reducer; checkpoint state never becomes
-invented commit history. A stack ledger joins cumulative semantic/source
-allowances with RAII physical/lexical permits, and the current batch visitor
-can charge its copies before allocation. The existing native semantic covering
-reservation is not doubled. The
-[leaf guide](../crates/prisena-delta/README.md#optional-checkpoint-replay-p3b-3a)
-owns limits, evidence and API details; native source closure, Document and
-acceptance remain the table plan's next gate.
+The native input's bounded listing/selected-member scratch has an explicit
+working reservation within the existing 8 MiB transient allowance. After
+computing Revision it consumes itself into the remaining SDK capture, dropping
+scratch before the Document's 8 MiB guard. Document encoding precedes the final
+capture finish fence, combined raw/semantic/Session audit and single seal.
+Revision binds root label/log-directory identity, Version, complete recipe
+topology/order/roles/part/encoding and selected witnessed bytes, with no
+acquisition ID or clock nonce. Discovery hints and new commits do not retarget
+a published Version. Retained pages and byte windows read no source. No
+data-file, deletion-vector/CDF payload or row provider is admitted here.
+
+The optional `prisena-delta/checkpoints` entry is the native adapter's one
+checkpoint path. JSON and typed Parquet actions share semantic constructors
+and one reducer; checkpoint state never becomes invented commit history.
+A stack ledger joins cumulative semantic/source allowances with RAII
+physical/lexical permits, and the current batch visitor charges copies before
+allocation. The native 64 MiB semantic covering reservation is not doubled.
+The [leaf guide](../crates/prisena-delta/README.md#optional-checkpoint-replay-p3b-3a)
+owns exact limits and evidence; [the migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md)
+records implemented and natively verified behavior separately.
 
 ## Credentials, security and persistence
 

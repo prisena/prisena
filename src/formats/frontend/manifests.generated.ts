@@ -243,13 +243,17 @@ export const PLUGIN_MANIFEST_DELTA = Object.freeze({
     "metadataPreview"
   ],
   "functions": [
+    "delta.bytes",
+    "delta.checkpoint",
     "delta.files",
     "delta.history",
     "delta.metadata",
     "delta.open",
     "delta.raw",
     "delta.recognize",
-    "delta.schema"
+    "delta.schema",
+    "delta.state",
+    "delta.value"
   ],
   "open": {
     "label": "app.deltaTable",

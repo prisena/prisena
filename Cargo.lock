@@ -4594,6 +4594,7 @@ dependencies = [
  "prisena-format-plugin-contract",
  "prisena-format-worker-runtime",
  "prisena-model",
+ "prisena-parquet-admission",
  "prisena-plugin-sdk",
  "serde",
  "serde_json",

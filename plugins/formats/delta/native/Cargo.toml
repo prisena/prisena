@@ -1,7 +1,7 @@
 [package]
 name = "prisena-plugin-delta"
 version = "0.1.0"
-description = "Bounded local Delta JSON metadata through the generic Inspection Document"
+description = "Bounded local Delta metadata through the generic Inspection Document"
 authors = ["Prisena contributors"]
 edition = "2024"
 rust-version = "1.94"
@@ -10,10 +10,11 @@ publish = false
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 prisena-capture = { path = "../../../../crates/prisena-capture" }
-prisena-delta = { path = "../../../../crates/prisena-delta" }
+prisena-delta = { path = "../../../../crates/prisena-delta", features = ["checkpoints"] }
 prisena-format-plugin-contract = { path = "../../../../crates/prisena-format-plugin-contract" }
 prisena-format-worker-runtime = { path = "../../../../crates/prisena-format-worker-runtime" }
 prisena-model = { path = "../../../../crates/prisena-model", features = ["arrow"] }
+prisena-parquet-admission = { path = "../../../../crates/prisena-parquet-admission" }
 prisena-plugin-sdk = { path = "../../../../crates/prisena-plugin-sdk" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

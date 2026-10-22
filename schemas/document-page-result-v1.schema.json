@@ -930,7 +930,7 @@
               "$ref": "#/definitions/DocumentOperationRef"
             }
           ],
-          "description": "The live read that returns one window of the view, asked for as a [`DocumentBytesRequestV1`]."
+          "description": "The producer-owned retained projection or live read (ADR-0193) that returns one window, requested as a [`DocumentBytesRequestV1`]."
         },
         "unavailable": {
           "description": "Why the view's bytes cannot be read, when they cannot. The view then holds no window and names no read.",

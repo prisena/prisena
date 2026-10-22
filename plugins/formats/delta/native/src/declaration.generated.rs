@@ -30,6 +30,14 @@ pub const MANIFEST: PluginManifest = PluginManifest {
     open_order: 50,
     functions: &[
         DeclaredFunction {
+            id: "delta.bytes",
+            class: OperationClassV1::RetainedProjection,
+        },
+        DeclaredFunction {
+            id: "delta.checkpoint",
+            class: OperationClassV1::RetainedProjection,
+        },
+        DeclaredFunction {
             id: "delta.files",
             class: OperationClassV1::RetainedProjection,
         },
@@ -57,6 +65,14 @@ pub const MANIFEST: PluginManifest = PluginManifest {
             id: "delta.schema",
             class: OperationClassV1::RetainedProjection,
         },
+        DeclaredFunction {
+            id: "delta.state",
+            class: OperationClassV1::RetainedProjection,
+        },
+        DeclaredFunction {
+            id: "delta.value",
+            class: OperationClassV1::RetainedProjection,
+        },
     ],
     source_authorities: &[OperationAuthorityKindV1::LocalDirectoryRead],
     recognition: PluginRecognition {
@@ -77,6 +93,15 @@ pub const MANIFEST: PluginManifest = PluginManifest {
 /// Function. Recognition is the Host's, from the declared rules, so
 /// `recognize` has none.
 pub(crate) trait DeltaFunctions: PluginSessions {
+    /// `delta.bytes`: a projection of one retained Session; no source read.
+    fn bytes(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>;
+
+    /// `delta.checkpoint`: a projection of one retained Session; no source read.
+    fn checkpoint(
+        &self,
+        request: RetainedProjectionRequest,
+    ) -> Result<AdapterResult, AdapterFailure>;
+
     /// `delta.files`: a projection of one retained Session; no source read.
     fn files(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>;
 
@@ -99,6 +124,12 @@ pub(crate) trait DeltaFunctions: PluginSessions {
 
     /// `delta.schema`: a projection of one retained Session; no source read.
     fn schema(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>;
+
+    /// `delta.state`: a projection of one retained Session; no source read.
+    fn state(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>;
+
+    /// `delta.value`: a projection of one retained Session; no source read.
+    fn value(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>;
 }
 
 /// Serves a [`DeltaFunctions`] implementation as the declared operations.
@@ -130,11 +161,15 @@ impl<T: DeltaFunctions> DefaultFormatAdapter for DeltaPlugin<T> {
         request: RetainedProjectionRequest,
     ) -> Result<AdapterResult, AdapterFailure> {
         match request.operation_key.as_str() {
+            "delta.bytes.v1" => self.0.bytes(request),
+            "delta.checkpoint.v1" => self.0.checkpoint(request),
             "delta.files.v1" => self.0.files(request),
             "delta.history.v1" => self.0.history(request),
             "delta.metadata.v1" => self.0.metadata(request),
             "delta.raw.v1" => self.0.raw(request),
             "delta.schema.v1" => self.0.schema(request),
+            "delta.state.v1" => self.0.state(request),
+            "delta.value.v1" => self.0.value(request),
             _ => Err(AdapterFailure::new("unsupported", "projection")),
         }
     }

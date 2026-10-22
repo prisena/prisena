@@ -68,25 +68,53 @@ check light/dark/system and minimum-window presentation, and verify both other
 formats still work in the combined build. Record exact tested commits and
 actual observations in the execution ledger; this checklist alone proves none.
 
-The intermediate Delta metadata selection is
-`build-configs/delta-development.json`. Use **Delta Lake table** on Start and
-choose a disposable directory copy of `test-data/delta-json-v1`. Canceling the
-native directory picker must leave no Session. A real Open must show Version 1,
-one surviving Add reference and two captured JSON commits; Schema includes
-`score`, History has a real timestamp on Version 0 and an explicit absence on
-Version 1. Browse Files, File #0, Metadata and both original log windows; the
-long configuration value must remain accessible through raw JSON paging.
-The common file size/source time remain absent; Session opening time is present.
-No Data Preview or Query is admitted for Delta in this slice. Open the parent
-through Explorer and confirm `_delta_log` recognition and directory Open use
-that root. Mutating/removing a disposable selected log leaves already retained
-pages readable; Open Latest performs a fresh acquisition and refuses missing
-history. Test malformed/escaped duplicate JSON, checkpoint-required history,
-close/release and Parquet regression. Check appearance modes and minimum-size
-presentation for the new generic pages. The
-[table migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) distinguishes this
-checklist from completed native observations; checkpoint and row stages remain
-required before the approved migration is complete.
+The intermediate Delta metadata selection is `build-configs/delta-development.json`.
+Use **Delta Lake table** and choose a disposable directory copy of
+`test-data/delta-json-v1`. Canceling the native directory picker must leave no
+Session. JSON-only Open shows Version 1, one active Add and two captured JSON
+commits; Schema includes score, real timestamps remain declared or absent.
+Existing retained pages survive source changes; Open Latest acquires a new
+Version and refuses missing required input.
+
+For checkpoint acceptance, generate/verify a disposable canonical source:
+
+~~~sh
+cargo test -p prisena-default-worker --locked --no-default-features --features plugin-delta --lib write_disposable_delta_checkpoint_fixture -- --ignored --nocapture
+~~~
+
+The helper prints a create-new native root; canonical `test-data/delta-checkpoint-v2`
+is checked, never overwritten. The V2 JSON base is Version 8, its actual
+Parquet sidecar holds a base Add and tombstone, and JSON 9 supplies a later
+Add, signed transaction update, removed domain action and real commitInfo.
+Open shows Version 9, two active files, one JSON tail commit and eight
+checkpoint records across two checkpoint members. Base Add's original Version
+stays unknown; the tail Add is Version 9. History contains only actual commit
+9, never a synthesized commit 8. Inspect protocol/schema/metadata, checkpoint
+root and sidecar facts, the explicitly unprojected stats field path and
+tombstone/transaction/domain pages. The transaction is -2; the domain's removed
+flag is retained as latest action evidence. Long metadata/tag values have full
+decoded windows and source provenance.
+
+Open each member's standard Bytes page and browse beyond byte 16384. Compare
+the real root JSON and sidecar Parquet bytes; the sidecar is intentionally
+larger than one grid window. These are captured bytes: removing/replacing
+members leaves all retained projections/Bytes readable, while a fresh Open
+validates a new complete recipe and refuses required missing, changed or
+invalid members. Valid original JSON outside the standard text character set
+must remain exact in Bytes, with no rewritten text presented as original.
+Repeat real classic, multipart and Parquet V2 roots and an empty tail; the
+matrix's actual generated cases are in the Host tests. Unsupported physical
+layouts/codecs fail explicitly without selecting an older recipe.
+
+The common table file size/source modification time remain absent; its
+publication time stays independent. Delta still offers no Preview/Query or
+Generate. Check malformed/duplicate JSON, incomplete parts, bad sidecars,
+cancel/retry, stable Revision across unchanged Opens, explicit latest
+acquisition, all appearances/minimum-window presentation and Parquet regression.
+Close all File/Run Tabs and verify source FDs drain on the same live Workers,
+then quit. The [table ledger](TABLE_FORMAT_PLUGIN_PLAN.md) records exact
+tested sources/hashes and completed observations; this checklist performs no
+acceptance and does not complete the later row/Iceberg stages.
 
 ## Automated gate
 

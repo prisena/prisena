@@ -1289,8 +1289,8 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
 
     /**
      * One window of a `bytes` block's view (ADR-0178), read by the view's
-     * live Function: the Worker-minted request beside a window of the fixed
-     * grid, never an offset, decoded against the length the view states.
+     * declared retained projection or live Function: the Worker-minted request
+     * beside a window of the fixed grid, decoded against the view's length.
      */
     async readDocumentBytes(
       sessionId: string,
@@ -1300,10 +1300,15 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     ): Promise<DocumentBytesWindowV1> {
       requiredNonNegativeInteger(window, "requested byte window");
       const owner = session(sessionId);
-      const impl = documentImplementation(owner, operation, ["liveRead"]);
+      const impl = documentImplementation(owner, operation, ["liveRead", "retainedProjection"]);
+      const request = { request: operation.request, window } satisfies DocumentBytesRequestV1;
+      if (impl.class === "retainedProjection") {
+        const value = await projectRetainedFormatEvidence(impl.operationKey, owner.handle, request, transport);
+        return decodeDocumentBytesWindow(value, { window, length });
+      }
       const outcome = await runFormatJob(
         (events) => dispatchFormatOperation(impl.operationKey, { kind: "session", sessionHandle: owner.handle },
-          { request: operation.request, window } satisfies DocumentBytesRequestV1, events, transport),
+          request, events, transport),
         { channel },
       );
       return (await claimFormatJobResult(outcome.jobId,

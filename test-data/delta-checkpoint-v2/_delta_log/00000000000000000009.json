@@ -1,0 +1,4 @@
+{"add":{"dataChange":true,"modificationTime":1735689600000,"partitionValues":{"region":"west"},"path":"region=west/part-tail.parquet","size":2197,"stats":"{\"maxValues\":{\"id\":5},\"minValues\":{\"id\":3},\"nullCount\":{\"id\":0,\"label\":0},\"numRecords\":3}"}}
+{"txn":{"appId":"fixture-writer","lastUpdated":1735689609000,"version":-2}}
+{"domainMetadata":{"configuration":"{\"phase\":\"removed\"}","domain":"fixture-domain","removed":true}}
+{"commitInfo":{"operation":"WRITE","operationParameters":{"mode":"Append"},"timestamp":1735689609000}}

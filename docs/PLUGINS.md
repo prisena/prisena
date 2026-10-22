@@ -53,58 +53,76 @@ the Worker's catalog tests), not with extra repository plugins.
 
 Local read-only Delta Lake and Iceberg development plugins are approved under
 [ADR-0188](decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md).
-Delta has an intermediate JSON metadata implementation; checkpoint decoding,
-row execution and Iceberg remain incomplete. The
-[migration plan](TABLE_FORMAT_PLUGIN_PLAN.md) separates dependency and
-directory-authority prerequisites, adapter delivery and native acceptance.
+Delta has a bounded JSON/checkpoint metadata implementation; row execution
+and Iceberg remain incomplete. The [migration plan](TABLE_FORMAT_PLUGIN_PLAN.md)
+separates dependency/source-authority prerequisites, adapter delivery and
+source-bound native acceptance.
 
 The `delta` plugin accepts one native local table-root grant and recognizes
-only a literal `_delta_log` directory. It selects the latest Version observed
-in a complete bounded immediate log listing, then requires every JSON commit
-from 0 through that Version. Checkpoint filenames and `_last_checkpoint` are
-selection hints; this slice does not decode checkpoints. Missing required
-JSON history fails explicitly, including when a checkpoint is needed, and
-never opens an older Version as a fallback. The pure `prisena-delta` leaf
-replays Add/Remove identities (including declared DV identity), protocol,
-metadata and history. Unknown actions are refused; reader features, mapping,
-DV/CDF declarations and non-Parquet providers remain visible metadata with
-explicit row-admission limitations. Data files, DVs and CDF payloads are not read.
+only a literal `_delta_log` directory. A complete bounded immediate listing
+selects the fixed latest Version and a complete checkpoint instance at or
+below it, followed by every contiguous JSON tail commit. Without a base,
+every JSON commit from 0 through V is required. Classic Parquet V1/V2,
+complete multipart V1 and UUID V2 JSON/Parquet roots are supported within
+the checked physical subset. V2 uses complete inline file state or exact
+sidecars, never a mixture. No missing, malformed or incomplete selected
+recipe silently falls back to an older Version or another checkpoint.
+`_last_checkpoint` remains bounded Discovery evidence, not source authority.
 
-Its generic Document offers Overview, Schema, History, Files, file detail,
-Metadata and raw schema/log/statistics pages. Tables use 100-entry windows;
-Schema windows retain ancestor context. Raw text uses canonical UTF-8 windows
-of at most 16 KiB. Declared sizes, record statistics and timestamps are
-labelled as declarations; absent commit timestamps stay absent. The common
-table overview omits file size and source modification time and keeps the
-independent Session publication time. All five projection functions use only
-retained bytes and normalized evidence, including after source changes.
-The plugin has no Data Preview, Query, Generate or frontend module; selecting
-`delta-development.json` also selects Parquet for its ordinary capabilities.
+The pure `prisena-delta` leaf shares typed constructors and one reducer
+between JSON and checked Parquet actions. It retains active Add/Remove/DV
+identities, tombstones, signed application transactions and latest domain
+actions. Checkpoint state does not invent prior commits or the original Add
+Version. History contains only actual JSON tail commits. Protocol/features,
+mapping, DV/CDF declarations and non-Parquet providers remain visible metadata
+with explicit row-admission limitations; data-file, DV and CDF payloads are
+not read. Unknown non-null actions are refused. Unprojected known checkpoint
+fields remain explicitly named as unread rather than fabricated evidence.
 
-Open permits at most 1,024 immediate log entries (1,026 raw entries including
-`.`/`..`), 64 JSON commits, 1 MiB per commit and 8 MiB captured source bytes.
-Each action is at most 64 KiB; action count is 16,384. JSON admission permits
-262,144 nodes, depth 32, 8 MiB aggregate source string bytes and 64 Mi work
-steps. Embedded schema is at most 32 KiB, 512 nodes and depth 16; statistics
-JSON is at most 32 KiB; distinct references are at most 256. References must
-be unambiguous normal relative UTF-8 paths, at most 4,096 bytes and 32
-components, each at most 255 bytes. Absolute/foreign URLs, traversal, aliases
-and absolute DV references are refused before any corresponding member I/O.
-Admitted JSON trees are immutable so the engine-unified IndexMap layout keeps
-its fresh-deserialization capacity bound; default BTreeMap layouts are also
-checked. The leaf has separate cumulative retained and peak working policy allowances
-of 64 MiB each; these are not RSS measurements. A separate final semantic
-arena audit counts final capacities and BTree/JSON policy allowances. SDK
-raw input retention, final semantic retention and Session storage combine at
-one capture seal, within the tighter of 64 MiB and the Job/Worker retention
-headroom. See the [leaf guide](../crates/prisena-delta/README.md) for details.
+Its generic Document offers Overview, Schema, History, Files/file detail,
+Metadata, checkpoint/member facts and captured Bytes, retained state and
+bounded original JSON/decoded-string windows. Tables use 100-entry windows;
+Schema retains ancestor context. Text windows are at most 16 KiB; original
+binary members use the standard fixed 16 KiB Bytes grid under ADR-0193.
+Declared sizes/statistics/timestamps remain declarations; absent commit
+timestamps and original checkpoint Add versions stay absent. Raw Parquet is
+never serialized into purported source JSON. Long map names/values and domain
+configuration have full decoded-value windows. The common overview omits
+file size/source modification time and retains its own publication time.
+All projection functions read only retained bytes/evidence, including after
+source changes. The plugin has no Data Preview, Query, Generate or frontend
+module; `delta-development.json` also selects ordinary Parquet capabilities.
+
+Open permits at most 1,024 immediate log entries (1,026 raw including dots),
+64 actual JSON tail commits, 32 checkpoint parts, 32 sidecars and 128 captured
+metadata members. Each commit/checkpoint member is at most 1 MiB; all captured
+source bytes total 8 MiB. JSON actions are at most 64 KiB; the shared action
+count is 16,384. JSON admission permits 262,144 nodes, depth 32, 8 MiB aggregate
+source string bytes and 64 Mi work steps. Embedded schema is at most 32 KiB,
+512 nodes/depth 16; stats JSON is at most 32 KiB; distinct references at most
+256. Normal relative UTF-8 paths are at most 4,096 bytes/32 components, each
+at most 255 bytes. URLs, traversal, aliases and foreign/absolute references
+are refused before corresponding member I/O. Sidecar paths resolve only
+below `_delta_log/_sidecars`; declared size is checked against the held input.
+The [physical guide](../crates/prisena-parquet-admission/README.md) owns supported
+codecs/types/encodings and complete footer/Page/Arrow admission limits.
+
+Immutable admitted JSON preserves fresh-deserialization capacity bounds for
+the engine-unified IndexMap graph; the default BTreeMap graph is also checked.
+One leaf ledger joins retained source/semantic ownership and live physical/
+lexical permits, with 64 MiB retained/working policy ceilings. Native input
+scratch and Document encoding use separate lifetimes inside the existing
+8 MiB transient allowance; there is one 64 MiB semantic working reservation.
+These are conservative component accounts, not RSS measurements. Independent
+SDK raw/final semantic/Session audits combine at one capture seal within the
+tighter of 64 MiB and Job/Worker retention headroom.
 
 The SDK freezes descriptor-backed inputs. The log listing and checkpoint hint
 are discovery observations: all must still match at Open publication, but
-future commits/hint changes do not move a published Version. Selected JSON
+future commits/hint changes do not move a published Version. Selected JSON/checkpoint/sidecar
 members are required observations, retained by descriptor and exact bytes.
-Source Revision hashes the real root/log-directory identity, selected Version,
-member witnesses and bytes; it uses neither an acquisition ID nor a clock.
+Source Revision hashes root label/log-directory identity, selected Version,
+recipe topology/order/roles/part/encoding, member witnesses and bytes; it uses neither an acquisition ID nor a clock.
 No permanent Open Job context/deadline is retained. Retained projections do
 no I/O; later source operations must use their own Job runtime and verify the
 frozen required members. These input facilities alone do not admit row scans.
@@ -787,7 +805,7 @@ without decoding them (it checks only that a JSON payload is JSON).
 | Outline listing | the retained projection an outline node's `more` names | JSON `prisena-document-outline-v1`: at most 1,024 child nodes and an optional `more` |
 | Custom block account | a retained projection the producer's renderer names | the plugin's private JSON, decoded only by that renderer |
 | Rows window | the live read a `rows` block or link names, requested as `{request, offset, limit}` (limit 1–100) | tabular frame with header `prisena-document-rows-v1` |
-| Byte window | the live read a `bytes` block's view names, requested as `{request, window}`: the view's own request object and a window ordinal of the fixed 16 KiB grid, never an offset ([ADR-0178](decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md)) | JSON `prisena-document-bytes-v1`: the window, the view's length as the read found it, and exactly that window's bytes in hexadecimal |
+| Byte window | the producer's retained projection or live read a `bytes` block's view names, requested as `{request, window}`: the view's own request object and a window ordinal of the fixed 16 KiB grid, never an offset ([ADR-0178](decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md)) | JSON `prisena-document-bytes-v1`: the window, the view's length as the read found it, and exactly that window's bytes in hexadecimal |
 | Query Run | the shared executor | tabular frame with header `prisena-query-run-result-v3` |
 | Run Evidence segment | a Query adapter, through its Job context's evidence writer: every started Query stages one, unless the Worker's staged evidence admits nothing of it | NDJSON records `prisena-run-evidence-v1` ([the record contract](#query-plan-evidence-and-shortfalls)), fetched in 1 MiB chunks after the Results ([Results and acknowledgement](#results-and-acknowledgement)) |
 
@@ -1465,6 +1483,13 @@ Runs, Documents and Arrow tables, never a format's pages:
   where the reader was is kept per page for the Tab.
   A `hex` value is its bytes on one line in its range's tone. A `flow` card draws its stages, each a caption over its
   value, arrows between them, and the stages' details under the path.
+  [ADR-0193](decisions/0193-allow-retained-byte-window-projections.md) permits
+  a view's declared read to be a retained projection or live read. Retained
+  windows use one framed projection with no source I/O; live windows keep
+  the Job/result protocol. Both use the same fixed-window schema and
+  coherence checks, owning Tab/Session and producing Worker epoch. Captured
+  member bytes survive later source changes as retained evidence.
+
 - Navigation projects a page only when its `load` is a retained projection. A
   live read runs only from an explicit reader action (the link that opens the
   page, its Read, a Read rows action, browsing a `bytes` block to a window),
@@ -1476,7 +1501,8 @@ Runs, Documents and Arrow tables, never a format's pages:
   and a link to an undelivered live page) is then drawn
   disabled with "Waits for the running Query on this Session", on the page
   and in the Preview Tool, while retained projections still run; a `bytes`
-  block reads no window and says the same under rows it has not read. A read that
+  block with a live read reads no new window and says the same under rows it
+  has not read; retained byte projections continue. A read that
   still arrives is refused without a native call and never dropped: its
   block, page or Preview window records the typed refusal (`queryRunning`)
   and says it was not read, and a custom renderer's `rows` read rejects with

@@ -452,6 +452,34 @@ describe("Outline listings and custom block reads", () => {
       .rejects.toThrow("cannot project");
   });
 
+  test("retained byte windows remain readable during a Query but stop with their producing epoch", async () => {
+    const bytes = spyOn(inspectorApi, "readDocumentBytes")
+      .mockImplementation(async (_sessionId: string, _read: DocumentOperationRef, window: number, length: number) =>
+        ({ schemaVersion: "prisena-document-bytes-v1", window, length, hex: "0a" }));
+    restore.push(() => bytes.mockRestore());
+    const retainedBytes = createFormatCapabilitiesFromDirectory(directoryWire({
+      implementations: PARQUET_FUNCTION_IDS.map((functionId) => implementationWire({
+        functionId,
+        operationKey: functionId + ".v1",
+        class: functionId === "parquet.page-bytes" ? "retainedProjection" : functionClass(functionId),
+      })),
+    }));
+    const h = harness(overview, retainedBytes);
+    const view: DocumentByteView = {
+      label: "Captured", offsetLabel: "Member offset", length: 16_385,
+      read: { functionId: "parquet.page-bytes", request: { member: 2 } },
+    };
+    expect(h.dispatch({ type: "run/submitted", sessionId: h.sessionId, tabId: h.tabId, attemptId: "attempt-retained-bytes", input: { sql: "SELECT 1", captureProfile: { runtimeMetrics: "collect" } }, submittedAtMillis: null })).toBe(true);
+    expect((await h.io.readDocumentBytes(h.sessionId, h.tabId, view, 1)).hex).toBe("0a");
+    expect(bytes).toHaveBeenCalledTimes(1);
+    h.dispatch({
+      type: "workers/directory-applied", directoryRevision: "2",
+      workers: [{ entryReference: ENTRY, epochReference: ENTRY + ":2", status: "ready" }],
+    });
+    await expect(h.io.readDocumentBytes(h.sessionId, h.tabId, view, 1)).rejects.toThrow("cannot read");
+    expect(bytes).toHaveBeenCalledTimes(1);
+  });
+
   test("a byte view reads a window of its own grid through its read, waiting for the Session's Query", async () => {
     const asked: Array<[DocumentOperationRef, number, number]> = [];
     const bytes = spyOn(inspectorApi, "readDocumentBytes")

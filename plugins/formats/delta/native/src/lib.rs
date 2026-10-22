@@ -1,4 +1,4 @@
-//! Bounded local Delta JSON metadata through the generic plugin path.
+//! Bounded local Delta metadata through the generic plugin path.
 use std::mem::size_of;
 use std::sync::Arc;
 use std::time::Instant;
@@ -6,8 +6,10 @@ use std::time::Instant;
 use prisena_capture::{
     CaptureFailure, CaptureLimits, CaptureRuntime, ResourceDelta, RetainedAudit,
 };
+#[cfg(test)]
+use prisena_delta::DeltaListingLimits;
 use prisena_delta::{
-    DeltaError, DeltaInspection, DeltaJsonError, DeltaListingLimits, DeltaOpenBudget,
+    DeltaError, DeltaInspection, DeltaJsonError, DeltaOpenBudget, DeltaPhysicalFailure,
 };
 use prisena_format_plugin_contract::grpc_wire::OwnerReference;
 use prisena_format_plugin_contract::{OperationDiagnosticV1, OperationFailureStage};
@@ -16,8 +18,9 @@ use prisena_format_worker_runtime::{
     RetainedProjectionRequest, WorkerTimingStage,
 };
 use prisena_model::document::DocumentOverviewV1;
+use prisena_parquet_admission::FooterError;
 use prisena_plugin_sdk::document_support::{
-    encode_document_page, encode_open_document, encode_outline_children,
+    decode_bytes_request, encode_document_page, encode_open_document, encode_outline_children,
 };
 use prisena_plugin_sdk::local_table::{FrozenTableInput, TableInputCapture, TableInputLimits};
 use prisena_plugin_sdk::plugin::PluginSessions;
@@ -37,7 +40,7 @@ const MIB: u64 = 1024 * 1024;
 const SEMANTIC_WORKING: u64 = 64 * MIB;
 const TRANSIENT_WORKING: u64 = 8 * MIB;
 const RETAINED_CEILING: u64 = 64 * MIB;
-const WARNING: &str = "Local JSON metadata only: complete bounded JSON action replay from Version 0. Checkpoint, data-file, deletion-vector and CDF payloads are not read; Preview and Query are not admitted.";
+const WARNING: &str = "Local metadata only: bounded checkpoint state and complete JSON tail replay, or JSON action replay from Version 0. Data-file, deletion-vector and CDF payloads are not read; Preview and Query are not admitted.";
 
 pub(crate) struct DeltaAdapter {
     sessions: SessionStore<DeltaSession>,
@@ -193,6 +196,24 @@ fn leaf_failure(error: DeltaError<input::InputError>) -> AdapterFailure {
         DeltaError::CheckpointRequired { .. } => {
             ("deltaUnsupported", "checkpoint", error.to_string())
         }
+        DeltaError::CheckpointPhysical { kind, .. } => {
+            let code = match kind {
+                DeltaPhysicalFailure::Limit => "deltaBudgetExceeded",
+                DeltaPhysicalFailure::Unsupported => "deltaUnsupported",
+                DeltaPhysicalFailure::Invalid => "deltaInvalidMetadata",
+            };
+            (code, "checkpoint-physical", error.to_string())
+        }
+        DeltaError::CheckpointFooter(footer) => {
+            let code = match footer {
+                FooterError::InvalidPolicy { .. } | FooterError::Limit { .. } => {
+                    "deltaBudgetExceeded"
+                }
+                FooterError::Syntax { .. } => "deltaInvalidMetadata",
+                FooterError::Interrupted(never) => match *never {},
+            };
+            (code, "checkpoint-footer", error.to_string())
+        }
         DeltaError::UnsupportedAction { .. } => (
             "deltaUnsupported",
             "action",
@@ -252,7 +273,13 @@ impl DeltaFunctions for DeltaAdapter {
             .max_log_entries
             .checked_add(2)
             .ok_or_else(|| budget_failure("log-entries", "Delta listing allowance overflowed."))?;
-        let max_members = budget.max_commits + 1;
+        let max_members = budget.max_metadata_members;
+        if input::NativeInput::working_allowance(&budget)? > TRANSIENT_WORKING {
+            return Err(budget_failure(
+                "native-input-storage",
+                "Delta native input storage exceeds its transient allowance.",
+            ));
+        }
         let mut limits = TableInputLimits {
             max_metadata_file_bytes: budget.max_commit_bytes as u64,
             max_metadata_bytes: budget.max_source_bytes,
@@ -265,7 +292,7 @@ impl DeltaFunctions for DeltaAdapter {
         limits.directory.raw_entries = raw_entries;
         limits.directory.name_bytes = budget.max_name_bytes;
         let capture_runtime = CaptureRuntime::new(
-            "delta-json-input-v1",
+            "delta-replay-input-v1",
             CaptureLimits {
                 retained_bytes: retained_limit,
                 accounted_high_water_bytes: retained_limit + SEMANTIC_WORKING + TRANSIENT_WORKING,
@@ -284,23 +311,17 @@ impl DeltaFunctions for DeltaAdapter {
         let semantic_working = capture_runtime
             .reserve(ResourceDelta::default().working_bytes(SEMANTIC_WORKING))
             .map_err(capture_failure)?;
-        let mut input = input::NativeInput::new(
-            capture,
-            &context,
-            &capture_runtime,
-            root,
-            DeltaListingLimits {
-                max_entries: budget.max_log_entries,
-                max_name_bytes: budget.max_name_bytes,
-            },
-        );
+        let mut input =
+            input::NativeInput::new(capture, &context, &capture_runtime, root, &budget)?;
         context.report_timing(WorkerTimingStage::OpenSource, source_started.elapsed());
         context.report_progress("capture", 0, None);
         let read_started = Instant::now();
-        let inspection = prisena_delta::inspect(&mut input, &budget).map_err(leaf_failure)?;
+        let inspection = prisena_delta::inspect_with_checkpoint_replay(&mut input, &budget)
+            .map_err(leaf_failure)?;
         context.admit_read_completion()?;
         context.report_timing(WorkerTimingStage::OpenRead, read_started.elapsed());
         let document_started = Instant::now();
+        let (source_revision, capture) = input.into_capture(&inspection)?;
         let document_working = capture_runtime
             .reserve(ResourceDelta::default().working_bytes(TRANSIENT_WORKING))
             .map_err(capture_failure)?;
@@ -312,7 +333,7 @@ impl DeltaFunctions for DeltaAdapter {
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_else(|| "Delta table".into()),
             source_path: root.display().to_string(),
-            source_revision: input.revision(inspection.version)?,
+            source_revision,
             file_size: None,
             modified_at: None,
             warnings: vec![WARNING.into()],
@@ -327,7 +348,7 @@ impl DeltaFunctions for DeltaAdapter {
         }
         // Encode retained evidence first; ALL discovery and required inputs must
         // still agree at the final native fence before any Session can publish.
-        let source = input.finish()?;
+        let source = capture.finish(&mut || context.authorize_read_attempt())?;
         let session = DeltaSession {
             source_reference: authority.source_reference().to_owned(),
             source,
@@ -427,6 +448,53 @@ impl DeltaFunctions for DeltaAdapter {
             own.file,
             own.version,
         )?)?))
+    }
+    fn checkpoint(
+        &self,
+        projection: RetainedProjectionRequest,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        let own: document::CheckpointRequest =
+            request(&projection.private_request, "delta-checkpoint")?;
+        let session = self
+            .sessions
+            .get(&projection.session_id, "delta-checkpoint")?;
+        Ok(result(encode_document_page(document::checkpoint(
+            &session.inspection,
+            own,
+        )?)?))
+    }
+    fn state(
+        &self,
+        projection: RetainedProjectionRequest,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        let own: document::StateRequest = request(&projection.private_request, "delta-state")?;
+        let session = self.sessions.get(&projection.session_id, "delta-state")?;
+        Ok(result(encode_document_page(document::state(
+            &session.inspection,
+            own,
+        )?)?))
+    }
+    fn value(
+        &self,
+        projection: RetainedProjectionRequest,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        let own: document::ValueRequest = request(&projection.private_request, "delta-value")?;
+        let session = self.sessions.get(&projection.session_id, "delta-value")?;
+        Ok(result(encode_document_page(document::value(
+            &session.inspection,
+            own,
+        )?)?))
+    }
+    fn bytes(
+        &self,
+        projection: RetainedProjectionRequest,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        let (own, window) = decode_bytes_request::<document::BytesRequest>(
+            &projection.private_request,
+            "delta-bytes",
+        )?;
+        let session = self.sessions.get(&projection.session_id, "delta-bytes")?;
+        Ok(result(document::bytes(&session.inspection, own, window)?))
     }
 }
 impl PluginSessions for DeltaAdapter {

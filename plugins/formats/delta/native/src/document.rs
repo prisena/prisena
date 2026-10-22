@@ -1,4 +1,4 @@
-//! Pure retained projections of a bounded JSON-action replay. No source I/O.
+//! Pure retained projections of bounded Delta base-state and JSON-tail replay. No source I/O.
 
 use std::collections::BTreeSet;
 
@@ -11,6 +11,15 @@ use prisena_model::document::{
     Value, ValueKind,
 };
 use serde_json::{Value as Json, json};
+
+mod checkpoint;
+mod source_bytes;
+mod state;
+mod value;
+pub(super) use checkpoint::{CheckpointRequest, checkpoint};
+pub(super) use source_bytes::{BytesRequest, bytes};
+pub(super) use state::{StateRequest, state};
+pub(super) use value::{ValueRequest, value};
 
 const WINDOW: usize = 100;
 const FOLDER: &str = "folder";
@@ -28,17 +37,17 @@ fn key(label: &str, value: Value) -> KeyValueRow {
 }
 fn cell(text: &str) -> Value {
     if text.len() > MAX_TEXT_BYTES {
-        Value::absent("long value retained in source JSON")
+        Value::absent("long value retained; read the complete value or captured source")
     } else if text
         .chars()
         .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
     {
-        Value::absent("escaped value retained in source JSON")
+        Value::absent("escaped value retained; read the complete value or captured source")
     } else {
         Value::text(text)
     }
 }
-fn bytes(value: u64) -> Value {
+fn byte_value(value: u64) -> Value {
     if value <= MAX_EXACT_INTEGER {
         Value::bytes(value)
     } else {
@@ -49,14 +58,21 @@ fn byte_cell(value: u64) -> Value {
     if value <= MAX_EXACT_INTEGER {
         Value::bytes(value)
     } else {
-        Value::absent("exact declared size retained in file detail and source JSON")
+        Value::absent("exact declared size retained in detail and captured source")
     }
 }
 fn number_cell(value: u64) -> Value {
     if value <= MAX_EXACT_INTEGER {
         Value::count(value)
     } else {
-        Value::absent("exact integer retained in source JSON")
+        Value::absent("exact integer retained in detail or captured source")
+    }
+}
+fn exact_integer(value: u64) -> Value {
+    if value <= MAX_EXACT_INTEGER {
+        Value::count(value)
+    } else {
+        Value::text(value.to_string())
     }
 }
 fn timestamp(value: Option<i64>) -> Value {
@@ -65,7 +81,7 @@ fn timestamp(value: Option<i64>) -> Value {
             Some(time) => {
                 Value::timestamp(time.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
             }
-            None => Value::absent("timestamp outside renderer range; see source JSON"),
+            None => Value::absent("timestamp outside renderer range; see captured source"),
         },
         None => Value::absent("not declared"),
     }
@@ -256,12 +272,12 @@ pub(super) fn open(i: &DeltaInspection, overview: &DocumentOverviewV1) -> Inspec
         FOLDER,
         vec![
             facts(
-                "JSON replay",
+                "Metadata replay",
                 vec![
-                    key("Selected version", Value::count(i.version)),
+                    key("Selected version", exact_integer(i.version)),
                     key("Active files", Value::count(i.active_files.len() as u64)),
                     key("JSON commits", Value::count(i.captured_logs.len() as u64)),
-                    key("Captured log bytes", bytes(log_bytes)),
+                    key("Captured log bytes", byte_value(log_bytes)),
                 ],
                 true,
                 BlockProvenance::DecoderNative,
@@ -278,7 +294,7 @@ pub(super) fn open(i: &DeltaInspection, overview: &DocumentOverviewV1) -> Inspec
                 "Measured reads",
                 vec![key(
                     "Metadata source bytes read",
-                    bytes(i.metadata_source_bytes),
+                    byte_value(i.metadata_source_bytes),
                 )],
                 false,
                 BlockProvenance::ObservedRead,
@@ -286,10 +302,10 @@ pub(super) fn open(i: &DeltaInspection, overview: &DocumentOverviewV1) -> Inspec
             facts(
                 "Capture allowances",
                 vec![
-                    key("Retained allowance", bytes(i.retained_bytes_upper_bound)),
+                    key("Retained allowance", byte_value(i.retained_bytes_upper_bound)),
                     key(
                         "Peak working allowance",
-                        bytes(i.peak_working_bytes_upper_bound),
+                        byte_value(i.peak_working_bytes_upper_bound),
                     ),
                 ],
                 false,
@@ -317,16 +333,50 @@ pub(super) fn open(i: &DeltaInspection, overview: &DocumentOverviewV1) -> Inspec
                         "Complete JSON action replay covers commits {} through {}. Checkpoint, data-file, deletion-vector and CDF payloads were not read or validated. This metadata-only capture states no logical snapshot row total and offers no Preview or Query.",
                         tail.first_version, tail.last_version
                     ),
-                    _ => "The JSON-only Document does not yet present checkpoint replay evidence. No data-file, deletion-vector or CDF payloads were read; Preview and Query remain unadmitted.".into(),
+                    (Some(base), tail) => {
+                        let tail = tail.as_ref().map_or_else(
+                            || "There is no JSON tail after this checkpoint.".into(),
+                            |tail| format!("The actual JSON tail covers commits {} through {}.", tail.first_version, tail.last_version),
+                        );
+                        format!("Checkpoint Version {} supplies the complete retained state base. {tail} Earlier commit history and original Add versions are not established by checkpoint state. Data-file, deletion-vector and CDF payloads were not read; Preview and Query remain unadmitted.", base.version)
+                    }
+                    (None, None) => "No admitted replay recipe is present. No row or checkpoint evidence is inferred.".into(),
                 },
                 "Replay coverage",
             ),
             warning(
-                "Capture allowances are conservative component accounts, not allocator measurements or process RSS. Long or escaped values remain available in canonical source-JSON windows.",
+                "Capture allowances are conservative component accounts, not allocator measurements or process RSS. Complete retained values and original captured members have separate bounded views.",
                 "Evidence bounds",
             ),
         ],
     );
+    if let Some(base) = &i.recipe.base {
+        let members = base.members.iter().chain(&base.sidecars);
+        landing.blocks.insert(
+            1,
+            facts(
+                "Checkpoint base",
+                vec![
+                    key("Checkpoint version", exact_integer(base.version)),
+                    key(
+                        "Checkpoint action records",
+                        Value::count(members.clone().map(|m| m.action_count as u64).sum()),
+                    ),
+                    key(
+                        "Checkpoint members",
+                        Value::count((base.members.len() + base.sidecars.len()) as u64),
+                    ),
+                    key(
+                        "Captured checkpoint bytes",
+                        byte_value(members.map(|m| m.bytes.len() as u64).sum()),
+                    ),
+                ],
+                true,
+                BlockProvenance::DecoderNative,
+            ),
+        );
+        landing.actions.push(checkpoint::base_link());
+    }
     landing.breadcrumbs.clear();
     let specifications = [
         ("schema", "Schema", SCHEMA),
@@ -359,6 +409,43 @@ pub(super) fn open(i: &DeltaInspection, overview: &DocumentOverviewV1) -> Inspec
             ..Default::default()
         });
         pages.push(deferred(descriptor(id, title, icon, id, json!({}))));
+    }
+    if i.recipe.base.is_some() {
+        outline.push(OutlineNode {
+            id: "checkpoint".into(),
+            label: "Checkpoint base".into(),
+            icon: Some(FILE.into()),
+            page_id: Some("checkpoint".into()),
+            ..Default::default()
+        });
+        pages.push(deferred(descriptor(
+            "checkpoint",
+            "Checkpoint base",
+            FILE,
+            "checkpoint",
+            json!({}),
+        )));
+    }
+    for (id, title, count) in [
+        ("tombstones", "Tombstones", i.tombstones.len()),
+        ("transactions", "Transactions", i.transactions.len()),
+        ("domains", "Domain actions", i.domains.len()),
+    ] {
+        outline.push(OutlineNode {
+            id: id.into(),
+            label: title.into(),
+            icon: Some(FILE.into()),
+            page_id: Some(id.into()),
+            count: Some(count as u64),
+            ..Default::default()
+        });
+        pages.push(deferred(descriptor(
+            id,
+            title,
+            FILE,
+            "state",
+            json!({"section":id}),
+        )));
     }
     InspectionDocumentV1::new("Delta table", outline, pages)
 }
@@ -451,7 +538,7 @@ pub(super) fn schema(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFa
     );
     p.actions
         .push(link(raw_descriptor("schema", 0, None, None)));
-    add_log_action(&mut p, latest_action(i, true));
+    checkpoint::source_action(i, &mut p, true);
     Ok(p)
 }
 
@@ -502,7 +589,14 @@ pub(super) fn history(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterF
                 "history",
             ),
             warning(
-                "Timestamps and operations are present only when commitInfo declared them. No filesystem time fills a missing commit fact. Action counts describe JSON metadata, not logical rows or decoded CDF data.",
+                &if let Some(base) = &i.recipe.base {
+                    format!(
+                        "Only actual JSON commits after checkpoint Version {} appear here. No commit history at or before that base is reconstructed; an empty tail has no historical rows. Timestamps and operations require declared commitInfo, never filesystem time. Counts are JSON actions, not logical rows or decoded CDF data.",
+                        base.version
+                    )
+                } else {
+                    "Timestamps and operations are present only when commitInfo declared them. No filesystem time fills a missing commit fact. Action counts describe JSON metadata, not logical rows or decoded CDF data.".into()
+                },
                 "History scope",
             ),
         ],
@@ -555,7 +649,7 @@ pub(super) fn files(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFai
                 "files",
             ),
             warning(
-                "Active references result from JSON Add/Remove replay. File sizes, partition values, statistics and DV descriptors are declared metadata. Data files and DV payloads were not opened; numRecords is not a logical snapshot row count.",
+                "Active references result from the admitted checkpoint base and/or JSON Add/Remove replay. Original Add versions are unavailable for checkpoint state. File sizes, partitions, statistics and DV descriptors are declarations; data files and DV payloads were not opened. numRecords is not a logical snapshot row count.",
                 "File scope",
             ),
         ],
@@ -598,9 +692,27 @@ pub(super) fn file(i: &DeltaInspection, ordinal: u32) -> Result<Page, AdapterFai
                 key(
                     "Added version",
                     f.added_version
-                        .map_or_else(|| Value::absent("not established"), Value::count),
+                        .map_or_else(|| Value::absent("not established"), exact_integer),
                 ),
-                key("Declared file bytes", bytes(f.size)),
+                key("Action origin", checkpoint::origin(&f.origin)),
+                key(
+                    "Base row ID",
+                    f.base_row_id
+                        .map_or_else(|| Value::absent("not declared"), exact_integer),
+                ),
+                key(
+                    "Default row commit version",
+                    f.default_row_commit_version
+                        .map_or_else(|| Value::absent("not declared"), exact_integer),
+                ),
+                key(
+                    "Clustering provider",
+                    f.clustering_provider
+                        .as_deref()
+                        .map_or_else(|| Value::absent("not declared"), cell),
+                ),
+                key("Declared tags", Value::count(f.tags.len() as u64)),
+                key("Declared file bytes", byte_value(f.size)),
                 key(
                     "Declared modification timestamp",
                     timestamp(f.modification_time),
@@ -615,13 +727,14 @@ pub(super) fn file(i: &DeltaInspection, ordinal: u32) -> Result<Page, AdapterFai
                 key(
                     "Physical records",
                     f.declared_records
-                        .map_or_else(|| Value::absent("not declared"), Value::count),
+                        .map_or_else(|| Value::absent("not declared"), exact_integer),
                 ),
                 key(
                     "Stats string bytes",
-                    f.stats_raw
-                        .as_ref()
-                        .map_or_else(|| Value::absent("not declared"), |s| bytes(s.len() as u64)),
+                    f.stats_raw.as_ref().map_or_else(
+                        || Value::absent("not declared"),
+                        |s| byte_value(s.len() as u64),
+                    ),
                 ),
             ],
             false,
@@ -644,7 +757,7 @@ pub(super) fn file(i: &DeltaInspection, ordinal: u32) -> Result<Page, AdapterFai
         title: Some("Declared partition values".into()),
         columns: vec![
             column("name", "Name", ValueKind::Text),
-            column("type", "JSON type", ValueKind::Text),
+            column("type", "Value type", ValueKind::Text),
             column("value", "Decoded value", ValueKind::Text),
         ],
         rows: partitions,
@@ -658,17 +771,25 @@ pub(super) fn file(i: &DeltaInspection, ordinal: u32) -> Result<Page, AdapterFai
         provenance: Some(BlockProvenance::SourceArtifact),
     });
     if f.partition_values.len() > WINDOW {
-        blocks.push(warning("The first 100 declared partition values are shown here. The source Add log preserves every partition name and value.", "Partition representation"));
+        blocks.push(warning("The first 100 declared partition values are shown here. The declared-values page provides every partition and tag with complete decoded name/value access.", "Partition representation"));
     }
     blocks.push(dv(f));
-    blocks.push(warning("These are retained Add-action declarations. No physical file Open, DV decode, row filtering or logical snapshot count is performed here. Values too large for a cell remain available in the source JSON.", "Declared metadata"));
+    blocks.push(warning("These are retained Add declarations with their actual JSON or checkpoint origin. No physical data-file Open, DV decode, row filtering or logical snapshot count is performed here. Complete partition/tag strings and the original source member remain available.", "Declared metadata"));
     let mut p = page(
         format!("file-{ordinal}"),
         format!("File #{ordinal}"),
         FILE,
         blocks,
     );
-    add_log_action(&mut p, f.added_version);
+    p.actions.push(checkpoint::origin(&f.origin));
+    p.actions.push(state::file_fields_link(ordinal));
+    if f.deletion_vector.is_some() {
+        p.actions
+            .push(link(value::descriptor(ValueRequest::FileDeletionVector {
+                file: ordinal,
+                offset: 0,
+            })));
+    }
     if f.stats_raw.is_some() {
         p.actions
             .push(link(raw_descriptor("stats", 0, Some(ordinal), None)));
@@ -691,10 +812,15 @@ fn dv(f: &DeltaFile) -> Block {
                 "Offset",
                 dv.identity
                     .offset
-                    .map_or_else(|| Value::absent("not declared"), Value::count),
+                    .map_or_else(|| Value::absent("not declared"), exact_integer),
             ),
-            key("Declared bytes", bytes(dv.size_in_bytes)),
-            key("Declared cardinality", Value::count(dv.cardinality)),
+            key("Declared bytes", byte_value(dv.size_in_bytes)),
+            key("Declared cardinality", exact_integer(dv.cardinality)),
+            key(
+                "Maximum row index",
+                dv.max_row_index
+                    .map_or_else(|| Value::absent("not declared"), exact_integer),
+            ),
             key("Payload", Value::absent("not read")),
         ],
     };
@@ -722,60 +848,31 @@ fn json_cell(value: &Json) -> Value {
         Json::Null => Value::text("null"),
         Json::Bool(v) => Value::text(v.to_string()),
         Json::Number(v) => Value::text(v.to_string()),
-        _ => Value::absent("structured value retained in source JSON"),
+        _ => Value::absent("structured value; read the complete retained value"),
     }
 }
 pub(super) fn metadata(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFailure> {
     let m = &i.metadata;
-    let total = m.configuration.len()
-        + m.format_options.len()
-        + m.partition_columns.len()
-        + i.protocol.reader_features.len()
-        + i.protocol.writer_features.len();
-    let entries = m
-        .configuration
-        .iter()
-        .map(|(k, v)| {
-            vec![
-                Value::text("Configuration"),
-                cell(k),
-                Value::text(if v.is_some() { "string" } else { "null" }),
-                v.as_deref().map_or_else(|| Value::text("null"), cell),
-            ]
-        })
-        .chain(m.format_options.iter().map(|(k, v)| {
-            vec![
-                Value::text("Format option"),
-                cell(k),
-                Value::text(json_type(v)),
-                json_cell(v),
-            ]
-        }))
-        .chain(m.partition_columns.iter().enumerate().map(|(n, v)| {
-            vec![
-                Value::text("Partition column"),
-                Value::text(n.to_string()),
-                Value::text("string"),
-                cell(v),
-            ]
-        }))
-        .chain(i.protocol.reader_features.iter().enumerate().map(|(n, v)| {
-            vec![
-                Value::text("Reader feature"),
-                Value::text(n.to_string()),
-                Value::text("string"),
-                cell(v),
-            ]
-        }))
-        .chain(i.protocol.writer_features.iter().enumerate().map(|(n, v)| {
-            vec![
-                Value::text("Writer feature"),
-                Value::text(n.to_string()),
-                Value::text("string"),
-                cell(v),
-            ]
-        }));
+    let total = value::metadata_total(i);
     let offset = start(offset, total, "delta-metadata")?;
+    let entries = (offset..(offset + WINDOW).min(total))
+        .map(|entry| {
+            let item =
+                value::metadata_entry(i, entry).ok_or_else(|| failure("delta-metadata-entry"))?;
+            Ok(vec![
+                link(value::descriptor(ValueRequest::Metadata {
+                    entry: entry as u32,
+                    part: value::TextPart::Value,
+                    offset: 0,
+                })),
+                cell(&item.section),
+                cell(&item.name),
+                Value::text(item.value.kind()),
+                item.value.cell(),
+                value::metadata_source(i, item.origin),
+            ])
+        })
+        .collect::<Result<Vec<_>, AdapterFailure>>()?;
     let mut p = page(
         "metadata",
         "Metadata",
@@ -820,12 +917,14 @@ pub(super) fn metadata(i: &DeltaInspection, offset: u32) -> Result<Page, Adapter
             table(
                 "Decoded metadata entries",
                 vec![
+                    column("complete", "Complete retained value", ValueKind::Link),
                     column("section", "Section", ValueKind::Text),
                     column("name", "Name / ordinal", ValueKind::Text),
-                    column("type", "JSON type", ValueKind::Text),
+                    column("type", "Value type", ValueKind::Text),
                     column("value", "Decoded value", ValueKind::Text),
+                    column("source", "Source", ValueKind::Link),
                 ],
-                entries.skip(offset).take(WINDOW).collect(),
+                entries,
                 offset,
                 total,
                 "metadata",
@@ -833,15 +932,15 @@ pub(super) fn metadata(i: &DeltaInspection, offset: u32) -> Result<Page, Adapter
             facts(
                 "Observed log selection",
                 vec![
-                    key("Selected version", Value::count(i.version)),
+                    key("Selected version", exact_integer(i.version)),
                     key(
                         "Latest observed Version",
-                        Value::count(i.latest_observed_version),
+                        exact_integer(i.latest_observed_version),
                     ),
                     key(
                         "Requested version",
                         i.requested_version
-                            .map_or_else(|| Value::absent("latest selected"), Value::count),
+                            .map_or_else(|| Value::absent("latest selected"), exact_integer),
                     ),
                     key(
                         "Checkpoint filenames observed",
@@ -850,7 +949,9 @@ pub(super) fn metadata(i: &DeltaInspection, offset: u32) -> Result<Page, Adapter
                     key(
                         "_last_checkpoint",
                         if i.last_checkpoint.is_some() {
-                            Value::text("captured as a hint; not used for replay")
+                            Value::text(
+                                "discovery hint; actual captured members supply replay state",
+                            )
                         } else {
                             Value::absent("not present")
                         },
@@ -860,15 +961,15 @@ pub(super) fn metadata(i: &DeltaInspection, offset: u32) -> Result<Page, Adapter
                 BlockProvenance::ObservedRead,
             ),
             warning(
-                "Protocol features, configuration and partition declarations are inspectable metadata. This slice does not admit their row semantics or checkpoint/DV/CDF payloads. Source JSON preserves full values and original numeric spelling.",
+                "Protocol features, configuration, partitions and checkpoint/sidecar tags are retained declarations. Selected checkpoint members supply state; data-file, DV and CDF payload semantics remain unadmitted. Full-value pages contain decoded strings or explicitly rendered retained values, with links to actual captured provenance.",
                 "Semantic admission",
             ),
         ],
     );
-    add_log_action(&mut p, latest_action(i, true));
+    checkpoint::source_action(i, &mut p, true);
     let protocol = latest_action(i, false);
     if protocol != latest_action(i, true) {
-        add_log_action(&mut p, protocol);
+        checkpoint::source_action(i, &mut p, false);
     }
     Ok(p)
 }
@@ -901,24 +1002,43 @@ pub(super) fn raw(
     file: Option<u32>,
     version: Option<u64>,
 ) -> Result<Page, AdapterFailure> {
-    let text = match (section, file, version) {
-        ("schema", None, None) => i.metadata.schema.raw.as_str(),
-        ("log", None, Some(version)) => std::str::from_utf8(
-            &i.captured_logs
-                .iter()
-                .find(|log| log.version == version)
-                .ok_or_else(|| failure("delta-raw-log"))?
-                .bytes,
-        )
-        .map_err(|_| failure("delta-raw-utf8"))?,
-        ("stats", Some(file), None) => i
-            .active_files
-            .get(file as usize)
-            .and_then(|f| f.stats_raw.as_deref())
-            .ok_or_else(|| failure("delta-raw-stats"))?,
+    let (text, source) = match (section, file, version) {
+        ("schema", None, None) => (i.metadata.schema.raw.as_str(), BytesRequest::Schema {}),
+        ("log", None, Some(version)) => (
+            std::str::from_utf8(
+                &i.captured_logs
+                    .iter()
+                    .find(|log| log.version == version)
+                    .ok_or_else(|| failure("delta-raw-log"))?
+                    .bytes,
+            )
+            .map_err(|_| failure("delta-raw-utf8"))?,
+            BytesRequest::Log { version },
+        ),
+        ("stats", Some(file), None) => (
+            i.active_files
+                .get(file as usize)
+                .and_then(|f| f.stats_raw.as_deref())
+                .ok_or_else(|| failure("delta-raw-stats"))?,
+            BytesRequest::Stats { file },
+        ),
         _ => return Err(failure("delta-raw-section")),
     };
     let (start, end, previous) = json_window(text, offset)?;
+    let displayable = source_bytes::text_representable(&text[start..end]);
+    let representation = if displayable {
+        Block::Code {
+            title: Some(format!("UTF-8 bytes {start}–{end}")),
+            language: "json".into(),
+            text: text[start..end].into(),
+            tool: None,
+            icon: Some(FILE.into()),
+            tone: None,
+            provenance: Some(BlockProvenance::SourceArtifact),
+        }
+    } else {
+        source_bytes::block(i, &source, "Exact retained UTF-8 bytes")?
+    };
     let d = raw_descriptor(section, start, file, version);
     let mut p = page(
         d.id,
@@ -928,28 +1048,26 @@ pub(super) fn raw(
             facts(
                 "Retained JSON coordinates",
                 vec![
-                    key("Total bytes", bytes(text.len() as u64)),
-                    key("Byte offset", bytes(start as u64)),
-                    key("Window bytes", bytes((end - start) as u64)),
+                    key("Total bytes", byte_value(text.len() as u64)),
+                    key("Byte offset", byte_value(start as u64)),
+                    key("Window bytes", byte_value((end - start) as u64)),
                 ],
                 true,
                 BlockProvenance::DecoderNative,
             ),
-            Block::Code {
-                title: Some(format!("UTF-8 bytes {start}–{end}")),
-                language: "json".into(),
-                text: text[start..end].into(),
-                tool: None,
-                icon: Some(FILE.into()),
-                tone: None,
-                provenance: Some(BlockProvenance::SourceArtifact),
-            },
+            representation,
             warning(
                 "This window preserves retained JSON text and can begin or end inside JSON syntax. schema and stats are the declared string contents after JSON-string decoding; log windows are original captured log bytes. No record byte positions or physical child-file authority are inferred.",
                 "Source representation",
             ),
         ],
     );
+    if !displayable {
+        p.blocks.push(warning(
+            "The requested text window contains control characters that the Document text surface cannot represent. The Bytes view preserves the whole retained subject without rewriting it. Log bytes are original captured source bytes. Schema and stats bytes are the declared string contents after JSON-string decoding; their offsets are decoded UTF-8 positions, not source-file positions.",
+            "Text representation",
+        ));
+    }
     if end < text.len() {
         p.actions
             .push(link(raw_descriptor(section, end, file, version)));

@@ -29,7 +29,7 @@ when a dependency, authority change or decoder warrants separate review.
 | P0 | Scope decision, this plan and current-document routing | Facts, links, immutable ADR bodies, independent review, diff check | Merged [#693](https://github.com/prisena/prisena/pull/693) |
 | P1 | Independent exact-cohort dependency and semantic probes for both formats; historical local feature inventory | Locked tests and strict Clippy; DF55.1/Arrow59.3 graph; real snapshot/deletion/mapping tests; rejected capabilities recorded; application manifests unchanged | Merged [#694](https://github.com/prisena/prisena/pull/694) |
 | P2 | Generic directory recognition, bounded descriptor-relative member discovery, truthful table summary and confined source-access proof | Generated contracts; no-follow/traversal/FIFO/overflow/cancellation tests; real spawned confined Worker; all affected automated gates and native smoke | P2a merged in [#695](https://github.com/prisena/prisena/pull/695); P2b–d merged in [#696](https://github.com/prisena/prisena/pull/696) as `3a60446e`; actual table workflows remain P3/P5 gates |
-| P3 | Delta bounded log/checkpoint capture, immutable Version evidence, metadata-only generic plugin and development selection | Replay/extent/path/budget/source-change tests; paged Documents and real recordings; native Open/navigation | P3a merged [#698](https://github.com/prisena/prisena/pull/698) as `14099275`, tested source `00168e0e`; P3b-1 merged [#699](https://github.com/prisena/prisena/pull/699) as `15158676`; P3b-2 merged [#700](https://github.com/prisena/prisena/pull/700) as 4f50e993; P3b-3a pure state path in progress; native checkpoint integration remains required |
+| P3 | Delta bounded log/checkpoint capture, immutable Version evidence, metadata-only generic plugin and development selection | Replay/extent/path/budget/source-change tests; paged Documents and real recordings; native Open/navigation | P3a merged [#698](https://github.com/prisena/prisena/pull/698) as `14099275`, tested source `00168e0e`; P3b-1 merged [#699](https://github.com/prisena/prisena/pull/699) as `15158676`; P3b-2 merged [#700](https://github.com/prisena/prisena/pull/700) as 4f50e993; P3b-3a merged [#701](https://github.com/prisena/prisena/pull/701) as 21975e9b; P3b-3b native integration in progress |
 | P4 | Delta snapshot-correct Preview and Query, admitted local detail capabilities | Add/Remove, checkpoints, deletion vectors, mapping, partitions/schema evolution, fresh scans, SQL guard, exact Results/Plan/Profile, cancellation and revision fences; native smoke | Planned |
 | P5 | Iceberg bounded metadata/manifest capture, immutable Snapshot evidence, metadata-only generic plugin and selection | Snapshot/schema/spec IDs, manifests/entries/statuses, metrics/deletes/path/budget tests; real recordings and native Open/navigation | Planned |
 | P6 | Iceberg snapshot-correct Preview and Query | Position/equality deletes and sequence rules, field IDs/schema evolution, partitions, repeated scans; exact Results/Plan/Profile, SQL guard, cancellation/revision fences; native smoke | Planned |
@@ -599,3 +599,36 @@ or mark this goal complete while a required native gate remains outstanding.
   zero source FDs on both live Workers after Tab close and observed full native
   shutdown pass. This is not native checkpoint acceptance; P3b-3b and
   P4/P5/P6/P7/P8 remain required.
+
+
+- P3b-3a merged as `21975e9b0fbf6539cf689f560d0a7f5bc243ee7f` in
+  [#701](https://github.com/prisena/prisena/pull/701); its tree matches reviewed
+  publication head aa9414be. The primary checkout fast-forwarded to that main.
+
+### P3b-3b — native checkpoint integration (in progress)
+
+- Begins from verified 21975e9b. Connect the same checked leaf to native Open,
+  exact Root/Part/Sidecar capture, complete recipe Revision and final SDK fence.
+  Preserve the one 64 MiB semantic reservation and separate input/Document
+  scratch lifetimes within the existing transient ceiling.
+- Add generic checkpoint/member/retained-state and full decoded-value pages.
+  [ADR-0193](decisions/0193-allow-retained-byte-window-projections.md) permits
+  captured member Bytes to use declared retained projections with the same
+  fixed grid/coherence/epoch rules as live windows.
+- Generic transport/Workbench checks pass 66 tests and TypeScript check;
+  SDK focused checks pass 17. Native Delta component checks pass 22 tests,
+  including original control-character JSON Bytes fallback; its strict Clippy
+  passes. The Delta-only Worker suite passes 43 tests/10 ignored, including
+  real topology/empty-tail/member/byte/source/limit/conformance cases; strict
+  Clippy passes. One old metadata-column assertion and one missing-sidecar
+  source-error expectation were corrected to the actual new shape/category.
+- A writer-only helper creates/verifies the intentional five-file
+  test-data/delta-checkpoint-v2 source: C8 JSON root, actual Parquet sidecar
+  and JSON9, with two real data files. The actual Worker records 45 retained
+  projections for nine Functions, zero rows and no Query. Six Bun recording
+  regressions validate every response, exact original text/bytes, state and
+  provenance. Extra source/resource review found no actionable issue before
+  the bounded original-text fallback refinement.
+- Complete workspace/selection checks, final independent two-axis review and
+  source-bound native checkpoint acceptance are still pending. P4 onward
+  remains required; this entry is implementation progress, not acceptance.
