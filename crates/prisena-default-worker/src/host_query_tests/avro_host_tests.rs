@@ -50,7 +50,7 @@ impl Source {
         let document: OpenDocumentResultV1 = serde_json::from_slice(&bytes).unwrap();
         document.validate().unwrap();
         assert!(document.overview.query_tables.is_empty());
-        assert_eq!(document.overview.file_size, self.bytes.len() as u64);
+        assert_eq!(document.overview.file_size, Some(self.bytes.len() as u64));
         (session, document)
     }
 }

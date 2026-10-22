@@ -409,9 +409,9 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
             title: Some("Source".into()),
             rows: vec![
                 key("Path", Value::path(&facts.overview.source_path)),
-                key("Size", Value::bytes(facts.overview.file_size)),
+                key("Size", Value::bytes(session.source.stamp().bytes)),
                 key("Revision", Value::revision(&facts.overview.source_revision)),
-                key("Modified", Value::timestamp(&facts.overview.modified_at)),
+                key("Modified", Value::timestamp(modified_at(&session.source))),
             ],
             // The file's own facts are the Properties Tool's (ADR-0158).
             tool: Some(BlockTool::Properties),
