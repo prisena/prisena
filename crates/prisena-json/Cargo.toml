@@ -1,0 +1,10 @@
+[package]
+name = "prisena-json"
+version = "0.1.0"
+description = "Source-neutral JSON syntax admission under explicit byte, structure and work limits"
+authors = ["Prisena contributors"]
+edition = "2024"
+rust-version = "1.94"
+
+[dev-dependencies]
+serde_json = "1"

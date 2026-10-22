@@ -39,7 +39,8 @@ build contracts; consult the ledger when reviewing that migration.
   --show-toplevel` before a commit. Keep changes inside this repository unless
   the user names another source tree. Do not commit or push unless asked.
 - The Cargo workspace root is the repository root. Shell-free leaf crates:
-  `prisena-model` (pure contracts), `prisena-parquet` (Parquet evidence/readers),
+  `prisena-model` (pure contracts), `prisena-json` (bounded JSON preflight),
+  `prisena-parquet` (Parquet evidence/readers),
   `prisena-query` (DataFusion execution), `prisena-generator` (TPC-H rows and
   the Parquet writer), `prisena-orc` (bounded ORC metadata/checked rows),
   `prisena-avro` (bounded OCF capture/checked rows), and

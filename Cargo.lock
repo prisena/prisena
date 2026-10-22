@@ -4308,6 +4308,7 @@ dependencies = [
  "arrow-avro",
  "arrow-schema",
  "flate2",
+ "prisena-json",
  "serde_json",
 ]
 
@@ -4472,6 +4473,13 @@ dependencies = [
  "serde",
  "serde_json",
  "tpchgen",
+]
+
+[[package]]
+name = "prisena-json"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

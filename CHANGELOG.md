@@ -5,6 +5,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Share bounded JSON preflight through `prisena-json`, with Avro writer-schema
+  capture as its first caller (ADR-0191). Format semantics and the checked
+  Avro source policy remain separate. Delta/Iceberg integration and complete
+  manifest payload admission are later stages.
+
 - Add generic directory recognition through bounded literal markers and an
   explicit native root-plus-metadata picker. Explorer directory Opens keep
   their metadata choice fresh; canceling a chooser fences late acceptance.

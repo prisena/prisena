@@ -19,8 +19,11 @@ records, fields, arrays/maps, union branches, enums/fixed, logical attributes an
 named references. References point at captured definitions without expansion;
 recursive and oversized fixed types remain inspectable. Header keys must be
 unique UTF-8; their values remain bytes. Negative-count Header map blocks must
-match their declared byte extent. JSON preflight admits nesting, string and
-allocation-node counts and detects duplicate keys before Value materialization.
+match their declared byte extent. Shared [prisena-json](../prisena-json/README.md)
+preflight validates the complete JSON grammar, UTF-8/escapes and decoded duplicate
+keys under explicit nesting, string, node, container, number and work bounds
+before Value materialization. Caller cancellation/deadline errors pass through
+unchanged. Successful syntax admission is not schema/default expansion admission.
 Unknown schema attributes remain evidence in the original JSON/attribute values;
 Open does not claim every logical/default semantic is a valid Arrow mapping.
 
@@ -51,9 +54,16 @@ Default Open ceilings are 64 MiB delivered metadata/framing, 4 MiB Header,
 64 MiB retained storage, 1024 metadata entries, 4096 schema nodes, depth 32,
 65536-byte schema strings, 16384 Blocks, 64 MiB stored payload per Block,
 1,000,000 declared records per Block and 100,000,000 declared records total.
-The JSON materialization preflight admits at most 16 JSON nodes per schema node
-and JSON depth at most three times schema depth. Retained accounting includes
-owned collection capacity and excludes allocator metadata/RSS.
+The JSON materialization preflight keeps at most 16 JSON nodes per schema node
+(object keys included), JSON depth at most three times schema depth, and the
+original encoded-string ceiling. Input and cumulative encoded-string bytes are
+bounded by Header bytes; per-container and total items by the JSON node allowance;
+a number lexeme by the string ceiling; work by Header bytes ×64. Default JSON
+ceilings are therefore 4 MiB input/cumulative strings, 65,536 nodes/items,
+depth 96, 65,536-byte strings/numbers and 268,435,456 work steps. These additional
+work/aggregate ceilings can refuse inputs before semantic construction; they do
+not broaden the previous limits. Retained accounting includes owned collection
+capacity and excludes allocator metadata/RSS.
 
 Default scan ceilings are 64 MiB delivered source bytes, 64 MiB stored/decoded
 bytes per Block, 1,000,000 records per Block, 1,000,000 cumulative collection

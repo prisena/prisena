@@ -28,7 +28,7 @@ when a dependency, authority change or decoder warrants separate review.
 | --- | --- | --- | --- |
 | P0 | Scope decision, this plan and current-document routing | Facts, links, immutable ADR bodies, independent review, diff check | Merged [#693](https://github.com/prisena/prisena/pull/693) |
 | P1 | Independent exact-cohort dependency and semantic probes for both formats; historical local feature inventory | Locked tests and strict Clippy; DF55.1/Arrow59.3 graph; real snapshot/deletion/mapping tests; rejected capabilities recorded; application manifests unchanged | Merged [#694](https://github.com/prisena/prisena/pull/694) |
-| P2 | Generic directory recognition, bounded descriptor-relative member discovery, truthful table summary and confined source-access proof | Generated contracts; no-follow/traversal/FIFO/overflow/cancellation tests; real spawned confined Worker; all affected automated gates and native smoke | P2a merged in [#695](https://github.com/prisena/prisena/pull/695); P2b–d [#696](https://github.com/prisena/prisena/pull/696) combined automated/affected native gates and independent reviews pass, exact-head merge pending |
+| P2 | Generic directory recognition, bounded descriptor-relative member discovery, truthful table summary and confined source-access proof | Generated contracts; no-follow/traversal/FIFO/overflow/cancellation tests; real spawned confined Worker; all affected automated gates and native smoke | P2a merged in [#695](https://github.com/prisena/prisena/pull/695); P2b–d merged in [#696](https://github.com/prisena/prisena/pull/696) as `3a60446e`; actual table workflows remain P3/P5 gates |
 | P3 | Delta bounded log/checkpoint capture, immutable Version evidence, metadata-only generic plugin and development selection | Replay/extent/path/budget/source-change tests; paged Documents and real recordings; native Open/navigation | Planned |
 | P4 | Delta snapshot-correct Preview and Query, admitted local detail capabilities | Add/Remove, checkpoints, deletion vectors, mapping, partitions/schema evolution, fresh scans, SQL guard, exact Results/Plan/Profile, cancellation and revision fences; native smoke | Planned |
 | P5 | Iceberg bounded metadata/manifest capture, immutable Snapshot evidence, metadata-only generic plugin and selection | Snapshot/schema/spec IDs, manifests/entries/statuses, metrics/deletes/path/budget tests; real recordings and native Open/navigation | Planned |
@@ -372,3 +372,20 @@ or mark this goal complete while a required native gate remains outstanding.
   directory/two-picker format workflow gates. Independent evidence review
   confirmed the hashes, counts, links and these scope limits with no remaining
   actionable finding. Exact-head merge remains before this prerequisite closes.
+
+- P2b–d merged as `3a60446e0b74320ddb96042774b94715621af308` in
+  [#696](https://github.com/prisena/prisena/pull/696). Its tree matches the
+  reviewed `db0ed24b` publication head; the preceding implementation-bound
+  automated and native records remain intact. These generic prerequisites
+  establish no Delta/Iceberg adapter or real directory-plugin acceptance.
+
+- An independent shared-JSON prerequisite under
+  [ADR-0191](decisions/0191-share-bounded-json-allocation-admission.md) extracts
+  `prisena-json` from Avro's lexical schema preflight. Avro is its first
+  application caller; Delta/Iceberg metadata/semantic expansion and Iceberg
+  complete manifest/list datum admission remain separate implementation gates.
+  This parser slice started from verified `a0a57593` and is now rebased onto
+  verified `3a60446e`, including merged directory-selection prerequisites.
+  Its 14 shared-JSON unit tests and strict Clippy passed before this rebase;
+  combined Avro/application verification and affected native acceptance remain
+  pending. No table plugin, provider adoption or new native acceptance is claimed.
