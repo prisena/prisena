@@ -1,12 +1,12 @@
 //! Real compiled Delta adapter/runtime/Host tests over generated local tables.
-//! Fixtures contain complete JSON 0..1; Parquet files are real test data, but
-//! Delta P3 does not read or validate their payloads or expose logical rows.
+//! Fixtures contain complete JSON and real checkpoint metadata. Data Parquet
+//! files are real test data, but this metadata slice never reads their rows.
 
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::Write;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use datafusion::arrow::array::{ArrayRef, Int64Array, StringArray};
@@ -20,7 +20,15 @@ use serde_json::{Value as Json, json};
 
 use super::*;
 
+#[path = "delta_checkpoint_fixtures.rs"]
+mod checkpoint_fixtures;
+#[path = "delta_checkpoint_host_tests.rs"]
+mod checkpoint_tests;
+#[path = "delta_large_version_tests.rs"]
+mod large_version_tests;
+
 pub(super) const FIXTURE_NAME: &str = "delta-json-v1";
+pub(super) const CHECKPOINT_FIXTURE_NAME: &str = "delta-checkpoint-v2";
 const COMMIT_TIME: i64 = 1_735_689_600_000;
 static NEXT_SOURCE: AtomicU64 = AtomicU64::new(1);
 
@@ -29,6 +37,9 @@ pub(super) struct Source {
     cleanup: Option<PathBuf>,
 }
 impl Source {
+    pub(super) fn checkpoint() -> Self {
+        checkpoint_fixtures::source(checkpoint_fixtures::Topology::JsonSidecar, true)
+    }
     pub(super) fn new() -> Self {
         let parent = std::env::temp_dir().join(format!(
             "prisena-delta-host-{}-{}-{}",
@@ -86,6 +97,10 @@ impl Drop for Source {
             let _ = std::fs::remove_dir_all(parent);
         }
     }
+}
+
+pub(super) fn checkpoint_recording() -> Source {
+    checkpoint_fixtures::recording()
 }
 
 fn parquet(ids: &[i64], region: &str, evolved: bool) -> Vec<u8> {
@@ -413,11 +428,11 @@ fn delta_open_refuses_checkpoint_dependent_or_incomplete_history_without_fallbac
         let source = Source::new();
         std::fs::remove_file(source.log(0)).unwrap();
         if checkpoint {
-            std::fs::copy(
-                source.root.join("region=east/part-00000.parquet"),
+            std::fs::write(
                 source
                     .root
                     .join("_delta_log/00000000000000000001.checkpoint.parquet"),
+                b"",
             )
             .unwrap();
         }
@@ -426,11 +441,7 @@ fn delta_open_refuses_checkpoint_dependent_or_incomplete_history_without_fallbac
         assert_eq!(state(&failed), JobState::Failed);
         assert_eq!(
             failure_code(&failed).as_deref(),
-            Some(if checkpoint {
-                "deltaUnsupported"
-            } else {
-                "deltaInvalidMetadata"
-            })
+            Some("deltaInvalidMetadata")
         );
         assert!(failed.result.is_none());
     }
@@ -491,6 +502,7 @@ fn delta_open_rejects_unadmitted_version_selection_and_nonobject_requests() {
 struct BeforeCapture {
     inner: Arc<dyn prisena_plugin_sdk::adapter::DefaultFormatAdapter>,
     entered: std::sync::mpsc::SyncSender<()>,
+    first: AtomicBool,
 }
 impl prisena_plugin_sdk::adapter::DefaultFormatAdapter for BeforeCapture {
     fn contribution(
@@ -507,15 +519,17 @@ impl prisena_plugin_sdk::adapter::DefaultFormatAdapter for BeforeCapture {
         prisena_format_worker_runtime::AdapterResult,
         prisena_format_worker_runtime::AdapterFailure,
     > {
-        self.entered.send(()).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while !context.is_cancelled() && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(1));
+        if self.first.swap(false, Ordering::Relaxed) {
+            self.entered.send(()).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !context.is_cancelled() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert!(
+                context.is_cancelled(),
+                "the Host must cancel the gated Open"
+            );
         }
-        assert!(
-            context.is_cancelled(),
-            "the Host must cancel the gated Open"
-        );
         self.inner.execute(job, context)
     }
     fn project_retained(
@@ -541,11 +555,15 @@ impl prisena_plugin_sdk::adapter::DefaultFormatAdapter for BeforeCapture {
     }
 }
 #[test]
-fn delta_open_honors_host_cancellation_before_real_capture() {
-    let source = Source::new();
+fn delta_checkpoint_open_honors_host_cancellation_then_retries_real_capture() {
+    let source = checkpoint_fixtures::source(checkpoint_fixtures::Topology::JsonSidecar, true);
     let (entered, receiver) = std::sync::mpsc::sync_channel(1);
     let hosted = HostedPlugin::start_with_adapter("delta", move |inner| {
-        Arc::new(BeforeCapture { inner, entered })
+        Arc::new(BeforeCapture {
+            inner,
+            entered,
+            first: AtomicBool::new(true),
+        })
     });
     hosted
         .workbench
@@ -571,6 +589,13 @@ fn delta_open_honors_host_cancellation_before_real_capture() {
     let canceled = hosted.wait_terminal(&job);
     assert_eq!(state(&canceled), JobState::Canceled, "{canceled:?}");
     assert!(canceled.result.is_none());
+    let (session, _) = open_table(&hosted, &source.root, "retry-after-cancel", b"{}").unwrap();
+    assert!(
+        hosted
+            .workbench
+            .release_session_reference(&session, prisena_core::SessionReferenceKind::File)
+            .unwrap()
+    );
 }
 
 #[test]

@@ -42,19 +42,22 @@ The engine cohort, root lock and native permissions remain unchanged.
 
 The helper's opt-in `physical` feature uses the same locked Parquet/Arrow
 59.3 cohort and existing bytes/CRC/Snappy packages. It selects no experimental
-feature or source patch and is not yet enabled by an application plugin. Run
+feature or source patch. The development Delta plugin enables it for checkpoint
+metadata; it is not the later streaming data-file row provider. Run
 both helper feature modes when changing that interface; commands, exact
 subset and resource contracts are in its
 [guide](../crates/prisena-parquet-admission/README.md#physical-verification).
 Pure-helper tests establish no native checkpoint acceptance.
 
-The Delta leaf's optional checkpoints feature adds pure checkpoint/sidecar
-state replay on that checked physical path. Application selections still use
-the JSON-only native entry. The
+The Delta leaf's optional checkpoints feature adds checkpoint/sidecar
+state replay on that checked physical path. Its native plugin selects this
+feature for complete metadata Open, with the same descriptor-backed input
+and one existing semantic working reservation. The
 [Delta guide](../crates/prisena-delta/README.md#optional-checkpoint-replay-p3b-3a)
-owns the default/checkpoints and JSON-map feature test matrix. A default
-workspace run alone does not enable that mode; enable
---features prisena-delta/checkpoints explicitly for its workspace checks.
+owns the default/checkpoints and JSON-map feature test matrix. The native
+Delta crate enables checkpoints in workspace checks; isolated leaf tests
+must still explicitly select the feature. Verify both its default JSON-only
+API and checkpoint mode.
 
 [ADR-0186](decisions/0186-adopt-an-inventoried-checked-orc-reader.md) selects
 the inventoried `third_party/orc-rust` snapshot through the root Cargo patch.

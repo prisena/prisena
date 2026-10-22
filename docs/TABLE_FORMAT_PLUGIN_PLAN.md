@@ -29,7 +29,7 @@ when a dependency, authority change or decoder warrants separate review.
 | P0 | Scope decision, this plan and current-document routing | Facts, links, immutable ADR bodies, independent review, diff check | Merged [#693](https://github.com/prisena/prisena/pull/693) |
 | P1 | Independent exact-cohort dependency and semantic probes for both formats; historical local feature inventory | Locked tests and strict Clippy; DF55.1/Arrow59.3 graph; real snapshot/deletion/mapping tests; rejected capabilities recorded; application manifests unchanged | Merged [#694](https://github.com/prisena/prisena/pull/694) |
 | P2 | Generic directory recognition, bounded descriptor-relative member discovery, truthful table summary and confined source-access proof | Generated contracts; no-follow/traversal/FIFO/overflow/cancellation tests; real spawned confined Worker; all affected automated gates and native smoke | P2a merged in [#695](https://github.com/prisena/prisena/pull/695); P2b–d merged in [#696](https://github.com/prisena/prisena/pull/696) as `3a60446e`; actual table workflows remain P3/P5 gates |
-| P3 | Delta bounded log/checkpoint capture, immutable Version evidence, metadata-only generic plugin and development selection | Replay/extent/path/budget/source-change tests; paged Documents and real recordings; native Open/navigation | P3a merged [#698](https://github.com/prisena/prisena/pull/698) as `14099275`, tested source `00168e0e`; P3b-1 merged [#699](https://github.com/prisena/prisena/pull/699) as `15158676`; P3b-2 merged [#700](https://github.com/prisena/prisena/pull/700) as 4f50e993; P3b-3a pure state path in progress; native checkpoint integration remains required |
+| P3 | Delta bounded log/checkpoint capture, immutable Version evidence, metadata-only generic plugin and development selection | Replay/extent/path/budget/source-change tests; paged Documents and real recordings; native Open/navigation | P3a merged [#698](https://github.com/prisena/prisena/pull/698) as `14099275`, tested source `00168e0e`; P3b-1 merged [#699](https://github.com/prisena/prisena/pull/699) as `15158676`; P3b-2 merged [#700](https://github.com/prisena/prisena/pull/700) as 4f50e993; P3b-3a merged [#701](https://github.com/prisena/prisena/pull/701) as 21975e9b; P3b-3b verified in [#702](https://github.com/prisena/prisena/pull/702), native tested source `b753ff93` |
 | P4 | Delta snapshot-correct Preview and Query, admitted local detail capabilities | Add/Remove, checkpoints, deletion vectors, mapping, partitions/schema evolution, fresh scans, SQL guard, exact Results/Plan/Profile, cancellation and revision fences; native smoke | Planned |
 | P5 | Iceberg bounded metadata/manifest capture, immutable Snapshot evidence, metadata-only generic plugin and selection | Snapshot/schema/spec IDs, manifests/entries/statuses, metrics/deletes/path/budget tests; real recordings and native Open/navigation | Planned |
 | P6 | Iceberg snapshot-correct Preview and Query | Position/equality deletes and sequence rules, field IDs/schema evolution, partitions, repeated scans; exact Results/Plan/Profile, SQL guard, cancellation/revision fences; native smoke | Planned |
@@ -47,9 +47,9 @@ No table plugin is advertised until its required slices pass.
 P3 is split into P3a (complete JSON history from Version 0 and metadata-only
 plugin) and P3b (bounded checkpoint capture and replay). P3a refuses missing
 JSON history or a latest Version that requires checkpoint decoding, rather
-than selecting an older Version. P3 remains incomplete until P3b passes;
-Preview and Query are P4. This split changes delivery order, not approved
-local scope.
+than selecting an older Version. P3 includes both slices; P3b completed its
+scoped local acceptance below. Preview and Query are P4. This split changes
+delivery order, not approved local scope.
 
 P3b is delivered as three dependent slices: P3b-1 shares the existing bounded
 Parquet header protocol and adds zero-tree Compact footer-shape/count preflight;
@@ -599,3 +599,62 @@ or mark this goal complete while a required native gate remains outstanding.
   zero source FDs on both live Workers after Tab close and observed full native
   shutdown pass. This is not native checkpoint acceptance; P3b-3b and
   P4/P5/P6/P7/P8 remain required.
+
+
+- P3b-3a merged as `21975e9b0fbf6539cf689f560d0a7f5bc243ee7f` in
+  [#701](https://github.com/prisena/prisena/pull/701); its tree matches reviewed
+  publication head aa9414be. The primary checkout fast-forwarded to that main.
+
+### P3b-3b — native checkpoint integration
+
+- Begins from verified 21975e9b. Connect the same checked leaf to native Open,
+  exact Root/Part/Sidecar capture, complete recipe Revision and final SDK fence.
+  Preserve the one 64 MiB semantic reservation and separate input/Document
+  scratch lifetimes within the existing transient ceiling.
+- Add generic checkpoint/member/retained-state and full decoded-value pages.
+  [ADR-0193](decisions/0193-allow-retained-byte-window-projections.md) permits
+  captured member Bytes to use declared retained projections with the same
+  fixed grid/coherence/epoch rules as live windows.
+- Generic transport/Workbench checks pass 66 tests and TypeScript check;
+  SDK focused checks pass 17. Native Delta component checks pass 22 tests,
+  including original control-character JSON Bytes fallback; its strict Clippy
+  passes. The Delta-only Worker suite passes 43 tests/10 ignored, including
+  real topology/empty-tail/member/byte/source/limit/conformance cases; strict
+  Clippy passes. One old metadata-column assertion and one missing-sidecar
+  source-error expectation were corrected to the actual new shape/category.
+- A writer-only helper creates/verifies the intentional five-file
+  test-data/delta-checkpoint-v2 source: C8 JSON root, actual Parquet sidecar
+  and JSON9, with two real data files. The actual Worker records 45 retained
+  projections for nine Functions, zero rows and no Query. Six Bun recording
+  regressions validate every response, exact original text/bytes, state and
+  provenance. Extra source/resource review found no actionable issue before
+  the bounded original-text fallback refinement.
+- Complete checks at `b753ff93` pass 1384 locked Rust tests/24 ignored,
+  rustfmt, strict all-target Clippy, 98 wire schemas/two outputs, all 22
+  Worker modes and their strict/dependency/SDK/native/writer gates, 2395
+  Bun tests, build, 13 frontend selections and plugin/mark/import/Host gates.
+  All 661 external package identities remain unchanged.
+
+- Initial independent Standards review at 4cfebc01 found two P2 evidence/
+  identity issues and one P3 guide mismatch; Spec review found one P2 null/
+  string distinction issue. Corrections mark decoded/escaped value Code as
+  decoder-native, preserve explicit source value types, and mint canonical
+  decimal log identities. Unsafe numeric private identities refuse; safe old
+  numeric requests remain compatible. A real Bun parser/stringifier roundtrip
+  above the safe-integer bound then successfully requests actual retained
+  original JSON and Bytes through the Host.
+- The corrected native component passes 27 tests; Delta-only Worker passes
+  43 tests/11 ignored, and the explicit Bun interoperability gate passes.
+  Real Worker projections were re-recorded, and all 72 affected frontend/
+  recording checks pass. Independent Standards/Spec implementation rechecks
+  have zero remaining findings.
+- [Native checkpoint acceptance](research/delta-checkpoint-native-acceptance-20261022.md)
+  binds b753ff93 and paired hashes: V2 JSON root with checked Parquet sidecar,
+  retained state/Bytes, exact large log identity, typed null values, immutable
+  old Version/Open Latest, missing/damaged member refusal/recovery, JSON-only
+  regression and Parquet Preview/count 6000/Plan/Profile. Both live Workers
+  release all test-source descriptors after the last owner closes, and native
+  Quit ends Host and Workers. Browser System/Light/Dark/400×270 remains
+  presentation evidence. The separately confined Worker additionally opens
+  V2 Parquet; the unconfigured opt-in pressure probe is disclosed separately.
+  P3 is locally accepted; P4/P5/P6/P7/P8 remain required.

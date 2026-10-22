@@ -1667,31 +1667,75 @@ struct OutcomeStatements {
 fn record_browser_mock_payloads() {
     #[cfg(feature = "plugin-delta")]
     {
-        let source = delta_documents::Source::recording();
+        let source = delta_documents::checkpoint_recording();
         let hosted = HostedPlugin::start("delta");
         let (session, open) =
             delta_documents::open_table(&hosted, &source.root, "record-delta", b"{}").unwrap();
         record_open_document_payloads(
             &hosted,
             "delta",
-            delta_documents::FIXTURE_NAME,
+            delta_documents::CHECKPOINT_FIXTURE_NAME,
             ("delta.open.v1", session, open),
             "",
             None,
             |recorder| {
-                // The normal crawl visits schema, both history logs, the
-                // active file and long-value raw windows. Explicitly retain
-                // the active file's declared statistics string as well.
-                if let Some(value) =
-                    recorder.project(&prisena_model::document::OperationRef::with_request(
-                        "delta.raw",
-                        serde_json::json!({"section":"stats", "file":0}),
-                    ))
-                {
-                    let result: prisena_model::document::DocumentPageResultV1 =
-                        serde_json::from_value(value).unwrap();
-                    result.validate().unwrap();
-                    recorder.page(&result.page);
+                // Record actual retained projections beyond the bounded
+                // navigation crawl, including the second real member byte
+                // window and the long Unicode tag's decoded continuation.
+                for (function, request) in [
+                    ("delta.raw", serde_json::json!({"section":"stats","file":0})),
+                    ("delta.checkpoint", serde_json::json!({})),
+                    (
+                        "delta.checkpoint",
+                        serde_json::json!({"member":0,"json":true}),
+                    ),
+                    ("delta.checkpoint", serde_json::json!({"member":1})),
+                    ("delta.state", serde_json::json!({"section":"tombstones"})),
+                    ("delta.state", serde_json::json!({"section":"transactions"})),
+                    ("delta.state", serde_json::json!({"section":"domains"})),
+                    (
+                        "delta.value",
+                        serde_json::json!({"subject":"transactionAppId","entry":0}),
+                    ),
+                    (
+                        "delta.value",
+                        serde_json::json!({"subject":"domainConfiguration","entry":0}),
+                    ),
+                    (
+                        "delta.value",
+                        serde_json::json!({"subject":"unprojectedField","member":1,"entry":0}),
+                    ),
+                    (
+                        "delta.value",
+                        serde_json::json!({"subject":"fileTag","file":0,"entry":0}),
+                    ),
+                    (
+                        "delta.value",
+                        serde_json::json!({"subject":"fileTag","file":0,"entry":0,"offset":16384}),
+                    ),
+                ] {
+                    if let Some(value) = recorder.project(
+                        &prisena_model::document::OperationRef::with_request(function, request),
+                    ) {
+                        let result: prisena_model::document::DocumentPageResultV1 =
+                            serde_json::from_value(value).unwrap();
+                        result.validate().unwrap();
+                        recorder.page(&result.page);
+                    }
+                }
+                for member in [0, 1] {
+                    for window in [0, 1] {
+                        if let Some(value) =
+                            recorder.project(&prisena_model::document::OperationRef::with_request(
+                                "delta.bytes",
+                                serde_json::json!({"request":{"subject":"checkpoint","member":member},"window":window}),
+                            ))
+                        {
+                            let result: prisena_model::document::DocumentBytesWindowV1 =
+                                serde_json::from_value(value).unwrap();
+                            result.validate().unwrap();
+                        }
+                    }
                 }
             },
         );

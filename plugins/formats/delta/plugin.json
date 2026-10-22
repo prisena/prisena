@@ -9,13 +9,17 @@
     "metadataPreview"
   ],
   "functions": {
+    "delta.bytes": "retainedProjection",
+    "delta.checkpoint": "retainedProjection",
     "delta.files": "retainedProjection",
     "delta.history": "retainedProjection",
     "delta.metadata": "retainedProjection",
     "delta.open": "open",
     "delta.raw": "retainedProjection",
     "delta.recognize": "control",
-    "delta.schema": "retainedProjection"
+    "delta.schema": "retainedProjection",
+    "delta.state": "retainedProjection",
+    "delta.value": "retainedProjection"
   },
   "sources": [
     "localDirectory"

@@ -194,7 +194,16 @@ fn overview_is_truthful_json_metadata_and_has_no_row_capability_or_folder_facts(
     o.validate().unwrap();
     assert_eq!(
         d.pages.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
-        ["overview", "schema", "history", "files", "metadata"]
+        [
+            "overview",
+            "schema",
+            "history",
+            "files",
+            "metadata",
+            "tombstones",
+            "transactions",
+            "domains"
+        ]
     );
     let p = &d.pages[0];
     assert_eq!(row_value(p, "Selected version"), &Value::count(0));
@@ -299,6 +308,12 @@ fn long_and_null_metadata_remain_distinct_and_source_text_is_available() {
         .configuration
         .insert("long".into(), Some(long.clone()));
     i.metadata.configuration.insert("null".into(), None);
+    i.metadata
+        .configuration
+        .insert("string-null".into(), Some("null".into()));
+    i.metadata
+        .configuration
+        .insert("empty".into(), Some(String::new()));
     refresh_log(&mut i);
     let p = metadata(&i, 0).unwrap();
     p.validate().unwrap();
@@ -307,11 +322,40 @@ fn long_and_null_metadata_remain_distinct_and_source_text_is_available() {
     };
     assert!(
         rows.iter()
-            .any(|r| r[1] == Value::text("long") && matches!(r[3], Value::Absent { .. }))
+            .any(|r| r[2] == Value::text("long") && matches!(r[4], Value::Absent { .. }))
     );
-    assert!(rows.iter().any(|r| r[1] == Value::text("null")
-        && r[2] == Value::text("null")
-        && r[3] == Value::text("null")));
+    assert!(rows.iter().any(|r| r[2] == Value::text("null")
+        && r[3] == Value::text("null")
+        && r[4] == Value::text("null")));
+    assert!(rows.iter().any(|r| r[2] == Value::text("string-null")
+        && r[3] == Value::text("string")
+        && r[4] == Value::text("null")));
+    assert!(rows.iter().any(|r| r[2] == Value::text("empty")
+        && r[3] == Value::text("string")
+        && r[4] == Value::text("")));
+    assert!(!rows.iter().any(|r| r[2] == Value::text("missing")));
+    let long_row = rows.iter().find(|r| r[2] == Value::text("long")).unwrap();
+    let Value::Link {
+        target: LinkTarget::DeferredPage { page },
+        ..
+    } = &long_row[0]
+    else {
+        panic!()
+    };
+    assert_eq!(page.load.function_id, "delta.value");
+    let complete = value(&i, own(page.load.request.clone())).unwrap();
+    complete.validate().unwrap();
+    let Block::Code { text, .. } = &complete.blocks[1] else {
+        panic!()
+    };
+    assert_eq!(text, &long);
+    assert!(
+        value(
+            &i,
+            own(json!({"subject":"metadata","entry":super::value::metadata_total(&i)}))
+        )
+        .is_err()
+    );
     let source = raw(&i, "log", 0, None, Some(0)).unwrap();
     let Block::Code { text, .. } = &source.blocks[1] else {
         panic!()
@@ -414,4 +458,716 @@ fn file_and_metadata_windows_keep_exact_totals_and_lazy_outline_limits() {
     assert!(previous.is_some());
     assert!(history(&i, 1).is_err());
     assert!(metadata(&i, 153).is_err());
+}
+
+// Synthetic retained DTOs test presentation only. Real checked checkpoint bytes
+// and complete native source closure are independently covered by Host tests.
+fn checkpoint_fixture() -> DeltaInspection {
+    use prisena_delta::{
+        DeltaCheckpointEncoding, DeltaCheckpointFormat, DeltaCheckpointInstance,
+        DeltaCheckpointMember, DeltaCheckpointMemberRole, DeltaCheckpointMetadata,
+        DeltaCheckpointPhysicalStats, DeltaCheckpointRecipe, DeltaDomainMetadata,
+        DeltaSidecarDeclaration, DeltaTombstone, DeltaTransaction,
+    };
+    let mut i = fixture();
+    i.version = 9;
+    i.latest_observed_version = 9;
+    let root = serde_json::to_vec(&json!({"metaData":{"description":"é".repeat(MAX_CODE_BYTES)}}))
+        .unwrap();
+    let sidecar: Arc<[u8]> = Arc::from(b"PAR1retained-projection-fixture".as_slice());
+    i.recipe=DeltaReplayRecipe {
+        base:Some(DeltaCheckpointRecipe {
+            version:8,instance:DeltaCheckpointInstance::Uuid{filename:"00000000000000000008.checkpoint.00000000-0000-0000-0000-000000000001.json".into()},
+            format:DeltaCheckpointFormat::V2Json,
+            members:vec![DeltaCheckpointMember{
+                relative_path:"_delta_log/00000000000000000008.checkpoint.00000000-0000-0000-0000-000000000001.json".into(),
+                declared_size:root.len() as u64,bytes:Arc::from(root),role:DeltaCheckpointMemberRole::Root,part:None,encoding:DeltaCheckpointEncoding::Json,action_count:6,physical_stats:None,unprojected_fields:vec![],
+            }],
+            sidecars:vec![DeltaCheckpointMember{
+                relative_path:"_delta_log/_sidecars/base.parquet".into(),declared_size:sidecar.len() as u64,bytes:sidecar,role:DeltaCheckpointMemberRole::Sidecar,part:None,encoding:DeltaCheckpointEncoding::Parquet,action_count:2,
+                physical_stats:Some(DeltaCheckpointPhysicalStats{rows:2,batches:1,row_groups:1,column_chunks:4,pages:4,physical_values:8,decoded_bytes:128,dictionary_bytes:16,expanded_binary_bytes:32,work_steps:10,peak_working_bytes_upper_bound:2048}),
+                unprojected_fields:vec!["add.stats_parsed.createdAt".into()],
+            }],
+            checkpoint_metadata:Some(DeltaCheckpointMetadata{version:8,tags:BTreeMap::from([("root-tag".into(),Some("root-value".into()))])}),
+            sidecar_declarations:vec![DeltaSidecarDeclaration{
+                raw_path:"base.parquet".into(),relative_path:"_delta_log/_sidecars/base.parquet".into(),size_in_bytes:b"PAR1retained-projection-fixture".len() as u64,modification_time:Some(0),tags:BTreeMap::from([("sidecar-tag".into(),Some("sidecar-value".into()))]),
+            }],
+        }),
+        tail:Some(DeltaJsonRecipe{first_version:9,last_version:9}),
+    };
+    let base = DeltaActionOrigin::Checkpoint {
+        version: 8,
+        member: 1,
+        row: 0,
+    };
+    i.active_files[0].origin = base.clone();
+    i.active_files[0].added_version = None;
+    i.active_files[0].tags = BTreeMap::from([("long-tag".into(), Some("测".repeat(6000)))]);
+    let mut tail = i.active_files[0].clone();
+    tail.identity.path = "tail.parquet".into();
+    tail.relative_path = "tail.parquet".into();
+    tail.origin = DeltaActionOrigin::Json {
+        version: 9,
+        line: 1,
+    };
+    tail.added_version = Some(9);
+    i.active_files.push(tail);
+    i.history[0].version = 9;
+    i.history[0].counts.metadata = 0;
+    i.history[0].counts.protocol = 0;
+    i.captured_logs[0].version = 9;
+    i.captured_logs[0].relative_path = "_delta_log/00000000000000000009.json".into();
+    i.tombstones = vec![DeltaTombstone {
+        identity: DeltaFileIdentity {
+            path: "retired.parquet".into(),
+            deletion_vector: None,
+        },
+        relative_path: "retired.parquet".into(),
+        deletion_vector: None,
+        deletion_timestamp: None,
+        data_change: Some(false),
+        extended_file_metadata: Some(true),
+        size: Some(10),
+        stats_raw: Some("{}".into()),
+        stats: None,
+        declared_records: None,
+        partition_values: BTreeMap::from([("region".into(), Some("old".into()))]),
+        tags: BTreeMap::new(),
+        base_row_id: None,
+        default_row_commit_version: None,
+        origin: DeltaActionOrigin::Checkpoint {
+            version: 8,
+            member: 1,
+            row: 1,
+        },
+    }];
+    i.transactions = vec![DeltaTransaction {
+        app_id: "fixture-app".into(),
+        version: -2,
+        last_updated: None,
+        origin: DeltaActionOrigin::Json {
+            version: 9,
+            line: 2,
+        },
+    }];
+    i.domains = vec![DeltaDomainMetadata {
+        domain: "fixture-domain".into(),
+        configuration: "配置·".repeat(5000),
+        removed: true,
+        origin: DeltaActionOrigin::Json {
+            version: 9,
+            line: 3,
+        },
+    }];
+    i.coverage = DeltaCoverage::CompleteCheckpointReplay {
+        checkpoint_version: 8,
+    };
+    i
+}
+fn own<T: for<'de> serde::Deserialize<'de>>(value: Json) -> T {
+    serde_json::from_value(value).unwrap()
+}
+
+#[test]
+fn checkpoint_document_distinguishes_base_state_tail_and_unknown_original_add_version() {
+    let i = checkpoint_fixture();
+    let doc = open(&i, &overview());
+    doc.validate().unwrap();
+    assert_eq!(
+        row_value(&doc.pages[0], "Selected version"),
+        &Value::count(9)
+    );
+    assert_eq!(
+        row_value(&doc.pages[0], "Checkpoint version"),
+        &Value::count(8)
+    );
+    assert_eq!(
+        row_value(&doc.pages[0], "Checkpoint action records"),
+        &Value::count(8)
+    );
+    assert_eq!(row_value(&doc.pages[0], "JSON commits"), &Value::count(1));
+    assert!(doc.pages.iter().any(|p| p.id == "checkpoint"));
+    let history = history(&i, 0).unwrap();
+    history.validate().unwrap();
+    let Block::Table { rows, .. } = &history.blocks[0] else {
+        panic!()
+    };
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0][1], Value::count(9));
+    assert!(
+        serde_json::to_string(&history)
+            .unwrap()
+            .contains("at or before that base")
+    );
+    let base = file(&i, 0).unwrap();
+    base.validate().unwrap();
+    assert_eq!(
+        row_value(&base, "Added version"),
+        &Value::absent("not established")
+    );
+    let Value::Link { label, .. } = row_value(&base, "Action origin") else {
+        panic!()
+    };
+    assert!(label.contains("member #1 · row 0"));
+    let tail = file(&i, 1).unwrap();
+    tail.validate().unwrap();
+    assert_eq!(row_value(&tail, "Added version"), &Value::count(9));
+    let source = metadata(&i, 0).unwrap();
+    source.validate().unwrap();
+    assert!(
+        !serde_json::to_string(&source)
+            .unwrap()
+            .contains("not used for replay")
+    );
+    let Block::Table { rows, .. } = &source.blocks[2] else {
+        panic!()
+    };
+    assert!(rows.iter().any(|r| r[1] == Value::text("Checkpoint tag")));
+    assert!(rows.iter().any(|r| r[1] == Value::text("Sidecar #0 tag")));
+}
+
+#[test]
+fn checkpoint_member_bytes_and_json_windows_preserve_retained_sources_without_fabrication() {
+    use prisena_model::document::{BYTE_WINDOW_BYTES, DocumentBytesWindowV1};
+    let i = checkpoint_fixture();
+    for payload in [
+        json!({}),
+        json!({"member":0}),
+        json!({"member":1}),
+        json!({"member":0,"json":true}),
+    ] {
+        checkpoint(&i, own(payload)).unwrap().validate().unwrap();
+    }
+    let root = &i.recipe.base.as_ref().unwrap().members[0].bytes;
+    let first: DocumentBytesWindowV1 =
+        serde_json::from_slice(&bytes(&i, BytesRequest::Checkpoint { member: 0 }, 0).unwrap())
+            .unwrap();
+    first.validate().unwrap();
+    assert_eq!(first.length, root.len() as u64);
+    assert_eq!(
+        first.hex,
+        prisena_model::document::hex_of(&root[..BYTE_WINDOW_BYTES as usize])
+    );
+    let second: DocumentBytesWindowV1 =
+        serde_json::from_slice(&bytes(&i, BytesRequest::Checkpoint { member: 0 }, 1).unwrap())
+            .unwrap();
+    second.validate().unwrap();
+    assert_eq!(second.window, 1);
+    assert!(bytes(&i, BytesRequest::Checkpoint { member: 0 }, u64::MAX).is_err());
+    assert!(bytes(&i, BytesRequest::Checkpoint { member: 999 }, 0).is_err());
+    assert!(checkpoint(&i, own(json!({"json":true}))).is_err());
+    assert!(checkpoint(&i, own(json!({"member":1,"json":true}))).is_err());
+    assert!(checkpoint(&i, own(json!({"member":0,"json":true,"offset":1}))).is_err());
+    assert!(checkpoint(&i, own(json!({"member":999}))).is_err());
+    let p = checkpoint(&i, own(json!({"member":1}))).unwrap();
+    assert_eq!(row_value(&p, "Rows"), &Value::count(2));
+    let encoded = serde_json::to_string(&p).unwrap();
+    assert!(encoded.contains("add.stats_parsed.createdAt"));
+    assert!(encoded.contains("their values were not read"));
+    assert!(!encoded.contains("\"language\":\"json\""));
+    let first_json = checkpoint(&i, own(json!({"member":0,"json":true}))).unwrap();
+    let Value::Link {
+        target: LinkTarget::DeferredPage { page },
+        ..
+    } = &first_json.actions[0]
+    else {
+        panic!()
+    };
+    let tail = checkpoint(&i, own(page.load.request.clone())).unwrap();
+    let Block::Code { text, .. } = &tail.blocks[1] else {
+        panic!()
+    };
+    let offset = page.load.request["offset"].as_u64().unwrap() as usize;
+    let original = std::str::from_utf8(root).unwrap();
+    let (_, end, _) = json_window(original, offset as u32).unwrap();
+    assert_eq!(text, &original[offset..end]);
+}
+
+#[test]
+fn complete_decoded_values_and_state_keep_signed_transactions_and_domain_removal_evidence() {
+    let i = checkpoint_fixture();
+    for payload in [
+        json!({"section":"tombstones"}),
+        json!({"section":"transactions"}),
+        json!({"section":"domains"}),
+        json!({"section":"tombstones","entry":0}),
+        json!({"section":"transactions","entry":0}),
+        json!({"section":"domains","entry":0}),
+        json!({"section":"fileFields","entry":0}),
+    ] {
+        state(&i, own(payload)).unwrap().validate().unwrap();
+    }
+    let tx = state(&i, own(json!({"section":"transactions"}))).unwrap();
+    let Block::Table { rows, .. } = &tx.blocks[0] else {
+        panic!()
+    };
+    assert_eq!(rows[0][2], Value::text("-2"));
+    let domains = state(&i, own(json!({"section":"domains"}))).unwrap();
+    let Block::Table { rows, .. } = &domains.blocks[0] else {
+        panic!()
+    };
+    assert_eq!(rows[0][2], Value::boolean(true));
+    let mut text = String::new();
+    let mut offset = 0;
+    loop {
+        let p = value(
+            &i,
+            own(json!({"subject":"domainConfiguration","entry":0,"offset":offset})),
+        )
+        .unwrap();
+        p.validate().unwrap();
+        let Block::Code { text: window, .. } = &p.blocks[1] else {
+            panic!()
+        };
+        text.push_str(window);
+        offset += window.len();
+        if offset == i.domains[0].configuration.len() {
+            break;
+        }
+    }
+    assert_eq!(text, i.domains[0].configuration);
+    for payload in [
+        json!({"subject":"transactionAppId","entry":0}),
+        json!({"subject":"fileTag","file":0,"entry":0}),
+        json!({"subject":"fileTag","file":0,"entry":0,"part":"name"}),
+        json!({"subject":"tombstoneStats","entry":0}),
+        json!({"subject":"unprojectedField","member":1,"entry":0}),
+    ] {
+        value(&i, own(payload)).unwrap().validate().unwrap();
+    }
+    assert!(
+        value(
+            &i,
+            own(json!({"subject":"domainConfiguration","entry":0,"offset":1}))
+        )
+        .is_err()
+    );
+    assert!(value(&i, own(json!({"subject":"fileTag","file":0,"entry":999}))).is_err());
+    assert!(
+        state(
+            &i,
+            own(json!({"section":"transactions","entry":0,"offset":1}))
+        )
+        .is_err()
+    );
+    assert!(state(&i, own(json!({"section":"fileFields"}))).is_err());
+    assert!(
+        serde_json::from_value::<ValueRequest>(
+            json!({"subject":"domainConfiguration","entry":0,"path":"outside"})
+        )
+        .is_err()
+    );
+    assert!(
+        serde_json::from_value::<BytesRequest>(
+            json!({"subject":"checkpoint","member":0,"path":"outside"})
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn checkpoint_empty_tail_and_all_new_catalogs_retain_bounded_paging() {
+    let mut i = checkpoint_fixture();
+    i.history.clear();
+    i.captured_logs.clear();
+    i.recipe.tail = None;
+    i.version = 8;
+    i.latest_observed_version = 8;
+    open(&i, &overview()).validate().unwrap();
+    history(&i, 0).unwrap().validate().unwrap();
+    let template = i.tombstones[0].clone();
+    i.tombstones = vec![template; 101];
+    let first = state(&i, own(json!({"section":"tombstones"}))).unwrap();
+    let last = state(&i, own(json!({"section":"tombstones","offset":100}))).unwrap();
+    for p in [&first, &last] {
+        p.validate().unwrap();
+    }
+    let Block::Table {
+        rows, total, more, ..
+    } = &first.blocks[0]
+    else {
+        panic!()
+    };
+    assert_eq!(rows.len(), 100);
+    assert_eq!(*total, Some(101));
+    assert!(more.is_some());
+    let Block::Table {
+        rows,
+        previous,
+        more,
+        ..
+    } = &last.blocks[0]
+    else {
+        panic!()
+    };
+    assert_eq!(rows.len(), 1);
+    assert!(previous.is_some());
+    assert!(more.is_none());
+    assert!(state(&i, own(json!({"section":"tombstones","offset":101}))).is_err());
+    i.recipe.base.as_mut().unwrap().sidecars[0].unprojected_fields = (0..101)
+        .map(|n| format!("add.stats_parsed.field{n}"))
+        .collect();
+    let p = checkpoint(&i, own(json!({"member":1,"offset":100}))).unwrap();
+    p.validate().unwrap();
+    let Block::Table { rows,total,more,previous,.. } = p.blocks.iter().find(|b|matches!(b,Block::Table{title:Some(title),..}if title=="Unprojected Parquet field paths")).unwrap() else {panic!()};
+    assert_eq!(rows.len(), 1);
+    assert_eq!(*total, Some(101));
+    assert!(more.is_none());
+    assert!(previous.is_some());
+    i.version = i64::MAX as u64;
+    i.latest_observed_version = i.version;
+    open(&i, &overview()).validate().unwrap();
+    assert_eq!(
+        row_value(&open(&i, &overview()).pages[0], "Selected version"),
+        &Value::text(i.version.to_string())
+    );
+}
+
+#[test]
+fn control_character_values_have_complete_valid_escaped_windows_with_fixed_storage() {
+    let mut i = checkpoint_fixture();
+    i.domains[0].configuration = "\0\u{0085}测\n\\\"".repeat(5000);
+    let mut representation = String::new();
+    let mut offset = 0;
+    loop {
+        let p = value(
+            &i,
+            own(json!({"subject":"domainConfiguration","entry":0,"offset":offset})),
+        )
+        .unwrap();
+        p.validate().unwrap();
+        assert_eq!(row_value(&p, "Source value type"), &Value::text("string"));
+        let Block::Code {
+            text, provenance, ..
+        } = &p.blocks[1]
+        else {
+            panic!()
+        };
+        assert_eq!(*provenance, Some(BlockProvenance::DecoderNative));
+        assert!(text.len() <= MAX_CODE_BYTES);
+        representation.push_str(text);
+        offset += text.len();
+        let Value::Bytes { value: total, .. } = row_value(&p, "Total representation UTF-8 bytes")
+        else {
+            panic!()
+        };
+        if offset as u64 == *total {
+            break;
+        }
+    }
+    assert_eq!(
+        serde_json::from_str::<String>(&representation).unwrap(),
+        i.domains[0].configuration
+    );
+    let (window, _, _) = super::value::escaped_window(&i.domains[0].configuration, 0).unwrap();
+    assert_eq!(window.capacity(), MAX_CODE_BYTES);
+}
+
+#[test]
+fn literal_c1_original_json_and_decoded_schema_stats_use_exact_retained_byte_views() {
+    use prisena_model::document::{
+        BYTE_WINDOW_BYTES, DocumentBytesWindowV1, byte_window_count, hex_of,
+    };
+    let mut i = fixture();
+    let literal = "\u{0085}".repeat(9000);
+    i.metadata.schema.raw=json!({"type":"struct","fields":[{"name":"id","type":"long","nullable":true,"metadata":{"comment":literal}}]}).to_string();
+    i.active_files[0].stats_raw =
+        Some(json!({"numRecords":1,"minValues":{"label":literal}}).to_string());
+    refresh_log(&mut i);
+    assert!(i.metadata.schema.raw.contains('\u{0085}'));
+    serde_json::from_str::<Json>(&i.metadata.schema.raw).unwrap();
+    serde_json::from_str::<Json>(i.active_files[0].stats_raw.as_deref().unwrap()).unwrap();
+    for line in std::str::from_utf8(&i.captured_logs[0].bytes)
+        .unwrap()
+        .lines()
+    {
+        serde_json::from_str::<Json>(line).unwrap();
+    }
+    let subjects = [
+        (
+            BytesRequest::Log { version: 0.into() },
+            raw(&i, "log", 0, None, Some(0)).unwrap(),
+            i.captured_logs[0].bytes.as_ref(),
+            Some(0),
+            BlockProvenance::SourceArtifact,
+        ),
+        (
+            BytesRequest::Schema {},
+            raw(&i, "schema", 0, None, None).unwrap(),
+            i.metadata.schema.raw.as_bytes(),
+            None,
+            BlockProvenance::DecoderNative,
+        ),
+        (
+            BytesRequest::Stats { file: 0 },
+            raw(&i, "stats", 0, Some(0), None).unwrap(),
+            i.active_files[0].stats_raw.as_ref().unwrap().as_bytes(),
+            None,
+            BlockProvenance::DecoderNative,
+        ),
+    ];
+    for (request, page, original, file_offset, expected_provenance) in subjects {
+        page.validate().unwrap();
+        assert!(!page.blocks.iter().any(|b| matches!(b, Block::Code { .. })));
+        let Block::Bytes {
+            views, provenance, ..
+        } = page
+            .blocks
+            .iter()
+            .find(|b| matches!(b, Block::Bytes { .. }))
+            .unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(provenance.as_ref(), Some(&expected_provenance));
+        let view = &views[0];
+        assert_eq!(view.file_offset, file_offset);
+        assert_eq!(view.length, original.len() as u64);
+        let expected_first = hex_of(&original[..original.len().min(BYTE_WINDOW_BYTES as usize)]);
+        assert_eq!(view.first_window.as_deref(), Some(expected_first.as_str()));
+        assert_eq!(view.read.as_ref().unwrap().function_id, "delta.bytes");
+        for window in 0..byte_window_count(original.len() as u64) {
+            let wire = bytes(&i, request.clone(), window).unwrap();
+            let decoded: DocumentBytesWindowV1 = serde_json::from_slice(&wire).unwrap();
+            decoded.validate().unwrap();
+            let start = (window * BYTE_WINDOW_BYTES) as usize;
+            let end = (start + BYTE_WINDOW_BYTES as usize).min(original.len());
+            assert_eq!(decoded.hex, hex_of(&original[start..end]));
+        }
+        assert!(
+            bytes(
+                &i,
+                request.clone(),
+                byte_window_count(original.len() as u64)
+            )
+            .is_err()
+        );
+        assert!(bytes(&i, request, u64::MAX).is_err());
+    }
+    let mut cp = checkpoint_fixture();
+    let original = serde_json::to_vec(
+        &json!({"checkpointMetadata":{"version":8,"tags":{"literal":"\u{0085}"}}}),
+    )
+    .unwrap();
+    assert!(std::str::from_utf8(&original).unwrap().contains('\u{0085}'));
+    cp.recipe.base.as_mut().unwrap().members[0].bytes = Arc::from(original.as_slice());
+    let page = checkpoint(&cp, own(json!({"member":0,"json":true}))).unwrap();
+    page.validate().unwrap();
+    assert!(!page.blocks.iter().any(|b| matches!(b, Block::Code { .. })));
+    let Block::Bytes {
+        views, provenance, ..
+    } = &page.blocks[1]
+    else {
+        panic!()
+    };
+    assert_eq!(views[0].file_offset, Some(0));
+    assert_eq!(provenance.as_ref(), Some(&BlockProvenance::SourceArtifact));
+    let decoded: DocumentBytesWindowV1 =
+        serde_json::from_slice(&bytes(&cp, BytesRequest::Checkpoint { member: 0 }, 0).unwrap())
+            .unwrap();
+    assert_eq!(decoded.hex, hex_of(&original));
+}
+
+#[test]
+fn retained_byte_subjects_are_closed_and_never_infer_missing_values() {
+    for invalid in [
+        json!({"subject":"future"}),
+        json!({"subject":"checkpoint"}),
+        json!({"subject":"checkpoint","member":0,"path":"outside"}),
+        json!({"subject":"log","version":0,"member":0}),
+        json!({"subject":"schema","member":0}),
+        json!({"subject":"stats","file":0,"version":0}),
+        json!({"subject":"stats","file":-1}),
+        json!([]),
+    ] {
+        assert!(
+            serde_json::from_value::<BytesRequest>(invalid.clone()).is_err(),
+            "{invalid}"
+        );
+    }
+    let mut i = fixture();
+    assert!(bytes(&i, BytesRequest::Checkpoint { member: 0 }, 0).is_err());
+    assert!(
+        bytes(
+            &i,
+            BytesRequest::Log {
+                version: 999.into()
+            },
+            0
+        )
+        .is_err()
+    );
+    assert!(bytes(&i, BytesRequest::Stats { file: 999 }, 0).is_err());
+    i.active_files[0].stats_raw = None;
+    assert!(bytes(&i, BytesRequest::Stats { file: 0 }, 0).is_err());
+    for payload in [
+        json!({"subject":"schema"}),
+        json!({"subject":"log","version":0}),
+    ] {
+        let request: BytesRequest = own(payload);
+        let encoded = bytes(&i, request, 0).unwrap();
+        let decoded: prisena_model::document::DocumentBytesWindowV1 =
+            serde_json::from_slice(&encoded).unwrap();
+        decoded.validate().unwrap();
+    }
+}
+
+#[test]
+fn original_logs_and_decoded_string_code_keep_distinct_provenance() {
+    let mut i = fixture();
+    i.active_files[0].stats_raw = Some("{\"numRecords\":3}".into());
+    for (section, file, version, expected) in [
+        ("log", None, Some(0), BlockProvenance::SourceArtifact),
+        ("schema", None, None, BlockProvenance::DecoderNative),
+        ("stats", Some(0), None, BlockProvenance::DecoderNative),
+    ] {
+        let p = raw(&i, section, 0, file, version).unwrap();
+        p.validate().unwrap();
+        let Block::Code { provenance, .. } = &p.blocks[1] else {
+            panic!()
+        };
+        assert_eq!(*provenance, Some(expected));
+    }
+}
+
+fn assert_retained_value_type(page: &Page, kind: &str, text: &str) {
+    page.validate().unwrap();
+    assert_eq!(row_value(page, "Source value type"), &Value::text(kind));
+    let Block::Code {
+        text: actual,
+        provenance,
+        ..
+    } = &page.blocks[1]
+    else {
+        panic!()
+    };
+    assert_eq!(actual, text);
+    assert_eq!(*provenance, Some(BlockProvenance::DecoderNative));
+}
+
+#[test]
+fn nullable_partition_and_tag_catalogs_and_complete_values_keep_null_distinct_from_strings() {
+    let nullable = BTreeMap::from([
+        ("0-null".into(), None),
+        ("1-string-null".into(), Some("null".into())),
+        ("2-empty".into(), Some(String::new())),
+    ]);
+    let mut i = checkpoint_fixture();
+    i.active_files[0].partition_values = nullable.clone();
+    i.active_files[0].tags = nullable.clone();
+    i.tombstones[0].partition_values = nullable.clone();
+    i.tombstones[0].tags = nullable;
+    for request in [
+        json!({"section":"fileFields","entry":0}),
+        json!({"section":"tombstones","entry":0}),
+    ] {
+        let page = state(&i, own(request)).unwrap();
+        page.validate().unwrap();
+        let Block::Table{columns,rows,..}=page.blocks.iter().find(|block|matches!(block,Block::Table{title:Some(title),..}if title=="Declared partition values and tags")).unwrap() else {panic!()};
+        assert_eq!(columns[3].label, "Value type");
+        assert_eq!(rows.len(), 6);
+        for section in ["Partition", "Tag"] {
+            for (name, kind, text) in [
+                ("0-null", "null", "null"),
+                ("1-string-null", "string", "null"),
+                ("2-empty", "string", ""),
+            ] {
+                let row = rows
+                    .iter()
+                    .find(|row| row[1] == Value::text(section) && row[2] == Value::text(name))
+                    .unwrap();
+                assert_eq!(row[3], Value::text(kind));
+                assert_eq!(row[4], Value::text(text));
+                let Value::Link {
+                    target: LinkTarget::DeferredPage { page },
+                    ..
+                } = &row[0]
+                else {
+                    panic!()
+                };
+                let full = value(&i, own(page.load.request.clone())).unwrap();
+                assert_retained_value_type(&full, kind, text);
+                let mut name_request = page.load.request.clone();
+                name_request["part"] = json!("name");
+                let full_name = value(&i, own(name_request)).unwrap();
+                assert_retained_value_type(&full_name, "string", name);
+            }
+        }
+    }
+}
+
+#[test]
+fn metadata_nullable_and_json_values_keep_their_actual_type_in_complete_value_pages() {
+    use prisena_delta::{
+        DeltaInput, DeltaListingLimits, DeltaLogEntry, DeltaLogEntryKind, DeltaOpenBudget,
+    };
+    struct Memory(Arc<[u8]>);
+    impl DeltaInput for Memory {
+        type Error = &'static str;
+        fn list_log(&mut self, _: DeltaListingLimits) -> Result<Vec<DeltaLogEntry>, Self::Error> {
+            Ok(vec![DeltaLogEntry {
+                name: "00000000000000000000.json".into(),
+                kind: DeltaLogEntryKind::File,
+                bytes: self.0.len() as u64,
+            }])
+        }
+        fn capture(&mut self, path: &str, limit: usize) -> Result<Arc<[u8]>, Self::Error> {
+            if path != "_delta_log/00000000000000000000.json" || self.0.len() > limit {
+                return Err("unexpected source capture");
+            }
+            Ok(Arc::clone(&self.0))
+        }
+        fn checkpoint(&mut self) -> Result<(), Self::Error> {
+            Ok(())
+        }
+    }
+    let values = json!({"1-string-null":"null","2-empty":""});
+    let actions = [
+        json!({"protocol":{"minReaderVersion":1,"minWriterVersion":2}}),
+        json!({"metaData":{"id":"actual-json-types","format":{"provider":"parquet","options":values},"schemaString":json!({"type":"struct","fields":[{"name":"id","type":"long","nullable":true,"metadata":{}}]}).to_string(),"partitionColumns":[],"configuration":values}}),
+    ];
+    let mut text = Vec::new();
+    for action in actions {
+        serde_json::to_writer(&mut text, &action).unwrap();
+        text.push(b'\n');
+    }
+    let mut i =
+        prisena_delta::inspect(&mut Memory(Arc::from(text)), &DeltaOpenBudget::default()).unwrap();
+    // Actual format-option strings above come from admitted JSON. The following
+    // nullable DTOs exercise projection fidelity only: the current leaf refuses
+    // null configuration/options, and this presentation test does not admit them.
+    i.metadata.configuration.insert("0-null".into(), None);
+    i.metadata
+        .format_options
+        .insert("0-null".into(), DeltaJsonValue::null());
+    let page = metadata(&i, 0).unwrap();
+    page.validate().unwrap();
+    let Block::Table { rows, .. } = &page.blocks[2] else {
+        panic!()
+    };
+    for section in ["Configuration", "Format option"] {
+        for (name, kind, text) in [
+            ("0-null", "null", "null"),
+            ("1-string-null", "string", "null"),
+            ("2-empty", "string", ""),
+        ] {
+            let row = rows
+                .iter()
+                .find(|row| row[1] == Value::text(section) && row[2] == Value::text(name))
+                .unwrap();
+            assert_eq!(row[3], Value::text(kind));
+            let Value::Link {
+                target: LinkTarget::DeferredPage { page },
+                ..
+            } = &row[0]
+            else {
+                panic!()
+            };
+            let full = value(&i, own(page.load.request.clone())).unwrap();
+            assert_retained_value_type(&full, kind, text);
+            let mut name_request = page.load.request.clone();
+            name_request["part"] = json!("name");
+            assert_retained_value_type(&value(&i, own(name_request)).unwrap(), "string", name);
+        }
+    }
 }

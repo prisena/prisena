@@ -64,6 +64,10 @@ fn driver(plugin: &str) -> Driver {
                 case("delta.files.v1", RetainedProjection, delta_files),
                 case("delta.metadata.v1", RetainedProjection, delta_metadata),
                 case("delta.raw.v1", RetainedProjection, delta_raw),
+                case("delta.checkpoint.v1", RetainedProjection, delta_checkpoint),
+                case("delta.bytes.v1", RetainedProjection, delta_checkpoint_bytes),
+                case("delta.state.v1", RetainedProjection, delta_state),
+                case("delta.value.v1", RetainedProjection, delta_value),
             ],
         },
         #[cfg(feature = "plugin-avro")]
@@ -479,6 +483,96 @@ fn delta_raw(hosted: &HostedPlugin, session: &str, operation: &OperationDeclarat
                 .any(|block| matches!(block, Block::Code { text, .. } if !text.is_empty()))
         );
     }
+}
+
+#[cfg(feature = "plugin-delta")]
+fn delta_checkpoint(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    let base = page(hosted, session, operation, json!({}), "checkpoint");
+    assert!(base.blocks.iter().any(|block| matches!(block,
+        Block::KeyValues { rows, .. }
+        if rows.iter().any(|row| row.value == Value::absent("complete JSON history selected"))
+    )));
+}
+
+#[cfg(feature = "plugin-delta")]
+fn delta_checkpoint_bytes(
+    hosted: &HostedPlugin,
+    _: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    // The other conformance cases deliberately retain the complete JSON
+    // fixture. This read needs real captured checkpoint bytes.
+    let source = super::delta_documents::Source::checkpoint();
+    let (session, _) = source.open(hosted);
+    let original = std::fs::read(source.root.join(
+        "_delta_log/00000000000000000008.checkpoint.11111111-2222-4333-8444-555555555555.json",
+    ))
+    .unwrap();
+    let start = BYTE_WINDOW_BYTES as usize;
+    assert!(original.len() > start);
+    read(
+        hosted,
+        &session,
+        operation,
+        json!({"request":{"subject":"checkpoint","member":0},"window":1}),
+        |bytes| {
+            let result: DocumentBytesWindowV1 = serde_json::from_slice(bytes).unwrap();
+            result.validate().unwrap();
+            assert_eq!(
+                result,
+                DocumentBytesWindowV1::new(
+                    1,
+                    original.len() as u64,
+                    &original[start..original.len().min(start * 2)]
+                )
+            );
+        },
+    );
+}
+
+#[cfg(feature = "plugin-delta")]
+fn delta_state(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    let state = page(
+        hosted,
+        session,
+        operation,
+        json!({"section":"tombstones"}),
+        "tombstones",
+    );
+    assert!(
+        matches!(&state.blocks[0], Block::Table { total: Some(1), rows, .. }
+        if rows[0][1] == Value::text("region=east/part-00000.parquet"))
+    );
+}
+
+#[cfg(feature = "plugin-delta")]
+fn delta_value(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    let value = page(
+        hosted,
+        session,
+        operation,
+        json!({"subject":"metadata","entry":0}),
+        "value-metadata-0-value-0",
+    );
+    assert!(value.blocks.iter().any(|block| matches!(block,
+        Block::Code { text, .. } if text == "false"
+    )));
 }
 
 #[cfg(feature = "plugin-avro")]

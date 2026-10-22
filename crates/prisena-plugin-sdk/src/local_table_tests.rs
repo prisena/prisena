@@ -150,6 +150,87 @@ fn log() -> LocalSourceDirectory<'static> {
 }
 
 #[test]
+fn captured_witness_is_input_bound_and_zero_io_even_after_source_change_or_release() {
+    let fixture = Fixture::new();
+    fixture.write("log/a", b"original");
+    let rt = runtime();
+    let mut input = capture(&fixture, &rt, TableInputLimits::default());
+    let id = input
+        .observe_member(Path::new("log/a"), &mut || Ok(()))
+        .unwrap();
+    let original = input.member_witness(id).unwrap();
+    assert_eq!(original.length, 8);
+    let mut other = capture(&fixture, &runtime(), TableInputLimits::default());
+    let other_id = other
+        .observe_member(Path::new("log/a"), &mut || Ok(()))
+        .unwrap();
+    assert_eq!(
+        input.member_witness(other_id).unwrap_err().code,
+        "unknownTableMember"
+    );
+    let frozen = input.finish(&mut || Ok(())).unwrap();
+    let opens = fixture.opens.load(Ordering::Relaxed);
+    let lists = fixture.lists.load(Ordering::Relaxed);
+    fixture.write("log/a", b"changed length");
+    fixture.live.store(false, Ordering::Release);
+    assert_eq!(frozen.member_witness(id).unwrap(), original);
+    assert_eq!(
+        frozen.member_witness(other_id).unwrap_err().code,
+        "unknownTableMember"
+    );
+    assert_eq!(fixture.opens.load(Ordering::Relaxed), opens);
+    assert_eq!(fixture.lists.load(Ordering::Relaxed), lists);
+    assert_eq!(rt.progress().metadata_source_read_bytes, 0);
+}
+
+#[test]
+fn observed_witness_does_not_admit_replacement_or_canceled_capture() {
+    let fixture = Fixture::new();
+    fixture.write("log/a", b"original");
+    let rt = runtime();
+    let mut input = capture(&fixture, &rt, TableInputLimits::default());
+    let id = input
+        .observe_member(Path::new("log/a"), &mut || Ok(()))
+        .unwrap();
+    let original = input.member_witness(id).unwrap();
+    fixture.write("log/a", b"changed length");
+    assert_eq!(input.member_witness(id).unwrap(), original);
+    assert_eq!(
+        input
+            .capture_metadata(Path::new("log/a"), 100, &mut || Ok(()))
+            .unwrap_err()
+            .code,
+        "sourceChanged"
+    );
+    assert_eq!(
+        input.finish(&mut || Ok(())).err().unwrap().code,
+        "sourceChanged"
+    );
+    assert_eq!(rt.progress().metadata_source_read_bytes, 0);
+    assert_eq!(rt.progress().working_bytes, 0);
+    assert_eq!(rt.progress().outstanding_reservations, 0);
+
+    let rt = runtime();
+    let mut input = capture(&fixture, &rt, TableInputLimits::default());
+    let id = input
+        .observe_member(Path::new("log/a"), &mut || Ok(()))
+        .unwrap();
+    let original = input.member_witness(id).unwrap();
+    let expected = AdapterFailure::new("callerCanceled", "original-cancel");
+    assert_eq!(
+        input
+            .capture_metadata(Path::new("log/a"), 100, &mut || Err(expected.clone()))
+            .unwrap_err(),
+        expected
+    );
+    assert_eq!(input.member_witness(id).unwrap(), original);
+    assert_eq!(input.finish(&mut || Ok(())).err().unwrap(), expected);
+    assert_eq!(rt.progress().metadata_source_read_bytes, 0);
+    assert_eq!(rt.progress().working_bytes, 0);
+    assert_eq!(rt.progress().outstanding_reservations, 0);
+}
+
+#[test]
 fn immutable_metadata_whitelist_and_independent_retained_audit_seal() {
     let fixture = Fixture::new();
     fixture.write("log/0.json", b"{\"version\":0}");

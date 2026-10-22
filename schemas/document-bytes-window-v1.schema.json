@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
-  "description": "One window of a byte view, returned by the view's live read (`prisena-document-bytes-v1`): the view's bytes from `window ×` [`BYTE_WINDOW_BYTES`] as the source holds them now, all of them up to the window's size. `length` is the whole view's as the read found it, so the Workbench refuses a window of a view whose length changed.",
+  "description": "One window of a byte view, returned by its retained projection or live read (`prisena-document-bytes-v1`): the view's bytes from `window ×` [`BYTE_WINDOW_BYTES`] from captured bytes or the live source, all up to the window's size. `length` is the whole view's as the read found it, so the Workbench refuses a window of a view whose length changed.",
   "properties": {
     "hex": {
       "description": "The window's bytes in hexadecimal.",

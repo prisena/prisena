@@ -3,8 +3,8 @@
 This source-neutral crate owns the shared Page-header protocol and a separate
 Compact footer-shape/count preflight. It owns no path, descriptor, source grant,
 Job runtime, Session, DataFusion provider or presentation. The default feature
-set stays protocol-only; the optional physical helper below is not yet an
-application checkpoint or row route. [ADR-0192](../../docs/decisions/0192-share-bounded-parquet-protocol-primitives.md)
+set stays protocol-only; the optional physical helper below serves bounded
+Delta checkpoint metadata, not the later streaming table row route. [ADR-0192](../../docs/decisions/0192-share-bounded-parquet-protocol-primitives.md)
 refines ADR-0161's parser location while preserving its source and bounds.
 
 ## Existing Page-header protocol
@@ -96,9 +96,10 @@ same offsets. A later materializer handoff must reject unadmitted cases or use
 a reviewed checked implementation, rather than treating preflight success as
 its authority. No new upstream source patch is selected here.
 
-The current Header-only Parquet caller is unchanged in behavior. Delta's JSON
-metadata plugin remains JSON-only. The remaining checkpoint and row gates stay
-in [the migration ledger](../../docs/TABLE_FORMAT_PLUGIN_PLAN.md).
+The existing Header-only Parquet caller is unchanged in behavior. Delta's native
+metadata plugin also uses the optional checked physical reader below for its
+checkpoint replay. Remaining table-row gates and source-bound native acceptance
+stay in [the migration ledger](../../docs/TABLE_FORMAT_PLUGIN_PLAN.md).
 
 ```sh
 cargo test -p prisena-parquet-admission --locked
@@ -115,9 +116,10 @@ callback behavior, the process or RSS.
 ## Optional checked physical reader (P3b-2)
 
 The explicit physical Cargo feature adds physical::prepare,
-PreparedParquet::schema and PreparedParquet::visit_batches. No application
-plugin calls it yet. Checkpoint instance/sidecar closure, Delta replay and native
-Open remain P3b-3; table Preview/Query and provider adoption remain P4/P6.
+PreparedParquet::schema and PreparedParquet::visit_batches. The native Delta
+metadata adapter calls it through its pure leaf, which owns instance/sidecar
+closure and replay. Native acceptance is tracked separately in P3b-3b; table
+Preview/Query and provider adoption remain P4/P6.
 
 The caller supplies immutable bytes and a PhysicalControl over its current
 shared working ledger. A prepared object borrows those bytes and retains a
@@ -244,7 +246,8 @@ tested synchronous allocation accounting, not process memory. Stress cases
 include a small dictionary input expanding to 2 MiB of text and 512 flat
 dictionary columns whose decoders each have fixed internal storage.
 
-Run both modes: a default workspace check alone does not enable physical.
+Run both isolated feature modes. Native Delta enables physical in workspace
+checks; the helper default API must also be tested without that caller.
 
 ~~~sh
 cargo test -p prisena-parquet-admission --locked --no-default-features

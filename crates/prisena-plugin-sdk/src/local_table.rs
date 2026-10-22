@@ -558,6 +558,11 @@ impl TableInputCapture {
     pub fn metadata_bytes(&self, id: TableMemberId) -> Result<&Arc<[u8]>, AdapterFailure> {
         self.input.metadata_bytes(id)
     }
+    /// The descriptor's original observation, with no I/O or authority check.
+    /// It is not a fresh source verification; capture and finish own those fences.
+    pub fn member_witness(&self, id: TableMemberId) -> Result<LocalSourceWitness, AdapterFailure> {
+        self.input.member_witness(id)
+    }
     pub fn finish(mut self, check: Check<'_>) -> Result<FrozenTableInput, AdapterFailure> {
         self.attempt(|this| {
             this.check(check)?;
@@ -595,6 +600,11 @@ impl FrozenTableInput {
     }
     pub fn member_size(&self, id: TableMemberId) -> Result<u64, AdapterFailure> {
         Ok(self.members[self.index(id)?].witness.length)
+    }
+    /// Retained observation only, including after source changes or release.
+    /// IDs from another input never identify a member of this capture.
+    pub fn member_witness(&self, id: TableMemberId) -> Result<LocalSourceWitness, AdapterFailure> {
+        Ok(self.members[self.index(id)?].witness)
     }
     /// Retained artifact access is zero I/O, including after source change.
     pub fn metadata_bytes(&self, id: TableMemberId) -> Result<&Arc<[u8]>, AdapterFailure> {

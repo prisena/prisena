@@ -53,58 +53,82 @@ the Worker's catalog tests), not with extra repository plugins.
 
 Local read-only Delta Lake and Iceberg development plugins are approved under
 [ADR-0188](decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md).
-Delta has an intermediate JSON metadata implementation; checkpoint decoding,
-row execution and Iceberg remain incomplete. The
-[migration plan](TABLE_FORMAT_PLUGIN_PLAN.md) separates dependency and
-directory-authority prerequisites, adapter delivery and native acceptance.
+Delta has a bounded JSON/checkpoint metadata implementation; row execution
+and Iceberg remain incomplete. The [migration plan](TABLE_FORMAT_PLUGIN_PLAN.md)
+separates dependency/source-authority prerequisites, adapter delivery and
+source-bound native acceptance.
 
 The `delta` plugin accepts one native local table-root grant and recognizes
-only a literal `_delta_log` directory. It selects the latest Version observed
-in a complete bounded immediate log listing, then requires every JSON commit
-from 0 through that Version. Checkpoint filenames and `_last_checkpoint` are
-selection hints; this slice does not decode checkpoints. Missing required
-JSON history fails explicitly, including when a checkpoint is needed, and
-never opens an older Version as a fallback. The pure `prisena-delta` leaf
-replays Add/Remove identities (including declared DV identity), protocol,
-metadata and history. Unknown actions are refused; reader features, mapping,
-DV/CDF declarations and non-Parquet providers remain visible metadata with
-explicit row-admission limitations. Data files, DVs and CDF payloads are not read.
+only a literal `_delta_log` directory. A complete bounded immediate listing
+selects the fixed latest Version and a complete checkpoint instance at or
+below it, followed by every contiguous JSON tail commit. Without a base,
+every JSON commit from 0 through V is required. Classic Parquet V1/V2,
+complete multipart V1 and UUID V2 JSON/Parquet roots are supported within
+the checked physical subset. V2 uses complete inline file state or exact
+sidecars, never a mixture. No missing, malformed or incomplete selected
+recipe silently falls back to an older Version or another checkpoint.
+`_last_checkpoint` remains bounded Discovery evidence, not source authority.
 
-Its generic Document offers Overview, Schema, History, Files, file detail,
-Metadata and raw schema/log/statistics pages. Tables use 100-entry windows;
-Schema windows retain ancestor context. Raw text uses canonical UTF-8 windows
-of at most 16 KiB. Declared sizes, record statistics and timestamps are
-labelled as declarations; absent commit timestamps stay absent. The common
-table overview omits file size and source modification time and keeps the
-independent Session publication time. All five projection functions use only
-retained bytes and normalized evidence, including after source changes.
-The plugin has no Data Preview, Query, Generate or frontend module; selecting
-`delta-development.json` also selects Parquet for its ordinary capabilities.
+The pure `prisena-delta` leaf shares typed constructors and one reducer
+between JSON and checked Parquet actions. It retains active Add/Remove/DV
+identities, tombstones, signed application transactions and latest domain
+actions. Checkpoint state does not invent prior commits or the original Add
+Version. History contains only actual JSON tail commits. Protocol/features,
+mapping, DV/CDF declarations and non-Parquet providers remain visible metadata
+with explicit row-admission limitations; data-file, DV and CDF payloads are
+not read. Unknown non-null actions are refused. Unprojected known checkpoint
+fields remain explicitly named as unread rather than fabricated evidence.
 
-Open permits at most 1,024 immediate log entries (1,026 raw entries including
-`.`/`..`), 64 JSON commits, 1 MiB per commit and 8 MiB captured source bytes.
-Each action is at most 64 KiB; action count is 16,384. JSON admission permits
-262,144 nodes, depth 32, 8 MiB aggregate source string bytes and 64 Mi work
-steps. Embedded schema is at most 32 KiB, 512 nodes and depth 16; statistics
-JSON is at most 32 KiB; distinct references are at most 256. References must
-be unambiguous normal relative UTF-8 paths, at most 4,096 bytes and 32
-components, each at most 255 bytes. Absolute/foreign URLs, traversal, aliases
-and absolute DV references are refused before any corresponding member I/O.
-Admitted JSON trees are immutable so the engine-unified IndexMap layout keeps
-its fresh-deserialization capacity bound; default BTreeMap layouts are also
-checked. The leaf has separate cumulative retained and peak working policy allowances
-of 64 MiB each; these are not RSS measurements. A separate final semantic
-arena audit counts final capacities and BTree/JSON policy allowances. SDK
-raw input retention, final semantic retention and Session storage combine at
-one capture seal, within the tighter of 64 MiB and the Job/Worker retention
-headroom. See the [leaf guide](../crates/prisena-delta/README.md) for details.
+Its generic Document offers Overview, Schema, History, Files/file detail,
+Metadata, checkpoint/member facts and captured Bytes, retained state and
+bounded original JSON/decoded-string windows. Tables use 100-entry windows;
+Schema retains ancestor context. Text windows are at most 16 KiB; original
+binary members use the standard fixed 16 KiB Bytes grid under ADR-0193.
+Declared sizes/statistics/timestamps remain declarations; absent commit
+timestamps and original checkpoint Add versions stay absent. Raw Parquet is
+never serialized into purported source JSON. Long map names/values and domain
+configuration have full decoded-value windows. The common overview omits
+file size/source modification time and retains its own publication time.
+All projection functions read only retained bytes/evidence, including after
+source changes. Worker-minted log identities in private raw/Bytes requests use
+canonical decimal strings, preserving every admitted Version across WebView
+JSON. Rust also accepts legacy safe numeric identities but refuses unsafe
+numeric requests rather than resolving a potentially rounded log. Decoded or
+escaped value Code is decoder-native evidence; original log/member text and
+bytes keep source-artifact provenance. State catalogs and complete values
+preserve null/string types, including a literal string named null. The plugin has no Data Preview, Query, Generate or frontend
+module; `delta-development.json` also selects ordinary Parquet capabilities.
+
+Open permits at most 1,024 immediate log entries (1,026 raw including dots),
+64 actual JSON tail commits, 32 checkpoint parts, 32 sidecars and 128 captured
+metadata members. Each commit/checkpoint member is at most 1 MiB; all captured
+source bytes total 8 MiB. JSON actions are at most 64 KiB; the shared action
+count is 16,384. JSON admission permits 262,144 nodes, depth 32, 8 MiB aggregate
+source string bytes and 64 Mi work steps. Embedded schema is at most 32 KiB,
+512 nodes/depth 16; stats JSON is at most 32 KiB; distinct references at most
+256. Normal relative UTF-8 paths are at most 4,096 bytes/32 components, each
+at most 255 bytes. URLs, traversal, aliases and foreign/absolute references
+are refused before corresponding member I/O. Sidecar paths resolve only
+below `_delta_log/_sidecars`; declared size is checked against the held input.
+The [physical guide](../crates/prisena-parquet-admission/README.md) owns supported
+codecs/types/encodings and complete footer/Page/Arrow admission limits.
+
+Immutable admitted JSON preserves fresh-deserialization capacity bounds for
+the engine-unified IndexMap graph; the default BTreeMap graph is also checked.
+One leaf ledger joins retained source/semantic ownership and live physical/
+lexical permits, with 64 MiB retained/working policy ceilings. Native input
+scratch and Document encoding use separate lifetimes inside the existing
+8 MiB transient allowance; there is one 64 MiB semantic working reservation.
+These are conservative component accounts, not RSS measurements. Independent
+SDK raw/final semantic/Session audits combine at one capture seal within the
+tighter of 64 MiB and Job/Worker retention headroom.
 
 The SDK freezes descriptor-backed inputs. The log listing and checkpoint hint
 are discovery observations: all must still match at Open publication, but
-future commits/hint changes do not move a published Version. Selected JSON
+future commits/hint changes do not move a published Version. Selected JSON/checkpoint/sidecar
 members are required observations, retained by descriptor and exact bytes.
-Source Revision hashes the real root/log-directory identity, selected Version,
-member witnesses and bytes; it uses neither an acquisition ID nor a clock.
+Source Revision hashes root label/log-directory identity, selected Version,
+recipe topology/order/roles/part/encoding, member witnesses and bytes; it uses neither an acquisition ID nor a clock.
 No permanent Open Job context/deadline is retained. Retained projections do
 no I/O; later source operations must use their own Job runtime and verify the
 frozen required members. These input facilities alone do not admit row scans.
@@ -787,7 +811,7 @@ without decoding them (it checks only that a JSON payload is JSON).
 | Outline listing | the retained projection an outline node's `more` names | JSON `prisena-document-outline-v1`: at most 1,024 child nodes and an optional `more` |
 | Custom block account | a retained projection the producer's renderer names | the plugin's private JSON, decoded only by that renderer |
 | Rows window | the live read a `rows` block or link names, requested as `{request, offset, limit}` (limit 1–100) | tabular frame with header `prisena-document-rows-v1` |
-| Byte window | the live read a `bytes` block's view names, requested as `{request, window}`: the view's own request object and a window ordinal of the fixed 16 KiB grid, never an offset ([ADR-0178](decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md)) | JSON `prisena-document-bytes-v1`: the window, the view's length as the read found it, and exactly that window's bytes in hexadecimal |
+| Byte window | the producer's retained projection or live read a `bytes` block's view names, requested as `{request, window}`: the view's own request object and a window ordinal of the fixed 16 KiB grid, never an offset ([ADR-0178](decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md)) | JSON `prisena-document-bytes-v1`: the window, the view's length as the read found it, and exactly that window's bytes in hexadecimal |
 | Query Run | the shared executor | tabular frame with header `prisena-query-run-result-v3` |
 | Run Evidence segment | a Query adapter, through its Job context's evidence writer: every started Query stages one, unless the Worker's staged evidence admits nothing of it | NDJSON records `prisena-run-evidence-v1` ([the record contract](#query-plan-evidence-and-shortfalls)), fetched in 1 MiB chunks after the Results ([Results and acknowledgement](#results-and-acknowledgement)) |
 
@@ -1060,7 +1084,7 @@ admission and links to listed pages.
 | `OutlineNode` | `id`, `label`, optional `icon`, then `pageId` (a listed page) or `deferredPage` (a `PageDescriptor`), never both, or neither for a grouping node (a lazily listed node never names `pageId`); optional `count`, `children` and `more` (a retained projection listing further children) |
 | `Page` | `id`, `title`, optional `icon`, `breadcrumbs` (outermost first, ending with its own crumb; each a `label` and an optional `icon` naming its level, so a crumb whose page the Session has not opened still draws that level), optional `tags` (at most 4 scalar values drawn on the page's subject bar beside its title, such as a physical Page's marked kind), optional `kind` (what the page is about, the subject bar's eyebrow, such as `Row group`), optional `actions` (at most 4 `link` values, the reads the page offers from its subject bar, such as Preview data), then `blocks` or a `load` operation that projects the whole page later; a page with `blocks` may name a `detail` operation, its detail read ([ADR-0160](decisions/0160-read-a-pages-detail-when-it-opens.md)): a live read returning the same page whole, completed with what only the source holds, which names no `detail` of its own |
 | `PageDescriptor` | A page the document does not list: `id`, `title`, optional `icon` and `kind`, `breadcrumbs` (as a page's) and its `load` operation (retained projection or live read) |
-| `Block`, tagged `type` | `keyValues` (rows of `label`, `value`, optional `icon`, optional `rank` — `lead`, the reading a reader reaches for first, or `trace`, one reached for only when something looks wrong — and a detail line: `detail`, words as written, or `detailParts`, never both: parts tagged `kind` — `text` words, `number`, `bytes`, `duration` or `compressionRatio` readings the Workbench formats — joined with nothing between them, such as Parquet's `of <bytes> uncompressed · <compressionRatio>`, the ratio drawn beside its band; optional `layout`: `facts`, the default, `metrics`, `flow`: at most 16 rows as the stages of one path, each label a caption over its value, arrows between them, each `detail` a line under the path, or `bars` and `series`, the page's picture ([ADR-0177](decisions/0177-open-every-layer-page-with-figures-a-picture-then-details.md)): at least one row, each value a `number` or `bytes` count of one kind that is never negative, or `absent`, its `of` the whole its bar is drawn against, drawn on the page and never by a Tool; only a row of these two layouts may name a `link`, its bar's way in); `table` (typed columns, each with an optional `tone` — `metadata`, `encoded` or `derived` — tinting it as metadata, encoded or derived, or instead an optional `level`, the id of one of the plugin's declared `levels`, tinting it in that level's palette slot; rows, and optional `offset`/`total`, `more`/`previous` operations for the next or previous window; each column is its own cell, in the order `columns` lists them, the row's way in first ([ADR-0175](decisions/0175-state-each-reading-once-and-rule-one-line-listings.md)), and a table that names column `groups` is refused); `treeTable` (a table whose rows nest: typed columns, rows of `id`, optional `parentId`, `depth`, one cell per column, optional `link` and `icon`, listed in tree order — a parent before its children, a root at depth 1, a child at its parent's depth plus one, ids unique; `expanded`: `{kind: "all"}`, `{kind: "depth", depth}` or `{kind: "none"}`; `filterable`; optional `total` and `more`); `tree` (nodes of `label`, optional `icon` and `value`, `children`); `code` (`language`, text); `bytes` (a subject's bytes, browsed whole ([ADR-0178](decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md)), at most one to a page: 1–4 `views` of the same subject, such as as stored and decompressed, each its `label`, `offsetLabel` (what its own offsets count, such as `Page offset`), `length`, optional `fileOffset` (the source position of its first byte, only for the source's own bytes in order), at most 16 `ranges` — each a `label`, `offset`, `length` and `tone`: `header`, `structure`, `presence`, `values`, `dictionary` or `opaque`, and at most 8 `facts`, each a `label` and a scalar or absent `value` stating what the producer decoded the whole range to — in order, apart and inside it, optional `fields` — at most 64 fields of a structure the producer's decoder read from the view, each a `label`, `depth` (1–8), `offset`, `length` (at least one byte) and, when it holds one, a scalar `value`, at exactly the bytes the decoder consumed, in order, apart and each inside one range, never a decoded value's share of a stream — and then either its `firstWindow` (hexadecimal of its first window of the fixed 16 KiB grid, exactly that window) beside a `read`, the live read returning any other window, or all of itself in `firstWindow`, or an `unavailable` reason with no bytes and no read); `badges` (tone `neutral`, `info`, `success`, `warning`, `danger`); `warnings` (with an optional `scope`, the read that produced them, which makes them the page's boundary account); `rows` (an operation and optional `columnsHint`); `custom` (`kind`, bounded payload, and an optional `fallback` of at most 8 `keyValues`, `table`, `tree`, `code`, `bytes`, `badges` or `warnings` blocks that name no Tool, drawn in its place when no renderer draws it or the renderer fails; their links follow the page's link rules). Every block may name the `icon` of its card, its `tone` when not its icon's level's (`file`, `data`, `schema`) and its `provenance` when not its kind's default (`decoderNative`, `observedRead`, `sourceArtifact`) |
+| `Block`, tagged `type` | `keyValues` (rows of `label`, `value`, optional `icon`, optional `rank` — `lead`, the reading a reader reaches for first, or `trace`, one reached for only when something looks wrong — and a detail line: `detail`, words as written, or `detailParts`, never both: parts tagged `kind` — `text` words, `number`, `bytes`, `duration` or `compressionRatio` readings the Workbench formats — joined with nothing between them, such as Parquet's `of <bytes> uncompressed · <compressionRatio>`, the ratio drawn beside its band; optional `layout`: `facts`, the default, `metrics`, `flow`: at most 16 rows as the stages of one path, each label a caption over its value, arrows between them, each `detail` a line under the path, or `bars` and `series`, the page's picture ([ADR-0177](decisions/0177-open-every-layer-page-with-figures-a-picture-then-details.md)): at least one row, each value a `number` or `bytes` count of one kind that is never negative, or `absent`, its `of` the whole its bar is drawn against, drawn on the page and never by a Tool; only a row of these two layouts may name a `link`, its bar's way in); `table` (typed columns, each with an optional `tone` — `metadata`, `encoded` or `derived` — tinting it as metadata, encoded or derived, or instead an optional `level`, the id of one of the plugin's declared `levels`, tinting it in that level's palette slot; rows, and optional `offset`/`total`, `more`/`previous` operations for the next or previous window; each column is its own cell, in the order `columns` lists them, the row's way in first ([ADR-0175](decisions/0175-state-each-reading-once-and-rule-one-line-listings.md)), and a table that names column `groups` is refused); `treeTable` (a table whose rows nest: typed columns, rows of `id`, optional `parentId`, `depth`, one cell per column, optional `link` and `icon`, listed in tree order — a parent before its children, a root at depth 1, a child at its parent's depth plus one, ids unique; `expanded`: `{kind: "all"}`, `{kind: "depth", depth}` or `{kind: "none"}`; `filterable`; optional `total` and `more`); `tree` (nodes of `label`, optional `icon` and `value`, `children`); `code` (`language`, text); `bytes` (a subject's bytes, browsed whole ([ADR-0178](decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md)), at most one to a page: 1–4 `views` of the same subject, such as as stored and decompressed, each its `label`, `offsetLabel` (what its own offsets count, such as `Page offset`), `length`, optional `fileOffset` (the source position of its first byte, only for the source's own bytes in order), at most 16 `ranges` — each a `label`, `offset`, `length` and `tone`: `header`, `structure`, `presence`, `values`, `dictionary` or `opaque`, and at most 8 `facts`, each a `label` and a scalar or absent `value` stating what the producer decoded the whole range to — in order, apart and inside it, optional `fields` — at most 64 fields of a structure the producer's decoder read from the view, each a `label`, `depth` (1–8), `offset`, `length` (at least one byte) and, when it holds one, a scalar `value`, at exactly the bytes the decoder consumed, in order, apart and each inside one range, never a decoded value's share of a stream — and then either its `firstWindow` (hexadecimal of its first window of the fixed 16 KiB grid, exactly that window) beside a `read`, the producer's declared retained projection or live read returning any other window, or all of itself in `firstWindow`, or an `unavailable` reason with no bytes and no read); `badges` (tone `neutral`, `info`, `success`, `warning`, `danger`); `warnings` (with an optional `scope`, the read that produced them, which makes them the page's boundary account); `rows` (an operation and optional `columnsHint`); `custom` (`kind`, bounded payload, and an optional `fallback` of at most 8 `keyValues`, `table`, `tree`, `code`, `bytes`, `badges` or `warnings` blocks that name no Tool, drawn in its place when no renderer draws it or the renderer fails; their links follow the page's link rules). Every block may name the `icon` of its card, its `tone` when not its icon's level's (`file`, `data`, `schema`) and its `provenance` when not its kind's default (`decoderNative`, `observedRead`, `sourceArtifact`) |
 | Block `tool` | Where it appears instead of its page ([ADR-0156](decisions/0156-draw-inspection-documents-as-a-spec-sheet.md), [ADR-0158](decisions/0158-state-the-routed-subjects-properties-in-a-balanced-list.md)): `properties` (the Properties Tool, which states the page's own facts about its subject — the landing page's are the target's; any page's `keyValues`, `badges` and `warnings` blocks may name it, no other kind), `preview` (the Preview Tool; default for `rows`), `physical` (the Physical entries Tool) or `none` (the page; default for every other block). Only `rows` blocks admit `preview`, and they admit only `preview` and `none`; a page holds at most one `preview` block |
 | `Value`, tagged `kind` | `text` (optional `mark`), `number` and `bytes` (each with an optional `of`, the whole it is a part of, which the Workbench draws as a share), `duration`, `timestamp`, `boolean`, `path`, `revision`; `coverage` (a share from 0 to 1, a bar and its percentage); `status` (a `label` and `tone`: `positive` or `warning` draw a tag, `neutral` the plain words); `code` (a literal of the source, verbatim in the monospace face, with an optional `note` saying where it comes from); `hex` (stored bytes, at most 1,024, with an optional byte `tone`); `type` (a data type label, its `family` and its `layer`, `physical` or `logical`, which the tag's shape tells apart); `link` (label, a target: `page` by id, `deferredPage` by descriptor, `rows` by operation, and an optional `icon` or `mark`, never both); `compressionRatio` (uncompressed over stored bytes, finite and not negative, read as a factor, `3.21×`, beside its observational band: below one, low, moderate, elevated, high); `sortOrder` (1–16 `keys`, most significant first, each a `column` label, a `direction` — `ascending` or `descending` — and an optional `nulls` — `first` or `last` — drawn as the column beside its direction and null-placement marks, the SQL notation its accessible name); `list` (1–16 scalar `items`, each drawn as itself — a text beside its own mark — and never a list, link, sort order or absent value; an optional `joint`: `flow`, each item becoming the next with an arrow between them, or `dot`, one summary); `absent` with the reason it is not stated |
 | `OperationRef` | `functionId`, one of the plugin's own `<formatId>.<name>` Functions, and a private `request` object |
@@ -1465,6 +1489,13 @@ Runs, Documents and Arrow tables, never a format's pages:
   where the reader was is kept per page for the Tab.
   A `hex` value is its bytes on one line in its range's tone. A `flow` card draws its stages, each a caption over its
   value, arrows between them, and the stages' details under the path.
+  [ADR-0193](decisions/0193-allow-retained-byte-window-projections.md) permits
+  a view's declared read to be a retained projection or live read. Retained
+  windows use one framed projection with no source I/O; live windows keep
+  the Job/result protocol. Both use the same fixed-window schema and
+  coherence checks, owning Tab/Session and producing Worker epoch. Captured
+  member bytes survive later source changes as retained evidence.
+
 - Navigation projects a page only when its `load` is a retained projection. A
   live read runs only from an explicit reader action (the link that opens the
   page, its Read, a Read rows action, browsing a `bytes` block to a window),
@@ -1476,7 +1507,8 @@ Runs, Documents and Arrow tables, never a format's pages:
   and a link to an undelivered live page) is then drawn
   disabled with "Waits for the running Query on this Session", on the page
   and in the Preview Tool, while retained projections still run; a `bytes`
-  block reads no window and says the same under rows it has not read. A read that
+  block with a live read reads no new window and says the same under rows it
+  has not read; retained byte projections continue. A read that
   still arrives is refused without a native call and never dropped: its
   block, page or Preview window records the typed refusal (`queryRunning`)
   and says it was not read, and a custom renderer's `rows` read rejects with

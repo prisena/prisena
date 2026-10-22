@@ -5,18 +5,19 @@ interfaces are still experimental.
 
 ## Unreleased
 
-- Add an optional pure Delta checkpoint state path through the checked Parquet
-  helper: exact instances and sidecars, shared JSON/typed-action reconciliation,
-  real Version/member origins and one temporary/semantic memory account.
-  The native plugin continues to use JSON-only Open; checkpoint source closure,
-  Documents and native acceptance remain the next migration slice.
-
+- Connect bounded Delta checkpoint/base-plus-tail replay to native metadata
+  Open: exact checkpoint/sidecar source closure, complete recipe Revision,
+  checkpoint/member facts and Bytes, retained tombstones/transactions/domain
+  actions and complete decoded-value windows. Captured Bytes use declared
+  retained projections under ADR-0193; source-backed byte reads retain their
+  existing Job/lifecycle rules. Data-file Preview/SQL and Iceberg remain later
+  stages; default builds remain Parquet.
 
 - Add an opt-in checked physical Parquet memory reader for table checkpoint
   prerequisites: resource admission before constructors, strict Page/payload
   preflight and Map/Struct alignment before Arrow batches. Supported codecs,
-  types and limits are explicit; no application plugin calls it yet. The
-  default Parquet product and Delta JSON-only scope stay unchanged.
+  types and limits are explicit. Native Delta uses it for metadata checkpoints;
+  the default Parquet product stays unchanged.
 
 - Share the existing bounded Parquet Page-header protocol and add a separate
   zero-tree Compact footer-shape/count preflight as checkpoint prerequisites
@@ -27,8 +28,8 @@ interfaces are still experimental.
   directory/Inspection Document path. A complete bounded JSON history from
   Version 0 produces Version-bound Overview, Schema, History, Files, Metadata
   and raw JSON pages. Directory discovery and selected member witnesses have
-  separate roles; retained pages read no source. Checkpoint decoding, Preview,
-  SQL and Iceberg remain migration stages. Default builds remain Parquet.
+  separate roles; retained pages read no source. Checkpoint metadata extends this initial delivery; Preview, SQL and Iceberg
+  remain migration stages. Default builds remain Parquet.
 
 - Share bounded JSON preflight through `prisena-json`, with Avro writer-schema
   capture as its first caller (ADR-0191). Format semantics and the checked

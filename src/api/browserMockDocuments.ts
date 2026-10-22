@@ -133,7 +133,7 @@ export function replayDocumentRows(
 
 /**
  * Replay a byte window the Worker actually returned. A retained page may
- * defer its first window to a live read; those replies are recorded beside
+ * defer its first window to its declared read; those replies are recorded beside
  * projections using the exact framed request. An unrecorded window fails.
  */
 export async function browserMockDocumentBytes(

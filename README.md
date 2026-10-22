@@ -108,7 +108,7 @@ capabilities from native acceptance. The default product remains Parquet.
 | CSV (`.csv`, `.tsv`) | Development configuration only: Open under `csv-standard-v1`, Overview, Schema and sample rows pages, and SQL; no generation |
 | ORC (`.orc`) | `orc-development.json`: bounded local inspection, Schema, Stripe/Column/Stream pages, Row Index/Bloom details, raw Stream Bytes, Preview and read-only SQL through the checked reader; no generation or remote reading |
 | Avro OCF (`.avro`) | `avro-development.json`: bounded Header, Writer Schema and Data Block inspection, stored/decoded Block Bytes, Preview and read-only SQL; local only, no generation |
-| Delta Lake (local table directory) | `delta-development.json`: bounded complete JSON commit replay from Version 0, Overview, Schema, History, Files, Metadata and raw JSON; metadata only. Checkpoint decoding, Preview and SQL remain migration stages |
+| Delta Lake (local table directory) | `delta-development.json`: bounded JSON or complete checked checkpoint/base-plus-tail replay; Overview, Schema, History, Files, Metadata, checkpoint members/Bytes and retained state; metadata only. Preview and SQL remain migration stages |
 
 Five plugins are declared under `plugins/formats/`: the default `parquet`
 plugin (all five capabilities) and development `csv`, `orc`, `avro` and `delta` plugins.
@@ -130,7 +130,7 @@ For the intermediate Delta metadata plugin, use
 `PRISENA_BUILD_CONFIG=build-configs/delta-development.json bun run dev` and
 choose **Delta Lake table** on Start. The
 [table migration ledger](docs/TABLE_FORMAT_PLUGIN_PLAN.md) separates delivered
-metadata from remaining checkpoint, row and Iceberg work and native verification.
+metadata from remaining row and Iceberg work; it records native checkpoint verification separately.
 
 ## Requirements
 

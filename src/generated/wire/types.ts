@@ -2251,7 +2251,7 @@ export interface DocumentByteView {
      */
     readonly ranges?: readonly DocumentByteSegment[];
     /**
-     * The live read that returns one window of the view, asked for as a [`DocumentBytesRequestV1`].
+     * The producer-owned retained projection or live read (ADR-0193) that returns one window, requested as a [`DocumentBytesRequestV1`].
      */
     readonly read?: DocumentOperationRef;
     /**
@@ -2260,7 +2260,7 @@ export interface DocumentByteView {
     readonly unavailable?: string;
 }
 /**
- * The request a byte view's live read receives (ADR-0178): the view's own request object and which of its windows the Workbench asks for. The window is one of the producer's own grid over the view, never a source offset or a byte range; the producer refuses one the view does not have.
+ * A byte view's retained projection or live read receives its own request object and a window ordinal (ADR-0193). The window is one of the producer's own grid over the view, never a source offset or a byte range; the producer refuses one the view does not have.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "DocumentBytesRequestV1".
@@ -2275,7 +2275,7 @@ export interface DocumentBytesRequestV1 {
     readonly window: number;
 }
 /**
- * One window of a byte view, returned by the view's live read (`prisena-document-bytes-v1`): the view's bytes from `window ×` [`BYTE_WINDOW_BYTES`] as the source holds them now, all of them up to the window's size. `length` is the whole view's as the read found it, so the Workbench refuses a window of a view whose length changed.
+ * One window of a byte view, returned by its retained projection or live read (`prisena-document-bytes-v1`): the view's bytes from `window ×` [`BYTE_WINDOW_BYTES`] from captured bytes or the live source, all up to the window's size. `length` is the whole view's as the read found it, so the Workbench refuses a window of a view whose length changed.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "DocumentBytesWindowV1".

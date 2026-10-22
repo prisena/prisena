@@ -639,8 +639,8 @@ export function createInspectionSessionIO({
 
   /**
    * One window of a `bytes` block's view (ADR-0178), as the reader browses
-   * to it: a live read of the view's own operation, refused while the
-   * Session's Query holds its lane and never once the Session is lost. The
+   * to it: the producer's retained projection or live read. Only live reads
+   * wait for the Session's Query; neither reads after Session loss. The
    * block keeps the windows it holds; nothing here enters the Workbench's
    * state.
    */
@@ -655,7 +655,10 @@ export function createInspectionSessionIO({
     if (!scope || !fileTabOf(sessionId, tabId) || operation === undefined || !requestable(scope, operation)) {
       throw new Error("This Session cannot read those bytes now");
     }
-    if (queryRunning(sessionId)) throw new DocumentReadRefusedError("queryRunning");
+    if (queryRunning(sessionId)
+      && documentOperationClass(scope.capabilities, operation.functionId) !== "retainedProjection") {
+      throw new DocumentReadRefusedError("queryRunning");
+    }
     if (!Number.isSafeInteger(window) || window < 0 || window >= byteWindowCount(view.length)) {
       throw new Error("A byte window is one of its view's own windows");
     }

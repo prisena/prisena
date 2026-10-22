@@ -1,0 +1,515 @@
+//! Snapshot state declarations, with real action origins and bounded value catalogs.
+use super::*;
+use serde::Deserialize;
+
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum StateSection {
+    #[default]
+    Tombstones,
+    Transactions,
+    Domains,
+    FileFields,
+}
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct StateRequest {
+    #[serde(default)]
+    pub section: StateSection,
+    #[serde(default)]
+    pub offset: u32,
+    #[serde(default)]
+    pub entry: Option<u32>,
+}
+fn section_name(section: StateSection) -> &'static str {
+    match section {
+        StateSection::Tombstones => "tombstones",
+        StateSection::Transactions => "transactions",
+        StateSection::Domains => "domains",
+        StateSection::FileFields => "fileFields",
+    }
+}
+fn descriptor(section: StateSection, entry: u32) -> PageDescriptor {
+    let (id, title) = match section {
+        StateSection::Tombstones => (format!("tombstone-{entry}"), format!("Tombstone #{entry}")),
+        StateSection::Transactions => (
+            format!("transaction-{entry}"),
+            format!("Transaction #{entry}"),
+        ),
+        StateSection::Domains => (format!("domain-{entry}"), format!("Domain #{entry}")),
+        StateSection::FileFields => (
+            format!("file-fields-{entry}"),
+            format!("File #{entry} declared values"),
+        ),
+    };
+    super::descriptor(
+        id,
+        title,
+        FILE,
+        "state",
+        json!({"section":section_name(section),"entry":entry}),
+    )
+}
+pub(super) fn file_fields_link(file: u32) -> Value {
+    link(descriptor(StateSection::FileFields, file))
+}
+pub(crate) fn state(i: &DeltaInspection, request: StateRequest) -> Result<Page, AdapterFailure> {
+    match (request.section, request.entry) {
+        (StateSection::Tombstones, None) => tombstones(i, request.offset),
+        (StateSection::Transactions, None) => transactions(i, request.offset),
+        (StateSection::Domains, None) => domains(i, request.offset),
+        (StateSection::Tombstones, Some(entry)) => tombstone(i, entry, request.offset),
+        (StateSection::Transactions, Some(entry)) if request.offset == 0 => transaction(i, entry),
+        (StateSection::Domains, Some(entry)) if request.offset == 0 => domain(i, entry),
+        (StateSection::FileFields, Some(entry)) => file_fields(i, entry, request.offset),
+        _ => Err(failure("delta-state-request")),
+    }
+}
+fn state_table(
+    title: &str,
+    columns: Vec<TableColumn>,
+    rows: Vec<Vec<Value>>,
+    offset: usize,
+    total: usize,
+    section: StateSection,
+    entry: Option<u32>,
+) -> Block {
+    let mut block = table(title, columns, rows, offset, total, "state");
+    if let Block::Table {
+        rows,
+        more,
+        previous,
+        ..
+    } = &mut block
+    {
+        let next = offset + rows.len();
+        *more = (next < total).then(|| {
+            operation(
+                "state",
+                json!({"section":section_name(section),"entry":entry,"offset":next}),
+            )
+        });
+        *previous=(offset>0).then(||operation("state",json!({"section":section_name(section),"entry":entry,"offset":offset.saturating_sub(WINDOW)})));
+    }
+    block
+}
+fn tombstones(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFailure> {
+    let offset = start(offset, i.tombstones.len(), "delta-tombstones")?;
+    let rows = i
+        .tombstones
+        .iter()
+        .enumerate()
+        .skip(offset)
+        .take(WINDOW)
+        .map(|(n, t)| {
+            vec![
+                link(descriptor(StateSection::Tombstones, n as u32)),
+                cell(&t.relative_path),
+                timestamp(t.deletion_timestamp),
+                t.data_change
+                    .map_or_else(|| Value::absent("not declared"), Value::boolean),
+                t.size
+                    .map_or_else(|| Value::absent("not declared"), byte_cell),
+                Value::boolean(t.deletion_vector.is_some()),
+                checkpoint::origin(&t.origin),
+            ]
+        })
+        .collect();
+    Ok(page(
+        "tombstones",
+        "Tombstones",
+        FILE,
+        vec![
+            state_table(
+                "Retained Remove declarations",
+                vec![
+                    column("entry", "Tombstone", ValueKind::Link),
+                    column("path", "Decoded relative reference", ValueKind::Text),
+                    column(
+                        "timestamp",
+                        "Declared deletion timestamp",
+                        ValueKind::Timestamp,
+                    ),
+                    column("change", "dataChange", ValueKind::Boolean),
+                    column("size", "Declared file bytes", ValueKind::Bytes),
+                    column("dv", "DV declaration", ValueKind::Boolean),
+                    column("origin", "Action origin", ValueKind::Link),
+                ],
+                rows,
+                offset,
+                i.tombstones.len(),
+                StateSection::Tombstones,
+                None,
+            ),
+            warning(
+                "These retained Remove declarations are tombstone state. They are not historical commit occurrences or proof that a physical file was deleted. A checkpoint origin establishes no original removal commit or filesystem time.",
+                "Tombstone scope",
+            ),
+        ],
+    ))
+}
+fn transactions(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFailure> {
+    let offset = start(offset, i.transactions.len(), "delta-transactions")?;
+    let rows = i
+        .transactions
+        .iter()
+        .enumerate()
+        .skip(offset)
+        .take(WINDOW)
+        .map(|(n, t)| {
+            vec![
+                link(descriptor(StateSection::Transactions, n as u32)),
+                cell(&t.app_id),
+                Value::text(t.version.to_string()),
+                timestamp(t.last_updated),
+                checkpoint::origin(&t.origin),
+            ]
+        })
+        .collect();
+    Ok(page(
+        "transactions",
+        "Transactions",
+        FILE,
+        vec![
+            state_table(
+                "Latest application transactions",
+                vec![
+                    column("entry", "Transaction", ValueKind::Link),
+                    column("app", "Application ID", ValueKind::Text),
+                    column("version", "Signed application version", ValueKind::Text),
+                    column("updated", "Declared last updated", ValueKind::Timestamp),
+                    column("origin", "Action origin", ValueKind::Link),
+                ],
+                rows,
+                offset,
+                i.transactions.len(),
+                StateSection::Transactions,
+                None,
+            ),
+            warning(
+                "Application transaction versions are signed declarations independent of table Versions. The latest observed action for an application wins chronologically; its value need not increase.",
+                "Transaction scope",
+            ),
+        ],
+    ))
+}
+fn domains(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFailure> {
+    let offset = start(offset, i.domains.len(), "delta-domains")?;
+    let rows = i
+        .domains
+        .iter()
+        .enumerate()
+        .skip(offset)
+        .take(WINDOW)
+        .map(|(n, d)| {
+            vec![
+                link(descriptor(StateSection::Domains, n as u32)),
+                cell(&d.domain),
+                Value::boolean(d.removed),
+                link(value::descriptor(
+                    value::ValueRequest::DomainConfiguration {
+                        entry: n as u32,
+                        part: value::TextPart::Value,
+                        offset: 0,
+                    },
+                )),
+                checkpoint::origin(&d.origin),
+            ]
+        })
+        .collect();
+    Ok(page(
+        "domains",
+        "Domain actions",
+        FILE,
+        vec![
+            state_table(
+                "Latest domain actions",
+                vec![
+                    column("entry", "Domain action", ValueKind::Link),
+                    column("domain", "Domain", ValueKind::Text),
+                    column("removed", "Removed", ValueKind::Boolean),
+                    column("configuration", "Complete configuration", ValueKind::Link),
+                    column("origin", "Action origin", ValueKind::Link),
+                ],
+                rows,
+                offset,
+                i.domains.len(),
+                StateSection::Domains,
+                None,
+            ),
+            warning(
+                "This catalog retains the latest domainMetadata action per domain, including removals in the JSON tail. A removed domain is not active domain state; the configuration is a declared string, not interpreted configuration.",
+                "Domain scope",
+            ),
+        ],
+    ))
+}
+fn transaction(i: &DeltaInspection, entry: u32) -> Result<Page, AdapterFailure> {
+    let t = i
+        .transactions
+        .get(entry as usize)
+        .ok_or_else(|| failure("delta-transaction"))?;
+    let d = descriptor(StateSection::Transactions, entry);
+    let mut p = page(
+        d.id,
+        d.title,
+        FILE,
+        vec![properties(
+            "Declared transaction",
+            vec![
+                key("Application ID", cell(&t.app_id)),
+                key(
+                    "Signed application version",
+                    Value::text(t.version.to_string()),
+                ),
+                key("Declared last updated", timestamp(t.last_updated)),
+                key("Action origin", checkpoint::origin(&t.origin)),
+            ],
+            BlockProvenance::SourceArtifact,
+        )],
+    );
+    p.actions.push(link(value::descriptor(
+        value::ValueRequest::TransactionAppId { entry, offset: 0 },
+    )));
+    p.actions.push(checkpoint::origin(&t.origin));
+    Ok(p)
+}
+fn domain(i: &DeltaInspection, entry: u32) -> Result<Page, AdapterFailure> {
+    let d = i
+        .domains
+        .get(entry as usize)
+        .ok_or_else(|| failure("delta-domain"))?;
+    let descriptor = descriptor(StateSection::Domains, entry);
+    let mut p = page(
+        descriptor.id,
+        descriptor.title,
+        FILE,
+        vec![
+            properties(
+                "Declared domain action",
+                vec![
+                    key("Domain", cell(&d.domain)),
+                    key("Removed", Value::boolean(d.removed)),
+                    key(
+                        "Configuration bytes",
+                        byte_value(d.configuration.len() as u64),
+                    ),
+                    key("Action origin", checkpoint::origin(&d.origin)),
+                ],
+                BlockProvenance::SourceArtifact,
+            ),
+            warning(
+                "Removed is the actual latest action flag. Retaining this action does not treat a removed domain as active. Configuration and domain names are available whole as decoded text.",
+                "Domain scope",
+            ),
+        ],
+    );
+    p.actions.push(link(value::descriptor(
+        value::ValueRequest::DomainConfiguration {
+            entry,
+            part: value::TextPart::Value,
+            offset: 0,
+        },
+    )));
+    p.actions.push(checkpoint::origin(&d.origin));
+    Ok(p)
+}
+fn declared_values(
+    partitions: &std::collections::BTreeMap<String, Option<String>>,
+    tags: &std::collections::BTreeMap<String, Option<String>>,
+    offset: usize,
+    mut request: impl FnMut(bool, u32) -> value::ValueRequest,
+) -> Vec<Vec<Value>> {
+    partitions
+        .iter()
+        .map(|(n, v)| ("Partition", n, v))
+        .chain(tags.iter().map(|(n, v)| ("Tag", n, v)))
+        .enumerate()
+        .skip(offset)
+        .take(WINDOW)
+        .map(|(n, (section, name, text))| {
+            let tag = n >= partitions.len();
+            let item = if tag { n - partitions.len() } else { n };
+            vec![
+                link(value::descriptor(request(tag, item as u32))),
+                Value::text(section),
+                cell(name),
+                Value::text(if text.is_some() { "string" } else { "null" }),
+                text.as_deref().map_or_else(|| Value::text("null"), cell),
+            ]
+        })
+        .collect()
+}
+fn declared_columns() -> Vec<TableColumn> {
+    vec![
+        column("value", "Complete value", ValueKind::Link),
+        column("section", "Section", ValueKind::Text),
+        column("name", "Name", ValueKind::Text),
+        column("type", "Value type", ValueKind::Text),
+        column("text", "Decoded value", ValueKind::Text),
+    ]
+}
+fn file_fields(i: &DeltaInspection, entry: u32, offset: u32) -> Result<Page, AdapterFailure> {
+    let f = i
+        .active_files
+        .get(entry as usize)
+        .ok_or_else(|| failure("delta-file-values"))?;
+    let total = f.partition_values.len() + f.tags.len();
+    let offset = start(offset, total, "delta-file-values")?;
+    let rows = declared_values(&f.partition_values, &f.tags, offset, |tag, item| {
+        if tag {
+            value::ValueRequest::FileTag {
+                file: entry,
+                entry: item,
+                part: value::TextPart::Value,
+                offset: 0,
+            }
+        } else {
+            value::ValueRequest::FilePartition {
+                file: entry,
+                entry: item,
+                part: value::TextPart::Value,
+                offset: 0,
+            }
+        }
+    });
+    let d = descriptor(StateSection::FileFields, entry);
+    let mut p = page(
+        d.id,
+        d.title,
+        FILE,
+        vec![state_table(
+            "Declared partition values and tags",
+            declared_columns(),
+            rows,
+            offset,
+            total,
+            StateSection::FileFields,
+            Some(entry),
+        )],
+    );
+    p.actions.push(link(file_descriptor(entry)));
+    p.actions.push(checkpoint::origin(&f.origin));
+    Ok(p)
+}
+fn tombstone(i: &DeltaInspection, entry: u32, offset: u32) -> Result<Page, AdapterFailure> {
+    let t = i
+        .tombstones
+        .get(entry as usize)
+        .ok_or_else(|| failure("delta-tombstone"))?;
+    let total = t.partition_values.len() + t.tags.len();
+    let offset = start(offset, total, "delta-tombstone-values")?;
+    let rows = declared_values(&t.partition_values, &t.tags, offset, |tag, item| {
+        if tag {
+            value::ValueRequest::TombstoneTag {
+                entry,
+                item,
+                part: value::TextPart::Value,
+                offset: 0,
+            }
+        } else {
+            value::ValueRequest::TombstonePartition {
+                entry,
+                item,
+                part: value::TextPart::Value,
+                offset: 0,
+            }
+        }
+    });
+    let d = descriptor(StateSection::Tombstones, entry);
+    let mut p = page(
+        d.id,
+        d.title,
+        FILE,
+        vec![
+            properties(
+                "Declared Remove",
+                vec![
+                    key("Remove path", cell(&t.identity.path)),
+                    key("Decoded local reference", cell(&t.relative_path)),
+                    key(
+                        "Declared deletion timestamp",
+                        timestamp(t.deletion_timestamp),
+                    ),
+                    key(
+                        "dataChange",
+                        t.data_change
+                            .map_or_else(|| Value::absent("not declared"), Value::boolean),
+                    ),
+                    key(
+                        "Extended file metadata",
+                        t.extended_file_metadata
+                            .map_or_else(|| Value::absent("not declared"), Value::boolean),
+                    ),
+                    key(
+                        "Declared file bytes",
+                        t.size
+                            .map_or_else(|| Value::absent("not declared"), byte_value),
+                    ),
+                    key(
+                        "Declared physical records",
+                        t.declared_records
+                            .map_or_else(|| Value::absent("not declared"), exact_integer),
+                    ),
+                    key(
+                        "Base row ID",
+                        t.base_row_id
+                            .map_or_else(|| Value::absent("not declared"), exact_integer),
+                    ),
+                    key(
+                        "Default row commit version",
+                        t.default_row_commit_version
+                            .map_or_else(|| Value::absent("not declared"), exact_integer),
+                    ),
+                    key("Action origin", checkpoint::origin(&t.origin)),
+                ],
+                BlockProvenance::SourceArtifact,
+            ),
+            state_table(
+                "Declared partition values and tags",
+                declared_columns(),
+                rows,
+                offset,
+                total,
+                StateSection::Tombstones,
+                Some(entry),
+            ),
+        ],
+    );
+    if let Some(dv) = &t.deletion_vector {
+        p.blocks.push(facts(
+            "Deletion vector declaration",
+            vec![
+                key(
+                    "Storage",
+                    Value::text(match dv.identity.storage {
+                        prisena_delta::DeltaDvStorage::Inline => "inline",
+                        prisena_delta::DeltaDvStorage::UuidRelative => "UUID-relative",
+                    }),
+                ),
+                key("Declared identity", cell(&dv.identity.path_or_inline)),
+                key(
+                    "Offset",
+                    dv.identity
+                        .offset
+                        .map_or_else(|| Value::absent("not declared"), exact_integer),
+                ),
+                key("Declared bytes", byte_value(dv.size_in_bytes)),
+                key("Declared cardinality", exact_integer(dv.cardinality)),
+                key("Payload", Value::absent("not read")),
+            ],
+            false,
+            BlockProvenance::SourceArtifact,
+        ));
+        p.actions.push(link(value::descriptor(
+            value::ValueRequest::TombstoneDeletionVector { entry, offset: 0 },
+        )));
+    }
+    if t.stats_raw.is_some() {
+        p.actions.push(link(value::descriptor(
+            value::ValueRequest::TombstoneStats { entry, offset: 0 },
+        )));
+    }
+    p.actions.push(checkpoint::origin(&t.origin));
+    Ok(p)
+}

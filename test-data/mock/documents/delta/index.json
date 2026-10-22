@@ -1,20 +1,71 @@
 {
   "schemaVersion": "prisena-browser-mock-documents-v1",
   "pluginId": "delta",
-  "source": "test-data/delta-json-v1",
+  "source": "test-data/delta-checkpoint-v2",
   "open": "open.json",
   "classes": {
+    "delta.bytes": "retainedProjection",
+    "delta.checkpoint": "retainedProjection",
     "delta.files": "retainedProjection",
     "delta.history": "retainedProjection",
     "delta.metadata": "retainedProjection",
     "delta.raw": "retainedProjection",
-    "delta.schema": "retainedProjection"
+    "delta.schema": "retainedProjection",
+    "delta.state": "retainedProjection",
+    "delta.value": "retainedProjection"
   },
   "projections": [
     {
-      "functionId": "delta.schema",
+      "functionId": "delta.checkpoint",
       "request": {},
       "file": "projection-000.json"
+    },
+    {
+      "functionId": "delta.checkpoint",
+      "request": {
+        "member": 0
+      },
+      "file": "projection-001.json"
+    },
+    {
+      "functionId": "delta.checkpoint",
+      "request": {
+        "member": 0,
+        "json": true,
+        "offset": 0
+      },
+      "file": "projection-002.json"
+    },
+    {
+      "functionId": "delta.checkpoint",
+      "request": {
+        "member": 0,
+        "json": true,
+        "offset": 16384
+      },
+      "file": "projection-003.json"
+    },
+    {
+      "functionId": "delta.checkpoint",
+      "request": {
+        "member": 1
+      },
+      "file": "projection-004.json"
+    },
+    {
+      "functionId": "delta.value",
+      "request": {
+        "subject": "unprojectedField",
+        "member": 1,
+        "entry": 0,
+        "offset": 0
+      },
+      "file": "projection-005.json"
+    },
+    {
+      "functionId": "delta.schema",
+      "request": {},
+      "file": "projection-006.json"
     },
     {
       "functionId": "delta.raw",
@@ -24,32 +75,12 @@
         "file": null,
         "version": null
       },
-      "file": "projection-001.json"
-    },
-    {
-      "functionId": "delta.raw",
-      "request": {
-        "section": "log",
-        "offset": 0,
-        "file": null,
-        "version": 1
-      },
-      "file": "projection-002.json"
-    },
-    {
-      "functionId": "delta.raw",
-      "request": {
-        "section": "log",
-        "offset": 16384,
-        "file": null,
-        "version": 1
-      },
-      "file": "projection-003.json"
+      "file": "projection-007.json"
     },
     {
       "functionId": "delta.history",
       "request": {},
-      "file": "projection-004.json"
+      "file": "projection-008.json"
     },
     {
       "functionId": "delta.raw",
@@ -57,43 +88,216 @@
         "section": "log",
         "offset": 0,
         "file": null,
-        "version": 0
+        "version": "9"
       },
-      "file": "projection-005.json"
+      "file": "projection-009.json"
     },
     {
       "functionId": "delta.files",
       "request": {},
-      "file": "projection-006.json"
+      "file": "projection-010.json"
     },
     {
       "functionId": "delta.files",
       "request": {
         "file": 0
       },
-      "file": "projection-007.json"
+      "file": "projection-011.json"
     },
     {
-      "functionId": "delta.raw",
+      "functionId": "delta.state",
       "request": {
-        "section": "stats",
-        "offset": 0,
-        "file": 0,
-        "version": null
+        "section": "fileFields",
+        "entry": 0
       },
-      "file": "projection-008.json"
+      "file": "projection-012.json"
+    },
+    {
+      "functionId": "delta.value",
+      "request": {
+        "subject": "filePartition",
+        "file": 0,
+        "entry": 0,
+        "part": "value",
+        "offset": 0
+      },
+      "file": "projection-013.json"
+    },
+    {
+      "functionId": "delta.value",
+      "request": {
+        "subject": "filePartition",
+        "file": 0,
+        "entry": 0,
+        "part": "name",
+        "offset": 0
+      },
+      "file": "projection-014.json"
+    },
+    {
+      "functionId": "delta.value",
+      "request": {
+        "subject": "fileTag",
+        "file": 0,
+        "entry": 0,
+        "part": "value",
+        "offset": 0
+      },
+      "file": "projection-015.json"
+    },
+    {
+      "functionId": "delta.value",
+      "request": {
+        "subject": "fileTag",
+        "file": 0,
+        "entry": 0,
+        "part": "value",
+        "offset": 16384
+      },
+      "file": "projection-016.json"
+    },
+    {
+      "functionId": "delta.files",
+      "request": {
+        "file": 1
+      },
+      "file": "projection-017.json"
+    },
+    {
+      "functionId": "delta.state",
+      "request": {
+        "section": "fileFields",
+        "entry": 1
+      },
+      "file": "projection-018.json"
+    },
+    {
+      "functionId": "delta.value",
+      "request": {
+        "subject": "filePartition",
+        "file": 1,
+        "entry": 0,
+        "part": "value",
+        "offset": 0
+      },
+      "file": "projection-019.json"
+    },
+    {
+      "functionId": "delta.value",
+      "request": {
+        "subject": "filePartition",
+        "file": 1,
+        "entry": 0,
+        "part": "name",
+        "offset": 0
+      },
+      "file": "projection-020.json"
     },
     {
       "functionId": "delta.metadata",
       "request": {},
-      "file": "projection-009.json"
+      "file": "projection-021.json"
+    },
+    {
+      "functionId": "delta.value",
+      "request": {
+        "subject": "metadata",
+        "entry": 0,
+        "part": "value",
+        "offset": 0
+      },
+      "file": "projection-022.json"
+    },
+    {
+      "functionId": "delta.value",
+      "request": {
+        "subject": "metadata",
+        "entry": 0,
+        "part": "name",
+        "offset": 0
+      },
+      "file": "projection-023.json"
+    },
+    {
+      "functionId": "delta.state",
+      "request": {
+        "section": "tombstones"
+      },
+      "file": "projection-024.json"
+    },
+    {
+      "functionId": "delta.state",
+      "request": {
+        "section": "tombstones",
+        "entry": 0
+      },
+      "file": "projection-025.json"
+    },
+    {
+      "functionId": "delta.state",
+      "request": {
+        "section": "transactions"
+      },
+      "file": "projection-026.json"
+    },
+    {
+      "functionId": "delta.state",
+      "request": {
+        "section": "transactions",
+        "entry": 0
+      },
+      "file": "projection-027.json"
+    },
+    {
+      "functionId": "delta.value",
+      "request": {
+        "subject": "transactionAppId",
+        "entry": 0,
+        "offset": 0
+      },
+      "file": "projection-028.json"
+    },
+    {
+      "functionId": "delta.state",
+      "request": {
+        "section": "domains"
+      },
+      "file": "projection-029.json"
+    },
+    {
+      "functionId": "delta.state",
+      "request": {
+        "section": "domains",
+        "entry": 0
+      },
+      "file": "projection-030.json"
+    },
+    {
+      "functionId": "delta.value",
+      "request": {
+        "subject": "domainConfiguration",
+        "entry": 0,
+        "part": "value",
+        "offset": 0
+      },
+      "file": "projection-031.json"
+    },
+    {
+      "functionId": "delta.value",
+      "request": {
+        "subject": "domainConfiguration",
+        "entry": 0,
+        "part": "name",
+        "offset": 0
+      },
+      "file": "projection-032.json"
     },
     {
       "functionId": "delta.files",
       "request": {
         "outline": true
       },
-      "file": "projection-010.json"
+      "file": "projection-033.json"
     },
     {
       "functionId": "delta.raw",
@@ -101,7 +305,103 @@
         "section": "stats",
         "file": 0
       },
-      "file": "projection-011.json"
+      "file": "projection-034.json"
+    },
+    {
+      "functionId": "delta.checkpoint",
+      "request": {
+        "member": 0,
+        "json": true
+      },
+      "file": "projection-035.json"
+    },
+    {
+      "functionId": "delta.value",
+      "request": {
+        "subject": "transactionAppId",
+        "entry": 0
+      },
+      "file": "projection-036.json"
+    },
+    {
+      "functionId": "delta.value",
+      "request": {
+        "subject": "domainConfiguration",
+        "entry": 0
+      },
+      "file": "projection-037.json"
+    },
+    {
+      "functionId": "delta.value",
+      "request": {
+        "subject": "unprojectedField",
+        "member": 1,
+        "entry": 0
+      },
+      "file": "projection-038.json"
+    },
+    {
+      "functionId": "delta.value",
+      "request": {
+        "subject": "fileTag",
+        "file": 0,
+        "entry": 0
+      },
+      "file": "projection-039.json"
+    },
+    {
+      "functionId": "delta.value",
+      "request": {
+        "subject": "fileTag",
+        "file": 0,
+        "entry": 0,
+        "offset": 16384
+      },
+      "file": "projection-040.json"
+    },
+    {
+      "functionId": "delta.bytes",
+      "request": {
+        "request": {
+          "subject": "checkpoint",
+          "member": 0
+        },
+        "window": 0
+      },
+      "file": "projection-041.json"
+    },
+    {
+      "functionId": "delta.bytes",
+      "request": {
+        "request": {
+          "subject": "checkpoint",
+          "member": 0
+        },
+        "window": 1
+      },
+      "file": "projection-042.json"
+    },
+    {
+      "functionId": "delta.bytes",
+      "request": {
+        "request": {
+          "subject": "checkpoint",
+          "member": 1
+        },
+        "window": 0
+      },
+      "file": "projection-043.json"
+    },
+    {
+      "functionId": "delta.bytes",
+      "request": {
+        "request": {
+          "subject": "checkpoint",
+          "member": 1
+        },
+        "window": 1
+      },
+      "file": "projection-044.json"
     }
   ],
   "rows": [],

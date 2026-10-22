@@ -1,6 +1,11 @@
 # ADR-0178: Browse a Page's complete bytes in fixed windows
 
 > [!NOTE]
+> [ADR-0193](0193-allow-retained-byte-window-projections.md) also admits a
+> byte view backed by a retained projection. Its original fixed-window wire,
+> bounds and provenance remain; existing live byte reads keep source checks.
+
+> [!NOTE]
 > **Schema 3 gives way to schema 4 under
 > [ADR-0182](0182-read-a-runs-evidence-on-its-page-and-retire-the-run-result-tool.md).**
 > The closed View set drops `runResult`, and a schema 1, 2 or 3 document is

@@ -4,7 +4,7 @@
 //! checkpoints entry reconstructs a complete base and exact JSON tail. The
 //! caller retains source authority/witnesses and original cooperative errors.
 //! Neither route reads data files or deletion-vector/CDF payloads, or grants
-//! Preview/SQL authority. The native plugin still uses the default entry.
+//! Preview/SQL authority. The native plugin selects the checkpoint entry.
 
 mod actions;
 mod allowance;
