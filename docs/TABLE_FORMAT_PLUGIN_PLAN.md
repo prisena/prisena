@@ -557,7 +557,7 @@ or mark this goal complete while a required native gate remains outstanding.
   verify the complete checkpoint/sidecar/JSON-tail recipe before P3 is complete.
 
 
-### P3b-3a — complete pure checkpoint state path (in progress)
+### P3b-3a — complete pure checkpoint state path
 
 - Begins from verified merged main 4f50e993 in #700; the merge tree equals
   independently reviewed publication head d846621d. Adds an explicit optional
@@ -580,7 +580,22 @@ or mark this goal complete while a required native gate remains outstanding.
   regressions. The complete checkpoint suite passes 119 unit tests plus one
   doc test in both isolated/default and preserve_order JSON-map graphs, with
   strict Clippy. Real 13/5/7-row checkpoint/sidecar state and all generated
-  topologies pass. Default/native-plugin and helper component checks pass;
-  full workspace checks, final two-axis review and the current native JSON
-  regression remain pending. P3b-3b and P4/P5/P6/P7/P8
-  remain required.
+  topologies pass. Default/native-plugin and helper component checks pass.
+- Final implementation source a8babc313a547991580bd906d18c7d91e9f514db
+  in [#701](https://github.com/prisena/prisena/pull/701) improves required-field
+  diagnostics with static field names and zero-allocation/real Parquet NULL
+  regressions. Its focused suite passes 120 unit tests/one doc test and strict
+  Clippy; the full affected workspace rerun passes 1366 tests/24 ignored,
+  rustfmt, strict Clippy and wire generation (98 schemas/two outputs).
+  The preceding semantic source passes all 22 Worker selections with strict
+  Clippy and SDK/native/writer/graph gates; frontend checks pass 2390 Bun tests,
+  build, 13 selections and generated/import/Host checks. Both independent
+  Standards and Spec rechecks have zero remaining actionable findings.
+- [The scoped native JSON regression](research/delta-checkpoint-leaf-native-json-regression-20261022.md)
+  binds a8babc31 and paired executable hashes. Real JSON pages/raw windows,
+  duplicate/missing-field/checkpoint-required refusals, retained old Version,
+  explicit latest selection, missing-source refusal and restored Retry pass.
+  Parquet Preview/count 6000/Plan/Profile pass. Completed Run ownership,
+  zero source FDs on both live Workers after Tab close and observed full native
+  shutdown pass. This is not native checkpoint acceptance; P3b-3b and
+  P4/P5/P6/P7/P8 remain required.
