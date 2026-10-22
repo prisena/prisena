@@ -412,13 +412,13 @@ fn null_map() -> MapArray {
 fn absent_fields() -> StructArray {
     structure("other", Arc::new(StringArray::from(vec!["present"])))
 }
-fn assert_missing_required(error: DeltaError<&str>) {
+fn assert_missing_required(error: DeltaError<&str>, field: &'static str) {
     assert!(matches!(
         error,
         DeltaError::Invalid {
-            subject: "checkpoint field",
+            subject,
             reason: "required value is absent"
-        }
+        } if subject == field
     ));
 }
 
@@ -435,7 +435,7 @@ fn missing_or_null_required_lists_refuse_without_an_empty_list_fallback_or_reser
         let before = LIST_COPY_RESERVATIONS.with(std::cell::Cell::get);
         let (result, stats) =
             count_allocations(|| row.required_strings::<&str>("partitionColumns").map(drop));
-        assert_missing_required(result.unwrap_err());
+        assert_missing_required(result.unwrap_err(), "partitionColumns");
         assert_eq!(LIST_COPY_RESERVATIONS.with(std::cell::Cell::get), before);
         assert_eq!(stats.calls, 0, "{stats:?}");
         assert_drained(stats);
@@ -465,7 +465,7 @@ fn missing_or_null_required_maps_refuse_before_destination_allocation() {
                 at: 0,
             };
             let (result, stats) = count_allocations(|| row.required_map::<&str>(name).map(drop));
-            assert_missing_required(result.unwrap_err());
+            assert_missing_required(result.unwrap_err(), name);
             assert_eq!(stats.calls, 0, "{stats:?}");
             assert_drained(stats);
             let mut conversions = 0;
@@ -476,7 +476,7 @@ fn missing_or_null_required_maps_refuse_before_destination_allocation() {
                 })
                 .map(drop)
             });
-            assert_missing_required(result.unwrap_err());
+            assert_missing_required(result.unwrap_err(), name);
             assert_eq!(conversions, 0);
             assert_eq!(stats.calls, 0, "{stats:?}");
             assert_drained(stats);
@@ -698,5 +698,36 @@ fn signed_transaction_versions_preserve_negative_int64_values_without_unsigned_c
     });
     assert_eq!(values, [-1, i64::MIN]);
     assert_eq!(stats.calls, 0, "{stats:?}");
+    assert_drained(stats);
+}
+
+#[test]
+fn required_field_errors_name_the_missing_property_without_allocating() {
+    let source = absent_fields();
+    let row = Row {
+        array: &source,
+        at: 0,
+    };
+    let ((configuration, modification_time), stats) = count_allocations(|| {
+        (
+            row.required_map::<&str>("configuration").unwrap_err(),
+            row.signed::<&str>("modificationTime").unwrap_err(),
+        )
+    });
+    assert!(matches!(
+        configuration,
+        DeltaError::Invalid {
+            subject: "configuration",
+            reason: "required value is absent",
+        }
+    ));
+    assert!(matches!(
+        modification_time,
+        DeltaError::Invalid {
+            subject: "modificationTime",
+            reason: "required value is absent",
+        }
+    ));
+    assert_eq!(stats.calls, 0);
     assert_drained(stats);
 }

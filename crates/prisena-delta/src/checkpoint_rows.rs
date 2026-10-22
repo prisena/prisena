@@ -125,7 +125,7 @@ struct Row<'a> {
     at: usize,
 }
 impl<'a> Row<'a> {
-    fn field<E>(&self, name: &str) -> Result<Option<&'a dyn Array>, DeltaError<E>> {
+    fn field<E>(&self, name: &'static str) -> Result<Option<&'a dyn Array>, DeltaError<E>> {
         let Some(array) = self.array.column_by_name(name) else {
             return Ok(None);
         };
@@ -134,16 +134,16 @@ impl<'a> Row<'a> {
         }
         Ok((!array.is_null(self.at)).then_some(array.as_ref()))
     }
-    fn required<E>(&self, name: &str) -> Result<&'a dyn Array, DeltaError<E>> {
+    fn required<E>(&self, name: &'static str) -> Result<&'a dyn Array, DeltaError<E>> {
         self.field(name)?
-            .ok_or_else(|| invalid("checkpoint field", "required value is absent"))
+            .ok_or_else(|| invalid(name, "required value is absent"))
     }
-    fn text<E>(&self, name: &str) -> Result<String, DeltaError<E>> {
+    fn text<E>(&self, name: &'static str) -> Result<String, DeltaError<E>> {
         owned(scalar_string(self.required(name)?, self.at)?)
     }
     fn limited_text<E>(
         &self,
-        name: &str,
+        name: &'static str,
         max: usize,
         axis: DeltaLimit,
     ) -> Result<String, DeltaError<E>> {
@@ -153,7 +153,7 @@ impl<'a> Row<'a> {
     }
     fn optional_limited_text<E>(
         &self,
-        name: &str,
+        name: &'static str,
         max: usize,
         axis: DeltaLimit,
     ) -> Result<Option<String>, DeltaError<E>> {
@@ -161,19 +161,19 @@ impl<'a> Row<'a> {
             .map(|_| self.limited_text(name, max, axis))
             .transpose()
     }
-    fn optional_text<E>(&self, name: &str) -> Result<Option<String>, DeltaError<E>> {
+    fn optional_text<E>(&self, name: &'static str) -> Result<Option<String>, DeltaError<E>> {
         self.field(name)?
             .map(|a| owned(scalar_string(a, self.at)?))
             .transpose()
     }
-    fn signed<E>(&self, name: &str) -> Result<i64, DeltaError<E>> {
+    fn signed<E>(&self, name: &'static str) -> Result<i64, DeltaError<E>> {
         integer(self.required(name)?, self.at)
     }
-    fn unsigned<E>(&self, name: &str) -> Result<u64, DeltaError<E>> {
+    fn unsigned<E>(&self, name: &'static str) -> Result<u64, DeltaError<E>> {
         u64::try_from(self.signed(name)?)
             .map_err(|_| invalid("checkpoint field", "negative unsigned value"))
     }
-    fn unsigned32<E>(&self, name: &str) -> Result<u64, DeltaError<E>> {
+    fn unsigned32<E>(&self, name: &'static str) -> Result<u64, DeltaError<E>> {
         let value = self
             .required(name)?
             .as_any()
@@ -182,29 +182,29 @@ impl<'a> Row<'a> {
             .value(self.at);
         u64::try_from(value).map_err(|_| invalid("checkpoint field", "negative unsigned value"))
     }
-    fn optional_unsigned32<E>(&self, name: &str) -> Result<Option<u64>, DeltaError<E>> {
+    fn optional_unsigned32<E>(&self, name: &'static str) -> Result<Option<u64>, DeltaError<E>> {
         self.field::<E>(name)?
             .map(|_| self.unsigned32(name))
             .transpose()
     }
-    fn optional_signed<E>(&self, name: &str) -> Result<Option<i64>, DeltaError<E>> {
+    fn optional_signed<E>(&self, name: &'static str) -> Result<Option<i64>, DeltaError<E>> {
         self.field(name)?.map(|a| integer(a, self.at)).transpose()
     }
-    fn optional_unsigned<E>(&self, name: &str) -> Result<Option<u64>, DeltaError<E>> {
+    fn optional_unsigned<E>(&self, name: &'static str) -> Result<Option<u64>, DeltaError<E>> {
         self.optional_signed(name)?
             .map(|v| {
                 u64::try_from(v).map_err(|_| invalid("checkpoint field", "negative unsigned value"))
             })
             .transpose()
     }
-    fn boolean<E>(&self, name: &str) -> Result<bool, DeltaError<E>> {
+    fn boolean<E>(&self, name: &'static str) -> Result<bool, DeltaError<E>> {
         self.required(name)?
             .as_any()
             .downcast_ref::<BooleanArray>()
             .map(|a| a.value(self.at))
             .ok_or_else(|| invalid("checkpoint field", "expected boolean"))
     }
-    fn optional_boolean<E>(&self, name: &str) -> Result<Option<bool>, DeltaError<E>> {
+    fn optional_boolean<E>(&self, name: &'static str) -> Result<Option<bool>, DeltaError<E>> {
         self.field(name)?
             .map(|a| {
                 a.as_any()
@@ -214,7 +214,7 @@ impl<'a> Row<'a> {
             })
             .transpose()
     }
-    fn structure<E>(&self, name: &str) -> Result<Option<Row<'a>>, DeltaError<E>> {
+    fn structure<E>(&self, name: &'static str) -> Result<Option<Row<'a>>, DeltaError<E>> {
         self.field(name)?
             .map(|a| {
                 a.as_any()
@@ -224,31 +224,34 @@ impl<'a> Row<'a> {
             })
             .transpose()
     }
-    fn optional_strings<E>(&self, name: &str) -> Result<Option<Vec<String>>, DeltaError<E>> {
+    fn optional_strings<E>(
+        &self,
+        name: &'static str,
+    ) -> Result<Option<Vec<String>>, DeltaError<E>> {
         self.field::<E>(name)?
             .map(|_| self.strings(name))
             .transpose()
     }
-    fn required_strings<E>(&self, name: &str) -> Result<Vec<String>, DeltaError<E>> {
+    fn required_strings<E>(&self, name: &'static str) -> Result<Vec<String>, DeltaError<E>> {
         self.required::<E>(name)?;
         self.strings(name)
     }
     fn required_map<E>(
         &self,
-        name: &str,
+        name: &'static str,
     ) -> Result<BTreeMap<String, Option<String>>, DeltaError<E>> {
         self.required::<E>(name)?;
         self.map(name)
     }
     fn required_map_with<E, T>(
         &self,
-        name: &str,
+        name: &'static str,
         value: impl FnMut(Option<String>) -> Result<T, DeltaError<E>>,
     ) -> Result<BTreeMap<String, T>, DeltaError<E>> {
         self.required::<E>(name)?;
         self.map_with(name, value)
     }
-    fn strings<E>(&self, name: &str) -> Result<Vec<String>, DeltaError<E>> {
+    fn strings<E>(&self, name: &'static str) -> Result<Vec<String>, DeltaError<E>> {
         let Some(array) = self.field(name)? else {
             return Ok(Vec::new());
         };
@@ -277,12 +280,15 @@ impl<'a> Row<'a> {
         }
         Ok(out)
     }
-    fn map<E>(&self, name: &str) -> Result<BTreeMap<String, Option<String>>, DeltaError<E>> {
+    fn map<E>(
+        &self,
+        name: &'static str,
+    ) -> Result<BTreeMap<String, Option<String>>, DeltaError<E>> {
         self.map_with(name, Ok)
     }
     fn map_with<E, T>(
         &self,
-        name: &str,
+        name: &'static str,
         mut value: impl FnMut(Option<String>) -> Result<T, DeltaError<E>>,
     ) -> Result<BTreeMap<String, T>, DeltaError<E>> {
         let Some(array) = self.field(name)? else {

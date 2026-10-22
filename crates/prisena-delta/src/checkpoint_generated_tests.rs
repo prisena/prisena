@@ -650,9 +650,9 @@ fn generated_parquet_null_required_action_fields_refuse_without_empty_or_scalar_
             matches!(
                 result,
                 Err(DeltaError::Invalid {
-                    subject: "checkpoint field",
+                    subject,
                     reason: "required value is absent"
-                })
+                }) if subject == *path.last().unwrap()
             ),
             "{path:?}: {result:?}"
         );
@@ -677,7 +677,7 @@ fn generated_parquet_null_required_action_fields_refuse_without_empty_or_scalar_
     assert!(matches!(
         inspect_with_checkpoint_replay(&mut memory, &DeltaOpenBudget::default()),
         Err(DeltaError::Invalid {
-            subject: "checkpoint field",
+            subject: "dataChange",
             reason: "required value is absent"
         })
     ));
