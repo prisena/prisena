@@ -153,6 +153,18 @@ recorded in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) and its
 [native record](research/delta-json-native-acceptance-20261022.md). This is
 metadata acceptance only; remaining table stages stay required.
 
+The inventoried excluded Iceberg core/provider source under
+[ADR-0208](decisions/0208-normalize-checked-iceberg-records-through-inventoried-sources.md)
+contains a restricted checked Value normalizer and actual per-execution metadata
+reader injection. This source proof adds no plugin declaration or native
+capability. Its [source guide](../third_party/iceberg-rust/README.prisena.md) and
+[source-bound record](research/iceberg-checked-normalization-proof-20261024.md)
+separate historical compiled results from fresh main-based source 7f647ac4 on
+merged #716: all 22 tests and strict/source/cohort/format/actual-artifact gates
+pass with unchanged source. Independent review and publication remain pending.
+Complete OCF provenance, original constructor/alias payment, actual source/task
+drain, physical/delete admission and native P5/P6 remain required.
+
 Local read-only ORC and Avro OCF development plugins are approved scope under
 [ADR-0184](decisions/0184-reintroduce-orc-and-avro-through-generic-plugins.md).
 ORC and Avro inspection, bounded Preview and guarded Query are implemented. The [execution plan](FORMAT_REINTRODUCTION_PLAN.md) records acceptance

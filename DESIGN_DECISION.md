@@ -131,8 +131,11 @@ successor notes above and the owning contract before applying an older clause.
 
 ### Foundation, scope, dependencies and build
 
+- [ADR-0208: Normalize checked Iceberg records through inventoried official sources](docs/decisions/0208-normalize-checked-iceberg-records-through-inventoried-sources.md)
+  — accepted finite excluded normalization/reader-injection source contract; fresh main-based source gates pass; independent review/publication remain pending.
+
 - [ADR-0207: Import a complete reconciled Delta seed through the official core](docs/decisions/0207-import-reconciled-delta-seed-through-official-core.md)
-  — accepted finite excluded source contract; fresh main-based verification and native adoption remain separate gates.
+  — finite excluded typed-seed proof merged in #716; native adoption remains separate.
 
 - [ADR-0204: Retire local LiveRead accounts before terminal capacity](docs/decisions/0204-retire-local-live-read-accounts-before-terminal-capacity.md)
 
@@ -316,10 +319,10 @@ successor notes above and the owning contract before applying an older clause.
 
 The next unreserved record is **ADR-0210**; archived numbers remain reserved.
 ADR-0205/0206 are reserved for separate pending runtime/source-closure and actual
-LiveRead-context work. ADR-0208 is reserved for the independent Iceberg source
-proof; ADR-0209 is the proposed native Delta dependency/SDK decision, pending
-human approval. These reservations add no accepted body or current capability
-here. ADR-0207 records only the finite excluded source contract.
+LiveRead-context work. ADR-0209 is the proposed native Delta dependency/SDK
+decision, pending human approval. These reservations add no accepted body or
+current capability here. ADR-0207 and ADR-0208 record only their finite excluded
+source contracts.
 [The domain documentation policy](docs/agents/domain.md#when-to-write-a-decision-record)
 owns the criteria for new records, immutable bodies and selective archival.
 Current behavior belongs in its owning guide, with UI/copy/presentation changes

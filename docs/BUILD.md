@@ -124,9 +124,36 @@ checked-data tests; multipart source 10352527 on the private 9f684e81 base passe
 90e3cd56 preserves all21 final private source files. Fresh main-based99f539a5
 passes default43/checked-data72, both strict modes and source/cohort/format gates.
 Independent Standards and Spec reviews at 3b954a9b each report 0 actionable
-findings; publication remains pending.
+findings. B1 merged in [#716](https://github.com/prisena/prisena/pull/716) as
+60a5a67cd9b53ff80c13471d41f460734fb1433c, with the reviewed 56a0951b tree.
 The [typed-seed proof](research/delta-typed-seed-proof-20261024.md) separates
 those histories and the remaining production/native admission.
+
+[ADR-0208](decisions/0208-normalize-checked-iceberg-records-through-inventoried-sources.md)
+inventories the complete official Iceberg core 0.10.1/property macro and
+DataFusion provider 0.12.0 workspaces. Only their independent
+`third_party/iceberg-rust/checks` workspace selects checked normalization and
+actual execution-bound metadata-reader injection. Source 7f647ac4 is based on
+merged B1 #716 at 60a5a67c; all 583 source files and modes equal the historical
+4dc795c0 proof. Root dependencies, Rust floor and capabilities are unchanged.
+The [source guide](../third_party/iceberg-rust/README.prisena.md) owns exact
+archive arguments, source/cohort/format gates and independent commands:
+
+```sh
+env -u CARGO_TARGET_DIR cargo +1.98.1 test --manifest-path third_party/iceberg-rust/checks/Cargo.toml --lib --locked --offline -j 1
+env -u CARGO_TARGET_DIR cargo +1.98.1 clippy --manifest-path third_party/iceberg-rust/checks/Cargo.toml --all-targets --locked --offline -j 1 -- -D warnings
+env -u CARGO_TARGET_DIR cargo +1.98.1 metadata --manifest-path third_party/iceberg-rust/checks/Cargo.toml --locked --offline --format-version 1 --filter-platform aarch64-apple-darwin
+```
+
+The source guides' historical 22-test compiled proof remains distinct from
+fresh verification on 7f647ac4. On actual merged parent 60a5a67c, the new-parent
+22-test suite (zero ignored), strict checks, source/cohort, nine verifier refusal
+cases, 16-source format and actual host metadata/artifact proof all pass. All
+five gate records preserve equal 588-entry source pre/post snapshots and prove
+46 exact engine units/features. Independent review and publication remain pending.
+The [normalization proof](research/iceberg-checked-normalization-proof-20261024.md)
+records this status. Complete OCF bridging, production constructor/source/task
+admission, physical/delete readers and native plugin adoption remain separate.
 
 Offline runs require the locked packages to be cached. Each excluded harness
 owns its normal target directory; its passing checks do not accept a native
