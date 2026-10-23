@@ -21,9 +21,39 @@ pub struct PreparedParquet<'a, P> {
     pub(super) metadata_allowance: u64,
     pub(super) _permit: P,
 }
+/// Decoder view of admitted metadata, without a source or a synthetic permit.
+/// The caller keeps the real preparation owner alive while using this borrow.
+pub(super) struct PreparedView<'a> {
+    pub(super) metadata: &'a ParquetMetaData,
+    pub(super) limits: PhysicalLimits,
+    pub(super) metadata_allowance: u64,
+}
+impl PreparedView<'_> {
+    pub(super) fn schema(&self) -> &SchemaDescriptor {
+        self.metadata.file_metadata().schema_descr()
+    }
+}
+struct PreparedMetadata<P> {
+    metadata: Arc<ParquetMetaData>,
+    limits: PhysicalLimits,
+    metadata_allowance: u64,
+    permit: P,
+}
+/// Absolute geometry of the footer body in the same immutable member.
+struct FooterLocation {
+    source_length: u64,
+    footer_start: u64,
+}
 impl<P> PreparedParquet<'_, P> {
     pub fn schema(&self) -> &SchemaDescriptor {
         self.metadata.file_metadata().schema_descr()
+    }
+    pub(super) fn view(&self) -> PreparedView<'_> {
+        PreparedView {
+            metadata: &self.metadata,
+            limits: self.limits,
+            metadata_allowance: self.metadata_allowance,
+        }
     }
 }
 
@@ -146,10 +176,54 @@ pub fn prepare<'a, C: PhysicalControl>(
     if footer_length == 0 {
         return Err(PhysicalError::Invalid("empty footer"));
     }
-    let bytes = &source[footer_start..tail];
+    let prepared = prepare_metadata(
+        &source[footer_start..tail],
+        FooterLocation {
+            source_length: source.len() as u64,
+            footer_start: footer_start as u64,
+        },
+        limits,
+        &mut work,
+        control,
+    )?;
+    Ok(PreparedParquet {
+        source,
+        metadata: prepared.metadata,
+        limits: prepared.limits,
+        metadata_allowance: prepared.metadata_allowance,
+        _permit: prepared.permit,
+    })
+}
+
+/// Construct only from the complete footer body and its absolute file interval.
+/// Framing observation and the work account are supplied by the existing caller.
+fn prepare_metadata<C: PhysicalControl>(
+    bytes: &[u8],
+    location: FooterLocation,
+    limits: PhysicalLimits,
+    work: &mut PreparationWork,
+    control: &mut C,
+) -> Result<PreparedMetadata<C::Permit>, PhysicalError<C::Error>> {
+    if location.source_length > limits.max_file_bytes as u64 {
+        return Err(PhysicalError::Limit("captured member bytes"));
+    }
+    let file_footer_end = location
+        .source_length
+        .checked_sub(8)
+        .ok_or(PhysicalError::Invalid("footer interval"))?;
+    let captured_footer_end = location
+        .footer_start
+        .checked_add(bytes.len() as u64)
+        .ok_or(PhysicalError::Invalid("footer interval"))?;
+    if location.footer_start < 4 || captured_footer_end != file_footer_end {
+        return Err(PhysicalError::Invalid("footer interval"));
+    }
+    if bytes.is_empty() {
+        return Err(PhysicalError::Invalid("empty footer"));
+    }
     // First pass is the same zero-tree parser in its closed profile. It gives
     // exact capacities before the collecting sink or any upstream tree exists.
-    let stats = walk_footer(bytes, &limits.footer, None, &mut work, control)?;
+    let stats = walk_footer(bytes, &limits.footer, None, work, control)?;
     let mut capture_bytes = size_of::<FooterCapture<'_>>() as u64;
     capture_bytes = add(
         capture_bytes,
@@ -187,18 +261,19 @@ pub fn prepare<'a, C: PhysicalControl>(
         vector(stats.column_chunks)?,
         vector(stats.binary_values)?,
     );
-    let second = walk_footer(
-        bytes,
-        &limits.footer,
-        Some(&mut capture),
-        &mut work,
-        control,
-    )?;
+    let second = walk_footer(bytes, &limits.footer, Some(&mut capture), work, control)?;
     if second != stats {
         return Err(PhysicalError::Invalid("footer observation disagreement"));
     }
-    let schema = validate_schema(&capture, limits, &mut work, control)?;
-    validate_chunks(&capture, &schema, footer_start, limits, &mut work, control)?;
+    let schema = validate_schema(&capture, limits, work, control)?;
+    validate_chunks(
+        &capture,
+        &schema,
+        location.footer_start,
+        limits,
+        work,
+        control,
+    )?;
     let metadata_allowance = construction_allowance(&stats, &schema)?;
     if add::<C::Error>(capture_bytes, metadata_allowance)? > limits.max_working_bytes {
         return Err(PhysicalError::Limit(
@@ -223,7 +298,7 @@ pub fn prepare<'a, C: PhysicalControl>(
             PhysicalError::Invalid("published metadata constructor rejected admitted footer")
         })?;
     control.checkpoint().map_err(PhysicalError::Interrupted)?;
-    verify_constructed(&metadata, &capture, &schema, &mut work, control)?;
+    verify_constructed(&metadata, &capture, &schema, work, control)?;
     // The published measure overcounts shared Arcs. It is an independent
     // conservative rejection check, not a substitute for pre-reservation.
     if metadata.memory_size() as u64 > metadata_allowance {
@@ -234,12 +309,11 @@ pub fn prepare<'a, C: PhysicalControl>(
     drop(capture);
     drop(capture_permit);
     control.checkpoint().map_err(PhysicalError::Interrupted)?;
-    Ok(PreparedParquet {
-        source,
+    Ok(PreparedMetadata {
         metadata,
         limits,
         metadata_allowance,
-        _permit: permit,
+        permit,
     })
 }
 
@@ -618,7 +692,7 @@ fn leaf_path<C: PhysicalControl>(
 fn validate_chunks<C: PhysicalControl>(
     capture: &FooterCapture<'_>,
     schema: &SchemaProof,
-    footer_start: usize,
+    footer_start: u64,
     limits: PhysicalLimits,
     work: &mut PreparationWork,
     control: &mut C,
@@ -676,14 +750,14 @@ fn validate_chunks<C: PhysicalControl>(
                 .ok_or(PhysicalError::Invalid("chunk extent overflow"))?;
             if chunk.compressed == 0
                 || start < 4
-                || end > footer_start as u64
+                || end > footer_start
                 || chunk.data_offset < start
                 || chunk.data_offset >= end
                 || chunk
                     .dictionary_offset
                     .is_some_and(|dict| dict >= chunk.data_offset)
                 || chunk.file_offset != 0
-                    && (chunk.file_offset < 4 || chunk.file_offset > footer_start as u64)
+                    && (chunk.file_offset < 4 || chunk.file_offset > footer_start)
             {
                 return Err(PhysicalError::Invalid("Column Chunk extent"));
             }

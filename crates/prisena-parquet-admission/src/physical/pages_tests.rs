@@ -582,3 +582,172 @@ fn decoded_budget_counts_dictionary_and_every_following_data_page_header() {
         Err(PhysicalError::Limit("decoded-bytes"))
     ));
 }
+
+fn assert_same_column(left: &CheckedColumn, right: &CheckedColumn) {
+    assert_eq!(left.levels, right.levels);
+    assert_eq!(left.num_rows, right.num_rows);
+    assert_eq!(left.num_values, right.num_values);
+    assert_eq!(left.expanded_binary_bytes, right.expanded_binary_bytes);
+    assert_eq!(left.decoded_bytes, right.decoded_bytes);
+    assert_eq!(left.dictionary_bytes, right.dictionary_bytes);
+    assert_eq!(left.dictionary_values, right.dictionary_values);
+    assert_eq!(left.owned_bytes, right.owned_bytes);
+    assert_eq!(left.work_steps, right.work_steps);
+    assert_eq!(left.pages.len(), right.pages.len());
+    for (left, right) in left.pages.iter().zip(&right.pages) {
+        assert_eq!(left.num_rows, right.num_rows);
+        assert_eq!(format!("{:?}", left.page), format!("{:?}", right.page));
+    }
+}
+
+#[test]
+fn compact_column_buffer_keeps_absolute_dictionary_positions_crc_and_work() {
+    let body = 42i32.to_le_bytes().to_vec();
+    let dictionary = PageHeader::new(
+        PageType::DICTIONARY_PAGE,
+        4,
+        4,
+        Some(crc32fast::hash(&body) as i32),
+        None,
+        None,
+        DictionaryPageHeader::new(1, WireEncoding::PLAIN_DICTIONARY, false),
+        None,
+    );
+    let indices = vec![0, 2];
+    let mut data = data_header(1, WireEncoding::RLE_DICTIONARY, indices.len());
+    data.crc = Some(crc32fast::hash(&indices) as i32);
+    let (source, metadata) = chunk(
+        Type::INT32,
+        0,
+        0,
+        &[(dictionary, body), (data, indices)],
+        1,
+        Compression::UNCOMPRESSED,
+    );
+    let limits = PhysicalLimits::default();
+    for implicit_dictionary in [false, true] {
+        let original = if implicit_dictionary {
+            metadata
+                .clone()
+                .into_builder()
+                .set_dictionary_page_offset(None)
+                .set_data_page_offset(4)
+                .build()
+                .unwrap()
+        } else {
+            metadata.clone()
+        };
+        let mut original_control = Control::default();
+        let expected =
+            scan_column(&source, &original, false, &limits, &mut original_control).unwrap();
+        // A real absolute position beyond both the current 8 MiB profile and
+        // u32 addressing; this private buffer test grants no larger source API.
+        let delta = 1i64 << 34;
+        let relocated = original
+            .clone()
+            .into_builder()
+            .set_data_page_offset(original.data_page_offset() + delta)
+            .set_dictionary_page_offset(original.dictionary_page_offset().map(|n| n + delta))
+            .build()
+            .unwrap();
+        let mut compact_control = Control::default();
+        let scan = ColumnScan::new(&relocated, &limits, &mut compact_control).unwrap();
+        let absolute_start = scan.start;
+        let actual = scan_column_buffer(
+            &source[4..],
+            absolute_start,
+            scan,
+            &relocated,
+            false,
+            &limits,
+            &mut compact_control,
+        )
+        .unwrap();
+        assert_same_column(&expected, &actual);
+        assert_eq!(original_control.checks, compact_control.checks);
+        let mut bad = source[4..].to_vec();
+        *bad.last_mut().unwrap() ^= 1;
+        let mut control = Control::default();
+        let scan = ColumnScan::new(&relocated, &limits, &mut control).unwrap();
+        assert!(matches!(
+            scan_column_buffer(
+                &bad,
+                absolute_start,
+                scan,
+                &relocated,
+                false,
+                &limits,
+                &mut control
+            ),
+            Err(PhysicalError::Invalid("page-crc"))
+        ));
+    }
+}
+
+#[test]
+fn compact_column_origin_and_extent_refuse_before_page_parsing() {
+    let (source, metadata) = chunk(
+        Type::INT32,
+        0,
+        0,
+        &[(
+            data_header(1, WireEncoding::PLAIN, 4),
+            1i32.to_le_bytes().to_vec(),
+        )],
+        1,
+        Compression::UNCOMPRESSED,
+    );
+    let limits = PhysicalLimits::default();
+    for (start, length) in [(5, source.len() - 4), (4, source.len() - 5)] {
+        let mut control = Control::default();
+        let scan = ColumnScan::new(&metadata, &limits, &mut control).unwrap();
+        assert!(matches!(
+            scan_column_buffer(
+                &source[4..4 + length],
+                start,
+                scan,
+                &metadata,
+                false,
+                &limits,
+                &mut control
+            ),
+            Err(PhysicalError::Invalid("column-extent"))
+        ));
+        assert_eq!(control.checks, 1, "no Page header or decoder was entered");
+    }
+}
+
+#[test]
+fn compact_zero_column_preserves_zero_work_and_entry_exit_checkpoints() {
+    let (source, metadata) = chunk(Type::INT32, 0, 0, &[], 0, Compression::UNCOMPRESSED);
+    let limits = PhysicalLimits {
+        max_column_values: 0,
+        max_pages: 0,
+        max_decoded_bytes: 0,
+        max_work_steps: 0,
+        ..PhysicalLimits::default()
+    };
+    let mut original_control = Control::default();
+    let expected = scan_column(&source, &metadata, false, &limits, &mut original_control).unwrap();
+    let relocated = metadata
+        .into_builder()
+        .set_data_page_offset(1i64 << 34)
+        .build()
+        .unwrap();
+    let mut compact_control = Control::default();
+    let scan = ColumnScan::new(&relocated, &limits, &mut compact_control).unwrap();
+    let actual = scan_column_buffer(
+        &[],
+        scan.start,
+        scan,
+        &relocated,
+        false,
+        &limits,
+        &mut compact_control,
+    )
+    .unwrap();
+    assert_same_column(&expected, &actual);
+    assert_eq!(actual.work_steps, 0);
+    assert_eq!(actual.owned_bytes, 0);
+    assert_eq!((original_control.checks, compact_control.checks), (2, 2));
+}

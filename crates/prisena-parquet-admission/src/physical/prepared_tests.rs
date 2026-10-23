@@ -450,3 +450,113 @@ fn shared_work_checkpoints_preserve_the_original_error_and_drain_every_stage() {
         assert_eq!(control.held.get(), 0, "checkpoint {ordinal}");
     }
 }
+
+#[test]
+fn detached_footer_preparation_preserves_the_existing_work_and_resource_handoff() {
+    let source = one_chunk_source("x");
+    let limits = PhysicalLimits::default();
+    let mut complete_control = generous_control();
+    let complete = prepare(&source, limits, &mut complete_control).unwrap();
+    let tail = source.len() - 8;
+    let length = u32::from_le_bytes(source[tail..tail + 4].try_into().unwrap()) as usize;
+    let start = tail - length;
+    let footer = source[start..tail].to_vec();
+    let location = FooterLocation {
+        source_length: source.len() as u64,
+        footer_start: start as u64,
+    };
+    let mut footer_control = generous_control();
+    // Match the existing caller's fixed framing observation before delegation.
+    footer_control.checkpoint().unwrap();
+    limits.validate::<&str>().unwrap();
+    let mut work = PreparationWork::new(limits.max_work_steps);
+    work.charge(1, &mut footer_control).unwrap();
+    let detached =
+        prepare_metadata(&footer, location, limits, &mut work, &mut footer_control).unwrap();
+    assert_eq!(
+        complete.schema(),
+        detached.metadata.file_metadata().schema_descr()
+    );
+    assert_eq!(complete.metadata_allowance, detached.metadata_allowance);
+    assert_eq!(complete_control.checkpoints, footer_control.checkpoints);
+    assert_eq!(complete_control.reservations, footer_control.reservations);
+    assert_eq!(complete_control.held.get(), footer_control.held.get());
+    drop(detached);
+    drop(complete);
+    assert_eq!(complete_control.held.get(), 0);
+    assert_eq!(footer_control.held.get(), 0);
+}
+
+#[test]
+fn detached_footer_geometry_refuses_before_collecting_or_materializing() {
+    let source = one_chunk_source("x");
+    let tail = source.len() - 8;
+    let length = u32::from_le_bytes(source[tail..tail + 4].try_into().unwrap()) as usize;
+    let start = tail - length;
+    let limits = PhysicalLimits::default();
+    for location in [
+        FooterLocation {
+            source_length: source.len() as u64,
+            footer_start: start as u64 + 1,
+        },
+        FooterLocation {
+            source_length: 7,
+            footer_start: 4,
+        },
+        FooterLocation {
+            source_length: limits.max_file_bytes as u64 + 1,
+            footer_start: start as u64,
+        },
+    ] {
+        let mut control = generous_control();
+        let mut work = PreparationWork::new(limits.max_work_steps);
+        assert!(
+            prepare_metadata(
+                &source[start..tail],
+                location,
+                limits,
+                &mut work,
+                &mut control
+            )
+            .is_err()
+        );
+        assert_eq!(control.reservations, 0);
+        assert_eq!(control.checkpoints, 0);
+        assert_eq!(work.used, 0);
+        assert_eq!(control.held.get(), 0);
+    }
+}
+
+#[test]
+fn detached_footer_geometry_rejects_checked_arithmetic_failures_before_work() {
+    let source = one_chunk_source("x");
+    let tail = source.len() - 8;
+    let length = u32::from_le_bytes(source[tail..tail + 4].try_into().unwrap()) as usize;
+    let footer = &source[tail - length..tail];
+    let limits = PhysicalLimits::default();
+    for location in [
+        FooterLocation {
+            source_length: 7,
+            footer_start: u64::MAX,
+        },
+        FooterLocation {
+            source_length: 16,
+            footer_start: u64::MAX,
+        },
+        FooterLocation {
+            source_length: 7,
+            footer_start: 4,
+        },
+    ] {
+        let mut control = generous_control();
+        let mut work = PreparationWork::new(limits.max_work_steps);
+        let error = prepare_metadata(footer, location, limits, &mut work, &mut control)
+            .err()
+            .expect("invalid footer arithmetic must refuse");
+        assert!(matches!(error, PhysicalError::Invalid("footer interval")));
+        assert_eq!(control.checkpoints, 0);
+        assert_eq!(control.reservations, 0);
+        assert_eq!(control.held.get(), 0);
+        assert_eq!(work.used, 0);
+    }
+}

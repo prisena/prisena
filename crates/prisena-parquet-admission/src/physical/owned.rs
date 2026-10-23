@@ -1,6 +1,8 @@
 //! Owned captured-source scans through the checked Page/RowGroups handoff.
 //! This intermediate small-member profile is not a raw reader or large-file
 //! policy. Source ownership and batch leases remain explicit.
+use super::pages;
+use super::prepared::PreparedView;
 use super::reader::{GroupState, ReadState};
 use super::{
     PhysicalControl, PhysicalError, PhysicalLimits, PhysicalReadStats, PreparedParquet, prepare,
@@ -36,13 +38,11 @@ struct OwnedMetadata<P, O> {
     _source_owner: O,
 }
 impl<P, O> OwnedMetadata<P, O> {
-    fn view(&self) -> PreparedParquet<'_, ()> {
-        PreparedParquet {
-            source: self.source.as_ref(),
-            metadata: Arc::clone(&self.metadata),
+    fn view(&self) -> PreparedView<'_> {
+        PreparedView {
+            metadata: &self.metadata,
             limits: self.limits,
             metadata_allowance: self.metadata_allowance,
-            _permit: (),
         }
     }
 }
@@ -115,7 +115,7 @@ impl<P, O> OwnedPreparedParquet<P, O> {
         let view = self.inner.view();
         let mut state = ReadState::new(&view, selected, batch_rows, &mut control)?;
         let ledger_bytes = arc_bytes::<LeaseAccount<C::Permit>, C::Error>()?;
-        state.admit_retention::<C, _>(&view, 0, ledger_bytes)?;
+        state.admit_retention::<C>(&view, 0, ledger_bytes)?;
         let permit = control
             .reserve(ledger_bytes)
             .map_err(PhysicalError::Interrupted)?;
@@ -237,8 +237,15 @@ impl<C: PhysicalControl, P, O> OwnedBatches<C, P, O> {
                     .state
                     .as_mut()
                     .ok_or(PhysicalError::Invalid("owned-reader-state"))?;
-                self.group =
-                    Some(state.open_group(&view, self.group_index, retained, &mut self.control)?);
+                self.group = Some(state.open_group_with(
+                    &view,
+                    self.group_index,
+                    retained,
+                    &mut self.control,
+                    |chunk, text, limits, control| {
+                        pages::scan_column(prepared.source.as_ref(), chunk, text, limits, control)
+                    },
+                )?);
             }
             let retained = self.retained()?;
             let state = self
@@ -254,7 +261,7 @@ impl<C: PhysicalControl, P, O> OwnedBatches<C, P, O> {
             // each next() allocation and keep it with the returned batch.
             let output_bytes = add(state.scan_allowance(), group.arrow_allowance())?;
             let outstanding = add(retained, output_bytes)?;
-            state.admit_retention::<C, _>(&view, group.arrow_allowance(), outstanding)?;
+            state.admit_retention::<C>(&view, group.arrow_allowance(), outstanding)?;
             let permit = self
                 .control
                 .reserve(output_bytes)

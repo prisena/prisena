@@ -10,7 +10,9 @@ use parquet::bloom_filter::Sbbf;
 use parquet::column::page::{Page, PageMetadata, PageReader};
 use parquet::column::reader::ColumnReader;
 use parquet::errors::ParquetError;
-use parquet::file::metadata::{FileMetaData, ParquetMetaData, RowGroupMetaData};
+use parquet::file::metadata::{
+    ColumnChunkMetaData, FileMetaData, ParquetMetaData, RowGroupMetaData,
+};
 use parquet::file::reader::{FileReader, RowGroupReader};
 use parquet::record::reader::RowIter;
 use parquet::schema::types::Type;
@@ -18,6 +20,7 @@ use parquet::schema::types::Type;
 use super::levels::{self, Projection, ShapeSize};
 use super::pages::{self, CheckedColumn, CheckedPage};
 use super::payload::Work;
+use super::prepared::PreparedView;
 use super::{PhysicalControl, PhysicalError, PhysicalLimits, PreparedParquet};
 
 type Result<T, C> = std::result::Result<T, PhysicalError<<C as PhysicalControl>::Error>>;
@@ -88,8 +91,8 @@ struct ScanSize {
     values: usize,
 }
 /// No Page/projection vectors or Arrow objects are constructed by this pass.
-fn scan_size<C: PhysicalControl, P>(
-    prepared: &PreparedParquet<'_, P>,
+fn scan_size<C: PhysicalControl>(
+    prepared: &PreparedView<'_>,
     selected: &[usize],
     shape: ShapeSize,
     work: &mut Work,
@@ -277,8 +280,8 @@ impl PageReader for CheckedPages {
         Ok(true)
     }
 }
-fn groups<E, P>(
-    prepared: &PreparedParquet<'_, P>,
+fn groups<E>(
+    prepared: &PreparedView<'_>,
     index: usize,
     rows: usize,
     projection: &Projection,
@@ -360,8 +363,8 @@ impl<P> GroupState<P> {
 }
 
 impl<P> ReadState<P> {
-    pub(super) fn new<C: PhysicalControl<Permit = P>, M>(
-        prepared: &PreparedParquet<'_, M>,
+    pub(super) fn new<C: PhysicalControl<Permit = P>>(
+        prepared: &PreparedView<'_>,
         selected_leaves: &[usize],
         batch_rows: usize,
         control: &mut C,
@@ -420,9 +423,9 @@ impl<P> ReadState<P> {
         stats
     }
 
-    pub(super) fn admit_retention<C: PhysicalControl, M>(
+    pub(super) fn admit_retention<C: PhysicalControl>(
         &mut self,
-        prepared: &PreparedParquet<'_, M>,
+        prepared: &PreparedView<'_>,
         held_arrow: u64,
         retained: u64,
     ) -> Result<(), C> {
@@ -437,15 +440,21 @@ impl<P> ReadState<P> {
         Ok(())
     }
 
-    pub(super) fn open_group<C: PhysicalControl<Permit = P>, M>(
+    pub(super) fn open_group_with<C: PhysicalControl<Permit = P>>(
         &mut self,
-        prepared: &PreparedParquet<'_, M>,
+        prepared: &PreparedView<'_>,
         group_index: usize,
         retained: u64,
         control: &mut C,
+        mut load_column: impl FnMut(
+            &ColumnChunkMetaData,
+            bool,
+            &PhysicalLimits,
+            &mut C,
+        ) -> Result<CheckedColumn, C>,
     ) -> Result<GroupState<P>, C> {
         control.checkpoint().map_err(PhysicalError::Interrupted)?;
-        self.admit_retention::<C, _>(prepared, 0, retained)?;
+        self.admit_retention::<C>(prepared, 0, retained)?;
         let group = prepared
             .metadata
             .row_groups()
@@ -491,7 +500,7 @@ impl<P> ReadState<P> {
                 .columns()
                 .get(leaf.column)
                 .ok_or(PhysicalError::Invalid("selected-column"))?;
-            let column = pages::scan_column(prepared.source, chunk, leaf.text, &limits, control)?;
+            let column = load_column(chunk, leaf.text, &limits, control)?;
             self.work.step(column.work_steps, control)?;
             self.stats.pages = total(self.stats.pages, column.pages.len(), "pages")?;
             self.stats.physical_values = total(
@@ -646,9 +655,9 @@ impl<P> ReadState<P> {
         Ok(Some(batch))
     }
 
-    pub(super) fn finish<C: PhysicalControl, M>(
+    pub(super) fn finish<C: PhysicalControl>(
         &self,
-        prepared: &PreparedParquet<'_, M>,
+        prepared: &PreparedView<'_>,
         control: &mut C,
     ) -> Result<PhysicalReadStats, C> {
         if self.stats.physical_values != self.scan.values
@@ -674,15 +683,24 @@ impl<P> PreparedParquet<'_, P> {
         control: &mut C,
         mut visitor: impl FnMut(&RecordBatch, &mut C) -> std::result::Result<(), C::Error>,
     ) -> Result<PhysicalReadStats, C> {
-        let mut state = ReadState::new(self, selected_leaves, batch_rows, control)?;
+        let view = self.view();
+        let mut state = ReadState::new(&view, selected_leaves, batch_rows, control)?;
         for group_index in 0..self.metadata.num_row_groups() {
-            let mut group = state.open_group(self, group_index, 0, control)?;
+            let mut group = state.open_group_with(
+                &view,
+                group_index,
+                0,
+                control,
+                |chunk, text, limits, control| {
+                    pages::scan_column(self.source, chunk, text, limits, control)
+                },
+            )?;
             while let Some(batch) = state.next_in_group(&mut group, control)? {
                 visitor(&batch, control).map_err(PhysicalError::Interrupted)?;
                 control.checkpoint().map_err(PhysicalError::Interrupted)?;
             }
         }
-        state.finish(self, control)
+        state.finish(&view, control)
     }
 }
 
