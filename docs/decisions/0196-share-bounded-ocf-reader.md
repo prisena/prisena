@@ -1,7 +1,8 @@
 # ADR-0196: Share the bounded OCF reader
 
 - **Date:** 2026-10-22
-- **Status:** Proposed; full integration and native regression pending.
+- **Status:** Accepted on 2026-10-23; integration and affected native regression
+  verified at `b26b9dab`.
 - **Scope:** Shared source-neutral OCF ownership and Avro compatibility.
 - **Related:** Refines ADR-0187's caller boundary while preserving its source
   selection and accepted body. ADR-0188's Iceberg stages remain required.

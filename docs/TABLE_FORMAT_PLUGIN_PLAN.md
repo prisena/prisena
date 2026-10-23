@@ -734,7 +734,7 @@ or mark this goal complete while a required native gate remains outstanding.
   Query drain and native Delta Preview/SQL remain required. P5–P8 remain required.
 
 
-### Shared OCF prerequisite — integration in progress
+### Shared OCF prerequisite
 
 - Begin from verified merged 7f45130f. Move the existing OCF capture, schema
   graph and checked synchronous reader into shell-free `prisena-ocf`; the three
@@ -750,8 +750,15 @@ or mark this goal complete while a required native gate remains outstanding.
   20 tests; the two moved schema tests and one new lazy-framing case belong
   to the neutral suite. A disposable 1025-row/205-Block rich Deflate fixture
   decodes all rows/15 fields and SUM(id) 525825 through the preserved API.
-  These checks precede final rebased workspace/Worker/native acceptance.
-- ADR-0196 remains Proposed while final integration and native regression are
-  pending. The extraction adds no CompleteOcf proof, pre-schema resource/error
+  Full rebased workspace/Worker/native acceptance is now recorded below.
+- ADR-0196 accepts the bounded shared ownership at tested b26b9dab in
+  [#705](https://github.com/prisena/prisena/pull/705). Full gates pass 1396 Rust
+  tests/24 ignored, 2395 Bun tests, eight OCF feature modes, strict Clippy, source,
+  independent reader harness and Host/frontend/full Worker checks. Fresh native
+  Avro rich Preview/full SQL returns 1025/525825/−525825; Parquet returns 6000.
+  The same live Host/two Workers release all source FDs after their retained
+  Runs close, before observed Quit. [The integration record](research/shared-ocf-integration-proof-20261023.md)
+  retains exact moves, failures and acceptance boundaries.
+- The extraction adds no CompleteOcf proof, pre-schema resource/error
   bridge, Iceberg parser/plugin or data capability. Full datum/constructor/flush/
   EOF admission, raw metric/semantic checks and P5–P8 remain required.

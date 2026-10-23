@@ -2,10 +2,10 @@
 
 This module owns the existing bounded OCF framing/schema capture and checked
 synchronous row implementation shared by format adapters. The mechanical
-extraction preserves the Avro reader's behavior and source pins; its integrated
-feature, source and native regression gates remain pending. The owning
-source/caller decision and verification ledger must be recorded before this
-handoff is accepted. No complete-record or Iceberg capability is added here.
+extraction preserves the Avro reader's behavior and source pins. Its
+[integration record](../../docs/research/shared-ocf-integration-proof-20261023.md)
+and [native regression](../../docs/research/shared-ocf-native-acceptance-20261023.md)
+bind the accepted handoff to tested b26b9dab under ADR-0196. No complete-record or Iceberg capability is added here.
 
 The module accepts delivered `Read + Seek` values. It does not open a path,
 retain a Session/Job, select a format, own source authority, schedule blocking

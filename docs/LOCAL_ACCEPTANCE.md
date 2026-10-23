@@ -1412,3 +1412,17 @@ Workers have zero fixture FDs; native Quit then leaves all five PIDs absent.
 Wrong-entry routing and lock-screen interruptions are excluded from parser
 acceptance. No new cancellation/loss/source-change/appearance matrix, native
 Delta rows, production admission or Iceberg support is accepted by this record.
+
+
+## Shared OCF reader: affected Avro native regression (2026-10-23)
+
+[The scoped native record](research/shared-ocf-native-acceptance-20261023.md)
+binds clean b26b9dab and paired executable hashes to the moved reader. Avro
+opens 1025 declared rows/205 Deflate Blocks; Sample rows reads 0–49 with all
+15 fields. Full SQL returns count/id/nested sums 1025/525825/−525825 with actual
+Plan/Profile. Parquet Preview/count remains 6000. Completed Runs remain readable
+after File Tab closure; the same live Host/two Workers release all source FDs
+after Run closure, before native Quit leaves all three PIDs absent. No new
+appearance/cancel/loss/source-change/SQL-refusal matrix or CompleteOcf/Iceberg/
+Delta-row authority is accepted. The integration record distinguishes setup
+failures, overlapping automated totals and later required stages.
