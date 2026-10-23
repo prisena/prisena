@@ -587,7 +587,6 @@ fn binding_error_panic_cancel_and_planning_failure_stop_then_join_actual_runtime
         Mode::PlanningError,
     ] {
         let probe = Arc::new(Probe::new(mode, TEST_PLANNING_BYTES));
-        let _release = ReleaseOnDrop(Arc::clone(&probe));
         let hosted = hosted(&probe);
         let session = hosted.open_demo();
         let other = hosted
@@ -608,6 +607,8 @@ fn binding_error_panic_cancel_and_planning_failure_stop_then_join_actual_runtime
         } else {
             "SELECT COUNT(*) FROM data"
         };
+        // Release blocked work before any harness owner joins during unwind.
+        let _release = ReleaseOnDrop(Arc::clone(&probe));
         let job = hosted.submit_query(&session, sql);
         let deadline = Instant::now() + Duration::from_secs(5);
         while !probe.entered.load(Ordering::SeqCst) {
