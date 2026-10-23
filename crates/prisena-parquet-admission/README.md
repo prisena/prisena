@@ -352,6 +352,9 @@ reservation/producer/adaptation loop. Its range callbacks make real bounded
 copies; it does not establish descriptor-backed application authority. Delta
 remains metadata-only in the app. Production funding, complete metadata/DV
 admission, source closure and native Preview/SQL remain required.
+The [scoped range acceptance](../../docs/research/checked-column-ranges-proof-20261023.md)
+records source-bound109/28 and actual provider60/31 tests, the discovered native
+lock allocation/fix, unchanged captured8MiB boundaries and affected native smoke.
 
 Scanner checkpoints use charged steps or bounded byte quanta. Snappy, published
 metadata/schema construction and an Arrow batch are bounded atomic units with

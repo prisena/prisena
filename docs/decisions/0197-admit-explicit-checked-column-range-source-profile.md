@@ -1,7 +1,8 @@
 # ADR-0197: Admit an explicit checked column-range source profile
 
 - **Date:** 2026-10-23
-- **Status:** Proposed; implementation and acceptance are tracked in the table plan.
+- **Status:** Accepted on 2026-10-23; helper/excluded-caller proof and affected
+  existing-caller native regression verified at `c0857a62`.
 - **Scope:** The optional shared physical helper and its excluded Delta caller.
   Application source authority, provider adoption and Delta rows remain later work.
 - **Related:** ADR-0192, ADR-0194 and ADR-0195 retain their accepted bodies.

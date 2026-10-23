@@ -1439,3 +1439,17 @@ FDs after Run closure, before native Quit leaves all three PIDs absent. Rust
 workspace1404/24ignored, helper89/28 and actual Delta provider48/31/strict gates
 pass. This private factoring adds no range acquisition, production funding,
 native Delta rows or new appearance/cancel/loss/source-change matrix.
+
+
+## Explicit checked column ranges: existing native callers (2026-10-23)
+
+[The scoped record](research/checked-column-ranges-proof-20261023.md) binds clean
+c0857a62 and exact paired hashes to Delta V9/checkpoint8, sidecar2rows12chunks22pages,
+PAR1/further Bytes and Parquet Preview/count6000/actual Plan/Profile. Completed
+Run evidence remains readable after File Tabs close. The same live Host26911/
+Delta27097/Parquet27200 release all source FDs after Run closure, before observed
+Quit leaves all three absent. Helper109/28, root workspace1424/24ignored and
+actual excluded Delta60/31/strict/source/cohort gates pass, with the test-only
+mapping/evolution increment distinguished. This accepts no native range-backed
+rows, production funding, metadata/DV/source authority or new appearance/cancel/
+loss/source-change matrix. Delta Preview/SQL, Iceberg and P7/P8 remain required.
