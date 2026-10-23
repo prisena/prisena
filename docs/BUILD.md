@@ -121,8 +121,9 @@ explicitly select `checkpoints`, as its [guide](../crates/prisena-delta/README.m
 requires. Historical source c0bfc520 on merged b6f56ed8 passed 42 default / 71
 checked-data tests; multipart source 10352527 on the private 9f684e81 base passed
 43/72 and both strict/source/cohort/format gates. The main-based source candidate
-90e3cd56 preserves all 21 final private source files, but its fresh default and
-checked-data tests, strict checks, source/cohort and format gates remain pending.
+90e3cd56 preserves all21 final private source files. Fresh main-based99f539a5
+passes default43/checked-data72, both strict modes and source/cohort/format gates;
+independent review and publication remain separate.
 The [typed-seed proof](research/delta-typed-seed-proof-20261024.md) separates
 those histories and the remaining production/native admission.
 

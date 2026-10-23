@@ -141,7 +141,8 @@ NoStats execution. Predicates retain full residuals before limits; actual
 metadata queue activity and original owning errors retain the caller's scope.
 The [source guide](../third_party/deltalake-core/README.prisena.md) and
 [finite proof](research/delta-typed-seed-proof-20261024.md) distinguish historical
-verification from the main-based candidate's pending gates. This independent
+verification from the main-based99f539a5 gates (43/72, both strict modes and
+source/cohort/format pass). This independent
 source mechanism uses existing merged APIs; separate pending runtime/source-
 closure and actual-context work supplies no authority here. Production
 constructor/physical P/W, application dependency adoption and native rows remain

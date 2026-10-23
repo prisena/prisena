@@ -16,7 +16,8 @@
 > they are neither merged capabilities here nor prerequisites for this independent
 > source proof. Candidate 90e3cd56 is based directly on merged b6f56ed8, with all
 > 21 source files equal final private a141d808. Fresh tests, strict/source/cohort/
-> format gates and independent review on that actual parent remain pending.
+> format gates pass at99f539a5 on that actual parent with43/72 and equal source
+> pre/post. Independent review and publication remain pending.
 > Application adoption and native admission remain separate.
 
 ## Context

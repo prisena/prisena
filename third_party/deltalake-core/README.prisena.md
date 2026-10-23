@@ -15,10 +15,11 @@ Cargo.toml/Cargo.lock nor Delta's current metadata-only plugin capabilities.
 
 Candidate 90e3cd563cf19bd984d986ec0cbf40d6d5e46eec is based directly on merged
 main b6f56ed890edc79480663b98258ef1c342bcbd26. All 21 source/harness/inventory
-files equal final private a141d808. Fresh default 43 / checked-data 72 tests,
-both strict modes, source/cohort, harness and 16-source format/diff gates and
-independent review remain pending on this actual parent. The historical results
-below do not verify it. B1 uses existing merged SDK/Delta APIs; pending runtime/
+files equal final private a141d808. At clean99f539a5 on this actual parent,
+fresh default43 /checked-data72 tests (zero ignored), both strict modes, source/
+cohort, harness and16-source format gates pass with equal pre/post in all nine
+rounds; the full main-to-head diff check passes. Independent review/publication
+remain pending. Historical results below remain separate. B1 uses existing merged SDK/Delta APIs; pending runtime/
 source-closure and actual-context work is not its implementation prerequisite.
 The [proof record](../../docs/research/delta-typed-seed-proof-20261024.md)
 separates the main-based candidate, historical runs and native adoption gates.
@@ -187,8 +188,8 @@ changed. On the composed local-context base, default 43 and checked-data 72,
 both strict modes, source/cohort/format/diff all pass with source pre/post equal.
 Final independent Standards and Spec rechecks of 9d22a0c2 each report 0 remaining.
 ADR-0207 accepts this finite excluded mechanism. Those 43/72 results belong to
-private 10352527 on 9f684e81; the main-based candidate above requires fresh
-verification before publication. The
+private 10352527 on 9f684e81; the current main-based verification above is a
+separate executed run. The
 [source-bound record](../../docs/research/delta-typed-seed-proof-20261024.md)
 retains exact identities, corrections and adoption gates.
 
@@ -206,8 +207,8 @@ Arrow/Parquet 59.3.0 and object_store 0.13.2. The kernel 0.28.1 and default
 engine 0.28.0 remain the exact published registry packages. The excluded
 workspace requires Rust 1.95; it does not change Prisena's application floor.
 
-Run from the repository root. These are pending required gates for the current
-main-based candidate, not claims that this revision has passed:
+Run from the repository root. These gates pass on main-based99f539a5 as recorded
+above; source changes still require fresh verification:
 
     python3 third_party/deltalake-core/verify-source.py
     python3 third_party/deltalake-core/checks/verify-cohort.py

@@ -1090,7 +1090,7 @@ or mark this goal complete while a required native gate remains outstanding.
   complete metadata/DV/provider admission, Delta rows, Iceberg and P7/P8 remain.
 
 
-### P4e-1 — official typed reconciled seed (main-based source gates pending)
+### P4e-1 — official typed reconciled seed (main-based source verified)
 
 - ADR-0207 accepts one focused import inside the inventoried excluded core. It
   preserves genuine root, fixed Version, selected recipe, original P/M/schema
@@ -1111,10 +1111,11 @@ or mark this goal complete while a required native gate remains outstanding.
 - Main-based source 90e3cd56 is built directly on merged b6f56ed8. All 21 source,
   harness and inventory files equal final private a141d808. B1 uses existing
   merged SDK/Delta APIs and is independent of pending #715/ADR-0205 runtime
-  source closure and ADR-0206 actual-context work. Source identity does not
-  establish fresh verification: default 43 / checked-data 72 tests, both strict
-  modes, source/cohort, harness and 16-source format/diff gates and independent
-  review on this actual parent remain pending before publication.
+  source closure and ADR-0206 actual-context work. At clean99f539a5 on this
+  actual parent, fresh default43 /checked-data72 tests (zero ignored), both strict
+  modes, source/cohort, harness and16-source format gates pass. All nine rounds
+  preserve equal pre/post source; the full main-to-head diff check passes.
+  Independent review and publication remain pending; no native gate is replaced.
 - The trusted finite fixture prepays 96 MiB on its actual Session pool and
   retains original owners through every alias. This is not a production
   constructor/layout bound. Root dependency/MSRV adoption (application 1.94,

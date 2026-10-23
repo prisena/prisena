@@ -8,13 +8,13 @@ and the [source guide](../../third_party/deltalake-core/README.prisena.md)
 own its contract. The application dependency graph, Rust floor, plugin
 declarations, permissions and metadata-only Delta capabilities are unchanged.
 
-## Main-based source candidate — verification pending
+## Main-based source verification
 
 Source 90e3cd563cf19bd984d986ec0cbf40d6d5e46eec is based directly on actual
 merged main b6f56ed890edc79480663b98258ef1c342bcbd26. Its two source commits
 import the original c0bfc520 mechanism and 10352527 multipart test. All 21 source,
 harness and inventory files equal final private a141d808e0d1c6e8190d2623548cf279ba00cd92.
-This is source identity, not a new-parent test result.
+The fresh verification below is performed on this actual merged parent.
 
 The proof uses SDK blocking-source and Delta checkpoint APIs already present on
 that merged parent. It uses neither the pending #715/ADR-0205 native source
@@ -22,12 +22,16 @@ candidate nor ADR-0206's actual LiveRead context. Those runtime/native stages
 remain separate. Root manifest/lock/toolchain and application capabilities are
 unchanged; Delta remains metadata-only.
 
-Required fresh gates on this actual parent are pending: default 43 and
-checked-data 72 tests (zero ignored), both all-target strict modes, exact
-source/archive/patch and full-lock cohort checks, harness plus all 16 inventoried
-changed-source format checks, source pre/post identity, diff check and independent
-Standards/Spec review. The source guide owns commands. Historical results below
-cannot substitute for those gates. No publication or native acceptance is claimed.
+At clean documentation head 99f539a5c39583a6e868222e4266a7e327782f78,
+fresh default43 and checked-data72 tests pass with zero ignored. Both all-target
+strict modes, exact source/archive/patch/full-lock cohort, harness format and
+all16 inventoried changed-source format checks pass. Nine gate records preserve
+equal source pre/post; the whole main-to-head diff check also passes. Pinned
+1.98.1, locked/offline jobs1 uses this worktree's ordinary target with no flags,
+profile or cache override. Logs remain under the main-gates evidence set.
+Independent Standards/Spec review and publication remain pending. The source
+guide owns commands; this new-parent verification is separate from the historical
+runs below and establishes no native acceptance.
 
 ## Historical private source basis
 
@@ -38,8 +42,8 @@ are unchanged after a private rebase onto local-context 9f684e81 as
 Independent review then identified the missing multipart differential below;
 final source 10352527 passes 43/72 after adding it. Final independent
 Standards and Spec recheck at 9d22a0c2 each report 0 remaining. These are
-historical private-parent results; the main-based candidate and its pending
-verification are recorded above. No native acceptance or later PR is implied.
+historical private-parent results; fresh main-based verification is recorded
+above. No native acceptance or later PR is implied.
 
 The original published archive remains
 dbbe04f5de2041c60621db9c6ea1d12dcfe836f61d4c23c19c8dffc9e1d34d5c.
