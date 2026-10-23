@@ -1142,3 +1142,126 @@ fn original_errno_precedes_scripted_completion_cancellation() {
 fn original_errno_precedes_scripted_completion_revocation() {
     combined_io_and_completion_failure("connectionRevisionRevoked");
 }
+
+#[cfg(all(target_os = "macos", target_pointer_width = "64"))]
+#[test]
+fn classified_u64_admission_overflow_preserves_the_original_account() {
+    // Synthetic near-u64 counter states exercise impossible-to-create fixture
+    // extents. They are arithmetic/refusal evidence, not observed source I/O.
+    for (metadata, data, class) in [
+        (
+            Count {
+                delivered: u64::MAX,
+                in_flight: 0,
+            },
+            Count::default(),
+            TableReadClass::Metadata,
+        ),
+        (
+            Count {
+                delivered: 0,
+                in_flight: u64::MAX,
+            },
+            Count::default(),
+            TableReadClass::Metadata,
+        ),
+        (
+            Count {
+                delivered: u64::MAX - 1,
+                in_flight: 0,
+            },
+            Count {
+                delivered: 1,
+                in_flight: 0,
+            },
+            TableReadClass::Metadata,
+        ),
+        (
+            Count {
+                delivered: u64::MAX,
+                in_flight: 0,
+            },
+            Count::default(),
+            TableReadClass::Data,
+        ),
+        (
+            Count::default(),
+            Count {
+                delivered: u64::MAX,
+                in_flight: 0,
+            },
+            TableReadClass::Data,
+        ),
+        (
+            Count::default(),
+            Count {
+                delivered: 0,
+                in_flight: u64::MAX,
+            },
+            TableReadClass::Data,
+        ),
+    ] {
+        let (_, input, _, _) = held(b"a");
+        let (pool, current) = context(1024 * 1024);
+        let (planning, reads) = scope(&input, &current, 128 * 1024, limits(u64::MAX));
+        {
+            let mut account = reads.0.account();
+            account.metadata = metadata;
+            account.data = data;
+        }
+        let before = reads.snapshot();
+        let (result, allocations) =
+            crate::funding_test_alloc::measure(|| ReadTicket::admit(&reads.0, class, 1));
+        assert_eq!(
+            result.unwrap_err().refusal(),
+            Some(TableReadRefusal::Arithmetic)
+        );
+        assert_eq!(
+            reads.snapshot(),
+            before,
+            "refused admission changes no counter"
+        );
+        assert_eq!(allocations.calls, 0);
+        assert_eq!(allocations.peak, 0);
+        drop((reads, planning));
+        assert_eq!(pool.reserved(), 0);
+    }
+}
+
+#[cfg(all(target_os = "macos", target_pointer_width = "64"))]
+#[test]
+fn the_last_u64_byte_settles_but_completion_overflow_faults_conservatively() {
+    for corrupted_completion in [false, true] {
+        let (_, input, _, _) = held(b"a");
+        let (pool, current) = context(1024 * 1024);
+        let (planning, reads) = scope(&input, &current, 128 * 1024, limits(u64::MAX));
+        reads.0.account().metadata.delivered = u64::MAX - 1;
+        let ticket = ReadTicket::admit(&reads.0, TableReadClass::Metadata, 1).unwrap();
+        assert_eq!(reads.snapshot().metadata_in_flight, 1);
+        if corrupted_completion {
+            // Inject an inconsistent state after admission to exercise the
+            // defensive completion branch, not a real delivered-byte claim.
+            reads.0.account().metadata.delivered = u64::MAX;
+            assert_eq!(
+                ticket.finish(1).unwrap_err().refusal(),
+                Some(TableReadRefusal::Accounting)
+            );
+            assert!(reads.snapshot().accounting_incomplete);
+            assert_eq!(reads.snapshot().metadata_delivered, u64::MAX);
+            assert_eq!(reads.snapshot().metadata_in_flight, 1);
+            assert_eq!(
+                ReadTicket::admit(&reads.0, TableReadClass::Data, 0)
+                    .unwrap_err()
+                    .refusal(),
+                Some(TableReadRefusal::Accounting),
+            );
+        } else {
+            ticket.finish(1).unwrap();
+            assert_eq!(reads.snapshot().metadata_delivered, u64::MAX);
+            assert_eq!(reads.snapshot().metadata_in_flight, 0);
+            assert!(!reads.snapshot().accounting_incomplete);
+        }
+        drop((reads, planning));
+        assert_eq!(pool.reserved(), 0);
+    }
+}
