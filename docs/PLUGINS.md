@@ -2961,8 +2961,7 @@ scope.
 ## Optional local LiveRead resource accounts
 
 [ADR-0204](decisions/0204-retire-local-live-read-accounts-before-terminal-capacity.md)
-defines an engine-free opt-in account for actual LiveRead Jobs, currently in
-implementation verification. The generated Functions trait provides the compiled
+defines the verified engine-free opt-in account for actual LiveRead Jobs. The generated Functions trait provides the compiled
 hook, its wrapper forwards it through the assembled adapter, and the runtime
 resolves it once. Current adapters remain None; this does not give existing Preview calls a DataFusion
 pool or adopt table rows/production profile values. The

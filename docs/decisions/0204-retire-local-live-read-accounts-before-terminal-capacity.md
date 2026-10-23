@@ -1,7 +1,10 @@
 # ADR-0204: Retire local LiveRead accounts before terminal capacity
 
 - **Date:** 2026-10-23
-- **Status:** Proposed; implementation, resource and native verification are separate gates.
+- **Status:** Accepted for the optional runtime mechanism, with no production
+  opt-in. Fixed-source implementation/native evidence and the separate existing
+  filtered-join limitation are in the
+  [report](../research/local-live-read-account-acceptance-20261023.md).
 - **Scope:** Optional engine-free local LiveRead Job resource lifecycle. Every
   current product/development adapter remains unselected; no Preview engine
   profile, row provider or numeric production ceiling is adopted here.

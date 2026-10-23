@@ -503,7 +503,7 @@ fixed max(P−1,0) successful-start bypass credits for the then-pending P Window
 Later arrivals do not renew them. When credits run out, starts wait for that
 head's units; other classes continue. No running Query is preempted.
 
-Optional local LiveRead accounting is proposed in
+Optional local LiveRead accounting follows
 [ADR-0204](decisions/0204-retire-local-live-read-accounts-before-terminal-capacity.md).
 Its runtime-owned Job account must seal both bytes and registrations after
 actual adapter join, then retire before either ordinary/local slot returns;
