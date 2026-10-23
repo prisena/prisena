@@ -752,7 +752,7 @@ or mark this goal complete while a required native gate remains outstanding.
   decodes all rows/15 fields and SUM(id) 525825 through the preserved API.
   Full rebased workspace/Worker/native acceptance is now recorded below.
 - ADR-0196 accepts the bounded shared ownership at tested b26b9dab in
-  [#705](https://github.com/prisena/prisena/pull/705). Full gates pass 1396 Rust
+  [#705](https://github.com/prisena/prisena/pull/705), merged as `ee75e24a`. Full gates pass 1396 Rust
   tests/24 ignored, 2395 Bun tests, eight OCF feature modes, strict Clippy, source,
   independent reader harness and Host/frontend/full Worker checks. Fresh native
   Avro rich Preview/full SQL returns 1025/525825/−525825; Parquet returns 6000.
@@ -762,3 +762,22 @@ or mark this goal complete while a required native gate remains outstanding.
 - The extraction adds no CompleteOcf proof, pre-schema resource/error
   bridge, Iceberg parser/plugin or data capability. Full datum/constructor/flush/
   EOF admission, raw metric/semantic checks and P5–P8 remain required.
+
+
+### P4c-1 — private metadata and column-storage seams
+
+- [PR #706](https://github.com/prisena/prisena/pull/706) builds on merged
+  ee75e24a. Both borrowed and finite-owned readers use a metadata-only view,
+  complete-footer preparation with absolute u64 geometry and one compact-column
+  loader before the unchanged Page/RowGroups/Arrow path. Public APIs, captured
+  8 MiB limits, cumulative work/values/decoded budgets, errors and leases remain.
+- Clean f69762be passes 1403 workspace tests/24 ignored, helper physical88 /
+  protocol28 and strict Clippy; actual excluded Delta baseline31/checked48 and
+  source/cohort gates pass. The complete nine-file diff is byte-identical to
+  independently reviewed 639acb42 (Standards0/Spec0) after rebasing onto #705.
+- Fresh native Delta V9/checkpoint8/sidecar2rows12chunks22pages/Bytes, further
+  window at 16384 and Parquet Preview/count6000/Plan/Profile pass. The same live
+  Host/two Workers release all source FDs before observed Quit. The
+  [source-bound acceptance](research/checked-reader-storage-refactor-acceptance-20261023.md)
+  separates these scopes from later ranges/current-Query funding/data profiles.
+  Production Delta rows, metadata/DV admission, Iceberg and P7/P8 remain required.

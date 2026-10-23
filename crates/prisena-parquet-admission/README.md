@@ -137,6 +137,8 @@ are validated against their actual origins before Page parsing. The public
 captured-source entry points retain their existing size profiles, work accounts,
 limits and source-ownership contracts. A descriptor-backed range facade remains
 a later caller of these private seams.
+The [scoped factoring acceptance](../../docs/research/checked-reader-storage-refactor-acceptance-20261023.md)
+records the same-reader regressions and actual Delta checkpoint native smoke.
 
 Preparation checks PAR1 framing and a closed-profile pass of the same Compact
 walker before allocating a borrowed schema/count/extent capture. Unknown
