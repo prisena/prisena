@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use tokio::sync::Notify;
 
+use crate::reservation_book::{ReservationBook as Account, ReservationError};
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum QueryMemoryError {
     Capacity,
@@ -30,11 +32,13 @@ pub struct QueryMemoryPeaks {
     pub cohort: u64,
 }
 
-#[derive(Default)]
-struct Account {
-    consumers: BTreeMap<u64, u64>,
-    reserved: u64,
-    peak: u64,
+impl From<ReservationError> for QueryMemoryError {
+    fn from(error: ReservationError) -> Self {
+        match error {
+            ReservationError::Capacity => Self::Capacity,
+            ReservationError::Invariant => Self::Invariant,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -156,29 +160,23 @@ impl QueryMemoryAccount {
 
     pub fn register(&self, consumer: u64) -> Result<(), QueryMemoryError> {
         self.update(|state, job| {
-            let account = state
+            state
                 .accounts
                 .get_mut(job)
-                .ok_or(QueryMemoryError::Invariant)?;
-            if account.consumers.contains_key(&consumer) {
-                return Err(QueryMemoryError::Invariant);
-            }
-            account.consumers.insert(consumer, 0);
-            Ok(())
+                .ok_or(QueryMemoryError::Invariant)?
+                .register(consumer)
+                .map_err(Into::into)
         })
     }
 
     pub fn unregister(&self, consumer: u64) -> Result<(), QueryMemoryError> {
         self.update(|state, job| {
-            let account = state
+            state
                 .accounts
                 .get_mut(job)
-                .ok_or(QueryMemoryError::Invariant)?;
-            if account.consumers.get(&consumer) != Some(&0) {
-                return Err(QueryMemoryError::Invariant);
-            }
-            account.consumers.remove(&consumer);
-            Ok(())
+                .ok_or(QueryMemoryError::Invariant)?
+                .unregister(consumer)
+                .map_err(Into::into)
         })
     }
 
@@ -190,27 +188,29 @@ impl QueryMemoryAccount {
                 .accounts
                 .get_mut(job)
                 .ok_or(QueryMemoryError::Invariant)?;
+            // Preserve validation order and Query aggregate capacity semantics:
+            // consumer/account arithmetic is checked before capacity refusal.
             let current = account
                 .consumers
-                .get_mut(&consumer)
+                .get(&consumer)
                 .ok_or(QueryMemoryError::Invariant)?;
             let total = state
                 .reserved
                 .checked_add(bytes)
                 .ok_or(QueryMemoryError::Invariant)?;
-            let query = account
+            account
                 .reserved
                 .checked_add(bytes)
                 .ok_or(QueryMemoryError::Invariant)?;
-            let consumer_total = current
+            current
                 .checked_add(bytes)
                 .ok_or(QueryMemoryError::Invariant)?;
             if fallible && bytes > 0 && state.limit.is_some_and(|limit| total > limit) {
                 return Err(QueryMemoryError::Capacity);
             }
-            *current = consumer_total;
-            account.reserved = query;
-            account.peak = account.peak.max(query);
+            // All aggregate checks precede this one book commit; nothing
+            // fallible follows it. Query retains its existing overcommit rule.
+            account.grow(consumer, bytes, None)?;
             state.reserved = total;
             state.peak = state.peak.max(total);
             Ok(())
@@ -223,23 +223,11 @@ impl QueryMemoryAccount {
                 .accounts
                 .get_mut(job)
                 .ok_or(QueryMemoryError::Invariant)?;
-            let current = account
-                .consumers
-                .get_mut(&consumer)
-                .ok_or(QueryMemoryError::Invariant)?;
             let total = state
                 .reserved
                 .checked_sub(bytes)
                 .ok_or(QueryMemoryError::Invariant)?;
-            let query = account
-                .reserved
-                .checked_sub(bytes)
-                .ok_or(QueryMemoryError::Invariant)?;
-            let consumer_total = current
-                .checked_sub(bytes)
-                .ok_or(QueryMemoryError::Invariant)?;
-            *current = consumer_total;
-            account.reserved = query;
+            account.shrink(consumer, bytes)?;
             state.reserved = total;
             Ok(())
         })

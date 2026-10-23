@@ -1053,3 +1053,38 @@ or mark this goal complete while a required native gate remains outstanding.
   changes. Table Preview accounting, complete metadata/DV/provider/normalizer
   admission, production P/W profiles, Delta rows, Iceberg and P7/P8 remain
   required; this lifetime prerequisite does not complete them.
+
+
+### P4d-3a — runtime-owned local LiveRead accounts (verified, PR #714)
+
+- Begin from verified merged #713 `d8e2ab9b`. ADR-0204 proposes one optional
+  compiled LiveRead resource core, unique actual Job account, zero/seal/close
+  lifecycle, local plus ordinary scheduling gates and fatal accounting fences.
+- Current adapters remain None. This mechanism selects no production limit,
+  engine pool/context or row provider and changes no Query cohort policy.
+- Focused runtime150/5 existing ignored, SDK127, CSV8 (actual generated
+  wrapper), selected five-plugin Worker92/20 existing ignored and relevant
+  eight-crate strict Clippy pass. The generator's13 tests/250 assertions pass.
+  One initial new-test source-reference mismatch is corrected to the actual
+  remote Session association; no production assertion is weakened.
+- Shared checked per-consumer arithmetic preserves Query cohort transactions.
+  Actual submitted Jobs cover clean/error/panic/cancel cleanup, zero/nonzero
+  leaks, pre-close stale mutation, fixed/local ordinary gates, credential
+  early exits, nonpreemptive settings decrease, Query isolation, fallible
+  refusal and truthfully recorded infallible overrun. Generated Functions and
+  assembly forward the compiled hook; all production adapters remain None.
+- At3001593 workspace1,513/24 ignored, frontend2,395, full22 Worker/strict/
+  Host/wire/registration/build/selection/inventories/marks pass; seven actual
+  Parquet spawned tests plus Delta checkpoint pass on the unchanged new bundle.
+  Initial Standards/Spec each report0; final publication review is on the PR.
+- Fresh native verifies ORC/Avro Preview+SQL/write refusal, Parquet6,000 and
+  ordinary cross-join cancel/same-File recovery, Delta checkpoint/sidecar Bytes,
+  latest-JSON refusal/restored V9, post-Retry FD8→4→0 and final same-PID zeros/
+  Quit/reaping. A heavier filtered triple join reaches the unchanged30-second
+  drain/fenced epoch on both714 and accepted713; actual paired-binary RED,
+  EXPLAIN/sample and successful ordinary controls establish the existing limit,
+  not universal cancellation or a714 fix. Retry/reopen succeeds separately.
+  [Scoped acceptance](research/local-live-read-account-acceptance-20261023.md)
+  records exact source/binary/input/diagnostic evidence and boundaries.
+- Actual Preview pool/context composition and production profile admission,
+  complete metadata/DV/provider admission, Delta rows, Iceberg and P7/P8 remain.

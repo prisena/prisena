@@ -11,7 +11,8 @@ use prisena_format_plugin_contract::{
     RecognitionMarkerKindV1,
 };
 use prisena_format_worker_runtime::{
-    AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, RetainedProjectionRequest,
+    AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, LocalExecutionResourceProfile,
+    RetainedProjectionRequest,
 };
 use prisena_plugin_sdk::adapter::DefaultFormatAdapter;
 use prisena_plugin_sdk::catalog::AdapterContribution;
@@ -93,6 +94,14 @@ pub const MANIFEST: PluginManifest = PluginManifest {
 /// Function. Recognition is the Host's, from the declared rules, so
 /// `recognize` has none.
 pub(crate) trait DeltaFunctions: PluginSessions {
+    /// Optional compiled LiveRead resource core; all adapters default to None.
+    fn local_live_read_profile(
+        &self,
+        _operation_key: &str,
+    ) -> Option<LocalExecutionResourceProfile> {
+        None
+    }
+
     /// `delta.bytes`: a projection of one retained Session; no source read.
     fn bytes(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>;
 
@@ -141,6 +150,13 @@ pub fn create(admission: Arc<SessionAdmission>) -> Arc<dyn DefaultFormatAdapter>
 }
 
 impl<T: DeltaFunctions> DefaultFormatAdapter for DeltaPlugin<T> {
+    fn local_live_read_profile(
+        &self,
+        operation_key: &str,
+    ) -> Option<LocalExecutionResourceProfile> {
+        self.0.local_live_read_profile(operation_key)
+    }
+
     fn contribution(&self, _platform: &PlatformIdentity) -> AdapterContribution {
         declared_contribution(&MANIFEST)
     }

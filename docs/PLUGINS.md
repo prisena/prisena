@@ -2958,6 +2958,34 @@ scope.
 | An unselected frontend appears in a bundle | Check import-boundary violations and `@__PURE__` annotations; rerun `frontend-selection:check` |
 | Retry succeeds but a File stays lost | Reopen the File; Retry changes the epoch and rebinds nothing |
 
+## Optional local LiveRead resource accounts
+
+[ADR-0204](decisions/0204-retire-local-live-read-accounts-before-terminal-capacity.md)
+defines the verified engine-free opt-in account for actual LiveRead Jobs. The generated Functions trait provides the compiled
+hook, its wrapper forwards it through the assembled adapter, and the runtime
+resolves it once. Current adapters remain None; this does not give existing Preview calls a DataFusion
+pool or adopt table rows/production profile values. The
+[table migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) tracks implementation
+and verification separately.
+
+A compiled profile resolves once against validated declarations, outside
+runtime/account locks. One Worker accepts one compatible finite memory/active
+core for its selected LiveRead operations. A selected start owns both its
+ordinary LiveRead slot and local slot, including credential wait. The real
+JobRecord owns retirement; launched adapter handles can reserve but cannot
+create/reset/close accounts. After actual task join, atomic zero-byte and
+zero-registration sealing precedes result preparation. Close precedes either
+slot refund. Accounting failure, leaked consumer or stale post-seal mutation
+fences the Worker epoch with truthful counts instead of returning reusable
+ordinary terminal capacity. Empty unlaunched credential waits can close directly.
+
+Fallible capacity refusal rolls back. Infallible growth is recorded even above
+the local profile and fences on overrun; it is no hard reservation/RSS bound.
+Source P/W/last-alias admission and detached result budgets remain independent.
+This account changes no Query settings, cohort, execution weight, Run evidence,
+public telemetry, source permissions or wire shape. Actual engine-context/pool
+composition and admitted production profiles remain later gates.
+
 ## Shared Query resource policy
 
 [ADR-0169](decisions/0169-share-query-resource-reservations-by-worker-cohort.md)
