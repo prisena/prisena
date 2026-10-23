@@ -443,7 +443,7 @@ it (`page-introspect` is `page_introspect`), whose signature its class decides:
 | --- | --- | --- |
 | `open`, `liveRead`, `generation` | `fn <name>(&self, job: AdapterJob, context: JobExecutionContext) -> Result<AdapterResult, AdapterFailure>` | Decode the private request and serve the Job; return an `AdapterResult` (private bytes, an optional published Session, an optional generation envelope) or an `AdapterFailure` code and subject. A generation method exists only with the `generate` feature |
 | `retainedProjection` | `fn <name>(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>` | Answer one zero-source-I/O projection of a retained Session |
-| `engineExecution` | `fn <name>(&self, session_id: &str, request: QueryTableRequest) -> Result<QueryTable, AdapterFailure>` | Bind one retained Session as a DataFusion table for one Query Job (below) |
+| `engineExecution` | `fn <name>(&self, session_id: &str, request: QueryTableRequest<'_>) -> Result<QueryTable, AdapterFailure>` | Bind one retained Session as a DataFusion table for one Query Job (below) |
 | `control` | none | `recognize` is the Host's |
 
 `PluginSessions` adds the methods every plugin implements beside its Functions:
@@ -581,6 +581,27 @@ public plugin interface.
 
 ### Query is a runtime service
 
+[ADR-0202](decisions/0202-prepare-one-actual-query-context-before-provider-binding.md)
+prepares the one actual Query runtime, SessionContext and retained TaskContext
+before synchronous provider binding, from frozen settings and the actual Job
+account. `QueryTableRequest<'_>` lends `task_context` and `query_runtime` on the
+existing blocking adapter caller, outside a running Query async future. Native
+preparation uses these resources; the same Session registers tables/plans SQL
+and the exact retained TaskContext Arc drains the plan. Providers retain only
+admitted values/Weak identity, not strong context/runtime back-references.
+
+`QueryTableGuard::request_stop` synchronously closes new work/wakes checkpoints
+on every outcome; it is idempotent, nonblocking and normally allocation-free.
+Wrappers forward it. Returned tables have a stop-on-Drop owner, with explicit
+stop before error/cancel/panic runtime shutdown and settlement. Pre-return
+binding owns its admitted stop-on-Drop attempt and transfers it only on success.
+Stop neither joins queued/running work nor consumes successful final verification;
+the actual runtime still joins. ORC/Avro forward to SourceDrain, whose awaited
+final validation reports drain errors. Bounded encoding must drop the last
+paid value/error aliases before original account-zero/terminal publication.
+Original Session admission retention and a table Preview resource policy remain
+separate required integration work.
+
 A plugin that declares Query writes no Query handler. Its `query` method
 (behind the runtime's `table_provider`) returns a `QueryTable`: the DataFusion provider, the
 Session's source Revision (restated by the Run), the bound table profile and a
@@ -693,7 +714,7 @@ Safe original buffer/error aliases may remain paid after source quiescence;
 the actual Job still requires all Query registrations/reservations zero before
 adapter return/terminal. Retain covering original Session/Open admission through
 all read-capable holds, not a naked Arc of input. Native Session retention,
-one actual pre-provider Query context, complete metadata/DV/provider admission,
+complete metadata/DV/provider admission,
 Preview resource policy and table rows remain required. These primitives and
 native mechanism probes select no new production ceiling or row capability.
 

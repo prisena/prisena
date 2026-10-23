@@ -163,7 +163,11 @@ impl DefaultFormatAdapter for LeakingAdapter {
     ) -> Result<AdapterResult, AdapterFailure> {
         self.inner.execute(j, c)
     }
-    fn table_provider(&self, id: &str, r: QueryTableRequest) -> Result<QueryTable, AdapterFailure> {
+    fn table_provider(
+        &self,
+        id: &str,
+        r: QueryTableRequest<'_>,
+    ) -> Result<QueryTable, AdapterFailure> {
         let mut table = self.inner.table_provider(id, r)?;
         self.plans
             .providers

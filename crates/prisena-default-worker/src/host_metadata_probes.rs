@@ -238,6 +238,10 @@ struct TimedGuard {
 }
 
 impl QueryTableGuard for TimedGuard {
+    fn request_stop(&self) {
+        self.inner.request_stop();
+    }
+
     fn validate_after_execution(&self) -> GuardFuture<'_> {
         Box::pin(async move {
             let started = Instant::now();
@@ -279,7 +283,7 @@ impl DefaultFormatAdapter for ProbeAdapter {
     fn table_provider(
         &self,
         session_id: &str,
-        request: QueryTableRequest,
+        request: QueryTableRequest<'_>,
     ) -> Result<QueryTable, AdapterFailure> {
         let started = Instant::now();
         let mut table = self.inner.table_provider(session_id, request)?;
@@ -679,4 +683,27 @@ fn runtime_probe_metadata_queries() {
             "rss": "process peak (getrusage) after each fixture, side evidence only",
         })
     );
+}
+
+#[test]
+fn timed_source_guard_forwards_all_outcome_stop() {
+    struct StopGuard(std::sync::atomic::AtomicUsize);
+    impl QueryTableGuard for StopGuard {
+        fn request_stop(&self) {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+        fn validate_after_execution(&self) -> GuardFuture<'_> {
+            Box::pin(async { Ok(()) })
+        }
+        fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
+            AdapterFailure::new(code, subject)
+        }
+    }
+    let inner = Arc::new(StopGuard(std::sync::atomic::AtomicUsize::new(0)));
+    let guard = TimedGuard {
+        inner: inner.clone(),
+        log: Arc::new(ProbeLog::default()),
+    };
+    guard.request_stop();
+    assert_eq!(inner.0.load(std::sync::atomic::Ordering::SeqCst), 1);
 }

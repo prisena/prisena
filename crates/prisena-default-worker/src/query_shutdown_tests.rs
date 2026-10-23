@@ -63,7 +63,7 @@ impl DefaultFormatAdapter for DrainAdapter {
     fn table_provider(
         &self,
         id: &str,
-        request: QueryTableRequest,
+        request: QueryTableRequest<'_>,
     ) -> Result<QueryTable, AdapterFailure> {
         let context = request.context.clone();
         let mut table = self.inner.table_provider(id, request)?;

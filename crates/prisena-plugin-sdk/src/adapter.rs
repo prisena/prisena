@@ -32,17 +32,28 @@ pub use prisena_format_worker_runtime::WorkerTimingStage;
 /// What the runtime hands an adapter to bind one Query to its Session: the
 /// Job's owner Window, its delegated source authority and fresh credential,
 /// and the Job context that gates every source read.
-pub struct QueryTableRequest {
+pub struct QueryTableRequest<'q> {
     pub window_id: String,
     pub source: Option<AdapterSourceAuthority>,
     pub credential: Option<AdapterCredential>,
     pub context: JobExecutionContext,
+    /// The one actual Query task, whose pool and frozen options already exist.
+    /// Borrow only: providers/readers must not retain this context or RuntimeEnv.
+    pub task_context: &'q datafusion::execution::TaskContext,
+    /// The Query's owned runtime, lent to synchronous binding on its blocking
+    /// caller. Async metadata work must use this runtime, never a replacement.
+    pub query_runtime: &'q tokio::runtime::Runtime,
 }
 
 pub type GuardFuture<'a> = Pin<Box<dyn Future<Output = Result<(), AdapterFailure>> + Send + 'a>>;
 
 /// The plugin's hold on the source reads of one Query.
 pub trait QueryTableGuard: Send + Sync {
+    /// Stop registration/new reads on every outcome, including planning failure
+    /// and unwind. Idempotent and nonblocking; shutdown still joins actual work.
+    /// This must not claim or mint a successful final-verification token.
+    fn request_stop(&self) {}
+
     /// Final format-native Revision validation after the plan fully drained.
     fn validate_after_execution(&self) -> GuardFuture<'_>;
 
@@ -214,7 +225,7 @@ pub trait DefaultFormatAdapter: Send + Sync + 'static {
     fn table_provider(
         &self,
         session_id: &str,
-        request: QueryTableRequest,
+        request: QueryTableRequest<'_>,
     ) -> Result<QueryTable, AdapterFailure> {
         let _ = (session_id, request);
         Err(AdapterFailure::new("unsupported", "query"))

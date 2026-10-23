@@ -84,7 +84,7 @@ pub(crate) trait CsvFunctions: PluginSessions {
     fn query(
         &self,
         session_id: &str,
-        request: QueryTableRequest,
+        request: QueryTableRequest<'_>,
     ) -> Result<QueryTable, AdapterFailure>;
 
     /// `csv.schema`: a projection of one retained Session; no source read.
@@ -119,7 +119,7 @@ impl<T: CsvFunctions> DefaultFormatAdapter for CsvPlugin<T> {
     fn table_provider(
         &self,
         session_id: &str,
-        request: QueryTableRequest,
+        request: QueryTableRequest<'_>,
     ) -> Result<QueryTable, AdapterFailure> {
         self.0.query(session_id, request)
     }

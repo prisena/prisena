@@ -383,7 +383,7 @@ impl AvroFunctions for AvroAdapter {
     fn query(
         &self,
         session_id: &str,
-        request: QueryTableRequest,
+        request: QueryTableRequest<'_>,
     ) -> Result<QueryTable, AdapterFailure> {
         query::bind(self, session_id, request)
     }

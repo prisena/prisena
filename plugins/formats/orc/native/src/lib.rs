@@ -353,7 +353,7 @@ impl OrcFunctions for OrcAdapter {
     fn query(
         &self,
         session_id: &str,
-        request: QueryTableRequest,
+        request: QueryTableRequest<'_>,
     ) -> Result<QueryTable, AdapterFailure> {
         let session = self
             .sessions

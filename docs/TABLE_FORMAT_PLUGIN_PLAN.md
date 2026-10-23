@@ -970,7 +970,27 @@ or mark this goal complete while a required native gate remains outstanding.
   same-PID sourceFDs all reach0 before observed Quit/reaping. The
   [scoped report](research/funded-table-source-fences-acceptance-20261023.md)
   binds source/build/inputs and separates mechanism from legacy GUI regression.
-  Final publication documentation review remains pending.
+  Final independent Standards/Spec publication reviews each report0; merged
+  [#711](https://github.com/prisena/prisena/pull/711) as12fb497e, with the exact
+  reviewed d39d17c1 tree.
 - No production Session retention or
   pre-provider context, Preview resource policy, metadata/DV/provider/normalizer
   or Delta/Iceberg row capability is supplied. Those remain required.
+
+
+### P4d-2c — one actual pre-provider Query context (in verification)
+
+- Begin from verified merged12fb497e (#711). ADR-0202 prepares the existing
+  actual Query runtime, Session and retained TaskContext before synchronous
+  binding, then uses those same resources for planning/drain. An all-outcome
+  stop hook precedes cleanup; actual runtime join and terminal account-zero
+  remain separate fences. Generated Rust adapter signatures change together;
+  no dependency/lock/wire/capability/permission or production ceiling changes.
+- New real ordinary-file HostedPlugin lifecycle probes cover original P and
+  exact context identity, self-join, refusal and error/cancel/panic cleanup.
+  Their verification is separate from #711's actual TableRoot mechanism and
+  from later native table-provider adoption. Full automated/native gates and
+  independent review are pending; this is not accepted production table rows.
+- Original Session admission retention, Preview resource policy, complete
+  metadata/DV/provider/normalizer admission, production ceilings, Delta rows,
+  Iceberg and P7/P8 remain required.

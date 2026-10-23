@@ -186,7 +186,7 @@ impl ParquetFunctions for ParquetAdapter {
     fn query(
         &self,
         session_id: &str,
-        request: QueryTableRequest,
+        request: QueryTableRequest<'_>,
     ) -> Result<QueryTable, AdapterFailure> {
         let session = self
             .sessions

@@ -1008,7 +1008,7 @@ function functionSignature(functionId: string, name: string, functionClass: Func
     case "engineExecution":
       return `/// \`${functionId}\`: bind one owned Session as the Query table \`data\`;\n`
         + "/// the runtime's Query service runs the SQL.\n"
-        + `fn ${method}(&self, session_id: &str, request: QueryTableRequest) -> Result<QueryTable, AdapterFailure>;`;
+        + `fn ${method}(&self, session_id: &str, request: QueryTableRequest<'_>) -> Result<QueryTable, AdapterFailure>;`;
   }
 }
 
@@ -1087,7 +1087,7 @@ function renderDeclaration(manifest: PluginManifest): string {
     + jobs.map((item) => arm(item, "job, context")).join("")
     + "_ => Err(AdapterFailure::new(\"unsupported\", \"operation\")),\n}\n}\n";
   if (engine !== undefined) {
-    output += "\nfn table_provider(&self, session_id: &str, request: QueryTableRequest) -> Result<QueryTable, AdapterFailure> {\n"
+    output += "\nfn table_provider(&self, session_id: &str, request: QueryTableRequest<'_>) -> Result<QueryTable, AdapterFailure> {\n"
       + `self.0.${functionMethod(engine.name)}(session_id, request)\n}\n`;
   }
   if (projections.length > 0) {

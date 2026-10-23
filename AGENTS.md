@@ -120,7 +120,7 @@ build contracts; consult the ledger when reviewing that migration.
   feature, when changing provider routing or owned physical handoffs.
   Application dependencies and Delta metadata-only capabilities are unchanged;
   these trusted-fixture hooks grant no production row authority.
-- **Query-funded table sources (ADR-0200/0201):** read the Query funding/source
+- **Query-funded table sources (ADR-0200/0201/0202):** read the Query funding/source
   section of `docs/PLUGINS.md` before changing Required verification, original
   P/W ownership, input-wide temporary FD limits or source activity/final fences.
   Source quiescence is separate from value last-Drop and actual Job account-zero;
