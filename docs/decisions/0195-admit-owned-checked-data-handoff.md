@@ -1,7 +1,8 @@
 # ADR-0195: Admit an owned checked data handoff
 
 - **Date:** 2026-10-22
-- **Status:** Proposed; integrated proof and review pending.
+- **Status:** Accepted on 2026-10-23; finite integrated proof and affected
+  existing-caller native regression verified at `871394b9`.
 - **Scope:** Shared physical-reader/SDK ownership contracts and the excluded
   Delta P4b proof. Application Delta rows and dependency adoption remain later work.
 - **Related:** ADR-0192 and ADR-0194 retain their accepted bodies and obligations.

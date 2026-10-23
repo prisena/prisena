@@ -80,6 +80,9 @@ this complete-plan proof. It creates no replacement runtime or Session.
 
 This is a finite whole-input proof: 64 files/8 MiB aggregate source, 64 file
 executions, 256 retained batches per file, existing 16,384-row physical profile.
+The test-only physical-position trace caps cumulative observed source rows at
+16,384 across this Query scope. The [P4b proof record](../../docs/research/delta-owned-checked-data-proof-20261023.md)
+records source-bound gates and separates affected existing-caller native regression from Delta row adoption.
 The adapter currently admits Boolean/Int32/Int64/Utf8/Binary, exact file-ID
 partitions and physical RowNumber, with explicit nullable-evolution rules.
 Its current-Query registration mutex atomically closes all future source

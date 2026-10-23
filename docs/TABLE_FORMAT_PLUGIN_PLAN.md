@@ -30,7 +30,7 @@ when a dependency, authority change or decoder warrants separate review.
 | P1 | Independent exact-cohort dependency and semantic probes for both formats; historical local feature inventory | Locked tests and strict Clippy; DF55.1/Arrow59.3 graph; real snapshot/deletion/mapping tests; rejected capabilities recorded; application manifests unchanged | Merged [#694](https://github.com/prisena/prisena/pull/694) |
 | P2 | Generic directory recognition, bounded descriptor-relative member discovery, truthful table summary and confined source-access proof | Generated contracts; no-follow/traversal/FIFO/overflow/cancellation tests; real spawned confined Worker; all affected automated gates and native smoke | P2a merged in [#695](https://github.com/prisena/prisena/pull/695); P2b–d merged in [#696](https://github.com/prisena/prisena/pull/696) as `3a60446e`; actual table workflows remain P3/P5 gates |
 | P3 | Delta bounded log/checkpoint capture, immutable Version evidence, metadata-only generic plugin and development selection | Replay/extent/path/budget/source-change tests; paged Documents and real recordings; native Open/navigation | P3a merged [#698](https://github.com/prisena/prisena/pull/698) as `14099275`, tested source `00168e0e`; P3b-1 merged [#699](https://github.com/prisena/prisena/pull/699) as `15158676`; P3b-2 merged [#700](https://github.com/prisena/prisena/pull/700) as 4f50e993; P3b-3a merged [#701](https://github.com/prisena/prisena/pull/701) as 21975e9b; P3b-3b merged [#702](https://github.com/prisena/prisena/pull/702) as `f78197d5`, native tested source `b753ff93` |
-| P4 | Delta snapshot-correct Preview and Query, admitted local detail capabilities | Add/Remove, checkpoints, deletion vectors, mapping, partitions/schema evolution, fresh scans, SQL guard, exact Results/Plan/Profile, cancellation and revision fences; native smoke | P4a excluded source proof verified at `2d9026e7`; P4b+ admission/integration pending |
+| P4 | Delta snapshot-correct Preview and Query, admitted local detail capabilities | Add/Remove, checkpoints, deletion vectors, mapping, partitions/schema evolution, fresh scans, SQL guard, exact Results/Plan/Profile, cancellation and revision fences; native smoke | P4a merged [#703](https://github.com/prisena/prisena/pull/703) as `81c8d0be`; P4b finite owned-source proof [#704](https://github.com/prisena/prisena/pull/704) verified at `871394b9`, affected existing-caller native regression passed; production admission/integration remains required |
 | P5 | Iceberg bounded metadata/manifest capture, immutable Snapshot evidence, metadata-only generic plugin and selection | Snapshot/schema/spec IDs, manifests/entries/statuses, metrics/deletes/path/budget tests; real recordings and native Open/navigation | Planned |
 | P6 | Iceberg snapshot-correct Preview and Query | Position/equality deletes and sequence rules, field IDs/schema evolution, partitions, repeated scans; exact Results/Plan/Profile, SQL guard, cancellation/revision fences; native smoke | Planned |
 | P7 | Complete format-owned structure/detail presentation and local feature reconciliation | Each historical local feature classified and tested or explicitly limited; all appearance modes and 400×270; no invented evidence or format branches in shared UI | Planned |
@@ -702,3 +702,33 @@ or mark this goal complete while a required native gate remains outstanding.
   cooperative cancellation and Tokio abort are both accepted terminal paths.
   Untouched upstream compiler/linker notices and initial failed assumptions
   are disclosed. Final documentation rechecks precede publication.
+
+### P4b — owned checked-data handoff
+
+- [PR #704](https://github.com/prisena/prisena/pull/704) begins from verified
+  81c8d0be. The shared physical helper adds an owned captured-source scan over
+  the same checked Page/RowGroups path; each retained batch has a prior lease
+  and a verified file-order physical position. The SDK direct batch source
+  shares the existing blocking producer/drain and original working reservation.
+- The excluded official provider selects the checked FileSource without a stock
+  fallback. Its complete Delta plan validates the actual execution Session,
+  runtime, pool and settings before child work. Closing the current Query scope
+  atomically closes new source registration before draining producers.
+- At clean 871394b9 the excluded checked-data suite passes 48 cases, including
+  real DV rows across five Row Groups, filter-before-limit, fresh scans, scalar
+  mapping/evolution and explicit refusal paths. The baseline suite passes 31.
+  Strict harness Clippy and source/cohort checks pass. The application dependency
+  graph, Rust floor, Delta capabilities, wire and native permissions do not change.
+- Affected workspace gates pass: 1395 Rust tests/24 explicitly ignored, strict
+  Clippy, 2395 Bun tests, build, wire, Host and selection gates. Independent
+  Standards and Spec implementation reviews each report zero remaining findings.
+  Two explicitly selected confined spawned-Worker regressions pass against
+  the exact bundled Worker (Parquet and Delta checkpoints). A fresh four-plugin
+  native build completes; its affected existing-caller GUI regression passes
+  ORC/Avro/Parquet Preview and SQL, Delta checkpoint/Bytes, retained Runs and
+  source-FD release before observed Quit. ADR-0195 accepts this finite contract.
+- The [source-bound proof record](research/delta-owned-checked-data-proof-20261023.md)
+  retains exact identities, finite ceilings, initial failed assumptions and
+  resource-audit corrections. Its captured-file proof is not the production
+  data profile. Range acquisition, complete metadata/DV admission, source closure,
+  Query drain and native Delta Preview/SQL remain required. P5–P8 remain required.
