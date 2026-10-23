@@ -46,6 +46,10 @@ mod query_shutdown_tests;
 #[path = "query_resource_tests.rs"]
 mod query_resource_tests;
 
+#[cfg(all(feature = "plugin-parquet", feature = "query"))]
+#[path = "query_preparation_tests.rs"]
+mod query_preparation_tests;
+
 mod operation_conformance;
 mod spawned_worker;
 

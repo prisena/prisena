@@ -901,7 +901,7 @@ impl CsvFunctions for CsvAdapter {
     fn query(
         &self,
         session_id: &str,
-        request: QueryTableRequest,
+        request: QueryTableRequest<'_>,
     ) -> Result<QueryTable, AdapterFailure> {
         let session = self.bound_session(
             session_id,

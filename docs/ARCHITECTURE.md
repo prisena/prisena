@@ -535,6 +535,16 @@ Plugins never see SQL and define no private Run type. Exact bounds and header
 fields are documented in the plugin guide's
 [payloads](PLUGINS.md#payloads-across-the-boundary) section.
 
+Before synchronous provider binding, the Worker creates its one actual Query
+runtime, SessionContext and retained TaskContext using frozen settings and the
+actual Job memory account (ADR-0202). Binding borrows those resources on the
+existing blocking caller; registration, SQL preparation and drain consume that
+same context, with the exact TaskContext Arc. An all-outcome synchronous source
+stop precedes runtime cleanup; table Drop is a fallback, and a pre-return native
+binding attempt owns its own stop obligation. Stop/final validation/runtime join
+and last paid value/error release remain distinct fences. No new runtime, pool,
+Query weight or source/RSS account is created.
+
 SDK synchronous scans share one producer/account/drain module. The direct
 `blocking_batch_source` variant admits working bytes in the supplied actual
 TaskContext before its three-argument factory; `blocking_source_table` preserves
@@ -573,7 +583,7 @@ and register-before-schedule activity. Synchronous stop closes new work; unique
 wait/final tokens require actual cleanup, settled tickets and current Required
 verification. It does not replace Runtime join or actual terminal account-zero.
 Safe aliases retain original payment after source quiescence. Native Session
-admission, pre-provider context/Preview policy and table-provider/row adoption
+admission, Preview policy and table-provider/row adoption
 remain required; native mechanism tests grant none of that authority.
 
 The frontend validates the complete frame and header bounds before Arrow

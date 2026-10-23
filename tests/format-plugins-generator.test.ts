@@ -306,7 +306,7 @@ describe("format-plugin generator", () => {
       expect(worker).toContain("pub(crate) trait CsvProbeFunctions: PluginSessions {");
       // One method per Function, named after it; Recognition is the Host's.
       expect(worker).toMatch(/fn page_index\(\s*&self,\s*job: AdapterJob,\s*context: JobExecutionContext,?\s*\)/);
-      expect(worker).toMatch(/fn query\(\s*&self,\s*session_id: &str,\s*request: QueryTableRequest,?\s*\)/);
+      expect(worker).toMatch(/fn query\(\s*&self,\s*session_id: &str,\s*request: QueryTableRequest<'_>,?\s*\)/);
       expect(worker).toMatch(/fn schema\(\s*&self,\s*request: RetainedProjectionRequest,?\s*\)/);
       expect(worker).not.toContain("fn recognize");
       // Each operation key is the Function id at v1.

@@ -33,6 +33,12 @@ struct RevisionGuard {
     drain: SourceDrain,
 }
 impl QueryTableGuard for RevisionGuard {
+    fn request_stop(&self) {
+        // Stop always closes/wakes. A poisoned drain is reported by the
+        // awaited final validation; error/cancel still joins the runtime.
+        let _ = self.drain.request_close();
+    }
+
     fn validate_after_execution(&self) -> GuardFuture<'_> {
         Box::pin(async move {
             // A SQL limit can finish its consumer before the blocking decoder
@@ -236,7 +242,7 @@ pub(super) fn scan_budget(
 pub(super) fn bind(
     adapter: &AvroAdapter,
     id: &str,
-    request: QueryTableRequest,
+    request: QueryTableRequest<'_>,
 ) -> Result<QueryTable, AdapterFailure> {
     let session = adapter.bound_session(id, Some(&request.window_id), request.source.as_ref())?;
     let schema = session.schema()?;

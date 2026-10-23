@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 
 use datafusion::catalog::TableProvider;
 use datafusion::common::tree_node::TreeNodeRecursion;
+use datafusion::execution::TaskContext;
 use datafusion::execution::context::SessionContext;
 use datafusion::execution::disk_manager::{DiskManagerBuilder, DiskManagerMode};
 use datafusion::execution::runtime_env::RuntimeEnvBuilder;
@@ -227,21 +228,32 @@ pub(crate) fn execute_query_job(
     // A Cartesian join may otherwise emit one enormous intermediate batch,
     // keeping the executor from observing this Job's cancellation token.
     settings.enforce_batch_size_in_joins = true;
-    let table = adapter.table_provider(
+    // Binding may perform asynchronous metadata work, so its one actual Query
+    // runtime/context/pool must already exist. This synchronous caller is the
+    // Worker's blocking adapter thread, outside Runtime::block_on.
+    let runtime = query_runtime(settings.executor_threads)?;
+    let prepared = runtime
+        .block_on(async { prepare_query_context(&settings, job.query_memory.clone()) })
+        .map_err(|_| AdapterFailure::new("queryExecutionFailed", "datafusion"))?;
+    context.check_cancelled()?;
+    let table = BoundQueryTable(adapter.table_provider(
         &session_id,
         QueryTableRequest {
             window_id,
             source: job.source.clone(),
             credential: job.credential.take(),
             context: context.clone(),
+            task_context: &prepared.task_context,
+            query_runtime: &runtime,
         },
-    )?;
+    )?);
     check_metadata_tables(&table.metadata)?;
-    let runtime = query_runtime(settings.executor_threads)?;
     #[cfg(feature = "query-test-controls")]
     if let Some(control) = test_controls::TestControl::of(&request.sql) {
+        table.guard.request_stop();
         let output = test_controls::run(control, &context, &runtime);
         drop(table);
+        drop(prepared);
         drop(runtime);
         return output;
     }
@@ -260,13 +272,13 @@ pub(crate) fn execute_query_job(
     };
     context.report_progress("execute", 0, Some(2));
     let attempt = runtime.block_on(execute_table_query_with_lifecycle(
+        prepared,
         &table,
         &request.sql,
         &job.job_id,
         settings,
         retention,
         QueryExecutionResources {
-            memory: job.query_memory.clone(),
             timing: Some(&context),
             runtime_metrics: request.capture_profile.runtime_metrics,
         },
@@ -277,6 +289,7 @@ pub(crate) fn execute_query_job(
         Err(failure) => {
             // Planning failed or was canceled: nothing executed, so there is
             // no plan owner and no Capture Outcome.
+            table.guard.request_stop();
             drop(table);
             drop(runtime);
             return Err(failure);
@@ -824,9 +837,46 @@ fn check_metadata_tables(tables: &[MetadataTable]) -> Result<(), AdapterFailure>
     }
 }
 
+/// Requests stop before providers/guards are dropped on every early exit.
+/// The runtime still owns and joins actual queued/running work independently.
+struct BoundQueryTable(QueryTable);
+
+impl std::ops::Deref for BoundQueryTable {
+    type Target = QueryTable;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl Drop for BoundQueryTable {
+    fn drop(&mut self) {
+        self.0.guard.request_stop();
+    }
+}
+
+/// Created once, before native binding; both planning and execution use it.
+struct PreparedQueryContext {
+    context: SessionContext,
+    task_context: Arc<TaskContext>,
+}
+
+fn prepare_query_context(
+    settings: &DataFusionSettings,
+    memory: Option<QueryMemoryAccount>,
+) -> Result<PreparedQueryContext, QueryFailure> {
+    let context = build_context_with_resources(settings, memory).map_err(|error| {
+        QueryFailure::Execution(format!("Could not configure DataFusion: {error}"))
+    })?;
+    let task_context = context.task_ctx();
+    Ok(PreparedQueryContext {
+        context,
+        task_context,
+    })
+}
+
 #[derive(Default)]
 struct QueryExecutionResources<'a> {
-    memory: Option<QueryMemoryAccount>,
     timing: Option<&'a JobExecutionContext>,
     /// The Run Input's capture choice; `Collect` unless the request turned it off.
     runtime_metrics: RuntimeMetricsCapture,
@@ -855,6 +905,7 @@ impl DrainVerdict {
 /// failure, cancel or panic — for the synchronous Job owner to settle.
 #[allow(clippy::too_many_arguments)]
 async fn execute_table_query_with_lifecycle<'a>(
+    prepared: PreparedQueryContext,
     table: &QueryTable,
     sql: &str,
     run_id: &str,
@@ -864,6 +915,7 @@ async fn execute_table_query_with_lifecycle<'a>(
     cancellation: Option<&JobExecutionContext>,
 ) -> Result<(PlannedTableQuery<'a>, DrainVerdict), AdapterFailure> {
     let prepare = AssertUnwindSafe(prepare_query_with_resources_async(
+        prepared,
         Arc::clone(&table.provider),
         &table.metadata,
         sql,
@@ -875,11 +927,19 @@ async fn execute_table_query_with_lifecycle<'a>(
     .catch_unwind();
     let prepared = tokio::select! {
         biased;
-        _ = query_cancelled(cancellation) => return Err(AdapterFailure::canceled()),
+        _ = query_cancelled(cancellation) => {
+            table.guard.request_stop();
+            return Err(AdapterFailure::canceled());
+        },
         prepared = prepare => prepared,
     };
-    let mut planned =
-        unwrap_engine_panic(prepared).map_err(|error| table_query_failure(table, error))?;
+    let mut planned = match unwrap_engine_panic(prepared) {
+        Ok(planned) => planned,
+        Err(error) => {
+            table.guard.request_stop();
+            return Err(table_query_failure(table, error));
+        }
+    };
     let execution = {
         let drain = AssertUnwindSafe(planned.drain()).catch_unwind();
         tokio::select! {
@@ -904,6 +964,7 @@ async fn execute_table_query_with_lifecycle<'a>(
             }
         }
     };
+    table.guard.request_stop();
     Ok((planned, verdict))
 }
 
@@ -925,10 +986,11 @@ struct CaptureSettings<'a> {
 fn settle_query_attempt(
     planned: PlannedTableQuery<'_>,
     verdict: DrainVerdict,
-    table: QueryTable,
+    table: BoundQueryTable,
     runtime: tokio::runtime::Runtime,
     settings: &CaptureSettings<'_>,
 ) -> Result<SettledQuery, AdapterFailure> {
+    table.guard.request_stop();
     if !planned.planned.started() {
         // The cancel won before the drain was first polled: nothing ran.
         drop(planned);
@@ -980,7 +1042,7 @@ fn settle_query_attempt(
     });
     let PlannedTableQuery {
         planned: run,
-        context,
+        prepared,
         diagnostics,
         observed_engine_options,
         tables,
@@ -988,7 +1050,7 @@ fn settle_query_attempt(
     } = planned;
     let spill = captured.spill;
     let output = run.into_output(captured.artifact, spill);
-    drop(context);
+    drop(prepared);
     drop(table);
     drop(runtime);
     let mut capture = captured
@@ -1152,7 +1214,9 @@ fn table_query_failure(table: &QueryTable, error: QueryFailure) -> AdapterFailur
 /// Unit-level callers use the same preparation/drain path as production,
 /// without a Job cancellation token. No prepared engine owner escapes it.
 #[cfg(test)]
+#[allow(clippy::too_many_arguments)]
 async fn execute_table_query(
+    prepared: PreparedQueryContext,
     table: &QueryTable,
     sql: &str,
     run_id: &str,
@@ -1161,7 +1225,7 @@ async fn execute_table_query(
     resources: QueryExecutionResources<'_>,
 ) -> Result<DataFusionQueryOutput, AdapterFailure> {
     let (planned, verdict) = execute_table_query_with_lifecycle(
-        table, sql, run_id, settings, retention, resources, None,
+        prepared, table, sql, run_id, settings, retention, resources, None,
     )
     .await?;
     settle_in_place(planned, verdict)
@@ -1176,7 +1240,9 @@ pub(crate) async fn execute_query_async(
     settings: DataFusionSettings,
     retention: ExecutionRetentionLimits,
 ) -> Result<DataFusionQueryOutput, QueryFailure> {
+    let prepared = prepare_query_context(&settings, None)?;
     let mut planned = prepare_query_with_resources_async(
+        prepared,
         provider,
         metadata,
         sql,
@@ -1200,7 +1266,7 @@ pub(crate) async fn execute_query_async(
 /// owner settles the attempt ([`settle_query_attempt`]).
 struct PlannedTableQuery<'a> {
     planned: PlannedRun,
-    context: SessionContext,
+    prepared: PreparedQueryContext,
     diagnostics: QueryExecutionDiagnostics<'a>,
     observed_engine_options: Vec<ObservedEngineOption>,
     tables: Vec<String>,
@@ -1217,7 +1283,11 @@ impl PlannedTableQuery<'_> {
         let boundaries: Option<&prisena_query::ExecutionBoundaryObserver> =
             self.diagnostics.timing.map(|_| &boundary as _);
         self.planned
-            .drain(self.context.task_ctx(), observer, boundaries)
+            .drain(
+                Arc::clone(&self.prepared.task_context),
+                observer,
+                boundaries,
+            )
             .await
             .map_err(query_execution_failure)
     }
@@ -1308,7 +1378,9 @@ impl QueryExecutionDiagnostics<'_> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn prepare_query_with_resources_async<'a>(
+    prepared: PreparedQueryContext,
     provider: Arc<dyn TableProvider>,
     metadata: &[MetadataTable],
     sql: &str,
@@ -1318,13 +1390,10 @@ async fn prepare_query_with_resources_async<'a>(
     resources: QueryExecutionResources<'a>,
 ) -> Result<PlannedTableQuery<'a>, QueryFailure> {
     let QueryExecutionResources {
-        memory,
         timing,
         runtime_metrics,
     } = resources;
-    let context = build_context_with_resources(&settings, memory).map_err(|error| {
-        QueryFailure::Execution(format!("Could not configure DataFusion: {error}"))
-    })?;
+    let context = &prepared.context;
     let registered = std::iter::once(("data", provider))
         .chain(
             metadata
@@ -1359,8 +1428,8 @@ async fn prepare_query_with_resources_async<'a>(
     if let Some(scope) = sql_scope {
         scope.finish(false);
     }
-    let tables = tables_read(&context, dataframe.logical_plan(), &registered);
-    let observed_engine_options = observe_engine_options(&context);
+    let tables = tables_read(context, dataframe.logical_plan(), &registered);
+    let observed_engine_options = observe_engine_options(context);
     let cooperation = if settings.enforce_batch_size_in_joins {
         ExecutionCooperation::CrossJoins
     } else {
@@ -1389,7 +1458,7 @@ async fn prepare_query_with_resources_async<'a>(
         .map_err(query_execution_failure)?
     };
     Ok(PlannedTableQuery {
-        context,
+        prepared,
         planned,
         diagnostics,
         observed_engine_options,
@@ -1997,13 +2066,13 @@ mod tests {
             let outcome = current_thread_runtime("test")
                 .unwrap()
                 .block_on(execute_table_query(
+                    prepare_query_context(&engine, Some(memory.clone())).unwrap(),
                     &table,
                     "SELECT * FROM data ORDER BY label DESC",
                     "run-memory",
                     engine,
                     ExecutionRetentionLimits::managed_defaults(8),
                     QueryExecutionResources {
-                        memory: Some(memory.clone()),
                         timing: None,
                         ..Default::default()
                     },
@@ -2043,6 +2112,7 @@ mod tests {
             let runtime = query_runtime(engine.executor_threads).unwrap();
             let (owner, verdict) = runtime
                 .block_on(execute_table_query_with_lifecycle(
+                    prepare_query_context(&engine, Some(memory.clone())).unwrap(),
                     &table,
                     if succeeds {
                         "SELECT COUNT(*) FROM data a JOIN data b ON a.id = b.id"
@@ -2052,10 +2122,7 @@ mod tests {
                     "run-owner",
                     engine,
                     ExecutionRetentionLimits::managed_defaults(8),
-                    QueryExecutionResources {
-                        memory: Some(memory.clone()),
-                        ..Default::default()
-                    },
+                    QueryExecutionResources::default(),
                     None,
                 ))
                 .unwrap_or_else(|_| panic!("a prepared owner survives either drain outcome"));
@@ -2089,7 +2156,7 @@ mod tests {
             let settled = settle_query_attempt(
                 owner,
                 verdict,
-                table,
+                BoundQueryTable(table),
                 runtime,
                 &CaptureSettings {
                     budget_bytes: DEFAULT_RUN_METRICS_BYTES,
@@ -2140,6 +2207,7 @@ mod tests {
         let runtime = query_runtime(engine.executor_threads).unwrap();
         let (owner, verdict) = runtime
             .block_on(execute_table_query_with_lifecycle(
+                prepare_query_context(&engine, None).unwrap(),
                 &table,
                 sql,
                 "run-evidence",
@@ -2155,7 +2223,7 @@ mod tests {
         settle_query_attempt(
             owner,
             verdict,
-            table,
+            BoundQueryTable(table),
             runtime,
             &CaptureSettings {
                 budget_bytes: DEFAULT_RUN_METRICS_BYTES,
@@ -2574,6 +2642,11 @@ mod tests {
         let failure = current_thread_runtime("test")
             .unwrap()
             .block_on(execute_table_query(
+                prepare_query_context(
+                    &DataFusionSettings::decode(&settings(), &[PUSHDOWN]).unwrap(),
+                    None,
+                )
+                .unwrap(),
                 &table,
                 "select count(*) from broken",
                 "run-test",

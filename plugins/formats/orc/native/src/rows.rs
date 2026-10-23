@@ -298,6 +298,12 @@ struct RevisionGuard {
 }
 
 impl QueryTableGuard for RevisionGuard {
+    fn request_stop(&self) {
+        // Stop always closes/wakes. A poisoned drain is reported by the
+        // awaited final validation; error/cancel still joins the runtime.
+        let _ = self.drain.request_close();
+    }
+
     fn validate_after_execution(&self) -> GuardFuture<'_> {
         Box::pin(async move {
             self.drain
