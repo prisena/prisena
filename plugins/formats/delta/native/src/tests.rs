@@ -125,3 +125,23 @@ fn bounded_syntax_resource_and_unsupported_errors_have_contextual_public_categor
         "sourceChanged"
     );
 }
+
+#[test]
+fn covered_publication_preserves_original_capture_and_admission_failure_categories() {
+    assert_eq!(
+        publication_failure(CoveredSessionError::Capture(CaptureFailure::Canceled)),
+        AdapterFailure::canceled()
+    );
+    assert_eq!(
+        publication_failure(CoveredSessionError::Capture(
+            CaptureFailure::DeadlineExceeded { limit_millis: 1 }
+        ))
+        .code,
+        "openDeadlineExceeded"
+    );
+    let original = AdapterFailure::new("workerRetentionLimit", "original-subject");
+    assert_eq!(
+        publication_failure(CoveredSessionError::Admission(original.clone())),
+        original
+    );
+}

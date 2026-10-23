@@ -27,7 +27,7 @@ use prisena_plugin_sdk::local_table::{
 };
 use prisena_plugin_sdk::query_funding::{PlanningLease, QueryPlanningOwner};
 use prisena_plugin_sdk::session_admission::SessionAdmission;
-use prisena_plugin_sdk::session_store::SessionStore;
+use prisena_plugin_sdk::session_store::{CoveredSession, CoveredSessionError, SessionStore};
 use prisena_plugin_sdk::table_source_test_support::{
     Bytes, CaptureLimits, CaptureRuntime, ResourceDelta,
 };
@@ -80,11 +80,14 @@ struct NativeSession {
 // Exact named source-owned contribution to the existing Tokio task payload.
 // Generic TaskCell/scheduler storage remains the existing runtime's obligation.
 struct ProbeActivity {
-    session: Arc<NativeSession>,
+    session: Arc<CoveredSession<NativeSession>>,
     release: Arc<(Mutex<bool>, Condvar)>,
     entered: Option<mpsc::Sender<()>>,
     cleaned: Arc<AtomicBool>,
     activity: TableActivity,
+    started: Arc<AtomicBool>,
+    late_authority: Option<prisena_format_worker_runtime::AdapterSourceAuthority>,
+    late_refused: Arc<AtomicBool>,
     _lease: PlanningLease,
 }
 impl ProbeActivity {
@@ -95,9 +98,13 @@ impl ProbeActivity {
             release,
             entered,
             cleaned,
+            started,
+            late_authority,
+            late_refused,
             _lease,
             ..
         } = self;
+        started.store(true, Ordering::Release);
         if let Some(entered) = entered {
             entered.send(()).unwrap();
         }
@@ -108,6 +115,11 @@ impl ProbeActivity {
                 ready = wake.wait(ready).unwrap();
             }
         }
+        if let Some(authority) = late_authority {
+            late_refused.store(authority.authorize_live().is_err(), Ordering::Release);
+        }
+        drop(late_refused);
+        drop(started);
         drop(session);
         drop(release);
         cleaned.store(true, Ordering::Release);
@@ -129,7 +141,13 @@ struct Receipt {
 }
 struct Probe {
     catalog: AdapterContribution,
-    sessions: SessionStore<NativeSession>,
+    sessions: SessionStore<CoveredSession<NativeSession>>,
+    admission: Arc<SessionAdmission>,
+    retention_policy: Mutex<Option<prisena_format_worker_runtime::AdapterReadPolicy>>,
+    single_session: bool,
+    queued: bool,
+    activity_started: Arc<AtomicBool>,
+    late_refused: Arc<AtomicBool>,
     receipt: Mutex<Receipt>,
     entered: Mutex<Option<mpsc::Sender<()>>>,
     fenced: Mutex<Option<mpsc::Sender<()>>>,
@@ -225,12 +243,42 @@ impl Probe {
         if receipt.error.is_none() && !receipt.finalized {
             let activity = reads.register_activity().unwrap();
             let held = session.clone();
-            let entered = self.entered.lock().unwrap().take();
+            let entered = if self.queued {
+                None
+            } else {
+                self.entered.lock().unwrap().take()
+            };
             // The actual existing runtime blocking closure owns activity and
             // its covered Session through cleanup; dropping the JoinHandle
             // below cannot impersonate closure completion.
             {
-                let runtime = tokio::runtime::Handle::current();
+                // This finite mechanism profile uses a real one-slot Tokio
+                // blocking queue, not an official/native table provider runtime.
+                // Its task/runtime controls are external test framework storage.
+                let queue_runtime = self.queued.then(|| {
+                    tokio::runtime::Builder::new_current_thread()
+                        .max_blocking_threads(1)
+                        .enable_all()
+                        .build()
+                        .unwrap()
+                });
+                let runtime = queue_runtime
+                    .as_ref()
+                    .map_or_else(tokio::runtime::Handle::current, |runtime| {
+                        runtime.handle().clone()
+                    });
+                if self.queued {
+                    let (occupied, wait_occupied) = mpsc::sync_channel(1);
+                    let release = self.release.clone();
+                    drop(runtime.spawn_blocking(move || {
+                        occupied.send(()).unwrap();
+                        let mut ready = release.0.lock().unwrap();
+                        while !*ready {
+                            ready = release.1.wait(ready).unwrap();
+                        }
+                    }));
+                    wait_occupied.recv_timeout(Duration::from_secs(10)).unwrap();
+                }
                 let lease = planning
                     .reserve(std::mem::size_of::<ProbeActivity>())
                     .unwrap();
@@ -240,10 +288,23 @@ impl Probe {
                     entered,
                     cleaned: self.cleaned.clone(),
                     activity,
+                    started: self.activity_started.clone(),
+                    late_authority: self.queued.then(|| job.source.clone().unwrap()),
+                    late_refused: self.late_refused.clone(),
                     _lease: lease,
                 };
                 let task = runtime.spawn_blocking(move || work.run());
                 drop(task);
+                if self.queued {
+                    assert!(!self.activity_started.load(Ordering::Acquire));
+                    self.entered
+                        .lock()
+                        .unwrap()
+                        .take()
+                        .unwrap()
+                        .send(())
+                        .unwrap();
+                }
                 let closing = reads.close().unwrap();
                 match runtime.block_on(closing.wait()) {
                     Ok(quiescent) => match quiescent.verify_final(&session.input, &context) {
@@ -255,6 +316,7 @@ impl Probe {
                     },
                     Err(error) => receipt.error = Some(error),
                 }
+                drop(queue_runtime);
                 assert!(
                     self.cleaned.load(Ordering::Acquire),
                     "final fence follows actual closure cleanup"
@@ -354,23 +416,47 @@ impl DefaultFormatAdapter for Probe {
         })?;
         let input = input.finish(&mut || context.authorize_read_attempt())?;
         let mut audit = input.retained_audit();
-        let shell = (std::mem::size_of::<NativeSession>() - std::mem::size_of::<FrozenTableInput>()
-            + 2 * std::mem::size_of::<usize>()) as u64;
+        let shell =
+            (std::mem::size_of::<NativeSession>() - std::mem::size_of::<FrozenTableInput>()) as u64;
         capture
             .reserve(ResourceDelta::default().retained_bytes(shell))
             .unwrap()
             .commit()
             .unwrap();
         audit.retained_bytes += shell;
-        capture.seal(audit).unwrap();
         let id = format!("session-{}", job.job_id);
-        self.sessions.publish(
-            &id,
-            job.owner.window_id.as_deref().unwrap(),
-            audit.retained_bytes,
-            job.read_policy,
-            NativeSession { input, member },
-        )?;
+        let read_policy = prisena_format_worker_runtime::AdapterReadPolicy {
+            process_sessions: if self.single_session {
+                1
+            } else {
+                job.read_policy.process_sessions
+            },
+            ..job.read_policy
+        };
+        *self.retention_policy.lock().unwrap() = Some(read_policy);
+        let publication = self
+            .sessions
+            .prepare_covered(
+                &capture,
+                &id,
+                job.owner.window_id.as_deref().unwrap(),
+                audit,
+                read_policy,
+                NativeSession { input, member },
+            )
+            .map_err(|error| match error {
+                CoveredSessionError::Admission(error) => error,
+                CoveredSessionError::Capture(error) => {
+                    panic!("finite probe capture refused: {error}")
+                }
+            })?;
+        let actual = publication.session();
+        let mut audit = actual.input.retained_audit();
+        audit.retained_bytes += shell;
+        let audit = publication.retained_audit(audit)?;
+        capture.seal(audit).unwrap();
+        context.admit_read_completion()?;
+        self.sessions.publish_covered(publication)?;
         Ok(AdapterResult {
             private_result: b"{}".to_vec(),
             published_session_id: Some(id),
@@ -378,12 +464,14 @@ impl DefaultFormatAdapter for Probe {
             generation_result: None,
         })
     }
-    // This finite test adapter conservatively retains its original Session
-    // admission until Probe Drop after actual activity cleanup. Runtime release
-    // still revokes the REAL source and cancels its Job immediately; retaining
-    // these covered held descriptors supplies no permission to use them.
-    fn release_session(&self, _: &str) {}
-    fn release_owner(&self, _: &OwnerReference) {}
+    // Real release removes lookup immediately. Actual queued/read-capable
+    // covered Arcs retain the same original bill, never renewed authority.
+    fn release_session(&self, id: &str) {
+        self.sessions.release_session(id);
+    }
+    fn release_owner(&self, owner: &OwnerReference) {
+        self.sessions.release_owner(owner);
+    }
 }
 struct RuntimeProbe {
     probe: Arc<Probe>,
@@ -436,6 +524,18 @@ fn hosted_with_observer(
     mpsc::Receiver<()>,
     mpsc::Receiver<()>,
 ) {
+    hosted_with_profile(observer, false, false)
+}
+fn hosted_with_profile(
+    observer: Option<Arc<native_fds::Observer>>,
+    queued: bool,
+    single_session: bool,
+) -> (
+    HostedPlugin,
+    Arc<Probe>,
+    mpsc::Receiver<()>,
+    mpsc::Receiver<()>,
+) {
     let compiled = crate::plugin_factories::COMPILED
         .iter()
         .find(|p| p.manifest.id == "parquet")
@@ -477,6 +577,7 @@ fn hosted_with_observer(
         .retain(|f| functions.contains(&f.function_id.as_str()));
     let (entered, observe) = mpsc::channel();
     let (fenced, fence) = mpsc::channel();
+    let admission = Arc::new(SessionAdmission::default());
     let probe = Arc::new(Probe {
         observer_hook: observer.as_ref().map(|observer| {
             let observer = observer.clone();
@@ -484,7 +585,13 @@ fn hosted_with_observer(
         }),
         observer,
         catalog,
-        sessions: SessionStore::new(Arc::new(SessionAdmission::default())),
+        sessions: SessionStore::new(admission.clone()),
+        admission,
+        retention_policy: Mutex::new(None),
+        single_session,
+        queued,
+        activity_started: Arc::new(AtomicBool::new(false)),
+        late_refused: Arc::new(AtomicBool::new(false)),
         receipt: Mutex::new(Receipt::default()),
         entered: Mutex::new(Some(entered)),
         fenced: Mutex::new(Some(fenced)),
@@ -704,4 +811,203 @@ fn actual_session_release_revokes_source_and_cancels_the_in_flight_query() {
     finish(&probe);
     let terminal = hosted.wait_terminal(&job);
     assert_eq!(state(&terminal), JobState::Canceled);
+}
+
+fn try_open_named(
+    hosted: &HostedPlugin,
+    source: &Source,
+    id: &str,
+) -> Result<String, Box<JobSnapshot>> {
+    hosted
+        .workbench
+        .accept_local_source(
+            "parquet.open.v1",
+            id,
+            LocalSourceSelection::TableRoot(&source.root),
+        )
+        .unwrap();
+    let job = hosted
+        .workbench
+        .submit_job(
+            "parquet.open.v1",
+            &FormatJobTarget::Opening {
+                open_request_id: id.into(),
+            },
+            PrivateFormatPayload::new(b"{}".to_vec()).unwrap(),
+            HostedPlugin::policy(),
+        )
+        .unwrap();
+    let terminal = hosted.wait_terminal(&job);
+    if state(&terminal) != JobState::Succeeded {
+        return Err(Box::new(terminal));
+    }
+    hosted.workbench.fetch_result(&job).unwrap().unwrap();
+    Ok(hosted
+        .workbench
+        .accept_decoded_result(&job, terminal.result.unwrap())
+        .unwrap()
+        .attachment
+        .unwrap()
+        .session_handle)
+}
+
+struct UnblockCoveredProbe(Arc<Probe>);
+impl Drop for UnblockCoveredProbe {
+    fn drop(&mut self) {
+        // Keep real queued work drainable even if a diagnostic assertion failed
+        // while holding test controls. This does not repair production state.
+        *self
+            .0
+            .release
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = true;
+        self.0.release.1.notify_all();
+        {
+            let mut receipt = self
+                .0
+                .receipt
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            receipt.error.take();
+            receipt.bytes.take();
+        }
+        *self
+            .0
+            .finish
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = true;
+        self.0.finish.1.notify_all();
+    }
+}
+
+#[test]
+fn actual_table_root_release_keeps_original_credit_through_running_and_queued_cleanup() {
+    use prisena_format_plugin_contract::grpc_wire::OwnerKind;
+    // Both cases use the real submitted Job/descriptor/source lanes. The narrow
+    // fixture admits only one retained Session; it does not change Runtime or
+    // production Delta policy, invent a Job, or claim provider/row acceptance.
+    for queued in [false, true] {
+        for process_release in [false, true] {
+            let source = Source::new();
+            let (hosted, probe, entered, fenced) = hosted_with_profile(None, queued, true);
+            let _unblock = UnblockCoveredProbe(probe.clone());
+            let member_path = source.root.join("member");
+            let (session, native) = open_native(&hosted, &source);
+            let policy = probe.retention_policy.lock().unwrap().unwrap();
+            let full = policy.process_retained_mib * 1024 * 1024;
+            let held_headroom = probe.admission.retained_headroom(policy).unwrap();
+            assert!(held_headroom < full);
+            let job = hosted.submit_function_query("parquet.query", &session, "SELECT * FROM data");
+            entered.recv_timeout(Duration::from_secs(10)).unwrap();
+            assert_eq!(native_fds::descriptor_count(&member_path), 1);
+            assert_eq!(probe.activity_started.load(Ordering::Acquire), !queued);
+            if process_release {
+                hosted
+                    .connection
+                    .release_owner(OwnerReference {
+                        kind: OwnerKind::Process as i32,
+                        window_id: Some("window-e2e".into()),
+                        owner_id: Some("window-e2e".into()),
+                    })
+                    .unwrap();
+            } else {
+                hosted
+                    .connection
+                    .release_session(
+                        OwnerReference {
+                            kind: OwnerKind::Session as i32,
+                            window_id: Some("window-e2e".into()),
+                            owner_id: Some(native.clone()),
+                        },
+                        native.clone(),
+                    )
+                    .unwrap();
+            }
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while probe.sessions.get(&native, "lookup").is_ok() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert!(
+                probe.sessions.get(&native, "lookup").is_err(),
+                "real adapter release removed lookup"
+            );
+            assert_eq!(
+                probe.admission.retained_headroom(policy).unwrap(),
+                held_headroom,
+                "the actual closure/local Session still owns the ONE original bill"
+            );
+            assert!(!probe.cleaned.load(Ordering::Acquire));
+            assert_eq!(
+                native_fds::descriptor_count(&member_path),
+                1,
+                "the real held member remains owned and paid while cleanup is pending"
+            );
+            assert_eq!(probe.activity_started.load(Ordering::Acquire), !queued);
+            let blocked =
+                try_open_named(&hosted, &source, "covered-credit-still-held").unwrap_err();
+            assert_eq!(
+                failure_code(&blocked).as_deref(),
+                Some("workerSessionLimit")
+            );
+            assert_eq!(
+                probe.admission.retained_headroom(policy).unwrap(),
+                held_headroom
+            );
+            release(&probe);
+            fenced.recv_timeout(Duration::from_secs(10)).unwrap();
+            assert!(probe.cleaned.load(Ordering::Acquire));
+            assert!(probe.activity_started.load(Ordering::Acquire));
+            assert_eq!(
+                native_fds::descriptor_count(&member_path),
+                0,
+                "actual source payload/FD cleanup precedes refund"
+            );
+            if queued {
+                assert!(
+                    probe.late_refused.load(Ordering::Acquire),
+                    "queued work never reacquires revoked source authority"
+                );
+            }
+            {
+                let receipt = probe.receipt.lock().unwrap();
+                assert!(!receipt.authority_live);
+                assert!(!receipt.finalized);
+                assert_eq!(
+                    receipt
+                        .error
+                        .as_ref()
+                        .unwrap()
+                        .adapter_failure()
+                        .unwrap()
+                        .code,
+                    "canceled"
+                );
+            }
+            assert_eq!(
+                probe.admission.retained_headroom(policy).unwrap(),
+                full,
+                "last read-capable Session has actually cleaned up before credit returns"
+            );
+            finish(&probe);
+            let terminal = hosted.wait_terminal(&job);
+            assert_eq!(state(&terminal), JobState::Canceled);
+            let next = try_open_named(&hosted, &source, "covered-credit-after-cleanup").unwrap();
+            assert!(probe.admission.retained_headroom(policy).unwrap() < full);
+            assert!(
+                hosted
+                    .workbench
+                    .release_session_reference(&next, prisena_core::SessionReferenceKind::File)
+                    .unwrap()
+            );
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while probe.admission.retained_headroom(policy).unwrap() != full
+                && Instant::now() < deadline
+            {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert_eq!(probe.admission.retained_headroom(policy).unwrap(), full);
+        }
+    }
 }

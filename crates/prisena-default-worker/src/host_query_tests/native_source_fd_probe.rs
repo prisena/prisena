@@ -78,6 +78,12 @@ fn inventory(root: &std::path::Path) -> Inventory {
     }
     observed
 }
+// Fixed-stack inventory for ownership/reclamation assertions in the adjacent
+// covered Session release cases. `path` may name the exact held member.
+pub(super) fn descriptor_count(path: &std::path::Path) -> usize {
+    inventory(path).count
+}
+
 struct Hook {
     armed: bool,
     blocked: bool,
@@ -107,7 +113,7 @@ pub(super) struct Proof {
     pub slot_reused: bool,
 }
 struct NativeVerifyActivity {
-    session: Arc<NativeSession>,
+    session: Arc<CoveredSession<NativeSession>>,
     reads: QueryTableReads,
     job: JobExecutionContext,
     lease: PlanningLease,
@@ -188,7 +194,7 @@ impl Observer {
     }
     pub fn prove(
         &self,
-        session: &Arc<NativeSession>,
+        session: &Arc<CoveredSession<NativeSession>>,
         context: &JobExecutionContext,
         scan: &SessionContext,
     ) -> (Proof, Result<(), TableReadError>) {

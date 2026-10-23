@@ -26,7 +26,7 @@ use prisena_plugin_sdk::local_table::{FrozenTableInput, TableInputCapture, Table
 use prisena_plugin_sdk::plugin::PluginSessions;
 use prisena_plugin_sdk::plugin_support::decode;
 use prisena_plugin_sdk::session_admission::SessionAdmission;
-use prisena_plugin_sdk::session_store::SessionStore;
+use prisena_plugin_sdk::session_store::{CoveredSession, CoveredSessionError, SessionStore};
 use serde::Deserialize;
 
 use declaration::DeltaFunctions;
@@ -44,7 +44,7 @@ const RETAINED_CEILING: u64 = 64 * MIB;
 const WARNING: &str = "Local metadata only: bounded checkpoint state and complete JSON tail replay, or JSON action replay from Version 0. Data-file, deletion-vector and CDF payloads are not read; Preview and Query are not admitted.";
 
 pub(crate) struct DeltaAdapter {
-    sessions: SessionStore<DeltaSession>,
+    sessions: SessionStore<CoveredSession<DeltaSession>>,
 }
 struct DeltaSession {
     source_reference: String,
@@ -71,7 +71,7 @@ impl DeltaSession {
         audit.retained_bytes = audit
             .retained_bytes
             .checked_add(semantic)
-            .and_then(|bytes| bytes.checked_add((shell + 2 * size_of::<usize>()) as u64))
+            .and_then(|bytes| bytes.checked_add(shell as u64))
             .and_then(|bytes| bytes.checked_add(self.source_reference.capacity() as u64))
             .ok_or_else(|| {
                 budget_failure(
@@ -175,6 +175,13 @@ fn capture_failure(error: CaptureFailure) -> AdapterFailure {
         ),
     }
 }
+fn publication_failure(error: CoveredSessionError) -> AdapterFailure {
+    match error {
+        CoveredSessionError::Capture(error) => capture_failure(error),
+        CoveredSessionError::Admission(error) => error,
+    }
+}
+
 fn leaf_failure(error: DeltaError<input::InputError>) -> AdapterFailure {
     let error = match error.into_input_error() {
         Ok(input) => return input.0,
@@ -368,13 +375,27 @@ impl DeltaFunctions for DeltaAdapter {
             .map_err(capture_failure)?
             .commit()
             .map_err(capture_failure)?;
+        // Prepare all new Session-owned keys/token and the one covered Arc
+        // under this original Open account, before its independent final seal.
+        // This makes exactly one process admission; publication only moves it.
+        let publication = self
+            .sessions
+            .prepare_covered(
+                &capture_runtime,
+                &id,
+                owner,
+                audit,
+                job.read_policy,
+                session,
+            )
+            .map_err(publication_failure)?;
+        let audit = publication.retained_audit(publication.session().retained_audit()?)?;
         drop(document_working);
         drop(semantic_working);
         capture_runtime.seal(audit).map_err(capture_failure)?;
         capture_runtime.check_live().map_err(capture_failure)?;
         context.admit_read_completion()?;
-        self.sessions
-            .publish(&id, owner, audit.retained_bytes, job.read_policy, session)?;
+        self.sessions.publish_covered(publication)?;
         context.report_timing(WorkerTimingStage::OpenDocument, document_started.elapsed());
         context.report_progress("publish", 1, Some(1));
         Ok(AdapterResult {
