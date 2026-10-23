@@ -42,7 +42,7 @@ build contracts; consult the ledger when reviewing that migration.
   `prisena-model` (pure contracts), `prisena-json` (bounded JSON preflight),
   `prisena-parquet` (Parquet evidence/readers),
   `prisena-parquet-admission` (shared bounded Page-header protocol and
-  table-metadata footer preflight and optional checked memory reader),
+  table-metadata footer preflight and optional checked memory/range readers),
   `prisena-query` (DataFusion execution), `prisena-generator` (TPC-H rows and
   the Parquet writer), `prisena-orc` (bounded ORC metadata/checked rows),
   `prisena-ocf` (shared bounded OCF framing/schema and optional checked records),

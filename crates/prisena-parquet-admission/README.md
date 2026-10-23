@@ -4,9 +4,10 @@ This source-neutral crate owns the shared Page-header protocol and a separate
 Compact footer-shape/count preflight. It owns no path, descriptor, source grant,
 Job runtime, Session, DataFusion provider or presentation. The default feature
 set stays protocol-only. The optional physical helper below serves bounded
-Delta checkpoint metadata and an owned captured-source reader used by the P4b
-excluded FileSource proof. That proof grants no application Delta row, range-read
-or large-table authority. [ADR-0192](../../docs/decisions/0192-share-bounded-parquet-protocol-primitives.md)
+Delta checkpoint metadata, an owned captured-source reader and an explicit
+bounded complete-column range reader used by the excluded FileSource proof.
+These helpers grant no application Delta row, descriptor-backed range or
+large-table authority. [ADR-0192](../../docs/decisions/0192-share-bounded-parquet-protocol-primitives.md)
 refines ADR-0161's parser location while preserving its source and bounds.
 
 ## Existing Page-header protocol
@@ -135,8 +136,8 @@ and use the same selected-column loader and Page/Arrow handoff. Footer geometry
 and column positions remain absolute u64 values; compact complete-column buffers
 are validated against their actual origins before Page parsing. The public
 captured-source entry points retain their existing size profiles, work accounts,
-limits and source-ownership contracts. A descriptor-backed range facade remains
-a later caller of these private seams.
+limits and source-ownership contracts. The explicit range facade below also
+uses these seams; descriptor-backed application integration remains later work.
 The [scoped factoring acceptance](../../docs/research/checked-reader-storage-refactor-acceptance-20261023.md)
 records the same-reader regressions and actual Delta checkpoint native smoke.
 
@@ -288,8 +289,72 @@ This remains the finite profile above: at most 8 MiB per captured member and
 16384 physical rows, with the same pinned type/codec subset and 256-row batch
 ceiling. The independent deltalake-core `checks/` FileSource proof exercises
 this route outside the application dependency graph. Application Delta rows,
-range/data profiles and large-table support remain later admission/integration
-gates in [the migration ledger](../../docs/TABLE_FORMAT_PLUGIN_PLAN.md).
+production descriptor-backed ranges, broader data profiles and large-table
+support remain later admission/integration gates in [the migration ledger](../../docs/TABLE_FORMAT_PLUGIN_PLAN.md).
+
+### Explicit complete-column ranges
+
+[ADR-0197](../../docs/decisions/0197-admit-explicit-checked-column-range-source-profile.md)
+selects a separate named source profile under the same `physical` feature.
+`prepare_ranges(source, source_owner, RangeLimits::bounded_columns(), control)`
+returns opaque `RangePreparedParquet`; `reader` creates fresh `RangeBatches`.
+`ExactRangeSource` is a trusted synchronous adapter over one immutable member.
+It supplies cached exact `length()` and only the complete interval requested by
+`read_exact(purpose, range, scratch_bytes, current_control)`. Framing/footer and
+column purposes are explicit; there is no filename inference or raw-reader fallback.
+
+| Source axis | Ceiling |
+| --- | --- |
+| File extent | 64 GiB |
+| One callback request | 64 KiB |
+| One complete raw column | 8 MiB |
+| Callback buffer/control/scratch | Request bytes + 4096 B, at most 68 KiB |
+| Cumulative requested bytes / calls | 32 MiB / 1024 |
+
+There is no `Default` range profile; each source limit can only narrow. Range
+preparation fixes the existing `PhysicalLimits` defaults. It does not change
+`max_file_bytes` or broaden footer/schema/row/value/work/Page/codec/decoded/batch/
+64 MiB decoder bounds. A large extent alone admits no large row count or broad
+codec. The initial profile still requires a complete selected chunk to fit 8 MiB.
+
+Exact leading magic, trailer and bounded footer precede the same metadata
+constructor. Each complete selected chunk is captured by bounded requests in
+one compact raw buffer at its absolute u64 origin, without allocating holes or
+rewriting offsets. The raw footer remains accounted during metadata construction;
+raw column storage and callback scratch overlap checked Pages under the same
+joint working fence before Arrow. Actual returned Bytes and their control/scratch
+must be prepaid by the callback through that supplied current control. All
+Bytes clones retain the original permit; the adapter keeps no hidden returned
+alias and creates no new capacity on clone. It must avoid a strong back-reference
+to a Query scope retaining output leases. The shared meter's native lock storage
+is prepaid with its owner and initialized before that owner is published.
+
+`RangePhysicalBatch::into_parts()` returns the batch, verified global physical
+row base and explicit `RangeBatchLease`. As for owned batches, retain the lease
+until every corresponding output array/buffer alias dies, including after
+producer/iterator EOF. Borrowed, captured-owned and range readers share the
+checked Page/RowGroups/Arrow implementation. Empty physical projections still
+refuse; whole-file completeness requires real validated EOF.
+
+`RangeIoStats` is cumulative across preparation, fresh readers and prepared
+clones. It records admitted requests/requested bytes and actual successfully
+returned callback Bytes, with separate framing/footer and column request counts.
+Requests are charged before each handoff, including a failing callback or bad
+response; every returned length is counted before a wrong-length refusal. An
+error returning no Bytes proves no partial syscall delivery. This is callback
+evidence, not parsing consumption, pruning, avoided I/O, RSS or native FD proof.
+The application adapter must provide its own actual delivered-I/O settlement,
+classified Query limits, current-pool funding and final revision/drain fences.
+
+The independent official-Delta caller selects Captured or Ranges explicitly,
+using preallocated immutable finite fixture input and the same actual Query
+reservation/producer/adaptation loop. Its range callbacks make real bounded
+copies; it does not establish descriptor-backed application authority. Delta
+remains metadata-only in the app. Production funding, complete metadata/DV
+admission, source closure and native Preview/SQL remain required.
+The [scoped range acceptance](../../docs/research/checked-column-ranges-proof-20261023.md)
+records source-bound109/28 and actual provider60/31 tests, the discovered native
+lock allocation/fix, unchanged captured8MiB boundaries and affected native smoke.
 
 Scanner checkpoints use charged steps or bounded byte quanta. Snappy, published
 metadata/schema construction and an Arrow batch are bounded atomic units with

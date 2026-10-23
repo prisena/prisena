@@ -272,6 +272,16 @@ control and source owners remain explicit, with no path or raw-reader escape. Th
 and semantic copies and supplies the source Revision fences; this memory helper
 performs no filesystem delivery or source-identity acquisition. Its exact
 subset, atomic-unit limits and policy counters belong to the helper guide.
+The optional explicit range facade supplies complete footer/column buffers to
+the same checked scanner/cursor, at their actual absolute origins. Its named
+source profile independently bounds extent, callback/chunk/scratch and cumulative
+IO requests; every decoder ceiling remains frozen. One current ledger prepays
+raw/callback/metadata/Page/Arrow storage and retained leases. Prepared clones
+share one IO ledger and original owner; trusted callbacks preserve permits in
+every Bytes alias and avoid Query-owner cycles. The excluded official-Delta
+caller uses finite immutable fixture ranges, not application descriptors. Its
+limits/authority are owned by [ADR-0197](decisions/0197-admit-explicit-checked-column-range-source-profile.md)
+and the helper guide; no native row authority follows from unit tests.
 The development Delta adapter uses this feature only for bounded checkpoint
 metadata. Delta/Iceberg data-file row providers remain later stages of the
 table migration; memory-helper tests are not native acceptance.

@@ -784,3 +784,40 @@ or mark this goal complete while a required native gate remains outstanding.
   [source-bound acceptance](research/checked-reader-storage-refactor-acceptance-20261023.md)
   separates these scopes from later ranges/current-Query funding/data profiles.
   Production Delta rows, metadata/DV admission, Iceberg and P7/P8 remain required.
+
+
+- P4c-1 merged in [#706](https://github.com/prisena/prisena/pull/706) as
+  `1eae2d5e29844d329f191538a6b34c0e4c30fb75`; its tree equals reviewed
+  `43d2f6af`. Fixed-source 07c05996 has separate fresh native acceptance.
+
+### P4c-2 — explicit complete-column ranges
+
+- [PR #707](https://github.com/prisena/prisena/pull/707) begins from verified
+  merged 1eae2d5e. Add a named narrow source profile with
+  extent/request/column/scratch/cumulative bounds and an opaque source/lease API;
+  keep captured 8 MiB and every existing decoder ceiling unchanged. Reuse the
+  checked scanner, cursor and RowGroups/Arrow handoff. ADR-0197 records the
+  source-profile decision separately from later application integration.
+- Extend the excluded actual official-Delta caller with an explicit range mode
+  over finite immutable fixture storage. Both modes share adaptation, prior
+  actual-pool ownership, global positions/DV/filter-limit semantics and current
+  Query registration/drain. Callback byte counters establish actual callback
+  delivery only, not descriptor I/O or avoided reads.
+- Source review found macOS's first Mutex lock allocates a separate 64 B native
+  Box. Its exact64B prior owner allowance and eager initialization now pass
+  dedicated real allocation/refusal/lifetime regression, after an actual failing
+  first-stats probe. The earlier broad aggregate peak alone did not isolate it.
+  Real8MiB captured files still read through both APIs;8MiB+1 refuses before
+  allocation. Helper109/28 and strict modes pass. Rootabca16dd passes workspace
+  1424/24ignored and strict Clippy. Initial Standards0; Spec found one P3 for
+  missing range mapping/evolution coverage. The two added actual cases pass at
+  c0857a62, bringing independent checked60/baseline31, with strict/source/cohort
+  gates and an independent zero-remaining Spec recheck.
+- Fresh c0857a62 native Delta checkpoint/sidecar/Bytes and Parquet Preview/
+  count6000/Plan/Profile pass. The same Host/two Workers release all source FDs
+  before observed Quit; exact paired hashes are retained in the
+  [scoped acceptance](research/checked-column-ranges-proof-20261023.md).
+  This is existing-caller regression, not native range or Delta row acceptance.
+- Production planning/execution funding, held descriptors/revision closure,
+  complete metadata/DV admission, native Delta Preview/SQL, broader profiles,
+  Iceberg and P7/P8 remain required. This range facade is not goal completion.
