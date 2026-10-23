@@ -161,9 +161,19 @@ capability. Its [source guide](../third_party/iceberg-rust/README.prisena.md) an
 [source-bound record](research/iceberg-checked-normalization-proof-20261024.md)
 separate historical compiled results from fresh main-based source 7f647ac4 on
 merged #716: all 22 tests and strict/source/cohort/format/actual-artifact gates
-pass with unchanged source. Independent review and publication remain pending.
-Complete OCF provenance, original constructor/alias payment, actual source/task
-drain, physical/delete admission and native P5/P6 remain required.
+pass with unchanged source. Normalization merged in
+[#717](https://github.com/prisena/prisena/pull/717) as 752d24d5.
+The separate [private Complete OCF bridge proof](research/iceberg-complete-ocf-bridge-proof-20261024.md)
+retains writer representation through physical EOF and original finite-fixture
+ownership. Main-based bridge source 62c497aa preserves all 13 final private
+source paths. Fresh verification at 9205ed81 on this actual parent passes 40/41,
+strict/source/cohort/format and actual 54/60-artifact gates with warm reuse
+explicitly recorded. Independent Standards and Spec reviews at 0fb5c684 each
+report 0 actionable findings; PR #718 publication remains pending.
+Production constructor/cold-bootstrap admission,
+original Query alias/error payment, actual source/task drain, physical/delete
+admission and native P5/P6 remain required. This excluded proof adds no native
+plugin, application SDK/dependency adoption or row authority.
 
 Local read-only ORC and Avro OCF development plugins are approved scope under
 [ADR-0184](decisions/0184-reintroduce-orc-and-avro-through-generic-plugins.md).

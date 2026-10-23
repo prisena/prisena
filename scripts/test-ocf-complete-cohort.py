@@ -222,4 +222,471 @@ class ConstructorSources(unittest.TestCase):
                 records.append(dict(records[0]))
                 with self.assertRaises(g.Refusal): g.metadata_check(metadata, root, True)
 
+
+# Independent synthetic profiles for this one new accepting workspace. These
+# tests exercise gate decisions only; no Cargo metadata/build proof is minted.
+def iceberg_compiled_fixture(native):
+    ocf, graph = base()
+    ocf['value']['features'] = ['default', 'checked-records', 'complete-records']
+    avro = ocf['edges']['arrow_avro']
+    avro['value']['features'] = []
+    if native:
+        ocf['value']['features'] += ['complete-native-deflate', 'deflate']
+        avro['value']['features'] = ['deflate', 'flate2']
+    own_json = ocf['edges']['serde_json']
+    own_json['value']['features'] = ['default', 'indexmap', 'preserve_order', 'std']
+    indexmap = record('indexmap', ['default', 'std'])
+    own_json['edges']['indexmap'] = indexmap
+    avro['edges']['indexmap'] = indexmap
+    graph.records['indexmap'] = indexmap
+    if not native:
+        ocf['edges'].pop('flate2')
+        avro['edges'].pop('flate2')
+    selected = {
+        'OCF': ocf, 'ArrowAvro': avro, 'JSON': own_json, 'IndexMap': indexmap,
+        'ArrowBuffer': ocf['edges']['arrow_array']['edges']['arrow_buffer'],
+    }
+    return ocf, graph, selected
+
+
+def iceberg_metadata_fixture(root, native):
+    metadata, records = constructor_fixture(root)
+    accepting = root / 'third_party/iceberg-rust/checks'
+    metadata['workspace_root'] = str(accepting)
+    preflight = root / 'crates/prisena-json'
+    preflight_id = f'path+{preflight.as_uri()}#0.1.0'
+    consumer_id = f'path+{accepting.as_uri()}#prisena-iceberg-checked-source-checks@0.1.0'
+    metadata['packages'] += [
+        {'id': preflight_id, 'name': 'prisena-json', 'version': '0.1.0',
+         'source': None, 'manifest_path': str(preflight / 'Cargo.toml')},
+        {'id': consumer_id, 'name': 'prisena-iceberg-checked-source-checks', 'version': '0.1.0',
+         'source': None, 'manifest_path': str(accepting / 'Cargo.toml')},
+    ]
+    ocf = next(p for p in metadata['packages'] if p['name'] == 'prisena-ocf')
+    next(n for n in metadata['resolve']['nodes'] if n['id'] == ocf['id'])['deps'].append(
+        {'name': 'prisena_json', 'pkg': preflight_id})
+    metadata['resolve']['nodes'] += [
+        {'id': preflight_id, 'features': [], 'deps': []},
+        {'id': consumer_id, 'features': [], 'deps': [
+            {'name': 'prisena_ocf', 'pkg': ocf['id']},
+            {'name': 'prisena_json', 'pkg': preflight_id},
+        ]},
+    ]
+    records.append({'name': 'prisena-json', 'version': '0.1.0'})
+    write_constructor_lock(root / 'Cargo.lock', records)
+    write_constructor_lock(accepting / 'Cargo.lock', records)
+    packages = {p['id']: p for p in metadata['packages']}
+    by_name = {packages[n['id']]['name']: n for n in metadata['resolve']['nodes']}
+    for name, features in {
+        'prisena-ocf': ['default', 'checked-records', 'complete-records'],
+        'arrow-avro': [],
+        'serde_json': ['alloc', 'default', 'indexmap', 'preserve_order', 'std'],
+        'indexmap': ['default', 'serde', 'std'],
+        'arrow-buffer': [],
+    }.items():
+        by_name[name]['features'] = features
+    if native:
+        by_name['prisena-ocf']['features'] += ['complete-native-deflate', 'deflate']
+        by_name['arrow-avro']['features'] = ['deflate', 'flate2']
+    else:
+        for name in ['prisena-ocf', 'arrow-avro']:
+            by_name[name]['deps'] = [d for d in by_name[name]['deps'] if d['name'] != 'flate2']
+    selected = {label: by_name[name] for label, name in {
+        'OCF': 'prisena-ocf', 'ArrowAvro': 'arrow-avro', 'JSON': 'serde_json',
+        'IndexMap': 'indexmap', 'ArrowBuffer': 'arrow-buffer',
+    }.items()}
+    return metadata, accepting / 'Cargo.toml', selected
+
+
+class IcebergAcceptingProfile(unittest.TestCase):
+    def test_exact_manifests_and_only_exact_manifests_are_admitted(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            self.assertFalse(g.accepting_workspace(root, root / 'Cargo.toml'))
+            self.assertFalse(g.accepting_workspace(root, root / 'spikes/ocf-complete-consumer/Cargo.toml'))
+            self.assertTrue(g.accepting_workspace(root, root / 'third_party/iceberg-rust/checks/Cargo.toml'))
+            for relative in [
+                'unknown/Cargo.toml', 'third_party/iceberg-rust/checks-copy/Cargo.toml',
+                'third_party/iceberg-rust/checks/nested/Cargo.toml',
+                'spikes/ocf-complete-consumer-copy/Cargo.toml',
+            ]:
+                with self.subTest(relative=relative), self.assertRaisesRegex(g.Refusal, 'unadmitted accepting workspace'):
+                    g.accepting_workspace(root, root / relative)
+            outside = root.parent / 'outside/Cargo.toml'
+            with self.assertRaisesRegex(g.Refusal, 'unadmitted accepting workspace'):
+                g.accepting_workspace(root, outside)
+
+    def test_unknown_manifest_cli_refuses_before_source_stamp(self):
+        import subprocess, tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            manifest = root / 'unknown/Cargo.toml'
+            manifest.parent.mkdir()
+            manifest.write_text('[workspace]\n')
+            manifest.with_name('Cargo.lock').write_text('version = 4\n')
+            output = root / 'must-not-exist.json'
+            result = subprocess.run([
+                sys.executable, str(p), 'stamp', '--root', str(root),
+                '--manifest-path', str(manifest), '--output', str(output),
+            ], capture_output=True, text=True, check=False)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn('unadmitted accepting workspace', result.stderr)
+            self.assertFalse(output.exists())
+
+    def test_synthetic_exact_compiled_profiles_do_not_mint_build_proof(self):
+        root = Path('/synthetic-selected-root')
+        manifest = root / 'third_party/iceberg-rust/checks/Cargo.toml'
+        for native in [False, True]:
+            with self.subTest(native=native):
+                ocf, graph, _ = iceberg_compiled_fixture(native)
+                result = g.compiled_check(ocf, graph, native, root=root, build_manifest=manifest)
+                self.assertEqual(result['iceberg_checks_features']['indexmap'], ['default', 'std'])
+                self.assertEqual(result['iceberg_checks_features']['phase'], 'compiled')
+                self.assertEqual(result['iceberg_checks_features']['accepting_manifest'], str(manifest))
+        ocf, graph, _ = iceberg_compiled_fixture(False)
+        with self.assertRaisesRegex(g.Refusal, 'requires its selected root'):
+            g.compiled_check(ocf, graph, False, build_manifest=manifest)
+
+    def test_each_missing_extra_or_wrong_compiled_feature_refuses(self):
+        root = Path('/synthetic-selected-root')
+        manifest = root / 'third_party/iceberg-rust/checks/Cargo.toml'
+        extras = {
+            'OCF': ['snappy', 'unknown'],
+            'ArrowAvro': ['default', 'snappy', 'canonical_extension_types'],
+            'JSON': ['alloc', 'arbitrary_precision', 'raw_value', 'unbounded_depth', 'float_roundtrip'],
+            'IndexMap': ['serde', 'rayon', 'test_debug'], 'ArrowBuffer': ['pool'],
+        }
+        for native in [False, True]:
+            _, _, original = iceberg_compiled_fixture(native)
+            for name, old in original.items():
+                mutations = [('missing', feature) for feature in old['value']['features']]
+                mutations += [('extra', feature) for feature in extras[name]]
+                for mode, feature in mutations:
+                    with self.subTest(native=native, name=name, mode=mode, feature=feature):
+                        ocf, graph, selected = iceberg_compiled_fixture(native)
+                        features = selected[name]['value']['features']
+                        if mode == 'missing':
+                            features.remove(feature)
+                        else:
+                            features.append(feature)
+                        with self.assertRaises(g.Refusal):
+                            g.compiled_check(ocf, graph, native, root=root, build_manifest=manifest)
+            ocf, graph, _ = iceberg_compiled_fixture(native)
+            with self.assertRaises(g.Refusal):
+                g.compiled_check(ocf, graph, not native, root=root, build_manifest=manifest)
+
+    def test_json_reader_indexmap_artifact_mismatch_refuses(self):
+        from copy import deepcopy
+        root = Path('/synthetic-selected-root')
+        manifest = root / 'third_party/iceberg-rust/checks/Cargo.toml'
+        for native in [False, True]:
+            with self.subTest(native=native):
+                ocf, graph, selected = iceberg_compiled_fixture(native)
+                other = deepcopy(selected['IndexMap'])
+                other['artifact'] = 'another-indexmap'
+                selected['ArrowAvro']['edges']['indexmap'] = other
+                graph.records['other-indexmap'] = other
+                with self.assertRaisesRegex(g.Refusal, 'different compiled IndexMap instances'):
+                    g.compiled_check(ocf, graph, native, root=root, build_manifest=manifest)
+
+    def test_legacy_compiled_consumers_keep_their_previous_policy(self):
+        root = Path('/synthetic-selected-root')
+        for manifest in [None, root / 'Cargo.toml', root / 'spikes/ocf-complete-consumer/Cargo.toml']:
+            kwargs = {} if manifest is None else {'root': root, 'build_manifest': manifest}
+            with self.subTest(manifest=manifest):
+                ocf, graph = base()
+                g.compiled_check(ocf, graph, True, **kwargs)
+                ocf['edges']['serde_json']['value']['features'].append('alloc')
+                with self.assertRaisesRegex(g.Refusal, 'unadmitted JSON Number/Map feature'):
+                    g.compiled_check(ocf, graph, True, **kwargs)
+                ocf, graph = base()
+                indexmap = record('indexmap', ['default', 'std'])
+                graph.records['indexmap'] = indexmap
+                g.compiled_check(ocf, graph, True, **kwargs)
+                indexmap['value']['features'].append('serde')
+                with self.assertRaisesRegex(g.Refusal, 'unadmitted indexmap constructor feature'):
+                    g.compiled_check(ocf, graph, True, **kwargs)
+                # The actual normal-unit feature set also satisfies the
+                # established legacy subsets; it gains no new legacy policy.
+                ocf, graph, _ = iceberg_compiled_fixture(True)
+                result = g.compiled_check(ocf, graph, True, **kwargs)
+                self.assertNotIn('iceberg_checks_features', result)
+
+    def test_synthetic_exact_resolved_profiles_do_not_mint_build_proof(self):
+        import tempfile
+        for native in [False, True]:
+            with self.subTest(native=native), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                metadata, manifest, _ = iceberg_metadata_fixture(root, native)
+                self.assertEqual(g.metadata_check(metadata, root, native, build_manifest=manifest)['native'], native)
+
+    def test_each_missing_extra_or_wrong_resolved_feature_refuses(self):
+        import tempfile
+        extras = {'OCF': 'snappy', 'ArrowAvro': 'canonical_extension_types',
+                  'JSON': 'arbitrary_precision', 'IndexMap': 'test_debug', 'ArrowBuffer': 'pool'}
+        for native in [False, True]:
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                _, _, original = iceberg_metadata_fixture(root, native)
+                mutations = [(name, 'missing', feature) for name, node in original.items() for feature in node['features']]
+                mutations += [(name, 'extra', feature) for name, feature in extras.items()]
+                for name, mode, feature in mutations:
+                    with self.subTest(native=native, name=name, mode=mode, feature=feature):
+                        metadata, manifest, selected = iceberg_metadata_fixture(root, native)
+                        if mode == 'missing':
+                            selected[name]['features'].remove(feature)
+                        else:
+                            selected[name]['features'].append(feature)
+                        with self.assertRaises(g.Refusal):
+                            g.metadata_check(metadata, root, native, build_manifest=manifest)
+                metadata, manifest, _ = iceberg_metadata_fixture(root, native)
+                with self.assertRaises(g.Refusal):
+                    g.metadata_check(metadata, root, not native, build_manifest=manifest)
+
+    def test_resolved_reader_indexmap_shadow_refuses(self):
+        from copy import deepcopy
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            metadata, manifest, selected = iceberg_metadata_fixture(root, True)
+            original = next(p for p in metadata['packages'] if p['name'] == 'indexmap')
+            other = dict(original, id='shadow-indexmap')
+            metadata['packages'].append(other)
+            node = deepcopy(selected['IndexMap'])
+            node['id'] = other['id']
+            metadata['resolve']['nodes'].append(node)
+            for dep in selected['ArrowAvro']['deps']:
+                if dep['name'] == 'indexmap':
+                    dep['pkg'] = other['id']
+            with self.assertRaisesRegex(g.Refusal, 'different IndexMap identities'):
+                g.metadata_check(metadata, root, True, build_manifest=manifest)
+
+    def test_explicit_profile_requires_its_actual_accepting_metadata(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            metadata, _, _ = iceberg_metadata_fixture(root, True)
+            for manifest in [root / 'Cargo.toml', root / 'spikes/ocf-complete-consumer/Cargo.toml']:
+                with self.subTest(manifest=manifest), self.assertRaisesRegex(g.Refusal, 'another accepting workspace'):
+                    g.metadata_check(metadata, root, True, build_manifest=manifest)
+            unknown = root / 'unknown/Cargo.toml'
+            with self.assertRaisesRegex(g.Refusal, 'unadmitted accepting workspace'):
+                g.metadata_check(metadata, root, True, build_manifest=unknown)
+            ocf, graph, _ = iceberg_compiled_fixture(True)
+            with self.assertRaisesRegex(g.Refusal, 'unadmitted accepting workspace'):
+                g.compiled_check(ocf, graph, True, root=root, build_manifest=unknown)
+
+    def test_legacy_resolved_consumers_do_not_acquire_new_feature_requirements(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            for accepting in [root, root / 'spikes/ocf-complete-consumer']:
+                metadata, _ = constructor_fixture(root)
+                metadata['workspace_root'] = str(accepting)
+                # The established synthetic legacy fixture deliberately has no
+                # feature arrays. Only the new exact profile requires them here.
+                self.assertTrue(g.metadata_check(metadata, root, True, build_manifest=accepting / 'Cargo.toml')['native'])
+
+
+
+class IcebergJsonPreflightSource(unittest.TestCase):
+    def test_exact_shared_local_preflight_is_authenticated(self):
+        import tempfile
+        for native in [False, True]:
+            with self.subTest(native=native), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                metadata, manifest, _ = iceberg_metadata_fixture(root, native)
+                proof = g.metadata_check(metadata, root, native, build_manifest=manifest)['json_preflight_source']
+                self.assertEqual(proof, {
+                    'package_id': f'path+{(root / "crates/prisena-json").as_uri()}#0.1.0',
+                    'name': 'prisena-json', 'version': '0.1.0', 'source': None,
+                    'manifest_path': str(root / 'crates/prisena-json/Cargo.toml'), 'features': [],
+                })
+
+    def test_consumer_and_ocf_both_need_their_same_direct_preflight_edge(self):
+        from copy import deepcopy
+        import tempfile
+        for parent, mutation in [
+            ('prisena-iceberg-checked-source-checks', 'missing'),
+            ('prisena-ocf', 'missing'),
+            ('prisena-iceberg-checked-source-checks', 'duplicate'),
+            ('prisena-ocf', 'duplicate'),
+            ('prisena-iceberg-checked-source-checks', 'shadow'),
+            ('prisena-ocf', 'shadow'),
+        ]:
+            with self.subTest(parent=parent, mutation=mutation), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                metadata, manifest, _ = iceberg_metadata_fixture(root, True)
+                package = next(p for p in metadata['packages'] if p['name'] == parent)
+                node = next(n for n in metadata['resolve']['nodes'] if n['id'] == package['id'])
+                edge = next(d for d in node['deps'] if d['name'] == 'prisena_json')
+                if mutation == 'missing':
+                    node['deps'].remove(edge)
+                elif mutation == 'duplicate':
+                    node['deps'].append(dict(edge))
+                else:
+                    original = next(p for p in metadata['packages'] if p['name'] == 'prisena-json')
+                    shadow = dict(original, id='shadow-json-preflight')
+                    metadata['packages'].append(shadow)
+                    shadow_node = deepcopy(next(n for n in metadata['resolve']['nodes'] if n['id'] == original['id']))
+                    shadow_node['id'] = shadow['id']
+                    metadata['resolve']['nodes'].append(shadow_node)
+                    edge['pkg'] = shadow['id']
+                with self.assertRaises(g.Refusal):
+                    g.metadata_check(metadata, root, True, build_manifest=manifest)
+
+    def test_same_version_path_git_and_registry_preflight_replacements_refuse(self):
+        import tempfile
+        for replacement in ['path', 'git', 'registry']:
+            with self.subTest(replacement=replacement), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                metadata, manifest, _ = iceberg_metadata_fixture(root, True)
+                source = {'path': None, 'git': 'git+https://example.invalid/json#deadbeef',
+                          'registry': TEST_REGISTRY}[replacement]
+                ident = f'path+{(root / "shadow-json").as_uri()}#0.1.0' if source is None else f'{source}#prisena-json@0.1.0'
+                package = replace_metadata_identity(metadata, 'prisena-json', source, ident)
+                if replacement == 'path':
+                    package['manifest_path'] = str(root / 'shadow-json/Cargo.toml')
+                with self.assertRaisesRegex(g.Refusal, 'unselected local JSON preflight constructor source'):
+                    g.metadata_check(metadata, root, True, build_manifest=manifest)
+
+    def test_preflight_name_version_manifest_identity_and_features_are_exact(self):
+        import tempfile
+        for mutation in ['name', 'version', 'manifest', 'id', 'features']:
+            with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                metadata, manifest, _ = iceberg_metadata_fixture(root, True)
+                package = next(p for p in metadata['packages'] if p['name'] == 'prisena-json')
+                if mutation == 'name':
+                    package['name'] = 'shadow-json'
+                elif mutation == 'version':
+                    package['version'] = '0.1.1'
+                elif mutation == 'manifest':
+                    package['manifest_path'] = str(root / 'other/Cargo.toml')
+                elif mutation == 'id':
+                    replace_metadata_identity(metadata, 'prisena-json', None, 'another-local-json-id')
+                else:
+                    next(n for n in metadata['resolve']['nodes'] if n['id'] == package['id'])['features'] = ['default']
+                with self.assertRaises(g.Refusal):
+                    g.metadata_check(metadata, root, True, build_manifest=manifest)
+
+    def test_actual_accepting_package_must_own_the_selected_ocf_edge(self):
+        import tempfile
+        for mutation in ['missing-package', 'external-source', 'missing-ocf-edge']:
+            with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                metadata, manifest, _ = iceberg_metadata_fixture(root, True)
+                package = next(p for p in metadata['packages'] if p['name'] == 'prisena-iceberg-checked-source-checks')
+                if mutation == 'missing-package':
+                    package['manifest_path'] = str(root / 'other/Cargo.toml')
+                elif mutation == 'external-source':
+                    package['source'] = TEST_REGISTRY
+                else:
+                    node = next(n for n in metadata['resolve']['nodes'] if n['id'] == package['id'])
+                    node['deps'] = [d for d in node['deps'] if d['name'] != 'prisena_ocf']
+                with self.assertRaises(g.Refusal):
+                    g.metadata_check(metadata, root, True, build_manifest=manifest)
+
+    def test_only_iceberg_source_stamp_closes_json_manifest_and_nested_sources(self):
+        from unittest.mock import patch
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            files = {
+                'Cargo.toml': '[workspace]\n', 'Cargo.lock': 'version = 4\n',
+                'rust-toolchain.toml': '[toolchain]\nchannel = "1.98.1"\n',
+                'crates/prisena-ocf/Cargo.toml': '[package]\nname = "prisena-ocf"\n',
+                'crates/prisena-ocf/src/lib.rs': '// synthetic OCF source\n',
+                'crates/prisena-json/Cargo.toml': '[package]\nname = "prisena-json"\n',
+                'crates/prisena-json/src/lib.rs': '// synthetic JSON source\n',
+                'crates/prisena-json/src/nested/syntax.rs': '// synthetic nested source\n',
+                'scripts/check-ocf-complete-cohort.py': '# synthetic selected script\n',
+                'third_party/arrow-avro/source-inventory.json': '{}\n',
+                'third_party/iceberg-rust/checks/Cargo.toml': '[workspace]\n',
+                'third_party/iceberg-rust/checks/Cargo.lock': 'version = 4\n',
+                'spikes/ocf-complete-consumer/Cargo.toml': '[workspace]\n',
+                'spikes/ocf-complete-consumer/Cargo.lock': 'version = 4\n',
+            }
+            for name, content in files.items():
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content)
+            manifest = root / 'third_party/iceberg-rust/checks/Cargo.toml'
+            with patch.object(g, '__file__', str(root / 'scripts/check-ocf-complete-cohort.py')):
+                stamped = g.source_inputs(root, manifest)
+                old_root = g.source_inputs(root, root / 'Cargo.toml')
+                old_consumer = g.source_inputs(root, root / 'spikes/ocf-complete-consumer/Cargo.toml')
+                for relative in ['crates/prisena-json/Cargo.toml', 'crates/prisena-json/src/lib.rs',
+                                 'crates/prisena-json/src/nested/syntax.rs']:
+                    self.assertIn(relative, stamped)
+                    self.assertNotIn(relative, old_root)
+                    self.assertNotIn(relative, old_consumer)
+                    target = root / relative
+                    previous = target.read_bytes()
+                    target.write_bytes(previous + b'// changed\n')
+                    self.assertNotEqual(g.source_inputs(root, manifest), stamped)
+                    self.assertEqual(g.source_inputs(root, root / 'Cargo.toml'), old_root)
+                    self.assertEqual(g.source_inputs(root, root / 'spikes/ocf-complete-consumer/Cargo.toml'), old_consumer)
+                    target.write_bytes(previous)
+                (root / 'crates/prisena-json/src/lib.rs').unlink()
+                with self.assertRaisesRegex(g.Refusal, 'missing selected JSON preflight source'):
+                    g.source_inputs(root, manifest)
+
+
+
+class IcebergFeatureContexts(unittest.TestCase):
+    def test_metadata_and_normal_compiled_contexts_are_exact_and_distinct(self):
+        import tempfile
+        for native in [False, True]:
+            with self.subTest(native=native), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                metadata, manifest, resolved = iceberg_metadata_fixture(root, native)
+                meta_proof = g.metadata_check(metadata, root, native, build_manifest=manifest)
+                self.assertEqual(meta_proof['iceberg_checks_feature_context'], 'metadata')
+                ocf, graph, compiled = iceberg_compiled_fixture(native)
+                compiled_proof = g.compiled_check(ocf, graph, native, root=root, build_manifest=manifest)
+                self.assertEqual(compiled_proof['iceberg_checks_features']['phase'], 'compiled')
+                metadata_features = {name: set(node['features']) for name, node in resolved.items()}
+                compiled_features = {name: set(node['value']['features']) for name, node in compiled.items()}
+                self.assertEqual(metadata_features['JSON'], {'alloc', 'default', 'indexmap', 'preserve_order', 'std'})
+                self.assertEqual(metadata_features['IndexMap'], {'default', 'serde', 'std'})
+                self.assertEqual(compiled_features['JSON'], {'default', 'indexmap', 'preserve_order', 'std'})
+                self.assertEqual(compiled_features['IndexMap'], {'default', 'std'})
+                g.check_iceberg_features(metadata_features, native, phase='metadata')
+                g.check_iceberg_features(compiled_features, native, phase='compiled')
+                with self.assertRaisesRegex(g.Refusal, 'compiled JSON features differ'):
+                    g.check_iceberg_features(metadata_features, native, phase='compiled')
+                with self.assertRaisesRegex(g.Refusal, 'metadata JSON features differ'):
+                    g.check_iceberg_features(compiled_features, native, phase='metadata')
+
+    def test_no_unknown_phase_or_merged_compiled_allowlist(self):
+        for native in [False, True]:
+            _, _, selected = iceberg_compiled_fixture(native)
+            features = {name: set(node['value']['features']) for name, node in selected.items()}
+            for phase in ['host', 'build', 'normal', 'merged', '', None]:
+                with self.subTest(native=native, phase=phase), self.assertRaisesRegex(g.Refusal, 'unadmitted Iceberg feature context'):
+                    g.check_iceberg_features(features, native, phase=phase)
+            for name, extra in [('JSON', 'alloc'), ('IndexMap', 'serde')]:
+                wrong = {key: set(value) for key, value in features.items()}
+                wrong[name].add(extra)
+                with self.subTest(native=native, name=name), self.assertRaises(g.Refusal):
+                    g.check_iceberg_features(wrong, native, phase='compiled')
+
+    def test_wrong_phase_arrays_refuse_at_real_metadata_and_compiled_entry_points(self):
+        import tempfile
+        for native in [False, True]:
+            with self.subTest(native=native), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                metadata, manifest, resolved = iceberg_metadata_fixture(root, native)
+                resolved['JSON']['features'].remove('alloc')
+                resolved['IndexMap']['features'].remove('serde')
+                with self.assertRaisesRegex(g.Refusal, 'metadata JSON features differ'):
+                    g.metadata_check(metadata, root, native, build_manifest=manifest)
+                ocf, graph, compiled = iceberg_compiled_fixture(native)
+                compiled['JSON']['value']['features'].append('alloc')
+                compiled['IndexMap']['value']['features'].append('serde')
+                with self.assertRaisesRegex(g.Refusal, 'compiled JSON features differ'):
+                    g.compiled_check(ocf, graph, native, root=root, build_manifest=manifest)
+
 if __name__=='__main__':unittest.main()

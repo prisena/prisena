@@ -151,10 +151,36 @@ fresh verification on 7f647ac4. On actual merged parent 60a5a67c, the new-parent
 cases, 16-source format and actual host metadata/artifact proof all pass. All
 five gate records preserve equal 588-entry source pre/post snapshots and prove
 46 exact engine units/features. Independent Standards and Spec reviews at
-04232785 each report 0 actionable findings. PR #717 publication remains pending.
+04232785 each report 0 actionable findings. Normalization merged in
+[#717](https://github.com/prisena/prisena/pull/717) as
+752d24d504de030c4713e9ad0a68a96e5ba50278 with the reviewed 75c643 tree.
 The [normalization proof](research/iceberg-checked-normalization-proof-20261024.md)
 records this status. Complete OCF bridging, production constructor/source/task
 admission, physical/delete readers and native plugin adoption remain separate.
+
+The independent harness also contains a private Complete OCF-to-Value consumer.
+Main-based source 62c497aa is on actual merged normalization #717 at 752d24d5,
+following merged B1 #716 at 60a5a67c. All 13 bridge source paths/modes equal final
+private df218968. The frozen source guides record historical 40 null / 41
+native-deflate tests, strict modes and 54/60 actual artifact acceptance; these
+results remain separate from fresh verification at 9205ed81 on the new parent. Add
+`--no-default-features --features native-deflate` to the independent commands
+above for the second mode. Exact source/artifact gates and separate metadata/
+compiled feature profiles remain owned by the source guide.
+
+Fresh verification at 9205ed81 on this actual parent passes 40 null / 41 native
+tests with zero ignored/filtered, both strict modes, source/full-lock cohort,
+format and actual accepting-build/artifact/layout gates. All 29 commands exit 0
+with equal whole-source/owning-doc pre/post; 46 engine units/features, seven
+locals, 421 lock records and 32 controls pass. Each mode rebuilds the actual OCF
+library and explicitly reuses the other 53/59 artifacts in the warm target.
+Independent Standards and Spec reviews at 0fb5c684 each report 0 actionable
+findings; PR #718 publication remains pending. The
+[bridge proof](research/iceberg-complete-ocf-bridge-proof-20261024.md) keeps the
+initial 37/38, matrix 40/41 and real writer-Drop RED/GREEN history separate.
+Its 96 MiB constructor / 512 MiB original reservation are finite trusted-fixture
+scopes with excluded warm bootstrap. Production bounds, application dependency/
+SDK adoption, native source activity and physical/delete readers remain separate.
 
 Offline runs require the locked packages to be cached. Each excluded harness
 owns its normal target directory; its passing checks do not accept a native

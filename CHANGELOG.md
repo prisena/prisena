@@ -5,6 +5,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add a private Complete OCF-to-Value consumer in the excluded Iceberg harness,
+  preserving exact writer representation and original owning credit through EOF
+  or failure. Historical matrix and writer-Drop regressions remain preserved;
+  fresh merged-main verification passes 40 null / 41 native Deflate tests and
+  strict/artifact gates. Finite fixture allowances grant no production allocation
+  bounds or native authority.
+
 - Share bounded OCF framing/schema and the existing checked reader in the
   source-neutral `prisena-ocf` crate. Avro retains every public name, fixture
   generator and native behavior through identity reexports. Reader source pins,
