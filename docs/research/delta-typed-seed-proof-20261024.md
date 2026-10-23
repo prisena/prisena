@@ -29,9 +29,11 @@ all16 inventoried changed-source format checks pass. Nine gate records preserve
 equal source pre/post; the whole main-to-head diff check also passes. Pinned
 1.98.1, locked/offline jobs1 uses this worktree's ordinary target with no flags,
 profile or cache override. Logs remain under the main-gates evidence set.
-Independent Standards/Spec review and publication remain pending. The source
-guide owns commands; this new-parent verification is separate from the historical
-runs below and establishes no native acceptance.
+Independent Standards and Spec reviews of exact head
+3b954a9b7fd3fe3e45eb1a512987b5468160e57b each report 0 actionable findings.
+Publication remains pending. The source guide owns commands; this new-parent
+verification is separate from the historical runs below and establishes no native
+acceptance.
 
 ## Historical private source basis
 

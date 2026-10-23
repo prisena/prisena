@@ -18,8 +18,9 @@ main b6f56ed890edc79480663b98258ef1c342bcbd26. All 21 source/harness/inventory
 files equal final private a141d808. At clean99f539a5 on this actual parent,
 fresh default43 /checked-data72 tests (zero ignored), both strict modes, source/
 cohort, harness and16-source format gates pass with equal pre/post in all nine
-rounds; the full main-to-head diff check passes. Independent review/publication
-remain pending. Historical results below remain separate. B1 uses existing merged SDK/Delta APIs; pending runtime/
+rounds; the full main-to-head diff check passes. Independent Standards and Spec
+reviews at 3b954a9b each report 0 actionable findings. Publication remains pending.
+Historical results below remain separate. B1 uses existing merged SDK/Delta APIs; pending runtime/
 source-closure and actual-context work is not its implementation prerequisite.
 The [proof record](../../docs/research/delta-typed-seed-proof-20261024.md)
 separates the main-based candidate, historical runs and native adoption gates.

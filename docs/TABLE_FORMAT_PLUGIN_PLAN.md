@@ -1115,7 +1115,8 @@ or mark this goal complete while a required native gate remains outstanding.
   actual parent, fresh default43 /checked-data72 tests (zero ignored), both strict
   modes, source/cohort, harness and16-source format gates pass. All nine rounds
   preserve equal pre/post source; the full main-to-head diff check passes.
-  Independent review and publication remain pending; no native gate is replaced.
+  Independent Standards and Spec reviews at 3b954a9b each report 0 remaining
+  findings. Publication remains pending; no native gate is replaced.
 - The trusted finite fixture prepays 96 MiB on its actual Session pool and
   retains original owners through every alias. This is not a production
   constructor/layout bound. Root dependency/MSRV adoption (application 1.94,
