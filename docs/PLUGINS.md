@@ -666,9 +666,36 @@ requested/delivered counters are shared across view clones, separately from
 last-alias buffer/error memory. Planning accepts Metadata; an actual execution
 view also requires W from the same original P. Callback storage/error controls
 are prepaid before construction, and returned Bytes retain their original lease.
-This supplies no full Session/source binding, namespace verification/activity
-fence or funded native table-provider adoption. Those remain required in
-[the table plan](TABLE_FORMAT_PLUGIN_PLAN.md).
+Full Session/source binding and funded native table-provider adoption remain
+required in [the table plan](TABLE_FORMAT_PLUGIN_PLAN.md). The optional
+Required verification/activity layer below is a separate SDK mechanism.
+
+[ADR-0201](decisions/0201-fence-query-table-source-activity-before-final-verification.md)
+adds `verify_required` on original P and the same private verifier as legacy
+capture. Every original input has one inline CAS verification slot; independent
+Query scopes and legacy calls cannot multiply its four-temporary-FD headroom.
+Busy refuses before another listing. A bounded whole listing/member witness
+pair is one current-Job dispatched request: attempt before it, completion gates
+inside/after it, including after stop. No per-syscall expiry or payload-byte
+count is invented. Original typed errors retain their prepaid overlap.
+
+Move-only activity registers before scheduling and drops after actual queued/
+running cleanup. `funded_table_blocking_batch_source` registers in real execute
+before the existing blocking queue; its declaration holds no active guard.
+Idempotent synchronous `QueryTableReads::request_close` and
+`SourceDrain::request_close` stop/wake before error/panic/runtime cleanup; they
+join nothing. The unique close/wait/final path waits actual activity exits and
+settled tickets, refuses faults/original failures, then verifies Required input
+with the current Job. Escaped views cannot start late work. Success evidence
+contains identity/observations, no read-capable scope or bare input.
+
+Safe original buffer/error aliases may remain paid after source quiescence;
+the actual Job still requires all Query registrations/reservations zero before
+adapter return/terminal. Retain covering original Session/Open admission through
+all read-capable holds, not a naked Arc of input. Native Session retention,
+one actual pre-provider Query context, complete metadata/DV/provider admission,
+Preview resource policy and table rows remain required. These primitives and
+native mechanism probes select no new production ceiling or row capability.
 
 The shared executor uses the leaf's preparation/drain interface: preparation
 returns a `PlannedRun` holding the actual root and the first three plan

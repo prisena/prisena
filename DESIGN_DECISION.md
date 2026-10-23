@@ -131,6 +131,8 @@ successor notes above and the owning contract before applying an older clause.
 
 ### Foundation, scope, dependencies and build
 
+- [ADR-0201: Fence Query table source activity before final verification](docs/decisions/0201-fence-query-table-source-activity-before-final-verification.md)
+
 - [ADR-0200: Fund classified held-member reads from original Query owners](docs/decisions/0200-fund-classified-held-member-reads-from-original-query-owners.md)
 - [ADR-0199: Admit complete OCF records through a neutral guarded path](docs/decisions/0199-admit-complete-ocf-records-through-a-neutral-guarded-path.md)
 
@@ -303,7 +305,7 @@ successor notes above and the owning contract before applying an older clause.
 
 ## Record policy
 
-New records continue after **ADR-0200**; archived numbers remain reserved.
+New records continue after **ADR-0201**; archived numbers remain reserved.
 [The domain documentation policy](docs/agents/domain.md#when-to-write-a-decision-record)
 owns the criteria for new records, immutable bodies and selective archival.
 Current behavior belongs in its owning guide, with UI/copy/presentation changes

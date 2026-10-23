@@ -8,7 +8,7 @@ use std::ops::Range;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use bytes::Bytes;
 use prisena_capture::{
@@ -134,6 +134,78 @@ impl ReadPolicy for CaptureReadPolicy<'_, '_> {
     }
 }
 
+/// One verification algorithm, with separate legacy and current-Query payment
+/// and request gates. Implementations never create a second source authority.
+trait VerifyPolicy {
+    type Error;
+    type Permit;
+    fn source_failure(&mut self, failure: AdapterFailure) -> Self::Error;
+    fn busy(&mut self) -> Self::Error;
+    fn check(&mut self, input: &FrozenTableInput) -> Result<(), Self::Error>;
+    fn reserve_listing(&mut self, bytes: usize) -> Result<Self::Permit, Self::Error>;
+    fn list(
+        &mut self,
+        input: &FrozenTableInput,
+        directory: LocalSourceDirectory<'_>,
+        limits: LocalSourceTreeLimits,
+    ) -> Result<LocalSourceDirectoryListing, Self::Error>;
+    fn listing_capacity(
+        &mut self,
+        _: &LocalSourceDirectoryListing,
+        _: LocalSourceTreeLimits,
+    ) -> Result<(), Self::Error> {
+        Ok(())
+    }
+    fn member(&mut self, input: &FrozenTableInput, index: usize) -> Result<(), Self::Error>;
+}
+struct CaptureVerifyPolicy<'a, 'check> {
+    runtime: &'a CaptureRuntime,
+    check: Check<'check>,
+}
+impl VerifyPolicy for CaptureVerifyPolicy<'_, '_> {
+    type Error = AdapterFailure;
+    type Permit = CaptureReservation;
+    fn source_failure(&mut self, failure: AdapterFailure) -> AdapterFailure {
+        failure
+    }
+    fn busy(&mut self) -> AdapterFailure {
+        failure("tableInputDescriptorLimit")
+    }
+    fn check(&mut self, input: &FrozenTableInput) -> Result<(), AdapterFailure> {
+        self.runtime.check_live().map_err(capture_failure)?;
+        gate(input.access.as_ref(), self.check)
+    }
+    fn reserve_listing(&mut self, bytes: usize) -> Result<CaptureReservation, AdapterFailure> {
+        self.runtime
+            .reserve(
+                ResourceDelta::default()
+                    .working_bytes(bytes as u64)
+                    .opaque_handles(LISTING_TEMPORARY_DESCRIPTORS as u64),
+            )
+            .map_err(capture_failure)
+    }
+    fn list(
+        &mut self,
+        input: &FrozenTableInput,
+        directory: LocalSourceDirectory<'_>,
+        limits: LocalSourceTreeLimits,
+    ) -> Result<LocalSourceDirectoryListing, AdapterFailure> {
+        input
+            .access
+            .list(directory, limits, &mut || self.check(input))
+    }
+    fn member(&mut self, input: &FrozenTableInput, index: usize) -> Result<(), AdapterFailure> {
+        input.verify_member(index, &mut || self.check(input))
+    }
+}
+
+struct VerificationSlot<'a>(&'a AtomicBool);
+impl Drop for VerificationSlot<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
 /// Format policy may narrow these ceilings; common source/working/retained
 /// limits are additionally enforced by the supplied CaptureRuntime.
 #[derive(Clone, Copy, Debug)]
@@ -236,6 +308,9 @@ pub struct FrozenTableInput {
     metadata_bytes: u64,
     path_bytes: usize,
     raw_entries: usize,
+    // Inline, paid by the original Open size_of/audit. All verifiers share the
+    // same temporary-FD headroom; independent Queries cannot multiply it.
+    verifying: AtomicBool,
 }
 
 trait SourceAccess: Send + Sync {
@@ -271,6 +346,67 @@ impl SourceAccess for NativeAccess {
         // is separately counted in opaque_handles, not as kernel/RSS bytes.
         (size_of::<Self>() + 2 * size_of::<usize>()) as u64
     }
+}
+
+/// Observe checkpoints inside the unchanged native listing loop, using an
+/// actual runtime Job's delivered source. Test-only; no Job/source constructor
+/// or alternate open path. Observer storage is caller-owned and must keep its
+/// separate original payment; it may capture no Query/read-capable owner.
+#[cfg(feature = "test-support")]
+pub fn capture_with_native_listing_observer(
+    job: &prisena_format_worker_runtime::AdapterJob,
+    context: &prisena_format_worker_runtime::JobExecutionContext,
+    runtime: CaptureRuntime,
+    limits: TableInputLimits,
+    observer: Arc<dyn Fn() + Send + Sync>,
+) -> Result<TableInputCapture, AdapterFailure> {
+    struct ObservedAccess {
+        native: Arc<dyn SourceAccess>,
+        observer: Arc<dyn Fn() + Send + Sync>,
+    }
+    impl SourceAccess for ObservedAccess {
+        fn check(&self) -> Result<(), AdapterFailure> {
+            self.native.check()
+        }
+        fn open(&self, path: &Path, check: Check<'_>) -> Result<LocalSource, AdapterFailure> {
+            self.native.open(path, check)
+        }
+        fn list(
+            &self,
+            directory: LocalSourceDirectory<'_>,
+            limits: LocalSourceTreeLimits,
+            check: Check<'_>,
+        ) -> Result<LocalSourceDirectoryListing, AdapterFailure> {
+            self.native.list(directory, limits, &mut || {
+                check()?;
+                (self.observer)();
+                check()
+            })
+        }
+        fn retained_bytes(&self) -> u64 {
+            self.native.retained_bytes() + (size_of::<Self>() + 2 * size_of::<usize>()) as u64
+        }
+    }
+    context.authorize_read_attempt()?;
+    let source = job
+        .source
+        .as_ref()
+        .ok_or_else(|| failure("sourceUnavailable"))?;
+    // Preserve every ordinary TableInputCapture source/form/native check.
+    let mut capture = TableInputCapture::new(source.clone(), runtime.clone(), limits)?;
+    let payment = runtime
+        .reserve(
+            ResourceDelta::default()
+                .retained_bytes((size_of::<ObservedAccess>() + 2 * size_of::<usize>()) as u64),
+        )
+        .map_err(capture_failure)?;
+    capture.input.access = Arc::new(ObservedAccess {
+        native: capture.input.access.clone(),
+        observer,
+    });
+    payment.commit().map_err(capture_failure)?;
+    context.admit_read_completion()?;
+    Ok(capture)
 }
 
 fn failure(code: &str) -> AdapterFailure {
@@ -374,6 +510,7 @@ impl TableInputCapture {
             metadata_bytes: 0,
             path_bytes: 0,
             raw_entries: 0,
+            verifying: AtomicBool::new(false),
         };
         input
             .members
@@ -737,44 +874,46 @@ impl FrozenTableInput {
         runtime: &CaptureRuntime,
         check: Check<'_>,
     ) -> Result<(), AdapterFailure> {
-        let mut checked = || {
-            runtime.check_live().map_err(capture_failure)?;
-            gate(self.access.as_ref(), check)
-        };
-        checked()?;
+        self.verify_scoped(discovery, &mut CaptureVerifyPolicy { runtime, check })
+    }
+    fn verify_scoped<P: VerifyPolicy>(
+        &self,
+        discovery: bool,
+        policy: &mut P,
+    ) -> Result<(), P::Error> {
+        policy.check(self)?;
+        self.verifying
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| policy.busy())?;
+        let _slot = VerificationSlot(&self.verifying);
         let mut raw_entries = 0;
         for namespace in &self.namespaces {
             if !discovery && namespace.verification == ObservationVerification::Discovery {
                 continue;
             }
-            self.descriptors(LISTING_TEMPORARY_DESCRIPTORS)?;
-            let _working = runtime
-                .reserve(
-                    ResourceDelta::default()
-                        .working_bytes(
-                            (namespace.limits.retained_bytes + LOCAL_TABLE_LISTING_SCRATCH_BYTES)
-                                as u64,
-                        )
-                        .opaque_handles(LISTING_TEMPORARY_DESCRIPTORS as u64),
-                )
-                .map_err(capture_failure)?;
+            self.descriptors(LISTING_TEMPORARY_DESCRIPTORS)
+                .map_err(|error| policy.source_failure(error))?;
+            let _working = policy.reserve_listing(
+                namespace.limits.retained_bytes + LOCAL_TABLE_LISTING_SCRATCH_BYTES,
+            )?;
             let mut limits = namespace.limits;
             limits.raw_entries = limits
                 .raw_entries
                 .min(self.limits.max_raw_entries - raw_entries);
             if limits.raw_entries == 0 {
-                return Err(failure("tableInputEntryLimit"));
+                return Err(policy.source_failure(failure("tableInputEntryLimit")));
             }
             let directory = namespace
                 .relative
                 .as_deref()
                 .map_or(LocalSourceDirectory::Root, LocalSourceDirectory::Descendant);
-            let current = self.access.list(directory, limits, &mut checked)?;
+            let current = policy.list(self, directory, limits)?;
+            policy.listing_capacity(&current, limits)?;
             raw_entries += current.raw_entries;
             if current.witness != namespace.listing.witness
                 || current.entries != namespace.listing.entries
             {
-                return Err(failure("sourceChanged"));
+                return Err(policy.source_failure(failure("sourceChanged")));
             }
         }
         for index in 0..self.members.len() {
@@ -782,9 +921,9 @@ impl FrozenTableInput {
             {
                 continue;
             }
-            self.verify_member(index, &mut checked)?;
+            policy.member(self, index)?;
         }
-        checked()
+        policy.check(self)
     }
     /// One held member only: fresh operations verify the Required namespace
     /// closure before reading and again after all producers/Bytes have drained,

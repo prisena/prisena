@@ -77,6 +77,10 @@ mod resource_probes;
 #[path = "host_observability_baselines.rs"]
 mod observability_baselines;
 
+#[cfg(all(feature = "plugin-parquet", feature = "query", target_os = "macos"))]
+#[path = "host_query_tests/funded_source_fence_tests.rs"]
+mod funded_source_fences;
+
 /// One compiled plugin served in-process and registered with a Host.
 struct HostedPlugin {
     workbench: Workbench,
@@ -137,6 +141,25 @@ impl HostedPlugin {
         assembly: crate::adapter::WorkerAssembly,
         host_catalog: Option<prisena_format_plugin_contract::OperationCatalogV1>,
     ) -> Self {
+        let runtime_adapter = assembly.runtime_adapter();
+        Self::serve_runtime_adapter(
+            plugin_id,
+            worker_group_id,
+            assembly,
+            host_catalog,
+            runtime_adapter,
+        )
+    }
+
+    /// The same transport/catalog/descriptor harness with a test-only runtime
+    /// probe. Its actual submitted Jobs still come from GrpcWorkerRuntime.
+    fn serve_runtime_adapter(
+        plugin_id: &str,
+        worker_group_id: String,
+        assembly: crate::adapter::WorkerAssembly,
+        host_catalog: Option<prisena_format_plugin_contract::OperationCatalogV1>,
+        runtime_adapter: Arc<dyn prisena_format_worker_runtime::FormatWorkerAdapter>,
+    ) -> Self {
         let catalog = assembly.catalog().operation_catalog().clone();
         let functions = catalog
             .operations
@@ -169,7 +192,7 @@ impl HostedPlugin {
                 connection_epoch: 1,
             },
             JobRuntimePolicy::default(),
-            assembly.runtime_adapter(),
+            runtime_adapter,
         )
         .unwrap()
         .with_descriptor_lane(worker_descriptors);

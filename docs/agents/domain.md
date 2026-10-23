@@ -92,4 +92,4 @@ archive-local notices may point back to retained records. Repoint links in
 ordinary guides directly to the canonical location. Update the current index
 and archive catalog together, and verify the original bodies and local links.
 Archived numbers stay reserved; new records continue after the highest ID
-across both directories (the next record is ADR-0201).
+across both directories (the next record is ADR-0202).

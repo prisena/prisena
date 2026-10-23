@@ -23,6 +23,7 @@ use datafusion::physical_plan::streaming::PartitionStream;
 use futures_util::StreamExt;
 use tokio::sync::{Notify, mpsc};
 
+use crate::local_table::query_reads::{QueryTableReads, TableActivity};
 use crate::query_funding::{
     FundingError, PlanningLease, QueryPlanningOwner, QueryWorkingOwner, arc_layout,
 };
@@ -44,6 +45,9 @@ pub type ScanCheckpoint = Arc<dyn Fn() -> Result<()> + Send + Sync>;
 pub type BlockingBatches = Box<dyn Iterator<Item = Result<RecordBatch>> + Send>;
 
 trait Factory: Send + Sync {
+    fn activity(&self) -> Result<Option<TableActivity>> {
+        Ok(None)
+    }
     fn admit(&self, context: &TaskContext, bytes: usize) -> Result<ScanOwner>;
     fn batches(
         &self,
@@ -81,12 +85,23 @@ where
 struct FundedFactory<F> {
     factory: F,
     planning: QueryPlanningOwner,
+    activity: Option<QueryTableReads>,
     _declaration: PlanningLease,
 }
 impl<F> Factory for FundedFactory<F>
 where
     F: Fn(usize, ScanCheckpoint, QueryWorkingOwner) -> Result<BlockingBatches> + Send + Sync,
 {
+    fn activity(&self) -> Result<Option<TableActivity>> {
+        self.activity
+            .as_ref()
+            .map(|scope| {
+                scope
+                    .register_activity()
+                    .map_err(|error| scope.execution_error(error))
+            })
+            .transpose()
+    }
     fn admit(&self, context: &TaskContext, bytes: usize) -> Result<ScanOwner> {
         QueryWorkingOwner::admit_with_driver(
             &self.planning,
@@ -238,16 +253,26 @@ impl SourceDrain {
         }
     }
 
+    /// Synchronous, idempotent stop signal for error/Drop paths. It wakes
+    /// producers without claiming that any queued/running closure has exited.
+    pub fn request_close(&self) -> Result<()> {
+        let active = self.state.active.lock();
+        self.state.closed.store(true, Ordering::Release);
+        let poisoned = active.is_err();
+        drop(active);
+        self.state.closing.notify_waiters();
+        if poisoned {
+            Err(drain_invariant())
+        } else {
+            Ok(())
+        }
+    }
     /// Atomically refuse all later executions, interrupt current decode/send
     /// checkpoints, and await every already-registered producer's actual Drop.
     /// A producer registers synchronously before it can enter the blocking queue,
     /// so a late factory can never start after this method returns successfully.
     pub async fn close_and_wait(&self) -> Result<()> {
-        {
-            let _active = self.state.active.lock().map_err(|_| drain_invariant())?;
-            self.state.closed.store(true, Ordering::Release);
-        }
-        self.state.closing.notify_waiters();
+        self.request_close()?;
         loop {
             let notified = self.state.drained.notified();
             tokio::pin!(notified);
@@ -299,11 +324,18 @@ fn send(
     sender: &mpsc::Sender<Result<RecordBatch>>,
     batch: Result<RecordBatch>,
     drain: &SourceDrain,
+    activity: Option<&TableActivity>,
 ) -> bool {
     tokio::runtime::Handle::current().block_on(async {
         tokio::select! {
             biased;
             () = drain.closing() => false,
+            () = async {
+                match activity {
+                    Some(activity) => activity.closing().await,
+                    None => std::future::pending().await,
+                }
+            } => false,
             result = sender.send(batch) => result.is_ok(),
         }
     })
@@ -410,6 +442,43 @@ where
         + Sync
         + 'static,
 {
+    funded_source(schema, working_bytes, planning, None, factory)
+}
+
+/// Couple actual data producers to the same table source activity used by
+/// planning/DV work. Each execute registers BEFORE entering the blocking queue;
+/// neither the declaration nor its factory holds an active registration.
+pub fn funded_table_blocking_batch_source<F>(
+    schema: SchemaRef,
+    working_bytes: usize,
+    planning: QueryPlanningOwner,
+    activity: QueryTableReads,
+    factory: F,
+) -> Result<BlockingBatchSource>
+where
+    F: Fn(usize, ScanCheckpoint, QueryWorkingOwner) -> Result<BlockingBatches>
+        + Send
+        + Sync
+        + 'static,
+{
+    if !activity.shares_planning(&planning) {
+        return Err(FundingError::ResourceContext.execution_error());
+    }
+    funded_source(schema, working_bytes, planning, Some(activity), factory)
+}
+fn funded_source<F>(
+    schema: SchemaRef,
+    working_bytes: usize,
+    planning: QueryPlanningOwner,
+    activity: Option<QueryTableReads>,
+    factory: F,
+) -> Result<BlockingBatchSource>
+where
+    F: Fn(usize, ScanCheckpoint, QueryWorkingOwner) -> Result<BlockingBatches>
+        + Send
+        + Sync
+        + 'static,
+{
     if !cfg!(all(target_os = "macos", target_pointer_width = "64")) {
         return Err(FundingError::Platform.execution_error());
     }
@@ -438,6 +507,7 @@ where
             factory: Arc::new(FundedFactory {
                 factory,
                 planning,
+                activity,
                 _declaration: declaration,
             }),
             drain: drain.clone(),
@@ -473,9 +543,18 @@ impl PartitionStream for BlockingPartition {
             Ok(permit) => permit,
             Err(error) => return error_stream(schema, error),
         };
+        let activity = match self.factory.activity() {
+            Ok(activity) => activity,
+            Err(error) => return error_stream(schema, error),
+        };
         let owner = match self.factory.admit(&context, self.working_bytes) {
             Ok(owner) => owner,
-            Err(error) => return error_stream(schema, error),
+            Err(error) => {
+                if let Some(activity) = &activity {
+                    activity.record_fault();
+                }
+                return error_stream(schema, error);
+            }
         };
         let batch_size = context.session_config().batch_size();
         #[cfg(test)]
@@ -486,15 +565,20 @@ impl PartitionStream for BlockingPartition {
         let sender = builder.tx();
         let checkpoint_sender = sender.clone();
         let checkpoint_drain = self.drain.clone();
-        let checkpoint: ScanCheckpoint = match &owner {
-            ScanOwner::Legacy(_) => {
-                Arc::new(move || source_checkpoint(&checkpoint_drain, &checkpoint_sender))
-            }
+        let (checkpoint, cooperative): (ScanCheckpoint, Option<CooperativeStops>) = match &owner {
+            ScanOwner::Legacy(_) => (
+                Arc::new(move || source_checkpoint(&checkpoint_drain, &checkpoint_sender)),
+                None,
+            ),
             ScanOwner::Funded(working) => {
                 if let Err(error) = initialize_funded_channel(&sender) {
+                    if let Some(activity) = &activity {
+                        activity.record_fault();
+                    }
                     return error_stream(schema, error);
                 }
                 let state = FundedCheckpoint {
+                    activity: activity.as_ref().map(|guard| guard.scope().clone()),
                     sender: checkpoint_sender,
                     drain: checkpoint_drain,
                     closed_error: Arc::new(funded_error(
@@ -507,7 +591,11 @@ impl PartitionStream for BlockingPartition {
                     )),
                     _working: working.clone(),
                 };
-                Arc::new(move || state.check())
+                let stops = CooperativeStops {
+                    closed: Arc::clone(&state.closed_error),
+                    consumer: Arc::clone(&state.consumer_error),
+                };
+                (Arc::new(move || state.check()), Some(stops))
             }
         };
         let producer = SourceProducer {
@@ -519,6 +607,8 @@ impl PartitionStream for BlockingPartition {
             checkpoint,
             owner: owner.clone(),
             drain: self.drain.clone(),
+            activity,
+            cooperative,
         };
         builder.spawn_blocking(move || producer.run());
         let stream = builder.build();
@@ -552,6 +642,7 @@ fn source_checkpoint(
 // If a factory retains its checkpoint, its Sender and channel allocation remain
 // source controls. That escape must keep the same W/P, not a new allowance.
 struct FundedCheckpoint {
+    activity: Option<QueryTableReads>,
     sender: mpsc::Sender<Result<RecordBatch>>,
     drain: SourceDrain,
     closed_error: Arc<DataFusionError>,
@@ -562,7 +653,12 @@ impl FundedCheckpoint {
     fn check(&self) -> Result<()> {
         // Repeated refused checks only clone an already paid immutable error.
         // Its original static cause and same W remain owned after callback Drop.
-        if self.drain.state.closed.load(Ordering::Acquire) {
+        if self.drain.state.closed.load(Ordering::Acquire)
+            || self
+                .activity
+                .as_ref()
+                .is_some_and(|scope| scope.check_open().is_err())
+        {
             Err(DataFusionError::Shared(Arc::clone(&self.closed_error)))
         } else if self.sender.is_closed() {
             Err(DataFusionError::Shared(Arc::clone(&self.consumer_error)))
@@ -655,7 +751,6 @@ fn initialize_funded_channel(sender: &mpsc::Sender<Result<RecordBatch>>) -> Resu
 // Named capture makes its exact source contribution to Tokio's task Layout
 // inspectable without storing TaskContext or manufacturing a second executor.
 struct SourceProducer {
-    permit: ProducerPermit,
     factory: Arc<dyn Factory>,
     batch_size: usize,
     expected_schema: SchemaRef,
@@ -663,11 +758,29 @@ struct SourceProducer {
     checkpoint: ScanCheckpoint,
     owner: ScanOwner,
     drain: SourceDrain,
+    cooperative: Option<CooperativeStops>,
+    // Queued closure Drop follows field order too: cleanup precedes both
+    // registration releases even when the blocking closure never enters run.
+    permit: ProducerPermit,
+    activity: Option<TableActivity>,
+}
+struct CooperativeStops {
+    closed: Arc<DataFusionError>,
+    consumer: Arc<DataFusionError>,
+}
+impl CooperativeStops {
+    fn matches(&self, error: &DataFusionError) -> bool {
+        matches!(error, DataFusionError::Shared(error)
+            if Arc::ptr_eq(error, &self.closed) || Arc::ptr_eq(error, &self.consumer))
+    }
 }
 impl SourceProducer {
     fn run(self) -> Result<()> {
+        // Declare guards first so even an unexpected panic outside the decode
+        // catch drops every source/control owner before registration releases.
+        let _activity = self.activity;
+        let _permit = self.permit;
         let Self {
-            permit,
             factory,
             batch_size,
             expected_schema,
@@ -675,8 +788,9 @@ impl SourceProducer {
             checkpoint,
             owner,
             drain,
+            cooperative,
+            ..
         } = self;
-        let _permit = permit;
         let outcome = catch_unwind(AssertUnwindSafe(|| -> Result<()> {
             checkpoint()?;
             let mut batches =
@@ -694,7 +808,7 @@ impl SourceProducer {
                     return Err(DataFusionError::Execution(BATCH_ERROR.into()));
                 }
                 checkpoint()?;
-                if !send(&sender, Ok(batch), &drain) {
+                if !send(&sender, Ok(batch), &drain, _activity.as_ref()) {
                     return Ok(());
                 }
             }
@@ -705,11 +819,18 @@ impl SourceProducer {
             Err(_) => Some(DataFusionError::Execution(PANIC_ERROR.into())),
         };
         if let Some(error) = failure {
+            if let Some(activity) = &_activity
+                && !cooperative
+                    .as_ref()
+                    .is_some_and(|stops| stops.matches(&error))
+            {
+                activity.record_fault();
+            }
             let error = match &owner {
                 ScanOwner::Legacy(_) => error,
                 ScanOwner::Funded(owner) => funded_error(error, owner.clone()),
             };
-            send(&sender, Err(error), &drain);
+            send(&sender, Err(error), &drain, _activity.as_ref());
         }
         // Registration is the final local guard: drain cannot report zero
         // before the real reader, callback/channel/factory and working owner
@@ -720,7 +841,9 @@ impl SourceProducer {
         drop(expected_schema);
         drop(drain);
         drop(owner);
+        drop(cooperative);
         drop(_permit);
+        drop(_activity);
         Ok(())
     }
 }
@@ -776,6 +899,32 @@ mod tests {
     use datafusion::execution::memory_pool::{GreedyMemoryPool, MemoryPool};
     use datafusion::execution::runtime_env::RuntimeEnvBuilder;
     use tokio::sync::Notify;
+
+    #[tokio::test]
+    async fn synchronous_stop_still_closes_and_wakes_when_registration_is_poisoned() {
+        let drain = SourceDrain::new();
+        let other = drain.clone();
+        assert!(
+            std::thread::spawn(move || {
+                let _active = other.state.active.lock().unwrap();
+                panic!("trusted registration poison");
+            })
+            .join()
+            .is_err()
+        );
+        assert!(drain.request_close().is_err());
+        assert!(
+            drain.check().is_err(),
+            "failed stop must still prevent later execution"
+        );
+        tokio::time::timeout(Duration::from_secs(1), drain.closing())
+            .await
+            .unwrap();
+        assert!(
+            drain.close_and_wait().await.is_err(),
+            "poison never proves a successful drain"
+        );
+    }
 
     fn blocking_source_table<F>(
         schema: SchemaRef,
