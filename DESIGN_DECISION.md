@@ -131,6 +131,8 @@ successor notes above and the owning contract before applying an older clause.
 
 ### Foundation, scope, dependencies and build
 
+- [ADR-0198: Fund current Query source planning and execution separately](docs/decisions/0198-fund-current-query-source-planning-and-execution.md)
+
 - [ADR-0197: Admit an explicit checked column-range source profile](docs/decisions/0197-admit-explicit-checked-column-range-source-profile.md)
 
 - [ADR-0196: Share the bounded OCF reader](docs/decisions/0196-share-bounded-ocf-reader.md)
@@ -298,7 +300,7 @@ successor notes above and the owning contract before applying an older clause.
 
 ## Record policy
 
-New records continue after **ADR-0197**; archived numbers remain reserved.
+New records continue after **ADR-0198**; archived numbers remain reserved.
 [The domain documentation policy](docs/agents/domain.md#when-to-write-a-decision-record)
 owns the criteria for new records, immutable bodies and selective archival.
 Current behavior belongs in its owning guide, with UI/copy/presentation changes

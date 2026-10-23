@@ -531,6 +531,19 @@ does not release downstream storage. Caller containers and all overlapping
 leases fit the same original allowance. [ADR-0195](decisions/0195-admit-owned-checked-data-handoff.md)
 selects the excluded finite Delta proof, not an application row reader.
 
+The optional funded source driver adds real planning P and actual-execution W
+owners with one fixed atomic subdivision each. All W owners retain their P;
+clones extend those charges without minting capacity. Prior source declaration/
+drain/channel/checkpoint controls join each ledger before construction; emitted
+buffer and error aliases retain original leases. Resource identity is Weak
+runtime/pool/exact immutable options, explicitly distinct from full Session or
+source authority. Opaque DF/Tokio task/engine wrappers and scheduler/tracing
+remain owned/drained by the existing runtime, outside this source/RSS account.
+The single source producer/drain and existing legacy paths are shared.
+[ADR-0198](decisions/0198-fund-current-query-source-planning-and-execution.md)
+owns the boundary; held-member I/O, complete planning/DV admission, alias and
+source fences and native Delta/Iceberg adoption remain later integration.
+
 The frontend validates the complete frame and header bounds before Arrow
 decoding. A body view whose backing offset is not aligned to eight bytes is
 copied once into an aligned `Uint8Array`; aligned bodies retain their view.
