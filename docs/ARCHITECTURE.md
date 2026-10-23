@@ -1517,6 +1517,29 @@ no-follow tree ceilings. Adapters may tighten them. Directory listing and
 member-open temporary descriptors are admitted before opening; the final
 retained audit independently measures the frozen input contribution.
 
+The Iceberg JSON metadata adapter uses no listing. It captures one explicitly
+selected regular JSON member under the Host-delivered table root, with a 64 KiB
+source ceiling. `prisena-iceberg` owns bounded JSON admission and immutable
+declarations; it has no filesystem or official Iceberg/provider dependency.
+Lexical scratch pays 256 bytes per actual source byte and drains before semantic
+construction. The semantic quote covers 2,048 bytes per admitted syntax node,
+four times encoded source strings, inline inspection storage and one reusable
+field-ID Vec bounded by the admitted node count; it refuses above 16 MiB.
+A final independent capacity audit precedes sealing. The native 32 MiB working
+ceiling is not an unconditional constructor bill; actual quotes are reserved.
+The retained SDK raw Arc is counted once. Document construction reserves its
+working allowance before the first projection allocation. Original covered
+admission and the metadata descriptor remain until the last covered alias.
+Retained projections perform no I/O. Generic tables page 32 declarations; exact
+captured JSON uses 8 KiB UTF-8 windows. A declaration containing a parsed float
+is unavailable as a parsed table projection; its original bytes remain in raw
+JSON. Exact signed/unsigned integer projections retain their renderer bounds.
+Locations and metadata/manifest references remain declarations. No latest-file
+discovery, manifest/data/delete access or row provider is admitted. The
+[leaf guide](../crates/prisena-iceberg/README.md) owns exact syntax/known-integer
+bounds and absent/null/empty semantics. Fresh actual-main full checks and native
+GUI/confined acceptance are separately pending in the table migration ledger.
+
 The Delta metadata adapter tightens these for one complete `_delta_log`
 listing, at most 64 actual JSON tail commits, 32 checkpoint parts, 32 sidecars
 and 128 captured metadata members. Open selects one complete checkpoint

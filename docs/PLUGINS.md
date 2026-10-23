@@ -46,6 +46,7 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream Bytes; no frontend module | Development only (`build-configs/orc-development.json`) |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes; no frontend module | Development only (`build-configs/avro-development.json`) |
 | `delta` | Open, Metadata Preview; no frontend module | Metadata-only local development (`build-configs/delta-development.json`) |
+| `iceberg` | Open, Metadata Preview; no frontend module | Selected-JSON-only local development (`build-configs/iceberg-development.json`); native GUI acceptance pending |
 
 These are the only declarations. Capability subsets and several plugins of one
 format are unit-tested with synthetic declarations (`tests/sourceOnlyPlugin.ts`,
@@ -53,8 +54,9 @@ the Worker's catalog tests), not with extra repository plugins.
 
 Local read-only Delta Lake and Iceberg development plugins are approved under
 [ADR-0188](decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md).
-Delta has a bounded JSON/checkpoint metadata implementation; row execution
-and Iceberg remain incomplete. The [migration plan](TABLE_FORMAT_PLUGIN_PLAN.md)
+Delta has a bounded JSON/checkpoint metadata implementation; Iceberg has an
+intermediate selected-JSON metadata implementation. Row execution and Iceberg
+manifest/delete interpretation remain incomplete. The [migration plan](TABLE_FORMAT_PLUGIN_PLAN.md)
 separates dependency/source-authority prerequisites, adapter delivery and
 source-bound native acceptance.
 
@@ -201,6 +203,27 @@ P3a local native acceptance and exact tested source/executable hashes are
 recorded in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) and its
 [native record](research/delta-json-native-acceptance-20261022.md). This is
 metadata acceptance only; remaining table stages stay required.
+
+The `iceberg` plugin uses the existing `tableWithMetadata` picker and generic
+TableRoot grant. Recognition checks the literal `metadata` directory; Open
+captures the exact explicitly selected regular JSON member. It performs no
+listing, latest-file discovery, catalog lookup or URI following. Its shell-free
+[leaf](../crates/prisena-iceberg/README.md) checks one bounded v1/v2 declaration
+tree, with original covered Session admission and final source verification.
+Generic Documents page 32 declarations and captured raw JSON in 8 KiB UTF-8
+windows. Admitted optional collections remain unknown when absent; explicit
+empty collections count retained declarations only. An absent current snapshot
+is unknown; explicit null and -1 preserve distinct no-current declarations.
+None establishes an empty table, active files/deletes or rows. Recognized
+IDs/counters follow the leaf's i32/i64 domains; opaque unknown JSON integers
+retain their existing policy. Any declaration containing a parsed float is
+unavailable as a parsed projection, with original raw bytes still accessible.
+The leaf guide owns the 64 KiB source, syntax/semantic bounds and prior quotes.
+No manifest, data or delete file is acquired; there is no Data Preview, Query or
+Generate capability. Historical private-parent real-Host and browser checks
+remain distinct from pending fresh actual-main full gates and native
+GUI/confined acceptance in the migration ledger. This JSON plugin does not
+adopt the separate official core/provider or its production dependency policy.
 
 The inventoried excluded Iceberg core/provider source under
 [ADR-0208](decisions/0208-normalize-checked-iceberg-records-through-inventoried-sources.md)

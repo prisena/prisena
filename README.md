@@ -9,7 +9,7 @@ query from its execution plan to its Arrow output in one macOS application.
 **Parquet is the only format in the default product.** ORC, Avro, CSV,
 Paimon, Iceberg, Delta Lake and Hudi were removed from the tree under
 [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md);
-their source is preserved on the Git branch `archive/v1-formats-20260926`. CSV, ORC, Avro OCF and Delta Lake metadata have since returned as explicit development plugins
+their source is preserved on the Git branch `archive/v1-formats-20260926`. CSV, ORC, Avro OCF, Delta Lake metadata and selected Iceberg JSON metadata have since returned as explicit development plugins
 through the generic Inspection Document path, with no frontend modules of
 their own. They are not part of the default product.
 
@@ -109,9 +109,10 @@ capabilities from native acceptance. The default product remains Parquet.
 | ORC (`.orc`) | `orc-development.json`: bounded local inspection, Schema, Stripe/Column/Stream pages, Row Index/Bloom details, raw Stream Bytes, Preview and read-only SQL through the checked reader; no generation or remote reading |
 | Avro OCF (`.avro`) | `avro-development.json`: bounded Header, Writer Schema and Data Block inspection, stored/decoded Block Bytes, Preview and read-only SQL; local only, no generation |
 | Delta Lake (local table directory) | `delta-development.json`: bounded JSON or complete checked checkpoint/base-plus-tail replay; Overview, Schema, History, Files, Metadata, checkpoint members/Bytes and retained state; metadata only. Preview and SQL remain migration stages |
+| Iceberg (local root and selected metadata JSON) | `iceberg-development.json`: bounded v1/v2 JSON declarations, schemas, snapshots, logs, refs, specs/orders and captured JSON; metadata only. Manifest/data/delete reads, Preview and SQL remain migration stages; fresh public-main verification and native GUI acceptance are pending |
 
-Five plugins are declared under `plugins/formats/`: the default `parquet`
-plugin (all five capabilities) and development `csv`, `orc`, `avro` and `delta` plugins.
+Six plugins are declared under `plugins/formats/`: the default `parquet`
+plugin (all five capabilities) and development `csv`, `orc`, `avro`, `delta` and `iceberg` plugins.
 The development plugins have no frontend modules: the Workbench presents the
 Inspection Document each Worker returns. See the
 [Product Map](docs/PRODUCT_MAP.md) for current scope and
@@ -131,6 +132,12 @@ For the intermediate Delta metadata plugin, use
 choose **Delta Lake table** on Start. The
 [table migration ledger](docs/TABLE_FORMAT_PLUGIN_PLAN.md) separates delivered
 metadata from remaining row and Iceberg work; it records native checkpoint verification separately.
+For the intermediate Iceberg JSON plugin, use
+`PRISENA_BUILD_CONFIG=build-configs/iceberg-development.json bun run dev`,
+choose **Iceberg table**, then select the table root and exact metadata JSON
+member. It never discovers a latest file or follows declared locations.
+The same ledger separates its historical private focused checks, pending fresh
+public-main gates and native GUI/confined acceptance.
 
 ## Requirements
 

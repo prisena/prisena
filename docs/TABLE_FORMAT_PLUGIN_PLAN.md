@@ -31,7 +31,7 @@ when a dependency, authority change or decoder warrants separate review.
 | P2 | Generic directory recognition, bounded descriptor-relative member discovery, truthful table summary and confined source-access proof | Generated contracts; no-follow/traversal/FIFO/overflow/cancellation tests; real spawned confined Worker; all affected automated gates and native smoke | P2a merged in [#695](https://github.com/prisena/prisena/pull/695); P2b–d merged in [#696](https://github.com/prisena/prisena/pull/696) as `3a60446e`; actual table workflows remain P3/P5 gates |
 | P3 | Delta bounded log/checkpoint capture, immutable Version evidence, metadata-only generic plugin and development selection | Replay/extent/path/budget/source-change tests; paged Documents and real recordings; native Open/navigation | P3a merged [#698](https://github.com/prisena/prisena/pull/698) as `14099275`, tested source `00168e0e`; P3b-1 merged [#699](https://github.com/prisena/prisena/pull/699) as `15158676`; P3b-2 merged [#700](https://github.com/prisena/prisena/pull/700) as 4f50e993; P3b-3a merged [#701](https://github.com/prisena/prisena/pull/701) as 21975e9b; P3b-3b merged [#702](https://github.com/prisena/prisena/pull/702) as `f78197d5`, native tested source `b753ff93` |
 | P4 | Delta snapshot-correct Preview and Query, admitted local detail capabilities | Add/Remove, checkpoints, deletion vectors, mapping, partitions/schema evolution, fresh scans, SQL guard, exact Results/Plan/Profile, cancellation and revision fences; native smoke | P4a merged [#703](https://github.com/prisena/prisena/pull/703) as `81c8d0be`; P4b finite owned-source proof merged [#704](https://github.com/prisena/prisena/pull/704) as `7f45130f`, verified at `871394b9`, affected existing-caller native regression passed; production admission/integration remains required |
-| P5 | Iceberg bounded metadata/manifest capture, immutable Snapshot evidence, metadata-only generic plugin and selection | Snapshot/schema/spec IDs, manifests/entries/statuses, metrics/deletes/path/budget tests; real recordings and native Open/navigation | Planned |
+| P5 | Iceberg bounded metadata/manifest capture, immutable Snapshot evidence, metadata-only generic plugin and selection | Snapshot/schema/spec IDs, manifests/entries/statuses, metrics/deletes/path/budget tests; real recordings and native Open/navigation | P5b-1 selected-JSON-only source is imported for fresh public-main verification; manifests/entries/deletes and native acceptance remain required |
 | P6 | Iceberg snapshot-correct Preview and Query | Position/equality deletes and sequence rules, field IDs/schema evolution, partitions, repeated scans; exact Results/Plan/Profile, SQL guard, cancellation/revision fences; native smoke | Planned |
 | P7 | Complete format-owned structure/detail presentation and local feature reconciliation | Each historical local feature classified and tested or explicitly limited; all appearance modes and 400×270; no invented evidence or format branches in shared UI | Planned |
 | P8 | Combined selection, full acceptance and documentation closeout | All automated selections; confined/native workflow at recorded commits; Parquet regression; clean diff and explicit remaining limits | Planned |
@@ -1344,10 +1344,88 @@ or mark this goal complete while a required native gate remains outstanding.
   pre/post. Each mode rebuilds its actual OCF library; 53/59 other dependency
   artifacts are reused in this warm run. The 46 engine units/features, seven
   locals, 421-record lock and 32 Python controls pass. Independent Standards
-  and Spec reviews at 0fb5c684 each report 0 remaining findings; PR #718
-  publication remains pending.
+  and Spec reviews at 0fb5c684 each report 0 remaining findings. The bridge
+  merged in [#718](https://github.com/prisena/prisena/pull/718) as
+  3c2b251f91480cd41e47f04689627993089d0835.
 - The [source-bound record](research/iceberg-complete-ocf-bridge-proof-20261024.md)
   separates those historical phases from new-parent verification. Production
   constructors/cold bootstrap, original Query/source/deletion/physical ownership
   and drain, native P5/P6 acceptance, remaining Delta stages and P7/P8 remain
   required. No application dependency/SDK or native row adoption is included.
+
+
+### P5b-1 — selected Iceberg JSON metadata (public-main verification pending)
+
+- Add the v10 `iceberg` declaration, shell-free `prisena-iceberg` leaf, native
+  adapter and `iceberg-development.json` through the generic plugin path.
+  Parquet remains the default. The existing two-picker workflow supplies the
+  local TableRoot and exact selected regular JSON member. Recognition checks
+  the literal `metadata` directory; Open does not list, discover a latest file
+  or follow declared locations/references. No official core/provider dependency
+  or application Rust-floor change is included.
+- Admit v1/v2 JSON only: source 64 KiB, depth 24, 4,096 syntax nodes, 256 items
+  per container, 4,096 aggregate container items, encoded strings of at most
+  8,192 bytes each / 64 KiB total, 32-byte number lexemes and 16 Mi work steps.
+  One reusable field-ID Vec is bounded by admitted nodes; fields are unique
+  within each schema. Duplicate keys (including escaped spellings), snapshot/
+  schema/spec/order IDs, invalid recognized integer domains, inconsistent
+  current-schema/snapshot/default-spec/order references, v3 and unsupported
+  structured type shapes refuse before publication. Optional admitted missing
+  collections remain unknown; v2 still requires nonempty schemas and a current
+  schema ID. Expired snapshot parents/log targets may remain historical.
+  Missing v1 schema IDs and absent current snapshot remain unknown; explicit
+  current null/-1 preserve their source declarations. Empty optional collections
+  count declarations only, establishing no empty table or active rows/deletes.
+- Lexical and semantic construction use checked prior quotes followed by an
+  independent capacity audit. Lexical scratch drains before semantic work.
+  The semantic quote covers 2,048 bytes/node, four times encoded source strings,
+  inline storage and field-ID scratch, with a 16 MiB quote cap; the native
+  working ceiling is 32 MiB rather than an unconditional constructor bill.
+  Raw captured bytes are counted once through the SDK. Original covered
+  admission and the selected metadata descriptor survive lookup release until
+  last covered alias Drop. Retained pages do no source I/O. Tables page 32
+  declarations; raw windows cover 8 KiB at UTF-8 boundaries. Oversized or
+  unavailable parsed cells retain access to exact original raw JSON.
+- Historical private-parent checks initially passed leaf 9 in both JSON maps,
+  native 7, Host 5 with Query off and on, conformance, frontend 2,397, build and
+  strict leaf/native gates. The first Host run exposed test observations before
+  actual asynchronous Session release; a one-shot release barrier now waits for
+  the actual remove event with original last-alias/FD/bill-zero assertions.
+  No Host/SDK lifecycle or timeout was relaxed. Earlier lexical Clippy failures
+  and a sandboxed actool/CoreSimulator attempt remain recorded; the latter's
+  normal-permission rerun passed without source/test changes.
+- Two independent evidence findings produced genuine semantic RED/GREENs.
+  Unknown nested integers outside serde_json's exact signed/unsigned domain,
+  decimal and exponent numbers can be parsed floats; any declaration containing
+  one is now unavailable as a parsed table projection while original raw bytes
+  remain exact. Exact signed/unsigned integer projections keep renderer bounds.
+  Recognized schema/current/snapshot-schema, field/element/map/identifier,
+  partition spec/source/field IDs, column/partition counters and minimum-snapshot
+  retention fit their i32 domains; snapshot/sort-order IDs, sequence numbers,
+  times and retention ages retain i64. Existing sign/reference rules apply to
+  both groups. Opaque unknown integers are not narrowed. Unchanged regressions
+  fail against
+  the prior production functions and pass with the fixes restored; exact raw
+  number and wide i64 assertions are preserved.
+- At private 34cd431c, focused leaf 13 in both JSON maps, native 9, Host 5 with
+  Query off and on, declared-operation conformance, strict leaf/native and a
+  normal production-feature check pass. The real Worker recorder emits 14
+  retained projections, zero row windows and no Query; all 207 other-format
+  recordings stay byte-identical. Generated index and production Open/Page
+  decoders accept the recording. Iceberg-only/development bundles pass.
+  Browser presentation passes System/light/dark at 1280×720 and raw-source
+  scrolling at 400×270, including exact 9007199254740993 and expired history ID7,
+  without console warnings/errors. This is recorded-data presentation, not
+  native evidence. The fixture fits one page/window and proves no multiwindow
+  acceptance.
+- Public-main code checkpoint 80722c9a imports the 44 source paths on actual
+  merged bridge #718 at 3c2b251f, after B1 #716 and normalization #717. Existing
+  metadata/covered APIs suffice independently of pending runtime/actual-context
+  work. The unchanged main generator regenerated six outputs and its 12-output
+  check passed; private runtime/CSV/Delta changes were excluded. Fresh metadata,
+  feature/full checks on this actual parent and final independent review remain
+  pending. Historical focused results above do not verify this new parent.
+- Native confined Open/navigation, GUI acceptance, manifest/list/data/delete
+  interpretation, active-file/delete counts, Preview, Query, Generate, wider P5,
+  P6 rows/deletes, remaining Delta stages and P7/P8 remain required. This slice
+  is intermediate JSON metadata delivery, not completed read-only Iceberg support.
