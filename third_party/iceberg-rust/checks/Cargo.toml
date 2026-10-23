@@ -1,0 +1,32 @@
+[package]
+name = "prisena-iceberg-checked-source-checks"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+
+[workspace]
+
+[dependencies]
+async-trait = "0.1"
+bytes = "1"
+datafusion = "=55.1.0"
+futures = "0.3"
+iceberg = { path = "../crates/iceberg" }
+iceberg-datafusion = { path = "../../datafusion-iceberg/crates/datafusion" }
+serde = { version = "1", features = ["derive"] }
+typetag = "0.2"
+
+[dev-dependencies]
+apache-avro = "=0.22.0"
+arrow-array = "=59.3.0"
+arrow-schema = "=59.3.0"
+libc = "0.2"
+parquet = { version = "=59.3.0", features = ["arrow"] }
+serde_json = "1"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+# The patch is local to this excluded harness; the application graph is unchanged.
+[patch."https://github.com/apache/iceberg-rust"]
+iceberg = { path = "../crates/iceberg" }

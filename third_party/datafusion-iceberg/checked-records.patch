@@ -1,0 +1,204 @@
+--- a/crates/datafusion/src/read/metadata_reader.rs
++++ b/crates/datafusion/src/read/metadata_reader.rs
+@@ -0,0 +1,38 @@
++// Licensed to the Apache Software Foundation (ASF) under one
++// or more contributor license agreements.  See the NOTICE file
++// distributed with this work for additional information
++// regarding copyright ownership.  The ASF licenses this file
++// to you under the Apache License, Version 2.0 (the
++// "License"); you may not use this file except in compliance
++// with the License.  You may obtain a copy of the License at
++//
++//   http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing,
++// software distributed under the License is distributed on an
++// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++// KIND, either express or implied.  See the License for the
++// specific language governing permissions and limitations
++// under the License.
++
++//! A current-execution factory for the opt-in checked metadata route.
++
++use std::fmt::Debug;
++use std::sync::Arc;
++
++use datafusion::error::Result;
++use datafusion::execution::TaskContext;
++use iceberg::scan::ScanMetadataReader;
++
++/// Mints a scan reader on the actual DataSource execution TaskContext.
++///
++/// A native implementation must check its original current Query pool/runtime/
++/// frozen settings, prepay construction, and retain original source/alias/error
++/// owners. This callback adds no native resource or source authority by itself.
++/// It runs on every physical open, including repeat scans, before metadata work;
++/// refusal has no stock FileIO/Apache-reader fallback. Avoid strong cycles back
++/// to the runtime/provider. The caller still joins actual queued/running work.
++pub trait QueryMetadataReaderFactory: Debug + Send + Sync {
++    /// Bind a reader to this exact executing task and its original funding.
++    fn for_task(&self, task: &Arc<TaskContext>) -> Result<Arc<dyn ScanMetadataReader>>;
++}
+--- a/crates/datafusion/src/read/mod.rs
++++ b/crates/datafusion/src/read/mod.rs
+@@ -20,3 +20,6 @@
+ 
+ pub use predicate::convert_filters_to_predicate;
+ pub use scan::{IcebergDataSource, IcebergDataSourceBuilder};
++
++mod metadata_reader;
++pub use metadata_reader::QueryMetadataReaderFactory;
+--- a/crates/datafusion/src/read/scan.rs
++++ b/crates/datafusion/src/read/scan.rs
+@@ -34,6 +34,7 @@
+ use iceberg::expr::Predicate;
+ use iceberg::table::Table;
+ 
++use super::QueryMetadataReaderFactory;
+ use super::predicate::convert_filters_to_predicate;
+ use crate::to_datafusion_error;
+ 
+@@ -53,6 +54,7 @@
+     predicate: Option<Predicate>,
+     /// Optional limit on the number of rows to return
+     fetch: Option<usize>,
++    metadata_reader_factory: Option<Arc<dyn QueryMetadataReaderFactory>>,
+ }
+ 
+ impl IcebergDataSource {
+@@ -67,6 +69,7 @@
+             snapshot_id: None,
+             predicate: None,
+             fetch: None,
++            metadata_reader_factory: None,
+         }
+     }
+ 
+@@ -109,9 +112,19 @@
+     snapshot_id: Option<i64>,
+     predicate: Option<Predicate>,
+     fetch: Option<usize>,
++    metadata_reader_factory: Option<Arc<dyn QueryMetadataReaderFactory>>,
+ }
+ 
+ impl IcebergDataSourceBuilder {
++    /// Bind metadata on every actual physical open using the executing task.
++    pub fn with_metadata_reader_factory(
++        mut self,
++        factory: Option<Arc<dyn QueryMetadataReaderFactory>>,
++    ) -> Self {
++        self.metadata_reader_factory = factory;
++        self
++    }
++
+     /// Returns only the columns of the schema at these indices, or all of them
+     /// if `None` (the default). Indices are into the schema passed to
+     /// [`IcebergDataSource::builder`].
+@@ -167,6 +180,7 @@
+             projection,
+             predicate: self.predicate,
+             fetch: self.fetch,
++            metadata_reader_factory: self.metadata_reader_factory,
+         })
+     }
+ }
+@@ -182,13 +196,19 @@
+     fn open(
+         &self,
+         _partition: usize,
+-        _context: Arc<TaskContext>,
++        context: Arc<TaskContext>,
+     ) -> Result<SendableRecordBatchStream> {
++        let metadata_reader = self
++            .metadata_reader_factory
++            .as_ref()
++            .map(|factory| factory.for_task(&context))
++            .transpose()?;
+         let fut = get_batch_stream(
+             self.table.clone(),
+             self.snapshot_id,
+             Some(self.projection.clone()),
+             self.predicate.clone(),
++            metadata_reader,
+         );
+         let stream = futures::stream::once(fut).try_flatten();
+ 
+@@ -274,6 +294,7 @@
+     snapshot_id: Option<i64>,
+     column_names: Option<Vec<String>>,
+     predicate: Option<Predicate>,
++    metadata_reader: Option<Arc<dyn iceberg::scan::ScanMetadataReader>>,
+ ) -> Result<Pin<Box<dyn Stream<Item = Result<RecordBatch>> + Send>>> {
+     let scan_builder = match snapshot_id {
+         Some(snapshot_id) => table.scan().snapshot_id(snapshot_id),
+@@ -287,12 +308,21 @@
+     if let Some(predicate) = predicate {
+         scan_builder = scan_builder.with_filter(predicate);
+     }
+-    let table_scan = scan_builder.build().map_err(to_datafusion_error)?;
++    // Checked-reader failures keep their owning typed cause through DataFusion.
++    // Keep the legacy error encoding exactly unchanged for the default route.
++    let map_error: fn(iceberg::Error) -> datafusion::error::DataFusionError =
++        if let Some(reader) = metadata_reader {
++            scan_builder = scan_builder.with_metadata_reader(reader);
++            |error| datafusion::error::DataFusionError::External(Box::new(error))
++        } else {
++            to_datafusion_error
++        };
++    let table_scan = scan_builder.build().map_err(map_error)?;
+ 
+     let stream = table_scan
+         .to_arrow()
+         .await
+-        .map_err(to_datafusion_error)?
+-        .map_err(to_datafusion_error);
++        .map_err(map_error)?
++        .map_err(map_error);
+     Ok(Box::pin(stream))
+ }
+--- a/crates/datafusion/src/table_provider/static_table_provider.rs
++++ b/crates/datafusion/src/table_provider/static_table_provider.rs
+@@ -49,6 +49,7 @@
+     snapshot_id: Option<i64>,
+     /// A reference-counted arrow `Schema`
+     schema: ArrowSchemaRef,
++    metadata_reader_factory: Option<Arc<dyn crate::read::QueryMetadataReaderFactory>>,
+ }
+ 
+ impl IcebergStaticTableProvider {
+@@ -64,6 +65,7 @@
+             table,
+             snapshot_id: None,
+             schema,
++            metadata_reader_factory: None,
+         })
+     }
+ 
+@@ -93,7 +95,19 @@
+             table,
+             snapshot_id: Some(snapshot_id),
+             schema,
++            metadata_reader_factory: None,
+         })
++    }
++
++    /// Opt into one current-Query checked metadata factory for every real scan.
++    /// Construct a provider per Query; the factory validates each executing task.
++    /// This changes no data-file reader and grants no native row authority.
++    pub fn with_metadata_reader_factory(
++        mut self,
++        factory: Arc<dyn crate::read::QueryMetadataReaderFactory>,
++    ) -> Self {
++        self.metadata_reader_factory = Some(factory);
++        self
+     }
+ 
+     /// The table as loaded when this provider was built.
+@@ -128,6 +142,7 @@
+         // Use cached table (no refresh)
+         let source = IcebergDataSource::builder(self.table.clone(), self.schema.clone())
+             .with_snapshot_id(self.snapshot_id)
++            .with_metadata_reader_factory(self.metadata_reader_factory.clone())
+             .with_projection(projection)
+             .with_filters(filters)
+             .with_fetch(limit)
