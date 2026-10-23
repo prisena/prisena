@@ -134,7 +134,8 @@ preflight), `prisena-parquet` (Parquet evidence/readers), `prisena-parquet-admis
 (TPC-H rows and the Parquet writer), `prisena-capture`/`prisena-csv` (bounded
 capture and CSV reading for the development `csv` plugin), `prisena-orc`
 (bounded ORC metadata, source-neutral preflight and checked row binding),
-`prisena-avro` (bounded OCF capture and checked rows), `prisena-delta`
+`prisena-ocf` (shared bounded OCF framing/schema and optional checked records),
+`prisena-avro` (Avro compatibility and fixture generation), `prisena-delta`
 (bounded JSON replay and optional checkpoint state reconstruction),
 `prisena-format-plugin-contract`/`-host`/`-worker-runtime` (the plugin
 contract, native admission and Worker runtime),
@@ -196,7 +197,12 @@ they add no Session cache or Query-pool loan. Positions, stored statistics and
 bitmap populations do not claim row mapping, membership or usable indexes.
 
 The local Avro OCF adapter uses `prisena-avro` for bounded Header/schema/Block
-capture and the inventoried synchronous Arrow Avro reader for rows. Open skips
+capture and checked rows through the shared `prisena-ocf` implementation
+([ADR-0196](decisions/0196-share-bounded-ocf-reader.md)). The same inventoried
+synchronous Arrow Avro reader and codec paths remain selected. The neutral
+module accepts delivered Read + Seek values; source authority, native scheduling,
+Document/Preview/Query behavior and final source fences stay in the Avro adapter.
+Open skips
 stored payload while recording real framing/sync extents; retained projections
 perform no I/O. Named references remain graph edges and recursive schemas are
 metadata-only. Prefix Preview stops at its requested bound; a complete Query

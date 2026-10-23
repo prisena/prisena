@@ -131,6 +131,8 @@ successor notes above and the owning contract before applying an older clause.
 
 ### Foundation, scope, dependencies and build
 
+- [ADR-0196: Share the bounded OCF reader](docs/decisions/0196-share-bounded-ocf-reader.md)
+
 - [ADR-0195: Admit an owned checked data handoff](docs/decisions/0195-admit-owned-checked-data-handoff.md)
 
 - [ADR-0194: Inventory Delta provider read-context source](docs/decisions/0194-inventory-delta-provider-read-context-source.md)
@@ -294,7 +296,7 @@ successor notes above and the owning contract before applying an older clause.
 
 ## Record policy
 
-New records continue after **ADR-0195**; archived numbers remain reserved.
+New records continue after **ADR-0196**; archived numbers remain reserved.
 [The domain documentation policy](docs/agents/domain.md#when-to-write-a-decision-record)
 owns the criteria for new records, immutable bodies and selective archival.
 Current behavior belongs in its owning guide, with UI/copy/presentation changes

@@ -226,8 +226,14 @@ Ancient dates require explicit proleptic Gregorian evidence, wall-time
 timestamps require a known writer timezone, and out-of-range/inexact values
 fail explicitly. Index/Bloom extents remain separate from decoded evidence.
 
-The Avro adapter uses the source-neutral `prisena-avro` leaf and the inventoried
-checked synchronous Arrow Avro 59.3.0 reader of
+The Avro adapter retains the `prisena-avro` public surface, whose existing
+framing/schema/checked-record implementation is shared through shell-free
+`prisena-ocf` ([ADR-0196](decisions/0196-share-bounded-ocf-reader.md)). The neutral
+module owns no source grant, Job/Session, format declaration or scheduling;
+its default surface has JSON-only dependencies, with optional checked records
+and the same five codec features. Avro selects every existing codec. Source
+policy and per-caller Header/working admission remain explicit. It uses the
+inventoried checked synchronous Arrow Avro 59.3.0 reader of
 [ADR-0187](decisions/0187-adopt-an-inventoried-checked-avro-reader.md).
 It accepts local OCF files only and publishes Overview, Header, Writer Schema,
 Data Blocks and Data Block pages. Open captures the complete admitted Header,

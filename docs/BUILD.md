@@ -79,6 +79,16 @@ Run `bun run avro-source:check` and the independent locked `checks/` harness
 when changing this source; its [source guide](../third_party/arrow-avro/README.prisena.md)
 records archive identity, exact limits and commands.
 
+[ADR-0196](decisions/0196-share-bounded-ocf-reader.md) shares the existing OCF
+capture/schema/checked records in `prisena-ocf`, preserving Avro's public names
+and selected Arrow Avro source. Its default features are empty; `checked-records`
+and the five codec passthrough features are separate compilation gates. The
+[shared guide](../crates/prisena-ocf/README.md#verification-on-real-integration)
+lists light, checked, individual-codec and all-codec tests/strict Clippy. Run them
+beside Avro/native-Worker regressions and the unchanged source/harness gates.
+The lock change adds one local crate and preserves every registry identity and
+dependency edge. Feature unification grants no caller codec/source authority.
+
 [ADR-0194](decisions/0194-inventory-delta-provider-read-context-source.md)
 inventories published deltalake-core 1.1.2 with a read-context source patch
 selected only by its independent checks workspace. The root application graph
