@@ -992,7 +992,8 @@ or mark this goal complete while a required native gate remains outstanding.
   test-unwind join issue; test-only0e26f656 fixes guard order. A real missing-stop
   mutation fails normally in5.54s; restored five tests/selectedstrict pass.
   Standards recheck reports0 remaining; Spec reports0. Production source bytes
-  stay identical across those commits; final publication review follows.
+  stay identical across those commits. Final independent publication
+  Standards/Spec reviews at5120b70a each report0.
 - Clean0e26f656 passes7 actual Parquet spawned tests plus Delta checkpoint,
   official provider60/31+bothstrict/source/cohort in its own normal target.
   Fresh native ORC Preview4/SQL4/10, Avro3rows15fields/3/6/−6/write refusal,

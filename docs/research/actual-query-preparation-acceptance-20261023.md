@@ -143,5 +143,6 @@ This verifies the shared lifecycle and affected existing native callers. It
 does not adopt a native funded table provider, metadata/DV decoder, production
 P/W profile, Preview resource class or original Session admission hold. No new
 appearance behavior or unrun theme/minimum-window acceptance is claimed.
-Delta Preview/SQL, complete Iceberg and P7/P8 remain required. Final publication
-documentation review follows separately; this is not goal completion.
+Delta Preview/SQL, complete Iceberg and P7/P8 remain required. Independent final
+publication Standards/Spec reviews at5120b70a each report0; this is not goal
+completion.
