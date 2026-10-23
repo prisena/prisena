@@ -854,3 +854,27 @@ or mark this goal complete while a required native gate remains outstanding.
 - This selects no production P ceiling, classified real I/O, held data/DV
   closure, provider dependency or row capability. Complete metadata/DV admission,
   native Delta Preview/SQL, Iceberg and P7/P8 remain required.
+
+
+- P4d-1 merged in [#708](https://github.com/prisena/prisena/pull/708) as
+  `0e9cc836ce05c0b8a00ad4b9bfeaebf1c96fd898`; its tree equals final reviewed
+  `8f5c1d56`. Native/source evidence remains bound to the recorded tested source.
+
+### P4d-2a — funded classified held-member reads (source verified)
+
+- Begin from verified #708. ADR-0200 records optional current-Query P/W-funded
+  Metadata/Data delivery on the existing held-descriptor loop. One original
+  memory subdivision and one shared I/O transaction survive clones; typed
+  failures/Bytes/Arrow keep their original leases through last aliases.
+- The scope only stores original input identity and borrows the covered input
+  and current Job per read. It does not loan bare Open metadata/FD beyond their
+  original owner, retain an Open deadline, reopen a path or mint another budget.
+- Seventeen meaningful new unit cases and all 99 SDK tests, strict SDK Clippy,
+  format and diff checks pass. Actual RED tests exposed a first-I/O-error masking
+  bug; Query completion now preserves it while still running post-read gates.
+  Legacy precedence and original assertions remain unchanged. Full workspace,
+  affected native acceptance and independent final review remain pending.
+- Actual Job/source/expiry end-to-end, Query-funded namespace verification,
+  source activity/queued-task drain/final fence, native context/provider and
+  metadata/DV constructors remain later required work. No row capability,
+  dependency/lock/wire/permission or production ceiling changes here.

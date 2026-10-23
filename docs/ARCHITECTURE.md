@@ -541,8 +541,18 @@ source authority. Opaque DF/Tokio task/engine wrappers and scheduler/tracing
 remain owned/drained by the existing runtime, outside this source/RSS account.
 The single source producer/drain and existing legacy paths are shared.
 [ADR-0198](decisions/0198-fund-current-query-source-planning-and-execution.md)
-owns the boundary; held-member I/O, complete planning/DV admission, alias and
+owns the boundary; native held-member integration, complete planning/DV admission, alias and
 source fences and native Delta/Iceberg adoption remain later integration.
+
+The opt-in SDK `local_table::query_reads` path
+([ADR-0200](decisions/0200-fund-classified-held-member-reads-from-original-query-owners.md))
+subdivides those original owners for actual held-member buffer/error storage.
+It shares a Metadata/Data/total syscall ticket account across view clones while
+keeping memory leases through last Bytes/Arrow/error aliases. The original input
+and current Job are borrowed per read; scope identity alone keeps no naked
+Session metadata/FD alive. Legacy Open CaptureRuntime accounting still uses the
+same loop and its original precedence. No new store/runtime, source opening,
+namespace verification, task/activity fence or native row adoption is supplied.
 
 The frontend validates the complete frame and header bounds before Arrow
 decoding. A body view whose backing offset is not aligned to eight bytes is
@@ -1718,7 +1728,6 @@ and missing-final coverage is preserved.
 The diagnostic consumer closes the socket and wakes an Off-parked receiver
 before excluding it; business retirement itself performs neither socket I/O nor
 an acknowledgement wait.
-
 
 Worker diagnostic producer handoff is bounded and nonwaiting: launch retains only
 two genuine startup pairs, accepted Ready publishes an endpoint-owned canonical
