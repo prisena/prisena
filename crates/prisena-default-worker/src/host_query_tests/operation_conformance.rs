@@ -52,6 +52,28 @@ fn case(key: &'static str, class: OperationClassV1, exercise: Exercise) -> Opera
 fn driver(plugin: &str) -> Driver {
     use OperationClassV1::{LiveRead, RetainedProjection};
     match plugin {
+        #[cfg(feature = "plugin-iceberg")]
+        "iceberg" => Driver {
+            source: "iceberg-json-v2",
+            rows: 0, // This declaration is metadata-only, with no admitted rows.
+            open: "iceberg.open.v1",
+            query_tables: &[],
+            cases: vec![
+                case("iceberg.schema.v1", RetainedProjection, iceberg_projection),
+                case(
+                    "iceberg.snapshots.v1",
+                    RetainedProjection,
+                    iceberg_projection,
+                ),
+                case("iceberg.history.v1", RetainedProjection, iceberg_projection),
+                case(
+                    "iceberg.metadata.v1",
+                    RetainedProjection,
+                    iceberg_projection,
+                ),
+                case("iceberg.raw.v1", RetainedProjection, iceberg_raw),
+            ],
+        },
         #[cfg(feature = "plugin-delta")]
         "delta" => Driver {
             source: super::delta_documents::FIXTURE_NAME,
@@ -318,9 +340,25 @@ fn every_compiled_operation_has_a_successful_semantic_fixture() {
             .map_or_else(|| fixture(driver.source), |source| source.root.clone());
         #[cfg(not(feature = "plugin-delta"))]
         let source = fixture(driver.source);
+        #[cfg(feature = "plugin-iceberg")]
+        let explicit_metadata = source.join("metadata/00001.metadata.json");
         let selection = match plugin.manifest.target_shape {
             InspectionTargetShapeV1::File => LocalSourceSelection::StandaloneFile(&source),
-            InspectionTargetShapeV1::Directory => LocalSourceSelection::TableRoot(&source),
+            InspectionTargetShapeV1::Directory => {
+                #[cfg(feature = "plugin-iceberg")]
+                if plugin.manifest.id == "iceberg" {
+                    LocalSourceSelection::TableRootWithMetadata {
+                        root: &source,
+                        metadata: &explicit_metadata,
+                    }
+                } else {
+                    LocalSourceSelection::TableRoot(&source)
+                }
+                #[cfg(not(feature = "plugin-iceberg"))]
+                {
+                    LocalSourceSelection::TableRoot(&source)
+                }
+            }
         };
         let hosted = HostedPlugin::start(plugin.manifest.id);
         hosted
@@ -370,6 +408,45 @@ fn every_compiled_operation_has_a_successful_semantic_fixture() {
             (case.exercise)(&hosted, &session, operation, &driver);
         }
     }
+}
+
+#[cfg(feature = "plugin-iceberg")]
+fn iceberg_projection(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    let (expected, total) = match operation.function_id.as_str() {
+        "iceberg.schema" => ("schemas", 1),
+        "iceberg.snapshots" => ("snapshots", 1),
+        "iceberg.history" => ("snapshot-log", 2),
+        "iceberg.metadata" => ("properties", 2),
+        other => panic!("unexpected Iceberg projection {other}"),
+    };
+    let result = page(hosted, session, operation, json!({}), expected);
+    assert!(result.blocks.iter().any(|block| matches!(block, Block::Table { total: Some(n), rows, .. } if *n == total && rows.len() == total as usize)));
+    if operation.function_id == "iceberg.history" {
+        let metadata = page(
+            hosted,
+            session,
+            operation,
+            json!({"section":"metadataLog"}),
+            "metadata-log",
+        );
+        assert!(metadata.blocks.iter().any(|block| matches!(block, Block::Table { rows, .. } if rows.iter().any(|row| row.iter().any(|cell| match cell { Value::Text { value, .. } => serde_json::from_str::<serde_json::Value>(value).ok().is_some_and(|value| value["metadata-file"] == "file:///unopened/old.metadata.json"), _ => false })))));
+    }
+}
+
+#[cfg(feature = "plugin-iceberg")]
+fn iceberg_raw(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    let result = page(hosted, session, operation, json!({}), "raw-0");
+    assert!(result.blocks.iter().any(|block| matches!(block, Block::Code { text, .. } if text.as_bytes() == std::fs::read(fixture("iceberg-json-v2").join("metadata/00001.metadata.json")).unwrap())));
 }
 
 #[test]

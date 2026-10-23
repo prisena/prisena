@@ -1,0 +1,11 @@
+[package]
+name = "prisena-iceberg"
+version = "0.1.0"
+description = "Bounded source-neutral Iceberg JSON metadata inspection"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+
+[dependencies]
+prisena-json = { path = "../prisena-json" }
+serde_json = "1"

@@ -64,6 +64,19 @@ describe("build selection and the Query test controls", () => {
     expect(parseBuildSelection(config("default.json"), PLUGIN_MANIFESTS).plugins).toEqual(["parquet"]);
   });
 
+  test("Iceberg metadata selects an explicit metadata picker and admits no row or engine capability", () => {
+    const selection = parseBuildSelection(config("iceberg-development.json"), PLUGIN_MANIFESTS);
+    expect(selection.plugins).toEqual(["parquet", "iceberg"]);
+    expect(workerFeatures(selection, PLUGIN_MANIFESTS))
+      .toEqual(["generate", "plugin-iceberg", "plugin-parquet", "query", "query-test-controls"]);
+    expect(selection.generate).toEqual(["parquet"]);
+    const iceberg = PLUGIN_MANIFESTS.find((plugin) => plugin.id === "iceberg");
+    expect(iceberg?.capabilities).toEqual(["open", "metadataPreview"]);
+    expect(iceberg?.open.picker).toBe("tableWithMetadata");
+    expect(iceberg?.functions.some((id) => /\.(query|preview|generate)$/.test(id))).toBe(false);
+    expect(parseBuildSelection(config("default.json"), PLUGIN_MANIFESTS).plugins).toEqual(["parquet"]);
+  });
+
   test("the combined format development build compiles both readers through one shared Worker surface", () => {
     const selection = parseBuildSelection(config("format-development.json"), PLUGIN_MANIFESTS);
     expect(selection.plugins).toEqual(["parquet", "orc", "avro"]);

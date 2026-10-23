@@ -1,0 +1,30 @@
+{
+  "schemaVersion": "prisena-format-plugin-source-v10",
+  "id": "iceberg",
+  "formatId": "iceberg",
+  "targetKind": "icebergTable",
+  "targetShape": "directory",
+  "capabilities": ["open", "metadataPreview"],
+  "functions": {
+    "iceberg.history": "retainedProjection",
+    "iceberg.metadata": "retainedProjection",
+    "iceberg.open": "open",
+    "iceberg.raw": "retainedProjection",
+    "iceberg.recognize": "control",
+    "iceberg.schema": "retainedProjection",
+    "iceberg.snapshots": "retainedProjection"
+  },
+  "sources": ["localDirectory"],
+  "recognition": {
+    "directory": { "markers": [{"path": "metadata", "kind": "directory"}] }
+  },
+  "open": {
+    "label": "app.icebergTable",
+    "hint": "app.icebergLocalHint",
+    "icon": "folder",
+    "order": 60,
+    "picker": "tableWithMetadata"
+  },
+  "messages": {"entry": "i18n/en.ts", "moduleExport": "icebergMessages"},
+  "native": {"adapter": "IcebergAdapter"}
+}
