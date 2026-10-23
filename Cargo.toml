@@ -10,6 +10,7 @@ members = [
     "crates/prisena-worker-diagnostics",
     "crates/prisena-model",
     "crates/prisena-orc",
+    "crates/prisena-ocf",
     "crates/prisena-csv",
     "crates/prisena-default-worker",
     "crates/prisena-delta",

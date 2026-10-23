@@ -45,7 +45,8 @@ build contracts; consult the ledger when reviewing that migration.
   table-metadata footer preflight and optional checked memory reader),
   `prisena-query` (DataFusion execution), `prisena-generator` (TPC-H rows and
   the Parquet writer), `prisena-orc` (bounded ORC metadata/checked rows),
-  `prisena-avro` (bounded OCF capture/checked rows),
+  `prisena-ocf` (shared bounded OCF framing/schema and optional checked records),
+  `prisena-avro` (Avro compatibility surface and fixture generator),
   `prisena-delta` (bounded JSON and optional checkpoint metadata replay), and
   `prisena-capture`/`prisena-csv` (bounded capture and
   CSV reading for the development `csv` plugin).
@@ -97,6 +98,10 @@ build contracts; consult the ledger when reviewing that migration.
   Page/payload/Arrow handoff or budgets, read the
   [helper guide](crates/prisena-parquet-admission/README.md) and run both feature
   modes. Native checkpoint acceptance is recorded separately in the table plan.
+- **Shared OCF (ADR-0196):** read `crates/prisena-ocf/README.md` before
+  changing capture/schema/checked records. Avro retains its public compatibility
+  surface and native authority. Run the neutral feature matrix and existing
+  Avro/source/Worker gates; framing capture is not complete datum admission.
 - **Checked readers:** ADR-0186 and ADR-0187 select inventoried snapshots of
   `orc-rust` and `arrow-avro` through root Cargo patches. Preserve their complete
   source inventories, exact patches and upstream manifests/licenses; run

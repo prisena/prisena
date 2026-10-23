@@ -30,7 +30,7 @@ when a dependency, authority change or decoder warrants separate review.
 | P1 | Independent exact-cohort dependency and semantic probes for both formats; historical local feature inventory | Locked tests and strict Clippy; DF55.1/Arrow59.3 graph; real snapshot/deletion/mapping tests; rejected capabilities recorded; application manifests unchanged | Merged [#694](https://github.com/prisena/prisena/pull/694) |
 | P2 | Generic directory recognition, bounded descriptor-relative member discovery, truthful table summary and confined source-access proof | Generated contracts; no-follow/traversal/FIFO/overflow/cancellation tests; real spawned confined Worker; all affected automated gates and native smoke | P2a merged in [#695](https://github.com/prisena/prisena/pull/695); P2b–d merged in [#696](https://github.com/prisena/prisena/pull/696) as `3a60446e`; actual table workflows remain P3/P5 gates |
 | P3 | Delta bounded log/checkpoint capture, immutable Version evidence, metadata-only generic plugin and development selection | Replay/extent/path/budget/source-change tests; paged Documents and real recordings; native Open/navigation | P3a merged [#698](https://github.com/prisena/prisena/pull/698) as `14099275`, tested source `00168e0e`; P3b-1 merged [#699](https://github.com/prisena/prisena/pull/699) as `15158676`; P3b-2 merged [#700](https://github.com/prisena/prisena/pull/700) as 4f50e993; P3b-3a merged [#701](https://github.com/prisena/prisena/pull/701) as 21975e9b; P3b-3b merged [#702](https://github.com/prisena/prisena/pull/702) as `f78197d5`, native tested source `b753ff93` |
-| P4 | Delta snapshot-correct Preview and Query, admitted local detail capabilities | Add/Remove, checkpoints, deletion vectors, mapping, partitions/schema evolution, fresh scans, SQL guard, exact Results/Plan/Profile, cancellation and revision fences; native smoke | P4a merged [#703](https://github.com/prisena/prisena/pull/703) as `81c8d0be`; P4b finite owned-source proof [#704](https://github.com/prisena/prisena/pull/704) verified at `871394b9`, affected existing-caller native regression passed; production admission/integration remains required |
+| P4 | Delta snapshot-correct Preview and Query, admitted local detail capabilities | Add/Remove, checkpoints, deletion vectors, mapping, partitions/schema evolution, fresh scans, SQL guard, exact Results/Plan/Profile, cancellation and revision fences; native smoke | P4a merged [#703](https://github.com/prisena/prisena/pull/703) as `81c8d0be`; P4b finite owned-source proof merged [#704](https://github.com/prisena/prisena/pull/704) as `7f45130f`, verified at `871394b9`, affected existing-caller native regression passed; production admission/integration remains required |
 | P5 | Iceberg bounded metadata/manifest capture, immutable Snapshot evidence, metadata-only generic plugin and selection | Snapshot/schema/spec IDs, manifests/entries/statuses, metrics/deletes/path/budget tests; real recordings and native Open/navigation | Planned |
 | P6 | Iceberg snapshot-correct Preview and Query | Position/equality deletes and sequence rules, field IDs/schema evolution, partitions, repeated scans; exact Results/Plan/Profile, SQL guard, cancellation/revision fences; native smoke | Planned |
 | P7 | Complete format-owned structure/detail presentation and local feature reconciliation | Each historical local feature classified and tested or explicitly limited; all appearance modes and 400×270; no invented evidence or format branches in shared UI | Planned |
@@ -732,3 +732,33 @@ or mark this goal complete while a required native gate remains outstanding.
   resource-audit corrections. Its captured-file proof is not the production
   data profile. Range acquisition, complete metadata/DV admission, source closure,
   Query drain and native Delta Preview/SQL remain required. P5–P8 remain required.
+
+
+### Shared OCF prerequisite
+
+- Begin from verified merged 7f45130f. Move the existing OCF capture, schema
+  graph and checked synchronous reader into shell-free `prisena-ocf`; the three
+  modules remain byte-identical and Avro reexports every old public name.
+  The neutral light mode has JSON-only dependencies, while checked records and
+  five codec features preserve the existing inventoried Arrow Avro paths.
+- Avro keeps its unchanged fixture generator, compatibility tests and native
+  authority/Document/Preview/Query scheduling. The lock adds one local package
+  and replaces Avro's JSON edge with OCF; all registry identities and dependency
+  edges remain unchanged. The source inventory and checked patch are unchanged.
+- The initial feature matrix passes tests/strict Clippy in light, checked,
+  each codec and all-codec modes. The current Avro compatibility suite passes
+  20 tests; the two moved schema tests and one new lazy-framing case belong
+  to the neutral suite. A disposable 1025-row/205-Block rich Deflate fixture
+  decodes all rows/15 fields and SUM(id) 525825 through the preserved API.
+  Full rebased workspace/Worker/native acceptance is now recorded below.
+- ADR-0196 accepts the bounded shared ownership at tested b26b9dab in
+  [#705](https://github.com/prisena/prisena/pull/705). Full gates pass 1396 Rust
+  tests/24 ignored, 2395 Bun tests, eight OCF feature modes, strict Clippy, source,
+  independent reader harness and Host/frontend/full Worker checks. Fresh native
+  Avro rich Preview/full SQL returns 1025/525825/−525825; Parquet returns 6000.
+  The same live Host/two Workers release all source FDs after their retained
+  Runs close, before observed Quit. [The integration record](research/shared-ocf-integration-proof-20261023.md)
+  retains exact moves, failures and acceptance boundaries.
+- The extraction adds no CompleteOcf proof, pre-schema resource/error
+  bridge, Iceberg parser/plugin or data capability. Full datum/constructor/flush/
+  EOF admission, raw metric/semantic checks and P5–P8 remain required.

@@ -1,5 +1,12 @@
 # Bounded Avro OCF leaf
 
+> Implementation ownership: OCF capture, schema and checked rows delegate to
+> [prisena-ocf](../prisena-ocf/README.md). This crate retains every existing public
+> Avro name, all five existing checked codecs, the fixture generator and the
+> compatibility suite. Native adapter, Preview/Query/Document and source
+> authority remain Avro-owned. This mechanical
+> move adds no complete-record preflight or Iceberg capability.
+
 This shell-free crate takes delivered `Read + Seek` sources. It does not open
 paths, own Sessions, manufacture source revisions or run a Query executor.
 The Worker/Host must schedule blocking work and retain authority/revision guards.

@@ -5,6 +5,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Share bounded OCF framing/schema and the existing checked reader in the
+  source-neutral `prisena-ocf` crate. Avro retains every public name, fixture
+  generator and native behavior through identity reexports. Reader source pins,
+  limits and codec semantics stay fixed; complete-record admission and Iceberg
+  metadata/rows remain subsequent migration work.
+
 - Add an owned checked Parquet handoff and direct SDK batch source, sharing
   the existing producer/account loop. Explicit batch leases retain the same
   prior working charge through downstream Arrow ownership. The excluded

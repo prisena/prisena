@@ -4308,7 +4308,7 @@ dependencies = [
  "arrow-avro",
  "arrow-schema",
  "flate2",
- "prisena-json",
+ "prisena-ocf",
  "serde_json",
 ]
 
@@ -4503,6 +4503,17 @@ dependencies = [
  "arrow-schema",
  "schemars 0.8.22",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "prisena-ocf"
+version = "0.1.0"
+dependencies = [
+ "arrow-array",
+ "arrow-avro",
+ "arrow-schema",
+ "prisena-json",
  "serde_json",
 ]
 
