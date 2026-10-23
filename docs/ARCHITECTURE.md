@@ -566,8 +566,15 @@ It shares a Metadata/Data/total syscall ticket account across view clones while
 keeping memory leases through last Bytes/Arrow/error aliases. The original input
 and current Job are borrowed per read; scope identity alone keeps no naked
 Session metadata/FD alive. Legacy Open CaptureRuntime accounting still uses the
-same loop and its original precedence. No new store/runtime, source opening,
-namespace verification, task/activity fence or native row adoption is supplied.
+same loop and its original precedence. No new store/runtime or source opening
+is supplied. The optional ADR-0201 layer adds P-funded Required verification on
+the same verifier, one original-input CAS slot for shared temporary FD headroom,
+and register-before-schedule activity. Synchronous stop closes new work; unique
+wait/final tokens require actual cleanup, settled tickets and current Required
+verification. It does not replace Runtime join or actual terminal account-zero.
+Safe aliases retain original payment after source quiescence. Native Session
+admission, pre-provider context/Preview policy and table-provider/row adoption
+remain required; native mechanism tests grant none of that authority.
 
 The frontend validates the complete frame and header bounds before Arrow
 decoding. A body view whose backing offset is not aligned to eight bytes is

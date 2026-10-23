@@ -41,6 +41,15 @@ pub mod session_admission;
 pub mod session_store;
 pub mod tabular_frame;
 
+/// Existing public leaf types for in-crate Host/Worker probes. No Job/source
+/// authority constructor or default application surface is added.
+#[cfg(feature = "test-support")]
+pub mod table_source_test_support {
+    pub use crate::local_table::capture_with_native_listing_observer;
+    pub use bytes::Bytes;
+    pub use prisena_capture::{CaptureLimits, CaptureRuntime, ResourceDelta};
+}
+
 /// Load what a Worker process can no longer reach once it is confined
 /// (ADR-0167): with the remote transport, the system's TLS trust roots. The
 /// Worker calls this before it enters its profile.

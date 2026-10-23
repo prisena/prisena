@@ -190,6 +190,9 @@ pub(crate) fn working_control_bytes(
         .ok_or(FundingError::ControlStorage)
 }
 impl QueryPlanningOwner {
+    pub(crate) fn shares_owner(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
     /// Use the actual scan Session's TaskContext before metadata/source work.
     /// No production P ceiling is chosen here; caller policy must prove it.
     pub fn admit(context: &TaskContext, total_bytes: usize) -> Result<Self> {

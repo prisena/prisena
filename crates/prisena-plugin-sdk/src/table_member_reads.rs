@@ -1,8 +1,8 @@
 //! Optional current-Query funding and classified delivery over the held-FD loop.
 //!
-//! This is not source/Session admission, a namespace verification or a drain
-//! primitive. The caller supplies the current Job on every read and retains its
-//! separate pre-planning/final source fences. No Open Job/deadline is stored.
+//! The caller supplies the current Job on every read/Required verification.
+//! Source activities register before scheduling and drain independently of safe
+//! output aliases. No Open Job/deadline or naked input owner is stored.
 //! Planning and execution views share one I/O account and the original P/W
 //! subdivisions; no new CaptureRuntime, pool reservation or descriptor is made.
 //! Synchronous reads belong on the caller's existing blocking source task.
@@ -19,6 +19,13 @@ use std::fmt;
 use std::ops::Range;
 use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex, MutexGuard};
+use tokio::sync::Notify;
+
+#[path = "table_read_activity.rs"]
+mod activity;
+#[path = "table_required_verification.rs"]
+mod verification;
+pub use activity::{ClosingTableReads, QuiescentTableReads, TableActivity, VerifiedTableFence};
 
 // Selected Rust 1.98.1 macOS64 std Mutex's OnceBox<pthread_mutex_t>. Initialize
 // serially before publishing the Arc, so only one native candidate is needed.
@@ -62,6 +69,8 @@ pub enum TableReadRefusal {
     ScratchLimit,
     Platform,
     FailureProfile,
+    Closed,
+    VerificationBusy,
 }
 impl TableReadRefusal {
     fn message(self) -> &'static str {
@@ -79,6 +88,8 @@ impl TableReadRefusal {
             Self::ScratchLimit => "Table read storage exceeds callback scratch limit",
             Self::Platform => "Funded table reads require the checked macOS64 profile",
             Self::FailureProfile => "Source failure exceeds the closed table read profile",
+            Self::Closed => "Query table source registration is closed",
+            Self::VerificationBusy => "Held table input temporary descriptors are in use",
         }
     }
 }
@@ -163,6 +174,38 @@ struct SourceFailureOwner {
     cause: SourceCause,
     _lease: ReadLease,
 }
+fn own_failure(
+    shared: &Shared,
+    payment: &mut Option<ReadLease>,
+    cause: SourceCause,
+) -> TableReadError {
+    let Some(lease) = payment.take() else {
+        shared.account().fault = true;
+        return TableReadError::refused(TableReadRefusal::Accounting);
+    };
+    let error = TableReadError(ErrorValue::Source(Arc::new(SourceFailureOwner {
+        cause,
+        _lease: lease,
+    })));
+    shared.remember(&error);
+    error
+}
+fn own_adapter_failure(
+    shared: &Shared,
+    payment: &mut Option<ReadLease>,
+    failure: AdapterFailure,
+) -> TableReadError {
+    // Both held reads and Required verification use this exact closed profile.
+    // Arbitrary diagnostics/callback errors need their own original owner.
+    if failure.diagnostic.is_some()
+        || failure.code.capacity() > 96
+        || failure.subject.capacity() > 96
+    {
+        shared.account().fault = true;
+        return TableReadError::refused(TableReadRefusal::FailureProfile);
+    }
+    own_failure(shared, payment, SourceCause::Adapter(failure))
+}
 impl fmt::Debug for SourceFailureOwner {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("OriginalTableReadFailure")
@@ -220,6 +263,9 @@ struct Account {
     data: Count,
     fault: bool,
     first_failure: Option<TableReadError>,
+    phase: activity::Phase,
+    active: usize,
+    closing_claimed: bool,
 }
 struct Shared {
     // Identity only: a bare FrozenTableInput owns no outer Session retention
@@ -227,6 +273,8 @@ struct Shared {
     input_identity: u64,
     limits: QueryReadLimits,
     account: Mutex<Account>,
+    closing: Notify,
+    drained: Notify,
     planning: QueryPlanningOwner,
     // Last: source controls/failure payloads drop before their prior payment.
     _lease: PlanningLease,
@@ -240,6 +288,12 @@ impl Shared {
         })
     }
     fn remember(&self, failure: &TableReadError) {
+        // Cooperative successful LIMIT/drain closure is a stop request. Actual
+        // Job/source failures and impossible accounting remain publication
+        // failures; final verification still runs their current gates.
+        if failure.refusal() == Some(TableReadRefusal::Closed) {
+            return;
+        }
         let mut account = self.account();
         if account.first_failure.is_none() {
             account.first_failure = Some(failure.clone());
@@ -305,7 +359,12 @@ impl QueryTableReads {
     /// Selected source/control storage only; excludes existing engine/bootstrap.
     pub fn control_bytes() -> Result<usize, TableReadError> {
         platform()?;
-        checked_add(arc_layout::<Shared>()?, NATIVE_MUTEX_BYTES)
+        if std::mem::size_of::<Notify>() != 40 {
+            return Err(TableReadError::refused(TableReadRefusal::Platform));
+        }
+        // Account + both Tokio1.53.1 Notify internal std Mutexes; initialize
+        // serially before Arc publication, exactly as the funded SourceDrain.
+        checked_add(arc_layout::<Shared>()?, 3 * NATIVE_MUTEX_BYTES)
     }
     /// Full overlapping callback source buffer/owner and one original error.
     /// A returned error can retain this error grant beyond the read/stream.
@@ -326,6 +385,8 @@ impl QueryTableReads {
             input_identity: input.identity,
             limits,
             account: Mutex::new(Account::default()),
+            closing: Notify::new(),
+            drained: Notify::new(),
             planning,
             _lease: lease,
         };
@@ -336,6 +397,8 @@ impl QueryTableReads {
                 .lock()
                 .map_err(|_| TableReadError::refused(TableReadRefusal::Accounting))?,
         );
+        shared.closing.notify_waiters();
+        shared.drained.notify_waiters();
         Ok(Self(Arc::new(shared)))
     }
     pub fn planning(&self) -> PlanningTableReads {
@@ -372,6 +435,9 @@ impl QueryTableReads {
     /// First original cause, sharing its original funded storage.
     pub fn first_failure(&self) -> Option<TableReadError> {
         self.0.account().first_failure.clone()
+    }
+    pub(crate) fn shares_planning(&self, planning: &QueryPlanningOwner) -> bool {
+        self.0.planning.shares_owner(planning)
     }
 }
 impl PlanningTableReads {
@@ -466,8 +532,11 @@ fn read_member<'a>(
     if input.identity != scope.0.input_identity {
         return Err(TableReadError::refused(TableReadRefusal::DifferentInput));
     }
-    let mut policy = QueryPolicy::new(&scope.0, funding, class, &range, scratch_bytes, job)?;
-    input.read_scoped(id, range, input.limits.max_read_bytes, &mut policy)
+    let _activity = scope.register_activity()?;
+    (|| {
+        let mut policy = QueryPolicy::new(&scope.0, funding, class, &range, scratch_bytes, job)?;
+        input.read_scoped(id, range, input.limits.max_read_bytes, &mut policy)
+    })()
 }
 struct QueryPolicy<'a> {
     shared: &'a Shared,
@@ -513,18 +582,6 @@ impl<'a> QueryPolicy<'a> {
             read_hook: None,
         })
     }
-    fn original(&mut self, cause: SourceCause) -> TableReadError {
-        let Some(lease) = self.failure_lease.take() else {
-            self.shared.account().fault = true;
-            return TableReadError::refused(TableReadRefusal::Accounting);
-        };
-        let error = TableReadError(ErrorValue::Source(Arc::new(SourceFailureOwner {
-            cause,
-            _lease: lease,
-        })));
-        self.shared.remember(&error);
-        error
-    }
     fn source_gate(
         &mut self,
         input: &FrozenTableInput,
@@ -548,21 +605,12 @@ impl<'a> ReadPolicy for QueryPolicy<'a> {
         })
     }
     fn source_failure(&mut self, failure: AdapterFailure) -> TableReadError {
-        // Only the closed SDK/Job calls above reach this conversion. Arbitrary
-        // diagnostic/user callback failures are not accepted as free storage.
-        if failure.diagnostic.is_some()
-            || failure.code.capacity() > 96
-            || failure.subject.capacity() > 96
-        {
-            self.shared.account().fault = true;
-            return TableReadError::refused(TableReadRefusal::FailureProfile);
-        }
-        self.original(SourceCause::Adapter(failure))
+        own_adapter_failure(self.shared, &mut self.failure_lease, failure)
     }
     fn io_failure(&mut self, error: std::io::Error) -> TableReadError {
         // Actual LocalSourceReader's FileExt read/Seek errors are fixed OS/error
         // forms, not an arbitrary caller-allocated dynamic Error implementation.
-        self.original(SourceCause::Io(error))
+        own_failure(self.shared, &mut self.failure_lease, SourceCause::Io(error))
     }
     fn check(
         &mut self,
@@ -570,11 +618,17 @@ impl<'a> ReadPolicy for QueryPolicy<'a> {
         index: usize,
         phase: ReadPhase,
     ) -> Result<(), TableReadError> {
-        if self.shared.account().fault {
+        if matches!(phase, ReadPhase::Attempt) {
+            activity::check(self.shared, activity::Phase::Open)?;
+        } else if self.shared.account().fault {
             return Err(TableReadError::refused(TableReadRefusal::Accounting));
         }
+        // Closing prevents new requests. An already-dispatched read still
+        // settles and runs its real Job/witness completion gate before the
+        // cooperative stop is returned to its producer.
         self.source_gate(input, index, phase)
-            .map_err(|error| self.source_failure(error))
+            .map_err(|error| self.source_failure(error))?;
+        activity::check(self.shared, activity::Phase::Open)
     }
     fn reserve(&mut self, length: usize) -> Result<ReadLease, TableReadError> {
         self.funding.reserve(buffer_storage(length)?)

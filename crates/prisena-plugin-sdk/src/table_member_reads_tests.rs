@@ -1,9 +1,9 @@
 //! Real held descriptors + real P/W pools. Job/short-syscall hooks are explicitly
-//! scripted; real public Job authority/expiry acceptance belongs to later native
-//! integration. No test constructor expands the production Job/source surface.
+//! scripted. Public Job/native descriptor tests are separate in the Worker's
+//! existing Host harness; these hooks grant no credential-expiry authority.
 use super::super::{Check, SourceAccess, TableInputCapture, TableInputLimits, failure};
 use super::*;
-use crate::blocking_source::{BlockingBatches, funded_blocking_batch_source};
+use crate::blocking_source::{BlockingBatches, funded_table_blocking_batch_source};
 use crate::local_source::LocalSource;
 use datafusion::arrow::array::{ArrayRef, UInt8Array};
 use datafusion::arrow::buffer::{Buffer, ScalarBuffer};
@@ -27,6 +27,9 @@ use std::io::Read;
 use std::mem::size_of;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+
+#[path = "table_source_fence_tests.rs"]
+mod source_fences;
 
 struct Fixture {
     root: PathBuf,
@@ -239,6 +242,14 @@ fn prior_state_layout_and_eager_native_lock_are_paid_at_exact_boundary() {
                 "independent actual requested Layouts"
             );
             assert_eq!(measured.peak, control);
+            eprintln!(
+                "funded table source controls: Shared={} Arc={} native={} requested={} peak={}",
+                size_of::<Shared>(),
+                arc_layout::<Shared>().unwrap(),
+                3 * NATIVE_MUTEX_BYTES,
+                measured.requested,
+                measured.peak
+            );
             assert!(matches!(planning.reserve(1), Err(FundingError::Capacity)));
             let (_, reuse) = crate::funding_test_alloc::measure(|| {
                 let clone = reads.clone();
@@ -763,10 +774,11 @@ async fn actual_funded_execute_keeps_raw_bytes_and_arrow_aliases_after_producer_
     let observe = outside_raw.clone();
     let inner = reads.clone();
     let factory_input = input.clone();
-    let source = funded_blocking_batch_source(
+    let source = funded_table_blocking_batch_source(
         schema,
         w,
         planning.clone(),
+        reads.clone(),
         move |_, _, working| -> EngineResult<BlockingBatches> {
             let execution = inner.execution(working.clone()).unwrap();
             let raw = scripted(
@@ -826,6 +838,15 @@ async fn actual_funded_execute_keeps_raw_bytes_and_arrow_aliases_after_producer_
     drop(batch);
     assert!(stream.next().await.is_none());
     drain.close_and_wait().await.unwrap();
+    let final_fence = reads
+        .close()
+        .unwrap()
+        .wait()
+        .await
+        .unwrap()
+        .verify_final_inner(&input, JobGate::Scripted(&mut |_| Ok(())))
+        .unwrap();
+    assert!(final_fence.matches_input(&input));
     assert_eq!(reads.snapshot().data_delivered, 4);
     assert_eq!(capture.progress().metadata_source_read_bytes, 0);
     assert_eq!(fixture.opens.load(Ordering::Acquire), 1);

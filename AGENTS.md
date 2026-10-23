@@ -120,6 +120,11 @@ build contracts; consult the ledger when reviewing that migration.
   feature, when changing provider routing or owned physical handoffs.
   Application dependencies and Delta metadata-only capabilities are unchanged;
   these trusted-fixture hooks grant no production row authority.
+- **Query-funded table sources (ADR-0200/0201):** read the Query funding/source
+  section of `docs/PLUGINS.md` before changing Required verification, original
+  P/W ownership, input-wide temporary FD limits or source activity/final fences.
+  Source quiescence is separate from value last-Drop and actual Job account-zero;
+  these SDK mechanisms grant no native table-provider/row authority.
 - DataFusion is pinned at `55.1.0` (Parquet/Arrow `59.3.0`); the root
   `Cargo.lock` fixes the exact resolved graph — do not replace it with a local
   path or Git revision without an explicit dependency-policy decision. The

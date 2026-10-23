@@ -919,7 +919,7 @@ or mark this goal complete while a required native gate remains outstanding.
   replacements; the corrected 12-test suite pins reviewed registry identities
   and both locks. Corrected 977e8738 actual cohort reruns pass 46/52/62 leaf
   and 61/62 consumer artifacts; independent Spec recheck confirms P2 resolved.
-  Final publication documentation review remains pending. The
+  Both final independent publication reviews report 0 remaining findings. The
   typed public failure keeps its original cause and guards together; raw Arrow
   aliases require the success or failure token plus caller container owners.
 - Domain raw checks and fixture provenance stay in the excluded consumer.
@@ -934,3 +934,35 @@ or mark this goal complete while a required native gate remains outstanding.
   [scoped acceptance](research/complete-ocf-admission-acceptance-20261023.md)
   binds exact source/build/fixture/binary identities and explicitly excludes
   native Complete/provider/table-row adoption from this regression.
+
+- P5's Complete OCF prerequisite merged in [#710](https://github.com/prisena/prisena/pull/710)
+  as `22d6b47bfd625d4030bac8b1fc28a5873b3935e9`; its tree equals final reviewed
+  `edbf6d9d`. This does not change the planned Iceberg P5/P6 row states.
+
+### P4d-2b — funded Required source/activity fences (in verification)
+
+- Begin from merged #709 and rebase onto verified #710 without changing any
+  of the 12 tested implementation files. ADR-0201 records one original-input
+  CAS slot and P-funded Required verification using the legacy verifier, actual
+  current-Job request/completion gates and no second runtime/FD allowance.
+- Move-only activity registers before queueing; the opt-in funded table source
+  shares the existing producer. Idempotent synchronous stop is separate from
+  joining. Unique wait/final tokens fence late reads, actual task cleanup,
+  in-flight tickets and source failures. Safe aliases may remain paid after
+  source quiescence but must release before the real Job account terminal.
+- Final pre-rebase selected checks pass SDK112, strict SDK/test-support and
+  selected Worker; full selected Worker52 passed/16 preexisting ignored. Four
+  real submitted-Job probes include source cancel/release, original local/Worker
+  account zero and actual NativeAccess listing concurrency/cleanup. Original
+  root+member2 has checkpoint peak5 then2; four extra FDs remain the conservative
+  policy, not a claim that four were observed. Independent P and legacy attempts
+  perform no second listing while busy; complete/error/panic release the slot.
+- Exact source-owned Shared216+Arc16+three native64-byte boxes=424 is observed;
+  one-less prior P refuses before constructors. Listing scratch retains the
+  existing separate conservative64KiB DIR policy. Preserved RED includes real
+  post-stop completion-gate race and escaped receipts correctly fencing actual
+  terminal accounts; fixes preserve every previous assertion.
+- Rebased full workspace/selection checks, independent review and affected
+  fresh native acceptance remain pending. No production Session retention or
+  pre-provider context, Preview resource policy, metadata/DV/provider/normalizer
+  or Delta/Iceberg row capability is supplied. Those remain required.
