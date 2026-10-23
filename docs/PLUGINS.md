@@ -226,6 +226,20 @@ Ancient dates require explicit proleptic Gregorian evidence, wall-time
 timestamps require a known writer timezone, and out-of-range/inexact values
 fail explicitly. Index/Bloom extents remain separate from decoded evidence.
 
+The shared OCF leaf also has an explicit `complete-records` path under
+[ADR-0199](decisions/0199-admit-complete-ocf-records-through-a-neutral-guarded-path.md).
+It validates the entire immutable body through the same checked reader, all
+writer columns and actual EOF, under the named neutral acyclic/nullable family
+and one current prior-admission control. `complete-native-deflate` separately
+selects an exact audited backend/cohort; merely selecting Avro codecs grants no
+Complete policy. Its source/artifact gates and finite profile are owned by
+[the leaf guide](../crates/prisena-ocf/README.md). Success or owning failure must
+outlive every retained raw Arrow alias; callbacks pay their own copies/domain
+constructors/errors. A later official parser needs fresh admission. Current
+Avro/native behavior stays on its existing path; Iceberg semantics/provider and
+native table rows remain separate required work. Selected-source acceptance is
+tracked in [the table plan](TABLE_FORMAT_PLUGIN_PLAN.md).
+
 The Avro adapter retains the `prisena-avro` public surface, whose existing
 framing/schema/checked-record implementation is shared through shell-free
 `prisena-ocf` ([ADR-0196](decisions/0196-share-bounded-ocf-reader.md)). The neutral

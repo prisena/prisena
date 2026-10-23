@@ -1,0 +1,154 @@
+{
+  "source_repository": "https://github.com/apache/iceberg-rust",
+  "source_revision": "5b82ab99aeaf50bf4f5b3b776ac9cd6380a5f3e3",
+  "source_license": "Apache-2.0",
+  "current_Rust_writer_output": false,
+  "source_or_parser_authority": false,
+  "records": [
+    {
+      "record": "PROVENANCE.json",
+      "evidence": {
+        "purpose": "trusted test-derived NEW fixtures; not original codec acceptance or current official Rust writer output",
+        "fixtures": [
+          {
+            "original": "https://github.com/apache/iceberg-rust/blob/5b82ab99aeaf50bf4f5b3b776ac9cd6380a5f3e3/crates/iceberg/testdata/manifests_lists/manifest-list-v2-1.avro",
+            "original_sha256": "efa8557a8ce4a8f46fb380f047243befafc15bdcd0708274c64a990f81b7a16a",
+            "output": "manifest-list-v2-1-repacked-null.avro",
+            "new_sha256": "1507c3f1297d08205e04b46e338f9f45e3fae14b82a9d70cb3c43c3918622641",
+            "new_bytes": 4245,
+            "log": "trusted_repack originalCodec=deflate originalBytes=4247 newBytes=4245 blocks=1 declaredRows=1 inflatedBytes=104; no complete-record claim\n",
+            "changed": "codec header to null and new uncompressed block framing; all other metadata/writer schema and sync retained",
+            "complete_proof": false
+          },
+          {
+            "original": "https://github.com/apache/iceberg-rust/blob/5b82ab99aeaf50bf4f5b3b776ac9cd6380a5f3e3/crates/iceberg/testdata/manifests_lists/manifest-list-v2-2.avro",
+            "original_sha256": "e47535fa0b0645a26df31d4712ad210d41dbdc626ea01e8a1281a41436fc30a0",
+            "output": "manifest-list-v2-2-repacked-null.avro",
+            "new_sha256": "05888b566ae744c9ec74aa68b4d0633b3b0b2949e6df21fa2a8a11d116975310",
+            "new_bytes": 4216,
+            "log": "trusted_repack originalCodec=deflate originalBytes=4218 newBytes=4216 blocks=1 declaredRows=1 inflatedBytes=105; no complete-record claim\n",
+            "changed": "codec header to null and new uncompressed block framing; all other metadata/writer schema and sync retained",
+            "complete_proof": false
+          },
+          {
+            "original": "https://github.com/apache/iceberg-rust/blob/5b82ab99aeaf50bf4f5b3b776ac9cd6380a5f3e3/crates/iceberg/testdata/manifests/pyiceberg-v2-data.avro",
+            "original_sha256": "0021ce1fd0e4485b4657678d9ee581a631a2896a5e78f19c9082abdfc1468297",
+            "output": "pyiceberg-v2-data-repacked-null.avro",
+            "new_sha256": "7f154be78accb1577104e04b18542ef1c7d7d69be6cd4e8e6828fff93f87b145",
+            "new_bytes": 4838,
+            "log": "trusted_repack originalCodec=deflate originalBytes=4787 newBytes=4838 blocks=2 declaredRows=2 inflatedBytes=302; no complete-record claim\n",
+            "changed": "codec header to null and new uncompressed block framing; all other metadata/writer schema and sync retained",
+            "complete_proof": false
+          }
+        ]
+      }
+    },
+    {
+      "record": "MUTATIONS.json",
+      "evidence": [
+        {
+          "path": "pyiceberg-v2-data-null-duplicate.avro",
+          "sha256": "5c4a1f86559e81bfc5c2342f2f46d4916aa5873f1bc61649c7d788c2f74d665c",
+          "original_sha256": "7f154be78accb1577104e04b18542ef1c7d7d69be6cd4e8e6828fff93f87b145",
+          "mutation": "row0.data_file.column_sizes[1].key",
+          "byte_interval": [
+            4578,
+            4579
+          ],
+          "new_hex": "02",
+          "purpose": "negative pre-normalization all-record gate, not official writer output"
+        },
+        {
+          "path": "pyiceberg-v2-data-null-negative.avro",
+          "sha256": "a1f3a271d6a7e5a946e82fca612de073986b6e8bcad21dd77212ef17b22d1e17",
+          "original_sha256": "7f154be78accb1577104e04b18542ef1c7d7d69be6cd4e8e6828fff93f87b145",
+          "mutation": "row0.data_file.column_sizes[0].value",
+          "byte_interval": [
+            4577,
+            4578
+          ],
+          "new_hex": "01",
+          "purpose": "negative pre-normalization all-record gate, not official writer output"
+        },
+        {
+          "path": "pyiceberg-v2-data-null-unknown.avro",
+          "sha256": "e1f7898e220b23c8025de53fe4c9013710dd507c3e0c493e99b3c2c8be850d85",
+          "original_sha256": "7f154be78accb1577104e04b18542ef1c7d7d69be6cd4e8e6828fff93f87b145",
+          "mutation": "row0.data_file.column_sizes[2].key",
+          "byte_interval": [
+            4580,
+            4581
+          ],
+          "new_hex": "08",
+          "purpose": "negative pre-normalization all-record gate, not official writer output"
+        },
+        {
+          "path": "pyiceberg-v2-data-null-utf8.avro",
+          "sha256": "9b529dffd30467e58aaadc26230309ee99370ea79ad7a3d3ad3a4e7cd9280f83",
+          "original_sha256": "7f154be78accb1577104e04b18542ef1c7d7d69be6cd4e8e6828fff93f87b145",
+          "mutation": "row0.data_file.lower_bounds[1].value",
+          "byte_interval": [
+            4622,
+            4625
+          ],
+          "new_hex": "04ff30",
+          "purpose": "negative pre-normalization all-record gate, not official writer output"
+        }
+      ]
+    },
+    {
+      "record": "ORIGINAL-COMPRESSED.json",
+      "evidence": [
+        {
+          "source": "https://github.com/apache/iceberg-rust/blob/5b82ab99aeaf50bf4f5b3b776ac9cd6380a5f3e3/crates/iceberg/testdata/manifests_lists/manifest-list-v2-1.avro",
+          "copy": "original-manifest-list-v2-1.avro",
+          "sha256": "efa8557a8ce4a8f46fb380f047243befafc15bdcd0708274c64a990f81b7a16a",
+          "unchanged": true
+        },
+        {
+          "source": "https://github.com/apache/iceberg-rust/blob/5b82ab99aeaf50bf4f5b3b776ac9cd6380a5f3e3/crates/iceberg/testdata/manifests_lists/manifest-list-v2-2.avro",
+          "copy": "original-manifest-list-v2-2.avro",
+          "sha256": "e47535fa0b0645a26df31d4712ad210d41dbdc626ea01e8a1281a41436fc30a0",
+          "unchanged": true
+        },
+        {
+          "source": "https://github.com/apache/iceberg-rust/blob/5b82ab99aeaf50bf4f5b3b776ac9cd6380a5f3e3/crates/iceberg/testdata/manifests/pyiceberg-v2-data.avro",
+          "copy": "original-pyiceberg-v2-data.avro",
+          "sha256": "0021ce1fd0e4485b4657678d9ee581a631a2896a5e78f19c9082abdfc1468297",
+          "unchanged": true
+        }
+      ]
+    },
+    {
+      "record": "PROPER-DEFLATE.json",
+      "evidence": {
+        "original": "original-pyiceberg-v2-data.avro",
+        "original_sha256": "0021ce1fd0e4485b4657678d9ee581a631a2896a5e78f19c9082abdfc1468297",
+        "new": "new-proper-deflate-pyiceberg-v2-data.avro",
+        "new_sha256": "c9a9f175fbe8c6f856907a2b03d5508a42d70d6e30c4dd064215b5ceb97b6a49",
+        "new_bytes": 4781,
+        "header_unchanged": true,
+        "purpose": "trusted test-derived proper-Deflate fixture; not original PyIceberg codec acceptance or current official Rust writer output",
+        "zlib": "1.2.11",
+        "blocks": [
+          {
+            "declared_records": 1,
+            "observed_decoded": 151,
+            "original_stored": 125,
+            "original_unused_tail": "45c81a",
+            "new_stored": 122,
+            "note": "strict prepass observes unused tail; original rejected by this profile"
+          },
+          {
+            "declared_records": 1,
+            "observed_decoded": 151,
+            "original_stored": 123,
+            "original_unused_tail": "4c891a",
+            "new_stored": 120,
+            "note": "strict prepass observes unused tail; original rejected by this profile"
+          }
+        ]
+      }
+    }
+  ]
+}

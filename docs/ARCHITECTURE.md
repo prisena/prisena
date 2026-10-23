@@ -196,6 +196,20 @@ Revision before and after source reads and rendering. Details are ephemeral;
 they add no Session cache or Query-pool loan. Positions, stored statistics and
 bitmap populations do not claim row mapping, membership or usable indexes.
 
+The optional neutral OCF Complete path
+([ADR-0199](decisions/0199-admit-complete-ocf-records-through-a-neutral-guarded-path.md))
+adds prior header/schema/constructor/codec admission and all-column EOF over
+one immutable Arc. It shares existing capture and checked-reader machinery;
+current Avro callers retain their path. Original current permits accompany the
+success token or guarded failure through raw Arrow aliases, including errors
+after partial delivery. Typed causes cannot be detached from their guards.
+Its explicit native Deflate profile requires the actual source/artifact/backend
+cohort gate; compile-time codec availability alone supplies no admission.
+Callbacks and later official normalizers pay their own constructors and preserve
+raw information they need. This prerequisite owns no Session/Job, source grant,
+scheduler or table capability. The leaf guide and table plan separate selected
+code from completed source/native acceptance.
+
 The local Avro OCF adapter uses `prisena-avro` for bounded Header/schema/Block
 capture and checked rows through the shared `prisena-ocf` implementation
 ([ADR-0196](decisions/0196-share-bounded-ocf-reader.md)). The same inventoried
@@ -220,8 +234,9 @@ uses it for writer-schema JSON under its existing capture ceilings. The caller
 owns exact input bytes, later tree storage and semantic expansion; lexical
 success proves neither a format schema nor an OCF record payload. Delta uses
 it before JSON action, embedded schema and statistics construction, then
-performs its own bounded semantic replay. Iceberg adoption, manifest/list
-full-record admission and table row execution remain separate stages. Existing
+performs its own bounded semantic replay. The optional neutral Complete path is a separate full-record prerequisite;
+official Iceberg manifest/list normalization, adoption and table row execution
+remain separate stages. Existing
 checked-reader sources and format dependency isolation remain unchanged.
 
 The Parquet leaf retains raw Page-header inspection and field recording in

@@ -1,4 +1,5 @@
 use crate::{AvroOpenBudget, AvroSchemaNode, reserve_one, schema};
+use prisena_json::JsonStats;
 use std::io::{Read, Seek, SeekFrom};
 use std::mem::size_of;
 
@@ -60,7 +61,83 @@ impl AvroInspection {
     }
 }
 
-struct Capture<'a, R> {
+// Private complete-capture consumer seam. Existing public inspect delegates
+// through its original checkpoint and no-op permits; no public wrapper is added.
+pub(crate) trait CaptureAdmission {
+    type HeaderPermit;
+    type SchemaPermit;
+    fn checkpoint(&mut self) -> Result<(), String>;
+    fn before_header(
+        &mut self,
+        file_size: u64,
+        budget: &AvroOpenBudget,
+    ) -> Result<Self::HeaderPermit, String>;
+    fn before_schema(
+        &mut self,
+        input: SchemaInput<'_>,
+        stats: JsonStats,
+        budget: &AvroOpenBudget,
+    ) -> Result<Self::SchemaPermit, String>;
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct SchemaInput<'a> {
+    pub writer_schema: &'a str,
+    #[cfg(feature = "complete-records")]
+    pub compression: &'a str,
+    #[cfg(feature = "complete-records")]
+    pub metadata: &'a [AvroMetadata],
+    #[cfg(feature = "complete-records")]
+    pub blocks: &'a [AvroBlock],
+    #[cfg(feature = "complete-records")]
+    pub declared_rows: u64,
+}
+
+pub(crate) struct AdmittedInspection<H, S> {
+    pub inspection: AvroInspection,
+    pub header_permit: H,
+    pub schema_permit: S,
+}
+
+struct LegacyControl<'a> {
+    checkpoint: &'a mut dyn FnMut() -> Result<(), String>,
+}
+impl CaptureAdmission for LegacyControl<'_> {
+    type HeaderPermit = ();
+    type SchemaPermit = ();
+    fn checkpoint(&mut self) -> Result<(), String> {
+        (self.checkpoint)()
+    }
+    fn before_header(&mut self, _: u64, _: &AvroOpenBudget) -> Result<(), String> {
+        Ok(())
+    }
+    fn before_schema(
+        &mut self,
+        _: SchemaInput<'_>,
+        _: JsonStats,
+        _: &AvroOpenBudget,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy)]
+enum CaptureOrder {
+    LegacySchemaFirst,
+    #[cfg(feature = "complete-records")]
+    FramingFirst,
+}
+impl CaptureOrder {
+    fn framing_first(self) -> bool {
+        match self {
+            Self::LegacySchemaFirst => false,
+            #[cfg(feature = "complete-records")]
+            Self::FramingFirst => true,
+        }
+    }
+}
+
+struct Capture<'a, R, C> {
     reader: &'a mut R,
     file_size: u64,
     position: u64,
@@ -68,12 +145,12 @@ struct Capture<'a, R> {
     header: Vec<u8>,
     in_header: bool,
     budget: &'a AvroOpenBudget,
-    checkpoint: &'a mut dyn FnMut() -> Result<(), String>,
+    control: &'a mut C,
 }
 
-impl<R: Read + Seek> Capture<'_, R> {
+impl<R: Read + Seek, C: CaptureAdmission> Capture<'_, R, C> {
     fn bytes(&mut self, length: usize) -> Result<Vec<u8>, String> {
-        (self.checkpoint)()?;
+        self.control.checkpoint()?;
         let length_u64 = u64::try_from(length).map_err(|_| "Avro read length overflow")?;
         checked_end(self.position, length_u64, self.file_size)?;
         let total = self
@@ -96,7 +173,7 @@ impl<R: Read + Seek> Capture<'_, R> {
         out.resize(length, 0);
         let mut at = 0;
         while at < length {
-            (self.checkpoint)()?;
+            self.control.checkpoint()?;
             let end = length.min(at + 64 * 1024);
             let n = self
                 .reader
@@ -144,7 +221,7 @@ impl<R: Read + Seek> Capture<'_, R> {
     }
 
     fn skip(&mut self, length: u64) -> Result<(), String> {
-        (self.checkpoint)()?;
+        self.control.checkpoint()?;
         let end = checked_end(self.position, length, self.file_size)?;
         self.reader
             .seek(SeekFrom::Start(end))
@@ -170,8 +247,46 @@ pub fn inspect<R: Read + Seek>(
     budget: &AvroOpenBudget,
     checkpoint: &mut dyn FnMut() -> Result<(), String>,
 ) -> Result<AvroInspection, String> {
+    let mut control = LegacyControl { checkpoint };
+    inspect_inner(
+        reader,
+        file_size,
+        budget,
+        &mut control,
+        CaptureOrder::LegacySchemaFirst,
+    )
+    .map(|captured| {
+        let _ = (captured.header_permit, captured.schema_permit);
+        captured.inspection
+    })
+}
+
+#[cfg(feature = "complete-records")]
+pub(crate) fn inspect_admitted<R: Read + Seek, C: CaptureAdmission>(
+    reader: &mut R,
+    file_size: u64,
+    budget: &AvroOpenBudget,
+    control: &mut C,
+) -> Result<AdmittedInspection<C::HeaderPermit, C::SchemaPermit>, String> {
+    inspect_inner(
+        reader,
+        file_size,
+        budget,
+        control,
+        CaptureOrder::FramingFirst,
+    )
+}
+
+fn inspect_inner<R: Read + Seek, C: CaptureAdmission>(
+    reader: &mut R,
+    file_size: u64,
+    budget: &AvroOpenBudget,
+    control: &mut C,
+    order: CaptureOrder,
+) -> Result<AdmittedInspection<C::HeaderPermit, C::SchemaPermit>, String> {
     budget.validate()?;
-    checkpoint()?;
+    control.checkpoint()?;
+    let header_permit = control.before_header(file_size, budget)?;
     reader
         .seek(SeekFrom::Start(0))
         .map_err(|e| format!("Cannot seek Avro Header: {e}"))?;
@@ -183,7 +298,7 @@ pub fn inspect<R: Read + Seek>(
         header: Vec::new(),
         in_header: true,
         budget,
-        checkpoint,
+        control,
     };
     if c.bytes(4)? != b"Obj\x01" {
         return Err("Source is not an Avro Object Container File (Obj\\x01 magic required)".into());
@@ -273,11 +388,6 @@ pub fn inspect<R: Read + Seek>(
     let writer_schema = std::str::from_utf8(&writer_schema.value)
         .map_err(|_| "Avro writer schema is not UTF-8")?
         .to_owned();
-    let schema_budget = AvroOpenBudget {
-        max_retained_bytes: budget.max_retained_bytes - base_retained,
-        ..budget.clone()
-    };
-    let schema = schema::capture(&writer_schema, &schema_budget, c.checkpoint)?;
     let mut result = AvroInspection {
         file_size,
         total_rows: 0,
@@ -286,14 +396,60 @@ pub fn inspect<R: Read + Seek>(
         sync,
         metadata,
         writer_schema,
-        schema,
+        schema: Vec::new(),
         blocks: Vec::new(),
         source_bytes: 0,
         header_data: std::mem::take(&mut c.header),
     };
+    if order.framing_first() {
+        check_retained(&result, budget)?;
+        capture_blocks(&mut c, &mut result, budget)?;
+    }
+    let schema_retained_limit = match order {
+        CaptureOrder::LegacySchemaFirst => budget.max_retained_bytes - base_retained,
+        #[cfg(feature = "complete-records")]
+        CaptureOrder::FramingFirst => budget
+            .max_retained_bytes
+            .checked_sub(result.retained_bytes())
+            .ok_or("Avro capture exceeds the retained byte budget")?,
+    };
+    let schema_budget = AvroOpenBudget {
+        max_retained_bytes: schema_retained_limit,
+        ..budget.clone()
+    };
+    let input = SchemaInput {
+        writer_schema: &result.writer_schema,
+        #[cfg(feature = "complete-records")]
+        compression: &result.compression,
+        #[cfg(feature = "complete-records")]
+        metadata: &result.metadata,
+        #[cfg(feature = "complete-records")]
+        blocks: &result.blocks,
+        #[cfg(feature = "complete-records")]
+        declared_rows: result.total_rows,
+    };
+    let (schema, schema_permit) = schema::capture_admitted(input, &schema_budget, c.control)?;
+    result.schema = schema;
     check_retained(&result, budget)?;
-    while c.position < file_size {
-        (c.checkpoint)()?;
+    if matches!(order, CaptureOrder::LegacySchemaFirst) {
+        capture_blocks(&mut c, &mut result, budget)?;
+    }
+    result.source_bytes = c.source_bytes;
+    c.control.checkpoint()?;
+    Ok(AdmittedInspection {
+        inspection: result,
+        header_permit,
+        schema_permit,
+    })
+}
+
+fn capture_blocks<R: Read + Seek, C: CaptureAdmission>(
+    c: &mut Capture<'_, R, C>,
+    result: &mut AvroInspection,
+    budget: &AvroOpenBudget,
+) -> Result<(), String> {
+    while c.position < c.file_size {
+        c.control.checkpoint()?;
         if result.blocks.len() >= budget.max_blocks {
             return Err("Avro Data Block count exceeds the Block budget".into());
         }
@@ -314,10 +470,10 @@ pub fn inspect<R: Read + Seek>(
             return Err("Avro stored Data Block length exceeds its budget".into());
         }
         let payload_offset = c.position;
-        let sync_offset = checked_end(payload_offset, stored_bytes, file_size)?;
-        checked_end(sync_offset, 16, file_size)?;
+        let sync_offset = checked_end(payload_offset, stored_bytes, c.file_size)?;
+        checked_end(sync_offset, 16, c.file_size)?;
         c.skip(stored_bytes)?;
-        if c.bytes(16)?.as_slice() != sync {
+        if c.bytes(16)?.as_slice() != result.sync {
             return Err("Avro Data Block sync marker does not match the Header".into());
         }
         let projected = result
@@ -337,11 +493,9 @@ pub fn inspect<R: Read + Seek>(
             sync_offset,
             record_count,
         });
-        check_retained(&result, budget)?;
+        check_retained(result, budget)?;
     }
-    result.source_bytes = c.source_bytes;
-    (c.checkpoint)()?;
-    Ok(result)
+    Ok(())
 }
 
 fn check_retained(result: &AvroInspection, budget: &AvroOpenBudget) -> Result<(), String> {
