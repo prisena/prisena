@@ -546,3 +546,206 @@ async fn direct_funded_source_rejects_changed_resources_before_factory_or_new_w(
     assert_eq!(pool.reserved(), 0);
     assert_eq!(foreign_pool.reserved(), 0);
 }
+
+#[cfg(all(target_os = "macos", target_pointer_width = "64"))]
+#[tokio::test]
+async fn actual_funded_arrow_column_and_slice_keep_the_original_lease_until_last_buffer_alias() {
+    use crate::query_funding::WorkingLease;
+    use datafusion::arrow::array::{ArrayRef, Int64Array};
+    use datafusion::arrow::buffer::{Buffer, ScalarBuffer};
+    use std::alloc::Layout;
+
+    #[derive(Debug)]
+    struct RegisteredPool {
+        actual: GreedyMemoryPool,
+        registrations: AtomicUsize,
+    }
+    impl fmt::Display for RegisteredPool {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("funded-arrow-alias-pool")
+        }
+    }
+    impl MemoryPool for RegisteredPool {
+        fn name(&self) -> &str {
+            "funded-arrow-alias-pool"
+        }
+        fn register(&self, consumer: &MemoryConsumer) {
+            self.actual.register(consumer);
+            self.registrations.fetch_add(1, Ordering::AcqRel);
+        }
+        fn unregister(&self, consumer: &MemoryConsumer) {
+            self.actual.unregister(consumer);
+            self.registrations.fetch_sub(1, Ordering::AcqRel);
+        }
+        fn grow(&self, reservation: &MemoryReservation, bytes: usize) {
+            self.actual.grow(reservation, bytes);
+        }
+        fn shrink(&self, reservation: &MemoryReservation, bytes: usize) {
+            self.actual.shrink(reservation, bytes);
+        }
+        fn try_grow(&self, reservation: &MemoryReservation, bytes: usize) -> Result<()> {
+            self.actual.try_grow(reservation, bytes)
+        }
+        fn reserved(&self) -> usize {
+            self.actual.reserved()
+        }
+    }
+    struct LeasedAlignedBuffer {
+        aligned: Buffer,
+        dropped: Arc<AtomicBool>,
+        // Arrow's backing Bytes owner, rather than a parallel batch registry,
+        // keeps this original logical lease and its P/W until final buffer Drop.
+        _lease: WorkingLease,
+    }
+    impl AsRef<[u8]> for LeasedAlignedBuffer {
+        fn as_ref(&self) -> &[u8] {
+            self.aligned.as_slice()
+        }
+    }
+    impl Drop for LeasedAlignedBuffer {
+        fn drop(&mut self) {
+            self.dropped.store(true, Ordering::Release);
+        }
+    }
+
+    let p = 4 * 1024 * 1024;
+    let w = 8 * 1024 * 1024;
+    let pool = Arc::new(RegisteredPool {
+        actual: GreedyMemoryPool::new(p + w),
+        registrations: AtomicUsize::new(0),
+    });
+    let actual: Arc<dyn MemoryPool> = pool.clone();
+    let runtime = RuntimeEnvBuilder::new()
+        .with_memory_pool(actual)
+        .build_arc()
+        .unwrap();
+    let weak_runtime = Arc::downgrade(&runtime);
+    let current =
+        SessionContext::new_with_config_rt(SessionConfig::new().with_batch_size(2), runtime);
+    let planning = QueryPlanningOwner::admit(&current.task_ctx(), p).unwrap();
+    let dropped = Arc::new(AtomicBool::new(false));
+    let observed = Arc::clone(&dropped);
+    // The schema is the existing caller-owned metadata fixture. This case tests
+    // alias ownership, not a complete Arrow/schema allocator-admission profile.
+    let metadata = schema();
+    let fields = Arc::clone(&metadata);
+    let source = funded_blocking_batch_source(metadata, w, planning.clone(), move |_, _, owner| {
+        // Pay the value Vec, two Arrow internal Bytes Arc controls, the custom
+        // bytes::Owned owner, its Arc<bytes::Bytes>, array+later slice Arcs, the
+        // batch's one column slot and the producer iterator before constructors.
+        // Arrow59.3 Bytes has ptr+len+Deallocation (<=6 usize words), optionally
+        // its pool Mutex field; no pool claim/lock is performed by this path.
+        let arrow_bytes_upper =
+            arc_layout::<([usize; 6], Mutex<Option<Arc<dyn MemoryPool>>>)>().unwrap();
+        let custom_owner = Layout::new::<AtomicUsize>()
+            .extend(Layout::new::<LeasedAlignedBuffer>())
+            .unwrap()
+            .0
+            .pad_to_align()
+            .size();
+        let bytes = 2 * std::mem::size_of::<i64>()
+            + 2 * arrow_bytes_upper
+            + custom_owner
+            + arc_layout::<bytes::Bytes>().unwrap()
+            + 2 * arc_layout::<Int64Array>().unwrap()
+            + std::mem::size_of::<ArrayRef>()
+            + std::mem::size_of::<std::iter::Once<Result<RecordBatch>>>();
+        let lease = owner
+            .reserve(bytes)
+            .map_err(FundingError::execution_error)?;
+        let aligned = Buffer::from_vec(vec![11_i64, 22_i64]);
+        let address = aligned.as_ptr();
+        let owned = bytes::Bytes::from_owner(LeasedAlignedBuffer {
+            aligned,
+            dropped: Arc::clone(&observed),
+            _lease: lease,
+        });
+        let buffer = Buffer::from(owned);
+        assert_eq!(
+            buffer.as_ptr(),
+            address,
+            "ownership handoff preserves aligned storage without a copy"
+        );
+        let column: ArrayRef = Arc::new(Int64Array::new(ScalarBuffer::new(buffer, 0, 2), None));
+        let batch = RecordBatch::try_new(Arc::clone(&fields), vec![column])?;
+        Ok(Box::new(std::iter::once(Ok(batch))))
+    })
+    .unwrap();
+
+    let drain = source.drain.clone();
+    let mut stream = source.execute(current.task_ctx());
+    let batch = stream.next().await.unwrap().unwrap();
+    let column = Arc::clone(batch.column(0));
+    let clone = Arc::clone(&column);
+    let slice = column.slice(1, 1);
+    let last = Arc::clone(&slice);
+    drop(batch);
+    assert!(
+        stream.next().await.is_none(),
+        "the actual producer reaches EOF"
+    );
+    drain.close_and_wait().await.unwrap();
+    drop(stream);
+    drop(source);
+    drop(drain);
+    drop(planning);
+    drop(current);
+    assert!(
+        weak_runtime.upgrade().is_none(),
+        "no external context/runtime owner funds the aliases"
+    );
+    assert_eq!(
+        column
+            .as_any()
+            .downcast_ref::<Int64Array>()
+            .unwrap()
+            .values()
+            .as_ref(),
+        &[11, 22]
+    );
+    assert_eq!(
+        slice
+            .as_any()
+            .downcast_ref::<Int64Array>()
+            .unwrap()
+            .values()
+            .as_ref(),
+        &[22]
+    );
+    assert_eq!(pool.reserved(), p + w);
+    assert_eq!(pool.registrations.load(Ordering::Acquire), 2);
+    assert!(!dropped.load(Ordering::Acquire));
+    drop(column);
+    assert_eq!(
+        clone
+            .as_any()
+            .downcast_ref::<Int64Array>()
+            .unwrap()
+            .values()
+            .as_ref(),
+        &[11, 22]
+    );
+    assert_eq!(pool.reserved(), p + w);
+    assert_eq!(pool.registrations.load(Ordering::Acquire), 2);
+    assert!(!dropped.load(Ordering::Acquire));
+    drop(clone);
+    assert_eq!(
+        pool.reserved(),
+        p + w,
+        "the sliced buffer alone retains both charges"
+    );
+    assert_eq!(pool.registrations.load(Ordering::Acquire), 2);
+    assert!(!dropped.load(Ordering::Acquire));
+    drop(slice);
+    assert_eq!(
+        last.as_any().downcast_ref::<Int64Array>().unwrap().value(0),
+        22
+    );
+    assert_eq!(pool.reserved(), p + w);
+    assert_eq!(pool.registrations.load(Ordering::Acquire), 2);
+    assert!(!dropped.load(Ordering::Acquire));
+    drop(last);
+    assert!(dropped.load(Ordering::Acquire));
+    assert_eq!(pool.reserved(), 0);
+    assert_eq!(pool.registrations.load(Ordering::Acquire), 0);
+}
