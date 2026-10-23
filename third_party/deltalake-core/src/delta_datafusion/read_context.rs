@@ -72,6 +72,14 @@ impl Debug for DeltaFileSource {
     }
 }
 
+/// One actual queued/running metadata producer. Register BEFORE scheduling;
+/// its Drop runs only after that closure's iterator/engine/channel cleanup.
+/// An awaiting future or engine facade is not this owner.
+pub trait DeltaMetadataActivity: Debug + Send + 'static {
+    /// Check the same current caller before/after a bounded replay unit.
+    fn checkpoint(&self) -> Result<()>;
+}
+
 /// One operation's non-serializable source, memory and cooperative lifetime.
 ///
 /// Methods receive the actual frozen Session for each scan. Implementations
@@ -89,6 +97,12 @@ impl Debug for DeltaFileSource {
 pub trait DeltaReadContext: Debug + Send + Sync + 'static {
     /// Check cancellation, deadline and source revocation before a handoff.
     fn checkpoint(&self) -> Result<()>;
+    /// Optional owner for the actual metadata replay closure. Existing callers
+    /// retain their behavior. Reconciled typed seeds require Some and never
+    /// queue work if registration fails. Implementations prepay any Box first.
+    fn metadata_activity(&self) -> Result<Option<Box<dyn DeltaMetadataActivity>>> {
+        Ok(None)
+    }
     /// Validate the actual execution context before any child starts work.
     ///
     /// Sources bound to planning-time resources override this to require the

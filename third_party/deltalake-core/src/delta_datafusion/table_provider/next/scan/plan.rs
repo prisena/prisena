@@ -277,11 +277,19 @@ impl KernelScanPlan {
 
         // At this point we should only have supported predicates, but we decide where
         // when can handle them (kernel scan and/or parquet scan)
-        let (kernel_predicate, parquet_predicate) = process_filters(filters, table_config, config)?;
+        let (kernel_predicate, parquet_predicate) = if snapshot.reconciled_no_stats() {
+            // The admitted profile has no mapping. Preserve complete logical
+            // predicates as row residuals while every file-skipping term is off.
+            (None, conjunction(filters.iter().cloned()))
+        } else {
+            process_filters(filters, table_config, config)?
+        };
 
         // if some dedicated file skipping predicate is supplied,
         // we do not push the scan filters into the kernel scan.
-        let scan_predicate = if let Some(sp) = skipping_predicate {
+        let scan_predicate = if snapshot.reconciled_no_stats() {
+            None
+        } else if let Some(sp) = skipping_predicate {
             let (scan_predicate, _) = process_filters(&sp, table_config, config)?;
             if scan_predicate.is_none() {
                 debug!(

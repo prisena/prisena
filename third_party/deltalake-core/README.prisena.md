@@ -5,8 +5,25 @@ archive. Only the independent checks/ workspace selects its read-context patch.
 [ADR-0194](../../docs/decisions/0194-inventory-delta-provider-read-context-source.md)
 records its original source policy;
 [ADR-0195](../../docs/decisions/0195-admit-owned-checked-data-handoff.md)
-adds the excluded custom FileSource and owned-buffer handoff. It is excluded from the application workspace and changes neither the root
+adds the excluded custom FileSource and owned-buffer handoff.
+[ADR-0207](../../docs/decisions/0207-import-reconciled-delta-seed-through-official-core.md)
+adds a process-only typed reconciled-seed import and NoStats policy. The source
+is excluded from the application workspace and changes neither the root
 Cargo.toml/Cargo.lock nor Delta's current metadata-only plugin capabilities.
+
+## Main-based verification status
+
+Candidate 90e3cd563cf19bd984d986ec0cbf40d6d5e46eec is based directly on merged
+main b6f56ed890edc79480663b98258ef1c342bcbd26. All 21 source/harness/inventory
+files equal final private a141d808. At clean99f539a5 on this actual parent,
+fresh default43 /checked-data72 tests (zero ignored), both strict modes, source/
+cohort, harness and16-source format gates pass with equal pre/post in all nine
+rounds; the full main-to-head diff check passes. Independent Standards and Spec
+reviews at 3b954a9b each report 0 actionable findings. Publication remains pending.
+Historical results below remain separate. B1 uses existing merged SDK/Delta APIs; pending runtime/
+source-closure and actual-context work is not its implementation prerequisite.
+The [proof record](../../docs/research/delta-typed-seed-proof-20261024.md)
+separates the main-based candidate, historical runs and native adoption gates.
 
 ## Source identity
 
@@ -19,11 +36,10 @@ Cargo.toml/Cargo.lock nor Delta's current metadata-only plugin capabilities.
   published file retain their original bytes. The complete archive includes
   its own checkpoint fixtures, 1,557 Parquet files and a ZIP; these are
   upstream source inventory, not new application fixtures or build assets.
-- source-inventory.json records every original/current file hash and the one
-  added API module. read-context.patch is the exact seven-file modification
-  plus that new module. verify-source.py checks the archive, full regular
-  file set, fixed patch surface, manifests and exact diff without network
-  access, extraction, source changes or compilation.
+- source-inventory.json records every original/current file hash. The exact
+  read-context.patch covers 14 patched and 2 added source files. verify-source.py
+  checks the archive, full regular file set, fixed patch surface, manifests
+  and exact diff without network access, extraction, changes or compilation.
 
 The snapshot retains the upstream Apache-2.0 license. Independent checks reuse
 the separately inventoried P1 fixture subset through its public test helper.
@@ -113,40 +129,115 @@ and preallocated; it grants no descriptor, current-Query production funding,
 checked metadata/DV constructor or native Delta row authority. No vendor core
 patch or root dependency policy changes in this slice.
 
+## Typed reconciled seed and NoStats proof
+
+`Snapshot::try_from_reconciled_no_dv` accepts the genuine root, fixed Version,
+selected LogSegment, Protocol, Metadata and complete active Add inventory,
+plus an original caller-owned ReconciledSnapshotControl. Official configuration
+decodes the original schemaString once, validates protocol/schema/partitions
+and constructs canonical scan rows. Real table ID, optional createdTime,
+configuration, paths, partition values and raw stats remain source values.
+Existing kernel internal-api constructors are sufficient; no synthetic commit,
+trusted Snapshot serde, random metadata, default Engine/runtime or kernel fork
+is used. Core checks representation/coherence; completeness of admitted replay
+is the caller's assertion, not proof conferred by a mutable public DTO.
+
+The finite import profile permits 128 active Adds, 129 recipe slots, 32 KiB
+schemaString, 512 fields, 8 MiB declared strings and 16,384 map entries. It
+refuses DV, mapping, row tracking and unadmitted paths. The process-only route
+cannot escape through serde/update or replay on a missing seed. NoStats retains
+raw stats but disables their materialization, dedicated/runtime file pruning
+and exact COUNT shortcuts. All logical predicates remain Inexact, with the
+complete residual before a limit and actual DeltaScanExec execution. Official
+schema/partition evaluation still allocates and performs JSON-related work.
+
+Required typed metadata work registers its DeltaMetadataActivity before
+evaluator/channel construction and queueing. The actual queued/running replay
+closure owns it through iterator, engine, sender and temporary cleanup. Before-
+queue and running metadata-hook failures preserve the original concrete owning
+DataFusion error through a narrow carrier; legacy general conversion is unchanged.
+Two real RED/GREEN regressions prove the original type/identity and a 4096-byte
+split from the same prior allowance survive until error last Drop.
+
+The finite trusted-fixture caller prepays 96 MiB on its actual Session pool
+before fresh inputs and retains that original owner through schema, Arrow,
+plans and errors. Input-dimension callbacks describe constructor scope, not a
+production multiplier or RSS bound. Nested public Arc/schema/Arrow/error aliases
+must retain the original owner to their actual last Drop; source quiescence,
+runtime join and account zero remain distinct. Physical data uses the existing
+trusted-fixture read context; this import grants no native decoder authority.
+
+Historical source c0bfc520 on merged #714 b6f56ed8: default 42 and checked-data 71 tests
+pass, both all-target strict modes and source/cohort/format gates pass. Eleven
+typed cases include real stock/leaf/typed nonempty inventories and rows,
+Add/Remove/re-add, checkpoints/tail, nullable evolution, null/empty/literal-null
+partitions, wrong stats, filters before limits and queued/running cleanup.
+Independent absolute oracles corrected an earlier generated Add-envelope bug
+that allowed an empty stock/typed comparison. A separate wider URI fixture is
+core-only evidence; it changes no leaf/native double-percent/path policy.
+All 21 source/harness/inventory files were byte-identical after private rebase
+onto local-context 9f684e81 as 0f5d6833. Independent Spec review then found a
+promised multipart proof missing. Source 10352527 adds one real test: rewrite the
+immutable classic checkpoint into two actual parts, omit earlier JSON history,
+apply a genuine Version 11 Remove tail, assert both stock and leaf recipes, and
+compare complete literal physical rows against the typed route. A missing part
+refuses. Direct physical reads establish the fixture's two zeros/values 1..9,
+so removing one zero leaves 0..9; initial version-number assumptions failed and
+were corrected from that independent source oracle, not pairwise equality.
+No production source, archive/inventory/patch, registry package or native policy
+changed. On the composed local-context base, default 43 and checked-data 72,
+both strict modes, source/cohort/format/diff all pass with source pre/post equal.
+Final independent Standards and Spec rechecks of 9d22a0c2 each report 0 remaining.
+ADR-0207 accepts this finite excluded mechanism. Those 43/72 results belong to
+private 10352527 on 9f684e81; the current main-based verification above is a
+separate executed run. The
+[source-bound record](../../docs/research/delta-typed-seed-proof-20261024.md)
+retains exact identities, corrections and adoption gates.
+
 ## Independent checks and remaining authority
 
 checks/Cargo.toml selects this core only through its local source patch. Its
 lock preserves 433 other P1 registry identities, adds one local harness and
-26 exact package identities already in the application lock. Three enumerated
+28 exact package identities already in the application lock. The only new
+local dependencies in this slice are prisena-delta (explicit checkpoints) and
+prisena-json. All previous registry identities and dependency edges remain; the
+JSON dev-only serde_json edge omission has an exact check. Three enumerated
 feature-edge additions come from the optional SDK dependency; verify-cohort.py
 checks the complete allowlist, sources/checksums and baseline dependency edges. DataFusion stays 55.1.0,
 Arrow/Parquet 59.3.0 and object_store 0.13.2. The kernel 0.28.1 and default
 engine 0.28.0 remain the exact published registry packages. The excluded
 workspace requires Rust 1.95; it does not change Prisena's application floor.
 
-Run from the repository root:
+Run from the repository root. These gates pass on main-based99f539a5 as recorded
+above; source changes still require fresh verification:
 
     python3 third_party/deltalake-core/verify-source.py
     python3 third_party/deltalake-core/checks/verify-cohort.py
-    cargo test --manifest-path third_party/deltalake-core/checks/Cargo.toml --lib --locked --offline -j 2
-    cargo test --manifest-path third_party/deltalake-core/checks/Cargo.toml --features checked-data --lib --locked --offline -j 2
-    cargo fmt --manifest-path third_party/deltalake-core/checks/Cargo.toml -- --check
-    cargo clippy --manifest-path third_party/deltalake-core/checks/Cargo.toml --all-targets --locked --offline -j 2 -- -D warnings
-    cargo clippy --manifest-path third_party/deltalake-core/checks/Cargo.toml --features checked-data --all-targets --locked --offline -j 2 -- -D warnings
+    cargo +1.98.1 test --manifest-path third_party/deltalake-core/checks/Cargo.toml --lib --locked --offline -j 1
+    cargo +1.98.1 test --manifest-path third_party/deltalake-core/checks/Cargo.toml --features checked-data --lib --locked --offline -j 1
+    cargo +1.98.1 fmt --manifest-path third_party/deltalake-core/checks/Cargo.toml -- --check
+    cargo +1.98.1 clippy --manifest-path third_party/deltalake-core/checks/Cargo.toml --all-targets --locked --offline -j 1 -- -D warnings
+    cargo +1.98.1 clippy --manifest-path third_party/deltalake-core/checks/Cargo.toml --features checked-data --all-targets --locked --offline -j 1 -- -D warnings
 
 
-Check the eight changed/new source files without reformatting immutable
-upstream children:
+Check all 16 inventoried changed/new Rust sources without reformatting immutable
+upstream children (derive the list from the source inventory):
 
-    rustfmt --edition 2024 --check --config skip_children=true \
-      third_party/deltalake-core/src/delta_datafusion/mod.rs \
-      third_party/deltalake-core/src/delta_datafusion/read_context.rs \
-      third_party/deltalake-core/src/delta_datafusion/table_provider.rs \
-      third_party/deltalake-core/src/delta_datafusion/table_provider/next/mod.rs \
-      third_party/deltalake-core/src/delta_datafusion/table_provider/next/scan/exec.rs \
-      third_party/deltalake-core/src/delta_datafusion/table_provider/next/scan/mod.rs \
-      third_party/deltalake-core/src/delta_datafusion/table_provider/next/scan/replay.rs \
-      third_party/deltalake-core/src/delta_datafusion/table_provider/next/scan/runtime_filter.rs
+```python
+import json, subprocess
+from pathlib import Path
+root = Path("third_party/deltalake-core")
+inventory = json.loads((root / "source-inventory.json").read_text())
+paths = [str(root / path) for path, hashes in inventory.items()
+         if path.endswith(".rs") and hashes["upstream"] != hashes["checked"]]
+subprocess.run(["rustfmt", "+1.98.1", "--edition", "2024", "--check",
+                "--config", "skip_children=true", *paths], check=True)
+```
+
+The Delta leaf's checkpoint API remains optional. Native Delta enables it;
+isolated leaf tests explicitly select `checkpoints` as the
+[leaf guide](../../crates/prisena-delta/README.md) requires. A unified harness
+build does not replace that feature-mode check.
 
 The independent manifest uses ordinary Cargo profiles and its own target/.
 Its source and cohort verifiers are separate gates. At clean implementation
@@ -158,8 +249,12 @@ linker also reports its large __eh_frame warning, and proc-macro-error2 2.0.1
 has a future-incompatibility notice. These are disclosed separately from the
 strict Clippy gate for the harness; no global lint suppression is selected.
 
-The captured/range proofs do not supply the production descriptor-backed profile,
-complete checked JSON/checkpoint engine, DV framing/Roaring/mask preflight,
-finite descriptor-backed closure or whole-Query producer-drain proof.
-Those are later P4 admission and native Preview/SQL gates. The current app
-continues to expose Delta metadata only; Iceberg and P4–P8 remain required.
+The captured/range and typed-seed proofs do not supply the production
+descriptor-backed profile, complete constructor/physical payment, DV framing/
+Roaring/mask admission or whole-Query source/drain acceptance. The typed import
+provides an alternative to a second complete metadata replay Engine only after
+private native replay/source admission; it grants no authority by itself.
+Application dependency/MSRV policy, actual Preview/Query resource binding,
+production finite budgets, fixed-cache bootstrap policy and confined/native row
+acceptance remain gates. Current Delta remains metadata-only; Iceberg and
+remaining P4–P8 work are required.

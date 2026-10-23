@@ -59,6 +59,10 @@ pub use stream::*;
 
 mod iterators;
 mod log_data;
+mod reconciled;
+pub use reconciled::{
+    ReconciledSnapshotControl, ReconciledSnapshotLayout, ReconciledSnapshotReservation,
+};
 mod scan;
 mod serde;
 mod stats_projection;
@@ -198,6 +202,7 @@ pub struct Snapshot {
     pub(crate) inner: Arc<KernelSnapshot>,
     /// Optional materialized replay state owned by this snapshot.
     materialized_files: Option<Arc<MaterializedFiles>>,
+    reconciled: Option<Arc<reconciled::ReconciledAdmission>>,
 }
 
 impl Snapshot {
@@ -234,6 +239,7 @@ impl Snapshot {
         Ok(Self {
             inner: snapshot,
             materialized_files: None,
+            reconciled: None,
         })
     }
 
@@ -255,12 +261,13 @@ impl Snapshot {
 
     /// Create a [`ScanBuilder`] borrowing this snapshot to configure a read of the table.
     pub fn scan_builder(&self) -> ScanBuilder {
-        ScanBuilder::new(self.inner.clone())
+        ScanBuilder::new(self.inner.clone()).with_reconciled_profile(self.reconciled_no_stats())
     }
 
     /// Consume this snapshot and create a [`ScanBuilder`] that owns the underlying state.
     pub fn into_scan_builder(self) -> ScanBuilder {
-        ScanBuilder::new(self.inner)
+        let skip_stats = self.reconciled_no_stats();
+        ScanBuilder::new(self.inner).with_reconciled_profile(skip_stats)
     }
 
     /// Update the snapshot to the given version
@@ -269,6 +276,11 @@ impl Snapshot {
         engine: Arc<dyn Engine>,
         target_version: Option<Version>,
     ) -> DeltaResult<Arc<Self>> {
+        if self.reconciled_no_stats() {
+            return Err(DeltaTableError::Generic(
+                "A reconciled fixed-Version seed cannot be updated".into(),
+            ));
+        }
         let current_version = self.version();
         if let Some(version) = target_version {
             if version < current_version {
@@ -302,6 +314,7 @@ impl Snapshot {
         let snapshot = Arc::new(Self {
             inner: snapshot,
             materialized_files: None,
+            reconciled: None,
         });
         if snapshot.version() as u64 == current_version {
             // `target_version` was `None`, but there were no new commits.
@@ -866,6 +879,7 @@ impl Snapshot {
         Self {
             inner: self.inner.clone(),
             materialized_files,
+            reconciled: self.reconciled.clone(),
         }
     }
 
@@ -1514,6 +1528,7 @@ mod tests {
                 Self {
                     inner: snapshot,
                     materialized_files: None,
+                    reconciled: None,
                 },
                 log_store,
             ))

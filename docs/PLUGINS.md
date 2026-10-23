@@ -133,6 +133,21 @@ No permanent Open Job context/deadline is retained. Retained projections do
 no I/O; later source operations must use their own Job runtime and verify the
 frozen required members. These input facilities alone do not admit row scans.
 
+The inventoried excluded core also has a process-only typed reconciled-seed
+route under [ADR-0207](decisions/0207-import-reconciled-delta-seed-through-official-core.md).
+It imports genuine fixed-Version protocol/metadata and the complete active Add
+inventory through official schema/configuration construction, with NoDV and
+NoStats execution. Predicates retain full residuals before limits; actual
+metadata queue activity and original owning errors retain the caller's scope.
+The [source guide](../third_party/deltalake-core/README.prisena.md) and
+[finite proof](research/delta-typed-seed-proof-20261024.md) distinguish historical
+verification from the main-based99f539a5 gates (43/72, both strict modes and
+source/cohort/format pass). This independent
+source mechanism uses existing merged APIs; separate pending runtime/source-
+closure and actual-context work supplies no authority here. Production
+constructor/physical P/W, application dependency adoption and native rows remain
+required. The application Delta plugin remains metadata-only.
+
 P3a local native acceptance and exact tested source/executable hashes are
 recorded in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) and its
 [native record](research/delta-json-native-acceptance-20261022.md). This is

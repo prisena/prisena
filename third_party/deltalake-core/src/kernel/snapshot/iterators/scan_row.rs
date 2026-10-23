@@ -142,6 +142,22 @@ pub(crate) fn parse_stats_column_with_schema(
     )
 }
 
+#[cfg(feature = "datafusion")]
+pub(crate) fn parse_partitions_without_stats(
+    sn: &KernelSnapshot,
+    batch: &RecordBatch,
+) -> DeltaResult<RecordBatch> {
+    let partitions_schema = sn.partitions_schema()?;
+    parse_stats_column_impl(
+        batch,
+        Arc::new(StructType::try_new([])?),
+        None,
+        partitions_schema.as_ref(),
+        sn.table_configuration().column_mapping_mode(),
+        &FileStatsMaterialization::without_stats(),
+    )
+}
+
 fn parse_stats_column_impl(
     batch: &RecordBatch,
     stats_schema: KernelSchemaRef,

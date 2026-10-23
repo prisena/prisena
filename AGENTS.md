@@ -112,12 +112,15 @@ build contracts; consult the ledger when reviewing that migration.
   `orc-source:check` / `avro-source:check` and each independent locked `checks/`
   harness when changing their checked APIs or leaf handoffs. Only the admitted
   synchronous paths have application authority; the source guides state limits.
-- **Delta provider source proof (ADR-0194/0195):** the complete inventoried
+- **Delta provider source proof (ADR-0194/0195/0207):** the complete inventoried
   deltalake-core 1.1.2 snapshot is selected only by its independent
   third_party/deltalake-core/checks workspace. Read its
   [source guide](third_party/deltalake-core/README.prisena.md) and run its
   source/cohort/locked harness gates, including the optional checked-data
-  feature, when changing provider routing or owned physical handoffs.
+  feature, when changing provider routing, typed reconciled-seed import,
+  NoStats policy, metadata activity or owned physical handoffs. The typed seed
+  is process-only and requires complete caller admission and original payment;
+  its finite fixture allowance is not a production constructor bound.
   Application dependencies and Delta metadata-only capabilities are unchanged;
   these trusted-fixture hooks grant no production row authority.
 - **Query-funded table sources (ADR-0200–0203):** read the Query funding/source

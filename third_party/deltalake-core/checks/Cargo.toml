@@ -32,6 +32,7 @@ serde_json = "1"
 tokio = { version = "=1.53.1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 url = "2"
 prisena-delta-plugin-route-spike = { path = "../../../spikes/delta-plugin-reintroduction" }
+prisena-delta = { path = "../../../crates/prisena-delta", features = ["checkpoints"] }
 
 prisena-plugin-sdk = { path = "../../../crates/prisena-plugin-sdk", optional = true }
 prisena-parquet-admission = { path = "../../../crates/prisena-parquet-admission", features = ["physical"], optional = true }

@@ -3149,6 +3149,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "prisena-delta"
+version = "0.1.0"
+dependencies = [
+ "arrow-array",
+ "arrow-schema",
+ "parquet",
+ "prisena-json",
+ "prisena-parquet-admission",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "prisena-delta-plugin-route-spike"
 version = "0.0.0"
 dependencies = [
@@ -3192,6 +3205,7 @@ dependencies = [
  "futures",
  "object_store",
  "parquet",
+ "prisena-delta",
  "prisena-delta-plugin-route-spike",
  "prisena-parquet-admission",
  "prisena-plugin-sdk",
@@ -3233,6 +3247,10 @@ dependencies = [
  "tonic",
  "zeroize",
 ]
+
+[[package]]
+name = "prisena-json"
+version = "0.1.0"
 
 [[package]]
 name = "prisena-model"

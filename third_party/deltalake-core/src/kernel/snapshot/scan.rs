@@ -20,6 +20,17 @@ use super::stats_projection::{FileStatsMaterialization, StatsProjection, StatsSo
 use crate::kernel::{ReceiverStreamBuilder, scan_row_in_eval};
 use crate::{DeltaResult, DeltaTableError};
 
+#[cfg(feature = "datafusion")]
+fn owned_metadata_failure(error: datafusion::error::DataFusionError) -> DeltaTableError {
+    // The existing general From<DataFusionError> stringifies non-storage
+    // failures. A new activity may own original P/W/error payloads: preserve the
+    // concrete source and its last-Drop credit instead of formatting it away.
+    // The conforming caller prepays this one error box before invoking the hook.
+    DeltaTableError::GenericError {
+        source: Box::new(error),
+    }
+}
+
 /// A boxed, `Send`able stream of [`ScanMetadata`] results produced while scanning a snapshot.
 pub type SendableScanMetadataStream = Pin<Box<dyn Stream<Item = DeltaResult<ScanMetadata>> + Send>>;
 
@@ -30,6 +41,7 @@ pub struct ScanBuilder {
     schema: Option<SchemaRef>,
     predicate: Option<PredicateRef>,
     stats_materialization: Option<FileStatsMaterialization>,
+    process_only: bool,
 }
 
 impl ScanBuilder {
@@ -40,7 +52,16 @@ impl ScanBuilder {
             schema: None,
             predicate: None,
             stats_materialization: None,
+            process_only: false,
         }
+    }
+
+    pub(crate) fn with_reconciled_profile(mut self, process_only: bool) -> Self {
+        self.process_only = process_only;
+        if process_only {
+            self.stats_materialization = Some(FileStatsMaterialization::without_stats());
+        }
+        self
     }
 
     /// Provide [`Schema`] for columns to select from the [`Snapshot`].
@@ -85,7 +106,7 @@ impl ScanBuilder {
     /// Set `false` to remove a prior override. The builder infers statistics materialization and
     /// enables kernel pruning.
     pub fn with_skip_stats(mut self, skip_stats: bool) -> Self {
-        if skip_stats {
+        if self.process_only || skip_stats {
             self.stats_materialization = Some(FileStatsMaterialization::without_stats());
         } else {
             self.stats_materialization = None;
@@ -100,7 +121,11 @@ impl ScanBuilder {
         mut self,
         stats_materialization: FileStatsMaterialization,
     ) -> Self {
-        self.stats_materialization = Some(stats_materialization);
+        self.stats_materialization = Some(if self.process_only {
+            FileStatsMaterialization::without_stats()
+        } else {
+            stats_materialization
+        });
         self
     }
 
@@ -111,6 +136,7 @@ impl ScanBuilder {
             schema,
             predicate,
             stats_materialization,
+            process_only,
         } = self;
 
         let stats_materialization = match stats_materialization {
@@ -124,7 +150,11 @@ impl ScanBuilder {
 
         let inner = build_kernel_scan(snapshot, schema, predicate, Some(&stats_materialization))?;
 
-        Ok(Scan::new(Arc::new(inner), stats_materialization))
+        Ok(Scan::new(
+            Arc::new(inner),
+            stats_materialization,
+            process_only,
+        ))
     }
 
     /// Experimental: Use kernel's all_struct statistics mode (AFFECTS ULP).
@@ -132,7 +162,11 @@ impl ScanBuilder {
     pub fn with_kernel_all_struct_stats(mut self) -> Self {
         // Conceptually: self.kernel_stats = StatsOptions::all_struct();
         // Placeholder implementation - sets appropriate legacy materialization
-        self.stats_materialization = Some(FileStatsMaterialization::query(StatsProjection::Full));
+        self.stats_materialization = Some(if self.process_only {
+            FileStatsMaterialization::without_stats()
+        } else {
+            FileStatsMaterialization::query(StatsProjection::Full)
+        });
         self
     }
 }
@@ -393,6 +427,7 @@ mod tests {
 pub struct Scan {
     inner: Arc<KernelScan>,
     stats_materialization: FileStatsMaterialization,
+    process_only: bool,
 }
 
 impl From<KernelScan> for Scan {
@@ -400,6 +435,7 @@ impl From<KernelScan> for Scan {
         Self::new(
             Arc::new(inner),
             FileStatsMaterialization::compatibility(StatsProjection::full()),
+            false,
         )
     }
 }
@@ -409,15 +445,21 @@ impl From<Arc<KernelScan>> for Scan {
         Self::new(
             inner,
             FileStatsMaterialization::compatibility(StatsProjection::full()),
+            false,
         )
     }
 }
 
 impl Scan {
-    fn new(inner: Arc<KernelScan>, stats_materialization: FileStatsMaterialization) -> Self {
+    fn new(
+        inner: Arc<KernelScan>,
+        stats_materialization: FileStatsMaterialization,
+        process_only: bool,
+    ) -> Self {
         Self {
             inner,
             stats_materialization,
+            process_only,
         }
     }
 
@@ -432,6 +474,14 @@ impl Scan {
     /// The policy is used when converting kernel scan rows into output rows.
     pub(crate) fn stats_materialization(&self) -> &FileStatsMaterialization {
         &self.stats_materialization
+    }
+
+    #[cfg(feature = "datafusion")]
+    pub(crate) fn skips_stats(&self) -> bool {
+        matches!(
+            self.stats_materialization.stats_source_policy(),
+            StatsSourcePolicy::None
+        )
     }
 
     /// The table's root URL. Any relative paths returned from `scan_data` (or in a callback from
@@ -476,6 +526,11 @@ impl Scan {
 
     /// Stream the per-file [`ScanMetadata`] for this scan, driving log replay on `engine`.
     pub fn scan_metadata(&self, engine: Arc<dyn Engine>) -> SendableScanMetadataStream {
+        if self.process_only {
+            return Box::pin(once(ready(Err(DeltaTableError::Generic(
+                "A reconciled scan requires its complete checked owned-seed route".into(),
+            )))));
+        }
         // TODO: which capacity to choose?
         let mut builder = ReceiverStreamBuilder::<ScanMetadata>::new(100);
         let tx = builder.tx();
@@ -495,25 +550,37 @@ impl Scan {
     }
 
     #[cfg(feature = "datafusion")]
-    pub(crate) fn scan_metadata_seeded(
+    pub(crate) fn scan_metadata_seeded_owned(
         &self,
         engine: Arc<dyn Engine>,
         materialized_files: Option<&Arc<MaterializedFiles>>,
+        context: Option<Arc<dyn crate::delta_datafusion::DeltaReadContext>>,
+        required: bool,
     ) -> SendableScanMetadataStream {
-        match materialized_files.and_then(|materialized_files| materialized_files.full_table_seed())
-        {
-            Some(materialized_seed) => {
-                let (existing_version, existing_data, existing_predicate) =
-                    materialized_seed.into_parts();
-                self.scan_metadata_from(
-                    engine,
-                    existing_version,
-                    Box::new(existing_data),
-                    existing_predicate,
-                )
+        let required = required || self.process_only;
+        let seed = materialized_files.and_then(|files| files.full_table_seed());
+        let Some(seed) = seed else {
+            if required {
+                return Box::pin(once(ready(Err(DeltaTableError::Generic(
+                    "Required reconciled seed missing; metadata replay fallback forbidden".into(),
+                )))));
             }
-            None => self.scan_metadata(engine),
+            return self.scan_metadata(engine);
+        };
+        // Registration precedes evaluator/channel construction and scheduling.
+        // Default contexts retain their existing behavior; the process-only
+        // typed route cannot queue even a single task without a real owner.
+        let activity = match context.as_ref().map(|c| c.metadata_activity()).transpose() {
+            Ok(activity) => activity.flatten(),
+            Err(error) => return Box::pin(once(ready(Err(owned_metadata_failure(error))))),
+        };
+        if required && activity.is_none() {
+            return Box::pin(once(ready(Err(DeltaTableError::Generic(
+                "Reconciled seed requires an owned metadata activity".into(),
+            )))));
         }
+        let (version, data, predicate) = seed.into_parts();
+        self.scan_metadata_from_inner(engine, version, Box::new(data), predicate, activity)
     }
 
     /// Stream [`ScanMetadata`] incrementally starting from a previously observed state.
@@ -528,6 +595,31 @@ impl Scan {
         existing_data: Box<T>,
         existing_predicate: Option<PredicateRef>,
     ) -> SendableScanMetadataStream {
+        if self.process_only {
+            return Box::pin(once(ready(Err(DeltaTableError::Generic(
+                "A reconciled scan cannot bypass its original metadata activity".into(),
+            )))));
+        }
+        self.scan_metadata_from_inner(
+            engine,
+            existing_version,
+            existing_data,
+            existing_predicate,
+            #[cfg(feature = "datafusion")]
+            None,
+        )
+    }
+
+    fn scan_metadata_from_inner<T: Iterator<Item = RecordBatch> + Send + 'static>(
+        &self,
+        engine: Arc<dyn Engine>,
+        existing_version: Version,
+        existing_data: Box<T>,
+        existing_predicate: Option<PredicateRef>,
+        #[cfg(feature = "datafusion")] activity: Option<
+            Box<dyn crate::delta_datafusion::DeltaMetadataActivity>,
+        >,
+    ) -> SendableScanMetadataStream {
         let inner = self.inner.clone();
         let snapshot = self.inner.snapshot().clone();
 
@@ -540,37 +632,56 @@ impl Scan {
         let mut builder = ReceiverStreamBuilder::<ScanMetadata>::new(100);
         let tx = builder.tx();
         let scan_inner = move || {
-            let evaluation_error: Rc<RefCell<Option<DeltaTableError>>> =
-                Rc::new(RefCell::new(None));
-            let error_slot = Rc::clone(&evaluation_error);
-            let scan_row_data = existing_data
-                .map(|batch| Box::new(ArrowEngineData::new(batch)) as Box<dyn EngineData>)
-                .map_while(move |batch| match evaluator.evaluate(batch.as_ref()) {
-                    Ok(data) => Some(data),
-                    Err(err) => {
-                        *error_slot.borrow_mut() = Some(err.into());
-                        None
-                    }
-                })
-                .fuse();
+            #[cfg(feature = "datafusion")]
+            let activity_ref = activity.as_deref();
+            // Consume all replay captures inside this FnOnce before dropping
+            // the activity. Queued/running reader/iterator/sender/engine cleanup
+            // therefore precedes the caller's actual activity decrement.
+            let replay = move || {
+                #[cfg(feature = "datafusion")]
+                if let Some(activity) = activity_ref {
+                    activity.checkpoint().map_err(owned_metadata_failure)?;
+                }
+                let evaluation_error: Rc<RefCell<Option<DeltaTableError>>> =
+                    Rc::new(RefCell::new(None));
+                let error_slot = Rc::clone(&evaluation_error);
+                let scan_row_data = existing_data
+                    .map(|batch| Box::new(ArrowEngineData::new(batch)) as Box<dyn EngineData>)
+                    .map_while(move |batch| match evaluator.evaluate(batch.as_ref()) {
+                        Ok(data) => Some(data),
+                        Err(err) => {
+                            *error_slot.borrow_mut() = Some(err.into());
+                            None
+                        }
+                    })
+                    .fuse();
 
-            for res in inner.scan_metadata_from(
-                engine.as_ref(),
-                existing_version,
-                Box::new(scan_row_data),
-                existing_predicate,
-            )? {
+                for res in inner.scan_metadata_from(
+                    engine.as_ref(),
+                    existing_version,
+                    Box::new(scan_row_data),
+                    existing_predicate,
+                )? {
+                    #[cfg(feature = "datafusion")]
+                    if let Some(activity) = activity_ref {
+                        activity.checkpoint().map_err(owned_metadata_failure)?;
+                    }
+                    if let Some(err) = evaluation_error.borrow_mut().take() {
+                        return Err(err);
+                    }
+                    if tx.blocking_send(Ok(res?)).is_err() {
+                        break;
+                    }
+                }
                 if let Some(err) = evaluation_error.borrow_mut().take() {
                     return Err(err);
                 }
-                if tx.blocking_send(Ok(res?)).is_err() {
-                    break;
-                }
-            }
-            if let Some(err) = evaluation_error.borrow_mut().take() {
-                return Err(err);
-            }
-            Ok(())
+                Ok(())
+            };
+            let result = replay();
+            #[cfg(feature = "datafusion")]
+            drop(activity);
+            result
         };
 
         builder.spawn_blocking(scan_inner);

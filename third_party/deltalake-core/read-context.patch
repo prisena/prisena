@@ -1,18 +1,20 @@
 --- a/src/delta_datafusion/mod.rs
 +++ b/src/delta_datafusion/mod.rs
-@@ -99,7 +99,9 @@
+@@ -99,7 +99,11 @@
  mod session;
  pub use session::SessionFallbackPolicy;
  pub(crate) use session::{SessionResolveContext, resolve_session_state};
 +mod read_context;
  mod table_provider;
-+pub use read_context::{DeltaFileSource, DeltaFileSourceRequest, DeltaReadContext};
++pub use read_context::{
++    DeltaFileSource, DeltaFileSourceRequest, DeltaMetadataActivity, DeltaReadContext,
++};
  pub(crate) mod utils;
  
  impl From<DeltaTableError> for DataFusionError {
 --- a/src/delta_datafusion/read_context.rs
 +++ b/src/delta_datafusion/read_context.rs
-@@ -0,0 +1,293 @@
+@@ -0,0 +1,307 @@
 +//! Caller-owned checked read implementations for the Delta provider.
 +//! This seam is not itself a parser, budget, source authority or executor.
 +use crate::kernel::DeletionVectorDescriptor;
@@ -87,6 +89,14 @@
 +    }
 +}
 +
++/// One actual queued/running metadata producer. Register BEFORE scheduling;
++/// its Drop runs only after that closure's iterator/engine/channel cleanup.
++/// An awaiting future or engine facade is not this owner.
++pub trait DeltaMetadataActivity: Debug + Send + 'static {
++    /// Check the same current caller before/after a bounded replay unit.
++    fn checkpoint(&self) -> Result<()>;
++}
++
 +/// One operation's non-serializable source, memory and cooperative lifetime.
 +///
 +/// Methods receive the actual frozen Session for each scan. Implementations
@@ -104,6 +114,12 @@
 +pub trait DeltaReadContext: Debug + Send + Sync + 'static {
 +    /// Check cancellation, deadline and source revocation before a handoff.
 +    fn checkpoint(&self) -> Result<()>;
++    /// Optional owner for the actual metadata replay closure. Existing callers
++    /// retain their behavior. Reconciled typed seeds require Some and never
++    /// queue work if registration fails. Implementations prepay any Box first.
++    fn metadata_activity(&self) -> Result<Option<Box<dyn DeltaMetadataActivity>>> {
++        Ok(None)
++    }
 +    /// Validate the actual execution context before any child starts work.
 +    ///
 +    /// Sources bound to planning-time resources override this to require the
@@ -389,16 +405,24 @@
  }
  
  /// Deletion vector selection for one data file.
-@@ -545,6 +550,8 @@
+@@ -534,6 +539,7 @@
+         } else {
+             scan_schema.clone()
+         };
++        let read_context_required = snapshot.snapshot().reconciled_no_stats();
+         Ok(Self {
+             snapshot,
+             config,
+@@ -545,6 +551,8 @@
              read_operation_id: None,
              file_selection: None,
              runtime_file_filter: None,
-+            read_context_required: false,
++            read_context_required,
 +            read_context: None,
          })
      }
  
-@@ -632,12 +639,39 @@
+@@ -632,12 +640,40 @@
          }
      }
  
@@ -422,6 +446,7 @@
 +    }
 +
      fn ensure_read_ready(&self, session: &dyn Session) -> Result<()> {
++        self.snapshot.snapshot().check_reconciled_seed()?;
 +        if self.read_context_required && self.read_context.is_none() {
 +            return Err(super::super::read_context::missing_context());
 +        }
@@ -439,7 +464,7 @@
              super::update_datafusion_session(session, log_store.as_ref(), self.read_operation_id)?;
          }
          Ok(())
-@@ -654,7 +688,12 @@
+@@ -654,7 +690,12 @@
          session: &dyn Session,
      ) -> Result<Vec<DeletionVectorSelection>> {
          self.ensure_read_ready(session)?;
@@ -453,7 +478,7 @@
  
          let scan_plan = KernelScanPlan::try_new(
              self.snapshot.snapshot(),
-@@ -681,6 +720,7 @@
+@@ -681,6 +722,7 @@
              &self.config,
              stream,
              resolved_file_selection.as_ref(),
@@ -461,7 +486,7 @@
          )
          .await
      }
-@@ -690,9 +730,18 @@
+@@ -690,9 +732,23 @@
          scan_plan: &KernelScanPlan,
          engine: Arc<dyn Engine>,
      ) -> SendableScanMetadataStream {
@@ -473,7 +498,12 @@
 +        Box::pin(
 +            scan_plan
 +                .scan
-+                .scan_metadata_seeded(engine, self.snapshot.snapshot().materialized_files())
++                .scan_metadata_seeded_owned(
++                    engine,
++                    self.snapshot.snapshot().materialized_files(),
++                    self.read_context.clone(),
++                    self.snapshot.snapshot().reconciled_no_stats(),
++                )
 +                .map(move |item| {
 +                    super::super::read_context::checkpoint(context.as_ref())
 +                        .map_err(DeltaTableError::from)?;
@@ -483,7 +513,7 @@
      }
  
      async fn resolve_file_selection(
-@@ -708,7 +757,7 @@
+@@ -708,7 +764,7 @@
              KernelScanPlan::try_new(self.snapshot.snapshot(), None, &[], &self.config, None)?;
          let stream = self.scan_metadata_stream(&scan_plan, engine);
  
@@ -492,7 +522,7 @@
              .await
              .map(Some)
      }
-@@ -745,7 +794,7 @@
+@@ -745,7 +801,7 @@
          limit: Option<usize>,
      ) -> Result<Arc<dyn ExecutionPlan>> {
          self.ensure_read_ready(session)?;
@@ -501,7 +531,7 @@
          let contract = ProjectedScanContract::try_new(
              self.scan_schema.clone(),
              self.full_schema.clone(),
-@@ -776,6 +825,7 @@
+@@ -776,6 +832,7 @@
              limit,
              resolved_file_selection.as_ref(),
              self.runtime_file_filter.as_ref(),
@@ -509,7 +539,7 @@
          )
          .await
      }
-@@ -786,6 +836,11 @@
+@@ -786,6 +843,11 @@
          input: Arc<dyn ExecutionPlan>,
          insert_op: InsertOp,
      ) -> Result<Arc<dyn ExecutionPlan>> {
@@ -521,6 +551,20 @@
          let log_store = self.log_store.clone().ok_or_else(|| {
              DataFusionError::Plan(
                  "DeltaScan insert_into requires a runtime log_store handle".to_string(),
+@@ -824,6 +886,13 @@
+         &self,
+         filter: &[&Expr],
+     ) -> Result<Vec<TableProviderFilterPushDown>> {
++        if self.snapshot.snapshot().reconciled_no_stats() {
++            // NoStats disables file/partition pruning. Keep every predicate as
++            // a real residual; never promise Exact partition filtering here.
++            return Ok(
++                vec![datafusion::logical_expr::TableProviderFilterPushDown::Inexact; filter.len()],
++            );
++        }
+         Ok(scan::supports_filters_pushdown(
+             filter,
+             self.snapshot.table_configuration(),
 --- a/src/delta_datafusion/table_provider/next/scan/exec.rs
 +++ b/src/delta_datafusion/table_provider/next/scan/exec.rs
 @@ -30,8 +30,8 @@
@@ -1326,9 +1370,33 @@
          )
          .await?;
          let batches = collect(plan, session.task_ctx()).await?;
+--- a/src/delta_datafusion/table_provider/next/scan/plan.rs
++++ b/src/delta_datafusion/table_provider/next/scan/plan.rs
+@@ -277,11 +277,19 @@
+ 
+         // At this point we should only have supported predicates, but we decide where
+         // when can handle them (kernel scan and/or parquet scan)
+-        let (kernel_predicate, parquet_predicate) = process_filters(filters, table_config, config)?;
++        let (kernel_predicate, parquet_predicate) = if snapshot.reconciled_no_stats() {
++            // The admitted profile has no mapping. Preserve complete logical
++            // predicates as row residuals while every file-skipping term is off.
++            (None, conjunction(filters.iter().cloned()))
++        } else {
++            process_filters(filters, table_config, config)?
++        };
+ 
+         // if some dedicated file skipping predicate is supplied,
+         // we do not push the scan filters into the kernel scan.
+-        let scan_predicate = if let Some(sp) = skipping_predicate {
++        let scan_predicate = if snapshot.reconciled_no_stats() {
++            None
++        } else if let Some(sp) = skipping_predicate {
+             let (scan_predicate, _) = process_filters(&sp, table_config, config)?;
+             if scan_predicate.is_none() {
+                 debug!(
 --- a/src/delta_datafusion/table_provider/next/scan/replay.rs
 +++ b/src/delta_datafusion/table_provider/next/scan/replay.rs
-@@ -37,7 +37,11 @@
+@@ -37,10 +37,14 @@
  
  use crate::{
      DeltaResult, DeltaTableError,
@@ -1340,8 +1408,20 @@
 +    },
      kernel::{
          LogicalFileView, ReceiverStreamBuilder, Scan, StatsProjection, StructDataExt,
-         parse_stats_column_with_schema,
-@@ -82,6 +86,9 @@
+-        parse_stats_column_with_schema,
++        parse_partitions_without_stats, parse_stats_column_with_schema,
+     },
+ };
+ 
+@@ -75,6 +79,7 @@
+         kernel_scan: Arc<KernelScan>,
+ 
+         scan_config: DeltaScanConfig,
++        skip_stats: bool,
+ 
+         file_selection: Option<&'a HashSet<String>>,
+ 
+@@ -82,6 +87,9 @@
  
          #[pin]
          stream: S,
@@ -1351,7 +1431,7 @@
      }
  }
  
-@@ -91,12 +98,14 @@
+@@ -91,16 +99,19 @@
          scan: &Arc<Scan>,
          scan_config: DeltaScanConfig,
          file_selection: Option<&'a HashSet<String>>,
@@ -1366,7 +1446,12 @@
              table_root: scan.table_root().clone(),
              kernel_scan: scan.inner().clone(),
              stream,
-@@ -114,6 +123,9 @@
+             scan_config,
++            skip_stats: scan.skips_stats(),
+             file_selection,
+         }
+     }
+@@ -114,6 +125,9 @@
  
      fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
          let this = self.project();
@@ -1376,7 +1461,7 @@
          let physical_arrow = this
              .kernel_scan
              .physical_schema()
-@@ -127,7 +139,12 @@
+@@ -127,7 +141,12 @@
          match this.stream.poll_next(cx) {
              Poll::Ready(Some(Ok(scan_data))) => {
                  let scan_data = if let Some(selection) = this.file_selection {
@@ -1390,7 +1475,7 @@
                          Ok(scan_data) => scan_data,
                          Err(err) => return Poll::Ready(Some(Err(err))),
                      }
-@@ -136,7 +153,10 @@
+@@ -136,7 +155,10 @@
                  };
  
                  let ctx = match scan_data
@@ -1402,7 +1487,7 @@
                      .map_err(|err| DataFusionError::from(DeltaTableError::from(err)))
                      .and_then(ScanContext::error_or)
                  {
-@@ -161,20 +181,27 @@
+@@ -161,20 +183,27 @@
                                  .num_records()
                                  .map(|count| count as u64)
                          });
@@ -1434,7 +1519,34 @@
                              let _ = tx.blocking_send(Ok((file_url, dv, num_records, cardinality)));
                              Ok(())
                          };
-@@ -449,15 +476,18 @@
+@@ -184,7 +213,11 @@
+ 
+                 this.metrics.num_scanned += ctx.count;
+ 
+-                let stats_projection = match StatsProjection::for_scan(this.kernel_scan.as_ref()) {
++                let stats_projection = match if *this.skip_stats {
++                    Ok(StatsProjection::none())
++                } else {
++                    StatsProjection::for_scan(this.kernel_scan.as_ref())
++                } {
+                     Ok(projection) => projection,
+                     Err(err) => return Poll::Ready(Some(Err(err))),
+                 };
+@@ -195,8 +228,11 @@
+                 };
+ 
+                 // Parse statistics (will skip parsing for unreferenced columns)
+-                let parsed_stats =
+-                    parse_stats_column_with_schema(snapshot.as_ref(), &scan_files, stats_schema)?;
++                let parsed_stats = if *this.skip_stats {
++                    parse_partitions_without_stats(snapshot.as_ref(), &scan_files)?
++                } else {
++                    parse_stats_column_with_schema(snapshot.as_ref(), &scan_files, stats_schema)?
++                };
+ 
+                 let mut file_statistics = extract_file_statistics(
+                     this.kernel_scan,
+@@ -449,15 +485,18 @@
      /// Errors encountered during the scan.
      errs: DataFusionErrorBuilder,
      count: usize,
@@ -1454,7 +1566,7 @@
          }
      }
  
-@@ -471,6 +501,7 @@
+@@ -471,6 +510,7 @@
              files,
              errs,
              count,
@@ -1462,7 +1574,7 @@
          } = self;
          errs.error_or(())?;
          Ok(ScanContext {
-@@ -478,6 +509,7 @@
+@@ -478,6 +518,7 @@
              files,
              errs: DataFusionErrorBuilder::new(),
              count,
@@ -1470,7 +1582,7 @@
          })
      }
  }
-@@ -495,6 +527,7 @@
+@@ -495,6 +536,7 @@
      mut scan_data: ScanMetadata,
      table_root: &Url,
      file_selection: &HashSet<String>,
@@ -1478,7 +1590,7 @@
  ) -> DeltaResult<ScanMetadata> {
      let (data, mut selection_vector) = scan_data.scan_files.into_parts();
      let batch: RecordBatch = ArrowEngineData::try_from_engine_data(data)?.into();
-@@ -504,10 +537,9 @@
+@@ -504,10 +546,9 @@
  
      for (idx, select) in selection_vector.iter_mut().enumerate() {
          if *select {
@@ -1492,7 +1604,7 @@
              *select = file_selection.contains(file_url.as_str());
          }
      }
-@@ -525,6 +557,11 @@
+@@ -525,6 +566,11 @@
              return;
          }
      };
@@ -1504,7 +1616,7 @@
  
      ctx.files.push(ScanFileContextInner {
          dv_info: scan_file.dv_info,
-@@ -559,14 +596,14 @@
+@@ -559,14 +605,14 @@
  
      #[test]
      fn test_scan_context_error_or_returns_error_for_invalid_path() {
@@ -1611,8 +1723,37 @@
      }
  
      /// Whether kernel file skipping keeps each planned file for `predicates`, by file index.
-@@ -178,15 +190,20 @@
-             scan.scan_metadata_seeded(Arc::clone(&self.engine), snapshot.materialized_files());
+@@ -162,6 +174,11 @@
+     /// Keeps all files when no term of `predicates` can be used for file skipping.
+     async fn matching_files(&self, predicates: &[Expr]) -> DeltaResult<Vec<bool>> {
+         let snapshot = &self.snapshot;
++        if snapshot.reconciled_no_stats() {
++            // A runtime filter is a whole-file optimization. The complete row
++            // predicate remains in the real plan; no metadata replay is needed.
++            return Ok(vec![true; self.file_indexes.len()]);
++        }
+         let (predicate, _) =
+             process_filters(predicates, snapshot.table_configuration(), &self.config)?;
+         let Some(predicate) = predicate else {
+@@ -172,21 +189,34 @@
+             .scan_builder()
+             .with_predicate(predicate)
+             // we don't parse stats beyond what file skipping needs
+-            .with_stats_materialization(FileStatsMaterialization::query(StatsProjection::none()))
++            .with_stats_materialization(if snapshot.reconciled_no_stats() {
++                FileStatsMaterialization::without_stats()
++            } else {
++                FileStatsMaterialization::query(StatsProjection::none())
++            })
+             .build()?;
+-        let stream =
+-            scan.scan_metadata_seeded(Arc::clone(&self.engine), snapshot.materialized_files());
++        let stream = scan.scan_metadata_seeded_owned(
++            Arc::clone(&self.engine),
++            snapshot.materialized_files(),
++            self.read_context.clone(),
++            snapshot.reconciled_no_stats(),
++        );
  
          let mut keep = vec![false; self.file_indexes.len()];
 -        super::for_each_selected_file(scan.table_root(), stream, |file_url| {
@@ -1641,3 +1782,951 @@
          .await?;
          Ok(keep)
      }
+--- a/src/kernel/models/actions.rs
++++ b/src/kernel/models/actions.rs
+@@ -1350,7 +1350,7 @@
+         .add(b'*')
+         .add(b'?');
+ 
+-    fn encode_path(path: &str) -> String {
++    pub(crate) fn encode_path(path: &str) -> String {
+         utf8_percent_encode(path, INVALID).to_string()
+     }
+ 
+--- a/src/kernel/snapshot/iterators.rs
++++ b/src/kernel/snapshot/iterators.rs
+@@ -19,7 +19,7 @@
+ use percent_encoding::percent_decode_str;
+ 
+ #[cfg(feature = "datafusion")]
+-pub(crate) use self::scan_row::parse_stats_column_with_schema;
++pub(crate) use self::scan_row::{parse_partitions_without_stats, parse_stats_column_with_schema};
+ pub use self::tombstones::TombstoneView;
+ #[cfg(any(test, feature = "datafusion"))]
+ use crate::kernel::StructType;
+--- a/src/kernel/snapshot/iterators/scan_row.rs
++++ b/src/kernel/snapshot/iterators/scan_row.rs
+@@ -139,6 +139,22 @@
+         partitions_schema.as_ref(),
+         column_mapping_mode,
+         &FileStatsMaterialization::compatibility(StatsProjection::full()),
++    )
++}
++
++#[cfg(feature = "datafusion")]
++pub(crate) fn parse_partitions_without_stats(
++    sn: &KernelSnapshot,
++    batch: &RecordBatch,
++) -> DeltaResult<RecordBatch> {
++    let partitions_schema = sn.partitions_schema()?;
++    parse_stats_column_impl(
++        batch,
++        Arc::new(StructType::try_new([])?),
++        None,
++        partitions_schema.as_ref(),
++        sn.table_configuration().column_mapping_mode(),
++        &FileStatsMaterialization::without_stats(),
+     )
+ }
+ 
+--- a/src/kernel/snapshot/mod.rs
++++ b/src/kernel/snapshot/mod.rs
+@@ -59,6 +59,10 @@
+ 
+ mod iterators;
+ mod log_data;
++mod reconciled;
++pub use reconciled::{
++    ReconciledSnapshotControl, ReconciledSnapshotLayout, ReconciledSnapshotReservation,
++};
+ mod scan;
+ mod serde;
+ mod stats_projection;
+@@ -198,6 +202,7 @@
+     pub(crate) inner: Arc<KernelSnapshot>,
+     /// Optional materialized replay state owned by this snapshot.
+     materialized_files: Option<Arc<MaterializedFiles>>,
++    reconciled: Option<Arc<reconciled::ReconciledAdmission>>,
+ }
+ 
+ impl Snapshot {
+@@ -234,6 +239,7 @@
+         Ok(Self {
+             inner: snapshot,
+             materialized_files: None,
++            reconciled: None,
+         })
+     }
+ 
+@@ -255,12 +261,13 @@
+ 
+     /// Create a [`ScanBuilder`] borrowing this snapshot to configure a read of the table.
+     pub fn scan_builder(&self) -> ScanBuilder {
+-        ScanBuilder::new(self.inner.clone())
++        ScanBuilder::new(self.inner.clone()).with_reconciled_profile(self.reconciled_no_stats())
+     }
+ 
+     /// Consume this snapshot and create a [`ScanBuilder`] that owns the underlying state.
+     pub fn into_scan_builder(self) -> ScanBuilder {
+-        ScanBuilder::new(self.inner)
++        let skip_stats = self.reconciled_no_stats();
++        ScanBuilder::new(self.inner).with_reconciled_profile(skip_stats)
+     }
+ 
+     /// Update the snapshot to the given version
+@@ -269,6 +276,11 @@
+         engine: Arc<dyn Engine>,
+         target_version: Option<Version>,
+     ) -> DeltaResult<Arc<Self>> {
++        if self.reconciled_no_stats() {
++            return Err(DeltaTableError::Generic(
++                "A reconciled fixed-Version seed cannot be updated".into(),
++            ));
++        }
+         let current_version = self.version();
+         if let Some(version) = target_version {
+             if version < current_version {
+@@ -302,6 +314,7 @@
+         let snapshot = Arc::new(Self {
+             inner: snapshot,
+             materialized_files: None,
++            reconciled: None,
+         });
+         if snapshot.version() as u64 == current_version {
+             // `target_version` was `None`, but there were no new commits.
+@@ -866,6 +879,7 @@
+         Self {
+             inner: self.inner.clone(),
+             materialized_files,
++            reconciled: self.reconciled.clone(),
+         }
+     }
+ 
+@@ -1514,6 +1528,7 @@
+                 Self {
+                     inner: snapshot,
+                     materialized_files: None,
++                    reconciled: None,
+                 },
+                 log_store,
+             ))
+--- a/src/kernel/snapshot/reconciled.rs
++++ b/src/kernel/snapshot/reconciled.rs
+@@ -0,0 +1,459 @@
++//! Process-local import of a complete, already reconciled fixed-Version state.
++//!
++//! This is a trusted typed handoff, not log authentication/replay. Callers pay
++//! for constructing Protocol/Metadata/Add inputs BEFORE this call, prove their
++//! complete recipe/state relationship, and retain their original admission until
++//! every derived schema/Arrow/error alias dies. Snapshot's permit does not attach
++//! itself to naked nested Arcs or buffers. No production allocation bound follows
++//! from these finite input counters or from a successful trusted-fixture test.
++
++use std::fmt::Debug;
++use std::sync::Arc;
++
++use delta_kernel::actions::{Metadata, Protocol};
++use delta_kernel::engine::arrow_data::ArrowEngineData;
++use delta_kernel::expressions::{MapData, Scalar, StructData};
++use delta_kernel::log_segment::LogSegment;
++use delta_kernel::path::ParsedLogPath;
++use delta_kernel::schema::{DataType, StructField};
++use delta_kernel::snapshot::Snapshot as KernelSnapshot;
++use delta_kernel::table_configuration::TableConfiguration;
++use delta_kernel::table_features::TableFeature;
++use delta_kernel::{EvaluationHandler, Version};
++use url::Url;
++
++use super::{MaterializedFiles, Snapshot};
++use crate::kernel::models::actions::serde_path::encode_path;
++use crate::kernel::{ARROW_HANDLER, Add, StructDataExt};
++use crate::{DeltaResult, DeltaTableError};
++
++/// Exact declared input extents for a caller's PRIOR constructor admission.
++/// These are not a materialized-layout/RSS estimate. The conforming finite-proof
++/// caller supplies and retains its own complete schema/config/evaluator/seed and
++/// owning-error allowance; native backend/layout admission remains separate.
++#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
++pub struct ReconciledSnapshotLayout {
++    /// Complete active Add count, including an actually empty inventory.
++    pub active_adds: usize,
++    /// Owned recipe slots, including a separately retained latest-commit slot.
++    pub recipe_files: usize,
++    /// Original schemaString UTF-8 bytes, decoded once by the official constructor.
++    pub schema_json_bytes: usize,
++    /// Sum of retained admitted strings; no materialized allocation estimate.
++    pub declared_string_bytes: usize,
++    /// Declared configuration/partition/tag entries in the admitted inputs.
++    pub map_entries: usize,
++}
++
++/// Opaque original caller payment. Cloning its Arc transfers no new credit.
++pub trait ReconciledSnapshotReservation: Debug + Send + Sync + 'static {}
++impl<T: Debug + Send + Sync + 'static> ReconciledSnapshotReservation for T {}
++
++/// One process-local, already funded caller; no executor, store or SDK here.
++pub trait ReconciledSnapshotControl: Debug + Send + Sync + 'static {
++    /// Preserve this caller's original cancellation/deadline/source failure.
++    fn checkpoint(&self) -> DeltaResult<()>;
++    /// Confirm prior complete constructor admission and retain its original
++    /// payment. This callback must not retroactively fund already built inputs.
++    fn reserve(
++        &self,
++        input: ReconciledSnapshotLayout,
++    ) -> DeltaResult<Arc<dyn ReconciledSnapshotReservation>>;
++}
++
++#[derive(Debug)]
++pub(super) struct ReconciledAdmission {
++    pub(super) control: Arc<dyn ReconciledSnapshotControl>,
++    // Last: drop the control's own resources before this covering payment.
++    _payment: Arc<dyn ReconciledSnapshotReservation>,
++}
++impl PartialEq for ReconciledAdmission {
++    fn eq(&self, _other: &Self) -> bool {
++        // Content equality is already covered by the genuine kernel state and
++        // materialized batches. Process-local owner identity is not content.
++        true
++    }
++}
++fn refused(reason: &'static str) -> DeltaTableError {
++    DeltaTableError::Generic(format!("Reconciled Delta seed refused: {reason}"))
++}
++fn plus(value: &mut usize, n: usize) -> DeltaResult<()> {
++    *value = value
++        .checked_add(n)
++        .ok_or_else(|| refused("input extent overflow"))?;
++    Ok(())
++}
++
++impl Snapshot {
++    /// Import an already reconciled COMPLETE active inventory at exactly V.
++    ///
++    /// Inputs must come from the same bounded original recipe, with genuine
++    /// Protocol/Metadata fields and empty original format options (the official
++    /// metadata visitor cannot retain those options). P/M input construction is
++    /// caller-paid, not retroactively paid here. The official configuration
++    /// constructor decodes the original schemaString once. No JSON roundtrip,
++    /// default Engine, log reads or background runtime is used by this method.
++    ///
++    /// This finite flat/string-partition/NoDV profile always scans WITHOUT file
++    /// statistics/pruning, while retaining genuine raw stats in the seed/cache.
++    /// It requires the complete checked DeltaScanNext route and refuses serde.
++    /// Existing/current source closure, P/W and last-alias admission stay with
++    /// the conforming caller; this API grants no native row authority.
++    pub fn try_from_reconciled_no_dv(
++        table_root: &Url,
++        version: Version,
++        log_segment: &LogSegment,
++        protocol: &Protocol,
++        metadata: &Metadata,
++        active_adds: &[Add],
++        control: Arc<dyn ReconciledSnapshotControl>,
++    ) -> DeltaResult<Self> {
++        control.checkpoint()?;
++        if table_root.query().is_some()
++            || table_root.fragment().is_some()
++            || !table_root.username().is_empty()
++            || table_root.password().is_some()
++            || !table_root.path().ends_with('/')
++            || table_root
++                .join("_delta_log/")
++                .map_err(|_| refused("invalid table-root URL"))?
++                != log_segment.log_root
++            || log_segment.end_version != version
++        {
++            return Err(refused("root/recipe/fixed Version mismatch"));
++        }
++        if active_adds.len() > 128
++            || metadata.schema_string().len() > 32 * 1024
++            || metadata.id().is_empty()
++            || metadata.format_provider() != "parquet"
++        {
++            return Err(refused("finite input profile"));
++        }
++        let legacy = protocol.min_reader_version() == 1
++            && protocol.min_writer_version() == 2
++            && protocol.reader_features().is_none()
++            && protocol.writer_features().is_none();
++        let v2 = protocol.min_reader_version() == 3
++            && protocol.min_writer_version() == 7
++            && protocol.reader_features() == Some(&[TableFeature::V2Checkpoint][..])
++            && protocol.writer_features().is_some_and(|features| {
++                features.contains(&TableFeature::V2Checkpoint)
++                    && features.iter().all(|f| {
++                        matches!(
++                            f,
++                            TableFeature::V2Checkpoint
++                                | TableFeature::DomainMetadata
++                                | TableFeature::IdentityColumns
++                                | TableFeature::AppendOnly
++                                | TableFeature::Invariants
++                        )
++                    })
++            });
++        if !legacy && !v2 {
++            return Err(refused("NoDV protocol profile"));
++        }
++        let mut layout = ReconciledSnapshotLayout {
++            active_adds: active_adds.len(),
++            recipe_files: log_segment.listed.ascending_commit_files.len()
++                + log_segment.listed.checkpoint_parts.len()
++                + usize::from(log_segment.listed.latest_commit_file.is_some()),
++            schema_json_bytes: metadata.schema_string().len(),
++            ..Default::default()
++        };
++        if layout.recipe_files > 129
++            || !log_segment.listed.ascending_compaction_files.is_empty()
++            || log_segment.listed.latest_crc_file.is_some()
++        {
++            return Err(refused("unsupported recipe members"));
++        }
++        for part in log_segment
++            .listed
++            .ascending_commit_files
++            .iter()
++            .chain(log_segment.listed.checkpoint_parts.iter())
++            .chain(log_segment.listed.latest_commit_file.iter())
++        {
++            control.checkpoint()?;
++            let relative = part
++                .location
++                .location
++                .as_str()
++                .strip_prefix(log_segment.log_root.as_str())
++                .ok_or_else(|| refused("foreign recipe path"))?;
++            if relative.is_empty()
++                || relative.contains('/')
++                || relative.contains('?')
++                || relative.contains('#')
++            {
++                return Err(refused("nonlocal recipe path"));
++            }
++            plus(
++                &mut layout.declared_string_bytes,
++                part.location.location.as_str().len(),
++            )?;
++        }
++        for text in [
++            Some(metadata.id()),
++            metadata.name(),
++            metadata.description(),
++            Some(metadata.schema_string().as_str()),
++        ]
++        .into_iter()
++        .flatten()
++        {
++            plus(&mut layout.declared_string_bytes, text.len())?;
++        }
++        for (key, value) in metadata.configuration() {
++            control.checkpoint()?;
++            plus(&mut layout.map_entries, 1)?;
++            plus(&mut layout.declared_string_bytes, key.len())?;
++            plus(&mut layout.declared_string_bytes, value.len())?;
++            let accepted = match key.as_str() {
++                "delta.appendOnly" => matches!(value.as_str(), "true" | "false"),
++                "delta.enableChangeDataFeed" | "delta.enableDeletionVectors" => value == "false",
++                "delta.columnMapping.mode" => value == "none",
++                "delta.checkpointPolicy" => matches!(value.as_str(), "classic" | "v2"),
++                "delta.checkpoint.writeStatsAsStruct" | "delta.checkpoint.writeStatsAsJson" => {
++                    matches!(value.as_str(), "true" | "false")
++                }
++                "delta.checkpointInterval" => value.parse::<u64>().is_ok_and(|n| n > 0),
++                _ => !key.starts_with("delta."),
++            };
++            if !accepted {
++                return Err(refused("configuration profile"));
++            }
++        }
++        for name in metadata.partition_columns() {
++            plus(&mut layout.declared_string_bytes, name.len())?;
++        }
++        for (index, add) in active_adds.iter().enumerate() {
++            control.checkpoint()?;
++            if add.size < 0
++                || add.path.is_empty()
++                || add.path.starts_with('/')
++                || add.path.contains(['\\', '\0'])
++                || add.path.split('/').any(|p| matches!(p, "" | "." | ".."))
++                || add.path.split('/').next().is_some_and(|p| p.contains(':'))
++                || active_adds[..index]
++                    .iter()
++                    .any(|previous| previous.path == add.path)
++                || add.deletion_vector.is_some()
++                || add.base_row_id.is_some()
++                || add.default_row_commit_version.is_some()
++                || add.clustering_provider.is_some()
++            {
++                return Err(refused("active Add identity/NoDV profile"));
++            }
++            if add.partition_values.len() != metadata.partition_columns().len()
++                || add
++                    .partition_values
++                    .keys()
++                    .any(|key| !metadata.partition_columns().contains(key))
++            {
++                return Err(refused("complete partition key set"));
++            }
++            plus(&mut layout.declared_string_bytes, add.path.len())?;
++            if let Some(stats) = &add.stats {
++                plus(&mut layout.declared_string_bytes, stats.len())?;
++            }
++            for (key, value) in add
++                .partition_values
++                .iter()
++                .chain(add.tags.iter().flat_map(|m| m.iter()))
++            {
++                plus(&mut layout.map_entries, 1)?;
++                plus(&mut layout.declared_string_bytes, key.len())?;
++                plus(
++                    &mut layout.declared_string_bytes,
++                    value.as_ref().map_or(0, String::len),
++                )?;
++            }
++        }
++        if layout.declared_string_bytes > 8 * 1024 * 1024 || layout.map_entries > 16_384 {
++            return Err(refused("finite string/map profile"));
++        }
++        // This callback precedes every clone/configuration/scalar/Arrow builder
++        // below. Its caller has already paid for the original typed inputs.
++        let payment = control.reserve(layout)?;
++        control.checkpoint()?;
++        // The published Metadata field is private; its official typed scalar
++        // conversion exposes genuine retained options without JSON roundtrip.
++        // This clone is inside the caller's prior finite-input admission.
++        let metadata_scalar: StructData = metadata.clone().into();
++        let format = metadata_scalar
++            .index_of("format")
++            .and_then(|i| metadata_scalar.values().get(i));
++        let empty_options = match format {
++            Some(Scalar::Struct(format)) => format
++                .index_of("options")
++                .and_then(|i| format.values().get(i))
++                .is_some_and(|v| matches!(v, Scalar::Map(map) if map.pairs().is_empty())),
++            _ => false,
++        };
++        if !empty_options {
++            return Err(refused("nonempty or malformed format options"));
++        }
++        drop(metadata_scalar);
++        // ParsedLogPath/LogSegment fields are exposed by internal-api. Reparse
++        // genuine member names and rerun official contiguity/parts validation,
++        // rather than trusting a caller-mutated version/checkpoint field.
++        let mut listed = log_segment.listed.clone();
++        for member in listed
++            .ascending_commit_files
++            .iter_mut()
++            .chain(listed.checkpoint_parts.iter_mut())
++            .chain(listed.latest_commit_file.iter_mut())
++        {
++            control.checkpoint()?;
++            let parsed = ParsedLogPath::try_from(member.location.clone())?
++                .ok_or_else(|| refused("unrecognized selected recipe filename"))?;
++            if &parsed != member {
++                return Err(refused("parsed recipe identity mismatch"));
++            }
++            *member = parsed;
++        }
++        let selected =
++            LogSegment::try_new(listed, log_segment.log_root.clone(), Some(version), None)?;
++        if selected.end_version != version
++            || selected.checkpoint_version != log_segment.checkpoint_version
++        {
++            return Err(refused("selected checkpoint/Version disagreement"));
++        }
++        let configuration = TableConfiguration::try_new(
++            metadata.clone(),
++            protocol.clone(),
++            table_root.clone(),
++            version,
++        )?;
++        let schema = configuration.logical_schema();
++        // This is metadata admission, not admission of every physical scalar.
++        // Preserve genuine writer-only identity metadata and unselected timestamp
++        // fields. The eventual FileSource independently admits selected types.
++        if schema.fields().next().is_none()
++            || schema.fields().len() > 512
++            || schema.fields().any(|f| {
++                !matches!(f.data_type, DataType::Primitive(_))
++                    || f.metadata
++                        .keys()
++                        .any(|key| key.starts_with("delta.columnMapping."))
++            })
++        {
++            return Err(refused("flat primitive metadata profile"));
++        }
++        for name in metadata.partition_columns() {
++            if schema
++                .field(name)
++                .is_none_or(|f| f.data_type != DataType::STRING)
++            {
++                return Err(refused("string partition profile"));
++            }
++        }
++        control.checkpoint()?;
++        let inner = KernelSnapshot::try_new(selected, configuration)?;
++        let mut snapshot = Self {
++            inner: Arc::new(inner),
++            materialized_files: None,
++            reconciled: Some(Arc::new(ReconciledAdmission {
++                control: Arc::clone(&control),
++                _payment: payment,
++            })),
++        };
++        let scan_schema = delta_kernel::scan::scan_row_schema();
++        let mut rows = Vec::with_capacity(active_adds.len());
++        for add in active_adds {
++            control.checkpoint()?;
++            let mut values = Vec::with_capacity(scan_schema.fields().len());
++            for field in scan_schema.fields() {
++                values.push(scan_value(field, add)?);
++            }
++            // Official field/type/nullability validation, not a copied kernel replay.
++            rows.push(StructData::try_new(
++                scan_schema.fields().cloned().collect(),
++                values,
++            )?);
++        }
++        let batch = if rows.is_empty() {
++            vec![]
++        } else {
++            let values: Vec<_> = rows.iter().map(|row| row.values()).collect();
++            let data = ARROW_HANDLER.create_many(scan_schema, &values)?;
++            vec![ArrowEngineData::try_from_engine_data(data)?.into()]
++        };
++        snapshot.materialized_files = Some(Arc::new(MaterializedFiles::full(&snapshot, batch)));
++        control.checkpoint()?;
++        Ok(snapshot)
++    }
++
++    pub(crate) fn reconciled_no_stats(&self) -> bool {
++        self.reconciled.is_some()
++    }
++
++    pub(crate) fn check_reconciled_seed(&self) -> DeltaResult<()> {
++        if let Some(admission) = &self.reconciled {
++            admission.control.checkpoint()?;
++            if self.materialized_files().is_none() {
++                return Err(refused(
++                    "required complete seed missing; replay fallback forbidden",
++                ));
++            }
++        }
++        Ok(())
++    }
++}
++fn scan_value(field: &StructField, add: &Add) -> DeltaResult<Scalar> {
++    Ok(match field.name.as_str() {
++        "path" => Scalar::String(encode_path(&add.path)),
++        "size" => Scalar::Long(add.size),
++        "modificationTime" => Scalar::Long(add.modification_time),
++        "stats" => add
++            .stats
++            .clone()
++            .map(Scalar::String)
++            .unwrap_or_else(|| Scalar::Null(field.data_type.clone())),
++        "deletionVector" => Scalar::Null(field.data_type.clone()),
++        "fileConstantValues" => {
++            let DataType::Struct(fields) = &field.data_type else {
++                return Err(refused("canonical constants schema changed"));
++            };
++            let values = fields
++                .fields()
++                .map(|nested| match nested.name.as_str() {
++                    "partitionValues" => map_value(nested, Some(&add.partition_values)),
++                    "tags" => map_value(nested, add.tags.as_ref()),
++                    "baseRowId" | "defaultRowCommitVersion" | "clusteringProvider" => {
++                        Ok(Scalar::Null(nested.data_type.clone()))
++                    }
++                    _ => Err(refused("canonical constant field changed")),
++                })
++                .collect::<DeltaResult<Vec<_>>>()?;
++            Scalar::Struct(StructData::try_new(
++                fields.fields().cloned().collect(),
++                values,
++            )?)
++        }
++        _ => return Err(refused("canonical scan field changed")),
++    })
++}
++fn map_value(
++    field: &StructField,
++    values: Option<&std::collections::HashMap<String, Option<String>>>,
++) -> DeltaResult<Scalar> {
++    let Some(values) = values else {
++        return Ok(Scalar::Null(field.data_type.clone()));
++    };
++    let DataType::Map(map_type) = &field.data_type else {
++        return Err(refused("canonical map field changed"));
++    };
++    Ok(Scalar::Map(MapData::try_new(
++        map_type.as_ref().clone(),
++        values.iter().map(|(key, value)| {
++            (
++                Scalar::String(key.clone()),
++                value
++                    .clone()
++                    .map(Scalar::String)
++                    .unwrap_or(Scalar::Null(DataType::STRING)),
++            )
++        }),
++    )?))
++}
+--- a/src/kernel/snapshot/scan.rs
++++ b/src/kernel/snapshot/scan.rs
+@@ -20,6 +20,17 @@
+ use crate::kernel::{ReceiverStreamBuilder, scan_row_in_eval};
+ use crate::{DeltaResult, DeltaTableError};
+ 
++#[cfg(feature = "datafusion")]
++fn owned_metadata_failure(error: datafusion::error::DataFusionError) -> DeltaTableError {
++    // The existing general From<DataFusionError> stringifies non-storage
++    // failures. A new activity may own original P/W/error payloads: preserve the
++    // concrete source and its last-Drop credit instead of formatting it away.
++    // The conforming caller prepays this one error box before invoking the hook.
++    DeltaTableError::GenericError {
++        source: Box::new(error),
++    }
++}
++
+ /// A boxed, `Send`able stream of [`ScanMetadata`] results produced while scanning a snapshot.
+ pub type SendableScanMetadataStream = Pin<Box<dyn Stream<Item = DeltaResult<ScanMetadata>> + Send>>;
+ 
+@@ -30,6 +41,7 @@
+     schema: Option<SchemaRef>,
+     predicate: Option<PredicateRef>,
+     stats_materialization: Option<FileStatsMaterialization>,
++    process_only: bool,
+ }
+ 
+ impl ScanBuilder {
+@@ -40,7 +52,16 @@
+             schema: None,
+             predicate: None,
+             stats_materialization: None,
+-        }
++            process_only: false,
++        }
++    }
++
++    pub(crate) fn with_reconciled_profile(mut self, process_only: bool) -> Self {
++        self.process_only = process_only;
++        if process_only {
++            self.stats_materialization = Some(FileStatsMaterialization::without_stats());
++        }
++        self
+     }
+ 
+     /// Provide [`Schema`] for columns to select from the [`Snapshot`].
+@@ -85,7 +106,7 @@
+     /// Set `false` to remove a prior override. The builder infers statistics materialization and
+     /// enables kernel pruning.
+     pub fn with_skip_stats(mut self, skip_stats: bool) -> Self {
+-        if skip_stats {
++        if self.process_only || skip_stats {
+             self.stats_materialization = Some(FileStatsMaterialization::without_stats());
+         } else {
+             self.stats_materialization = None;
+@@ -100,7 +121,11 @@
+         mut self,
+         stats_materialization: FileStatsMaterialization,
+     ) -> Self {
+-        self.stats_materialization = Some(stats_materialization);
++        self.stats_materialization = Some(if self.process_only {
++            FileStatsMaterialization::without_stats()
++        } else {
++            stats_materialization
++        });
+         self
+     }
+ 
+@@ -111,6 +136,7 @@
+             schema,
+             predicate,
+             stats_materialization,
++            process_only,
+         } = self;
+ 
+         let stats_materialization = match stats_materialization {
+@@ -124,7 +150,11 @@
+ 
+         let inner = build_kernel_scan(snapshot, schema, predicate, Some(&stats_materialization))?;
+ 
+-        Ok(Scan::new(Arc::new(inner), stats_materialization))
++        Ok(Scan::new(
++            Arc::new(inner),
++            stats_materialization,
++            process_only,
++        ))
+     }
+ 
+     /// Experimental: Use kernel's all_struct statistics mode (AFFECTS ULP).
+@@ -132,7 +162,11 @@
+     pub fn with_kernel_all_struct_stats(mut self) -> Self {
+         // Conceptually: self.kernel_stats = StatsOptions::all_struct();
+         // Placeholder implementation - sets appropriate legacy materialization
+-        self.stats_materialization = Some(FileStatsMaterialization::query(StatsProjection::Full));
++        self.stats_materialization = Some(if self.process_only {
++            FileStatsMaterialization::without_stats()
++        } else {
++            FileStatsMaterialization::query(StatsProjection::Full)
++        });
+         self
+     }
+ }
+@@ -393,6 +427,7 @@
+ pub struct Scan {
+     inner: Arc<KernelScan>,
+     stats_materialization: FileStatsMaterialization,
++    process_only: bool,
+ }
+ 
+ impl From<KernelScan> for Scan {
+@@ -400,6 +435,7 @@
+         Self::new(
+             Arc::new(inner),
+             FileStatsMaterialization::compatibility(StatsProjection::full()),
++            false,
+         )
+     }
+ }
+@@ -409,15 +445,21 @@
+         Self::new(
+             inner,
+             FileStatsMaterialization::compatibility(StatsProjection::full()),
++            false,
+         )
+     }
+ }
+ 
+ impl Scan {
+-    fn new(inner: Arc<KernelScan>, stats_materialization: FileStatsMaterialization) -> Self {
++    fn new(
++        inner: Arc<KernelScan>,
++        stats_materialization: FileStatsMaterialization,
++        process_only: bool,
++    ) -> Self {
+         Self {
+             inner,
+             stats_materialization,
++            process_only,
+         }
+     }
+ 
+@@ -434,6 +476,14 @@
+         &self.stats_materialization
+     }
+ 
++    #[cfg(feature = "datafusion")]
++    pub(crate) fn skips_stats(&self) -> bool {
++        matches!(
++            self.stats_materialization.stats_source_policy(),
++            StatsSourcePolicy::None
++        )
++    }
++
+     /// The table's root URL. Any relative paths returned from `scan_data` (or in a callback from
+     /// [`ScanMetadata::visit_scan_files`]) must be resolved against this root to get the actual path to
+     /// the file.
+@@ -476,6 +526,11 @@
+ 
+     /// Stream the per-file [`ScanMetadata`] for this scan, driving log replay on `engine`.
+     pub fn scan_metadata(&self, engine: Arc<dyn Engine>) -> SendableScanMetadataStream {
++        if self.process_only {
++            return Box::pin(once(ready(Err(DeltaTableError::Generic(
++                "A reconciled scan requires its complete checked owned-seed route".into(),
++            )))));
++        }
+         // TODO: which capacity to choose?
+         let mut builder = ReceiverStreamBuilder::<ScanMetadata>::new(100);
+         let tx = builder.tx();
+@@ -495,25 +550,37 @@
+     }
+ 
+     #[cfg(feature = "datafusion")]
+-    pub(crate) fn scan_metadata_seeded(
++    pub(crate) fn scan_metadata_seeded_owned(
+         &self,
+         engine: Arc<dyn Engine>,
+         materialized_files: Option<&Arc<MaterializedFiles>>,
++        context: Option<Arc<dyn crate::delta_datafusion::DeltaReadContext>>,
++        required: bool,
+     ) -> SendableScanMetadataStream {
+-        match materialized_files.and_then(|materialized_files| materialized_files.full_table_seed())
+-        {
+-            Some(materialized_seed) => {
+-                let (existing_version, existing_data, existing_predicate) =
+-                    materialized_seed.into_parts();
+-                self.scan_metadata_from(
+-                    engine,
+-                    existing_version,
+-                    Box::new(existing_data),
+-                    existing_predicate,
+-                )
++        let required = required || self.process_only;
++        let seed = materialized_files.and_then(|files| files.full_table_seed());
++        let Some(seed) = seed else {
++            if required {
++                return Box::pin(once(ready(Err(DeltaTableError::Generic(
++                    "Required reconciled seed missing; metadata replay fallback forbidden".into(),
++                )))));
+             }
+-            None => self.scan_metadata(engine),
+-        }
++            return self.scan_metadata(engine);
++        };
++        // Registration precedes evaluator/channel construction and scheduling.
++        // Default contexts retain their existing behavior; the process-only
++        // typed route cannot queue even a single task without a real owner.
++        let activity = match context.as_ref().map(|c| c.metadata_activity()).transpose() {
++            Ok(activity) => activity.flatten(),
++            Err(error) => return Box::pin(once(ready(Err(owned_metadata_failure(error))))),
++        };
++        if required && activity.is_none() {
++            return Box::pin(once(ready(Err(DeltaTableError::Generic(
++                "Reconciled seed requires an owned metadata activity".into(),
++            )))));
++        }
++        let (version, data, predicate) = seed.into_parts();
++        self.scan_metadata_from_inner(engine, version, Box::new(data), predicate, activity)
+     }
+ 
+     /// Stream [`ScanMetadata`] incrementally starting from a previously observed state.
+@@ -528,6 +595,31 @@
+         existing_data: Box<T>,
+         existing_predicate: Option<PredicateRef>,
+     ) -> SendableScanMetadataStream {
++        if self.process_only {
++            return Box::pin(once(ready(Err(DeltaTableError::Generic(
++                "A reconciled scan cannot bypass its original metadata activity".into(),
++            )))));
++        }
++        self.scan_metadata_from_inner(
++            engine,
++            existing_version,
++            existing_data,
++            existing_predicate,
++            #[cfg(feature = "datafusion")]
++            None,
++        )
++    }
++
++    fn scan_metadata_from_inner<T: Iterator<Item = RecordBatch> + Send + 'static>(
++        &self,
++        engine: Arc<dyn Engine>,
++        existing_version: Version,
++        existing_data: Box<T>,
++        existing_predicate: Option<PredicateRef>,
++        #[cfg(feature = "datafusion")] activity: Option<
++            Box<dyn crate::delta_datafusion::DeltaMetadataActivity>,
++        >,
++    ) -> SendableScanMetadataStream {
+         let inner = self.inner.clone();
+         let snapshot = self.inner.snapshot().clone();
+ 
+@@ -540,37 +632,56 @@
+         let mut builder = ReceiverStreamBuilder::<ScanMetadata>::new(100);
+         let tx = builder.tx();
+         let scan_inner = move || {
+-            let evaluation_error: Rc<RefCell<Option<DeltaTableError>>> =
+-                Rc::new(RefCell::new(None));
+-            let error_slot = Rc::clone(&evaluation_error);
+-            let scan_row_data = existing_data
+-                .map(|batch| Box::new(ArrowEngineData::new(batch)) as Box<dyn EngineData>)
+-                .map_while(move |batch| match evaluator.evaluate(batch.as_ref()) {
+-                    Ok(data) => Some(data),
+-                    Err(err) => {
+-                        *error_slot.borrow_mut() = Some(err.into());
+-                        None
++            #[cfg(feature = "datafusion")]
++            let activity_ref = activity.as_deref();
++            // Consume all replay captures inside this FnOnce before dropping
++            // the activity. Queued/running reader/iterator/sender/engine cleanup
++            // therefore precedes the caller's actual activity decrement.
++            let replay = move || {
++                #[cfg(feature = "datafusion")]
++                if let Some(activity) = activity_ref {
++                    activity.checkpoint().map_err(owned_metadata_failure)?;
++                }
++                let evaluation_error: Rc<RefCell<Option<DeltaTableError>>> =
++                    Rc::new(RefCell::new(None));
++                let error_slot = Rc::clone(&evaluation_error);
++                let scan_row_data = existing_data
++                    .map(|batch| Box::new(ArrowEngineData::new(batch)) as Box<dyn EngineData>)
++                    .map_while(move |batch| match evaluator.evaluate(batch.as_ref()) {
++                        Ok(data) => Some(data),
++                        Err(err) => {
++                            *error_slot.borrow_mut() = Some(err.into());
++                            None
++                        }
++                    })
++                    .fuse();
++
++                for res in inner.scan_metadata_from(
++                    engine.as_ref(),
++                    existing_version,
++                    Box::new(scan_row_data),
++                    existing_predicate,
++                )? {
++                    #[cfg(feature = "datafusion")]
++                    if let Some(activity) = activity_ref {
++                        activity.checkpoint().map_err(owned_metadata_failure)?;
+                     }
+-                })
+-                .fuse();
+-
+-            for res in inner.scan_metadata_from(
+-                engine.as_ref(),
+-                existing_version,
+-                Box::new(scan_row_data),
+-                existing_predicate,
+-            )? {
++                    if let Some(err) = evaluation_error.borrow_mut().take() {
++                        return Err(err);
++                    }
++                    if tx.blocking_send(Ok(res?)).is_err() {
++                        break;
++                    }
++                }
+                 if let Some(err) = evaluation_error.borrow_mut().take() {
+                     return Err(err);
+                 }
+-                if tx.blocking_send(Ok(res?)).is_err() {
+-                    break;
+-                }
+-            }
+-            if let Some(err) = evaluation_error.borrow_mut().take() {
+-                return Err(err);
+-            }
+-            Ok(())
++                Ok(())
++            };
++            let result = replay();
++            #[cfg(feature = "datafusion")]
++            drop(activity);
++            result
+         };
+ 
+         builder.spawn_blocking(scan_inner);
+--- a/src/kernel/snapshot/serde.rs
++++ b/src/kernel/snapshot/serde.rs
+@@ -232,6 +232,11 @@
+     where
+         S: serde::Serializer,
+     {
++        if self.reconciled_no_stats() {
++            return Err(serde::ser::Error::custom(
++                "Reconciled checked snapshots are process-local and cannot be serialized",
++            ));
++        }
+         let ascending_commit_files = self
+             .inner
+             .log_segment()
+@@ -473,6 +478,7 @@
+         let snapshot = Snapshot {
+             inner: Arc::new(snapshot),
+             materialized_files: None,
++            reconciled: None,
+         };
+         let materialized_files = materialized_files
+             // Reject legacy caches without statistics because the current contract includes them.

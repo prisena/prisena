@@ -539,6 +539,7 @@ impl DeltaScan {
         } else {
             scan_schema.clone()
         };
+        let read_context_required = snapshot.snapshot().reconciled_no_stats();
         Ok(Self {
             snapshot,
             config,
@@ -550,7 +551,7 @@ impl DeltaScan {
             read_operation_id: None,
             file_selection: None,
             runtime_file_filter: None,
-            read_context_required: false,
+            read_context_required,
             read_context: None,
         })
     }
@@ -659,6 +660,7 @@ impl DeltaScan {
     }
 
     fn ensure_read_ready(&self, session: &dyn Session) -> Result<()> {
+        self.snapshot.snapshot().check_reconciled_seed()?;
         if self.read_context_required && self.read_context.is_none() {
             return Err(super::super::read_context::missing_context());
         }
@@ -735,7 +737,12 @@ impl DeltaScan {
         Box::pin(
             scan_plan
                 .scan
-                .scan_metadata_seeded(engine, self.snapshot.snapshot().materialized_files())
+                .scan_metadata_seeded_owned(
+                    engine,
+                    self.snapshot.snapshot().materialized_files(),
+                    self.read_context.clone(),
+                    self.snapshot.snapshot().reconciled_no_stats(),
+                )
                 .map(move |item| {
                     super::super::read_context::checkpoint(context.as_ref())
                         .map_err(DeltaTableError::from)?;
@@ -879,6 +886,13 @@ impl TableProvider for DeltaScan {
         &self,
         filter: &[&Expr],
     ) -> Result<Vec<TableProviderFilterPushDown>> {
+        if self.snapshot.snapshot().reconciled_no_stats() {
+            // NoStats disables file/partition pruning. Keep every predicate as
+            // a real residual; never promise Exact partition filtering here.
+            return Ok(
+                vec![datafusion::logical_expr::TableProviderFilterPushDown::Inexact; filter.len()],
+            );
+        }
         Ok(scan::supports_filters_pushdown(
             filter,
             self.snapshot.table_configuration(),

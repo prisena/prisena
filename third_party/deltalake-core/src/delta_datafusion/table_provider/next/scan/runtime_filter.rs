@@ -174,6 +174,11 @@ impl RuntimeScanFilePruner {
     /// Keeps all files when no term of `predicates` can be used for file skipping.
     async fn matching_files(&self, predicates: &[Expr]) -> DeltaResult<Vec<bool>> {
         let snapshot = &self.snapshot;
+        if snapshot.reconciled_no_stats() {
+            // A runtime filter is a whole-file optimization. The complete row
+            // predicate remains in the real plan; no metadata replay is needed.
+            return Ok(vec![true; self.file_indexes.len()]);
+        }
         let (predicate, _) =
             process_filters(predicates, snapshot.table_configuration(), &self.config)?;
         let Some(predicate) = predicate else {
@@ -184,10 +189,18 @@ impl RuntimeScanFilePruner {
             .scan_builder()
             .with_predicate(predicate)
             // we don't parse stats beyond what file skipping needs
-            .with_stats_materialization(FileStatsMaterialization::query(StatsProjection::none()))
+            .with_stats_materialization(if snapshot.reconciled_no_stats() {
+                FileStatsMaterialization::without_stats()
+            } else {
+                FileStatsMaterialization::query(StatsProjection::none())
+            })
             .build()?;
-        let stream =
-            scan.scan_metadata_seeded(Arc::clone(&self.engine), snapshot.materialized_files());
+        let stream = scan.scan_metadata_seeded_owned(
+            Arc::clone(&self.engine),
+            snapshot.materialized_files(),
+            self.read_context.clone(),
+            snapshot.reconciled_no_stats(),
+        );
 
         let mut keep = vec![false; self.file_indexes.len()];
         super::for_each_selected_file(
