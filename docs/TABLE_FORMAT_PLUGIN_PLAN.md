@@ -1169,7 +1169,7 @@ or mark this goal complete while a required native gate remains outstanding.
   production budget or native row adoption.
 
 
-### P5a-2 — private Complete OCF bridge (main-based verification pending)
+### P5a-2 — private Complete OCF bridge (main-based source verified)
 
 - The excluded harness consumes the actual Complete writer-only all-column OCF
   scan, retaining writer order/absence/null branches, bytes/IEEE bits, List/Struct
@@ -1197,8 +1197,13 @@ or mark this goal complete while a required native gate remains outstanding.
   752d24d5, after B1 #716 60a5a67c. All 13 bridge source paths and Git modes,
   including both frozen source guides, equal df218968. It uses existing merged
   APIs independently of pending runtime/source-closure or actual-context work.
-  Fresh null/native tests, strict/source/cohort/format and actual source/artifact/
-  layout gates, independent review and publication on this parent remain pending.
+  Fresh verification at 9205ed81 on this parent passes 40 null / 41 native tests
+  with zero ignored/filtered, both strict modes, source/cohort/format and actual
+  54/60-artifact gates. All 29 commands exit 0 with equal whole-source/owning-doc
+  pre/post. Each mode rebuilds its actual OCF library; 53/59 other dependency
+  artifacts are reused in this warm run. The 46 engine units/features, seven
+  locals, 421-record lock and 32 Python controls pass. Independent review and
+  publication remain pending.
 - The [source-bound record](research/iceberg-complete-ocf-bridge-proof-20261024.md)
   separates those historical phases from new-parent verification. Production
   constructors/cold bootstrap, original Query/source/deletion/physical ownership

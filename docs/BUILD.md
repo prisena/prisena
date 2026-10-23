@@ -163,14 +163,18 @@ Main-based source 62c497aa is on actual merged normalization #717 at 752d24d5,
 following merged B1 #716 at 60a5a67c. All 13 bridge source paths/modes equal final
 private df218968. The frozen source guides record historical 40 null / 41
 native-deflate tests, strict modes and 54/60 actual artifact acceptance; these
-results do not verify the new parent. Add
+results remain separate from fresh verification at 9205ed81 on the new parent. Add
 `--no-default-features --features native-deflate` to the independent commands
 above for the second mode. Exact source/artifact gates and separate metadata/
 compiled feature profiles remain owned by the source guide.
 
-Fresh null/native tests, both strict modes, source/full-lock cohort checks,
-format, actual accepting-build/artifact/layout gates and independent review on
-62c497aa remain pending before publication. The
+Fresh verification at 9205ed81 on this actual parent passes 40 null / 41 native
+tests with zero ignored/filtered, both strict modes, source/full-lock cohort,
+format and actual accepting-build/artifact/layout gates. All 29 commands exit 0
+with equal whole-source/owning-doc pre/post; 46 engine units/features, seven
+locals, 421 lock records and 32 controls pass. Each mode rebuilds the actual OCF
+library and explicitly reuses the other 53/59 artifacts in the warm target.
+Independent review and publication remain pending. The
 [bridge proof](research/iceberg-complete-ocf-bridge-proof-20261024.md) keeps the
 initial 37/38, matrix 40/41 and real writer-Drop RED/GREEN history separate.
 Its 96 MiB constructor / 512 MiB original reservation are finite trusted-fixture

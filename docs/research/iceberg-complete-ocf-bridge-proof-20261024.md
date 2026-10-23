@@ -7,7 +7,7 @@ The [migration ledger](../TABLE_FORMAT_PLUGIN_PLAN.md) retains P5/P6 as pending.
 There is no Iceberg plugin declaration, application dependency adoption, native
 source admission or native acceptance in this change.
 
-## Main-based source candidate — fresh verification pending
+## Public-main source verification
 
 Source 62c497aa3f44f63cdd8031e0638e97c6571d5be5 is based directly on actual
 merged main 752d24d504de030c4713e9ad0a68a96e5ba50278, which merged the
@@ -17,16 +17,34 @@ the reviewed 75c643 tree. B1 previously merged in
 source paths and Git modes equal final private
 df21896846020a04b6b498120fcea00887a9e183, including the two frozen source guides.
 Original assertions, the added matrix and corrected actual writer-Drop order
-remain unchanged. Source identity is not fresh verification of this parent.
+remain unchanged. Fresh verification of this actual parent is recorded below.
 
-Required fresh gates at code head 62c497aa remain pending: 40 null / 41
-native-deflate tests with zero ignored, warnings-denied all-target Clippy in
-both modes, exact source inventories/patches and full-lock cohort, format,
-source pre/post identity, actual per-mode metadata/compiler-event/fingerprint
-accepting-build and requested-layout gates, then independent Standards/Spec
-review before publication. The frozen guides' 40/41 and 54/60-artifact results
-are historical, not new-parent acceptance. A later documentation-only commit
-does not change this code head.
+Fresh public-main verification at clean documentation head
+9205ed813124663a5d7a2e8e1cd7764797339b73 passes on actual merged parent
+752d24d504de030c4713e9ad0a68a96e5ba50278. The implementation remains code head
+62c497aa; all 13 source paths/modes are unchanged from final private df218968.
+
+| Public-main gate | Executed result |
+| --- | --- |
+| Null / native-deflate library tests | 40 / 41 passed; zero failed, ignored or filtered |
+| Both all-target strict modes | Passed with warnings denied |
+| Actual Complete cohorts | 54 null / 60 native artifacts, bound to explicit same-round OCF fingerprints |
+| Actual selected compiled units | 46 exact engine units/features and seven local sources in each mode |
+| Full lock / Python controls | 421 exact package records / 32 controls pass |
+| Inventories/archives/patches, source/cohort and format/diff gates | Passed |
+
+All 29 commands exit 0; the whole source and owning-document pre/post snapshots
+remain equal. The metadata, compiler events and dependency fingerprints bind
+actual artifacts independently in each policy. This is a warm run in the
+ordinary target: the actual OCF library is rebuilt in each mode’s build round (Cargo
+`fresh: false`), while the other 53 null / 59 native dependency artifacts are
+explicitly reused. It is not a claim that all dependencies compiled cold.
+The frozen guides' private results remain historical; these are new results for
+this accepting parent. The execution summary and per-step hashes/statuses are retained
+under `/tmp/prisena-iceberg-bridge-main/runs/public-main-01/`.
+
+Independent Standards/Spec review and publication remain pending. A later
+status-only documentation commit does not change the verified source paths.
 
 The proof requires no pending #715/ADR-0205 runtime or ADR-0206 actual-context
 API. Root Cargo/lock/toolchain, SDK, OCF/JSON/reader and upstream normalization
@@ -225,13 +243,13 @@ execution index
 `fd7dac4adb703a737a5e951500a70e5f6c56eebe98c2531038807df58118f379`.
 Final independent Standards and Spec reviews at private df218968 each report
 0 remaining findings. Prior failed findings/evidence are preserved. Those
-private reviews and gates do not replace fresh review/verification of the
-actual-parent candidate above; its publication remains pending.
+private reviews and gates do not replace the fresh actual-parent results above
+or its independent review; publication remains pending.
 
 ## Remaining native work
 
-Fresh actual-parent verification, independent review and publication remain
-gates. Later native integration must preserve the proven bridge semantics and supply
+Fresh actual-parent verification passes as recorded above; independent review
+and publication remain gates. Later native integration must preserve the proven bridge semantics and supply
 an Iceberg leaf's source-derived constructor bounds, cold bootstrap funding,
 original Query alias/error payment, actual metadata/physical/delete activity,
 revision/final-source fences and drain closure. Root dependency policy, P5

@@ -166,8 +166,10 @@ pass with unchanged source. Normalization merged in
 The separate [private Complete OCF bridge proof](research/iceberg-complete-ocf-bridge-proof-20261024.md)
 retains writer representation through physical EOF and original finite-fixture
 ownership. Main-based bridge source 62c497aa preserves all 13 final private
-source paths; fresh verification, independent review and publication on this
-actual parent remain pending. Production constructor/cold-bootstrap admission,
+source paths. Fresh verification at 9205ed81 on this actual parent passes 40/41,
+strict/source/cohort/format and actual 54/60-artifact gates with warm reuse
+explicitly recorded. Independent review and publication remain pending.
+Production constructor/cold-bootstrap admission,
 original Query alias/error payment, actual source/task drain, physical/delete
 admission and native P5/P6 remain required. This excluded proof adds no native
 plugin, application SDK/dependency adoption or row authority.
