@@ -826,7 +826,7 @@ or mark this goal complete while a required native gate remains outstanding.
 - P4c-2 merged in #707 as `240118289c0e13743831b7d39e62941ea09916c8`;
   its tree equals final reviewed b12821e2.
 
-### P4d-1 — real Query P/W source funding (in review)
+### P4d-1 — real Query P/W source funding (verified, PR #708)
 
 - Begin from verified merged 24011828. SDK planning P precedes metadata/source
   constructors; actual source execution admits W on its real current pool.
@@ -840,8 +840,17 @@ or mark this goal complete while a required native gate remains outstanding.
   source controls from ordinary opaque engine/runtime/tracer bookkeeping. No
   source/error payload is hidden by that exclusion. Exact pool/clone/alias/
   error/blocked-send/drain/control tests and actual Worker cohort composition
-  are implemented; final source-bound results, independent review and affected
-  native acceptance remain pending publication.
+  are verified at `a25bd121`: SDK 82/82 (workspace-unified 84), actual Worker
+  cohort 1/1, workspace 1,448 passed / 24 ignored, frontend 2,395, strict checks and
+  the excluded official provider 60/31. Independent Standards/Spec reviews have
+  zero remaining findings after the real Arrow last-alias acceptance test.
+- Fresh native acceptance of the shared legacy driver passes ORC 4/10, Avro
+  3/6/−6, Parquet 6,000, held-Query cancel/recovery, four plan phases/actual
+  Profile, Delta V9/CP8/sidecar Bytes and same-process cleanup. All source FDs
+  are zero after File/Run close; native Quit leaves no app/Worker process.
+  [The scoped report](research/query-source-funding-acceptance-20261023.md)
+  binds exact source/build/fixture identities and distinguishes this regression
+  from native adoption of funded table rows.
 - This selects no production P ceiling, classified real I/O, held data/DV
   closure, provider dependency or row capability. Complete metadata/DV admission,
   native Delta Preview/SQL, Iceberg and P7/P8 remain required.

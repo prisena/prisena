@@ -1,7 +1,8 @@
 # ADR-0198: Fund current Query source planning and execution separately
 
 - **Date:** 2026-10-23
-- **Status:** Proposed; source-bound verification is tracked in the table plan.
+- **Status:** Accepted; scoped source/native evidence is recorded in
+  [the acceptance report](../research/query-source-funding-acceptance-20261023.md).
 - **Scope:** Optional SDK funding owners and the existing synchronous source driver.
   Application table providers, source authority and production ceilings remain later work.
 - **Related:** ADR-0195 and ADR-0197 retain their accepted bodies.
