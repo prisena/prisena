@@ -771,10 +771,13 @@ or mark this goal complete while a required native gate remains outstanding.
   complete-footer preparation with absolute u64 geometry and one compact-column
   loader before the unchanged Page/RowGroups/Arrow path. Public APIs, captured
   8 MiB limits, cumulative work/values/decoded budgets, errors and leases remain.
-- Clean f69762be passes 1403 workspace tests/24 ignored, helper physical88 /
+- Clean 07c05996 passes 1404 workspace tests/24 ignored, helper physical89 /
   protocol28 and strict Clippy; actual excluded Delta baseline31/checked48 and
-  source/cohort gates pass. The complete nine-file diff is byte-identical to
-  independently reviewed 639acb42 (Standards0/Spec0) after rebasing onto #705.
+  source/cohort gates pass. The original nine-file factoring diff is byte-identical
+  to independently reviewed 639acb42 at f69762be after rebasing onto #705. A final
+  Spec P3 found two failed arithmetic results could compare equal in the private
+  footer seam; a real failing three-case test precedes explicit refusal in
+  07c05996. The independent source recheck reports zero remaining findings.
 - Fresh native Delta V9/checkpoint8/sidecar2rows12chunks22pages/Bytes, further
   window at 16384 and Parquet Preview/count6000/Plan/Profile pass. The same live
   Host/two Workers release all source FDs before observed Quit. The

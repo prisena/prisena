@@ -1431,11 +1431,11 @@ failures, overlapping automated totals and later required stages.
 ## Checked-reader storage factoring (2026-10-23)
 
 [The scoped record](research/checked-reader-storage-refactor-acceptance-20261023.md)
-binds clean f69762be and paired hashes to Delta V9/checkpoint8, actual checked
+binds clean 07c05996 and paired hashes to Delta V9/checkpoint8, actual checked
 sidecar2rows/12chunks/22pages, PAR1 Bytes and the further window at 16384.
 Parquet Preview/count6000/Plan/Profile remains. File Tabs close while the
 Parquet Run stays readable; the same live Host/two Workers release all source
 FDs after Run closure, before native Quit leaves all three PIDs absent. Rust
-workspace1403/24ignored, helper88/28 and actual Delta provider48/31/strict gates
+workspace1404/24ignored, helper89/28 and actual Delta provider48/31/strict gates
 pass. This private factoring adds no range acquisition, production funding,
 native Delta rows or new appearance/cancel/loss/source-change matrix.

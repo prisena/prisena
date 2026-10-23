@@ -10,15 +10,18 @@ row capability. Those remain later changes.
 
 ## Source and automated evidence
 
-Tested source is clean `f69762be474a7ee1314584f6a797c0b31468b28b`. Independent
+Tested final source is clean `07c05996c1770fc7fa2c457c070582945a179661`. Independent
 Standards/Spec source reviews at pre-rebase 639acb42 each report zero remaining
 findings. `/tmp/prisena-helper-refactor-rebase-equivalence.json` verifies the
-complete nine-file diff is byte-identical after rebasing onto merged #705.
-The eight source/test hashes also match the original frozen validation.
+original nine-file factoring diff is byte-identical at f69762be after rebasing
+onto merged #705. The final source additionally fixes the private geometry
+check described below.
+At f69762be, the eight source/test hashes match the original frozen validation;
+07c05996 changes only prepared.rs and prepared_tests.rs beyond that factoring.
 
-- Physical mode passes 88 tests and protocol-only mode 28. Both strict
+- Physical mode passes 89 tests and protocol-only mode 28. Both strict
   all-target Clippy modes, workspace format and diff checks exit 0.
-- Locked workspace tests pass 1403, with zero failures and 24 explicitly ignored
+- Locked workspace tests pass 1404, with zero failures and 24 explicitly ignored
   opt-ins. Strict workspace all-target Clippy exits 0.
 - The unchanged excluded official Delta provider baseline passes 31 tests;
   checked-data passes 48, including actual DeltaScanExec, real DV rows/global
@@ -27,10 +30,11 @@ The eight source/test hashes also match the original frozen validation.
   Clippy and immutable core source/cohort verifiers exit 0.
 
 Focused suites overlap the workspace/provider totals; they are not added.
-Logs/commands/results bind f69762be in
-`/tmp/prisena-helper-refactor-gates/results.json`. All commands pass on their
-first run at that source. The earlier private-refactor implementation also
-passes the frozen `/tmp/prisena-checked-range-reader-validation` gates.
+Final logs/commands/results bind 07c05996 in
+`/tmp/prisena-helper-geometry-gates/results.json`. Each final gate exits 0.
+The earlier f69762be gates and native smoke remain historical evidence in
+`/tmp/prisena-helper-refactor-gates/results.json`, not acceptance of the fix.
+The earlier private-refactor implementation also passes the frozen `/tmp/prisena-checked-range-reader-validation` gates.
 No frontend, wire, declaration, dependency, permission or source-pin change is
 introduced; the native app hook still runs its real frontend build/no-recordings
 check. This is not a claimed rerun of every unrelated frontend/Worker selection.
@@ -44,25 +48,42 @@ empty columns, the real shared-loader Arrow/error path and empty borrowed/owned
 completion without Arrow construction. Existing allocator-overlap, cancellation,
 row-position, level-alignment and retained-lease cases still pass.
 
+## Review-discovered geometry refusal
+
+The final Spec recheck found a P3 in the private footer-preparation seam:
+comparing two `Option<u64>` results could accept `None == None` when both
+`source_length - 8` and `footer_start + footer_bytes` overflowed their domains.
+The public entry already rejects short files, so this did not demonstrate a
+failure in the existing public/native path. The private seam now refuses each
+checked arithmetic failure before comparing concrete intervals.
+
+A dedicated three-case test first fails against the old code (one actual
+failure, 88 filtered; `/tmp/prisena-helper-geometry-red.log`), then passes with
+the fix. The cases cover simultaneous failure, addition overflow and subtraction
+underflow, with no checkpoints, reservations, held allowance or work on refusal.
+The added test raises physical/workspace totals to 89/1404. The independent
+source recheck reports zero remaining findings. The fixed source receives a
+fresh build and native smoke below; no old executable is substituted.
+
 ## Native build and sources
 
-The normal app build from f69762be exits 0 in 183.18 seconds, leaving the tracked
+The normal app build from 07c05996 exits 0 in 155.80 seconds, leaving the tracked
 worktree clean. It uses the shared target and
-`PRISENA_BUILD_CONFIG=/tmp/prisena-helper-native-selection.json CARGO_BUILD_JOBS=1 bun run app:build --debug --bundles app`.
+`PRISENA_BUILD_CONFIG=/tmp/prisena-helper-geometry-native-selection.json CARGO_BUILD_JOBS=1 bun run app:build --debug --bundles app`.
 The temporary v2 selection compiles Parquet/ORC/Avro/Delta, with Query and the
 existing Parquet Generate/test controls. Native smoke starts only Delta/Parquet.
 
 | Bundled executable | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `prisena` | 101447384 | `2858859bcde4d29a1946acf91de547b23793130b2d039a4504d862c0fcef75ad` |
-| `prisena-default-worker` | 166971312 | `86d84ec95f94e32b1b6b53ed846046c31e6458bc78412e7b115debb55499d659` |
+| `prisena` | 101447384 | `1d3de557c75ba6d42808addb131fb537edfb4c028b18882ad17c55f8f0020642` |
+| `prisena-default-worker` | 166971296 | `9085d999e4fd23b4a2486f81a8fead88c68f449fe941255c3c8921b3de625275` |
 
 Disposable copies live under
-`/private/var/folders/m1/3pjmjzbx1dx3dlfk83fn2qyc0000gn/T/prisena-helper-native-npy3f2xs`.
+`/private/var/folders/m1/3pjmjzbx1dx3dlfk83fn2qyc0000gn/T/prisena-helper-geometry-native-kie11_38`.
 The eight-file inventory and source hashes are
-`/tmp/prisena-helper-native-inputs.json`; no tracked fixture is mutated.
-Native computer use opens the exact new bundle. Host PID 5015 has parent 1;
-Delta Worker 5085 and Parquet Worker 5335 have Host parent 5015. Executable sizes
+`/tmp/prisena-helper-geometry-native-inputs.json`; no tracked fixture is mutated.
+Native computer use opens the exact new bundle. Host PID 19720 has parent 1;
+Delta Worker 19802 and Parquet Worker 19866 have Host parent 19720. Executable sizes
 and hashes are rechecked unchanged after Quit. LaunchServices supplies no
 retained shell exit status.
 
@@ -84,7 +105,7 @@ retained shell exit status.
   Native Quit leaves all three PIDs absent.
 
 The actual snapshots are
-`/tmp/prisena-helper-native-process-{sources-open,files-closed-run-retained,all-tabs-closed,after-quit}.json`.
+`/tmp/prisena-helper-geometry-native-process-{open,files-closed,tabs-closed,quit}.json`.
 The final check asserts identical live PID sets and FD vectors
 `[0,4,1] → [0,0,1] → [0,0,0]`, an empty post-Quit set and unchanged hashes.
 The app retains System appearance and its existing panels. No new appearance,
