@@ -123,6 +123,15 @@ build contracts; consult the ledger when reviewing that migration.
   its finite fixture allowance is not a production constructor bound.
   Application dependencies and Delta metadata-only capabilities are unchanged;
   these trusted-fixture hooks grant no production row authority.
+- **Iceberg source proof (ADR-0208):** complete official core/provider workspaces
+  are inventoried under `third_party/iceberg-rust` and
+  `third_party/datafusion-iceberg`, selected only by the independent core
+  `checks/` workspace. Read the [source guide](third_party/iceberg-rust/README.prisena.md)
+  before changing checked-record normalization, inheritance or actual reader
+  injection. Preserve exact Git archives, full source/mode inventories, original
+  manifests/licenses and exact patches; run source/cohort/locked test/strict
+  gates. Checked Value input is not Complete OCF provenance or native admission.
+  The application graph, Rust floor and capabilities remain unchanged.
 - **Query-funded table sources (ADR-0200–0203):** read the Query funding/source
   section of `docs/PLUGINS.md` before changing Required verification, original
   P/W ownership, covered Session publication, input-wide temporary FD limits

@@ -1116,7 +1116,9 @@ or mark this goal complete while a required native gate remains outstanding.
   modes, source/cohort, harness and16-source format gates pass. All nine rounds
   preserve equal pre/post source; the full main-to-head diff check passes.
   Independent Standards and Spec reviews at 3b954a9b each report 0 remaining
-  findings. Publication remains pending; no native gate is replaced.
+  findings. B1 merged in [#716](https://github.com/prisena/prisena/pull/716) as
+  60a5a67cd9b53ff80c13471d41f460734fb1433c with the reviewed 56a0951b tree;
+  no native gate is replaced.
 - The trusted finite fixture prepays 96 MiB on its actual Session pool and
   retains original owners through every alias. This is not a production
   constructor/layout bound. Root dependency/MSRV adoption (application 1.94,
@@ -1126,3 +1128,40 @@ or mark this goal complete while a required native gate remains outstanding.
   [source-bound record](research/delta-typed-seed-proof-20261024.md) separates
   executed proof from those later gates; no additional PR or native acceptance
   is assigned by this source branch.
+
+
+### P5a-1 — inventoried Iceberg normalization (main-based source verified)
+
+- ADR-0208 preserves complete official core 0.10.1 and provider 0.12.0 workspaces,
+  exact Git archives/manifests/licenses/modes and canonical patches. Only the
+  independent checks workspace selects them; application graph/floor and
+  capabilities remain unchanged. This source proof adds no P5 metadata plugin.
+- The checked-record namespace shares official V1 resolution, private DTOs,
+  partition projection/conversion and per-occurrence inheritance. It requires
+  exact writer shape/order/null branches and primitive Values; raw duplicate
+  metrics/counts/bounds are checked before lossy maps. Schema::Map refuses,
+  while Iceberg's ordered Array logicalType-map metrics retain their observations.
+- Actual core scan contexts accept an injected metadata reader without missing/
+  error fallback to raw cache/FileIO. The static provider's real DataSource open
+  supplies the actual execution TaskContext Arc on every scan. Checked errors
+  retain their original typed owner; ordinary routes and physical data/delete
+  readers retain their previous behavior.
+- Historical source 4dc795c0 on merged #714 b6f56ed8 passed 22 independent tests,
+  strict Clippy, real host metadata/artifact proof, complete source/cohort,
+  nine verifier refusal cases and 16-source format. Failed fixture-only
+  compile/lint attempts and zero-finding private reviews remain historical.
+- Source 7f647ac4 is now based directly on actual merged B1 #716 at 60a5a67c.
+  All 583 source files/modes, including the historical source guides, equal
+  4dc795c0. This source mechanism uses existing merged APIs independently of
+  pending #715/ADR-0205 runtime and ADR-0206 actual-context work. On this actual
+  parent, fresh 22 tests (zero ignored), strict, source/cohort/nine refusal cases,
+  16-source format and actual host metadata/artifact gates pass. All five gate
+  records preserve equal 588-entry source pre/post; actual artifacts prove
+  46 exact engine units/features. Independent Standards and Spec reviews at
+  04232785 each report 0 remaining findings. PR #717 publication remains pending.
+- [The source-bound record](research/iceberg-checked-normalization-proof-20261024.md)
+  retains exact identities and failed attempts. Complete OCF-to-Value bridging,
+  original P constructor/alias/error ownership, actual asynchronous metadata/
+  delete/physical drain and final source fences, P5/P6 native plugin behavior,
+  remaining Delta admission and P7/P8 remain required. This is no dependency,
+  production budget or native row adoption.
