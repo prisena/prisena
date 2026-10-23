@@ -655,6 +655,27 @@ fn validate_snapshots<E>(
     }
     Ok(current)
 }
+fn validate_partition_field_id<E>(
+    value: &Value,
+    previous: &[Value],
+    root: &Map<String, Value>,
+) -> Result<(), IcebergError<E>> {
+    let own = nonnegative_i32(value, "partition field ID must fit positive i32")?;
+    if own == 0 {
+        return Err(invalid("partition field ID must be positive"));
+    }
+    for previous in previous {
+        if previous.get("field-id").and_then(Value::as_i64) == Some(own) {
+            return Err(invalid("duplicate field ID in partition spec"));
+        }
+    }
+    if let Some(last) = root.get("last-partition-id")
+        && own > nonnegative_i32(last, "last-partition-id must fit nonnegative i32")?
+    {
+        return Err(invalid("partition field ID exceeds last-partition-id"));
+    }
+    Ok(())
+}
 fn validate_specs<E>(
     root: &Map<String, Value>,
     version: i64,
@@ -706,24 +727,7 @@ fn validate_specs<E>(
                 }
                 string(required(field, "transform")?, "transform must be a string")?;
                 if partition_spec {
-                    let own = nonnegative_i32(
-                        required(field, "field-id")?,
-                        "partition field ID must fit positive i32",
-                    )?;
-                    if own == 0 {
-                        return Err(invalid("partition field ID must be positive"));
-                    }
-                    for previous in &fields[..at] {
-                        if previous.get("field-id").and_then(Value::as_i64) == Some(own) {
-                            return Err(invalid("duplicate field ID in partition spec"));
-                        }
-                    }
-                    if let Some(last) = root.get("last-partition-id")
-                        && own
-                            > nonnegative_i32(last, "last-partition-id must fit nonnegative i32")?
-                    {
-                        return Err(invalid("partition field ID exceeds last-partition-id"));
-                    }
+                    validate_partition_field_id(required(field, "field-id")?, &fields[..at], root)?;
                     string(required(field, "name")?, "partition name must be a string")?;
                 } else {
                     if !matches!(
@@ -749,7 +753,8 @@ fn validate_specs<E>(
         }
     }
     if let Some(spec) = root.get("partition-spec") {
-        for field in array(spec, "legacy partition-spec must be an array")? {
+        let fields = array(spec, "legacy partition-spec must be an array")?;
+        for (at, field) in fields.iter().enumerate() {
             check().map_err(IcebergError::Interrupted)?;
             let field = object(field, "legacy partition field must be an object")?;
             if nonnegative_i32(
@@ -767,6 +772,9 @@ fn validate_specs<E>(
                 required(field, "transform")?,
                 "legacy partition transform must be a string",
             )?;
+            if let Some(own) = field.get("field-id") {
+                validate_partition_field_id(own, &fields[..at], root)?;
+            }
         }
     }
     Ok(())

@@ -53,6 +53,60 @@ fn parse(value: &Value) -> Result<IcebergInspection, IcebergError<Infallible>> {
 }
 
 #[test]
+fn legacy_partition_field_ids_remain_optional_and_accept_positive_i32_boundaries() {
+    for own in [1, i64::from(i32::MAX)] {
+        let mut metadata = v1();
+        metadata["partition-spec"] = json!([
+            {"source-id":1,"name":"missing_before","transform":"identity"},
+            {"source-id":1,"field-id":own,"name":"present","transform":"identity"},
+            {"source-id":1,"name":"missing_after","transform":"identity"}
+        ]);
+        metadata["last-partition-id"] = json!(own);
+        let inspection = parse(&metadata).unwrap();
+        let fields = inspection.array("partition-spec");
+        assert!(fields[0].get("field-id").is_none());
+        assert_eq!(fields[1]["field-id"].as_i64(), Some(own));
+        assert!(fields[2].get("field-id").is_none());
+    }
+}
+
+#[test]
+fn legacy_partition_field_ids_refuse_invalid_recognized_integer_domains() {
+    for own in [json!(0), json!(-1), json!("1000"), json!(2147483648_i64)] {
+        let mut metadata = v1();
+        metadata["partition-spec"] =
+            json!([{"source-id":1,"field-id":own,"name":"p","transform":"identity"}]);
+        assert!(
+            matches!(parse(&metadata), Err(IcebergError::Invalid(_))),
+            "present legacy field-id must be positive i32: {own}"
+        );
+    }
+}
+
+#[test]
+fn legacy_partition_field_ids_refuse_duplicate_present_ids() {
+    let mut metadata = v1();
+    metadata["partition-spec"] = json!([
+        {"source-id":1,"name":"missing_before","transform":"identity"},
+        {"source-id":1,"field-id":1000,"name":"first","transform":"identity"},
+        {"source-id":1,"name":"missing_between","transform":"identity"},
+        {"source-id":1,"field-id":1000,"name":"duplicate","transform":"identity"}
+    ]);
+    assert!(matches!(parse(&metadata), Err(IcebergError::Invalid(_))));
+}
+
+#[test]
+fn legacy_partition_field_ids_cannot_exceed_last_partition_id() {
+    let mut metadata = v1();
+    metadata["partition-spec"] =
+        json!([{"source-id":1,"field-id":1000,"name":"p","transform":"identity"}]);
+    metadata["last-partition-id"] = json!(1000);
+    assert!(parse(&metadata).is_ok());
+    metadata["partition-spec"][0]["field-id"] = json!(1001);
+    assert!(matches!(parse(&metadata), Err(IcebergError::Invalid(_))));
+}
+
+#[test]
 fn known_i32_identity_domain_counterexample_is_refused() {
     let bytes = br#"{"format-version":1,"schema":{"type":"struct","schema-id":2147483648,"fields":[{"id":2147483648,"name":"x","required":false,"type":"long"}]},"current-schema-id":2147483648,"last-column-id":2147483648}"#;
     assert!(matches!(

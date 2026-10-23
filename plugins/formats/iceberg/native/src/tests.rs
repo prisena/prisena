@@ -181,6 +181,11 @@ fn landing_document_and_all_projection_pages_validate_without_rows_or_fabricated
         &overview,
         std::path::Path::new("metadata/00001.metadata.json"),
     );
+    let mut glyphs = prisena_plugin_sdk::document_support::drawn::Glyphs::default();
+    glyphs.outline(&document.outline);
+    for page in &document.pages {
+        glyphs.page(page);
+    }
     encode_open_document(overview.clone(), document).unwrap();
     assert!(overview.file_size.is_none());
     assert!(overview.query_tables.is_empty());
@@ -194,9 +199,19 @@ fn landing_document_and_all_projection_pages_validate_without_rows_or_fabricated
         document::Section::PartitionSpecs,
         document::Section::SortOrders,
     ] {
-        encode_document_page(document::section(&i, section, 0).unwrap()).unwrap();
+        let page = document::section(&i, section, 0).unwrap();
+        glyphs.page(&page);
+        encode_document_page(page).unwrap();
         assert!(document::section(&i, section, u32::MAX).is_err());
     }
+    let raw = document::raw(
+        include_bytes!("../../../../../test-data/iceberg-json-v2/metadata/00001.metadata.json"),
+        0,
+    )
+    .unwrap();
+    glyphs.page(&raw);
+    encode_document_page(raw).unwrap();
+    assert!(glyphs.assert_resolved(crate::MANIFEST.levels) > 0);
     let snapshots = document::section(&i, document::Section::Snapshots, 0).unwrap();
     assert!(snapshots.blocks.iter().any(|b| matches!(b, Block::Table { rows, .. } if rows.iter().any(|r| r.iter().any(|v| matches!(v, Value::Text { value, .. } if value.contains("9007199254740993")))))));
 }
