@@ -1053,3 +1053,27 @@ or mark this goal complete while a required native gate remains outstanding.
   changes. Table Preview accounting, complete metadata/DV/provider/normalizer
   admission, production P/W profiles, Delta rows, Iceberg and P7/P8 remain
   required; this lifetime prerequisite does not complete them.
+
+
+### P4d-3a — runtime-owned local LiveRead accounts (implementation)
+
+- Begin from verified merged #713 `d8e2ab9b`. ADR-0204 proposes one optional
+  compiled LiveRead resource core, unique actual Job account, zero/seal/close
+  lifecycle, local plus ordinary scheduling gates and fatal accounting fences.
+- Current adapters remain None. This mechanism selects no production limit,
+  engine pool/context or row provider and changes no Query cohort policy.
+- Focused runtime150/5 existing ignored, SDK127, CSV8 (actual generated
+  wrapper), selected five-plugin Worker92/20 existing ignored and relevant
+  eight-crate strict Clippy pass. The generator's13 tests/250 assertions pass.
+  One initial new-test source-reference mismatch is corrected to the actual
+  remote Session association; no production assertion is weakened.
+- Shared checked per-consumer arithmetic preserves Query cohort transactions.
+  Actual submitted Jobs cover clean/error/panic/cancel cleanup, zero/nonzero
+  leaks, pre-close stale mutation, fixed/local ordinary gates, credential
+  early exits, nonpreemptive settings decrease, Query isolation, fallible
+  refusal and truthfully recorded infallible overrun. Generated Functions and
+  assembly forward the compiled hook; all production adapters remain None.
+- Full automated checks, independent review and fresh affected native
+  regression remain required before acceptance. Actual Preview pool/context
+  composition and production profile admission, Delta rows, Iceberg and P7/P8
+  remain required.

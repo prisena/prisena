@@ -208,6 +208,14 @@ pub struct QueryTable {
 /// `<Plugin>Plugin` wrapper over its `<Plugin>Functions` implementation, or
 /// the Worker's non-shipping lifecycle adapter.
 pub trait DefaultFormatAdapter: Send + Sync + 'static {
+    /// Optional compiled LiveRead account core; no production default.
+    fn local_live_read_profile(
+        &self,
+        _operation_key: &str,
+    ) -> Option<prisena_format_worker_runtime::LocalExecutionResourceProfile> {
+        None
+    }
+
     fn contribution(&self, platform: &PlatformIdentity) -> AdapterContribution;
 
     /// Serve every declared operation except engine-backed ones, which the

@@ -1034,7 +1034,7 @@ function renderDeclaration(manifest: PluginManifest): string {
   output += "use std::sync::Arc;\n\n";
   output += "use prisena_format_plugin_contract::grpc_wire::OwnerReference;\n";
   output += `use prisena_format_plugin_contract::{InspectionTargetShapeV1, OperationAuthorityKindV1, OperationClassV1, PlatformIdentity${manifest.recognition.directory === null ? "" : ", RecognitionMarkerKindV1"}};\n`;
-  output += `use prisena_format_worker_runtime::{AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext${projections.length > 0 ? ", RetainedProjectionRequest" : ""}};\n`;
+  output += `use prisena_format_worker_runtime::{AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, LocalExecutionResourceProfile${projections.length > 0 ? ", RetainedProjectionRequest" : ""}};\n`;
   output += `use prisena_plugin_sdk::adapter::{DefaultFormatAdapter${engine === undefined ? "" : ", QueryTable, QueryTableRequest"}};\n`;
   output += "use prisena_plugin_sdk::catalog::AdapterContribution;\n";
   output += `use prisena_plugin_sdk::plugin::{DeclaredFunction, ${manifest.querySettings.length > 0 ? "DeclaredQuerySetting, " : ""}PluginManifest, PluginRecognition, ${manifest.recognition.directory === null ? "" : "PluginRecognitionMarker, "}PluginSessions};\n`;
@@ -1065,6 +1065,8 @@ function renderDeclaration(manifest: PluginManifest): string {
     + "/// Function. Recognition is the Host's, from the declared rules, so\n"
     + "/// `recognize` has none.\n";
   output += `pub(crate) trait ${names.functions}: PluginSessions {\n`;
+  output += "/// Optional compiled LiveRead resource core; all adapters default to None.\n"
+    + "fn local_live_read_profile(&self, _operation_key: &str) -> Option<LocalExecutionResourceProfile> { None }\n\n";
   output += declared
     .map((item) => functionSignature(item.functionId, item.name, item.functionClass))
     .filter((signature) => signature !== null)
@@ -1076,6 +1078,8 @@ function renderDeclaration(manifest: PluginManifest): string {
   output += "pub fn create(admission: Arc<SessionAdmission>) -> Arc<dyn DefaultFormatAdapter> {\n"
     + `Arc::new(${names.plugin}(crate::${manifest.native.adapter}::new(admission)))\n}\n\n`;
   output += `impl<T: ${names.functions}> DefaultFormatAdapter for ${names.plugin}<T> {\n`;
+  output += "fn local_live_read_profile(&self, operation_key: &str) -> Option<LocalExecutionResourceProfile> {\n"
+    + "self.0.local_live_read_profile(operation_key)\n}\n\n";
   output += "fn contribution(&self, _platform: &PlatformIdentity) -> AdapterContribution {\n"
     + "declared_contribution(&MANIFEST)\n}\n\n";
   const arm = (item: (typeof declared)[number], call: string) => (

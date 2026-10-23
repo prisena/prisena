@@ -43,6 +43,7 @@ use crate::{
         RunCaptureControl, RunEvidenceSlot, SealedEvidenceSegment, StagedEvidenceLedger,
     },
     generation::{AdapterOutputAuthority, GenerationPublicationControl, PublicationFenceOutcome},
+    local_execution::{LocalExecutionHandle, LocalExecutionOwner, LocalExecutionResourceProfile},
     query_policy::{ProtectedHead, QueryLimits, QueryResourceState},
     query_resources::{QueryMemoryAccount, QueryMemoryLedger},
     sandbox::SandboxExtension,
@@ -215,6 +216,8 @@ pub struct AdapterJob {
     pub query_settings: Option<QuerySettingsSnapshotV1>,
     pub query_resources: Option<QueryResourceSnapshotV1>,
     pub query_memory: Option<QueryMemoryAccount>,
+    /// Optional compiled LiveRead resource core; minted only by this real Job.
+    pub local_execution: Option<LocalExecutionHandle>,
     pub policy_revision: String,
     pub job_policy: WorkerJobPolicyV1,
     pub admission_policy_revision: String,
@@ -383,6 +386,15 @@ pub struct RetainedProjectionRequest {
 }
 
 pub trait FormatWorkerAdapter: Send + Sync + 'static {
+    /// Resolved once for declared operations at startup, outside runtime locks.
+    /// Only LiveRead without a Query permit may opt in. Default is unchanged.
+    fn local_live_read_profile(
+        &self,
+        _operation_key: &str,
+    ) -> Option<LocalExecutionResourceProfile> {
+        None
+    }
+
     /// One authoritative ledger shared by this adapter's Query executions.
     fn query_memory_ledger(&self) -> Option<Arc<QueryMemoryLedger>> {
         None
@@ -859,6 +871,8 @@ struct JobRecord {
     query_settings: Option<QuerySettingsSnapshotV1>,
     query_resources: Option<QueryResourceSnapshotV1>,
     query_memory: Option<QueryMemoryAccount>,
+    local_profile: Option<LocalExecutionResourceProfile>,
+    local_execution: Option<LocalExecutionOwner>,
     units_reserved: bool,
     parameter_bytes: u64,
     result_reservation: u64,
@@ -1011,6 +1025,7 @@ struct ActiveCounts {
     query: u32,
     generate: u32,
     live_read: u32,
+    local_live_read: u32,
     execution_permits: u32,
 }
 
@@ -1064,6 +1079,11 @@ struct RuntimeState {
     shutting_down: bool,
 }
 
+struct ResolvedOperation {
+    declaration: OperationDeclarationV1,
+    local_profile: Option<LocalExecutionResourceProfile>,
+}
+
 pub(crate) struct JobRuntime {
     state: Mutex<RuntimeState>,
     diagnostics: std::sync::OnceLock<prisena_worker_diagnostics::Sampler>,
@@ -1074,7 +1094,7 @@ pub(crate) struct JobRuntime {
     staged_evidence: Arc<StagedEvidenceLedger>,
     /// Descriptors the Host delivered for the local grants of Opens.
     descriptors: DescriptorInbox,
-    declarations: BTreeMap<String, OperationDeclarationV1>,
+    declarations: BTreeMap<String, ResolvedOperation>,
     context: CallContext,
     worker_group_id: String,
     worker_shutdown: CancellationToken,
@@ -1113,12 +1133,29 @@ impl JobRuntime {
         descriptors: DescriptorInbox,
     ) -> Result<Arc<Self>, &'static str> {
         policy.validate()?;
-        let declarations = catalog
-            .operations
-            .iter()
-            .cloned()
-            .map(|declaration| (declaration.operation_key.clone(), declaration))
-            .collect::<BTreeMap<_, _>>();
+        // Compiled adapter code is queried only here, before any runtime
+        // state/account lock exists. Accepted Jobs use this frozen resolution.
+        let mut local_core = None;
+        let mut declarations = BTreeMap::new();
+        for declaration in &catalog.operations {
+            let local_profile = adapter.local_live_read_profile(&declaration.operation_key);
+            if let Some(profile) = local_profile {
+                if declaration.class != OperationClassV1::LiveRead
+                    || declaration.requires_execution_permit
+                    || local_core.is_some_and(|core| core != profile)
+                {
+                    return Err("job-runtime-local-profile");
+                }
+                local_core = Some(profile);
+            }
+            declarations.insert(
+                declaration.operation_key.clone(),
+                ResolvedOperation {
+                    declaration: declaration.clone(),
+                    local_profile,
+                },
+            );
+        }
         if declarations.len() != catalog.operations.len() {
             return Err("job-runtime-catalog");
         }
@@ -1381,11 +1418,12 @@ impl JobRuntime {
             .ok_or_else(|| Status::invalid_argument("owner is required"))?;
         let owner_key = OwnerKey::parse(&owner)?;
         let operation_key = required_id(&request.operation_key, "operation key")?;
-        let declaration = self
+        let resolved = self
             .declarations
             .get(operation_key)
-            .cloned()
             .ok_or_else(|| Status::not_found("unknown operation"))?;
+        let declaration = resolved.declaration.clone();
+        let local_profile = resolved.local_profile;
         if request.function_id.as_deref() != Some(declaration.function_id.as_str()) {
             return Err(Status::failed_precondition(
                 "operation declaration identity mismatch",
@@ -1771,6 +1809,8 @@ impl JobRuntime {
                 query_settings,
                 query_resources,
                 query_memory,
+                local_profile,
+                local_execution: None,
                 units_reserved: false,
                 parameter_bytes,
                 result_reservation: result_allowance,
@@ -2564,6 +2604,7 @@ impl JobRuntime {
         let declaration = self
             .declarations
             .get(&operation_key)
+            .map(|resolved| &resolved.declaration)
             .filter(|declaration| declaration.class == OperationClassV1::RetainedProjection)
             .cloned()
             .ok_or_else(|| Status::failed_precondition("operation is not a retained projection"))?;
@@ -2944,6 +2985,12 @@ impl JobRuntime {
         }
         for index in heads.iter().copied() {
             let job = &state.jobs[&state.queue[index]];
+            if job
+                .local_profile
+                .is_some_and(|profile| state.active.local_live_read >= profile.max_active())
+            {
+                continue;
+            }
             if job.declaration.requires_execution_permit
                 && state.active.execution_permits >= state.policy.query_concurrency
             {
@@ -2980,6 +3027,12 @@ impl JobRuntime {
             }
             for other in heads.iter().copied().filter(|other| *other != index) {
                 let candidate = &state.jobs[&state.queue[other]];
+                if candidate
+                    .local_profile
+                    .is_some_and(|profile| state.active.local_live_read >= profile.max_active())
+                {
+                    continue;
+                }
                 if candidate.declaration.requires_execution_permit
                     && state.active.execution_permits >= state.policy.query_concurrency
                 {
@@ -3083,6 +3136,22 @@ impl JobRuntime {
                     }
                 }
             }
+            let local_execution = if let Some(profile) = job.local_profile {
+                state.active.local_live_read =
+                    state.active.local_live_read.checked_add(1).ok_or_else(|| {
+                        self.worker_shutdown.cancel();
+                        Status::unavailable("localExecutionAccountingFault")
+                    })?;
+                Some(LocalExecutionOwner::new(
+                    profile,
+                    &job.id,
+                    &job.worker_group_id,
+                    &job.process_epoch,
+                    self.worker_shutdown.clone(),
+                ))
+            } else {
+                None
+            };
             state.active.increment(job.class);
             if job.declaration.requires_execution_permit {
                 state.active.execution_permits += 1;
@@ -3112,6 +3181,7 @@ impl JobRuntime {
                     },
                 );
             }
+            job.local_execution = local_execution;
             job.slot_reserved = true;
             job.units_reserved = job.class == ScheduleClass::Query;
             if job.class == ScheduleClass::Query {
@@ -3202,6 +3272,7 @@ impl JobRuntime {
         let cancellation = launch.cancellation.clone();
         let publication = launch.publication.clone();
         let query_memory = launch.job.query_memory.clone();
+        let has_local_execution = launch.job.local_execution.is_some();
         let execution_duration = Arc::new(AtomicU64::new(0));
         let reported_duration = Arc::clone(&execution_duration);
         tokio::spawn(async move {
@@ -3291,6 +3362,10 @@ impl JobRuntime {
                 runtime.worker_shutdown.cancel();
                 return;
             }
+            if has_local_execution && runtime.seal_local_execution(&job_id).is_err() {
+                runtime.worker_shutdown.cancel();
+                return;
+            }
             // Finalization starts here and includes the result's preparation:
             // the Worker's reported finalization still covers the digest.
             let finalize_scope = runtime.diagnostics.get().and_then(|s| {
@@ -3318,6 +3393,20 @@ impl JobRuntime {
                 finalize_scope,
             );
         });
+    }
+
+    fn seal_local_execution(&self, job_id: &str) -> Result<(), Status> {
+        let state = self.lock()?;
+        let job = state
+            .jobs
+            .get(job_id)
+            .ok_or_else(|| Status::unavailable("localExecutionAccountingFault"))?;
+        if let Some(owner) = &job.local_execution {
+            owner
+                .seal_zero()
+                .map_err(|_| Status::unavailable("localExecutionAccountingFault"))?;
+        }
+        Ok(())
     }
 
     /// Prepare a successful result on the blocking pool, after the execution
@@ -4884,6 +4973,12 @@ fn take_execution_locked(
             query_settings: job.query_settings.clone(),
             query_resources: job.query_resources.clone(),
             query_memory: job.query_memory.clone(),
+            local_execution: job
+                .local_execution
+                .as_ref()
+                .map(LocalExecutionOwner::launch)
+                .transpose()
+                .map_err(|_| Status::unavailable("localExecutionAccountingFault"))?,
             policy_revision: job.policy.revision.clone(),
             job_policy: job.policy.values,
             admission_policy_revision: job.admission_policy_revision.clone(),
@@ -4997,6 +5092,25 @@ fn release_running_resources(
         .queued_parameter_bytes
         .checked_sub(job.parameter_bytes)
         .ok_or_else(failure)?;
+    let local_active = if job.local_execution.is_some() {
+        if !job.slot_reserved || job.class != ScheduleClass::LiveRead {
+            return Err(Status::unavailable("localExecutionAccountingFault"));
+        }
+        state
+            .active
+            .local_live_read
+            .checked_sub(1)
+            .ok_or_else(|| Status::unavailable("localExecutionAccountingFault"))?
+    } else {
+        state.active.local_live_read
+    };
+    // Close the unique local owner before any slot or terminal capacity is
+    // released. Awaiting-credentials may retire an unlaunched empty account.
+    if let Some(owner) = &job.local_execution {
+        owner
+            .close()
+            .map_err(|_| Status::unavailable("localExecutionAccountingFault"))?;
+    }
     let peaks = job
         .query_memory
         .as_ref()
@@ -5007,6 +5121,8 @@ fn release_running_resources(
     job.diagnostic_peak = peaks.map(|p| p.query);
     job.diagnostic_cohort_peak = peaks.map(|p| p.cohort);
     job.query_memory = None;
+    job.local_execution = None;
+    state.active.local_live_read = local_active;
     state.query_resources.units_in_use = units;
     job.units_reserved = false;
     if let Some(active) = active {
@@ -5198,6 +5314,8 @@ fn unix_seconds() -> u64 {
 
 #[cfg(test)]
 mod tests {
+    mod local_live_read_tests;
+
     use super::*;
     use crate::{
         EvidenceSegmentParts, GenerationExecution, GenerationOutputIdentity, GenerationPlan,
@@ -8069,6 +8187,8 @@ mod tests {
             query_settings: None,
             query_resources: None,
             query_memory: None,
+            local_profile: None,
+            local_execution: None,
             units_reserved: false,
             parameter_bytes: 0,
             result_reservation: 0,

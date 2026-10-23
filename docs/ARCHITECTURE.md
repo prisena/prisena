@@ -503,6 +503,15 @@ fixed max(P−1,0) successful-start bypass credits for the then-pending P Window
 Later arrivals do not renew them. When credits run out, starts wait for that
 head's units; other classes continue. No running Query is preempted.
 
+Optional local LiveRead accounting is proposed in
+[ADR-0204](decisions/0204-retire-local-live-read-accounts-before-terminal-capacity.md).
+Its runtime-owned Job account must seal both bytes and registrations after
+actual adapter join, then retire before either ordinary/local slot returns;
+leaks or stale mutation fence the epoch. Current compiled adapters remain
+unselected. Actual Preview engine context/pool/profile adoption is separate;
+the [plugin contract](PLUGINS.md#optional-local-liveread-resource-accounts)
+and [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) own scope and verification.
+
 ## Query
 
 Query executes as a Worker Job: read-only DataFusion SQL against the fixed

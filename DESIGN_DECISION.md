@@ -131,6 +131,8 @@ successor notes above and the owning contract before applying an older clause.
 
 ### Foundation, scope, dependencies and build
 
+- [ADR-0204: Retire local LiveRead accounts before terminal capacity](docs/decisions/0204-retire-local-live-read-accounts-before-terminal-capacity.md)
+
 - [ADR-0203: Retain original Session admission through source cleanup](docs/decisions/0203-retain-original-session-admission-through-source-cleanup.md)
 
 - [ADR-0202: Prepare one actual Query context before provider binding](docs/decisions/0202-prepare-one-actual-query-context-before-provider-binding.md)
@@ -309,7 +311,7 @@ successor notes above and the owning contract before applying an older clause.
 
 ## Record policy
 
-New records continue after **ADR-0203**; archived numbers remain reserved.
+New records continue after **ADR-0204**; archived numbers remain reserved.
 [The domain documentation policy](docs/agents/domain.md#when-to-write-a-decision-record)
 owns the criteria for new records, immutable bodies and selective archival.
 Current behavior belongs in its owning guide, with UI/copy/presentation changes

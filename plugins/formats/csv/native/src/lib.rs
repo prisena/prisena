@@ -1054,6 +1054,71 @@ impl PluginSessions for CsvAdapter {
 mod tests {
     use super::*;
 
+    /// Exercise the real generated Functions -> Plugin -> adapter seam. This
+    /// test-only core does not opt the repository CSV adapter into a new policy.
+    #[test]
+    fn generated_wrapper_forwards_the_compiled_local_profile_and_defaults_to_none() {
+        use prisena_format_worker_runtime::LocalExecutionResourceProfile;
+        use prisena_plugin_sdk::adapter::DefaultFormatAdapter;
+
+        struct ProfiledCsv(CsvAdapter);
+        impl PluginSessions for ProfiledCsv {
+            fn release_session(&self, session_id: &str) {
+                self.0.release_session(session_id);
+            }
+            fn release_owner(&self, owner: &OwnerReference) {
+                self.0.release_owner(owner);
+            }
+        }
+        impl CsvFunctions for ProfiledCsv {
+            fn local_live_read_profile(
+                &self,
+                operation_key: &str,
+            ) -> Option<LocalExecutionResourceProfile> {
+                (operation_key == "csv.preview.v1")
+                    .then(|| LocalExecutionResourceProfile::new(8, 1).unwrap())
+            }
+            fn open(
+                &self,
+                job: AdapterJob,
+                context: JobExecutionContext,
+            ) -> Result<AdapterResult, AdapterFailure> {
+                self.0.open(job, context)
+            }
+            fn preview(
+                &self,
+                job: AdapterJob,
+                context: JobExecutionContext,
+            ) -> Result<AdapterResult, AdapterFailure> {
+                self.0.preview(job, context)
+            }
+            fn query(
+                &self,
+                session_id: &str,
+                request: QueryTableRequest<'_>,
+            ) -> Result<QueryTable, AdapterFailure> {
+                self.0.query(session_id, request)
+            }
+            fn schema(
+                &self,
+                request: RetainedProjectionRequest,
+            ) -> Result<AdapterResult, AdapterFailure> {
+                self.0.schema(request)
+            }
+        }
+        let admission = Arc::new(SessionAdmission::default());
+        assert_eq!(
+            create(Arc::clone(&admission)).local_live_read_profile("csv.preview.v1"),
+            None
+        );
+        let generated = declaration::CsvPlugin(ProfiledCsv(CsvAdapter::new(admission)));
+        assert_eq!(
+            generated.local_live_read_profile("csv.preview.v1"),
+            Some(LocalExecutionResourceProfile::new(8, 1).unwrap())
+        );
+        assert_eq!(generated.local_live_read_profile("csv.query.v1"), None);
+    }
+
     /// A Session over `file` as though a grant delivered it at `path`.
     fn session_over(file: std::fs::File, path: &str, columns: Vec<InferredColumn>) -> CsvSession {
         CsvSession {

@@ -10,7 +10,8 @@ use prisena_format_plugin_contract::{
     InspectionTargetShapeV1, OperationAuthorityKindV1, OperationClassV1, PlatformIdentity,
 };
 use prisena_format_worker_runtime::{
-    AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, RetainedProjectionRequest,
+    AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, LocalExecutionResourceProfile,
+    RetainedProjectionRequest,
 };
 use prisena_plugin_sdk::adapter::{DefaultFormatAdapter, QueryTable, QueryTableRequest};
 use prisena_plugin_sdk::catalog::AdapterContribution;
@@ -105,6 +106,14 @@ pub const MANIFEST: PluginManifest = PluginManifest {
 /// Function. Recognition is the Host's, from the declared rules, so
 /// `recognize` has none.
 pub(crate) trait ParquetFunctions: PluginSessions {
+    /// Optional compiled LiveRead resource core; all adapters default to None.
+    fn local_live_read_profile(
+        &self,
+        _operation_key: &str,
+    ) -> Option<LocalExecutionResourceProfile> {
+        None
+    }
+
     /// `parquet.column-chunks`: a projection of one retained Session; no source read.
     fn column_chunks(
         &self,
@@ -183,6 +192,13 @@ pub fn create(admission: Arc<SessionAdmission>) -> Arc<dyn DefaultFormatAdapter>
 }
 
 impl<T: ParquetFunctions> DefaultFormatAdapter for ParquetPlugin<T> {
+    fn local_live_read_profile(
+        &self,
+        operation_key: &str,
+    ) -> Option<LocalExecutionResourceProfile> {
+        self.0.local_live_read_profile(operation_key)
+    }
+
     fn contribution(&self, _platform: &PlatformIdentity) -> AdapterContribution {
         declared_contribution(&MANIFEST)
     }

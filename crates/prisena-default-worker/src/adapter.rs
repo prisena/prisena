@@ -85,6 +85,16 @@ impl AssembledAdapter {
 }
 
 impl FormatWorkerAdapter for AssembledAdapter {
+    fn local_live_read_profile(
+        &self,
+        operation_key: &str,
+    ) -> Option<prisena_format_worker_runtime::LocalExecutionResourceProfile> {
+        self.declarations
+            .contains_key(operation_key)
+            .then(|| self.adapter.local_live_read_profile(operation_key))
+            .flatten()
+    }
+
     fn query_memory_ledger(&self) -> Option<Arc<QueryMemoryLedger>> {
         Some(Arc::clone(&self.query_resources))
     }
@@ -158,9 +168,18 @@ mod tests {
         released_sessions: AtomicUsize,
         released_owners: AtomicUsize,
         revocations: AtomicUsize,
+        profile_requests: AtomicUsize,
     }
 
     impl DefaultFormatAdapter for CountingAdapter {
+        fn local_live_read_profile(
+            &self,
+            _operation_key: &str,
+        ) -> Option<prisena_format_worker_runtime::LocalExecutionResourceProfile> {
+            self.profile_requests.fetch_add(1, Ordering::Relaxed);
+            Some(prisena_format_worker_runtime::LocalExecutionResourceProfile::new(8, 1).unwrap())
+        }
+
         fn contribution(&self, _platform: &PlatformIdentity) -> AdapterContribution {
             panic!("the test assembles its declarations directly")
         }
@@ -226,5 +245,29 @@ mod tests {
         assert_eq!(counting.released_sessions.load(Ordering::Relaxed), 1);
         assert_eq!(counting.released_owners.load(Ordering::Relaxed), 1);
         assert_eq!(counting.revocations.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn compiled_local_profiles_forward_only_for_selected_declared_operations() {
+        let counting = Arc::new(CountingAdapter::default());
+        let assembled = AssembledAdapter {
+            adapter: counting.clone(),
+            declarations: BTreeMap::from([(
+                "first.preview.v1".into(),
+                declaration("first.preview.v1"),
+            )]),
+            query_settings: &[],
+            query_resources: Arc::new(QueryMemoryLedger::default()),
+        };
+        assert_eq!(
+            assembled.local_live_read_profile("unselected.preview.v1"),
+            None
+        );
+        assert_eq!(counting.profile_requests.load(Ordering::Relaxed), 0);
+        assert_eq!(
+            assembled.local_live_read_profile("first.preview.v1"),
+            Some(prisena_format_worker_runtime::LocalExecutionResourceProfile::new(8, 1).unwrap())
+        );
+        assert_eq!(counting.profile_requests.load(Ordering::Relaxed), 1);
     }
 }

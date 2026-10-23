@@ -8,13 +8,19 @@ mod evidence;
 mod generation;
 mod grpc;
 mod job;
+mod local_execution;
 mod local_tree;
 mod native;
 mod query_policy;
 mod query_resources;
+mod reservation_book;
 mod sandbox;
 mod source;
 mod timing;
+
+pub use local_execution::{
+    LocalExecutionError, LocalExecutionHandle, LocalExecutionResourceProfile, LocalExecutionUsage,
+};
 
 pub use query_resources::{
     QueryMemoryAccount, QueryMemoryError, QueryMemoryLedger, QueryMemoryUsage,
