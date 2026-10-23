@@ -139,3 +139,12 @@ pub(crate) async fn measure_async<T>(future: impl std::future::Future<Output = T
     assert!(!stats.overflow);
     (output, stats)
 }
+
+/// Actual pointer liveness in the active fixed-slot allocation probe. Test-only
+/// observation; no allocation and no production release/capture hook.
+pub(crate) fn allocation_is_live(address: usize) -> bool {
+    STATE.with(|state| {
+        let state = state.borrow();
+        state.active && state.slots.iter().any(|slot| slot.pointer == address)
+    })
+}

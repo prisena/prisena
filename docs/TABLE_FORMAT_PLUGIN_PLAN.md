@@ -1006,3 +1006,37 @@ or mark this goal complete while a required native gate remains outstanding.
   Original Session admission retention, Preview resource policy, complete
   metadata/DV/provider/normalizer admission, production limits, Delta rows,
   Iceberg and P7/P8 remain required.
+
+
+- P4d-2c merged in [#712](https://github.com/prisena/prisena/pull/712) as
+  `04990efb0a1a1beb04dd33ed06d790d485a7f4ab`; its tree equals final reviewed
+  `6447de48`. Both final review axes report0 remaining findings.
+
+### P4d-2d — retain the original Session bill through cleanup (in verification)
+
+- Begin from verified merged04990efb (#712). ADR-0203 adds optional covered
+  Session publication and adopts it in native Delta's existing metadata-only
+  path. Original capture prepays keys/single wrapper, one original process
+  reservation becomes a unique token, and independent final audit/seal precedes
+  move-only publication. Source authority still retires immediately; original
+  credit waits for actual S/FD cleanup. Legacy mode stays available.
+- The source-only stage has8 files/16 new test functions, all byte-identical
+  after safe rebase. First real focused SDK17, Delta28, canceled-real-Delta
+  Open1, source-fence/nativeFD5 and DeltaHost18 pass. Independent lifetime audit
+  finds1P2 original paid-key Drop order; a real fixed-slot allocator pointer
+  case fails before repair. Owned release now drops original keys before final
+  S/token, including explicit whole-store destruction outside the runtime lock.
+  The original admission-ledger poison policy and legacy semantics remain.
+- Final9-source freeze adds the narrow test-only allocation pointer query and
+  two regressions (18 new test functions total). Corrected SDK Session19/all127,
+  Delta28, source-fence/nativeFD5, DeltaHost18 and relevant SDK/Delta/selected
+  Worker strict pass. Actual running/genuinely queued one-slot × Session/process
+  release retains original credit and memberFD1 until cleanup; a second real
+  Open refuses until then and succeeds afterwards in the same epoch. The
+  consumed-payment cancellation test separately proves rollback cannot be reused
+  and original global credit remains until actual S/token cleanup.
+- Full automated matrix, fresh paired native acceptance and formal independent
+  Standards/Spec publication review remain pending. This slice changes no
+  dependency/lock/wire/permission/capability or numeric production ceiling.
+  Table Preview accounting, complete metadata/DV/provider/normalizer admission,
+  production P/W profiles, Delta rows, Iceberg and P7/P8 remain required.

@@ -582,9 +582,25 @@ the same verifier, one original-input CAS slot for shared temporary FD headroom,
 and register-before-schedule activity. Synchronous stop closes new work; unique
 wait/final tokens require actual cleanup, settled tickets and current Required
 verification. It does not replace Runtime join or actual terminal account-zero.
-Safe aliases retain original payment after source quiescence. Native Session
-admission, Preview policy and table-provider/row adoption
-remain required; native mechanism tests grant none of that authority.
+Safe aliases retain original payment after source quiescence. Covering native
+Session retention is supplied by the optional ADR-0203 publication below;
+Preview policy and table-provider/row adoption remain required. Mechanism tests
+grant none of that row authority.
+
+Optional covered Session publication retains one original SessionAdmission
+record through actual metadata/FD cleanup. One Arc<CoveredSession<S>> owns S
+before a unique private token; lookup removal/revocation is immediate, while
+credit waits for the last real covered hold. Native Delta uses this for its
+metadata-only Session. Original Open capture prepays new exact wrapper/Arc/key
+storage, independently remeasures and seals, then move-only publication checks
+that same full sealed audit and original ledger identity. No second reservation
+or per-Session lock/Arc is created. Queued readers hold the actual covered Arc
+before scheduling; original paid keys drop before S/token outside store locks,
+including explicit store destruction. Ledger poison remains conservative.
+Source/account-zero, actual runtime join and independent value aliases remain
+separate fences; this is neither a source grant nor an RSS bound. Legacy
+publication keeps its existing immediate-release semantics. The
+[plugin guide](PLUGINS.md#covered-session-publication) owns API/accounting details.
 
 The frontend validates the complete frame and header bounds before Arrow
 decoding. A body view whose backing offset is not aligned to eight bytes is

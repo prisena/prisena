@@ -467,8 +467,9 @@ only what its format retains. `publish` admits the Session's retained bytes
 under the Open's frozen policy and refuses an id the store already holds;
 `owned` returns a Session only to the Window that opened it (a live read or
 Query), `get` to any caller (a retained projection, whose owner the Host
-checked); `release_session` and `release_owner` return the admission and
-are idempotent, so the adapter's own release methods only delegate. A Worker
+checked); release methods are idempotent, so the adapter's methods delegate.
+Legacy release returns admission immediately; optional covered publication
+retains the one original bill through actual last Session cleanup (below). A Worker
 process serves one adapter, so nothing routes Sessions between adapters.
 
 `plugin_support::declared_contribution` turns the declaration into the
@@ -579,6 +580,53 @@ public plugin interface.
   (`SessionStore` over `SessionAdmission`); these are Worker reports, not
   host-verified RSS.
 
+### Covered Session publication
+
+[ADR-0203](decisions/0203-retain-original-session-admission-through-source-cleanup.md)
+adds `SessionStore<CoveredSession<S>>` beside legacy publication. Delta uses it
+for its existing metadata-only Session; it adds no row capability. One plain
+Owned record and unique private token retain the original SessionAdmission
+bill. One covered Arc owns S before its token, so metadata/FD cleanup precedes
+refund. Arc clones extend that same bill; the counter map holds no S/store.
+Public legacy release cannot refund an Owned record. Source revocation remains
+the runtime's immediate independent gate, even while held FDs remain paid.
+
+The native Open first pays/constructs S under its original capture. SDK
+`prepare_covered` prepays the checked single-Arc wrapper/header/padding and
+three Session-id String capacities plus Window capacity from that same unsealed
+CaptureRuntime, before construction. It makes exactly one original global
+reservation and returns an unpublished move-only owner. The caller independently
+remeasures `publication.session()`, combines actual bookkeeping through
+`publication.retained_audit`, drops construction working owners, seals the
+original full account and runs final current Job/source gates. `publish_covered`
+requires that exact original sealed full audit and ledger/record identity, then
+moves prepared ownership; it creates no new String/Arc or reservation. A
+temporary clone of the same capture control exists only in publication, never
+in the final Session/token. Native audits remove their old Arc-header term to
+avoid counting two headers.
+
+Removal deletes lookup first and drops original paid keys before a final
+covered S/token outside the store lock. Explicit whole-store Drop gives that
+order without relying on private BTree destruction. Source-capable queued tasks
+retain the actual covered Arc before scheduling and through reader cleanup;
+an identity-only scope or naked input Arc is insufficient. Original Host File/
+Run references remain unchanged. Admission-ledger poison stays charged rather
+than clearing unknown state; actual store destruction can still drop known
+values outside its lock. S/FD cleanup is distinct from the token's own logical
+destruction epilogue, physical allocator release and RSS.
+
+All new owned String payloads/wrapper storage join the original source account.
+Existing SDK BTree node/split storage, bounded cleanup copies and shared native
+framework bootstrap retain their existing bookkeeping boundary; insertion is
+not claimed allocation-free. Failure preserves original capture/admission
+causes. Consuming payment-commit failure can roll back temporary capture credit
+before publication drops only after original liveness has irreversibly failed;
+no continuing constructor may reuse it, and the global Owned bill stays held.
+Safe output Bytes/Arrow/error aliases have independent original P/W payment;
+they do not retain a readable Session just to retain values. Table provider/
+Preview integration must compose this hold with its current-Job/source and
+terminal account fences.
+
 ### Query is a runtime service
 
 [ADR-0202](decisions/0202-prepare-one-actual-query-context-before-provider-binding.md)
@@ -599,8 +647,9 @@ Stop neither joins queued/running work nor consumes successful final verificatio
 the actual runtime still joins. ORC/Avro forward to SourceDrain, whose awaited
 final validation reports drain errors. Bounded encoding must drop the last
 paid value/error aliases before original account-zero/terminal publication.
-Original Session admission retention and a table Preview resource policy remain
-separate required integration work.
+Covered publication supplies the original retention mechanism; actual table
+provider tasks must hold it through cleanup. A table Preview resource policy
+and provider adoption remain separate required integration work.
 
 A plugin that declares Query writes no Query handler. Its `query` method
 (behind the runtime's `table_provider`) returns a `QueryTable`: the DataFusion provider, the
@@ -713,9 +762,9 @@ contains identity/observations, no read-capable scope or bare input.
 Safe original buffer/error aliases may remain paid after source quiescence;
 the actual Job still requires all Query registrations/reservations zero before
 adapter return/terminal. Retain covering original Session/Open admission through
-all read-capable holds, not a naked Arc of input. Native Session retention,
-complete metadata/DV/provider admission,
-Preview resource policy and table rows remain required. These primitives and
+all read-capable holds, not a naked Arc of input. Covered publication above
+supplies the optional original admission hold. Complete metadata/DV/provider
+admission, Preview resource policy and table rows remain required. These primitives and
 native mechanism probes select no new production ceiling or row capability.
 
 The shared executor uses the leaf's preparation/drain interface: preparation
