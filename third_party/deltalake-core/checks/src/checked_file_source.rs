@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex};
 
 use arrow_array::{ArrayRef, Int64Array, RecordBatch, new_null_array};
 use arrow_schema::{DataType, Field, SchemaRef};
+use bytes::Bytes;
 use datafusion::catalog::Session;
 use datafusion::common::tree_node::TreeNodeRecursion;
 use datafusion::common::{DataFusionError, Result, ScalarValue};
@@ -34,12 +35,14 @@ use futures::StreamExt;
 use object_store::ObjectStore;
 use parquet::arrow::RowNumber;
 use prisena_parquet_admission::physical::{
-    PhysicalControl, PhysicalError, PhysicalLimits, prepare_owned,
+    ExactRangeSource, PhysicalControl, PhysicalError, PhysicalLimits, RangeLimits, RangePurpose,
+    prepare_owned, prepare_ranges,
 };
 use prisena_plugin_sdk::blocking_source::{
     BlockingBatchSource, BlockingBatches, ScanCheckpoint, SourceDrain, SourceWorkingOwner,
     blocking_batch_source,
 };
+use std::ops::Range;
 
 // Whole-input proof profile, deliberately not a streaming large-file limit.
 const MAX_SOURCE_FILES: usize = 64;
@@ -158,7 +161,7 @@ impl FileHold {
     }
 
     fn retain(&self, lease: impl Send + Sync + 'static) -> Result<()> {
-        if std::mem::size_of_val(&lease) > 4096 {
+        if std::mem::size_of_val(&lease) > 2048 {
             return Err(unsupported("lease object exceeds its prepaid slot"));
         }
         let mut leases = self.leases.lock().unwrap();
@@ -170,6 +173,130 @@ impl FileHold {
         leases.push(Box::new(lease));
         Ok(())
     }
+}
+
+/// Already allocated immutable fixture input is explicit here. This adapter
+/// reports only actual range callback delivery, never held-FD or avoided I/O.
+/// It holds no Scope or control closure: retained leases cannot create a cycle
+/// back through Scope.registrations.holds.
+#[derive(Debug, Default)]
+struct RangeDelivery {
+    framing_and_footer_bytes: AtomicU64,
+    column_bytes: AtomicU64,
+    requests: AtomicUsize,
+    largest_request: AtomicUsize,
+    live_callback_bytes: AtomicU64,
+}
+struct FixtureRanges {
+    bytes: Arc<[u8]>,
+    delivery: Arc<RangeDelivery>,
+    _working: SourceWorkingOwner,
+}
+struct DeliveredRange<P> {
+    bytes: Vec<u8>,
+    _permit: P,
+    _working: SourceWorkingOwner,
+    delivery: Arc<RangeDelivery>,
+    scratch_bytes: u64,
+}
+impl<P> AsRef<[u8]> for DeliveredRange<P> {
+    fn as_ref(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+impl<P> Drop for DeliveredRange<P> {
+    fn drop(&mut self) {
+        self.delivery
+            .live_callback_bytes
+            .fetch_sub(self.scratch_bytes, Ordering::AcqRel);
+    }
+}
+impl ExactRangeSource for FixtureRanges {
+    type Error = DataFusionError;
+    fn length(&self) -> u64 {
+        self.bytes.len() as u64
+    }
+    fn read_exact<C: PhysicalControl<Error = Self::Error>>(
+        &self,
+        purpose: RangePurpose,
+        range: Range<u64>,
+        scratch_bytes: u64,
+        control: &mut C,
+    ) -> Result<Bytes>
+    where
+        C::Permit: Send + 'static,
+    {
+        control.checkpoint()?;
+        let start = usize::try_from(range.start).map_err(|_| unsupported("range start"))?;
+        let end = usize::try_from(range.end).map_err(|_| unsupported("range end"))?;
+        let input = self
+            .bytes
+            .get(start..end)
+            .ok_or_else(|| unsupported("exact fixture range"))?;
+        if input.len() > 64 * 1024
+            || scratch_bytes
+                < input.len() as u64 + std::mem::size_of::<DeliveredRange<C::Permit>>() as u64 + 128
+        {
+            return Err(unsupported("callback scratch/request policy"));
+        }
+        let permit = control.reserve(scratch_bytes)?;
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(input.len()).map_err(|_| {
+            DataFusionError::ResourcesExhausted("fixture range callback allocation".to_owned())
+        })?;
+        if bytes.capacity() != input.len() {
+            return Err(unsupported("callback exact capacity"));
+        }
+        bytes.extend_from_slice(input);
+        control.checkpoint()?;
+        self.delivery.requests.fetch_add(1, Ordering::AcqRel);
+        self.delivery
+            .largest_request
+            .fetch_max(bytes.len(), Ordering::AcqRel);
+        match purpose {
+            RangePurpose::FramingAndFooter => self
+                .delivery
+                .framing_and_footer_bytes
+                .fetch_add(bytes.len() as u64, Ordering::AcqRel),
+            RangePurpose::ColumnChunk => self
+                .delivery
+                .column_bytes
+                .fetch_add(bytes.len() as u64, Ordering::AcqRel),
+        };
+        self.delivery
+            .live_callback_bytes
+            .fetch_add(scratch_bytes, Ordering::AcqRel);
+        Ok(Bytes::from_owner(DeliveredRange {
+            bytes,
+            _permit: permit,
+            _working: self._working.clone(),
+            delivery: Arc::clone(&self.delivery),
+            scratch_bytes,
+        }))
+    }
+}
+#[derive(Clone, Copy)]
+enum ReadMode {
+    Captured,
+    Ranges,
+}
+type LeasedRow = (RecordBatch, u64, Box<dyn Send + Sync>);
+type LeasedRows = Box<dyn Iterator<Item = Result<LeasedRow>> + Send>;
+fn boxed_rows(
+    rows: impl Iterator<Item = Result<LeasedRow>> + Send + 'static,
+) -> Result<LeasedRows> {
+    if std::mem::size_of_val(&rows) as u64 > ADAPTER_BASE_BYTES / 2 {
+        return Err(unsupported("cursor control storage"));
+    }
+    Ok(Box::new(rows))
+}
+fn erased_lease(lease: impl Send + Sync + 'static) -> Result<Box<dyn Send + Sync>> {
+    // The existing prepaid 4096-byte output slot covers this leaf lease box
+    // plus the small adapter permit/outer retained tuple. No new grant is made.
+    if std::mem::size_of_val(&lease) > 2048 {
+        return Err(unsupported("leaf lease slot"));
+    }
+    Ok(Box::new(lease))
 }
 
 #[derive(Debug)]
@@ -214,6 +341,7 @@ struct Scope {
     constructed: AtomicUsize,
     observed_rows: AtomicUsize,
     checked_positions: Mutex<Vec<u64>>,
+    range_delivery: Arc<RangeDelivery>,
 }
 
 impl fmt::Debug for Scope {
@@ -276,6 +404,7 @@ impl Scope {
             constructed: AtomicUsize::new(0),
             observed_rows: AtomicUsize::new(0),
             checked_positions: Mutex::new(Vec::new()),
+            range_delivery: Arc::new(RangeDelivery::default()),
         }))
     }
 
@@ -381,6 +510,7 @@ impl Scope {
 
 #[derive(Clone)]
 struct CheckedFileSource {
+    mode: ReadMode,
     schema: TableSchema,
     scope: Arc<Scope>,
     task: Arc<TaskContext>,
@@ -408,6 +538,7 @@ impl CheckedFileSource {
         }
         let task = scope.bind_execution(session.task_ctx())?;
         Ok(Self {
+            mode: ReadMode::Captured,
             schema,
             scope,
             task,
@@ -446,7 +577,10 @@ impl FileSource for CheckedFileSource {
     }
 
     fn file_type(&self) -> &str {
-        "checked-parquet"
+        match self.mode {
+            ReadMode::Captured => "checked-parquet",
+            ReadMode::Ranges => "checked-parquet-ranges",
+        }
     }
 
     fn supports_repartitioning(&self) -> bool {
@@ -522,20 +656,53 @@ impl FileOpener for CheckedOpener {
                 check: Arc::clone(&check),
             };
             scope.constructed.fetch_add(1, Ordering::AcqRel);
-            let prepared = prepare_owned(
-                Arc::clone(&bytes),
-                working,
-                PhysicalLimits::default(),
-                &mut control,
-            )
-            .map_err(physical_error)?;
-            let leaves: Vec<usize> = (0..prepared.schema().num_columns()).collect();
-            if leaves.is_empty() {
-                return Err(unsupported("empty physical schema has no checked rows"));
-            }
-            let mut cursor = prepared
-                .reader(&leaves, requested.min(batch_limit).clamp(1, 256), control)
-                .map_err(physical_error)?;
+            let mut cursor: LeasedRows = match source.mode {
+                ReadMode::Captured => {
+                    let prepared = prepare_owned(
+                        Arc::clone(&bytes),
+                        working,
+                        PhysicalLimits::default(),
+                        &mut control,
+                    )
+                    .map_err(physical_error)?;
+                    let leaves: Vec<usize> = (0..prepared.schema().num_columns()).collect();
+                    if leaves.is_empty() {
+                        return Err(unsupported("empty physical schema has no checked rows"));
+                    }
+                    let cursor = prepared
+                        .reader(&leaves, requested.min(batch_limit).clamp(1, 256), control)
+                        .map_err(physical_error)?;
+                    boxed_rows(cursor.map(|batch| {
+                        let (batch, row, lease) = batch.map_err(physical_error)?.into_parts();
+                        Ok((batch, row, erased_lease(lease)?))
+                    }))?
+                }
+                ReadMode::Ranges => {
+                    let ranges = FixtureRanges {
+                        bytes: Arc::clone(&bytes),
+                        delivery: Arc::clone(&scope.range_delivery),
+                        _working: working.clone(),
+                    };
+                    let prepared = prepare_ranges(
+                        ranges,
+                        working,
+                        RangeLimits::bounded_columns(),
+                        &mut control,
+                    )
+                    .map_err(physical_error)?;
+                    let leaves: Vec<usize> = (0..prepared.schema().num_columns()).collect();
+                    if leaves.is_empty() {
+                        return Err(unsupported("empty physical schema has no checked rows"));
+                    }
+                    let cursor = prepared
+                        .reader(&leaves, requested.min(batch_limit).clamp(1, 256), control)
+                        .map_err(physical_error)?;
+                    boxed_rows(cursor.map(|batch| {
+                        let (batch, row, lease) = batch.map_err(physical_error)?.into_parts();
+                        Ok((batch, row, erased_lease(lease)?))
+                    }))?
+                }
+            };
             let scope = Arc::clone(&scope);
             let fields = source.schema.clone();
             let partitions = file.partition_values.clone();
@@ -543,7 +710,7 @@ impl FileOpener for CheckedOpener {
             let output_schema = Arc::clone(&output_schema);
             let hold = Arc::clone(&hold);
             let mut stopped = false;
-            Ok(Box::new(std::iter::from_fn(move || {
+            let batches = std::iter::from_fn(move || {
                 if stopped {
                     return None;
                 }
@@ -553,8 +720,7 @@ impl FileOpener for CheckedOpener {
                         stopped = true;
                         return Ok(None);
                     };
-                    let owned = batch.map_err(physical_error)?;
-                    let (batch, first_row, leaf_lease) = owned.into_parts();
+                    let (batch, first_row, leaf_lease) = batch?;
                     let rows = batch.num_rows();
                     let allowance = adapter_allowance(rows, fields.table_schema().fields().len())?;
                     let permit = ledger.reserve(allowance)?;
@@ -585,7 +751,11 @@ impl FileOpener for CheckedOpener {
                         Some(Err(error))
                     }
                 }
-            })))
+            });
+            if std::mem::size_of_val(&batches) as u64 > ADAPTER_BASE_BYTES / 2 {
+                return Err(unsupported("batch adapter control storage"));
+            }
+            Ok(Box::new(batches))
         };
         let source = blocking_batch_source(schema, WORKING_BYTES, factory);
         let stream = self.source.scope.execute_registered(source, task)?;

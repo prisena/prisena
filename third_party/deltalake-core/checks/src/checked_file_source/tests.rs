@@ -40,6 +40,7 @@ type TestResult<T = ()> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
 enum Choice {
     #[default]
     Checked,
+    Ranges,
     Error,
     WrongRoles,
     Preprojected,
@@ -145,13 +146,17 @@ impl DeltaReadContext for Context {
                 "checked custom choice failed".to_owned(),
             ));
         }
-        let source: Arc<dyn FileSource> = Arc::new(CheckedFileSource::new(
+        let mut source = CheckedFileSource::new(
             request.table_schema.clone(),
             Arc::clone(&self.scope),
             session,
-        )?);
+        )?;
+        if matches!(self.choice, Choice::Ranges) {
+            source.mode = ReadMode::Ranges;
+        }
+        let source: Arc<dyn FileSource> = Arc::new(source);
         let source = match self.choice {
-            Choice::Checked => source,
+            Choice::Checked | Choice::Ranges => source,
             _ => Arc::new(InvalidSource::new(source, self.choice)),
         };
         Ok(DeltaFileSource::FileSource(source))
@@ -454,8 +459,19 @@ fn values(batches: &[RecordBatch]) -> Vec<i64> {
 
 #[tokio::test]
 async fn actual_checked_rows_keep_the_official_plan_and_exact_metrics_arc() -> TestResult {
+    actual_checked_rows_keep_the_official_plan_and_exact_metrics_arc_mode(Choice::Checked).await
+}
+
+#[tokio::test]
+async fn range_actual_checked_rows_keep_the_official_plan_and_exact_metrics_arc() -> TestResult {
+    actual_checked_rows_keep_the_official_plan_and_exact_metrics_arc_mode(Choice::Ranges).await
+}
+
+async fn actual_checked_rows_keep_the_official_plan_and_exact_metrics_arc_mode(
+    choice: Choice,
+) -> TestResult {
     let opened = integers().await?;
-    let context = opened.context(Choice::Checked);
+    let context = opened.context(choice);
     let session = session(&opened, None)?;
     register(&opened, &session, Arc::clone(&context)).await?;
     let plan = session
@@ -476,8 +492,17 @@ async fn actual_checked_rows_keep_the_official_plan_and_exact_metrics_arc() -> T
 
 #[tokio::test]
 async fn residual_filter_precedes_limit_on_the_custom_source() -> TestResult {
+    residual_filter_precedes_limit_on_the_custom_source_mode(Choice::Checked).await
+}
+
+#[tokio::test]
+async fn range_residual_filter_precedes_limit_on_the_custom_source() -> TestResult {
+    residual_filter_precedes_limit_on_the_custom_source_mode(Choice::Ranges).await
+}
+
+async fn residual_filter_precedes_limit_on_the_custom_source_mode(choice: Choice) -> TestResult {
     let opened = integers().await?;
-    let context = opened.context(Choice::Checked);
+    let context = opened.context(choice);
     let session = session(&opened, None)?;
     register(&opened, &session, Arc::clone(&context)).await?;
     let batches = session
@@ -493,8 +518,19 @@ async fn residual_filter_precedes_limit_on_the_custom_source() -> TestResult {
 
 #[tokio::test]
 async fn empty_count_projection_still_reads_checked_physical_rows() -> TestResult {
+    empty_count_projection_still_reads_checked_physical_rows_mode(Choice::Checked).await
+}
+
+#[tokio::test]
+async fn range_empty_count_projection_still_reads_checked_physical_rows() -> TestResult {
+    empty_count_projection_still_reads_checked_physical_rows_mode(Choice::Ranges).await
+}
+
+async fn empty_count_projection_still_reads_checked_physical_rows_mode(
+    choice: Choice,
+) -> TestResult {
     let opened = integers().await?;
-    let context = opened.context(Choice::Checked);
+    let context = opened.context(choice);
     let session = session(&opened, None)?;
     register(&opened, &session, Arc::clone(&context)).await?;
     let plan = session
@@ -512,8 +548,17 @@ async fn empty_count_projection_still_reads_checked_physical_rows() -> TestResul
 
 #[tokio::test]
 async fn repeated_scans_build_fresh_checked_cursors() -> TestResult {
+    repeated_scans_build_fresh_checked_cursors_mode(Choice::Checked).await
+}
+
+#[tokio::test]
+async fn range_repeated_scans_build_fresh_checked_cursors() -> TestResult {
+    repeated_scans_build_fresh_checked_cursors_mode(Choice::Ranges).await
+}
+
+async fn repeated_scans_build_fresh_checked_cursors_mode(choice: Choice) -> TestResult {
     let opened = integers().await?;
-    let context = opened.context(Choice::Checked);
+    let context = opened.context(choice);
     let session = session(&opened, None)?;
     register(&opened, &session, Arc::clone(&context)).await?;
     let result = session
@@ -674,6 +719,17 @@ async fn additive_nullable_fields_are_null_only_in_older_physical_files() -> Tes
 
 #[tokio::test]
 async fn real_dv_applies_global_positions_across_checked_row_groups() -> TestResult {
+    real_dv_applies_global_positions_across_checked_row_groups_mode(Choice::Checked).await
+}
+
+#[tokio::test]
+async fn range_real_dv_applies_global_positions_across_checked_row_groups() -> TestResult {
+    real_dv_applies_global_positions_across_checked_row_groups_mode(Choice::Ranges).await
+}
+
+async fn real_dv_applies_global_positions_across_checked_row_groups_mode(
+    choice: Choice,
+) -> TestResult {
     // The immutable table declares Delta `integer` (Int32). Keep its exact
     // physical type while changing only row-group layout, with DV bytes intact.
     let replacement = write(&RecordBatch::try_new(
@@ -713,7 +769,7 @@ async fn real_dv_applies_global_positions_across_checked_row_groups() -> TestRes
         "one replaced data file; immutable DV bytes unchanged"
     );
     let opened = open_seed(seed, 1).await?;
-    let context = opened.context(Choice::Checked);
+    let context = opened.context(choice);
     let session = session(&opened, None)?;
     register(&opened, &session, Arc::clone(&context)).await?;
     let batches = session
@@ -760,8 +816,19 @@ async fn malformed_physical_bytes_refuse_before_any_checked_output() -> TestResu
 
 #[tokio::test]
 async fn current_query_pool_refusal_precedes_the_checked_reader_factory() -> TestResult {
+    current_query_pool_refusal_precedes_the_checked_reader_factory_mode(Choice::Checked).await
+}
+
+#[tokio::test]
+async fn range_current_query_pool_refusal_precedes_the_checked_reader_factory() -> TestResult {
+    current_query_pool_refusal_precedes_the_checked_reader_factory_mode(Choice::Ranges).await
+}
+
+async fn current_query_pool_refusal_precedes_the_checked_reader_factory_mode(
+    choice: Choice,
+) -> TestResult {
     let opened = integers().await?;
-    let context = opened.context(Choice::Checked);
+    let context = opened.context(choice);
     let pool: Arc<dyn MemoryPool> = Arc::new(GreedyMemoryPool::new(WORKING_BYTES - 1));
     let session = session(&opened, Some(Arc::clone(&pool)))?;
     register(&opened, &session, Arc::clone(&context)).await?;
@@ -784,8 +851,22 @@ async fn current_query_pool_refusal_precedes_the_checked_reader_factory() -> Tes
 
 #[tokio::test]
 async fn leased_buffers_keep_the_same_pool_charge_after_stream_and_producer_drain() -> TestResult {
+    leased_buffers_keep_the_same_pool_charge_after_stream_and_producer_drain_mode(Choice::Checked)
+        .await
+}
+
+#[tokio::test]
+async fn range_leased_buffers_keep_the_same_pool_charge_after_stream_and_producer_drain()
+-> TestResult {
+    leased_buffers_keep_the_same_pool_charge_after_stream_and_producer_drain_mode(Choice::Ranges)
+        .await
+}
+
+async fn leased_buffers_keep_the_same_pool_charge_after_stream_and_producer_drain_mode(
+    choice: Choice,
+) -> TestResult {
     let opened = integers().await?;
-    let context = opened.context(Choice::Checked);
+    let context = opened.context(choice);
     let scope = Arc::clone(&opened.scope);
     let pool: Arc<dyn MemoryPool> = Arc::new(GreedyMemoryPool::new(2 * WORKING_BYTES));
     let session = session(&opened, Some(Arc::clone(&pool)))?;
@@ -990,8 +1071,26 @@ fn rebound_task(
 #[tokio::test]
 async fn actual_delta_plan_refuses_a_different_execution_resource_identity_before_reader_work()
 -> TestResult {
+    actual_delta_plan_refuses_a_different_execution_resource_identity_before_reader_work_mode(
+        Choice::Checked,
+    )
+    .await
+}
+
+#[tokio::test]
+async fn range_actual_delta_plan_refuses_a_different_execution_resource_identity_before_reader_work()
+-> TestResult {
+    actual_delta_plan_refuses_a_different_execution_resource_identity_before_reader_work_mode(
+        Choice::Ranges,
+    )
+    .await
+}
+
+async fn actual_delta_plan_refuses_a_different_execution_resource_identity_before_reader_work_mode(
+    choice: Choice,
+) -> TestResult {
     let opened = integers().await?;
-    let context = opened.context(Choice::Checked);
+    let context = opened.context(choice);
     let planning_pool: Arc<dyn MemoryPool> = Arc::new(GreedyMemoryPool::new(2 * WORKING_BYTES));
     let session = session(&opened, Some(Arc::clone(&planning_pool)))?;
     register(&opened, &session, Arc::clone(&context)).await?;
@@ -1122,8 +1221,19 @@ fn plan_schema_for_scope(scope: &Scope) -> Result<TableSchema> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn scope_drain_seals_concurrent_and_late_complete_delta_plan_execution() -> TestResult {
+    scope_drain_seals_concurrent_and_late_complete_delta_plan_execution_mode(Choice::Checked).await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn range_scope_drain_seals_concurrent_and_late_complete_delta_plan_execution() -> TestResult {
+    scope_drain_seals_concurrent_and_late_complete_delta_plan_execution_mode(Choice::Ranges).await
+}
+
+async fn scope_drain_seals_concurrent_and_late_complete_delta_plan_execution_mode(
+    choice: Choice,
+) -> TestResult {
     let opened = integers().await?;
-    let mut context = opened.context(Choice::Checked);
+    let mut context = opened.context(choice);
     let (entered, receive) = mpsc::sync_channel(1);
     let gate = Arc::new(ExecutionGate {
         entered,
@@ -1241,5 +1351,34 @@ async fn empty_active_inventory_counts_zero_without_a_checked_reader_or_source_r
     assert!(opened.scope.registrations.lock().unwrap().drains.is_empty());
     opened.scope.drain().await?;
     assert_eq!(pool.reserved(), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn range_delivery_reports_only_actual_bounded_callback_bytes_and_drains_scratch() -> TestResult
+{
+    // The Scope's original immutable fixture storage was allocated by open_seed
+    // before this Query. Callback counters describe the real range copies below;
+    // they are not descriptor I/O, pruning or source discovery evidence.
+    let opened = integers().await?;
+    let delivery = Arc::clone(&opened.scope.range_delivery);
+    let context = opened.context(Choice::Ranges);
+    let session = session(&opened, None)?;
+    register(&opened, &session, Arc::clone(&context)).await?;
+    let plan = session
+        .sql("SELECT value FROM data")
+        .await?
+        .create_physical_plan()
+        .await?;
+    assert!(delta(&plan).is_some());
+    let batches = collect(plan, session.task_ctx()).await?;
+    assert_eq!(values(&batches), vec![0, 1, 2, 3, 4, 5]);
+    opened.scope.drain().await?;
+    assert!(delivery.framing_and_footer_bytes.load(Ordering::Acquire) > 12);
+    assert!(delivery.column_bytes.load(Ordering::Acquire) > 0);
+    assert!(delivery.requests.load(Ordering::Acquire) > 3);
+    assert!(delivery.largest_request.load(Ordering::Acquire) <= 64 * 1024);
+    assert_eq!(delivery.live_callback_bytes.load(Ordering::Acquire), 0);
+    assert_eq!(context.old_factory_calls.load(Ordering::Acquire), 0);
     Ok(())
 }

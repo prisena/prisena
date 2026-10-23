@@ -1,0 +1,292 @@
+//! Shared owned lifetime/cursor machinery; no source or decoder fallback.
+use super::pages::{self, CheckedColumn};
+use super::prepared::PreparedView;
+use super::reader::{GroupState, ReadState};
+use super::{PhysicalControl, PhysicalError, PhysicalLimits, PhysicalReadStats};
+use arrow_array::RecordBatch;
+use parquet::file::metadata::{ColumnChunkMetaData, ParquetMetaData};
+use std::mem::{align_of, size_of};
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
+type Result<T, C> = std::result::Result<T, PhysicalError<<C as PhysicalControl>::Error>>;
+type NextBatch<S, C, P, O> =
+    Result<Option<CursorBatch<S, <C as PhysicalControl>::Permit, P, O>>, C>;
+pub(super) fn add<E>(a: u64, b: u64) -> std::result::Result<u64, PhysicalError<E>> {
+    a.checked_add(b)
+        .ok_or(PhysicalError::Limit("owned-working-overflow"))
+}
+pub(super) fn arc_bytes<T, E>() -> std::result::Result<u64, PhysicalError<E>> {
+    let size = size_of::<T>()
+        .checked_add(2 * size_of::<usize>())
+        .and_then(|n| n.checked_add(2 * align_of::<T>()))
+        .ok_or(PhysicalError::Limit("owned-control-storage"))?;
+    u64::try_from(size).map_err(|_| PhysicalError::Limit("owned-control-storage"))
+}
+pub(super) struct PreparedOwner<S, P, O> {
+    // Actual objects precede their guards in drop order.
+    pub(super) source: S,
+    pub(super) metadata: Arc<ParquetMetaData>,
+    pub(super) limits: PhysicalLimits,
+    pub(super) metadata_allowance: u64,
+    pub(super) _metadata_permit: P,
+    pub(super) _owner_permit: P,
+    pub(super) _source_owner: O,
+}
+impl<S, P, O> PreparedOwner<S, P, O> {
+    pub(super) fn view(&self) -> PreparedView<'_> {
+        PreparedView {
+            metadata: &self.metadata,
+            limits: self.limits,
+            metadata_allowance: self.metadata_allowance,
+        }
+    }
+}
+pub(super) trait ColumnLoader<S, C: PhysicalControl> {
+    fn transient_allowance(&self) -> u64 {
+        0
+    }
+    fn load(
+        &mut self,
+        source: &S,
+        chunk: &ColumnChunkMetaData,
+        text: bool,
+        limits: &PhysicalLimits,
+        control: &mut C,
+    ) -> Result<CheckedColumn, C>;
+}
+pub(super) struct MemoryLoader;
+impl<C: PhysicalControl> ColumnLoader<Arc<[u8]>, C> for MemoryLoader {
+    fn load(
+        &mut self,
+        source: &Arc<[u8]>,
+        chunk: &ColumnChunkMetaData,
+        text: bool,
+        limits: &PhysicalLimits,
+        control: &mut C,
+    ) -> Result<CheckedColumn, C> {
+        pages::scan_column(source.as_ref(), chunk, text, limits, control)
+    }
+}
+struct LeaseAccount<P> {
+    live: AtomicU64,
+    _permit: P,
+}
+/// Covers a batch, referenced checked pages and source/metadata owners.
+/// Retain it until every corresponding array/buffer clone is dead. Extra
+/// caller container allocations still require their own covering admission.
+pub(super) struct BatchLease<S, P, M, O> {
+    permit: Option<P>,
+    account: Arc<LeaseAccount<P>>,
+    _owner: Arc<PreparedOwner<S, M, O>>,
+    bytes: u64,
+}
+impl<S, P, M, O> Drop for BatchLease<S, P, M, O> {
+    fn drop(&mut self) {
+        // Release the real reservation before announcing freed logical bytes.
+        drop(self.permit.take());
+        self.account.live.fetch_sub(self.bytes, Ordering::AcqRel);
+    }
+}
+/// The file-order position ignores declared Row Group ordinals. Private fields
+/// ensure ordinary drop releases arrays before their covering lease.
+pub(super) struct CursorBatch<S, P, M, O> {
+    batch: RecordBatch,
+    first_physical_row: u64,
+    lease: BatchLease<S, P, M, O>,
+}
+impl<S, P, M, O> CursorBatch<S, P, M, O> {
+    pub(super) fn batch(&self) -> &RecordBatch {
+        &self.batch
+    }
+    pub(super) fn first_physical_row(&self) -> u64 {
+        self.first_physical_row
+    }
+    /// The executor must retain this lease in its current Query owner until
+    /// the returned arrays and downstream clones have actually quiesced.
+    pub(super) fn into_parts(self) -> (RecordBatch, u64, BatchLease<S, P, M, O>) {
+        (self.batch, self.first_physical_row, self.lease)
+    }
+}
+/// Fresh owned decode state, without references into itself. Existing checked
+/// Row Group preflight/Arrow handoffs are shared with the borrowed visitor.
+pub(super) struct Cursor<S, C: PhysicalControl, P, O, L> {
+    // Decoder/plans drop before scan admission, metadata and source owner.
+    group: Option<GroupState<C::Permit>>,
+    state: Option<ReadState<C::Permit>>,
+    leases: Arc<LeaseAccount<C::Permit>>,
+    prepared: Arc<PreparedOwner<S, P, O>>,
+    control: C,
+    loader: L,
+    ledger_bytes: u64,
+    group_index: usize,
+    row_base: u64,
+    stats: PhysicalReadStats,
+    complete: bool,
+    stopped: bool,
+}
+impl<S, C: PhysicalControl, P, O, L: ColumnLoader<S, C>> Cursor<S, C, P, O, L> {
+    pub(super) fn new(
+        prepared: Arc<PreparedOwner<S, P, O>>,
+        selected: &[usize],
+        batch_rows: usize,
+        mut control: C,
+        loader: L,
+    ) -> Result<Self, C> {
+        if selected.is_empty() {
+            return Err(PhysicalError::Unsupported("owned-empty-projection"));
+        }
+        let view = prepared.view();
+        let mut state = ReadState::new(&view, selected, batch_rows, &mut control)?;
+        let ledger_bytes = arc_bytes::<LeaseAccount<C::Permit>, C::Error>()?;
+        state.admit_retention::<C>(&view, 0, ledger_bytes)?;
+        let permit = control
+            .reserve(ledger_bytes)
+            .map_err(PhysicalError::Interrupted)?;
+        control.checkpoint().map_err(PhysicalError::Interrupted)?;
+        let leases = Arc::new(LeaseAccount {
+            live: AtomicU64::new(0),
+            _permit: permit,
+        });
+        control.checkpoint().map_err(PhysicalError::Interrupted)?;
+        let stats = state.stats();
+        Ok(Self {
+            group: None,
+            state: Some(state),
+            leases,
+            prepared,
+            control,
+            loader,
+            ledger_bytes,
+            group_index: 0,
+            row_base: 0,
+            stats,
+            complete: false,
+            stopped: false,
+        })
+    }
+    pub(super) fn source(&self) -> &S {
+        &self.prepared.source
+    }
+
+    pub(super) fn stats(&self) -> PhysicalReadStats {
+        self.state.as_ref().map_or(self.stats, ReadState::stats)
+    }
+    /// Only validated whole-file EOF is complete; errors and early drops are not.
+    pub(super) fn is_complete(&self) -> bool {
+        self.complete
+    }
+    fn retained(&self) -> std::result::Result<u64, PhysicalError<C::Error>> {
+        add(self.ledger_bytes, self.leases.live.load(Ordering::Acquire))
+    }
+    fn stop(&mut self) {
+        self.stats = self.stats();
+        self.group = None;
+        self.state = None;
+        self.stopped = true;
+    }
+    fn next_batch(&mut self) -> NextBatch<S, C, P, O> {
+        self.control
+            .checkpoint()
+            .map_err(PhysicalError::Interrupted)?;
+        let prepared = Arc::clone(&self.prepared);
+        let view = prepared.view();
+        loop {
+            if self.group.is_none() {
+                if self.group_index == prepared.metadata.num_row_groups() {
+                    let state = self
+                        .state
+                        .as_ref()
+                        .ok_or(PhysicalError::Invalid("owned-reader-state"))?;
+                    self.stats = state.finish(&view, &mut self.control)?;
+                    self.complete = true;
+                    self.stop();
+                    return Ok(None);
+                }
+                let retained = self.retained()?;
+                let state = self
+                    .state
+                    .as_mut()
+                    .ok_or(PhysicalError::Invalid("owned-reader-state"))?;
+                let transient = self.loader.transient_allowance();
+                if transient != 0 {
+                    state.admit_retention::<C>(&view, 0, add(retained, transient)?)?;
+                }
+                self.group = Some(state.open_group_with(
+                    &view,
+                    self.group_index,
+                    retained,
+                    &mut self.control,
+                    |chunk, text, limits, control| {
+                        self.loader
+                            .load(&prepared.source, chunk, text, limits, control)
+                    },
+                )?);
+            }
+            let retained = self.retained()?;
+            let state = self
+                .state
+                .as_mut()
+                .ok_or(PhysicalError::Invalid("owned-reader-state"))?;
+            let group = self
+                .group
+                .as_mut()
+                .ok_or(PhysicalError::Invalid("owned-reader-group"))?;
+            // Existing Arrow admission includes one live working batch, not
+            // retained outputs. Prepay another full checked envelope before
+            // each next() allocation and keep it with the returned batch.
+            let output_bytes = add(state.scan_allowance(), group.arrow_allowance())?;
+            let outstanding = add(retained, output_bytes)?;
+            state.admit_retention::<C>(&view, group.arrow_allowance(), outstanding)?;
+            let permit = self
+                .control
+                .reserve(output_bytes)
+                .map_err(PhysicalError::Interrupted)?;
+            self.leases
+                .live
+                .fetch_update(Ordering::AcqRel, Ordering::Acquire, |live| {
+                    live.checked_add(output_bytes)
+                })
+                .map_err(|_| PhysicalError::Limit("owned-retained-overflow"))?;
+            let lease = BatchLease {
+                permit: Some(permit),
+                account: Arc::clone(&self.leases),
+                _owner: Arc::clone(&prepared),
+                bytes: output_bytes,
+            };
+            let first_physical_row = add(self.row_base, group.rows() as u64)?;
+            match state.next_in_group(group, &mut self.control)? {
+                Some(batch) => {
+                    return Ok(Some(CursorBatch {
+                        batch,
+                        first_physical_row,
+                        lease,
+                    }));
+                }
+                None => {
+                    drop(lease);
+                    self.row_base = add(self.row_base, group.expected_rows() as u64)?;
+                    self.group = None;
+                    self.group_index += 1;
+                }
+            }
+        }
+    }
+}
+impl<S, C: PhysicalControl, P, O, L: ColumnLoader<S, C>> Iterator for Cursor<S, C, P, O, L> {
+    type Item = Result<CursorBatch<S, C::Permit, P, O>, C>;
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.stopped {
+            return None;
+        }
+        match self.next_batch() {
+            Ok(Some(batch)) => Some(Ok(batch)),
+            Ok(None) => None,
+            Err(error) => {
+                self.stop();
+                Some(Err(error))
+            }
+        }
+    }
+}

@@ -3,17 +3,23 @@
 //! The caller owns immutable source bytes and the shared resource ledger.
 //! Permits remain held for every overlapping preparation/reader allocation.
 
+mod cursor;
 mod levels;
 mod owned;
 mod pages;
 mod payload;
 mod prepared;
+mod ranges;
 mod reader;
 
 pub use owned::{
     OwnedBatches, OwnedPhysicalBatch, OwnedPreparedParquet, PhysicalBatchLease, prepare_owned,
 };
 pub use prepared::{PreparedParquet, prepare};
+pub use ranges::{
+    ExactRangeSource, RangeBatchLease, RangeBatches, RangeIoStats, RangeLimits, RangePhysicalBatch,
+    RangePreparedParquet, RangePurpose, prepare_ranges,
+};
 pub use reader::PhysicalReadStats;
 
 use crate::{FooterError, FooterLimits};

@@ -784,3 +784,30 @@ or mark this goal complete while a required native gate remains outstanding.
   [source-bound acceptance](research/checked-reader-storage-refactor-acceptance-20261023.md)
   separates these scopes from later ranges/current-Query funding/data profiles.
   Production Delta rows, metadata/DV admission, Iceberg and P7/P8 remain required.
+
+
+- P4c-1 merged in [#706](https://github.com/prisena/prisena/pull/706) as
+  `1eae2d5e29844d329f191538a6b34c0e4c30fb75`; its tree equals reviewed
+  `43d2f6af`. Fixed-source 07c05996 has separate fresh native acceptance.
+
+### P4c-2 — explicit complete-column ranges (in review)
+
+- Begin from verified merged 1eae2d5e. Add a named narrow source profile with
+  extent/request/column/scratch/cumulative bounds and an opaque source/lease API;
+  keep captured 8 MiB and every existing decoder ceiling unchanged. Reuse the
+  checked scanner, cursor and RowGroups/Arrow handoff. ADR-0197 records the
+  source-profile decision separately from later application integration.
+- Extend the excluded actual official-Delta caller with an explicit range mode
+  over finite immutable fixture storage. Both modes share adaptation, prior
+  actual-pool ownership, global positions/DV/filter-limit semantics and current
+  Query registration/drain. Callback byte counters establish actual callback
+  delivery only, not descriptor I/O or avoided reads.
+- Source review found macOS's first Mutex lock allocates a separate 64 B native
+  Box. Its prior owner allowance and eager initialization require dedicated
+  allocation/refusal/lifetime regression before acceptance; the earlier broad
+  aggregate allocator peak alone did not isolate it. Source implementation,
+  final tests, independent review and affected native acceptance remain pending
+  until their exact source-bound results are recorded.
+- Production planning/execution funding, held descriptors/revision closure,
+  complete metadata/DV admission, native Delta Preview/SQL, broader profiles,
+  Iceberg and P7/P8 remain required. This range facade is not goal completion.

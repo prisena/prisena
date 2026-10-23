@@ -33,16 +33,16 @@ impl PreparedView<'_> {
         self.metadata.file_metadata().schema_descr()
     }
 }
-struct PreparedMetadata<P> {
-    metadata: Arc<ParquetMetaData>,
-    limits: PhysicalLimits,
-    metadata_allowance: u64,
-    permit: P,
+pub(super) struct PreparedMetadata<P> {
+    pub(super) metadata: Arc<ParquetMetaData>,
+    pub(super) limits: PhysicalLimits,
+    pub(super) metadata_allowance: u64,
+    pub(super) permit: P,
 }
 /// Absolute geometry of the footer body in the same immutable member.
-struct FooterLocation {
-    source_length: u64,
-    footer_start: u64,
+pub(super) struct FooterLocation {
+    pub(super) source_length: u64,
+    pub(super) footer_start: u64,
 }
 impl<P> PreparedParquet<'_, P> {
     pub fn schema(&self) -> &SchemaDescriptor {
@@ -90,13 +90,13 @@ fn vector<T, E>(capacity: usize) -> Result<Vec<T>, PhysicalError<E>> {
 /// A single preparation's charged logical work. Units cover wire bytes/items,
 /// visited semantic nodes/edges/comparisons and declared constructor traversals;
 /// they are a policy allowance, never a count of CPU instructions.
-struct PreparationWork {
+pub(super) struct PreparationWork {
     used: usize,
     limit: usize,
     since_check: usize,
 }
 impl PreparationWork {
-    fn new(limit: usize) -> Self {
+    pub(super) fn new(limit: usize) -> Self {
         Self {
             used: 0,
             limit,
@@ -117,7 +117,7 @@ impl PreparationWork {
         self.used = next;
         Ok(())
     }
-    fn charge<C: PhysicalControl>(
+    pub(super) fn charge<C: PhysicalControl>(
         &mut self,
         n: usize,
         control: &mut C,
@@ -184,6 +184,7 @@ pub fn prepare<'a, C: PhysicalControl>(
         },
         limits,
         &mut work,
+        0,
         control,
     )?;
     Ok(PreparedParquet {
@@ -197,16 +198,14 @@ pub fn prepare<'a, C: PhysicalControl>(
 
 /// Construct only from the complete footer body and its absolute file interval.
 /// Framing observation and the work account are supplied by the existing caller.
-fn prepare_metadata<C: PhysicalControl>(
+pub(super) fn prepare_metadata<C: PhysicalControl>(
     bytes: &[u8],
     location: FooterLocation,
     limits: PhysicalLimits,
     work: &mut PreparationWork,
+    retained_input: u64,
     control: &mut C,
 ) -> Result<PreparedMetadata<C::Permit>, PhysicalError<C::Error>> {
-    if location.source_length > limits.max_file_bytes as u64 {
-        return Err(PhysicalError::Limit("captured member bytes"));
-    }
     let file_footer_end = location
         .source_length
         .checked_sub(8)
@@ -248,7 +247,7 @@ fn prepare_metadata<C: PhysicalControl>(
         capture_bytes,
         mul(stats.schema_elements, size_of::<usize>())?,
     )?;
-    if capture_bytes > limits.max_working_bytes {
+    if add::<C::Error>(capture_bytes, retained_input)? > limits.max_working_bytes {
         return Err(PhysicalError::Limit("footer capture working bytes"));
     }
     let capture_permit = control
@@ -275,7 +274,9 @@ fn prepare_metadata<C: PhysicalControl>(
         control,
     )?;
     let metadata_allowance = construction_allowance(&stats, &schema)?;
-    if add::<C::Error>(capture_bytes, metadata_allowance)? > limits.max_working_bytes {
+    if add::<C::Error>(add(capture_bytes, metadata_allowance)?, retained_input)?
+        > limits.max_working_bytes
+    {
         return Err(PhysicalError::Limit(
             "metadata construction joint working bytes",
         ));

@@ -1,0 +1,497 @@
+//! Explicit bounded complete-column range profile over one immutable source.
+//! This source-neutral facade supplies no path, FD, revision or Query authority.
+use super::cursor::{self, BatchLease, ColumnLoader, Cursor, CursorBatch, PreparedOwner};
+use super::pages::{self, CheckedColumn, ColumnScan};
+use super::prepared::{FooterLocation, PreparationWork, prepare_metadata};
+use super::{PhysicalControl, PhysicalError, PhysicalLimits, PhysicalReadStats};
+use arrow_array::RecordBatch;
+use bytes::Bytes;
+use parquet::file::metadata::ColumnChunkMetaData;
+use parquet::schema::types::SchemaDescriptor;
+use std::mem::size_of;
+use std::ops::Range;
+use std::sync::{Arc, Mutex};
+
+type Result<T, E> = std::result::Result<T, PhysicalError<E>>;
+const RAW_CONTROL_BYTES: u64 = 128;
+const CALLBACK_CONTROL_BYTES: u64 = 4096;
+// Selected Rust 1.98.1 (48a229ceaefd4985c50990b14116b6d856af0985),
+// macOS 64-bit: std's pthread Mutex uses OnceBox<pal::Mutex>. Its one
+// pthread_mutex_t Box requests Layout(64, 8), outside size_of::<Mutex<Meter>>.
+// This exact native owner term is not a general scratch/allocator margin.
+const NATIVE_METER_MUTEX_BOX_BYTES: u64 = 64;
+#[cfg(test)]
+thread_local! { static METER_INITIALIZATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+#[cfg(test)]
+fn meter_initializations() -> usize {
+    METER_INITIALIZATIONS.with(std::cell::Cell::get)
+}
+
+/// Labels actual delivered ranges; neither variant is a pruning claim.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RangePurpose {
+    FramingAndFooter,
+    ColumnChunk,
+}
+
+/// Trusted adapter over one exact immutable member, with no path fallback.
+///
+/// A call must return only its requested complete interval, using the supplied
+/// current control for checkpoints and prior reservation. Its entire overlapping
+/// returned Bytes/control/scratch must fit scratch_bytes. Every Bytes clone must
+/// retain that same original reservation (for example with Bytes::from_owner).
+/// The adapter itself must not retain returned aliases after handing them off.
+/// Caller aliases continue to own the same original reservation. It must not
+/// mint a new allowance on clone, retain unaccounted scratch, or keep
+/// a strong back-reference to a Query scope that retains its output leases.
+/// Source/witness failures remain the original Error. This trait alone proves
+/// no source authority, descriptor identity or final producer/consumer drain.
+pub trait ExactRangeSource {
+    type Error;
+    /// Cached exact observation; this performs no new I/O.
+    fn length(&self) -> u64;
+    fn read_exact<C: PhysicalControl<Error = Self::Error>>(
+        &self,
+        purpose: RangePurpose,
+        range: Range<u64>,
+        scratch_bytes: u64,
+        control: &mut C,
+    ) -> std::result::Result<Bytes, Self::Error>
+    where
+        C::Permit: Send + 'static;
+}
+
+/// Explicit source limits for the initial complete-column range profile.
+/// All decoder/footer/row/value/work/batch/64 MiB limits remain the existing
+/// PhysicalLimits defaults. This profile does not reinterpret max_file_bytes:
+/// the old captured-member facades still apply that separate 8 MiB fence.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RangeLimits {
+    pub max_file_extent: u64,
+    pub max_request_bytes: usize,
+    pub max_column_bytes: usize,
+    pub max_callback_scratch_bytes: u64,
+    pub max_requested_bytes: u64,
+    pub max_requests: usize,
+}
+impl RangeLimits {
+    /// Named opt-in, with no implicit Default or broader decoder profile.
+    pub fn bounded_columns() -> Self {
+        Self {
+            max_file_extent: 64 * 1024 * 1024 * 1024,
+            max_request_bytes: 64 * 1024,
+            max_column_bytes: 8 * 1024 * 1024,
+            max_callback_scratch_bytes: 64 * 1024 + CALLBACK_CONTROL_BYTES,
+            max_requested_bytes: 32 * 1024 * 1024,
+            max_requests: 1024,
+        }
+    }
+    fn validate<E>(&self) -> Result<(), E> {
+        let ceiling = Self::bounded_columns();
+        macro_rules! ceilings { ($($field:ident),+) => { $(
+            if self.$field > ceiling.$field { return Err(PhysicalError::Limit(stringify!($field))); }
+        )+ }; }
+        ceilings!(
+            max_file_extent,
+            max_request_bytes,
+            max_column_bytes,
+            max_callback_scratch_bytes,
+            max_requested_bytes,
+            max_requests
+        );
+        Ok(())
+    }
+    fn transient_allowance(&self) -> u64 {
+        self.max_column_bytes as u64 + RAW_CONTROL_BYTES + self.max_callback_scratch_bytes
+    }
+}
+
+/// Callback requests and actual successfully returned Bytes, cumulative over
+/// preparation and every fresh reader/clone of this prepared source. Errors
+/// returning no Bytes do not establish partial underlying syscall delivery.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct RangeIoStats {
+    pub requests: usize,
+    pub requested_bytes: u64,
+    pub returned_bytes: u64,
+    pub framing_and_footer_requests: usize,
+    pub column_chunk_requests: usize,
+}
+struct Meter {
+    limits: RangeLimits,
+    stats: RangeIoStats,
+}
+struct RawCapture<P> {
+    bytes: Vec<u8>,
+    _permit: P,
+}
+// Called only after the complete owner permit is held, before any Arc is
+// published. Eager initialization prevents concurrent first-lock candidates
+// from allocating several native Boxes against the single admitted owner term.
+fn initialize_meter<E>(value: Meter) -> Result<Mutex<Meter>, E> {
+    #[cfg(test)]
+    METER_INITIALIZATIONS.with(|count| count.set(count.get() + 1));
+    let meter = Mutex::new(value);
+    drop(
+        meter
+            .lock()
+            .map_err(|_| PhysicalError::Invalid("range meter poisoned"))?,
+    );
+    Ok(meter)
+}
+impl Meter {
+    fn capture<S: ExactRangeSource, C: PhysicalControl<Error = S::Error>>(
+        &mut self,
+        source: &S,
+        purpose: RangePurpose,
+        range: Range<u64>,
+        maximum: usize,
+        control: &mut C,
+    ) -> Result<RawCapture<C::Permit>, C::Error>
+    where
+        C::Permit: Send + 'static,
+    {
+        control.checkpoint().map_err(PhysicalError::Interrupted)?;
+        let length = range
+            .end
+            .checked_sub(range.start)
+            .and_then(|n| usize::try_from(n).ok())
+            .filter(|n| *n <= maximum)
+            .ok_or(PhysicalError::Limit("range capture bytes"))?;
+        if self.limits.max_request_bytes == 0 && length != 0 {
+            return Err(PhysicalError::Limit("range request bytes"));
+        }
+        if size_of::<RawCapture<C::Permit>>() as u64 > RAW_CONTROL_BYTES {
+            return Err(PhysicalError::Limit("range control storage"));
+        }
+        let raw_bytes = cursor::add(length as u64, RAW_CONTROL_BYTES)?;
+        let peak = cursor::add(raw_bytes, self.limits.max_callback_scratch_bytes)?;
+        if peak > PhysicalLimits::default().max_working_bytes {
+            return Err(PhysicalError::Limit("range capture joint working bytes"));
+        }
+        let permit = control
+            .reserve(raw_bytes)
+            .map_err(PhysicalError::Interrupted)?;
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(length)
+            .map_err(|_| PhysicalError::Allocation)?;
+        if bytes.capacity() != length {
+            return Err(PhysicalError::Allocation);
+        }
+        let mut at = range.start;
+        while at < range.end {
+            control.checkpoint().map_err(PhysicalError::Interrupted)?;
+            let next = at
+                .checked_add((range.end - at).min(self.limits.max_request_bytes as u64))
+                .ok_or(PhysicalError::Invalid("range request extent"))?;
+            let request_bytes = next - at;
+            let scratch_bytes = cursor::add(request_bytes, CALLBACK_CONTROL_BYTES)?;
+            if scratch_bytes > self.limits.max_callback_scratch_bytes {
+                return Err(PhysicalError::Limit("range callback scratch bytes"));
+            }
+            let requests = self
+                .stats
+                .requests
+                .checked_add(1)
+                .filter(|n| *n <= self.limits.max_requests)
+                .ok_or(PhysicalError::Limit("range requests"))?;
+            let requested = self
+                .stats
+                .requested_bytes
+                .checked_add(request_bytes)
+                .filter(|n| *n <= self.limits.max_requested_bytes)
+                .ok_or(PhysicalError::Limit("range requested bytes"))?;
+            // Charge before every handoff, including a source error or bad response.
+            self.stats.requests = requests;
+            self.stats.requested_bytes = requested;
+            match purpose {
+                RangePurpose::FramingAndFooter => self.stats.framing_and_footer_requests += 1,
+                RangePurpose::ColumnChunk => self.stats.column_chunk_requests += 1,
+            }
+            let delivered = source
+                .read_exact(purpose, at..next, scratch_bytes, control)
+                .map_err(PhysicalError::Interrupted)?;
+            self.stats.returned_bytes = self
+                .stats
+                .returned_bytes
+                .checked_add(delivered.len() as u64)
+                .ok_or(PhysicalError::Limit("range returned bytes"))?;
+            if delivered.len() as u64 != request_bytes {
+                return Err(PhysicalError::Invalid("range response length"));
+            }
+            control.checkpoint().map_err(PhysicalError::Interrupted)?;
+            bytes.extend_from_slice(&delivered);
+            drop(delivered); // Last callback buffer drains before the next request.
+            at = next;
+        }
+        control.checkpoint().map_err(PhysicalError::Interrupted)?;
+        Ok(RawCapture {
+            bytes,
+            _permit: permit,
+        })
+    }
+}
+struct RangeData<S> {
+    source: S,
+    meter: Mutex<Meter>,
+    length: u64,
+    footer_start: u64,
+}
+impl<S> RangeData<S> {
+    fn stats(&self) -> RangeIoStats {
+        self.meter
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .stats
+    }
+}
+struct RangeLoader {
+    limits: RangeLimits,
+}
+impl<S: ExactRangeSource, C: PhysicalControl<Error = S::Error>> ColumnLoader<RangeData<S>, C>
+    for RangeLoader
+where
+    C::Permit: Send + 'static,
+{
+    fn transient_allowance(&self) -> u64 {
+        self.limits.transient_allowance()
+    }
+    fn load(
+        &mut self,
+        source: &RangeData<S>,
+        chunk: &ColumnChunkMetaData,
+        text: bool,
+        limits: &PhysicalLimits,
+        control: &mut C,
+    ) -> Result<CheckedColumn, C::Error> {
+        let scan = ColumnScan::new(chunk, limits, control)?;
+        if scan.start < 4 || scan.end > source.footer_start || scan.end > source.length {
+            return Err(PhysicalError::Invalid("range column extent"));
+        }
+        let raw = source
+            .meter
+            .lock()
+            .map_err(|_| PhysicalError::Invalid("range meter poisoned"))?
+            .capture(
+                &source.source,
+                RangePurpose::ColumnChunk,
+                scan.start..scan.end,
+                self.limits.max_column_bytes,
+                control,
+            )?;
+        // The raw copy and callback scratch have covering current-control
+        // permits; the same checked scanner owns every decoded/CRC/level step.
+        pages::scan_column_buffer(&raw.bytes, scan.start, scan, chunk, text, limits, control)
+    }
+}
+
+/// Opaque admitted metadata/source owner. Clones share all grants and the same
+/// cumulative source-request ledger; they do not duplicate its capacity.
+pub struct RangePreparedParquet<S, P, O> {
+    inner: Arc<PreparedOwner<RangeData<S>, P, O>>,
+    limits: RangeLimits,
+}
+impl<S, P, O> Clone for RangePreparedParquet<S, P, O> {
+    fn clone(&self) -> Self {
+        Self {
+            inner: Arc::clone(&self.inner),
+            limits: self.limits,
+        }
+    }
+}
+
+/// Read exact framing/trailer/footer ranges, then use the same closed metadata
+/// constructor. No full-file buffer, offset padding, raw reader or fallback.
+/// Preparation, callbacks and every fresh reader name the same current shared
+/// ledger; caller-retained arrays keep their explicit leases. The source-neutral
+/// helper has no Session identity, namespace-verification or drain authority.
+pub fn prepare_ranges<S: ExactRangeSource, C: PhysicalControl<Error = S::Error>, O>(
+    source: S,
+    source_owner: O,
+    limits: RangeLimits,
+    control: &mut C,
+) -> Result<RangePreparedParquet<S, C::Permit, O>, C::Error>
+where
+    C::Permit: Send + 'static,
+{
+    control.checkpoint().map_err(PhysicalError::Interrupted)?;
+    limits.validate()?;
+    let decode = PhysicalLimits::default();
+    let mut work = PreparationWork::new(decode.max_work_steps);
+    work.charge(1, control)?;
+    let length = source.length();
+    if length > limits.max_file_extent {
+        return Err(PhysicalError::Limit("range file extent"));
+    }
+    if length < 12 {
+        return Err(PhysicalError::Invalid("plain PAR1 framing required"));
+    }
+    let mut meter = Meter {
+        limits,
+        stats: RangeIoStats::default(),
+    };
+    let magic = meter.capture(&source, RangePurpose::FramingAndFooter, 0..4, 4, control)?;
+    if magic.bytes.as_slice() != b"PAR1" {
+        return Err(PhysicalError::Invalid("plain PAR1 framing required"));
+    }
+    drop(magic);
+    let trailer = meter.capture(
+        &source,
+        RangePurpose::FramingAndFooter,
+        length - 8..length,
+        8,
+        control,
+    )?;
+    if &trailer.bytes[4..] != b"PAR1" {
+        return Err(PhysicalError::Invalid("plain PAR1 framing required"));
+    }
+    let footer_length = u32::from_le_bytes(
+        trailer.bytes[..4]
+            .try_into()
+            .map_err(|_| PhysicalError::Invalid("footer length"))?,
+    ) as usize;
+    drop(trailer);
+    if footer_length == 0 {
+        return Err(PhysicalError::Invalid("empty footer"));
+    }
+    if footer_length > decode.footer.max_input_bytes {
+        return Err(PhysicalError::Limit("range footer bytes"));
+    }
+    let footer_start = (length - 8)
+        .checked_sub(footer_length as u64)
+        .filter(|start| *start >= 4)
+        .ok_or(PhysicalError::Invalid("footer interval"))?;
+    let footer = meter.capture(
+        &source,
+        RangePurpose::FramingAndFooter,
+        footer_start..length - 8,
+        decode.footer.max_input_bytes,
+        control,
+    )?;
+    let metadata = prepare_metadata(
+        &footer.bytes,
+        FooterLocation {
+            source_length: length,
+            footer_start,
+        },
+        decode,
+        &mut work,
+        cursor::add(footer.bytes.len() as u64, RAW_CONTROL_BYTES)?,
+        control,
+    )?;
+    drop(footer);
+    let owner_bytes = cursor::add(
+        cursor::arc_bytes::<PreparedOwner<RangeData<S>, C::Permit, O>, C::Error>()?,
+        NATIVE_METER_MUTEX_BOX_BYTES,
+    )?;
+    let metadata_allowance = cursor::add(metadata.metadata_allowance, owner_bytes)?;
+    if metadata_allowance > decode.max_working_bytes {
+        return Err(PhysicalError::Limit("owned-metadata-working-bytes"));
+    }
+    let owner_permit = control
+        .reserve(owner_bytes)
+        .map_err(PhysicalError::Interrupted)?;
+    control.checkpoint().map_err(PhysicalError::Interrupted)?;
+    let meter = initialize_meter(meter)?;
+    let inner = Arc::new(PreparedOwner {
+        source: RangeData {
+            source,
+            meter,
+            length,
+            footer_start,
+        },
+        metadata: metadata.metadata,
+        limits: metadata.limits,
+        metadata_allowance,
+        _metadata_permit: metadata.permit,
+        _owner_permit: owner_permit,
+        _source_owner: source_owner,
+    });
+    control.checkpoint().map_err(PhysicalError::Interrupted)?;
+    Ok(RangePreparedParquet { inner, limits })
+}
+impl<S, P, O> RangePreparedParquet<S, P, O> {
+    pub fn schema(&self) -> &SchemaDescriptor {
+        self.inner.metadata.file_metadata().schema_descr()
+    }
+    pub fn io_stats(&self) -> RangeIoStats {
+        self.inner.source.stats()
+    }
+}
+impl<S: ExactRangeSource, P, O> RangePreparedParquet<S, P, O> {
+    pub fn reader<C: PhysicalControl<Error = S::Error>>(
+        &self,
+        selected: &[usize],
+        batch_rows: usize,
+        control: C,
+    ) -> Result<RangeBatches<S, C, P, O>, C::Error>
+    where
+        C::Permit: Send + 'static,
+    {
+        Ok(RangeBatches {
+            inner: Cursor::new(
+                Arc::clone(&self.inner),
+                selected,
+                batch_rows,
+                control,
+                RangeLoader {
+                    limits: self.limits,
+                },
+            )?,
+        })
+    }
+}
+/// Explicit lease for all returned arrays/buffer aliases, including after EOF
+/// and producer drain. It retains the same prepared source and original grants.
+pub struct RangeBatchLease<S, P, M, O> {
+    _inner: BatchLease<RangeData<S>, P, M, O>,
+}
+pub struct RangePhysicalBatch<S, P, M, O> {
+    inner: CursorBatch<RangeData<S>, P, M, O>,
+}
+impl<S, P, M, O> RangePhysicalBatch<S, P, M, O> {
+    pub fn batch(&self) -> &RecordBatch {
+        self.inner.batch()
+    }
+    pub fn first_physical_row(&self) -> u64 {
+        self.inner.first_physical_row()
+    }
+    pub fn into_parts(self) -> (RecordBatch, u64, RangeBatchLease<S, P, M, O>) {
+        let (batch, first_row, lease) = self.inner.into_parts();
+        (batch, first_row, RangeBatchLease { _inner: lease })
+    }
+}
+pub struct RangeBatches<S, C: PhysicalControl, P, O> {
+    inner: Cursor<RangeData<S>, C, P, O, RangeLoader>,
+}
+impl<S: ExactRangeSource, C: PhysicalControl<Error = S::Error>, P, O> RangeBatches<S, C, P, O>
+where
+    C::Permit: Send + 'static,
+{
+    pub fn stats(&self) -> PhysicalReadStats {
+        self.inner.stats()
+    }
+    pub fn io_stats(&self) -> RangeIoStats {
+        self.inner.source().stats()
+    }
+    pub fn is_complete(&self) -> bool {
+        self.inner.is_complete()
+    }
+}
+impl<S: ExactRangeSource, C: PhysicalControl<Error = S::Error>, P, O> Iterator
+    for RangeBatches<S, C, P, O>
+where
+    C::Permit: Send + 'static,
+{
+    type Item = Result<RangePhysicalBatch<S, C::Permit, P, O>, C::Error>;
+    fn next(&mut self) -> Option<Self::Item> {
+        self.inner
+            .next()
+            .map(|result| result.map(|inner| RangePhysicalBatch { inner }))
+    }
+}
+
+#[cfg(test)]
+#[path = "ranges_tests.rs"]
+mod tests;

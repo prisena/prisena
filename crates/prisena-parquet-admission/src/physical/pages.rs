@@ -67,18 +67,18 @@ fn add<E>(
 
 /// An admitted complete column interval. Absolute file positions stay u64;
 /// only the bounded buffer and its local Page cursors use usize.
-struct ColumnScan {
+pub(super) struct ColumnScan {
     physical: Type,
     values: usize,
     data_offset: u64,
     dictionary_offset: Option<u64>,
-    start: u64,
-    end: u64,
+    pub(super) start: u64,
+    pub(super) end: u64,
     stored_size: usize,
     declared_decoded: usize,
 }
 impl ColumnScan {
-    fn new<C: PhysicalControl>(
+    pub(super) fn new<C: PhysicalControl>(
         chunk: &ColumnChunkMetaData,
         limits: &PhysicalLimits,
         control: &mut C,
@@ -155,7 +155,7 @@ pub(super) fn scan_column<C: PhysicalControl>(
 /// Consume the complete compact column buffer at its real file position. This
 /// is the same scanner used by captured sources, with no padding to absolute
 /// offsets and no separate parser/decoder or source authority.
-fn scan_column_buffer<C: PhysicalControl>(
+pub(super) fn scan_column_buffer<C: PhysicalControl>(
     bytes: &[u8],
     absolute_start: u64,
     scan: ColumnScan,

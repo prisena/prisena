@@ -472,7 +472,7 @@ fn detached_footer_preparation_preserves_the_existing_work_and_resource_handoff(
     let mut work = PreparationWork::new(limits.max_work_steps);
     work.charge(1, &mut footer_control).unwrap();
     let detached =
-        prepare_metadata(&footer, location, limits, &mut work, &mut footer_control).unwrap();
+        prepare_metadata(&footer, location, limits, &mut work, 0, &mut footer_control).unwrap();
     assert_eq!(
         complete.schema(),
         detached.metadata.file_metadata().schema_descr()
@@ -504,7 +504,7 @@ fn detached_footer_geometry_refuses_before_collecting_or_materializing() {
             footer_start: 4,
         },
         FooterLocation {
-            source_length: limits.max_file_bytes as u64 + 1,
+            source_length: u64::MAX,
             footer_start: start as u64,
         },
     ] {
@@ -516,6 +516,7 @@ fn detached_footer_geometry_refuses_before_collecting_or_materializing() {
                 location,
                 limits,
                 &mut work,
+                0,
                 &mut control
             )
             .is_err()
@@ -550,7 +551,7 @@ fn detached_footer_geometry_rejects_checked_arithmetic_failures_before_work() {
     ] {
         let mut control = generous_control();
         let mut work = PreparationWork::new(limits.max_work_steps);
-        let error = prepare_metadata(footer, location, limits, &mut work, &mut control)
+        let error = prepare_metadata(footer, location, limits, &mut work, 0, &mut control)
             .err()
             .expect("invalid footer arithmetic must refuse");
         assert!(matches!(error, PhysicalError::Invalid("footer interval")));

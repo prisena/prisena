@@ -93,6 +93,26 @@ engine hook and return COUNT 0 without a data reader or source reservation.
 Unsupported casts/views/nesting refuse. Metadata replay and DV conversion still
 delegate trusted fixture handlers, not production admission.
 
+## Explicit checked-range caller
+
+The same checked-data proof can select an explicit Ranges mode beside Captured.
+Its finite immutable fixture source implements the shared helper's
+`ExactRangeSource`: real bounded copies distinguish framing/footer from column
+requests and retain the original working permit in returned Bytes. Prepared
+sources share their cumulative IO account across fresh scans; source owners
+contain no Query scope or lease-registry back-reference. Both modes use one
+physical-to-Delta adaptation loop under the real official DeltaScanExec, the
+same current-pool prepayment and retained-output lease registry.
+
+[ADR-0197](../../docs/decisions/0197-admit-explicit-checked-column-range-source-profile.md)
+selects the helper's narrow source profile without changing any decoder ceiling.
+Actual range-mode regressions cover plans/metrics, rows/global positions/DVs,
+filter-before-limit, COUNT/self-join, pool/context refusal, registration closure,
+retained array aliases and delivered callback bytes. This source remains finite
+and preallocated; it grants no descriptor, current-Query production funding,
+checked metadata/DV constructor or native Delta row authority. No vendor core
+patch or root dependency policy changes in this slice.
+
 ## Independent checks and remaining authority
 
 checks/Cargo.toml selects this core only through its local source patch. Its
@@ -138,7 +158,7 @@ linker also reports its large __eh_frame warning, and proc-macro-error2 2.0.1
 has a future-incompatibility notice. These are disclosed separately from the
 strict Clippy gate for the harness; no global lint suppression is selected.
 
-The owned proof does not supply the production range-backed Page/Arrow profile,
+The captured/range proofs do not supply the production descriptor-backed profile,
 complete checked JSON/checkpoint engine, DV framing/Roaring/mask preflight,
 finite descriptor-backed closure or whole-Query producer-drain proof.
 Those are later P4 admission and native Preview/SQL gates. The current app
