@@ -43,8 +43,10 @@ The frozen guides' private results remain historical; these are new results for
 this accepting parent. The execution summary and per-step hashes/statuses are retained
 under `/tmp/prisena-iceberg-bridge-main/runs/public-main-01/`.
 
-Independent Standards/Spec review and publication remain pending. A later
-status-only documentation commit does not change the verified source paths.
+Independent Standards and Spec reviews of exact head
+0fb5c684ad2b44d26b7ec3b43b90a20d8c24db87 each report 0 actionable findings.
+[#718](https://github.com/prisena/prisena/pull/718) publication remains pending.
+A later status-only documentation commit does not change the verified source paths.
 
 The proof requires no pending #715/ADR-0205 runtime or ADR-0206 actual-context
 API. Root Cargo/lock/toolchain, SDK, OCF/JSON/reader and upstream normalization

@@ -174,7 +174,8 @@ format and actual accepting-build/artifact/layout gates. All 29 commands exit 0
 with equal whole-source/owning-doc pre/post; 46 engine units/features, seven
 locals, 421 lock records and 32 controls pass. Each mode rebuilds the actual OCF
 library and explicitly reuses the other 53/59 artifacts in the warm target.
-Independent review and publication remain pending. The
+Independent Standards and Spec reviews at 0fb5c684 each report 0 actionable
+findings; PR #718 publication remains pending. The
 [bridge proof](research/iceberg-complete-ocf-bridge-proof-20261024.md) keeps the
 initial 37/38, matrix 40/41 and real writer-Drop RED/GREEN history separate.
 Its 96 MiB constructor / 512 MiB original reservation are finite trusted-fixture

@@ -168,7 +168,8 @@ retains writer representation through physical EOF and original finite-fixture
 ownership. Main-based bridge source 62c497aa preserves all 13 final private
 source paths. Fresh verification at 9205ed81 on this actual parent passes 40/41,
 strict/source/cohort/format and actual 54/60-artifact gates with warm reuse
-explicitly recorded. Independent review and publication remain pending.
+explicitly recorded. Independent Standards and Spec reviews at 0fb5c684 each
+report 0 actionable findings; PR #718 publication remains pending.
 Production constructor/cold-bootstrap admission,
 original Query alias/error payment, actual source/task drain, physical/delete
 admission and native P5/P6 remain required. This excluded proof adds no native

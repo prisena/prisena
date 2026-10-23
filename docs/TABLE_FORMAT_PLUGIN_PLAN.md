@@ -1202,8 +1202,9 @@ or mark this goal complete while a required native gate remains outstanding.
   54/60-artifact gates. All 29 commands exit 0 with equal whole-source/owning-doc
   pre/post. Each mode rebuilds its actual OCF library; 53/59 other dependency
   artifacts are reused in this warm run. The 46 engine units/features, seven
-  locals, 421-record lock and 32 Python controls pass. Independent review and
-  publication remain pending.
+  locals, 421-record lock and 32 Python controls pass. Independent Standards
+  and Spec reviews at 0fb5c684 each report 0 remaining findings; PR #718
+  publication remains pending.
 - The [source-bound record](research/iceberg-complete-ocf-bridge-proof-20261024.md)
   separates those historical phases from new-parent verification. Production
   constructors/cold bootstrap, original Query/source/deletion/physical ownership
