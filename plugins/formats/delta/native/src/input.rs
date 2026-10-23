@@ -216,7 +216,11 @@ impl<'a> NativeInput<'a> {
         for add in &inspection.active_files {
             self.checkpoint().map_err(|error| error.0)?;
             if !normal_path(&add.relative_path, self.max_path_bytes)
-                || add.relative_path.split('/').next() == Some("_delta_log")
+                || add
+                    .relative_path
+                    .split('/')
+                    .next()
+                    .is_some_and(|component| component.eq_ignore_ascii_case("_delta_log"))
                 || self
                     .selected
                     .iter()
@@ -290,7 +294,21 @@ impl<'a> NativeInput<'a> {
                 .observe_member(Path::new(&add.relative_path), &mut || {
                     context.authorize_read_attempt()
                 })?;
-            if self.capture.member_witness(id)?.length != add.size {
+            let data_witness = self.capture.member_witness(id)?;
+            // Spelling is not object identity: a case-insensitive filesystem or
+            // a hardlink may resolve a different normal path to metadata. Use
+            // only the original capture's held IDs, including Discovery hints;
+            // do not reopen paths or exclude distinct data/data hardlinks.
+            for member in &prepared.sources.metadata {
+                self.checkpoint().map_err(|error| error.0)?;
+                let metadata_witness = self.capture.member_witness(member.id)?;
+                if data_witness.device == metadata_witness.device
+                    && data_witness.inode == metadata_witness.inode
+                {
+                    return Err(AdapterFailure::new("sourceOutsideScope", "delta-data-role"));
+                }
+            }
+            if data_witness.length != add.size {
                 return Err(AdapterFailure::new("sourceChanged", "data-member"));
             }
             context.admit_read_completion()?;

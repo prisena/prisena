@@ -468,3 +468,197 @@ fn delta_strict_prefix_original_failure_is_preserved_and_never_published_as_meta
     wait_closed(&east);
     wait_closed(&west);
 }
+
+fn append_source_alias_add(source: &Source, version: u64, relative: &str, bytes: u64) {
+    let mut tail = std::fs::read(source.log(version)).unwrap();
+    assert_eq!(tail.last(), Some(&b'\n'));
+    tail.extend(ndjson(&[add(relative, bytes as usize, "west", 1, 1, 1)]));
+    std::fs::write(source.log(version), tail).unwrap();
+}
+
+/// Inspect descriptor identity without resolving a path or opening another FD.
+/// This also sees a hardlink descriptor whose F_GETPATH chooses its other name.
+fn inode_descriptor_count(identity: (u64, u64)) -> usize {
+    let mut descriptors = [libc::proc_fdinfo {
+        proc_fd: -1,
+        proc_fdtype: 0,
+    }; 1024];
+    let capacity = std::mem::size_of_val(&descriptors);
+    let bytes = unsafe {
+        libc::proc_pidinfo(
+            std::process::id() as i32,
+            libc::PROC_PIDLISTFDS,
+            0,
+            descriptors.as_mut_ptr().cast(),
+            capacity as i32,
+        )
+    };
+    assert!(
+        bytes > 0 && (bytes as usize) < capacity,
+        "complete process FD inventory"
+    );
+    let mut count = 0;
+    for descriptor in descriptors
+        .iter()
+        .take(bytes as usize / size_of::<libc::proc_fdinfo>())
+    {
+        if descriptor.proc_fdtype != libc::PROX_FDTYPE_VNODE as u32 {
+            continue;
+        }
+        let mut metadata = std::mem::MaybeUninit::<libc::stat>::uninit();
+        if unsafe { libc::fstat(descriptor.proc_fd, metadata.as_mut_ptr()) } != 0 {
+            continue;
+        }
+        let metadata = unsafe { metadata.assume_init() };
+        if (metadata.st_dev as u64, metadata.st_ino) == identity {
+            count += 1;
+        }
+    }
+    count
+}
+fn wait_inode_closed(identity: (u64, u64)) {
+    let end = Instant::now() + Duration::from_secs(10);
+    while inode_descriptor_count(identity) != 0 && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(
+        inode_descriptor_count(identity),
+        0,
+        "all alias/metadata descriptors close"
+    );
+}
+fn reject_metadata_hardlink(
+    source: &Source,
+    version: u64,
+    metadata_relative: &str,
+    expected_prefix: u64,
+) {
+    use std::os::unix::fs::MetadataExt;
+    let metadata_path = source.root.join(metadata_relative);
+    let original = std::fs::metadata(&metadata_path).unwrap();
+    let identity = (original.dev(), original.ino());
+    assert_eq!(inode_descriptor_count(identity), 0);
+    let alias = "zz-metadata-alias.parquet";
+    std::fs::hard_link(&metadata_path, source.root.join(alias)).unwrap();
+    let linked = std::fs::metadata(source.root.join(alias)).unwrap();
+    assert_eq!(
+        (linked.dev(), linked.ino()),
+        identity,
+        "genuine native object alias"
+    );
+    append_source_alias_add(source, version, alias, linked.len());
+    let binds = Arc::new(AtomicU64::new(0));
+    let observed = binds.clone();
+    let hosted = strict(Some(Arc::new(move |completed| {
+        observed.store(completed as u64, Ordering::Release);
+        Ok(())
+    })));
+    failed(
+        &hosted,
+        source,
+        "strict-metadata-hardlink",
+        "sourceOutsideScope",
+    );
+    assert_eq!(
+        binds.load(Ordering::Acquire),
+        expected_prefix,
+        "only genuine data prefixes bind"
+    );
+    wait_inode_closed(identity);
+    for relative in [
+        "region=east/part-base.parquet",
+        "region=west/part-tail.parquet",
+        "region=west/part-00001.parquet",
+    ] {
+        wait_closed(&source.root.join(relative));
+    }
+}
+
+#[test]
+fn delta_strict_reserved_directory_case_alias_is_refused_before_data_binding() {
+    use std::os::unix::fs::MetadataExt;
+    let mut actual_aliases = 0;
+    for directory in ["_DELTA_LOG", "_Delta_Log"] {
+        let source = Source::checkpoint();
+        let target = source.root.join(checkpoint_fixtures::SIDECAR);
+        let original = std::fs::metadata(&target).unwrap();
+        let relative = checkpoint_fixtures::SIDECAR
+            .strip_prefix("_delta_log/")
+            .unwrap();
+        let alias = format!("{directory}/{relative}");
+        let Ok(aliased) = std::fs::metadata(source.root.join(&alias)) else {
+            continue; // This branch needs an actual case-insensitive volume.
+        };
+        if (aliased.dev(), aliased.ino()) != (original.dev(), original.ino()) {
+            continue;
+        }
+        actual_aliases += 1;
+        append_source_alias_add(&source, 9, &alias, aliased.len());
+        let binds = Arc::new(AtomicU64::new(0));
+        let observed = binds.clone();
+        let hosted = strict(Some(Arc::new(move |_| {
+            observed.fetch_add(1, Ordering::AcqRel);
+            Ok(())
+        })));
+        failed(&hosted, &source, "strict-case-alias", "sourceOutsideScope");
+        assert_eq!(
+            binds.load(Ordering::Acquire),
+            0,
+            "reserved aliases refuse before data opens"
+        );
+        wait_inode_closed((original.dev(), original.ino()));
+    }
+    if actual_aliases == 0 {
+        eprintln!("case-sensitive filesystem: actual reserved-directory alias branch unavailable");
+    }
+}
+
+#[test]
+fn delta_strict_log_metadata_hardlink_is_refused_after_real_data_prefix() {
+    let source = Source::new();
+    reject_metadata_hardlink(&source, 1, "_delta_log/00000000000000000000.json", 1);
+}
+
+#[test]
+fn delta_strict_checkpoint_root_hardlink_is_refused_after_real_data_prefix() {
+    let source = Source::checkpoint();
+    reject_metadata_hardlink(&source, 9, checkpoint_fixtures::JSON_ROOT, 2);
+}
+
+#[test]
+fn delta_strict_checkpoint_sidecar_hardlink_is_refused_after_real_data_prefix() {
+    let source = Source::checkpoint();
+    reject_metadata_hardlink(&source, 9, checkpoint_fixtures::SIDECAR, 2);
+}
+
+#[test]
+fn delta_strict_discovery_hint_hardlink_is_refused_after_real_data_prefix() {
+    let source = Source::new();
+    std::fs::write(
+        source.root.join("_delta_log/_last_checkpoint"),
+        br#"{"version":0,"size":1}"#,
+    )
+    .unwrap();
+    reject_metadata_hardlink(&source, 1, "_delta_log/_last_checkpoint", 1);
+}
+
+#[test]
+fn delta_strict_distinct_data_paths_may_share_one_inode_without_metadata_aliases() {
+    use std::os::unix::fs::MetadataExt;
+    let source = Source::new();
+    let original = source.root.join("region=west/part-00001.parquet");
+    let metadata = std::fs::metadata(&original).unwrap();
+    let identity = (metadata.dev(), metadata.ino());
+    let alias = "zz-data-alias.parquet";
+    std::fs::hard_link(&original, source.root.join(alias)).unwrap();
+    append_source_alias_add(&source, 1, alias, metadata.len());
+    let hosted = strict(None);
+    let (session, _) = open(&hosted, &source, "strict-distinct-data-hardlinks");
+    assert_eq!(
+        inode_descriptor_count(identity),
+        2,
+        "two genuine data paths retain their own held IDs"
+    );
+    release(&hosted, &session);
+    wait_inode_closed(identity);
+}
