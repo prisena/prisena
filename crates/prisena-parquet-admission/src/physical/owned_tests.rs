@@ -411,3 +411,43 @@ fn independent_allocator_peak_covers_retained_cross_group_batches_and_owner_arcs
     );
     assert_eq!(control.held(), 0);
 }
+
+#[test]
+fn empty_file_owned_and_borrowed_routes_finish_without_an_arrow_constructor() {
+    let bytes = source(&[], false);
+    let mut control = Control::default();
+    let borrowed = prepare(bytes.as_ref(), PhysicalLimits::default(), &mut control).unwrap();
+    let before = arrow_handoffs();
+    let borrowed_stats = borrowed
+        .visit_batches(&[0], 1, &mut control, |_, _| {
+            panic!("an empty file cannot yield a batch")
+        })
+        .unwrap();
+    assert_eq!(
+        (
+            borrowed_stats.rows,
+            borrowed_stats.row_groups,
+            borrowed_stats.batches
+        ),
+        (0, 0, 0)
+    );
+    drop(borrowed);
+    let (prepared, dropped) = prepared(bytes, &mut control);
+    let mut reader = prepared.reader(&[0], 1, control.clone()).unwrap();
+    assert!(reader.next().is_none());
+    assert!(reader.is_complete());
+    assert_eq!(
+        (
+            reader.stats().rows,
+            reader.stats().row_groups,
+            reader.stats().batches
+        ),
+        (0, 0, 0)
+    );
+    assert_eq!(reader.stats().work_steps, borrowed_stats.work_steps);
+    assert_eq!(arrow_handoffs(), before);
+    drop(reader);
+    drop(prepared);
+    assert!(dropped.load(Ordering::Acquire));
+    assert_eq!(control.held(), 0);
+}

@@ -173,3 +173,48 @@ fn visitor_errors_survive_arrow_and_scopes_drain_before_a_fresh_retry() {
     drop(prepared);
     assert_eq!(control.live.get(), 0);
 }
+
+#[test]
+fn metadata_only_view_and_column_loader_share_the_checked_arrow_handoff() {
+    let bytes = string_map(&["a"], &[2], &[0], &["v"], &[3], &[0]);
+    let mut control = Control::default();
+    let prepared = prepare(&bytes, PhysicalLimits::default(), &mut control).unwrap();
+    let baseline = control.live.get();
+    let expected = prepared
+        .visit_batches(&[0, 1], 1, &mut control, |_, _| Ok(()))
+        .unwrap();
+    let view = prepared.view();
+    let mut state = ReadState::new(&view, &[0, 1], 1, &mut control).unwrap();
+    let before = arrow_handoffs();
+    let mut loads = 0;
+    let mut group = state
+        .open_group_with(&view, 0, 0, &mut control, |chunk, text, limits, control| {
+            loads += 1;
+            pages::scan_column(&bytes, chunk, text, limits, control)
+        })
+        .unwrap();
+    assert_eq!(loads, 2);
+    assert_eq!(arrow_handoffs(), before + 1);
+    while let Some(batch) = state.next_in_group(&mut group, &mut control).unwrap() {
+        assert_eq!(batch.num_rows(), 1);
+    }
+    assert_eq!(state.finish(&view, &mut control).unwrap(), expected);
+    drop(group);
+    drop(state);
+    assert_eq!(control.live.get(), baseline);
+
+    let mut state = ReadState::new(&view, &[0, 1], 1, &mut control).unwrap();
+    let before = arrow_handoffs();
+    let failure = state.open_group_with(&view, 0, 0, &mut control, |_, _, _, _| {
+        Err(PhysicalError::Interrupted("original column loader stop"))
+    });
+    assert!(matches!(
+        failure,
+        Err(PhysicalError::Interrupted("original column loader stop"))
+    ));
+    assert_eq!(arrow_handoffs(), before);
+    drop(state);
+    assert_eq!(control.live.get(), baseline);
+    drop(prepared);
+    assert_eq!(control.live.get(), 0);
+}

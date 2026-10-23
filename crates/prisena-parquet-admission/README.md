@@ -130,6 +130,14 @@ metadata permit; it stores no path, FD, Job runtime or cancellation callback.
 Each visit uses its supplied current control and fresh Page/decoder state.
 Original control and visitor errors survive through into_interrupted.
 
+Internally both captured-source readers borrow one metadata-only decoder view
+and use the same selected-column loader and Page/Arrow handoff. Footer geometry
+and column positions remain absolute u64 values; compact complete-column buffers
+are validated against their actual origins before Page parsing. The public
+captured-source entry points retain their existing size profiles, work accounts,
+limits and source-ownership contracts. A descriptor-backed range facade remains
+a later caller of these private seams.
+
 Preparation checks PAR1 framing and a closed-profile pass of the same Compact
 walker before allocating a borrowed schema/count/extent capture. Unknown
 footer fields, external ColumnChunk paths, crypto and geo statistics are refused.

@@ -65,6 +65,75 @@ fn add<E>(
     a.checked_add(b).ok_or(invalid(reason))
 }
 
+/// An admitted complete column interval. Absolute file positions stay u64;
+/// only the bounded buffer and its local Page cursors use usize.
+struct ColumnScan {
+    physical: Type,
+    values: usize,
+    data_offset: u64,
+    dictionary_offset: Option<u64>,
+    start: u64,
+    end: u64,
+    stored_size: usize,
+    declared_decoded: usize,
+}
+impl ColumnScan {
+    fn new<C: PhysicalControl>(
+        chunk: &ColumnChunkMetaData,
+        limits: &PhysicalLimits,
+        control: &mut C,
+    ) -> Result<Self, C> {
+        control.checkpoint().map_err(PhysicalError::Interrupted)?;
+        let physical = chunk.column_descr().physical_type();
+        if !matches!(
+            physical,
+            Type::BOOLEAN | Type::INT32 | Type::INT64 | Type::BYTE_ARRAY
+        ) {
+            return Err(PhysicalError::Unsupported("physical-scalar"));
+        }
+        if !matches!(
+            chunk.compression_codec(),
+            CompressionCodec::UNCOMPRESSED | CompressionCodec::SNAPPY
+        ) {
+            return Err(PhysicalError::Unsupported("compression"));
+        }
+        let values = usize_value(chunk.num_values(), "column-values")?;
+        if values > limits.max_column_values {
+            return Err(PhysicalError::Limit("column-values"));
+        }
+        let data_offset =
+            u64::try_from(chunk.data_page_offset()).map_err(|_| invalid("data-offset"))?;
+        let dictionary_offset = chunk
+            .dictionary_page_offset()
+            .map(|n| u64::try_from(n).map_err(|_| invalid("dictionary-offset")))
+            .transpose()?;
+        if dictionary_offset.is_some_and(|offset| offset >= data_offset) {
+            return Err(invalid("dictionary-offset"));
+        }
+        let start = dictionary_offset.unwrap_or(data_offset);
+        let stored_size = usize_value(chunk.compressed_size(), "column-stored-size")?;
+        let declared_decoded = usize_value(chunk.uncompressed_size(), "column-decoded-size")?;
+        let end = absolute_offset(start, stored_size, "column-extent")?;
+        Ok(Self {
+            physical,
+            values,
+            data_offset,
+            dictionary_offset,
+            start,
+            end,
+            stored_size,
+            declared_decoded,
+        })
+    }
+}
+fn absolute_offset<E>(
+    start: u64,
+    local: usize,
+    reason: &'static str,
+) -> std::result::Result<u64, PhysicalError<E>> {
+    start.checked_add(local as u64).ok_or(invalid(reason))
+}
+
 /// The caller holds the joint scan permit before calling. Retained decoded
 /// bodies never exceed the metadata's admitted uncompressed total (which also
 /// includes headers). Extra scratch is one capped Page, header allocation policy,
@@ -76,37 +145,37 @@ pub(super) fn scan_column<C: PhysicalControl>(
     limits: &PhysicalLimits,
     control: &mut C,
 ) -> Result<CheckedColumn, C> {
-    control.checkpoint().map_err(PhysicalError::Interrupted)?;
-    let physical = chunk.column_descr().physical_type();
-    if !matches!(
-        physical,
-        Type::BOOLEAN | Type::INT32 | Type::INT64 | Type::BYTE_ARRAY
-    ) {
-        return Err(PhysicalError::Unsupported("physical-scalar"));
-    }
-    if !matches!(
-        chunk.compression_codec(),
-        CompressionCodec::UNCOMPRESSED | CompressionCodec::SNAPPY
-    ) {
-        return Err(PhysicalError::Unsupported("compression"));
-    }
-    let values = usize_value(chunk.num_values(), "column-values")?;
-    if values > limits.max_column_values {
-        return Err(PhysicalError::Limit("column-values"));
-    }
-    let data_offset = usize_value(chunk.data_page_offset(), "data-offset")?;
-    let dictionary_offset = chunk
-        .dictionary_page_offset()
-        .map(|n| usize_value(n, "dictionary-offset"))
-        .transpose()?;
-    if dictionary_offset.is_some_and(|offset| offset >= data_offset) {
-        return Err(invalid("dictionary-offset"));
-    }
-    let start = dictionary_offset.unwrap_or(data_offset);
-    let stored_size = usize_value(chunk.compressed_size(), "column-stored-size")?;
-    let declared_decoded = usize_value(chunk.uncompressed_size(), "column-decoded-size")?;
-    let end = add(start, stored_size, "column-extent")?;
+    let scan = ColumnScan::new(chunk, limits, control)?;
+    let start = usize::try_from(scan.start).map_err(|_| invalid("column-extent"))?;
+    let end = usize::try_from(scan.end).map_err(|_| invalid("column-extent"))?;
     let bytes = source.get(start..end).ok_or(invalid("column-extent"))?;
+    scan_column_buffer(bytes, scan.start, scan, chunk, text, limits, control)
+}
+
+/// Consume the complete compact column buffer at its real file position. This
+/// is the same scanner used by captured sources, with no padding to absolute
+/// offsets and no separate parser/decoder or source authority.
+fn scan_column_buffer<C: PhysicalControl>(
+    bytes: &[u8],
+    absolute_start: u64,
+    scan: ColumnScan,
+    chunk: &ColumnChunkMetaData,
+    text: bool,
+    limits: &PhysicalLimits,
+    control: &mut C,
+) -> Result<CheckedColumn, C> {
+    if absolute_start != scan.start || bytes.len() != scan.stored_size {
+        return Err(invalid("column-extent"));
+    }
+    let ColumnScan {
+        physical,
+        values,
+        data_offset,
+        dictionary_offset,
+        start,
+        declared_decoded,
+        ..
+    } = scan;
     let max_rep = chunk.column_descr().max_rep_level();
     let max_def = chunk.column_descr().max_def_level();
     if max_rep < 0 || max_def < 0 {
@@ -138,7 +207,7 @@ pub(super) fn scan_column<C: PhysicalControl>(
         if out.pages.len() == limits.max_pages {
             return Err(PhysicalError::Limit("pages"));
         }
-        let absolute = add(start, at, "page-offset")?;
+        let absolute = absolute_offset(start, at, "page-offset")?;
         let input = &bytes[at..bytes
             .len()
             .min(add(at, limits.max_header_bytes, "header-limit")?)];
@@ -203,7 +272,7 @@ pub(super) fn scan_column<C: PhysicalControl>(
             // this first, contiguous, fully checked Page can move the expected
             // first-data position; explicit dictionary/data offsets stay exact.
             if dictionary_offset.is_none() {
-                expected_data_offset = add(start, at, "data-offset")?;
+                expected_data_offset = absolute_offset(start, at, "data-offset")?;
             }
             let dictionary_header = header
                 .dictionary_page_header
