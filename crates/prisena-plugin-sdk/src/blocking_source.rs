@@ -15,7 +15,7 @@ use datafusion::catalog::TableProvider;
 use datafusion::catalog::streaming::StreamingTable;
 use datafusion::error::{DataFusionError, Result};
 use datafusion::execution::TaskContext;
-use datafusion::execution::memory_pool::MemoryConsumer;
+use datafusion::execution::memory_pool::{MemoryConsumer, MemoryReservation};
 use datafusion::physical_plan::SendableRecordBatchStream;
 use datafusion::physical_plan::stream::{RecordBatchReceiverStream, RecordBatchStreamAdapter};
 use datafusion::physical_plan::streaming::PartitionStream;
@@ -29,13 +29,53 @@ pub type ScanCheckpoint = Arc<dyn Fn() -> Result<()> + Send + Sync>;
 /// One fresh scan, producing full-schema batches in source order.
 pub type BlockingBatches = Box<dyn Iterator<Item = Result<RecordBatch>> + Send>;
 
-type Factory = dyn Fn(usize, ScanCheckpoint) -> Result<BlockingBatches> + Send + Sync;
+type Factory =
+    dyn Fn(usize, ScanCheckpoint, SourceWorkingOwner) -> Result<BlockingBatches> + Send + Sync;
 
 /// The table and the producer lifetime that its Query guard closes before its
 /// final source revision check. A binding belongs to one Query execution.
 pub struct BlockingSource {
     pub table: Arc<dyn TableProvider>,
     pub drain: SourceDrain,
+}
+
+/// Ownership of the same prior working reservation admitted for one execution.
+///
+/// Cloning this token extends the existing charge; it creates no new allowance.
+/// A source may retain it with leased Arrow buffers after its stream/producer
+/// ends. Its complete overlapping allocations must still fit the declared
+/// working allowance. Keep execution owners within the current Query, never an
+/// Inspection Session.
+#[derive(Clone)]
+pub struct SourceWorkingOwner {
+    _reservation: Arc<MemoryReservation>,
+}
+
+impl fmt::Debug for SourceWorkingOwner {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("SourceWorkingOwner")
+            .finish_non_exhaustive()
+    }
+}
+
+/// A fresh memory-admitted batch stream without a table-provider wrapper.
+///
+/// File readers can use this same producer module as a StreamingTable adapter.
+/// The actual execution TaskContext supplies the memory pool and frozen batch
+/// size; source construction never creates a replacement Session or runtime.
+#[derive(Clone)]
+pub struct BlockingBatchSource {
+    partition: Arc<BlockingPartition>,
+    pub drain: SourceDrain,
+}
+
+impl BlockingBatchSource {
+    /// Register, reserve and execute on the actual caller's Query runtime.
+    /// Close and await the shared drain before the final source revision fence.
+    pub fn execute(&self, context: Arc<TaskContext>) -> SendableRecordBatchStream {
+        self.partition.execute(context)
+    }
 }
 
 /// Closes producer registration and waits for every scheduled or running
@@ -192,17 +232,48 @@ pub fn blocking_source_table<F>(
 where
     F: Fn(usize, ScanCheckpoint) -> Result<BlockingBatches> + Send + Sync + 'static,
 {
-    let drain = SourceDrain::new();
-    let partition = Arc::new(BlockingPartition {
-        schema: Arc::clone(&schema),
+    let source = blocking_batch_source(
+        Arc::clone(&schema),
         working_bytes,
-        factory: Arc::new(factory),
-        drain: drain.clone(),
-    });
+        move |batch_size, checkpoint, _owner| factory(batch_size, checkpoint),
+    );
     Ok(BlockingSource {
-        table: Arc::new(StreamingTable::try_new(schema, vec![partition])?),
-        drain,
+        table: Arc::new(StreamingTable::try_new(schema, vec![source.partition])?),
+        drain: source.drain,
     })
+}
+
+/// Bind a synchronous reader for direct batch-stream execution.
+///
+/// The factory, schema, working allowance, fresh-reader, liveness and producer
+/// drain requirements are identical to blocking_source_table. This constructor
+/// does not open a reader or reserve execution memory; execute performs both
+/// under its supplied actual TaskContext before calling the factory. The stream
+/// and producer retain the same reservation, including the final queued batch.
+/// The factory receives an opaque clone of that prior reservation owner. A
+/// decoder lease can keep it with retained batches after producer/stream EOF;
+/// this extends ownership, not the admitted byte allowance.
+pub fn blocking_batch_source<F>(
+    schema: SchemaRef,
+    working_bytes: usize,
+    factory: F,
+) -> BlockingBatchSource
+where
+    F: Fn(usize, ScanCheckpoint, SourceWorkingOwner) -> Result<BlockingBatches>
+        + Send
+        + Sync
+        + 'static,
+{
+    let drain = SourceDrain::new();
+    BlockingBatchSource {
+        partition: Arc::new(BlockingPartition {
+            schema,
+            working_bytes,
+            factory: Arc::new(factory),
+            drain: drain.clone(),
+        }),
+        drain,
+    }
 }
 
 struct BlockingPartition {
@@ -266,12 +337,15 @@ impl PartitionStream for BlockingPartition {
         let drain = self.drain.clone();
         builder.spawn_blocking(move || {
             let _permit = permit;
-            let _reservation = producer_reservation;
+            let working_owner = SourceWorkingOwner {
+                _reservation: producer_reservation,
+            };
             // The upstream receiver builder resumes producer panics on the
             // consumer. Contain them here and forward one fixed public error.
             let outcome = catch_unwind(AssertUnwindSafe(|| -> Result<()> {
                 checkpoint()?;
-                let mut batches = factory(batch_size, Arc::clone(&checkpoint))?;
+                let mut batches =
+                    factory(batch_size, Arc::clone(&checkpoint), working_owner.clone())?;
                 loop {
                     checkpoint()?;
                     let Some(batch) = batches.next() else {
@@ -387,6 +461,45 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(2), notify.notified())
             .await
             .expect("producer must drain");
+    }
+
+    #[tokio::test]
+    async fn direct_stream_uses_actual_context_and_retained_buffers_keep_prior_charge() {
+        let schema = schema();
+        let pool = Arc::new(GreedyMemoryPool::new(32 * 1024));
+        let context = context(pool.clone());
+        let retained = Arc::new(Mutex::new(Vec::new()));
+        let held = Arc::clone(&retained);
+        let calls = Arc::new(AtomicUsize::new(0));
+        let opened = Arc::clone(&calls);
+        let source = super::blocking_batch_source(
+            Arc::clone(&schema),
+            4096,
+            move |requested, checkpoint, owner| {
+                assert_eq!(requested, 2);
+                checkpoint()?;
+                let id = opened.fetch_add(1, Ordering::SeqCst) + 1;
+                let batch = batch(&schema, id as i64);
+                held.lock().unwrap().push((batch.clone(), owner));
+                Ok(Box::new(std::iter::once(Ok(batch))))
+            },
+        );
+        for _ in 0..2 {
+            let mut stream = source.execute(context.task_ctx());
+            assert_eq!(stream.next().await.unwrap().unwrap().num_rows(), 1);
+            assert!(stream.next().await.is_none());
+        }
+        source.drain.close_and_wait().await.unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        assert_eq!(pool.reserved(), 8192);
+        assert_eq!(retained.lock().unwrap().len(), 2);
+        retained.lock().unwrap().clear();
+        assert_eq!(pool.reserved(), 0);
+
+        let mut late = source.execute(context.task_ctx());
+        assert!(late.next().await.unwrap().is_err());
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        assert_eq!(pool.reserved(), 0);
     }
 
     #[tokio::test]

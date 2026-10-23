@@ -48,6 +48,8 @@ use datafusion::{
         ExecutionPlan, PhysicalExpr,
         coalesce_partitions::CoalescePartitionsExec,
         empty::EmptyExec,
+        filter::FilterExec,
+        limit::LocalLimitExec,
         metrics::{ExecutionPlanMetricsSet, Gauge, MetricBuilder},
         union::UnionExec,
     },
@@ -82,8 +84,8 @@ pub(crate) use self::runtime_filter::RuntimeFileFilter;
 use self::runtime_filter::RuntimeScanFilePruner;
 use super::{FileSelection, ResolvedFileSelection};
 use crate::delta_datafusion::{
-    DeltaReadContext,
-    read_context::{admit_data_file, checkpoint, scoped_factory},
+    DeltaFileSource, DeltaFileSourceRequest, DeltaReadContext,
+    read_context::{admit_data_file, checkpoint, scoped_file_source},
 };
 use crate::{
     DeltaTableError,
@@ -984,6 +986,26 @@ fn partitioned_files_to_file_groups_with_limit(
     file_groups
 }
 
+fn validate_custom_file_source(source: &dyn FileSource, expected: &TableSchema) -> Result<()> {
+    let actual = source.table_schema();
+    if actual.file_schema() != expected.file_schema()
+        || actual.table_partition_cols() != expected.table_partition_cols()
+        || actual.virtual_columns() != expected.virtual_columns()
+        || actual.table_schema() != expected.table_schema()
+    {
+        return plan_err!(
+            "Custom Delta FileSource changed physical/partition/virtual schema roles"
+        );
+    }
+    if source.projection().is_some() || source.filter().is_some() {
+        return plan_err!("Custom Delta FileSource must begin unprojected and unfiltered");
+    }
+    if source.supports_repartitioning() {
+        return plan_err!("Custom Delta FileSource must disable byte-range repartitioning");
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn get_read_plan(
     state: &dyn Session,
@@ -1025,15 +1047,6 @@ async fn get_read_plan(
     let adapter_factory = Arc::new(DeltaPhysicalExprAdapterFactory);
 
     for (store_url, files, has_deletion_vectors, scan_cache) in files_by_store.into_iter() {
-        let reader_factory = if let Some(context) = &read_context {
-            scoped_factory(Arc::clone(context), state, &store_url)?
-        } else {
-            let store = state.runtime_env().object_store(&store_url)?;
-            let metadata_cache = scan_cache
-                .unwrap_or_else(|| state.runtime_env().cache_manager.get_file_metadata_cache());
-            Arc::new(CachedParquetFileReaderFactory::new(store, metadata_cache))
-        };
-
         // NOTE: In the "next" provider, DataFusion's Parquet scan partition fields are file-id
         // only. Delta partition columns/values are injected via kernel transforms and handled
         // above Parquet, so they are not part of the Parquet partition schema here.
@@ -1050,60 +1063,103 @@ async fn get_read_plan(
             builder.build()
         };
         let full_table_schema = table_schema.table_schema().clone();
-        let mut file_source = ParquetSource::new(table_schema)
-            .with_table_parquet_options(pq_options.clone())
-            .with_parquet_file_reader_factory(reader_factory);
+        let selected_source = if let Some(context) = &read_context {
+            scoped_file_source(
+                Arc::clone(context),
+                state,
+                DeltaFileSourceRequest {
+                    store_url: &store_url,
+                    table_schema: &table_schema,
+                    parquet_options: &pq_options,
+                },
+            )?
+        } else {
+            let store = state.runtime_env().object_store(&store_url)?;
+            let metadata_cache = scan_cache
+                .unwrap_or_else(|| state.runtime_env().cache_manager.get_file_metadata_cache());
+            DeltaFileSource::ParquetReaderFactory(Arc::new(CachedParquetFileReaderFactory::new(
+                store,
+                metadata_cache,
+            )))
+        };
+        let (file_source, residual_filter, custom_source) = match selected_source {
+            DeltaFileSource::ParquetReaderFactory(reader_factory) => {
+                let mut file_source = ParquetSource::new(table_schema)
+                    .with_table_parquet_options(pq_options.clone())
+                    .with_parquet_file_reader_factory(reader_factory);
 
-        // TODO(roeap); we might be able to also push selection vectors into the read plan
-        // by creating parquet access plans. However we need to make sure this does not
-        // interfere with other delta features like row ids.
-        if !has_deletion_vectors && let Some(pred) = predicate {
-            match state.create_physical_expr(pred.clone(), &parquet_predicate_df_schema) {
-                Ok(physical) => match adapter_factory
-                    .create(parquet_predicate_schema.clone(), full_read_schema.clone())
-                {
-                    Ok(adapter) => match adapter.rewrite(physical) {
-                        Ok(rewritten) => {
-                            file_source = file_source
-                                .with_predicate(rewritten)
-                                .with_pushdown_filters(true);
-                        }
+                // TODO(roeap); we might be able to also push selection vectors into the read plan
+                // by creating parquet access plans. However we need to make sure this does not
+                // interfere with other delta features like row ids.
+                if !has_deletion_vectors && let Some(pred) = predicate {
+                    match state.create_physical_expr(pred.clone(), &parquet_predicate_df_schema) {
+                        Ok(physical) => match adapter_factory
+                            .create(parquet_predicate_schema.clone(), full_read_schema.clone())
+                        {
+                            Ok(adapter) => match adapter.rewrite(physical) {
+                                Ok(rewritten) => {
+                                    file_source = file_source
+                                        .with_predicate(rewritten)
+                                        .with_pushdown_filters(true);
+                                }
+                                Err(err) => {
+                                    debug!(
+                                        predicate = ?pred,
+                                        schema = ?parquet_predicate_schema,
+                                        error = %err,
+                                        "Skipping parquet predicate pushdown because predicate adaptation to the read schema failed"
+                                    );
+                                }
+                            },
+                            Err(err) => {
+                                debug!(
+                                    predicate = ?pred,
+                                    schema = ?parquet_predicate_schema,
+                                    error = %err,
+                                    "Skipping parquet predicate pushdown because predicate adapter creation failed"
+                                );
+                            }
+                        },
                         Err(err) => {
                             debug!(
                                 predicate = ?pred,
                                 schema = ?parquet_predicate_schema,
                                 error = %err,
-                                "Skipping parquet predicate pushdown because predicate adaptation to the read schema failed"
+                                "Skipping parquet predicate pushdown because predicate binding failed"
                             );
                         }
-                    },
-                    Err(err) => {
-                        debug!(
-                            predicate = ?pred,
-                            schema = ?parquet_predicate_schema,
-                            error = %err,
-                            "Skipping parquet predicate pushdown because predicate adapter creation failed"
-                        );
                     }
-                },
-                Err(err) => {
-                    debug!(
-                        predicate = ?pred,
-                        schema = ?parquet_predicate_schema,
-                        error = %err,
-                        "Skipping parquet predicate pushdown because predicate binding failed"
-                    );
                 }
-            }
-        }
 
-        if let Some(file_predicate) = &file_predicate {
-            let predicate = match file_source.filter() {
-                Some(predicate) => conjunction([predicate, Arc::clone(file_predicate)]),
-                None => Arc::clone(file_predicate),
-            };
-            file_source = file_source.with_predicate(predicate);
-        }
+                if let Some(file_predicate) = &file_predicate {
+                    let predicate = match file_source.filter() {
+                        Some(predicate) => conjunction([predicate, Arc::clone(file_predicate)]),
+                        None => Arc::clone(file_predicate),
+                    };
+                    file_source = file_source.with_predicate(predicate);
+                }
+                (Arc::new(file_source) as Arc<dyn FileSource>, None, false)
+            }
+            DeltaFileSource::FileSource(source) => {
+                validate_custom_file_source(source.as_ref(), &table_schema)?;
+                let mut residual = Vec::new();
+                // Partial row filtering must never precede Delta's DV mask.
+                if !has_deletion_vectors && let Some(predicate) = predicate {
+                    let physical = state
+                        .create_physical_expr(predicate.clone(), &parquet_predicate_df_schema)?;
+                    let adapter = adapter_factory
+                        .create(parquet_predicate_schema.clone(), full_read_schema.clone())?;
+                    residual.push(adapter.rewrite(physical)?);
+                }
+                // This keeps/drops entire files by the file-ID partition literal,
+                // preserving every physical RowNumber of a kept file for DVs.
+                if let Some(file_predicate) = &file_predicate {
+                    residual.push(Arc::clone(file_predicate));
+                }
+                let residual = (!residual.is_empty()).then(|| conjunction(residual));
+                (source, residual, true)
+            }
+        };
 
         let file_groups = partitioned_files_to_file_groups(files);
         let full_table_width = full_table_schema.fields().len();
@@ -1118,10 +1174,15 @@ async fn get_read_plan(
         }
 
         let file_group_count = file_groups.len();
-        let builder = FileScanConfigBuilder::new(store_url, Arc::new(file_source))
+        let builder = FileScanConfigBuilder::new(store_url, file_source)
             .with_file_groups(file_groups)
             .with_statistics(statistics)
-            .with_limit(if has_deletion_vectors { None } else { limit })
+            // Custom reads cannot consume a limit before residual evaluation.
+            .with_limit(if has_deletion_vectors || custom_source {
+                None
+            } else {
+                limit
+            })
             .with_expr_adapter(Some(adapter_factory.clone() as _));
         let builder = if has_deletion_vectors {
             builder
@@ -1131,7 +1192,22 @@ async fn get_read_plan(
         };
         let config = builder.build();
 
-        plans.push(DataSourceExec::from_data_source(config) as Arc<dyn ExecutionPlan>);
+        let mut plan = DataSourceExec::from_data_source(config) as Arc<dyn ExecutionPlan>;
+        if let Some(predicate) = residual_filter {
+            plan = Arc::new(
+                FilterExec::try_new(predicate, plan)?
+                    .with_batch_size(state.config().batch_size())?,
+            );
+        }
+        if custom_source
+            && !has_deletion_vectors
+            && let Some(limit) = limit
+        {
+            // The per-partition hint follows residuals; DataFusion retains the
+            // statement's final global limit. DVs receive no partial row limit.
+            plan = Arc::new(LocalLimitExec::new(plan, limit));
+        }
+        plans.push(plan);
     }
 
     Ok(match plans.len() {

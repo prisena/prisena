@@ -15069,7 +15069,7 @@
   },
   "src/delta_datafusion/mod.rs": {
     "upstream": "8637caa4bca7b890836bba86e2c857c5398c5c354e295411825c4f621575bb7f",
-    "checked": "38867bf80997fca8ab01d9f3693b0eaff9ff3b0a20bae800d61e0ccd2c170476"
+    "checked": "543513c10da10d009775b7a126dbf842372b45b80269eb62c630e5dd8ad22806"
   },
   "src/delta_datafusion/physical.rs": {
     "upstream": "07756cbfc8cb29313e8d0f2880fbb69212fb7f14f04cad6ca2a84867b2db2160",
@@ -15081,7 +15081,7 @@
   },
   "src/delta_datafusion/read_context.rs": {
     "upstream": null,
-    "checked": "04cf768de479635bd08de5096ac5507c10aa2684662333325f7656ddde04eb7a"
+    "checked": "d033a4cf53798fc48c1716bcc137f16ced1e3c73ee7a021a74dd33788bb3ce49"
   },
   "src/delta_datafusion/session.rs": {
     "upstream": "985af7edfdfe72a486808c89740b7af8cb8bddacccd2aa416e902c3c7f5df62a",
@@ -15101,7 +15101,7 @@
   },
   "src/delta_datafusion/table_provider/next/scan/exec.rs": {
     "upstream": "450cb19e520737adab04f3fc958dd308441a5fe4ac1f5d156cc634b1d9ef8525",
-    "checked": "9d1a33c63a84d70c75393bac2b077df0c05c33d70dc1652e2c15ea020bd63607"
+    "checked": "ce992e7fac827367d8e1f923ac323d23ac529ada4f5e1289fd280dfe8eceddd8"
   },
   "src/delta_datafusion/table_provider/next/scan/exec_meta.rs": {
     "upstream": "2c6cdd5b47d0e15cd6bbe038896cafae746b7de84b5681ba57aecfcc695e5682",
@@ -15113,7 +15113,7 @@
   },
   "src/delta_datafusion/table_provider/next/scan/mod.rs": {
     "upstream": "e9ba6008f51533dafc5abd57a1ef15a2a0625d4890deff3e923709a0eeca024a",
-    "checked": "a06994d1c30c03f9dd51054a832f7cc7417abcb4733fa679fd2d204d2c8562f7"
+    "checked": "cd7a179167b727a5a5c6c958ed6b84be8995444135759cd88e758b68d26a781a"
   },
   "src/delta_datafusion/table_provider/next/scan/plan.rs": {
     "upstream": "847b9952bc5a7c37fc9de9bffe85867c73110d773ea2e956268b50aebf5ad3a6",

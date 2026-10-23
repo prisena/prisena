@@ -24,8 +24,15 @@ type Result<T, C> = std::result::Result<T, PhysicalError<<C as PhysicalControl>:
 #[cfg(test)]
 thread_local! { static ARROW_HANDOFFS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 #[cfg(test)]
-fn arrow_handoffs() -> usize {
+pub(super) fn arrow_handoffs() -> usize {
     ARROW_HANDOFFS.with(std::cell::Cell::get)
+}
+
+#[cfg(test)]
+thread_local! { static ARROW_BATCH_HANDOFFS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+#[cfg(test)]
+pub(super) fn arrow_batch_handoffs() -> usize {
+    ARROW_BATCH_HANDOFFS.with(std::cell::Cell::get)
 }
 
 /// Factual decoded counts plus the reader's conservative shared-ledger peak.
@@ -313,6 +320,347 @@ fn groups<E, P>(
         columns: plans,
     }))
 }
+/// Common synchronous decoder state. It owns no source borrow; a caller
+/// supplies the same prepared view only while opening a Row Group.
+pub(super) struct ReadState<P> {
+    work: Work,
+    shape: ShapeSize,
+    scan: ScanSize,
+    projection: Projection,
+    stats: PhysicalReadStats,
+    dictionary_values: usize,
+    batch_rows: usize,
+    _scan_permit: P,
+}
+
+pub(super) struct GroupState<P> {
+    reader: ParquetRecordBatchReader,
+    _group_plan: Arc<dyn FileReader>,
+    _field_levels: parquet::arrow::FieldLevels,
+    _columns: Vec<CheckedColumn>,
+    expected_rows: usize,
+    rows: usize,
+    done: bool,
+    arrow_allowance: u64,
+    _arrow_permit: P,
+}
+
+impl<P> GroupState<P> {
+    pub(super) fn rows(&self) -> usize {
+        self.rows
+    }
+
+    pub(super) fn expected_rows(&self) -> usize {
+        self.expected_rows
+    }
+
+    pub(super) fn arrow_allowance(&self) -> u64 {
+        self.arrow_allowance
+    }
+}
+
+impl<P> ReadState<P> {
+    pub(super) fn new<C: PhysicalControl<Permit = P>, M>(
+        prepared: &PreparedParquet<'_, M>,
+        selected_leaves: &[usize],
+        batch_rows: usize,
+        control: &mut C,
+    ) -> Result<Self, C> {
+        control.checkpoint().map_err(PhysicalError::Interrupted)?;
+        if batch_rows == 0 || batch_rows > prepared.limits.max_batch_rows {
+            return Err(PhysicalError::Limit("batch-rows"));
+        }
+        let mut work = Work::new(prepared.limits.max_work_steps);
+        let shape = levels::estimate(
+            prepared.schema(),
+            selected_leaves,
+            &prepared.limits,
+            &mut work,
+            control,
+        )?;
+        let scan = scan_size(prepared, selected_leaves, shape, &mut work, control)?;
+        let peak = joint(
+            prepared.metadata_allowance,
+            scan.allowance,
+            0,
+            &prepared.limits,
+        )?;
+        let scan_permit = control
+            .reserve(scan.allowance)
+            .map_err(PhysicalError::Interrupted)?;
+        let projection = levels::build(
+            prepared.schema(),
+            selected_leaves,
+            shape,
+            &mut work,
+            control,
+        )?;
+        Ok(Self {
+            work,
+            shape,
+            scan,
+            projection,
+            stats: PhysicalReadStats {
+                peak_working_bytes_upper_bound: peak,
+                ..PhysicalReadStats::default()
+            },
+            dictionary_values: 0,
+            batch_rows,
+            _scan_permit: scan_permit,
+        })
+    }
+
+    pub(super) fn scan_allowance(&self) -> u64 {
+        self.scan.allowance
+    }
+
+    pub(super) fn stats(&self) -> PhysicalReadStats {
+        let mut stats = self.stats;
+        stats.work_steps = self.work.steps();
+        stats
+    }
+
+    pub(super) fn admit_retention<C: PhysicalControl, M>(
+        &mut self,
+        prepared: &PreparedParquet<'_, M>,
+        held_arrow: u64,
+        retained: u64,
+    ) -> Result<(), C> {
+        let peak = joint(
+            prepared.metadata_allowance,
+            self.scan.allowance,
+            add(held_arrow, retained)?,
+            &prepared.limits,
+        )?;
+        self.stats.peak_working_bytes_upper_bound =
+            self.stats.peak_working_bytes_upper_bound.max(peak);
+        Ok(())
+    }
+
+    pub(super) fn open_group<C: PhysicalControl<Permit = P>, M>(
+        &mut self,
+        prepared: &PreparedParquet<'_, M>,
+        group_index: usize,
+        retained: u64,
+        control: &mut C,
+    ) -> Result<GroupState<P>, C> {
+        control.checkpoint().map_err(PhysicalError::Interrupted)?;
+        self.admit_retention::<C, _>(prepared, 0, retained)?;
+        let group = prepared
+            .metadata
+            .row_groups()
+            .get(group_index)
+            .ok_or(PhysicalError::Invalid("row-group-index"))?;
+        let expected_rows = number(group.num_rows(), "row-group-rows")?;
+        let mut columns = Vec::new();
+        columns
+            .try_reserve_exact(self.projection.leaves.len())
+            .map_err(|_| PhysicalError::Allocation)?;
+        let mut owned = self.projection.owned_bytes();
+        let mut group_values = 0usize;
+        let mut group_expanded = 0u64;
+        let mut group_dictionary_bytes = 0u64;
+        let mut group_dictionary_values = 0u64;
+        for leaf in &self.projection.leaves {
+            let mut limits = prepared.limits;
+            limits.max_pages = limits
+                .max_pages
+                .checked_sub(self.stats.pages)
+                .ok_or(PhysicalError::Limit("pages"))?;
+            limits.max_decoded_bytes = limits
+                .max_decoded_bytes
+                .checked_sub(self.stats.decoded_bytes as usize)
+                .ok_or(PhysicalError::Limit("decoded-bytes"))?;
+            limits.max_dictionary_bytes = limits
+                .max_dictionary_bytes
+                .checked_sub(self.stats.dictionary_bytes as usize)
+                .ok_or(PhysicalError::Limit("dictionary-bytes"))?;
+            limits.max_dictionary_values = limits
+                .max_dictionary_values
+                .checked_sub(self.dictionary_values)
+                .ok_or(PhysicalError::Limit("dictionary-values"))?;
+            limits.max_expanded_binary_bytes = limits
+                .max_expanded_binary_bytes
+                .checked_sub(self.stats.expanded_binary_bytes as usize)
+                .ok_or(PhysicalError::Limit("expanded-binary"))?;
+            limits.max_work_steps = limits
+                .max_work_steps
+                .checked_sub(self.work.steps())
+                .ok_or(PhysicalError::Limit("work"))?;
+            let chunk = group
+                .columns()
+                .get(leaf.column)
+                .ok_or(PhysicalError::Invalid("selected-column"))?;
+            let column = pages::scan_column(prepared.source, chunk, leaf.text, &limits, control)?;
+            self.work.step(column.work_steps, control)?;
+            self.stats.pages = total(self.stats.pages, column.pages.len(), "pages")?;
+            self.stats.physical_values = total(
+                self.stats.physical_values,
+                column.levels.len(),
+                "physical-values",
+            )?;
+            self.stats.decoded_bytes = add(self.stats.decoded_bytes, column.decoded_bytes)?;
+            self.stats.dictionary_bytes =
+                add(self.stats.dictionary_bytes, column.dictionary_bytes)?;
+            self.stats.expanded_binary_bytes = add(
+                self.stats.expanded_binary_bytes,
+                column.expanded_binary_bytes,
+            )?;
+            self.dictionary_values = total(
+                self.dictionary_values,
+                column.dictionary_values as usize,
+                "dictionary-values",
+            )?;
+            group_values = total(group_values, column.levels.len(), "physical-values")?;
+            group_expanded = add(group_expanded, column.expanded_binary_bytes)?;
+            group_dictionary_bytes = add(group_dictionary_bytes, column.dictionary_bytes)?;
+            group_dictionary_values = add(group_dictionary_values, column.dictionary_values)?;
+            owned = add(owned, column.owned_bytes)?;
+            columns.push(column);
+        }
+        owned = add(
+            owned,
+            (columns.capacity() * size_of::<CheckedColumn>()) as u64,
+        )?;
+        if owned > self.scan.allowance {
+            return Err(PhysicalError::Limit("scan-capacity"));
+        }
+        levels::align(
+            &self.projection,
+            &columns,
+            expected_rows,
+            &prepared.limits,
+            &mut self.work,
+            control,
+        )?;
+        let arrow_allowance = add(
+            arrow_size(
+                self.shape,
+                group_values,
+                group_expanded,
+                group_dictionary_bytes,
+                group_dictionary_values,
+            )?,
+            prepared.metadata_allowance,
+        )?;
+        let peak = joint(
+            prepared.metadata_allowance,
+            self.scan.allowance,
+            add(arrow_allowance, retained)?,
+            &prepared.limits,
+        )?;
+        self.stats.peak_working_bytes_upper_bound =
+            self.stats.peak_working_bytes_upper_bound.max(peak);
+        let arrow_permit = control
+            .reserve(arrow_allowance)
+            .map_err(PhysicalError::Interrupted)?;
+        // All three constructors occur only after complete shape + cross-
+        // column alignment, under the overlapping scan/Arrow reservations.
+        self.work.step(
+            self.shape
+                .nodes
+                .saturating_mul(64)
+                .saturating_add(group_values.saturating_mul(4))
+                .saturating_add(group_expanded as usize),
+            control,
+        )?;
+        control.checkpoint().map_err(PhysicalError::Interrupted)?;
+        #[cfg(test)]
+        ARROW_HANDOFFS.with(|count| count.set(count.get() + 1));
+        let field_levels = parquet_to_arrow_field_levels(
+            prepared.schema(),
+            ProjectionMask::leaves(
+                prepared.schema(),
+                self.projection.leaves.iter().map(|leaf| leaf.column),
+            ),
+            None,
+        )
+        .map_err(|_| PhysicalError::Invalid("arrow-field-levels"))?;
+        let group_plan = groups(
+            prepared,
+            group_index,
+            expected_rows,
+            &self.projection,
+            &mut columns,
+        )?;
+        let result = ParquetRecordBatchReader::try_new_with_row_groups(
+            &field_levels,
+            &group_plan,
+            self.batch_rows,
+            None,
+        );
+        control.checkpoint().map_err(PhysicalError::Interrupted)?;
+        let reader = result.map_err(|_| PhysicalError::Invalid("arrow-reader"))?;
+        Ok(GroupState {
+            reader,
+            _group_plan: group_plan,
+            _field_levels: field_levels,
+            _columns: columns,
+            expected_rows,
+            rows: 0,
+            done: false,
+            arrow_allowance,
+            _arrow_permit: arrow_permit,
+        })
+    }
+
+    pub(super) fn next_in_group<C: PhysicalControl<Permit = P>>(
+        &mut self,
+        group: &mut GroupState<P>,
+        control: &mut C,
+    ) -> Result<Option<RecordBatch>, C> {
+        if group.done {
+            return Ok(None);
+        }
+        control.checkpoint().map_err(PhysicalError::Interrupted)?;
+        #[cfg(test)]
+        ARROW_BATCH_HANDOFFS.with(|count| count.set(count.get() + 1));
+        let next = group.reader.next();
+        control.checkpoint().map_err(PhysicalError::Interrupted)?;
+        let Some(batch) = next else {
+            if group.rows != group.expected_rows {
+                return Err(PhysicalError::Invalid("decoded-row-count"));
+            }
+            group.done = true;
+            self.stats.row_groups += 1;
+            self.stats.column_chunks = total(
+                self.stats.column_chunks,
+                self.projection.leaves.len(),
+                "column-count",
+            )?;
+            return Ok(None);
+        };
+        let batch = batch.map_err(|_| PhysicalError::Invalid("arrow-batch"))?;
+        if batch.num_rows() > self.batch_rows
+            || batch.get_array_memory_size() as u64 > group.arrow_allowance
+        {
+            return Err(PhysicalError::Limit("batch-capacity"));
+        }
+        group.rows = total(group.rows, batch.num_rows(), "row-count")?;
+        if group.rows > group.expected_rows {
+            return Err(PhysicalError::Invalid("decoded-row-count"));
+        }
+        self.work.step(batch.num_rows(), control)?;
+        self.stats.rows = total(self.stats.rows, batch.num_rows(), "row-count")?;
+        self.stats.batches = total(self.stats.batches, 1, "batch-count")?;
+        Ok(Some(batch))
+    }
+
+    pub(super) fn finish<C: PhysicalControl, M>(
+        &self,
+        prepared: &PreparedParquet<'_, M>,
+        control: &mut C,
+    ) -> Result<PhysicalReadStats, C> {
+        if self.stats.physical_values != self.scan.values
+            || self.stats.rows != number(prepared.metadata.file_metadata().num_rows(), "file-rows")?
+        {
+            return Err(PhysicalError::Invalid("decoded-file-counts"));
+        }
+        control.checkpoint().map_err(PhysicalError::Interrupted)?;
+        Ok(self.stats())
+    }
+}
+
 impl<P> PreparedParquet<'_, P> {
     /// Decode the complete requested physical projection, one RG at a time.
     /// The visitor must not retain batch/array/buffer Arcs without an independent
@@ -326,208 +674,15 @@ impl<P> PreparedParquet<'_, P> {
         control: &mut C,
         mut visitor: impl FnMut(&RecordBatch, &mut C) -> std::result::Result<(), C::Error>,
     ) -> Result<PhysicalReadStats, C> {
-        control.checkpoint().map_err(PhysicalError::Interrupted)?;
-        if batch_rows == 0 || batch_rows > self.limits.max_batch_rows {
-            return Err(PhysicalError::Limit("batch-rows"));
-        }
-        let mut work = Work::new(self.limits.max_work_steps);
-        let shape = levels::estimate(
-            self.schema(),
-            selected_leaves,
-            &self.limits,
-            &mut work,
-            control,
-        )?;
-        let scan = scan_size(self, selected_leaves, shape, &mut work, control)?;
-        let peak = joint(self.metadata_allowance, scan.allowance, 0, &self.limits)?;
-        let scan_permit = control
-            .reserve(scan.allowance)
-            .map_err(PhysicalError::Interrupted)?;
-        let projection = levels::build(self.schema(), selected_leaves, shape, &mut work, control)?;
-        let mut stats = PhysicalReadStats {
-            peak_working_bytes_upper_bound: peak,
-            ..PhysicalReadStats::default()
-        };
-        let mut dictionary_values = 0usize;
-        for (group_index, group) in self.metadata.row_groups().iter().enumerate() {
-            control.checkpoint().map_err(PhysicalError::Interrupted)?;
-            let expected_rows = number(group.num_rows(), "row-group-rows")?;
-            let mut columns = Vec::new();
-            columns
-                .try_reserve_exact(projection.leaves.len())
-                .map_err(|_| PhysicalError::Allocation)?;
-            let mut owned = projection.owned_bytes();
-            let mut group_values = 0usize;
-            let mut group_expanded = 0u64;
-            let mut group_dictionary_bytes = 0u64;
-            let mut group_dictionary_values = 0u64;
-            for leaf in &projection.leaves {
-                let mut limits = self.limits;
-                limits.max_pages = limits
-                    .max_pages
-                    .checked_sub(stats.pages)
-                    .ok_or(PhysicalError::Limit("pages"))?;
-                limits.max_decoded_bytes = limits
-                    .max_decoded_bytes
-                    .checked_sub(stats.decoded_bytes as usize)
-                    .ok_or(PhysicalError::Limit("decoded-bytes"))?;
-                limits.max_dictionary_bytes = limits
-                    .max_dictionary_bytes
-                    .checked_sub(stats.dictionary_bytes as usize)
-                    .ok_or(PhysicalError::Limit("dictionary-bytes"))?;
-                limits.max_dictionary_values = limits
-                    .max_dictionary_values
-                    .checked_sub(dictionary_values)
-                    .ok_or(PhysicalError::Limit("dictionary-values"))?;
-                limits.max_expanded_binary_bytes = limits
-                    .max_expanded_binary_bytes
-                    .checked_sub(stats.expanded_binary_bytes as usize)
-                    .ok_or(PhysicalError::Limit("expanded-binary"))?;
-                limits.max_work_steps = limits
-                    .max_work_steps
-                    .checked_sub(work.steps())
-                    .ok_or(PhysicalError::Limit("work"))?;
-                let chunk = group
-                    .columns()
-                    .get(leaf.column)
-                    .ok_or(PhysicalError::Invalid("selected-column"))?;
-                let column = pages::scan_column(self.source, chunk, leaf.text, &limits, control)?;
-                work.step(column.work_steps, control)?;
-                stats.pages = total(stats.pages, column.pages.len(), "pages")?;
-                stats.physical_values = total(
-                    stats.physical_values,
-                    column.levels.len(),
-                    "physical-values",
-                )?;
-                stats.decoded_bytes = add(stats.decoded_bytes, column.decoded_bytes)?;
-                stats.dictionary_bytes = add(stats.dictionary_bytes, column.dictionary_bytes)?;
-                stats.expanded_binary_bytes =
-                    add(stats.expanded_binary_bytes, column.expanded_binary_bytes)?;
-                dictionary_values = total(
-                    dictionary_values,
-                    column.dictionary_values as usize,
-                    "dictionary-values",
-                )?;
-                group_values = total(group_values, column.levels.len(), "physical-values")?;
-                group_expanded = add(group_expanded, column.expanded_binary_bytes)?;
-                group_dictionary_bytes = add(group_dictionary_bytes, column.dictionary_bytes)?;
-                group_dictionary_values = add(group_dictionary_values, column.dictionary_values)?;
-                owned = add(owned, column.owned_bytes)?;
-                columns.push(column);
-            }
-            owned = add(
-                owned,
-                (columns.capacity() * size_of::<CheckedColumn>()) as u64,
-            )?;
-            if owned > scan.allowance {
-                return Err(PhysicalError::Limit("scan-capacity"));
-            }
-            levels::align(
-                &projection,
-                &columns,
-                expected_rows,
-                &self.limits,
-                &mut work,
-                control,
-            )?;
-            let arrow_allowance = add(
-                arrow_size(
-                    shape,
-                    group_values,
-                    group_expanded,
-                    group_dictionary_bytes,
-                    group_dictionary_values,
-                )?,
-                self.metadata_allowance,
-            )?;
-            let peak = joint(
-                self.metadata_allowance,
-                scan.allowance,
-                arrow_allowance,
-                &self.limits,
-            )?;
-            stats.peak_working_bytes_upper_bound = stats.peak_working_bytes_upper_bound.max(peak);
-            let arrow_permit = control
-                .reserve(arrow_allowance)
-                .map_err(PhysicalError::Interrupted)?;
-            // All three constructors occur only after complete shape + cross-
-            // column alignment, under the overlapping scan/Arrow reservations.
-            work.step(
-                shape
-                    .nodes
-                    .saturating_mul(64)
-                    .saturating_add(group_values.saturating_mul(4))
-                    .saturating_add(group_expanded as usize),
-                control,
-            )?;
-            control.checkpoint().map_err(PhysicalError::Interrupted)?;
-            #[cfg(test)]
-            ARROW_HANDOFFS.with(|count| count.set(count.get() + 1));
-            let field_levels = parquet_to_arrow_field_levels(
-                self.schema(),
-                ProjectionMask::leaves(
-                    self.schema(),
-                    projection.leaves.iter().map(|leaf| leaf.column),
-                ),
-                None,
-            )
-            .map_err(|_| PhysicalError::Invalid("arrow-field-levels"))?;
-            let group_plan = groups(self, group_index, expected_rows, &projection, &mut columns)?;
-            let result = ParquetRecordBatchReader::try_new_with_row_groups(
-                &field_levels,
-                &group_plan,
-                batch_rows,
-                None,
-            );
-            control.checkpoint().map_err(PhysicalError::Interrupted)?;
-            let mut reader = result.map_err(|_| PhysicalError::Invalid("arrow-reader"))?;
-            let mut group_rows = 0usize;
-            loop {
-                control.checkpoint().map_err(PhysicalError::Interrupted)?;
-                let next = reader.next();
-                control.checkpoint().map_err(PhysicalError::Interrupted)?;
-                let Some(batch) = next else {
-                    break;
-                };
-                let batch = batch.map_err(|_| PhysicalError::Invalid("arrow-batch"))?;
-                if batch.num_rows() > batch_rows
-                    || batch.get_array_memory_size() as u64 > arrow_allowance
-                {
-                    return Err(PhysicalError::Limit("batch-capacity"));
-                }
-                group_rows = total(group_rows, batch.num_rows(), "row-count")?;
-                if group_rows > expected_rows {
-                    return Err(PhysicalError::Invalid("decoded-row-count"));
-                }
-                work.step(batch.num_rows(), control)?;
+        let mut state = ReadState::new(self, selected_leaves, batch_rows, control)?;
+        for group_index in 0..self.metadata.num_row_groups() {
+            let mut group = state.open_group(self, group_index, 0, control)?;
+            while let Some(batch) = state.next_in_group(&mut group, control)? {
                 visitor(&batch, control).map_err(PhysicalError::Interrupted)?;
                 control.checkpoint().map_err(PhysicalError::Interrupted)?;
-                stats.rows = total(stats.rows, batch.num_rows(), "row-count")?;
-                stats.batches = total(stats.batches, 1, "batch-count")?;
-                drop(batch);
             }
-            if group_rows != expected_rows {
-                return Err(PhysicalError::Invalid("decoded-row-count"));
-            }
-            stats.row_groups += 1;
-            stats.column_chunks =
-                total(stats.column_chunks, projection.leaves.len(), "column-count")?;
-            drop(reader);
-            drop(group_plan);
-            drop(field_levels);
-            drop(arrow_permit);
-            drop(columns);
         }
-        if stats.physical_values != scan.values
-            || stats.rows != number(self.metadata.file_metadata().num_rows(), "file-rows")?
-        {
-            return Err(PhysicalError::Invalid("decoded-file-counts"));
-        }
-        stats.work_steps = work.steps();
-        control.checkpoint().map_err(PhysicalError::Interrupted)?;
-        drop(projection);
-        drop(scan_permit);
-        Ok(stats)
+        state.finish(self, control)
     }
 }
 

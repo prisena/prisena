@@ -1398,3 +1398,17 @@ Separate recorded Browser Mock views cover System/Light/Dark/400×270.
 The record distinguishes the V2 Parquet confined-Worker case and the unconfigured
 opt-in pressure probe from GUI acceptance. Delta Preview/SQL, Iceberg and the
 remaining migration matrix are not accepted by this record.
+
+
+## Owned checked-data handoff: affected native callers (2026-10-23)
+
+[The scoped native record](research/delta-owned-handoff-native-acceptance-20261023.md)
+binds clean 871394b9 and paired hashes to four-plugin native regression: ORC
+Preview/count/id sum 4/10; Avro 15-field Sample rows/count/id/nested sums 3/6/−6;
+Parquet Preview 0–49/count 6000 and real Results/Plan/Profile. Delta metadata
+opens Version 9 and its actual checked sidecar/Bytes. File Tabs close while
+completed Runs remain readable. After all Runs close, the same live Host/four
+Workers have zero fixture FDs; native Quit then leaves all five PIDs absent.
+Wrong-entry routing and lock-screen interruptions are excluded from parser
+acceptance. No new cancellation/loss/source-change/appearance matrix, native
+Delta rows, production admission or Iceberg support is accepted by this record.

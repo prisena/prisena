@@ -5,6 +5,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add an owned checked Parquet handoff and direct SDK batch source, sharing
+  the existing producer/account loop. Explicit batch leases retain the same
+  prior working charge through downstream Arrow ownership. The excluded
+  Delta FileSource proof keeps official DeltaScanExec semantics and rejects
+  foreign execution contexts; finite whole-file proof limits do not enable
+  application Delta Preview/SQL or complete the table-format migration.
+
 - Add an excluded, inventoried Delta provider read-context source proof
   (ADR-0194): explicit metadata-engine, data/DV-footer and pre-conversion
   admission hooks, complete Add URL checks and closed serde/COUNT behavior.

@@ -4,11 +4,15 @@
 //! Permits remain held for every overlapping preparation/reader allocation.
 
 mod levels;
+mod owned;
 mod pages;
 mod payload;
 mod prepared;
 mod reader;
 
+pub use owned::{
+    OwnedBatches, OwnedPhysicalBatch, OwnedPreparedParquet, PhysicalBatchLease, prepare_owned,
+};
 pub use prepared::{PreparedParquet, prepare};
 pub use reader::PhysicalReadStats;
 

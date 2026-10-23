@@ -14,3 +14,6 @@ mod published_schema_semantics;
 
 #[cfg(test)]
 mod read_context;
+
+#[cfg(all(test, feature = "checked-data"))]
+mod checked_file_source;

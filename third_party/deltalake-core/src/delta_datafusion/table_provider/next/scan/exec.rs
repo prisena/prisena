@@ -30,8 +30,8 @@ use datafusion::physical_plan::statistics::{ChildStats, StatisticsArgs};
 use datafusion::physical_plan::{
     ChildrenPropertiesMode, DisplayAs, DisplayFormatType, ExecutionPlan,
     InputDistributionRequirements, PhysicalExpr, ReplaceChildrenOptions, Statistics,
-    coalesce_partitions::CoalescePartitionsExec, stream::RecordBatchStreamAdapter,
-    union::UnionExec,
+    coalesce_partitions::CoalescePartitionsExec, filter::FilterExec,
+    stream::RecordBatchStreamAdapter, union::UnionExec,
 };
 use datafusion::scalar::ScalarValue;
 use datafusion_datasource::{file_scan_config::FileScanConfig, source::DataSourceExec};
@@ -284,6 +284,17 @@ impl DeltaScanExec {
                     visit(input, expected, sources, file_filter_id, observed)?;
                 }
                 return Ok(());
+            }
+            if let Some(filter) = plan.downcast_ref::<FilterExec>() {
+                // Only the official pruner's whole-file predicate is safe here.
+                // Partial row SQL filters would invalidate DV physical positions.
+                if file_filter_id.is_none()
+                    || filter.predicate().expression_id() != file_filter_id
+                    || filter.projection().is_some()
+                {
+                    return plan_err!("DV child has an unsupported residual row filter");
+                }
+                return visit(filter.input(), expected, sources, file_filter_id, observed);
             }
             let Some(source_exec) = plan.downcast_ref::<DataSourceExec>() else {
                 return plan_err!("DV child contains unsupported node {}", plan.name());
@@ -540,6 +551,9 @@ impl ExecutionPlan for DeltaScanExec {
         context: Arc<TaskContext>,
     ) -> Result<SendableRecordBatchStream> {
         checkpoint(self.read_context.as_ref())?;
+        if let Some(read_context) = &self.read_context {
+            read_context.validate_execution(context.as_ref())?;
+        }
         // Normal planning enforces this through EnforceDistribution. Keep this check for
         // callers that build DeltaScanExec directly or replace its child plan.
         let retains_row_index = self.scan_plan.contract.retained_row_index_field().is_some();

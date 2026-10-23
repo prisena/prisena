@@ -101,7 +101,7 @@ pub use session::SessionFallbackPolicy;
 pub(crate) use session::{SessionResolveContext, resolve_session_state};
 mod read_context;
 mod table_provider;
-pub use read_context::DeltaReadContext;
+pub use read_context::{DeltaFileSource, DeltaFileSourceRequest, DeltaReadContext};
 pub(crate) mod utils;
 
 impl From<DeltaTableError> for DataFusionError {

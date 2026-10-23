@@ -103,11 +103,12 @@ build contracts; consult the ledger when reviewing that migration.
   `orc-source:check` / `avro-source:check` and each independent locked `checks/`
   harness when changing their checked APIs or leaf handoffs. Only the admitted
   synchronous paths have application authority; the source guides state limits.
-- **Delta provider source proof (ADR-0194):** the complete inventoried
+- **Delta provider source proof (ADR-0194/0195):** the complete inventoried
   deltalake-core 1.1.2 snapshot is selected only by its independent
   third_party/deltalake-core/checks workspace. Read its
   [source guide](third_party/deltalake-core/README.prisena.md) and run its
-  source/cohort/locked harness gates when changing the read-context seam.
+  source/cohort/locked harness gates, including the optional checked-data
+  feature, when changing provider routing or owned physical handoffs.
   Application dependencies and Delta metadata-only capabilities are unchanged;
   these trusted-fixture hooks grant no production row authority.
 - DataFusion is pinned at `55.1.0` (Parquet/Arrow `59.3.0`); the root
