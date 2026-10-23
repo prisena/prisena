@@ -279,4 +279,86 @@ mod tests {
             }
         }
     }
+
+    #[cfg(all(target_os = "macos", target_pointer_width = "64"))]
+    #[tokio::test]
+    async fn actual_sdk_funding_composes_planning_and_execution_in_the_worker_cohort() {
+        use datafusion::arrow::datatypes::{DataType, Field, Schema};
+        use datafusion::execution::runtime_env::RuntimeEnvBuilder;
+        use datafusion::prelude::{SessionConfig, SessionContext};
+        use futures_util::StreamExt;
+        use prisena_plugin_sdk::blocking_source::funded_blocking_batch_source;
+        use prisena_plugin_sdk::query_funding::QueryPlanningOwner;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        const MIB: usize = 1024 * 1024;
+        for (capacity, p, w, admitted) in [
+            (12 * MIB, 4 * MIB, 8 * MIB, true),
+            (16 * MIB, 6 * MIB, 11 * MIB, false),
+        ] {
+            let ledger = Arc::new(QueryMemoryLedger::default());
+            ledger.activate(Some(capacity as u64)).unwrap();
+            let (pool, local, account) = pool(&ledger, "sdk-funded", capacity);
+            let context = SessionContext::new_with_config_rt(
+                SessionConfig::new(),
+                RuntimeEnvBuilder::new()
+                    .with_memory_pool(Arc::clone(&pool))
+                    .build_arc()
+                    .unwrap(),
+            );
+            let planning = QueryPlanningOwner::admit(&context.task_ctx(), p).unwrap();
+            let held = Arc::new(Mutex::new(None));
+            drop(held.lock().unwrap());
+            let outside = Arc::clone(&held);
+            let calls = Arc::new(AtomicUsize::new(0));
+            let observed = Arc::clone(&calls);
+            let schema = Arc::new(Schema::new(vec![Field::new(
+                "value",
+                DataType::Int64,
+                false,
+            )]));
+            let source =
+                funded_blocking_batch_source(schema, w, planning.clone(), move |_, _, working| {
+                    observed.fetch_add(1, Ordering::Relaxed);
+                    *outside.lock().unwrap() = Some(working);
+                    Ok(Box::new(std::iter::empty()))
+                })
+                .unwrap();
+            let mut stream = source.execute(context.task_ctx());
+            let result = stream.next().await;
+            if admitted {
+                assert!(result.is_none());
+                assert_eq!(calls.load(Ordering::Relaxed), 1);
+                assert_eq!(local.reserved(), p + w);
+                assert_eq!(ledger.usage().reserved, (p + w) as u64);
+                let mut second = source.execute(context.task_ctx());
+                assert!(second.next().await.unwrap().is_err());
+                drop(second);
+                assert_eq!(calls.load(Ordering::Relaxed), 1);
+                assert_eq!(ledger.usage().registrations, 2);
+            } else {
+                assert!(result.unwrap().is_err());
+                assert_eq!(calls.load(Ordering::Relaxed), 0);
+                assert_eq!(local.reserved(), p);
+                assert_eq!(ledger.usage().reserved, p as u64);
+                assert_eq!(ledger.usage().registrations, 1);
+            }
+            let drain = source.drain.clone();
+            drain.close_and_wait().await.unwrap();
+            drop(stream);
+            drop(source);
+            drop(planning);
+            drop(context);
+            if admitted {
+                assert_eq!(pool.reserved(), p + w);
+                drop(held.lock().unwrap().take());
+            }
+            assert_eq!(pool.reserved(), p, "last declaration/drain clone retains P");
+            drop(drain);
+            assert_eq!(local.reserved(), 0);
+            assert_eq!(ledger.usage().reserved, 0);
+            assert_eq!(ledger.usage().registrations, 0);
+            account.verify_zero().unwrap();
+            account.close().unwrap();
+        }
+    }
 }

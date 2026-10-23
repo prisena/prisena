@@ -27,10 +27,14 @@ pub mod adapter;
 pub mod blocking_source;
 pub mod catalog;
 pub mod document_support;
+#[cfg(test)]
+mod funding_test_alloc;
 pub mod local_source;
 pub mod local_table;
 pub mod plugin;
 pub mod plugin_support;
+pub mod query_funding;
+mod query_funding_driver;
 #[cfg(feature = "remote")]
 pub mod remote_store;
 pub mod session_admission;

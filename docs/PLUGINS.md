@@ -602,7 +602,7 @@ their resources drain, including SQL LIMIT and canceled consumers. A checked
 reader returning a bare `RecordBatch` must separately retain its covering batch
 lease and, when needed, `SourceWorkingOwner` until the returned arrays and all
 downstream clones actually quiesce. EOF does not release that obligation. All
-overlapping allocations must fit the original declared allowance; caller
+overlapping source allocations must fit the original declared allowance; caller
 adaptations and lease containers also need admission. These owners belong to
 the current Query, never the Inspection Session.
 
@@ -616,6 +616,32 @@ the P4b excluded FileSource proof are described in its
 [guide](../crates/prisena-parquet-admission/README.md#owned-captured-source-reader-p4b-excluded-proof);
 these SDK interfaces grant no application Delta row, range-read or large-table
 admission.
+
+The SDK also exposes opt-in `funded_blocking_batch_source` and
+`query_funding::{QueryPlanningOwner, QueryWorkingOwner, PlanningLease, WorkingLease}`
+([ADR-0198](decisions/0198-fund-current-query-source-planning-and-execution.md)).
+A current Query first admits actual planning P before metadata construction;
+its read context must share that one P. Each execution admits its own W on the
+actual execution pool. W retains P, and all clones share one fixed atomic
+subdivision per original prepayment. The pool counts P+sum(live W); no clone
+creates another allowance. Move-only leases keep their original owners through
+last Bytes/array/error alias release. Source declaration/drain and per-execution
+SDK controls are prepaid before construction, including the selected native
+lock and real channel block storage. A retained checkpoint/error keeps the
+same charge. SourceDrain remains a producer fence, not consumer quiescence.
+
+Funding validates only Weak runtime/pool/exact immutable-options identity.
+Different Session IDs sharing those resources are not distinguished; the
+separate official Delta Session/execution contract remains required. There is
+no strong runtime/store/cache/output-registry back-reference in these owners.
+Legacy factories receive no new subdivision. The funded driver's owned-control
+profile is checked for the pinned macOS64 cohort. Ordinary opaque DF/Tokio task/
+JoinSet/stream/tracer and global scheduler/thread bookkeeping remains the engine's
+runtime responsibility, outside this source/RSS account. Source/Arrow/error
+payloads still require real covering leases. Pool registration and admission
+errors have existing framework bootstrap costs; a refused admission does not
+mean zero global allocations. This primitive adds no held-member read authority,
+classified I/O, checked metadata/DV engine or native Delta/Iceberg rows.
 
 The shared executor uses the leaf's preparation/drain interface: preparation
 returns a `PlannedRun` holding the actual root and the first three plan

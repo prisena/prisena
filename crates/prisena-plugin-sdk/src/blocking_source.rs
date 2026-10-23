@@ -19,8 +19,22 @@ use datafusion::execution::memory_pool::{MemoryConsumer, MemoryReservation};
 use datafusion::physical_plan::SendableRecordBatchStream;
 use datafusion::physical_plan::stream::{RecordBatchReceiverStream, RecordBatchStreamAdapter};
 use datafusion::physical_plan::streaming::PartitionStream;
+#[cfg(test)]
 use futures_util::StreamExt;
 use tokio::sync::{Notify, mpsc};
+
+use crate::query_funding::{
+    FundingError, PlanningLease, QueryPlanningOwner, QueryWorkingOwner, arc_layout,
+};
+const CLOSED_ERROR: &str = "Source scan registration is closed";
+const CONSUMER_ERROR: &str = "Source scan consumer closed";
+const SCHEMA_ERROR: &str = "Source scan returned a different schema";
+const BATCH_ERROR: &str = "Source scan exceeded its requested batch size";
+const PANIC_ERROR: &str = "Source scan producer panicked";
+#[cfg(test)]
+thread_local! { static FUNDED_DRIVER_CONSTRUCTIONS:std::cell::Cell<usize>=const {std::cell::Cell::new(0)}; }
+#[cfg(test)]
+thread_local! { static FUNDED_DECLARATION_INITIALIZATIONS:std::cell::Cell<usize>=const {std::cell::Cell::new(0)}; }
 
 /// The consumer/scope liveness check. A factory combines it with its captured
 /// Job/source checks and passes that combined check into its bounded decoder.
@@ -29,8 +43,79 @@ pub type ScanCheckpoint = Arc<dyn Fn() -> Result<()> + Send + Sync>;
 /// One fresh scan, producing full-schema batches in source order.
 pub type BlockingBatches = Box<dyn Iterator<Item = Result<RecordBatch>> + Send>;
 
-type Factory =
-    dyn Fn(usize, ScanCheckpoint, SourceWorkingOwner) -> Result<BlockingBatches> + Send + Sync;
+trait Factory: Send + Sync {
+    fn admit(&self, context: &TaskContext, bytes: usize) -> Result<ScanOwner>;
+    fn batches(
+        &self,
+        batch_size: usize,
+        checkpoint: ScanCheckpoint,
+        owner: ScanOwner,
+    ) -> Result<BlockingBatches>;
+}
+struct LegacyFactory<F>(F);
+impl<F> Factory for LegacyFactory<F>
+where
+    F: Fn(usize, ScanCheckpoint, SourceWorkingOwner) -> Result<BlockingBatches> + Send + Sync,
+{
+    fn admit(&self, context: &TaskContext, bytes: usize) -> Result<ScanOwner> {
+        // Preserve the existing legacy allocation/admission path, including 0.
+        let reservation =
+            Arc::new(MemoryConsumer::new("BlockingSourceWorking").register(context.memory_pool()));
+        reservation.try_grow(bytes)?;
+        Ok(ScanOwner::Legacy(SourceWorkingOwner {
+            _reservation: reservation,
+        }))
+    }
+    fn batches(
+        &self,
+        batch_size: usize,
+        checkpoint: ScanCheckpoint,
+        owner: ScanOwner,
+    ) -> Result<BlockingBatches> {
+        match owner {
+            ScanOwner::Legacy(owner) => (self.0)(batch_size, checkpoint, owner),
+            ScanOwner::Funded(_) => Err(funding_invariant()),
+        }
+    }
+}
+struct FundedFactory<F> {
+    factory: F,
+    planning: QueryPlanningOwner,
+    _declaration: PlanningLease,
+}
+impl<F> Factory for FundedFactory<F>
+where
+    F: Fn(usize, ScanCheckpoint, QueryWorkingOwner) -> Result<BlockingBatches> + Send + Sync,
+{
+    fn admit(&self, context: &TaskContext, bytes: usize) -> Result<ScanOwner> {
+        QueryWorkingOwner::admit_with_driver(
+            &self.planning,
+            context,
+            bytes,
+            funded_driver_controls()?,
+        )
+        .map(ScanOwner::Funded)
+    }
+    fn batches(
+        &self,
+        batch_size: usize,
+        checkpoint: ScanCheckpoint,
+        owner: ScanOwner,
+    ) -> Result<BlockingBatches> {
+        match owner {
+            ScanOwner::Funded(owner) => (self.factory)(batch_size, checkpoint, owner),
+            ScanOwner::Legacy(_) => Err(funding_invariant()),
+        }
+    }
+}
+#[derive(Clone)]
+enum ScanOwner {
+    Legacy(SourceWorkingOwner),
+    Funded(QueryWorkingOwner),
+}
+fn funding_invariant() -> DataFusionError {
+    DataFusionError::Internal("Source funding adapter differs from its original owner".into())
+}
 
 /// The table and the producer lifetime that its Query guard closes before its
 /// final source revision check. A binding belongs to one Query execution.
@@ -90,6 +175,9 @@ struct DrainState {
     active: Mutex<usize>,
     closing: Notify,
     drained: Notify,
+    // A funded declaration outlives every SourceDrain/ProducerPermit clone,
+    // including after its factory/partition has dropped. Native state first.
+    _funding: Option<PlanningLease>,
 }
 
 impl fmt::Debug for SourceDrain {
@@ -109,8 +197,30 @@ impl SourceDrain {
                 active: Mutex::new(0),
                 closing: Notify::new(),
                 drained: Notify::new(),
+                _funding: None,
             }),
         }
+    }
+
+    fn new_funded(permit: PlanningLease) -> Result<Self> {
+        #[cfg(test)]
+        FUNDED_DECLARATION_INITIALIZATIONS.with(|n| n.set(n.get() + 1));
+        let state = DrainState {
+            closed: AtomicBool::new(false),
+            active: Mutex::new(0),
+            closing: Notify::new(),
+            drained: Notify::new(),
+            _funding: Some(permit),
+        };
+        // Rust1.98.1 macOS64 std Mutex requests one native64B Box on first
+        // lock. Locked Tokio1.53.1 (no parking_lot) Notify contains another
+        // std Mutex each. All three are prepaid, initialized before publication.
+        drop(state.active.lock().map_err(|_| drain_invariant())?);
+        state.closing.notify_waiters();
+        state.drained.notify_waiters();
+        Ok(Self {
+            state: Arc::new(state),
+        })
     }
 
     fn register(&self) -> Result<ProducerPermit> {
@@ -122,9 +232,7 @@ impl SourceDrain {
 
     fn check(&self) -> Result<()> {
         if self.state.closed.load(Ordering::Acquire) {
-            Err(DataFusionError::Execution(
-                "Source scan registration is closed".into(),
-            ))
+            Err(DataFusionError::Execution(CLOSED_ERROR.into()))
         } else {
             Ok(())
         }
@@ -269,17 +377,79 @@ where
         partition: Arc::new(BlockingPartition {
             schema,
             working_bytes,
-            factory: Arc::new(factory),
+            factory: Arc::new(LegacyFactory(factory)),
             drain: drain.clone(),
         }),
         drain,
     }
 }
 
+/// Opt in to actual planning/execution funding without changing legacy Fn2/Fn3.
+/// P must already cover admitted metadata and this source declaration. execute
+/// validates resource context, grows W on its actual pool and withholds the
+/// checked SDK driver controls before handing its unique subdivision to factory.
+/// Resource identity is not Session/source identity (ADR-0195).
+///
+/// The factory must reserve all overlapping decoder/source/batch/error payloads
+/// from this original W subdivision before allocating them. A bare output
+/// RecordBatch needs its separate covering lease through every real array alias;
+/// an arbitrary format error similarly retains its original payload lease. The
+/// SDK's bounded owning error wrapper keeps W/P and the original cause through
+/// Error::source(), but cannot retroactively admit a format's allocations.
+/// Opaque engine task/tracer/scheduler bookkeeping remains outside this source
+/// subdivision; SourceDrain does not prove final runtime task-cell deallocation.
+pub fn funded_blocking_batch_source<F>(
+    schema: SchemaRef,
+    working_bytes: usize,
+    planning: QueryPlanningOwner,
+    factory: F,
+) -> Result<BlockingBatchSource>
+where
+    F: Fn(usize, ScanCheckpoint, QueryWorkingOwner) -> Result<BlockingBatches>
+        + Send
+        + Sync
+        + 'static,
+{
+    if !cfg!(all(target_os = "macos", target_pointer_width = "64")) {
+        return Err(FundingError::Platform.execution_error());
+    }
+    let drain_bytes = arc_layout::<DrainState>()
+        .and_then(|n| n.checked_add(3 * 64).ok_or(FundingError::ControlStorage))
+        .map_err(FundingError::execution_error)?;
+    let declaration_bytes = arc_layout::<BlockingPartition>()
+        .and_then(|n| {
+            arc_layout::<FundedFactory<F>>()?
+                .checked_add(n)
+                .ok_or(FundingError::ControlStorage)
+        })
+        .map_err(FundingError::execution_error)?;
+    // Reserve BOTH portions before any new SDK declaration/native constructor.
+    let drain_permit = planning
+        .reserve(drain_bytes)
+        .map_err(FundingError::execution_error)?;
+    let declaration = planning
+        .reserve(declaration_bytes)
+        .map_err(FundingError::execution_error)?;
+    let drain = SourceDrain::new_funded(drain_permit)?;
+    Ok(BlockingBatchSource {
+        partition: Arc::new(BlockingPartition {
+            schema,
+            working_bytes,
+            factory: Arc::new(FundedFactory {
+                factory,
+                planning,
+                _declaration: declaration,
+            }),
+            drain: drain.clone(),
+        }),
+        drain,
+    })
+}
+
 struct BlockingPartition {
     schema: SchemaRef,
     working_bytes: usize,
-    factory: Arc<Factory>,
+    factory: Arc<dyn Factory>,
     drain: SourceDrain,
 }
 
@@ -301,99 +471,298 @@ impl PartitionStream for BlockingPartition {
         let schema = Arc::clone(&self.schema);
         let permit = match self.drain.register() {
             Ok(permit) => permit,
-            Err(error) => {
-                return Box::pin(RecordBatchStreamAdapter::new(
-                    schema,
-                    futures_util::stream::once(async move { Err(error) }),
-                ));
-            }
+            Err(error) => return error_stream(schema, error),
         };
-        let reservation =
-            Arc::new(MemoryConsumer::new("BlockingSourceWorking").register(context.memory_pool()));
-        if let Err(error) = reservation.try_grow(self.working_bytes) {
-            return Box::pin(RecordBatchStreamAdapter::new(
-                schema,
-                futures_util::stream::once(async move { Err(error) }),
-            ));
-        }
+        let owner = match self.factory.admit(&context, self.working_bytes) {
+            Ok(owner) => owner,
+            Err(error) => return error_stream(schema, error),
+        };
         let batch_size = context.session_config().batch_size();
-        let factory = Arc::clone(&self.factory);
-        let expected_schema = Arc::clone(&schema);
+        #[cfg(test)]
+        if matches!(&owner, ScanOwner::Funded(_)) {
+            FUNDED_DRIVER_CONSTRUCTIONS.with(|n| n.set(n.get() + 1));
+        }
         let mut builder = RecordBatchReceiverStream::builder(Arc::clone(&schema), 1);
         let sender = builder.tx();
         let checkpoint_sender = sender.clone();
         let checkpoint_drain = self.drain.clone();
-        let checkpoint: ScanCheckpoint = Arc::new(move || {
-            checkpoint_drain.check()?;
-            if checkpoint_sender.is_closed() {
-                Err(DataFusionError::Execution(
-                    "Source scan consumer closed".into(),
-                ))
-            } else {
-                Ok(())
+        let checkpoint: ScanCheckpoint = match &owner {
+            ScanOwner::Legacy(_) => {
+                Arc::new(move || source_checkpoint(&checkpoint_drain, &checkpoint_sender))
             }
-        });
-        let producer_reservation = Arc::clone(&reservation);
-        let drain = self.drain.clone();
-        builder.spawn_blocking(move || {
-            let _permit = permit;
-            let working_owner = SourceWorkingOwner {
-                _reservation: producer_reservation,
-            };
-            // The upstream receiver builder resumes producer panics on the
-            // consumer. Contain them here and forward one fixed public error.
-            let outcome = catch_unwind(AssertUnwindSafe(|| -> Result<()> {
-                checkpoint()?;
-                let mut batches =
-                    factory(batch_size, Arc::clone(&checkpoint), working_owner.clone())?;
-                loop {
-                    checkpoint()?;
-                    let Some(batch) = batches.next() else {
-                        return Ok(());
-                    };
-                    let batch = batch?;
-                    if batch.schema() != expected_schema {
-                        return Err(DataFusionError::Execution(
-                            "Source scan returned a different schema".into(),
-                        ));
-                    }
-                    if batch.num_rows() > batch_size {
-                        return Err(DataFusionError::Execution(
-                            "Source scan exceeded its requested batch size".into(),
-                        ));
-                    }
-                    checkpoint()?;
-                    if !send(&sender, Ok(batch), &drain) {
-                        return Ok(());
-                    }
+            ScanOwner::Funded(working) => {
+                if let Err(error) = initialize_funded_channel(&sender) {
+                    return error_stream(schema, error);
                 }
-            }));
-            let failure = match outcome {
-                Ok(Ok(())) => None,
-                Ok(Err(error)) => Some(error),
-                Err(_) => Some(DataFusionError::Execution(
-                    "Source scan producer panicked".into(),
-                )),
-            };
-            if let Some(error) = failure {
-                // Keep iterator order: an error follows any batch already
-                // queued, and the producer never asks its iterator again.
-                send(&sender, Err(error), &drain);
+                let state = FundedCheckpoint {
+                    sender: checkpoint_sender,
+                    drain: checkpoint_drain,
+                    closed_error: Arc::new(funded_error(
+                        DataFusionError::Execution(CLOSED_ERROR.into()),
+                        working.clone(),
+                    )),
+                    consumer_error: Arc::new(funded_error(
+                        DataFusionError::Execution(CONSUMER_ERROR.into()),
+                        working.clone(),
+                    )),
+                    _working: working.clone(),
+                };
+                Arc::new(move || state.check())
             }
-            Ok(())
-        });
+        };
+        let producer = SourceProducer {
+            permit,
+            factory: Arc::clone(&self.factory),
+            batch_size,
+            expected_schema: Arc::clone(&schema),
+            sender,
+            checkpoint,
+            owner: owner.clone(),
+            drain: self.drain.clone(),
+        };
+        builder.spawn_blocking(move || producer.run());
         let stream = builder.build();
-        Box::pin(RecordBatchStreamAdapter::new(
-            schema,
-            stream.map(move |batch| {
-                // The last queued batch remains charged even after its
-                // producer has finished. This guard drops at stream EOF/drop.
-                let _reservation = &reservation;
-                batch
-            }),
-        ))
+        match owner {
+            ScanOwner::Legacy(owner) => owned_stream(schema, stream, owner),
+            ScanOwner::Funded(owner) => owned_stream(schema, stream, owner),
+        }
     }
 }
+
+fn error_stream(schema: SchemaRef, error: DataFusionError) -> SendableRecordBatchStream {
+    // The existing framework error stream owns bounded SDK static-message
+    // allocations (or the original pool error); no decoder/factory has run.
+    Box::pin(RecordBatchStreamAdapter::new(
+        schema,
+        futures_util::stream::once(async move { Err(error) }),
+    ))
+}
+
+fn source_checkpoint(
+    drain: &SourceDrain,
+    sender: &mpsc::Sender<Result<RecordBatch>>,
+) -> Result<()> {
+    drain.check()?;
+    if sender.is_closed() {
+        Err(DataFusionError::Execution(CONSUMER_ERROR.into()))
+    } else {
+        Ok(())
+    }
+}
+// If a factory retains its checkpoint, its Sender and channel allocation remain
+// source controls. That escape must keep the same W/P, not a new allowance.
+struct FundedCheckpoint {
+    sender: mpsc::Sender<Result<RecordBatch>>,
+    drain: SourceDrain,
+    closed_error: Arc<DataFusionError>,
+    consumer_error: Arc<DataFusionError>,
+    _working: QueryWorkingOwner,
+}
+impl FundedCheckpoint {
+    fn check(&self) -> Result<()> {
+        // Repeated refused checks only clone an already paid immutable error.
+        // Its original static cause and same W remain owned after callback Drop.
+        if self.drain.state.closed.load(Ordering::Acquire) {
+            Err(DataFusionError::Shared(Arc::clone(&self.closed_error)))
+        } else if self.sender.is_closed() {
+            Err(DataFusionError::Shared(Arc::clone(&self.consumer_error)))
+        } else {
+            Ok(())
+        }
+    }
+}
+struct FundedSourceError {
+    cause: DataFusionError,
+    _working: QueryWorkingOwner,
+}
+impl fmt::Display for FundedSourceError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.cause, f)
+    }
+}
+impl fmt::Debug for FundedSourceError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FundedSourceError")
+            .field("cause", &self.cause)
+            .finish_non_exhaustive()
+    }
+}
+impl std::error::Error for FundedSourceError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.cause)
+    }
+}
+fn funded_error(cause: DataFusionError, owner: QueryWorkingOwner) -> DataFusionError {
+    // This fixed Box is prepaid in the driver allowance. Arbitrary format
+    // payloads in cause require their own original logical lease; preserving
+    // W here cannot manufacture that admission retrospectively.
+    DataFusionError::External(Box::new(FundedSourceError {
+        cause,
+        _working: owner,
+    }))
+}
+// Same ownership adapter for both paths, replacing only the anonymous Map
+// capture with an inspectable type. Inner stream/control storage drains first.
+struct OwnerStream<O> {
+    inner: SendableRecordBatchStream,
+    _owner: O,
+}
+impl<O: Unpin> futures_util::Stream for OwnerStream<O> {
+    type Item = Result<RecordBatch>;
+    fn poll_next(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        self.get_mut().inner.as_mut().poll_next(cx)
+    }
+}
+fn owned_stream<O: Send + Unpin + 'static>(
+    schema: SchemaRef,
+    inner: SendableRecordBatchStream,
+    owner: O,
+) -> SendableRecordBatchStream {
+    Box::pin(RecordBatchStreamAdapter::new(
+        schema,
+        OwnerStream {
+            inner,
+            _owner: owner,
+        },
+    ))
+}
+fn initialize_funded_channel(sender: &mpsc::Sender<Result<RecordBatch>>) -> Result<()> {
+    use std::future::Future;
+    use std::task::{Context, Poll, Waker};
+    let mut context = Context::from_waker(Waker::noop());
+    // Capacity is exactly one. Hold its permit while polling a second acquire,
+    // then remove that waiter before returning the permit. No row is sent.
+    let permit = sender.try_reserve().map_err(|_| funding_invariant())?;
+    {
+        let mut waiting = std::pin::pin!(sender.reserve());
+        if !matches!(waiting.as_mut().poll(&mut context), Poll::Pending) {
+            return Err(funding_invariant());
+        }
+    }
+    drop(permit);
+    {
+        let mut closed = std::pin::pin!(sender.closed());
+        if !matches!(closed.as_mut().poll(&mut context), Poll::Pending) {
+            return Err(funding_invariant());
+        }
+    }
+    Ok(())
+}
+
+// Named capture makes its exact source contribution to Tokio's task Layout
+// inspectable without storing TaskContext or manufacturing a second executor.
+struct SourceProducer {
+    permit: ProducerPermit,
+    factory: Arc<dyn Factory>,
+    batch_size: usize,
+    expected_schema: SchemaRef,
+    sender: mpsc::Sender<Result<RecordBatch>>,
+    checkpoint: ScanCheckpoint,
+    owner: ScanOwner,
+    drain: SourceDrain,
+}
+impl SourceProducer {
+    fn run(self) -> Result<()> {
+        let Self {
+            permit,
+            factory,
+            batch_size,
+            expected_schema,
+            sender,
+            checkpoint,
+            owner,
+            drain,
+        } = self;
+        let _permit = permit;
+        let outcome = catch_unwind(AssertUnwindSafe(|| -> Result<()> {
+            checkpoint()?;
+            let mut batches =
+                factory.batches(batch_size, Arc::clone(&checkpoint), owner.clone())?;
+            loop {
+                checkpoint()?;
+                let Some(batch) = batches.next() else {
+                    return Ok(());
+                };
+                let batch = batch?;
+                if batch.schema() != expected_schema {
+                    return Err(DataFusionError::Execution(SCHEMA_ERROR.into()));
+                }
+                if batch.num_rows() > batch_size {
+                    return Err(DataFusionError::Execution(BATCH_ERROR.into()));
+                }
+                checkpoint()?;
+                if !send(&sender, Ok(batch), &drain) {
+                    return Ok(());
+                }
+            }
+        }));
+        let failure = match outcome {
+            Ok(Ok(())) => None,
+            Ok(Err(error)) => Some(error),
+            Err(_) => Some(DataFusionError::Execution(PANIC_ERROR.into())),
+        };
+        if let Some(error) = failure {
+            let error = match &owner {
+                ScanOwner::Legacy(_) => error,
+                ScanOwner::Funded(owner) => funded_error(error, owner.clone()),
+            };
+            send(&sender, Err(error), &drain);
+        }
+        // Registration is the final local guard: drain cannot report zero
+        // before the real reader, callback/channel/factory and working owner
+        // have dropped. Runtime task-cell cleanup is a separate obligation.
+        drop(sender);
+        drop(checkpoint);
+        drop(factory);
+        drop(expected_schema);
+        drop(drain);
+        drop(owner);
+        drop(_permit);
+        Ok(())
+    }
+}
+
+// Filled from the exact selected DF/Tokio driver source audit, not a scratch
+// margin. Only the opt-in funded adapter calls it; legacy allowances stay intact.
+fn funded_driver_controls() -> Result<usize> {
+    let error_bytes = arc_layout::<DataFusionError>()
+        .and_then(|n| {
+            n.checked_add(std::mem::size_of::<FundedSourceError>())
+                .ok_or(FundingError::ControlStorage)
+        })
+        .and_then(|n| n.checked_mul(2).ok_or(FundingError::ControlStorage))
+        .and_then(|n| {
+            n.checked_add(CLOSED_ERROR.len() + CONSUMER_ERROR.len())
+                .ok_or(FundingError::ControlStorage)
+        })
+        .and_then(|n| {
+            n.checked_add(std::mem::size_of::<FundedSourceError>())
+                .ok_or(FundingError::ControlStorage)
+        })
+        .and_then(|n| {
+            n.checked_add(
+                SCHEMA_ERROR
+                    .len()
+                    .max(BATCH_ERROR.len())
+                    .max(PANIC_ERROR.len()),
+            )
+            .ok_or(FundingError::ControlStorage)
+        })
+        .map_err(FundingError::execution_error)?;
+    super::query_funding_driver::driver_controls::<
+        SourceProducer,
+        FundedCheckpoint,
+        RecordBatchStreamAdapter<OwnerStream<QueryWorkingOwner>>,
+    >(error_bytes)
+    .map_err(FundingError::execution_error)
+}
+
+#[cfg(test)]
+#[path = "funded_blocking_source_tests.rs"]
+mod funded_tests;
 
 #[cfg(test)]
 mod tests {
