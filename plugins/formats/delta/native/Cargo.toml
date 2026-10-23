@@ -7,6 +7,10 @@ edition = "2024"
 rust-version = "1.94"
 publish = false
 
+[features]
+# Explicit real-Job source-closure probes; never selected by the product build.
+test-support = []
+
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 prisena-capture = { path = "../../../../crates/prisena-capture" }

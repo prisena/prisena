@@ -1,0 +1,149 @@
+//! Pure eligibility for a finite held-data source inventory. This is not an
+//! official Snapshot, physical reader, schema conversion or row admission.
+use crate::{DeltaInspection, DeltaRowUnadmitted};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DeltaSourceCandidateRefusal {
+    Protocol,
+    Format,
+    Schema,
+    ColumnMapping,
+    Configuration,
+    Partitions,
+    DeletionVector,
+    RowTracking,
+    Clustering,
+    ChangeData,
+    DomainMetadata,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DeltaSourceCandidate {
+    /// Only a source-closure candidate. No data payload has been admitted.
+    FlatScalarStringPartitionNoDvV1,
+    Unsupported(DeltaSourceCandidateRefusal),
+}
+
+/// Inspect already admitted metadata without allocating, reading a member or
+/// manufacturing a row capability. The caller's current interruption survives.
+pub fn classify_no_dv_source_candidate<E>(
+    inspection: &DeltaInspection,
+    mut check: impl FnMut() -> Result<(), E>,
+) -> Result<DeltaSourceCandidate, E> {
+    use DeltaSourceCandidate::Unsupported;
+    use DeltaSourceCandidateRefusal as R;
+    check()?;
+    let protocol = &inspection.protocol;
+    let legacy = protocol.min_reader_version == 1
+        && protocol.min_writer_version == 2
+        && protocol.reader_features.is_empty()
+        && protocol.writer_features.is_empty();
+    let v2 = protocol.min_reader_version == 3
+        && protocol.min_writer_version == 7
+        && protocol.reader_features.len() == 1
+        && protocol.reader_features[0] == "v2Checkpoint"
+        && protocol.writer_features.iter().any(|v| v == "v2Checkpoint")
+        && protocol
+            .writer_features
+            .iter()
+            .all(|v| matches!(v.as_str(), "v2Checkpoint" | "domainMetadata"));
+    if !legacy && !v2 {
+        return Ok(Unsupported(R::Protocol));
+    }
+    let metadata = &inspection.metadata;
+    if metadata.format_provider != "parquet" || !metadata.format_options.is_empty() {
+        return Ok(Unsupported(R::Format));
+    }
+    let nodes = &metadata.schema.nodes;
+    if nodes.len() < 2 || nodes[0].parent.is_some() || nodes[0].data_type != "struct" {
+        return Ok(Unsupported(R::Schema));
+    }
+    for node in nodes.iter().skip(1) {
+        check()?;
+        if node.mapping_id.is_some() || node.physical_name.is_some() {
+            return Ok(Unsupported(R::ColumnMapping));
+        }
+        if node.parent != Some(0)
+            || !matches!(
+                node.data_type.as_str(),
+                "boolean" | "integer" | "long" | "string" | "binary"
+            )
+        {
+            return Ok(Unsupported(R::Schema));
+        }
+    }
+    let Some(fields) = metadata
+        .schema
+        .json
+        .get("fields")
+        .and_then(|v| v.as_array())
+    else {
+        return Ok(Unsupported(R::Schema));
+    };
+    for field in fields {
+        check()?;
+        if field
+            .get("metadata")
+            .is_some_and(|v| !v.as_object().is_some_and(|v| v.is_empty()))
+        {
+            return Ok(Unsupported(R::Schema));
+        }
+    }
+    for (key, value) in &metadata.configuration {
+        check()?;
+        let value = value.as_deref();
+        let known = match key.as_str() {
+            "delta.appendOnly" => matches!(value, Some("true" | "false")),
+            "delta.enableChangeDataFeed" | "delta.enableDeletionVectors" => value == Some("false"),
+            "delta.columnMapping.mode" => value == Some("none"),
+            _ => !key.starts_with("delta."),
+        };
+        if !known {
+            return Ok(Unsupported(R::Configuration));
+        }
+    }
+    for name in &metadata.partition_columns {
+        check()?;
+        if !nodes
+            .iter()
+            .any(|node| node.parent == Some(0) && node.name == *name && node.data_type == "string")
+        {
+            return Ok(Unsupported(R::Partitions));
+        }
+    }
+    if inspection
+        .rows_unadmitted
+        .iter()
+        .any(|reason| matches!(reason, DeltaRowUnadmitted::ChangeData))
+    {
+        return Ok(Unsupported(R::ChangeData));
+    }
+    for domain in &inspection.domains {
+        check()?;
+        if domain.domain.starts_with("delta.") {
+            return Ok(Unsupported(R::DomainMetadata));
+        }
+    }
+    for add in &inspection.active_files {
+        check()?;
+        if add.deletion_vector.is_some() || add.identity.deletion_vector.is_some() {
+            return Ok(Unsupported(R::DeletionVector));
+        }
+        if add.base_row_id.is_some() || add.default_row_commit_version.is_some() {
+            return Ok(Unsupported(R::RowTracking));
+        }
+        if add.clustering_provider.is_some() {
+            return Ok(Unsupported(R::Clustering));
+        }
+        if add.partition_values.len() != metadata.partition_columns.len()
+            || add
+                .partition_values
+                .keys()
+                .any(|key| !metadata.partition_columns.contains(key))
+        {
+            return Ok(Unsupported(R::Partitions));
+        }
+    }
+    check()?;
+    Ok(DeltaSourceCandidate::FlatScalarStringPartitionNoDvV1)
+}

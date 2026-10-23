@@ -26,6 +26,8 @@ mod checkpoint_fixtures;
 mod checkpoint_tests;
 #[path = "delta_large_version_tests.rs"]
 mod large_version_tests;
+#[path = "delta_row_source_tests.rs"]
+mod row_source_tests;
 
 pub(super) const FIXTURE_NAME: &str = "delta-json-v1";
 pub(super) const CHECKPOINT_FIXTURE_NAME: &str = "delta-checkpoint-v2";

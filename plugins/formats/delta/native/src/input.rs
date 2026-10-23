@@ -57,6 +57,7 @@ pub(super) struct NativeInput<'a> {
     observed: Vec<Observed>,
     log_directory: Option<LocalSourceWitness>,
     selected: Vec<Captured>,
+    hint_id: Option<TableMemberId>,
     working_limit: u64,
     _working: CaptureReservation,
 }
@@ -134,6 +135,7 @@ impl<'a> NativeInput<'a> {
             observed,
             log_directory: None,
             selected,
+            hint_id: None,
             working_limit,
             _working: working,
         };
@@ -161,15 +163,155 @@ impl<'a> NativeInput<'a> {
             Ok(())
         }
     }
-    /// Only the SDK capture survives recipe hashing. Native Vec/path scratch
-    /// and its guard drain before encoding. The returned capture still fences
+    /// Native discovery Vec/path scratch and its guard drain before encoding;
+    /// the separately paid row closure retains only shallow IDs/indices.
+    /// The returned capture still fences
     /// every discovery/required input after encoding and before publication.
     pub fn into_capture(
         mut self,
         inspection: &DeltaInspection,
+        rows: &super::row_source::RowSources,
     ) -> Result<(String, TableInputCapture), AdapterFailure> {
         let revision = self.revision(inspection)?;
+        let revision = rows.revision(revision, inspection, &self.capture, || {
+            self.runtime.check_live().map_err(super::capture_failure)?;
+            self.context.authorize_read_attempt()
+        })?;
         Ok((revision, self.capture))
+    }
+    /// Strict source-only strategy. Known unsupported metadata never opens data;
+    /// once eligible, every source/budget/cancellation failure aborts this Open.
+    pub fn bind_candidate_rows(
+        &mut self,
+        inspection: &DeltaInspection,
+        policy: super::row_source::RowSourcePolicy,
+        mut after_bind: impl FnMut(usize) -> Result<(), AdapterFailure>,
+    ) -> Result<super::row_source::RowSources, AdapterFailure> {
+        use super::row_source::{
+            BoundAdd, PreparedSources, RecipeBinding, RecipeMember, RowSources,
+        };
+        use prisena_delta::{DeltaSourceCandidate, classify_no_dv_source_candidate};
+        if !policy.requested() {
+            return Ok(RowSources::NotRequested);
+        }
+        let eligibility = classify_no_dv_source_candidate(inspection, || {
+            self.checkpoint().map_err(|error| error.0)
+        })?;
+        if let DeltaSourceCandidate::Unsupported(reason) = eligibility {
+            return Ok(RowSources::Unadmitted { _reason: reason });
+        }
+        let metadata_count = self
+            .selected
+            .len()
+            .checked_add(usize::from(self.hint_id.is_some()))
+            .ok_or_else(|| allocation().0)?;
+        let total = metadata_count
+            .checked_add(inspection.active_files.len())
+            .ok_or_else(|| allocation().0)?;
+        if total > self.max_members {
+            return Err(AdapterFailure::new("tableInputMemberLimit", "table-input"));
+        }
+        // Validate the complete role set before any data opens. Metadata lives
+        // under _delta_log; active data may not impersonate one of its roles.
+        for add in &inspection.active_files {
+            self.checkpoint().map_err(|error| error.0)?;
+            if !normal_path(&add.relative_path, self.max_path_bytes)
+                || add.relative_path.split('/').next() == Some("_delta_log")
+                || self
+                    .selected
+                    .iter()
+                    .any(|member| member.relative == add.relative_path)
+            {
+                return Err(AdapterFailure::new("sourceOutsideScope", "delta-data-role"));
+            }
+        }
+        if self.hint_id.is_some() != inspection.last_checkpoint.is_some() {
+            return Err(AdapterFailure::new(
+                "deltaInvalidMetadata",
+                "checkpoint-hint-binding",
+            ));
+        }
+        let mut prepared =
+            PreparedSources::new(inspection.active_files.len(), metadata_count, self.runtime)?;
+        for (index, log) in inspection.captured_logs.iter().enumerate() {
+            let id = self.selected_id(&log.relative_path, SelectedRole::Json, &log.bytes)?;
+            prepared.push_metadata(RecipeMember {
+                binding: RecipeBinding::Json(index),
+                id,
+            })?;
+        }
+        if let Some(base) = &inspection.recipe.base {
+            for (sidecar, members) in [(false, &base.members), (true, &base.sidecars)] {
+                for (index, member) in members.iter().enumerate() {
+                    self.checkpoint().map_err(|error| error.0)?;
+                    let id = self.selected_id(
+                        &member.relative_path,
+                        SelectedRole::Checkpoint {
+                            role: member.role,
+                            part: member.part,
+                            encoding: member.encoding,
+                        },
+                        &member.bytes,
+                    )?;
+                    prepared.push_metadata(RecipeMember {
+                        binding: if sidecar {
+                            RecipeBinding::CheckpointSidecar(index)
+                        } else {
+                            RecipeBinding::CheckpointRoot(index)
+                        },
+                        id,
+                    })?;
+                }
+            }
+        }
+        if let (Some(id), Some(hint)) = (self.hint_id, &inspection.last_checkpoint) {
+            if !Arc::ptr_eq(self.capture.metadata_bytes(id)?, &hint.bytes) {
+                return Err(AdapterFailure::new(
+                    "deltaInvalidMetadata",
+                    "checkpoint-hint-binding",
+                ));
+            }
+            prepared.push_metadata(RecipeMember {
+                binding: RecipeBinding::Hint,
+                id,
+            })?;
+        }
+        if prepared.sources.metadata.len() != metadata_count {
+            return Err(AdapterFailure::new(
+                "deltaInvalidMetadata",
+                "selected-recipe",
+            ));
+        }
+        for (active_index, add) in inspection.active_files.iter().enumerate() {
+            self.checkpoint().map_err(|error| error.0)?;
+            let context = self.context;
+            let id = self
+                .capture
+                .observe_member(Path::new(&add.relative_path), &mut || {
+                    context.authorize_read_attempt()
+                })?;
+            if self.capture.member_witness(id)?.length != add.size {
+                return Err(AdapterFailure::new("sourceChanged", "data-member"));
+            }
+            context.admit_read_completion()?;
+            prepared.push_add(BoundAdd { active_index, id })?;
+            after_bind(prepared.sources.adds.len())?;
+        }
+        self.checkpoint().map_err(|error| error.0)?;
+        prepared.finish()
+    }
+    fn selected_id(
+        &self,
+        relative: &str,
+        role: SelectedRole,
+        bytes: &Arc<[u8]>,
+    ) -> Result<TableMemberId, AdapterFailure> {
+        self.selected
+            .iter()
+            .find(|member| member.relative == relative)
+            .filter(|member| member.role == role && Arc::ptr_eq(&member.bytes, bytes))
+            .map(|member| member.id)
+            .ok_or_else(|| AdapterFailure::new("deltaInvalidMetadata", "selected-recipe"))
     }
     fn revision(&mut self, inspection: &DeltaInspection) -> Result<String, AdapterFailure> {
         self.checkpoint().map_err(|error| error.0)?;
@@ -375,11 +517,11 @@ impl<'a> NativeInput<'a> {
         Ok(bytes)
     }
 }
-fn hash_text(hash: &mut Sha256, text: &[u8]) {
+pub(super) fn hash_text(hash: &mut Sha256, text: &[u8]) {
     hash.update((text.len() as u64).to_le_bytes());
     hash.update(text);
 }
-fn hash_witness(hash: &mut Sha256, witness: LocalSourceWitness) {
+pub(super) fn hash_witness(hash: &mut Sha256, witness: LocalSourceWitness) {
     for field in [witness.device, witness.inode, witness.length] {
         hash.update(field.to_le_bytes());
     }
@@ -548,6 +690,7 @@ impl DeltaInput for NativeInput<'_> {
                 return Err(input_failure("sourceChanged", "checkpoint-hint"));
             }
             let bytes = Arc::clone(self.capture.metadata_bytes(id).map_err(InputError)?);
+            self.hint_id = Some(id);
             context.admit_read_completion().map_err(InputError)?;
             return Ok(bytes);
         }

@@ -58,6 +58,7 @@ sha2 = "0.10.9"
 tokio.workspace = true
 
 [dev-dependencies]
+prisena-plugin-delta = { path = "../../plugins/formats/delta/native", features = ["test-support"] }
 prisena-avro = { path = "../prisena-avro", features = ["test-support"] }
 # The end-to-end Query test drives a real plugin adapter through the Host
 # API (Workbench, Worker connection and the in-process gRPC runtime). These
