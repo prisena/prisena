@@ -1,7 +1,9 @@
 # ADR-0202: Prepare one actual Query context before provider binding
 
 - **Date:** 2026-10-23
-- **Status:** Proposed; source checks and affected native acceptance are separate gates.
+- **Status:** Accepted for the shared Query preparation prerequisite; source and
+  affected native acceptance are recorded in the
+  [report](../research/actual-query-preparation-acceptance-20261023.md).
 - **Scope:** Shared Worker Query preparation and all-outcome source stop;
   no application table provider, Preview resource class or production ceiling.
 - **Related:** ADR-0180, ADR-0195, ADR-0198, ADR-0200 and ADR-0201 remain intact.

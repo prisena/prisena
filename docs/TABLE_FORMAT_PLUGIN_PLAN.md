@@ -978,19 +978,30 @@ or mark this goal complete while a required native gate remains outstanding.
   or Delta/Iceberg row capability is supplied. Those remain required.
 
 
-### P4d-2c — one actual pre-provider Query context (in verification)
+### P4d-2c — one actual pre-provider Query context (verified, PR #712)
 
 - Begin from verified merged12fb497e (#711). ADR-0202 prepares the existing
   actual Query runtime, Session and retained TaskContext before synchronous
-  binding, then uses those same resources for planning/drain. An all-outcome
-  stop hook precedes cleanup; actual runtime join and terminal account-zero
-  remain separate fences. Generated Rust adapter signatures change together;
-  no dependency/lock/wire/capability/permission or production ceiling changes.
-- New real ordinary-file HostedPlugin lifecycle probes cover original P and
-  exact context identity, self-join, refusal and error/cancel/panic cleanup.
-  Their verification is separate from #711's actual TableRoot mechanism and
-  from later native table-provider adoption. Full automated/native gates and
-  independent review are pending; this is not accepted production table rows.
-- Original Session admission retention, Preview resource policy, complete
-  metadata/DV/provider/normalizer admission, production ceilings, Delta rows,
+  binding, then uses those exact resources for planning/drain. All-outcome
+  stop precedes cleanup; actual runtime join and terminal account-zero stay
+  separate fences. Generated Rust signatures and their exact assertion agree.
+- Original19-source selected301/20 ignored and strict pass. At0cb81cdc full
+  workspace1,478/24 ignored, strict/full Worker22modes/Host/wire/registration/
+  fmt/diff pass. The corrected generator assertion passes full frontend2,395,
+  build/selection/inventories/marks at test-onlyf47fc0de. Standards finds1P2
+  test-unwind join issue; test-only0e26f656 fixes guard order. A real missing-stop
+  mutation fails normally in5.54s; restored five tests/selectedstrict pass.
+  Standards recheck reports0 remaining; Spec reports0. Production source bytes
+  stay identical across those commits; final publication review follows.
+- Clean0e26f656 passes7 actual Parquet spawned tests plus Delta checkpoint,
+  official provider60/31+bothstrict/source/cohort in its own normal target.
+  Fresh native ORC Preview4/SQL4/10, Avro3rows15fields/3/6/−6/write refusal,
+  Parquet6,000/realcancel+recovery/Plan/Profile and DeltaV9/CP8/sidecar Bytes
+  pass. Retained Runs stay readable after File close; all sourceFDs reach0 on
+  the same processes before native Quit/reaping. [The scoped report](research/actual-query-preparation-acceptance-20261023.md)
+  binds exact source/build/input and separates ordinary-file lifecycle probes,
+  #711's TableRoot mechanism and later native provider adoption.
+- No dependency/lock/wire/capability/permission or production ceiling changes.
+  Original Session admission retention, Preview resource policy, complete
+  metadata/DV/provider/normalizer admission, production limits, Delta rows,
   Iceberg and P7/P8 remain required.
