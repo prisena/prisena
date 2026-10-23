@@ -1,7 +1,9 @@
 # ADR-0201: Fence Query table source activity before final verification
 
 - **Date:** 2026-10-23
-- **Status:** Proposed; implementation and verification are not acceptance.
+- **Status:** Accepted for the optional SDK prerequisite; scoped source and
+  affected native acceptance are recorded in the
+  [report](../research/funded-table-source-fences-acceptance-20261023.md).
 - **Scope:** Optional SDK Query source verification/activity primitives; no
   provider, native table rows, new production ceiling or Preview resource class.
 - **Related:** ADR-0189, ADR-0195, ADR-0198 and ADR-0200 remain intact.

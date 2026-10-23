@@ -939,7 +939,7 @@ or mark this goal complete while a required native gate remains outstanding.
   as `22d6b47bfd625d4030bac8b1fc28a5873b3935e9`; its tree equals final reviewed
   `edbf6d9d`. This does not change the planned Iceberg P5/P6 row states.
 
-### P4d-2b — funded Required source/activity fences (in verification)
+### P4d-2b — funded Required source/activity fences (verified, PR #711)
 
 - Begin from merged #709 and rebase onto verified #710 without changing any
   of the 12 tested implementation files. ADR-0201 records one original-input
@@ -962,7 +962,15 @@ or mark this goal complete while a required native gate remains outstanding.
   existing separate conservative64KiB DIR policy. Preserved RED includes real
   post-stop completion-gate race and escaped receipts correctly fencing actual
   terminal accounts; fixes preserve every previous assertion.
-- Rebased full workspace/selection checks, independent review and affected
-  fresh native acceptance remain pending. No production Session retention or
+- Rebased source e927d294 passes workspace1,478/24 ignored, SDK114 unified,
+  strict/full Worker/Host/wire/registration/fmt/diff, frontend2,395/build/selection
+  and official provider60/31+bothstrict in its reused normal target. Initial
+  independent Standards/Spec each report0. Fresh native ORC4/10, Avro3/6/−6,
+  Parquet6,000/realcancel+recovery/Plan/Profile and DeltaV9/CP8/sidecar Bytes pass;
+  same-PID sourceFDs all reach0 before observed Quit/reaping. The
+  [scoped report](research/funded-table-source-fences-acceptance-20261023.md)
+  binds source/build/inputs and separates mechanism from legacy GUI regression.
+  Final publication documentation review remains pending.
+- No production Session retention or
   pre-provider context, Preview resource policy, metadata/DV/provider/normalizer
   or Delta/Iceberg row capability is supplied. Those remain required.
