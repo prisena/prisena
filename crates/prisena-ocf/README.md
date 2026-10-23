@@ -6,8 +6,8 @@ extraction preserves the Avro reader's behavior and source pins. Its
 [integration record](../../docs/research/shared-ocf-integration-proof-20261023.md)
 and [native regression](../../docs/research/shared-ocf-native-acceptance-20261023.md)
 bind the accepted handoff to tested b26b9dab under ADR-0196. That extraction did not add complete-record or Iceberg capability. The new
-opt-in Complete prerequisite below is under ADR-0199; selected-source/native
-acceptance is pending in the table plan.
+opt-in Complete prerequisite below is under ADR-0199; its [scoped acceptance](../../docs/research/complete-ocf-admission-acceptance-20261023.md)
+records selected-source gates and affected existing-caller native regression.
 
 The module accepts delivered `Read + Seek` values. It does not open a path,
 retain a Session/Job, select a format, own source authority, schedule blocking
@@ -92,8 +92,9 @@ that they have run at an unrecorded source revision.
 `complete-records` selects `checked-records` and the public `complete` module.
 Default OCF stays JSON-only; legacy Avro callers keep every old entry point,
 type/Debug identity, read/seek/checkpoint trace and prefix/full-scan policy.
-These are implementation contracts; current selected-source verification and
-native regression remain pending in the table plan.
+These contracts and the affected existing-caller native regression are verified
+at the exact sources in the scoped acceptance; native Complete/table adoption
+remains separate.
 
 `check_complete` consumes an immutable `Arc<[u8]>` and its already covering
 source owner. A `CompleteControl` supplies typed current checkpoints and opaque

@@ -1,7 +1,9 @@
 # ADR-0199: Admit complete OCF records through a neutral guarded path
 
 - **Date:** 2026-10-23
-- **Status:** Proposed; selected-source verification is pending in the table plan.
+- **Status:** Accepted for the optional neutral prerequisite; scoped source/gate
+  and affected native regression are recorded in the
+  [acceptance](../research/complete-ocf-admission-acceptance-20261023.md).
 - **Scope:** Optional complete-record admission in `prisena-ocf` and an excluded
   consumer proof. No application table format or provider is selected here.
 - **Related:** ADR-0187, ADR-0196 and ADR-0198 retain their accepted bodies.

@@ -894,7 +894,7 @@ or mark this goal complete while a required native gate remains outstanding.
   `56d1ad21deaad148e750a6d2a3140c7b86464e2e`; its tree equals final reviewed
   `98455546`. Both final independent reviews have zero remaining findings.
 
-### P5 prerequisite — neutral complete OCF admission (in implementation)
+### P5 prerequisite — neutral complete OCF admission (verified, PR #710)
 
 - Begun from verified #708 and rebased onto verified #709 `56d1ad21` without
   changing the 54-file selected-source freeze. ADR-0199 selects optional Complete
@@ -917,10 +917,20 @@ or mark this goal complete while a required native gate remains outstanding.
   historical. Standards review reports 0; Spec found a P2 same-version source
   replacement gap in the artifact gate. Real RED exposes 36 wrongly accepted
   replacements; the corrected 12-test suite pins reviewed registry identities
-  and both locks. Actual corrected cohort reruns, final reviews and fresh
-  native Avro/Parquet regression remain pending. The
+  and both locks. Corrected 977e8738 actual cohort reruns pass 46/52/62 leaf
+  and 61/62 consumer artifacts; independent Spec recheck confirms P2 resolved.
+  Final publication documentation review remains pending. The
   typed public failure keeps its original cause and guards together; raw Arrow
   aliases require the success or failure token plus caller container owners.
 - Domain raw checks and fixture provenance stay in the excluded consumer.
   This enables no Iceberg declaration, official metadata normalization/provider,
   held-member authority or row capability; P5/P6 and P7/P8 remain required.
+
+- Fresh 977e8738 native Avro Preview/all fields, 3/6/−6, real long-Query
+  cancel/recovery, write refusal, actual Block stored/decompressed Bytes, source
+  mutation/retained Header/Open Latest pass. Parquet Preview/count6,000 and
+  actual Plan/Profile pass. Retained Runs remain readable after File close;
+  same-PID source FDs all reach zero before observed Quit/reaping. The
+  [scoped acceptance](research/complete-ocf-admission-acceptance-20261023.md)
+  binds exact source/build/fixture/binary identities and explicitly excludes
+  native Complete/provider/table-row adoption from this regression.
