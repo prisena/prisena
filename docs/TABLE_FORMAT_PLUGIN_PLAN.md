@@ -1012,7 +1012,7 @@ or mark this goal complete while a required native gate remains outstanding.
   `04990efb0a1a1beb04dd33ed06d790d485a7f4ab`; its tree equals final reviewed
   `6447de48`. Both final review axes report0 remaining findings.
 
-### P4d-2d — retain the original Session bill through cleanup (in verification)
+### P4d-2d — retain the original Session bill through cleanup (verified, PR #713)
 
 - Begin from verified merged04990efb (#712). ADR-0203 adds optional covered
   Session publication and adopts it in native Delta's existing metadata-only
@@ -1035,8 +1035,21 @@ or mark this goal complete while a required native gate remains outstanding.
   Open refuses until then and succeeds afterwards in the same epoch. The
   consumed-payment cancellation test separately proves rollback cannot be reused
   and original global credit remains until actual S/token cleanup.
-- Full automated matrix, fresh paired native acceptance and formal independent
-  Standards/Spec publication review remain pending. This slice changes no
-  dependency/lock/wire/permission/capability or numeric production ceiling.
-  Table Preview accounting, complete metadata/DV/provider/normalizer admission,
-  production P/W profiles, Delta rows, Iceberg and P7/P8 remain required.
+- At9e4e0c38 workspace1,494/24 ignored, SDK129 unified, strict/full Worker22
+  selections/Host/wire/registration/fmt/diff, frontend2,395/build/selection/
+  inventories/marks and official provider60/31+bothstrict/source/cohort pass.
+  All9 source bytes match the reused own-normal provider check worktree. Real
+  seven Parquet spawned cases plus Delta checkpoint pass on the exact bundle.
+  Initial formal Standards and Spec each report0; final publication reviews
+  are recorded on the PR.
+- Fresh native verifies Delta old captured Bytes after a temporary latest-JSON
+  corruption, failed fresh Open without V8 fallback, restored new V9/sidecar
+  Bytes, ORC/Avro Preview+SQL, write refusal, Parquet6,000/cancel/recovery and
+  Plan/Profile. Old/new Delta Session FD8→4→0 is independent; retained Runs
+  remain readable after File close, then same-PID sourceFDs all reach0 before
+  Quit/reaping. [The scoped acceptance](research/covered-session-admission-acceptance-20261023.md)
+  binds exact source/build/content/restoration evidence and limitations.
+- No dependency/lock/wire/permission/capability or numeric production ceiling
+  changes. Table Preview accounting, complete metadata/DV/provider/normalizer
+  admission, production P/W profiles, Delta rows, Iceberg and P7/P8 remain
+  required; this lifetime prerequisite does not complete them.

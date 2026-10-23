@@ -1,7 +1,9 @@
 # ADR-0203: Retain original Session admission through source cleanup
 
 - **Date:** 2026-10-23
-- **Status:** Proposed; implementation, resource and native verification are separate gates.
+- **Status:** Accepted for optional covered Session retention and current native
+  Delta metadata; scoped implementation/resource/native evidence is in the
+  [report](../research/covered-session-admission-acceptance-20261023.md).
 - **Scope:** Opt-in SDK covered Session publication and current metadata-only
   Delta retention; no row provider, Preview class or production ceiling change.
 - **Related:** ADR-0189, ADR-0200, ADR-0201 and ADR-0202 remain intact.
