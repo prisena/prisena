@@ -1,0 +1,37 @@
+[
+  {
+    "path": "fixed.deflate",
+    "sha256": "ede3fd900541fb2c0bf16de5331437ed79240ce42a2006b826f61c00f2b1c16c",
+    "stored": 1651,
+    "decoded": 210000,
+    "decoded_sha256": "847aacf29b17869622bdea53217962d388f450fbff4cda4fdf81597e0f6136e8",
+    "generator": "trusted Python zlib 1.2.11",
+    "writer_authority": false
+  },
+  {
+    "path": "dynamic.deflate",
+    "sha256": "c7bd611f0ec1a38a92c43c97a821e1507850aead78e063f0f0ad27ceefde9e69",
+    "stored": 2358,
+    "decoded": 524288,
+    "decoded_sha256": "33bc8aab40703678c3ebe94d2dd8f2afff285dd901f9234e841e4679f8204fd5",
+    "generator": "trusted Python zlib 1.2.11",
+    "writer_authority": false
+  },
+  {
+    "path": "stored.deflate",
+    "sha256": "d2f1990cea30e9439eca443bdaca14046f7802d59657d1c194b5e0012ffd952c",
+    "stored": 131092,
+    "decoded": 131072,
+    "decoded_sha256": "59f410ae5e17962412e2aed4f815918f634932f2abf084f00bb638c4db017850",
+    "generator": "trusted Python zlib 1.2.11",
+    "writer_authority": false
+  },
+  {
+    "path": "many-empty.deflate",
+    "sha256": "cde840f7ec58052b4582d22e97e9a1d8fcc296f62a99a1dd303e8995a3654277",
+    "stored": 5002,
+    "decoded": 0,
+    "generator": "hand-built 1000 empty nonfinal stored blocks plus fixed empty final block",
+    "writer_authority": false
+  }
+]

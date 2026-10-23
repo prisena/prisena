@@ -13,6 +13,9 @@ mod capture;
 mod reader;
 mod schema;
 
+#[cfg(feature = "complete-records")]
+pub mod complete;
+
 use allocation::reserve_one;
 // Keep the concrete declaration names so mechanical extraction also preserves
 // their existing derived Debug text. The shared public vocabulary is Ocf*.

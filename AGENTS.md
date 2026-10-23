@@ -102,6 +102,10 @@ build contracts; consult the ledger when reviewing that migration.
   changing capture/schema/checked records. Avro retains its public compatibility
   surface and native authority. Run the neutral feature matrix and existing
   Avro/source/Worker gates; framing capture is not complete datum admission.
+  The optional Complete path (ADR-0199) additionally needs its exact source/
+  artifact/backend cohort and requested-Layout gates. Read the same leaf guide;
+  Complete tokens or owning failures must cover every raw Arrow alias. It grants
+  no official Iceberg normalization, source or native row authority.
 - **Checked readers:** ADR-0186 and ADR-0187 select inventoried snapshots of
   `orc-rust` and `arrow-avro` through root Cargo patches. Preserve their complete
   source inventories, exact patches and upstream manifests/licenses; run

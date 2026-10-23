@@ -4513,6 +4513,7 @@ dependencies = [
  "arrow-array",
  "arrow-avro",
  "arrow-schema",
+ "flate2",
  "prisena-json",
  "serde_json",
 ]

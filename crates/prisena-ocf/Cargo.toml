@@ -9,6 +9,8 @@ publish = false
 
 [features]
 default = []
+complete-records = ["checked-records"]
+complete-native-deflate = ["complete-records", "deflate", "dep:flate2"]
 checked-records = ["dep:arrow-avro", "dep:arrow-array", "dep:arrow-schema"]
 deflate = ["checked-records", "arrow-avro/deflate"]
 snappy = ["checked-records", "arrow-avro/snappy"]
@@ -22,3 +24,6 @@ serde_json = "1"
 arrow-avro = { version = "=59.3.0", default-features = false, optional = true }
 arrow-array = { version = "=59.3.0", optional = true }
 arrow-schema = { version = "=59.3.0", optional = true }
+
+# ADR0199: this optional exact edge selects the audited native backend.
+flate2 = { version = "=1.1.9", default-features = false, features = ["zlib-rs"], optional = true }

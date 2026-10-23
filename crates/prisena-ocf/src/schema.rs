@@ -1,4 +1,6 @@
+use crate::capture::{CaptureAdmission, SchemaInput};
 use crate::{AvroOpenBudget, reserve_one};
+use prisena_json::JsonStats;
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem::size_of;
@@ -45,7 +47,7 @@ fn preflight(
     text: &str,
     budget: &AvroOpenBudget,
     checkpoint: &mut dyn FnMut() -> Result<(), String>,
-) -> Result<(), String> {
+) -> Result<JsonStats, String> {
     let nodes = budget.max_schema_nodes.saturating_mul(16);
     let limits = prisena_json::JsonLimits {
         max_input_bytes: budget.max_header_bytes,
@@ -58,30 +60,57 @@ fn preflight(
         max_number_bytes: budget.max_string_bytes,
         max_work_steps: budget.max_header_bytes.saturating_mul(64),
     };
-    prisena_json::preflight(text.as_bytes(), &limits, checkpoint)
-        .map(|_| ())
-        .map_err(|error| match error {
-            prisena_json::JsonError::Interrupted(reason) => reason,
-            error => format!("Avro schema {error}"),
-        })
+    prisena_json::preflight(text.as_bytes(), &limits, checkpoint).map_err(|error| match error {
+        prisena_json::JsonError::Interrupted(reason) => reason,
+        error => format!("Avro schema {error}"),
+    })
 }
 
-pub(crate) fn capture(
-    text: &str,
+pub(crate) fn capture_admitted<C: CaptureAdmission>(
+    input: SchemaInput<'_>,
     budget: &AvroOpenBudget,
-    checkpoint: &mut dyn FnMut() -> Result<(), String>,
-) -> Result<Vec<AvroSchemaNode>, String> {
-    preflight(text, budget, checkpoint)?;
-    let value: Value =
-        serde_json::from_str(text).map_err(|e| format!("Invalid Avro writer-schema JSON: {e}"))?;
+    control: &mut C,
+) -> Result<(Vec<AvroSchemaNode>, C::SchemaPermit), String> {
+    let text = input.writer_schema;
+    let stats = preflight(text, budget, &mut || control.checkpoint())?;
+    let permit = control.before_schema(input, stats, budget)?;
+    #[cfg(all(test, feature = "complete-records"))]
+    instrumentation::tree_entry();
+    let value: Value = serde_json::from_str(text)
+        .map_err(|error| format!("Invalid Avro writer-schema JSON: {error}"))?;
+    let mut checkpoint = || control.checkpoint();
+    #[cfg(all(test, feature = "complete-records"))]
+    instrumentation::graph_entry();
     let mut capture = SchemaCapture {
         nodes: Vec::new(),
         named: BTreeMap::new(),
         budget,
-        checkpoint,
+        checkpoint: &mut checkpoint,
     };
     capture.visit(&value, None, "Writer Schema", "$", "", 1)?;
-    Ok(capture.nodes)
+    Ok((capture.nodes, permit))
+}
+
+#[cfg(all(test, feature = "complete-records"))]
+pub(crate) mod instrumentation {
+    use std::cell::Cell;
+    thread_local! {
+        static TREE:Cell<usize>=const{Cell::new(0)};
+        static GRAPH:Cell<usize>=const{Cell::new(0)};
+    }
+    pub(super) fn tree_entry() {
+        TREE.with(|count| count.set(count.get() + 1));
+    }
+    pub(super) fn graph_entry() {
+        GRAPH.with(|count| count.set(count.get() + 1));
+    }
+    pub(crate) fn reset() {
+        TREE.with(|count| count.set(0));
+        GRAPH.with(|count| count.set(0));
+    }
+    pub(crate) fn entries() -> (usize, usize) {
+        (TREE.with(Cell::get), GRAPH.with(Cell::get))
+    }
 }
 
 struct SchemaCapture<'a> {

@@ -1,0 +1,23 @@
+[package]
+name = "ocf-complete-consumer-checks"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+
+[workspace]
+
+[features]
+default = []
+native-deflate = ["prisena-ocf/complete-native-deflate"]
+
+[dependencies]
+prisena-ocf = { path = "../../crates/prisena-ocf", features = ["complete-records"] }
+arrow-array = "=59.3.0"
+arrow-schema = "=59.3.0"
+
+[dev-dependencies]
+prisena-avro = { path = "../../crates/prisena-avro" }
+
+[patch.crates-io]
+arrow-avro = { path = "../../third_party/arrow-avro" }

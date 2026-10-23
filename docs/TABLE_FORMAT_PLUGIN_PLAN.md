@@ -878,7 +878,7 @@ or mark this goal complete while a required native gate remains outstanding.
   original assertions remain unchanged. Initial Standards review found 0 issues;
   Spec required u64 class/total overflow coverage. Two actual passing additions
   close that gap without changing production code; final review has no remaining
-  Spec finding. Final documentation review remains pending.
+  Spec finding. Both final independent review axes report 0 remaining findings.
 - Fresh native source `c961ec82` passes Delta V9/CP8/sidecar/Bytes and Parquet
   Preview 0–49 of 6,000, Query 6,000, four plan phases and 255 Profile observations,
   retained Run after File close and same-process FD/quit cleanup. [The scoped report](research/funded-table-member-reads-acceptance-20261023.md)
@@ -888,3 +888,32 @@ or mark this goal complete while a required native gate remains outstanding.
   source activity/queued-task drain/final fence, native context/provider and
   metadata/DV constructors remain later required work. No row capability,
   dependency/lock/wire/permission or production ceiling changes here.
+
+
+- P4d-2a merged in [#709](https://github.com/prisena/prisena/pull/709) as
+  `56d1ad21deaad148e750a6d2a3140c7b86464e2e`; its tree equals final reviewed
+  `98455546`. Both final independent reviews have zero remaining findings.
+
+### P5 prerequisite — neutral complete OCF admission (in implementation)
+
+- Begun from verified #708 and rebased onto verified #709 `56d1ad21` without
+  changing the 54-file selected-source freeze. ADR-0199 selects optional Complete
+  records on the existing shared OCF/checked reader, one current original ledger,
+  an explicit acyclic nullable family, all-column EOF and owning failures.
+  Native Deflate is separately gated by exact source/backend/build identity;
+  default light and current Avro behavior stay unchanged.
+- Actual selected-source ten-mode unit/strict matrix passes: light/checked/each
+  legacy codec 3 tests, Complete null 30 and native/all 33. Exact actual artifact
+  cohorts accept leaf null/native/all 46/52/62 and independent consumer 61/62.
+  Consumer units 5/6, full-OCF requested-Layout cases 25/32 plus 5 borrowed raw
+  checks and 2 positive controls in each mode pass, with source pre/post equality.
+  Original source traces match in all three modes (199 inspect comparisons;
+  checked/all add 124 reader comparisons); legacy Avro 20 passes. Frozen
+  prototype evidence stays distinct from these real selected Cargo builds.
+- Rebased workspace/Worker, independent normal-target checked-reader harness,
+  final reviews and fresh native Avro/Parquet regression remain pending. The
+  typed public failure keeps its original cause and guards together; raw Arrow
+  aliases require the success or failure token plus caller container owners.
+- Domain raw checks and fixture provenance stay in the excluded consumer.
+  This enables no Iceberg declaration, official metadata normalization/provider,
+  held-member authority or row capability; P5/P6 and P7/P8 remain required.
