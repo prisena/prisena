@@ -860,7 +860,7 @@ or mark this goal complete while a required native gate remains outstanding.
   `0e9cc836ce05c0b8a00ad4b9bfeaebf1c96fd898`; its tree equals final reviewed
   `8f5c1d56`. Native/source evidence remains bound to the recorded tested source.
 
-### P4d-2a — funded classified held-member reads (source verified)
+### P4d-2a — funded classified held-member reads (verified, PR #709)
 
 - Begin from verified #708. ADR-0200 records optional current-Query P/W-funded
   Metadata/Data delivery on the existing held-descriptor loop. One original
@@ -869,11 +869,21 @@ or mark this goal complete while a required native gate remains outstanding.
 - The scope only stores original input identity and borrows the covered input
   and current Job per read. It does not loan bare Open metadata/FD beyond their
   original owner, retain an Open deadline, reopen a path or mint another budget.
-- Seventeen meaningful new unit cases and all 99 SDK tests, strict SDK Clippy,
-  format and diff checks pass. Actual RED tests exposed a first-I/O-error masking
-  bug; Query completion now preserves it while still running post-read gates.
-  Legacy precedence and original assertions remain unchanged. Full workspace,
-  affected native acceptance and independent final review remain pending.
+- Nineteen new cases and all 101 standalone SDK tests pass; the workspace
+  feature graph runs 103 SDK tests. Whole workspace: 1,467 passed / 24 ignored,
+  strict Clippy and source/cohort gates pass; official provider 60/31 and both
+  strict modes pass on the identical source in its reused normal target.
+- Actual RED tests exposed a first-I/O-error masking bug; Query completion now
+  preserves it while still running post-read gates. Legacy precedence and
+  original assertions remain unchanged. Initial Standards review found 0 issues;
+  Spec required u64 class/total overflow coverage. Two actual passing additions
+  close that gap without changing production code; final review has no remaining
+  Spec finding. Final documentation review remains pending.
+- Fresh native source `c961ec82` passes Delta V9/CP8/sidecar/Bytes and Parquet
+  Preview 0–49 of 6,000, Query 6,000, four plan phases and 255 Profile observations,
+  retained Run after File close and same-process FD/quit cleanup. [The scoped report](research/funded-table-member-reads-acceptance-20261023.md)
+  binds exact source/build/input/observations and excludes native funded-table
+  adoption from this existing-caller regression.
 - Actual Job/source/expiry end-to-end, Query-funded namespace verification,
   source activity/queued-task drain/final fence, native context/provider and
   metadata/DV constructors remain later required work. No row capability,

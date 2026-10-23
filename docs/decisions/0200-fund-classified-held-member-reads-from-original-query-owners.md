@@ -1,8 +1,8 @@
 # ADR-0200: Fund classified held-member reads from original Query owners
 
 - **Date:** 2026-10-23
-- **Status:** Proposed; source, workspace and native regression acceptance are
-  tracked in the table plan.
+- **Status:** Accepted; scoped source/native evidence is recorded in
+  [the acceptance report](../research/funded-table-member-reads-acceptance-20261023.md).
 - **Scope:** Optional SDK table-member reads. Production table providers, planning
   policy and source/activity publication fences remain separate required work.
 - **Related:** ADR-0189, ADR-0195 and ADR-0198 retain their accepted bodies.
