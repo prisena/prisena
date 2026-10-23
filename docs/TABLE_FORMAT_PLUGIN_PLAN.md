@@ -1090,6 +1090,34 @@ or mark this goal complete while a required native gate remains outstanding.
   complete metadata/DV/provider admission, Delta rows, Iceberg and P7/P8 remain.
 
 
+### P4d-3b — gated Delta active-data source closure (in verification)
+
+- Begin from verified merged #714 `b6f56ed8`. One metadata Open body gains an
+  internal strict NoDV source-candidate policy. Existing generated factory and
+  private request remain metadata-only; explicit native `test-support` tests
+  select strict behavior without new row capabilities or product selection.
+- Allocation-free leaf classification declines known unsupported semantics
+  before data acquisition. Strict binding holds only current active Adds in
+  the same joint128-member/133-descriptor profile as hint/selected metadata.
+  All prefix source/size/budget/cancel errors abort Open with original cause;
+  shallow exact-storage payment/audit and covered publication stay original.
+- Strict fixed-V revision includes recipe/Add identities and required held
+  witnesses; hint/future commits do not retarget it. No data bytes, physical
+  schema/rows, official provider/normalization or partition transform is admitted.
+- Early independent source review found P2 role aliasing on macOS: lexical
+  spelling alone permits case/hardlink aliases of metadata as data. The source
+  fix adds pre-open reserved-directory case checks plus held metadata/hint
+  device/inode separation; data/data hardlinks are not deduplicated. Seven real
+  submitted regression cases supplement the original16 tests. Genuine RED,
+  compiled/feature/strict/full gates, formal review and fresh native regression
+  remain required; no unexecuted source test is recorded as passing.
+- Strict factory tests are in-process. Prior confined member-open mechanism
+  and normal spawned/native metadata regression are separate; actual strict
+  confined row composition is a later activation gate. Complete provider/
+  metadata/DV/physical/Preview profiles, Delta Preview/SQL, Iceberg and P7/P8
+  remain required.
+
+
 ### P4e-1 — official typed reconciled seed (main-based source verified)
 
 - ADR-0207 accepts one focused import inside the inventoried excluded core. It
