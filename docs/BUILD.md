@@ -150,7 +150,8 @@ fresh verification on 7f647ac4. On actual merged parent 60a5a67c, the new-parent
 22-test suite (zero ignored), strict checks, source/cohort, nine verifier refusal
 cases, 16-source format and actual host metadata/artifact proof all pass. All
 five gate records preserve equal 588-entry source pre/post snapshots and prove
-46 exact engine units/features. Independent review and publication remain pending.
+46 exact engine units/features. Independent Standards and Spec reviews at
+04232785 each report 0 actionable findings. PR #717 publication remains pending.
 The [normalization proof](research/iceberg-checked-normalization-proof-20261024.md)
 records this status. Complete OCF bridging, production constructor/source/task
 admission, physical/delete readers and native plugin adoption remain separate.

@@ -34,7 +34,10 @@ the same 583 source files plus root/SDK/toolchain guards. The commands use pinne
 flags or cache override. Records and logs are under
 `/tmp/prisena-iceberg-normalization-main/`. The binary-pair check is an unchanged
 process observation, not adoption of pending runtime code. Independent
-Standards/Spec review and publication remain pending. A later documentation-only
+Standards and Spec reviews of exact head
+042327856e7c0ea9ae716dccedeb04298a4c4b72 each report 0 actionable findings.
+[#717](https://github.com/prisena/prisena/pull/717) publication remains pending.
+A later documentation-only
 commit does not change tested code head 7f647ac4. The source guide owns commands
 and immutable archive arguments.
 

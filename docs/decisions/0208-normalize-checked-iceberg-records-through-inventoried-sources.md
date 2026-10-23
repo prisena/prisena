@@ -15,7 +15,8 @@
 > all 583 source files/modes equal historical 4dc795c0. Fresh 22 tests (zero
 > ignored), strict, source/cohort/refusal/format and actual host metadata/artifact
 > gates pass at code head 7f647ac4 on this actual parent, with all five 588-entry
-> source pre/post snapshots equal. Independent review and publication remain
+> source pre/post snapshots equal. Independent Standards and Spec reviews at
+> 04232785 each report 0 actionable findings; PR #717 publication remains
 > pending. Related runtime/source-closure and actual-context work remains
 > separate and is neither adopted nor required by
 > this independent source mechanism. Complete OCF bridging, application dependency

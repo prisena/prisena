@@ -1157,7 +1157,8 @@ or mark this goal complete while a required native gate remains outstanding.
   parent, fresh 22 tests (zero ignored), strict, source/cohort/nine refusal cases,
   16-source format and actual host metadata/artifact gates pass. All five gate
   records preserve equal 588-entry source pre/post; actual artifacts prove
-  46 exact engine units/features. Independent review/publication remain pending.
+  46 exact engine units/features. Independent Standards and Spec reviews at
+  04232785 each report 0 remaining findings. PR #717 publication remains pending.
 - [The source-bound record](research/iceberg-checked-normalization-proof-20261024.md)
   retains exact identities and failed attempts. Complete OCF-to-Value bridging,
   original P constructor/alias/error ownership, actual asynchronous metadata/
