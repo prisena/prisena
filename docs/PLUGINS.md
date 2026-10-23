@@ -640,8 +640,21 @@ JoinSet/stream/tracer and global scheduler/thread bookkeeping remains the engine
 runtime responsibility, outside this source/RSS account. Source/Arrow/error
 payloads still require real covering leases. Pool registration and admission
 errors have existing framework bootstrap costs; a refused admission does not
-mean zero global allocations. This primitive adds no held-member read authority,
+mean zero global allocations. The funding primitive adds no held-member read authority,
 classified I/O, checked metadata/DV engine or native Delta/Iceberg rows.
+
+The optional `local_table::query_reads` primitive
+([ADR-0200](decisions/0200-fund-classified-held-member-reads-from-original-query-owners.md))
+uses that same original P/W through one shared held-descriptor loop. It borrows
+the original covered input and current Job per read; the scope stores input
+identity, not naked input ownership or an Open Job/deadline. Metadata/Data/total
+requested/delivered counters are shared across view clones, separately from
+last-alias buffer/error memory. Planning accepts Metadata; an actual execution
+view also requires W from the same original P. Callback storage/error controls
+are prepaid before construction, and returned Bytes retain their original lease.
+This supplies no full Session/source binding, namespace verification/activity
+fence or funded native table-provider adoption. Those remain required in
+[the table plan](TABLE_FORMAT_PLUGIN_PLAN.md).
 
 The shared executor uses the leaf's preparation/drain interface: preparation
 returns a `PlannedRun` holding the actual root and the first three plan
@@ -2966,7 +2979,6 @@ reply remains eligible. Begin establishes the renewal timestamp before it
 acknowledges the generation, so the next lease renewal waits 10 seconds. Off or a
 generation change cancels pending delivery. Expiry leaves proof unavailable and
 never fences the Worker, alters Job results or manufactures aligned records.
-
 
 The revision check, acknowledged receiver park, tail drain and gate change are
 one protected Host transition. A stale Off refresh cannot stop a newer generation.

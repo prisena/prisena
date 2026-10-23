@@ -229,6 +229,11 @@ impl QueryPlanningOwner {
     }
 }
 impl QueryWorkingOwner {
+    /// Resource identity alone does not identify an original planning payment.
+    /// Kept private so source views cannot combine two independently admitted P's.
+    pub(crate) fn shares_planning(&self, planning: &QueryPlanningOwner) -> bool {
+        Arc::ptr_eq(&self.0.planning.0, &planning.0)
+    }
     #[cfg(test)]
     pub(crate) fn admit(
         planning: &QueryPlanningOwner,

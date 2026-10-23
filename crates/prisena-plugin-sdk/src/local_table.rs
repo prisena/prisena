@@ -23,11 +23,116 @@ use prisena_format_worker_runtime::{
 use crate::local_source::LocalSource;
 use crate::plugin_support::source_access_failure;
 
+#[path = "table_member_reads.rs"]
+pub mod query_reads;
+
 pub const TABLE_READ_QUANTUM: usize = 64 * 1024;
 const LISTING_TEMPORARY_DESCRIPTORS: usize = 4;
 const MEMBER_OPEN_DESCRIPTORS: usize = 2;
 static NEXT_INPUT: AtomicU64 = AtomicU64::new(1);
 type Check<'a> = &'a mut dyn FnMut() -> Result<(), AdapterFailure>;
+
+#[derive(Clone, Copy)]
+enum ReadFailure {
+    Range,
+    Allocation,
+    Read,
+    Changed,
+}
+#[derive(Clone, Copy)]
+enum ReadPhase {
+    Attempt,
+    Completion,
+}
+/// The held-FD algorithm stays here; only its accounting and current gates vary.
+trait ReadPolicy {
+    type Error;
+    type Permit: Send + 'static;
+    type Ticket;
+    fn failure(&mut self, failure: ReadFailure) -> Self::Error;
+    fn source_failure(&mut self, failure: AdapterFailure) -> Self::Error;
+    fn io_failure(&mut self, _: std::io::Error) -> Self::Error {
+        self.failure(ReadFailure::Read)
+    }
+    fn check(
+        &mut self,
+        input: &FrozenTableInput,
+        index: usize,
+        phase: ReadPhase,
+    ) -> Result<(), Self::Error>;
+    fn reserve(&mut self, length: usize) -> Result<Self::Permit, Self::Error>;
+    fn capacity(&mut self, _: usize, _: usize) -> Result<(), Self::Error> {
+        Ok(())
+    }
+    fn charge(&mut self, requested: u64) -> Result<Self::Ticket, Self::Error>;
+    fn settle(&mut self, ticket: Self::Ticket, delivered: u64) -> Result<(), Self::Error>;
+    fn complete(
+        &mut self,
+        input: &FrozenTableInput,
+        index: usize,
+        result: std::io::Result<usize>,
+    ) -> Result<usize, Self::Error> {
+        // Preserve the original CaptureRuntime wrapper's post-gate/error order.
+        self.check(input, index, ReadPhase::Completion)?;
+        result.map_err(|error| self.io_failure(error))
+    }
+    fn read(
+        &mut self,
+        reader: &mut crate::local_source::LocalSourceReader,
+        output: &mut [u8],
+    ) -> std::io::Result<usize> {
+        reader.read(output)
+    }
+}
+
+struct CaptureReadPolicy<'a, 'check> {
+    runtime: &'a CaptureRuntime,
+    check: Check<'check>,
+}
+impl ReadPolicy for CaptureReadPolicy<'_, '_> {
+    type Error = AdapterFailure;
+    type Permit = CaptureReservation;
+    type Ticket = u64;
+    fn failure(&mut self, kind: ReadFailure) -> AdapterFailure {
+        failure(match kind {
+            ReadFailure::Range => "invalidReadRange",
+            ReadFailure::Allocation => "tableInputAllocation",
+            ReadFailure::Read => "sourceReadFailed",
+            ReadFailure::Changed => "sourceChanged",
+        })
+    }
+    fn source_failure(&mut self, failure: AdapterFailure) -> AdapterFailure {
+        failure
+    }
+    fn check(
+        &mut self,
+        input: &FrozenTableInput,
+        index: usize,
+        _: ReadPhase,
+    ) -> Result<(), AdapterFailure> {
+        self.runtime.check_live().map_err(capture_failure)?;
+        input.verify_member(index, self.check)
+    }
+    fn reserve(&mut self, length: usize) -> Result<CaptureReservation, AdapterFailure> {
+        self.runtime
+            .reserve(ResourceDelta::default().working_bytes(
+                (length + size_of::<ReadBuffer<CaptureReservation>>() + 2 * size_of::<usize>())
+                    as u64,
+            ))
+            .map_err(capture_failure)
+    }
+    fn charge(&mut self, requested: u64) -> Result<u64, AdapterFailure> {
+        self.runtime
+            .charge_metadata_source_read(requested)
+            .map_err(capture_failure)?;
+        Ok(requested)
+    }
+    fn settle(&mut self, requested: u64, delivered: u64) -> Result<(), AdapterFailure> {
+        self.runtime
+            .finish_metadata_source_read(requested, delivered)
+            .map_err(capture_failure)
+    }
+}
 
 /// Format policy may narrow these ceilings; common source/working/retained
 /// limits are additionally enforced by the supplied CaptureRuntime.
@@ -703,55 +808,48 @@ impl FrozenTableInput {
         runtime: &CaptureRuntime,
         check: Check<'_>,
     ) -> Result<Bytes, AdapterFailure> {
-        let index = self.index(id)?;
+        self.read_scoped(id, range, limit, &mut CaptureReadPolicy { runtime, check })
+    }
+    fn read_scoped<P: ReadPolicy>(
+        &self,
+        id: TableMemberId,
+        range: Range<u64>,
+        limit: usize,
+        policy: &mut P,
+    ) -> Result<Bytes, P::Error> {
+        let index = self.index(id).map_err(|e| policy.source_failure(e))?;
         let length = range
             .end
             .checked_sub(range.start)
             .filter(|_| range.end <= self.members[index].witness.length)
             .and_then(|length| usize::try_from(length).ok())
             .filter(|length| *length <= limit)
-            .ok_or_else(|| failure("invalidReadRange"))?;
-        runtime.check_live().map_err(capture_failure)?;
-        self.verify_member(index, check)?;
-        let reservation =
-            runtime
-                .reserve(ResourceDelta::default().working_bytes(
-                    (length + size_of::<ReadBuffer>() + 2 * size_of::<usize>()) as u64,
-                ))
-                .map_err(capture_failure)?;
+            .ok_or_else(|| policy.failure(ReadFailure::Range))?;
+        policy.check(self, index, ReadPhase::Attempt)?;
+        let reservation = policy.reserve(length)?;
         let mut buffer = Vec::new();
         buffer
             .try_reserve_exact(length)
-            .map_err(|_| failure("tableInputAllocation"))?;
+            .map_err(|_| policy.failure(ReadFailure::Allocation))?;
+        policy.capacity(length, buffer.capacity())?;
         buffer.resize(length, 0);
         let mut reader = self.members[index].source.reader();
         std::io::Seek::seek(&mut reader, std::io::SeekFrom::Start(range.start))
-            .map_err(|_| failure("sourceReadFailed"))?;
+            .map_err(|e| policy.io_failure(e))?;
         let mut at = 0;
         while at < length {
-            runtime.check_live().map_err(capture_failure)?;
-            self.verify_member(index, check)?;
+            policy.check(self, index, ReadPhase::Attempt)?;
             let requested = (length - at).min(TABLE_READ_QUANTUM);
-            runtime
-                .charge_metadata_source_read(requested as u64)
-                .map_err(capture_failure)?;
-            let result = reader.read(&mut buffer[at..at + requested]);
-            runtime
-                .finish_metadata_source_read(
-                    requested as u64,
-                    result.as_ref().copied().unwrap_or(0) as u64,
-                )
-                .map_err(capture_failure)?;
-            runtime.check_live().map_err(capture_failure)?;
-            self.verify_member(index, check)?;
-            let delivered = result.map_err(|_| failure("sourceReadFailed"))?;
+            let ticket = policy.charge(requested as u64)?;
+            let result = policy.read(&mut reader, &mut buffer[at..at + requested]);
+            policy.settle(ticket, result.as_ref().copied().unwrap_or(0) as u64)?;
+            let delivered = policy.complete(self, index, result)?;
             if delivered == 0 {
-                return Err(failure("sourceChanged"));
+                return Err(policy.failure(ReadFailure::Changed));
             }
             at += delivered;
         }
-        runtime.check_live().map_err(capture_failure)?;
-        self.verify_member(index, check)?;
+        policy.check(self, index, ReadPhase::Completion)?;
         Ok(Bytes::from_owner(ReadBuffer {
             buffer,
             _reservation: reservation,
@@ -791,11 +889,11 @@ impl FrozenTableInput {
         audit
     }
 }
-struct ReadBuffer {
+struct ReadBuffer<P> {
     buffer: Vec<u8>,
-    _reservation: CaptureReservation,
+    _reservation: P,
 }
-impl AsRef<[u8]> for ReadBuffer {
+impl<P> AsRef<[u8]> for ReadBuffer<P> {
     fn as_ref(&self) -> &[u8] {
         &self.buffer
     }
