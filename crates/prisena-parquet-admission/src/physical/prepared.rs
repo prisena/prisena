@@ -207,10 +207,15 @@ fn prepare_metadata<C: PhysicalControl>(
     if location.source_length > limits.max_file_bytes as u64 {
         return Err(PhysicalError::Limit("captured member bytes"));
     }
-    if location.footer_start < 4
-        || location.footer_start.checked_add(bytes.len() as u64)
-            != location.source_length.checked_sub(8)
-    {
+    let file_footer_end = location
+        .source_length
+        .checked_sub(8)
+        .ok_or(PhysicalError::Invalid("footer interval"))?;
+    let captured_footer_end = location
+        .footer_start
+        .checked_add(bytes.len() as u64)
+        .ok_or(PhysicalError::Invalid("footer interval"))?;
+    if location.footer_start < 4 || captured_footer_end != file_footer_end {
         return Err(PhysicalError::Invalid("footer interval"));
     }
     if bytes.is_empty() {

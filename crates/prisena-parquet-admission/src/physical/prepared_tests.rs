@@ -526,3 +526,37 @@ fn detached_footer_geometry_refuses_before_collecting_or_materializing() {
         assert_eq!(control.held.get(), 0);
     }
 }
+
+#[test]
+fn detached_footer_geometry_rejects_checked_arithmetic_failures_before_work() {
+    let source = one_chunk_source("x");
+    let tail = source.len() - 8;
+    let length = u32::from_le_bytes(source[tail..tail + 4].try_into().unwrap()) as usize;
+    let footer = &source[tail - length..tail];
+    let limits = PhysicalLimits::default();
+    for location in [
+        FooterLocation {
+            source_length: 7,
+            footer_start: u64::MAX,
+        },
+        FooterLocation {
+            source_length: 16,
+            footer_start: u64::MAX,
+        },
+        FooterLocation {
+            source_length: 7,
+            footer_start: 4,
+        },
+    ] {
+        let mut control = generous_control();
+        let mut work = PreparationWork::new(limits.max_work_steps);
+        let error = prepare_metadata(footer, location, limits, &mut work, &mut control)
+            .err()
+            .expect("invalid footer arithmetic must refuse");
+        assert!(matches!(error, PhysicalError::Invalid("footer interval")));
+        assert_eq!(control.checkpoints, 0);
+        assert_eq!(control.reservations, 0);
+        assert_eq!(control.held.get(), 0);
+        assert_eq!(work.used, 0);
+    }
+}
