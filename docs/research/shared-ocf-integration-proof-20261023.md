@@ -29,7 +29,8 @@ The light crate reaches only JSON/framing dependencies; checked records and
 five codec passthrough features select the same inventoried synchronous Arrow
 Avro reader. Feature unification is not caller codec permission. The application
 lock adds local prisena-ocf0.1.0 and replaces Avro's JSON edge with OCF; all 661
-registry records, checksums, sources and dependency edges compare equal.
+external package records (660 registry packages and one pinned Git source),
+checksums, sources and dependency edges compare equal.
 No dependency-version, source-pin, Rust-floor, permission, plugin declaration
 or default-product change is selected.
 
