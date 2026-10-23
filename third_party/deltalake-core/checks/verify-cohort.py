@@ -25,6 +25,8 @@ CHECKED_DATA = {
     "prisena-capture", "prisena-format-plugin-contract",
     "prisena-format-worker-runtime", "prisena-model", "prisena-parquet-admission",
     "prisena-plugin-sdk", "prisena-query", "prisena-worker-diagnostics",
+    # Direct bounded-leaf/official typed-seed differential; no registry addition.
+    "prisena-delta", "prisena-json",
 )}
 FEATURE_EDGES = {
     ("hyper", "1.11.0"): {"httpdate"},
@@ -56,6 +58,19 @@ def main():
     for key in CHECKED_DATA:
         if identity(actual[key]) != identity(application[key]):
             raise ValueError(f"checked-data package differs from root source/checksum: {key}")
+    delta_leaf = ("prisena-delta", "0.1.0")
+    if actual[delta_leaf] != application[delta_leaf]:
+        raise ValueError("typed-seed Delta leaf package/source/dependencies differ from root")
+    json_leaf = ("prisena-json", "0.1.0")
+    # The root lock includes this package's serde_json dev dependency because it
+    # is a workspace test target. Here it is only a normal dependency: exactly
+    # that one dev-only edge is absent, with no registry/source change.
+    json_manifest = tomllib.loads((ROOT / "crates/prisena-json/Cargo.toml").read_text())
+    if json_manifest.get("dependencies", {}) or json_manifest.get("dev-dependencies") != {"serde_json": "1"}:
+        raise ValueError("JSON leaf dependency policy changed; revalidate the exact dev-only omission")
+    expected_json = dict(application[json_leaf])
+    if expected_json.pop("dependencies", []) != ["serde_json"] or actual[json_leaf] != expected_json:
+        raise ValueError("typed-seed JSON leaf differs beyond its exact serde_json dev-only omission")
     for key, original in baseline.items():
         selected = actual[key]
         if key == CORE:
@@ -83,6 +98,7 @@ def main():
     }:
         raise ValueError("checked-data must remain an explicitly optional proof")
     for name, expected in {
+        "prisena-delta": {"path": "../../../crates/prisena-delta", "features": ["checkpoints"]},
         "prisena-plugin-sdk": {"path": "../../../crates/prisena-plugin-sdk", "optional": True},
         "prisena-parquet-admission": {
             "path": "../../../crates/prisena-parquet-admission", "features": ["physical"], "optional": True,
@@ -93,7 +109,7 @@ def main():
     subprocess.run([sys.executable, str(P1 / "check_cohort.py")], check=True)
     registry_count = sum(key != CORE and package.get("source") is not None for key, package in baseline.items())
     print(f"Checked core proof: {registry_count} P1 registry identities unchanged; "
-          f"{len(CHECKED_DATA)} exact root checked-data identities, three fixed feature-edge additions; "
+          f"{len(CHECKED_DATA)} exact root proof identities (including Delta/JSON leaf), three fixed feature-edge additions; "
           "local core plus harness/spike; root cohort gate passes")
 
 

@@ -232,6 +232,11 @@ impl Serialize for Snapshot {
     where
         S: serde::Serializer,
     {
+        if self.reconciled_no_stats() {
+            return Err(serde::ser::Error::custom(
+                "Reconciled checked snapshots are process-local and cannot be serialized",
+            ));
+        }
         let ascending_commit_files = self
             .inner
             .log_segment()
@@ -473,6 +478,7 @@ impl<'de> Visitor<'de> for SnapshotVisitor {
         let snapshot = Snapshot {
             inner: Arc::new(snapshot),
             materialized_files: None,
+            reconciled: None,
         };
         let materialized_files = materialized_files
             // Reject legacy caches without statistics because the current contract includes them.

@@ -1369,3 +1369,6 @@ fn multi_thread_planning_cancel_joins_the_actual_started_dv_task() -> TestResult
 }
 
 mod cleanup;
+
+#[path = "typed_snapshot_tests.rs"]
+mod typed_snapshot;

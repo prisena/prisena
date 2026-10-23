@@ -44,7 +44,7 @@ use crate::{
     },
     kernel::{
         LogicalFileView, ReceiverStreamBuilder, Scan, StatsProjection, StructDataExt,
-        parse_stats_column_with_schema,
+        parse_partitions_without_stats, parse_stats_column_with_schema,
     },
 };
 
@@ -79,6 +79,7 @@ pin_project! {
         kernel_scan: Arc<KernelScan>,
 
         scan_config: DeltaScanConfig,
+        skip_stats: bool,
 
         file_selection: Option<&'a HashSet<String>>,
 
@@ -110,6 +111,7 @@ impl<'a, S> ScanFileStream<'a, S> {
             kernel_scan: scan.inner().clone(),
             stream,
             scan_config,
+            skip_stats: scan.skips_stats(),
             file_selection,
         }
     }
@@ -211,7 +213,11 @@ where
 
                 this.metrics.num_scanned += ctx.count;
 
-                let stats_projection = match StatsProjection::for_scan(this.kernel_scan.as_ref()) {
+                let stats_projection = match if *this.skip_stats {
+                    Ok(StatsProjection::none())
+                } else {
+                    StatsProjection::for_scan(this.kernel_scan.as_ref())
+                } {
                     Ok(projection) => projection,
                     Err(err) => return Poll::Ready(Some(Err(err))),
                 };
@@ -222,8 +228,11 @@ where
                 };
 
                 // Parse statistics (will skip parsing for unreferenced columns)
-                let parsed_stats =
-                    parse_stats_column_with_schema(snapshot.as_ref(), &scan_files, stats_schema)?;
+                let parsed_stats = if *this.skip_stats {
+                    parse_partitions_without_stats(snapshot.as_ref(), &scan_files)?
+                } else {
+                    parse_stats_column_with_schema(snapshot.as_ref(), &scan_files, stats_schema)?
+                };
 
                 let mut file_statistics = extract_file_statistics(
                     this.kernel_scan,

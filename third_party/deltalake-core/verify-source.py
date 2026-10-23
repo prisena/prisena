@@ -21,10 +21,20 @@ PATCHED = {
     "src/delta_datafusion/table_provider/next/mod.rs",
     "src/delta_datafusion/table_provider/next/scan/exec.rs",
     "src/delta_datafusion/table_provider/next/scan/mod.rs",
+    "src/delta_datafusion/table_provider/next/scan/plan.rs",
     "src/delta_datafusion/table_provider/next/scan/replay.rs",
     "src/delta_datafusion/table_provider/next/scan/runtime_filter.rs",
+    "src/kernel/models/actions.rs",
+    "src/kernel/snapshot/iterators.rs",
+    "src/kernel/snapshot/iterators/scan_row.rs",
+    "src/kernel/snapshot/mod.rs",
+    "src/kernel/snapshot/scan.rs",
+    "src/kernel/snapshot/serde.rs",
 }
-ADDED = {"src/delta_datafusion/read_context.rs"}
+ADDED = {
+    "src/delta_datafusion/read_context.rs",
+    "src/kernel/snapshot/reconciled.rs",
+}
 EXTRA = {"README.prisena.md", "source-inventory.json", "read-context.patch", "verify-source.py"}
 
 
