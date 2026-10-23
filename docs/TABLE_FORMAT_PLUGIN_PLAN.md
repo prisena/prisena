@@ -910,8 +910,15 @@ or mark this goal complete while a required native gate remains outstanding.
   Original source traces match in all three modes (199 inspect comparisons;
   checked/all add 124 reader comparisons); legacy Avro 20 passes. Frozen
   prototype evidence stays distinct from these real selected Cargo builds.
-- Rebased workspace/Worker, independent normal-target checked-reader harness,
-  final reviews and fresh native Avro/Parquet regression remain pending. The
+- Rebased `096873b6` passes workspace 1,467/24 ignored, strict Clippy, full
+  Worker selections, Host/wire/registration/fmt/diff gates, frontend 2,395 and
+  selected-bundle checks. The independent checked-reader own-normal-target
+  harness passes 26 and both strict modes; earlier shared-target passes stay
+  historical. Standards review reports 0; Spec found a P2 same-version source
+  replacement gap in the artifact gate. Real RED exposes 36 wrongly accepted
+  replacements; the corrected 12-test suite pins reviewed registry identities
+  and both locks. Actual corrected cohort reruns, final reviews and fresh
+  native Avro/Parquet regression remain pending. The
   typed public failure keeps its original cause and guards together; raw Arrow
   aliases require the success or failure token plus caller container owners.
 - Domain raw checks and fixture provenance stay in the excluded consumer.

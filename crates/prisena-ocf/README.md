@@ -164,7 +164,11 @@ fingerprint, then check with the same stamp/version/manifest/lock inputs.
 It never guesses the newest artifact and never runs Cargo itself. Source,
 reader inventory, accepting workspace lock, package IDs, target source paths,
 features, filenames, fresh flags and artifact/fingerprint hashes are associated
-through the real dependency fingerprint closure. OCF itself must be ordinarily
+through the real dependency fingerprint closure. Reviewed constructor packages
+also require their exact published registry identity/checksum in both root and
+accepting locks; same-version path/Git/alternate-registry replacements refuse.
+Inventoried ArrowAvro is the explicit source exception. This uses the normal
+trusted Cargo build-host/cache assumption. OCF itself must be ordinarily
 rebuilt from that stamp; reused dependency artifacts remain explicitly labeled.
 
 The direct prepass and final Arrow reader must resolve/use the same exact

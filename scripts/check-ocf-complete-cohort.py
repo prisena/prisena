@@ -15,13 +15,28 @@ from pathlib import Path
 
 PINS = {
     "arrow-avro": "59.3.0", "arrow-array": "59.3.0", "arrow-buffer": "59.3.0",
+    "arrow-data": "59.3.0", "bytes": "1.12.1",
     "arrow-schema": "59.3.0", "serde_json": "1.0.151", "serde": "1.0.229",
     "serde_core": "1.0.229", "indexmap": "2.14.0", "hashbrown": "0.17.1", "flate2": "1.1.9", "zlib-rs": "0.6.6",
 }
-SHA = {
-    "flate2": "843fba2746e448b37e26a819579957415c8cef339bf08564fe8b7ddbd959573c",
-    "zlib-rs": "b142a20ec14a91d5bc708c1dc21b080c550113d8aa77afa29635673a65dd02c5",
+# Reviewed published constructor identities from the application Cargo.lock.
+# The selected ArrowAvro source is separately inventoried, never a registry substitute.
+REGISTRY_SOURCE = "registry+https://github.com/rust-lang/crates.io-index"
+REGISTRY_CHECKSUMS = {
+    'arrow-array': '1e5f6adeffdf587d7a31db5d2266189624b526730cd3627f9ff9fedae97ad584',
+    'arrow-buffer': '097d193003ce7995d5d087089069ec2a6e0187faf5a6f8c9f38af2645d987182',
+    'arrow-data': '9ba2f832eaeca24b8f26143dba750e42ee4ab51cf7d65e701ca9607cfda9f358',
+    'arrow-schema': '10fab8d4563491417ba801fab29d205104d20d4bdf37bda6cd1cf425cff598cd',
+    'bytes': 'fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04',
+    'serde_json': 'c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14',
+    'serde': '4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba',
+    'serde_core': '67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48',
+    'indexmap': 'd466e9454f08e4a911e14806c24e16fba1b4c121d1ea474396f396069cf949d9',
+    'hashbrown': 'ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a',
+    'flate2': '843fba2746e448b37e26a819579957415c8cef339bf08564fe8b7ddbd959573c',
+    'zlib-rs': 'b142a20ec14a91d5bc708c1dc21b080c550113d8aa77afa29635673a65dd02c5',
 }
+
 AVRO_FEATURES = {"default", "deflate", "snappy", "zstd", "bzip2", "xz", "crc", "flate2", "snap"}
 JSON_FEATURES = {"default", "std", "indexmap", "preserve_order"}
 FLATE_FEATURES = {"any_impl", "any_zlib", "default", "miniz_oxide", "rust_backend", "zlib-rs"}
@@ -118,9 +133,32 @@ def edge(record: dict, name: str) -> dict:
     need(name in record["edges"], f"missing compiled {name} edge")
     return record["edges"][name]
 
+def constructor_source(package: dict, root: Path, locks: list[tuple[str, dict]]) -> dict:
+    name, version = package["name"], package["version"]
+    need(name in PINS and version == PINS[name], f"unadmitted constructor version/name: {name}")
+    if name == "arrow-avro":
+        expected_manifest = root / "third_party/arrow-avro/Cargo.toml"
+        need(Path(package["manifest_path"]).resolve() == expected_manifest, "unselected ArrowAvro constructor source")
+        source, checksum = None, None
+        expected_id = f"path+{expected_manifest.parent.as_uri()}#{version}"
+    else:
+        source, checksum = REGISTRY_SOURCE, REGISTRY_CHECKSUMS[name]
+        expected_id = f"{source}#{name}@{version}"
+    need(package.get("source") == source and package["id"] == expected_id, f"unreviewed constructor source: {name}")
+    identities = []
+    for label, lock in locks:
+        records = [p for p in lock["package"] if p["name"] == name and p["version"] == version]
+        need(len(records) == 1, f"missing/ambiguous {label} constructor lock record: {name}")
+        record = records[0]
+        need(record.get("source") == source, f"unreviewed {label} constructor lock source: {name}")
+        need(record.get("checksum") == checksum, f"unreviewed {label} constructor checksum: {name}")
+        identities.append({"lock": label, "name": name, "version": version, "source": source, "checksum": checksum})
+    return {"package_id": package["id"], "name": name, "version": version, "source": source, "checksum": checksum, "lock_records": identities}
+
 def metadata_check(metadata: dict, root: Path, native: bool) -> dict:
     packages = {p["id"]: p for p in metadata["packages"]}
     nodes = {n["id"]: n for n in metadata["resolve"]["nodes"]}
+    need(len(packages) == len(metadata["packages"]) and len(nodes) == len(metadata["resolve"]["nodes"]), "ambiguous metadata package/node identity")
     ocfs = [p for p in packages.values() if Path(p["manifest_path"]).resolve() == root / "crates/prisena-ocf/Cargo.toml"]
     need(len(ocfs) == 1, "actual metadata must resolve this selected OCF source")
     def dependency(package: dict, name: str) -> dict:
@@ -143,9 +181,22 @@ def metadata_check(metadata: dict, root: Path, native: bool) -> dict:
         final = dependency(avro, "flate2")
         need(direct["id"] == final["id"], "prepass/final reader resolve different flate2 identities")
         needed += [direct, dependency(direct, "zlib_rs")]
-    for package in needed:
-        need(package["version"] == PINS[package["name"]], f"unadmitted resolved version: {package['name']}")
-    return {"ocf":ocf["id"],"arrow_avro":avro["id"],"native":native,"constructor_packages":[p["id"]for p in needed]}
+    # Only the OCF dependency closure and the reviewed constructor names are
+    # admitted here; unrelated workspace dependencies do not acquire a new gate.
+    pending, seen = [ocf["id"]], set()
+    while pending:
+        ident = pending.pop()
+        if ident in seen:
+            continue
+        need(ident in packages and ident in nodes, "incomplete resolved constructor closure")
+        seen.add(ident)
+        pending.extend(d["pkg"] for d in nodes[ident]["deps"])
+    constructors = {p["id"]: p for p in needed}
+    constructors.update({ident: packages[ident] for ident in seen if packages[ident]["name"] in PINS})
+    locks = [("reviewed root", tomllib.loads((root / "Cargo.lock").read_text())),
+             ("accepting", tomllib.loads((Path(metadata["workspace_root"]) / "Cargo.lock").read_text()))]
+    sources = {ident: constructor_source(package, root, locks) for ident, package in sorted(constructors.items())}
+    return {"ocf":ocf["id"],"arrow_avro":avro["id"],"native":native,"constructor_packages":list(sources),"constructor_sources":sources}
 
 def compiled_check(ocf: dict, graph: Artifacts, native: bool) -> dict:
     need(ocf["value"].get("compile_kind")==0,"only the audited default native target is admitted")
@@ -224,8 +275,8 @@ def bind_compiler_artifacts(messages:Path,metadata:dict,graph:Artifacts,ocf:dict
         need(any(Path(t["src_path"]).resolve()==src and t["name"]==target["name"] for t in pkg["targets"]),"compiled target source differs from resolved package")
         need(target["name"]==Path(record["fingerprint"]).stem.removeprefix("lib-"),"compiled target name differs from fingerprint")
         need(set(event["features"])==node_features(record["value"]),"compiler features differ from fingerprint")
-        if event["package_id"] in selected.get("constructor_packages",[]) and pkg["name"] in PINS:
-            need(pkg["version"]==PINS[pkg["name"]],f"compiled unadmitted version: {pkg['name']}")
+        if pkg["name"] in PINS:
+            need(event["package_id"] in selected.get("constructor_sources",{}), f"compiled constructor source was not authenticated: {pkg['name']}")
         package_by_artifact[record["artifact"]]=event["package_id"]
         if record is ocf:
             need(event["package_id"]==selected["ocf"],"compiled OCF package differs from selected resolution/source")
@@ -282,13 +333,6 @@ def main() -> None:
     need("rustc 1.98.1" in version and "48a229ceaefd4985c50990b14116b6d856af0985" in version, "unadmitted compiler layout source")
     need(args.ocf_fingerprint.stat().st_mtime_ns >= stamp["created_ns"], "fingerprint predates the frozen compilation source")
     need(stamp["build_manifest"]==str(build_manifest),"accepting workspace differs from compilation stamp")
-    lock = tomllib.loads(build_manifest.with_name("Cargo.lock").read_text())
-    found=set()
-    for package in lock["package"]:
-        if package["name"] in SHA and package["version"] == PINS[package["name"]]:
-            need(package.get("checksum") == SHA[package["name"]], "native source checksum drift")
-            found.add(package["name"])
-    if args.mode=="native-deflate":need(found==set(SHA),"native source pins are missing from accepting lock")
     input_hashes={str(p):digest(p) for p in [args.metadata_json,args.compiler_messages,args.rustc_version,args.source_stamp]}
     metadata_input=json.loads(args.metadata_json.read_text())
     need(Path(metadata_input["workspace_root"]).resolve()==build_manifest.parent,"metadata belongs to another accepting workspace")
