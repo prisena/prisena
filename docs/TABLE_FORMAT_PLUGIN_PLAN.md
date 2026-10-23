@@ -1158,10 +1158,49 @@ or mark this goal complete while a required native gate remains outstanding.
   16-source format and actual host metadata/artifact gates pass. All five gate
   records preserve equal 588-entry source pre/post; actual artifacts prove
   46 exact engine units/features. Independent Standards and Spec reviews at
-  04232785 each report 0 remaining findings. PR #717 publication remains pending.
+  04232785 each report 0 remaining findings. Normalization merged in
+  [#717](https://github.com/prisena/prisena/pull/717) as
+  752d24d504de030c4713e9ad0a68a96e5ba50278 with the reviewed 75c643 tree.
 - [The source-bound record](research/iceberg-checked-normalization-proof-20261024.md)
   retains exact identities and failed attempts. Complete OCF-to-Value bridging,
   original P constructor/alias/error ownership, actual asynchronous metadata/
   delete/physical drain and final source fences, P5/P6 native plugin behavior,
   remaining Delta admission and P7/P8 remain required. This is no dependency,
   production budget or native row adoption.
+
+
+### P5a-2 — private Complete OCF bridge (main-based verification pending)
+
+- The excluded harness consumes the actual Complete writer-only all-column OCF
+  scan, retaining writer order/absence/null branches, bytes/IEEE bits, List/Struct
+  and zero-column counts. CheckedValues is minted only after physical EOF; the
+  same official V1/V2 normalizer handles the copied Values. No second decoder,
+  SDK/OCF/reader production change or application authority is added.
+- Two borrowed passes prepay exact Value layouts. Official constructors have an
+  explicit prior 96 MiB trusted-fixture scope in one actual 512 MiB Session
+  reservation. Warm process caches/setup are excluded; outputs/errors retain
+  original payment through last Drop. These are finite observations, not
+  production bounds or a cold-bootstrap policy.
+- Historical initial source on 3e582ac4 passed 37 null / 38 native tests. Review
+  found two proof gaps; three matrix tests added real sliced List/Struct offsets,
+  exact/one-less copy payment, negative-count/sized arrays and later OCF blocks.
+  Their first focused run was 3/3 green, followed by full 40/41 and strict/source/
+  cohort/actual 54/60-artifact checks. No production fix was claimed for that step.
+- Historical recheck at 21411f8a found the sliced test refunded its official
+  permit while its parsed writer remained alive. The actual-Schema/Weak-ledger
+  observer reproduced RED in round31; explicit remaining-object Drop before
+  permit refund passed the same witness in GREEN round32. Final 40/41, strict,
+  source/cohort and fresh 54/60 artifacts passed again. Independent Standards
+  and Spec reviews at final private df218968 each report 0 remaining; the
+  earlier P2 and actual failed/successful evidence remain preserved.
+- Main-based source 62c497aa is directly on actual merged normalization #717
+  752d24d5, after B1 #716 60a5a67c. All 13 bridge source paths and Git modes,
+  including both frozen source guides, equal df218968. It uses existing merged
+  APIs independently of pending runtime/source-closure or actual-context work.
+  Fresh null/native tests, strict/source/cohort/format and actual source/artifact/
+  layout gates, independent review and publication on this parent remain pending.
+- The [source-bound record](research/iceberg-complete-ocf-bridge-proof-20261024.md)
+  separates those historical phases from new-parent verification. Production
+  constructors/cold bootstrap, original Query/source/deletion/physical ownership
+  and drain, native P5/P6 acceptance, remaining Delta stages and P7/P8 remain
+  required. No application dependency/SDK or native row adoption is included.
