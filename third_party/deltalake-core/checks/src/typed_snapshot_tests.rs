@@ -499,6 +499,219 @@ async fn run(
     Ok((rows, plan))
 }
 
+// Regenerate two real checkpoint parts from the inventoried classic source.
+// This trusted fixture construction uses the stock reader only as an oracle;
+// the bounded leaf separately decodes both newly written complete parts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn real_multipart_checkpoint_and_remove_tail_match_stock_leaf_and_typed_rows() -> TestResult {
+    use datafusion::arrow::compute::concat_batches;
+    use datafusion::scalar::ScalarValue;
+    use parquet::arrow::ArrowWriter;
+    use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+
+    const FIRST: &str = "_delta_log/00000000000000000010.checkpoint.0000000001.0000000002.parquet";
+    const SECOND: &str = "_delta_log/00000000000000000010.checkpoint.0000000002.0000000002.parquet";
+    const TAIL: &str = "_delta_log/00000000000000000011.json";
+    let prefix = "simple_table_with_checkpoint/";
+    let mut files = verified_official_fixtures()?
+        .into_iter()
+        .filter_map(|(path, bytes)| path.strip_prefix(prefix).map(|p| (p.to_owned(), bytes)))
+        .collect::<BTreeMap<_, _>>();
+    let original = files
+        .remove("_delta_log/00000000000000000010.checkpoint.parquet")
+        .ok_or("inventoried original checkpoint missing")?;
+    let first_commit =
+        std::str::from_utf8(files.get("_delta_log/00000000000000000000.json").unwrap())?;
+    let removed = first_commit
+        .lines()
+        .map(serde_json::from_str::<Value>)
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .find_map(|action| {
+            action
+                .get("add")
+                .and_then(|a| a.get("path"))
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+        .ok_or("real Version0 Add missing")?;
+    // The inventoried physical sources contain two zeros and values1..9;
+    // commit version numbers are not physical row values. Establish that full
+    // literal inventory and the removed source's0 independently of core replay.
+    let mut all_values = Vec::new();
+    for (path, bytes) in &files {
+        if !path.starts_with("_delta_log/") && path.ends_with(".parquet") {
+            let reader =
+                ParquetRecordBatchReaderBuilder::try_new(Bytes::copy_from_slice(bytes))?.build()?;
+            let mut values = Vec::new();
+            for batch in reader {
+                let batch = batch?;
+                let column = batch
+                    .column_by_name("version")
+                    .unwrap()
+                    .as_any()
+                    .downcast_ref::<arrow_array::Int32Array>()
+                    .unwrap();
+                values.extend(column.iter().map(|v| v.unwrap()));
+            }
+            if path == &removed {
+                assert_eq!(values, vec![0]);
+            }
+            all_values.extend(values);
+        }
+    }
+    all_values.sort_unstable();
+    assert_eq!(all_values, vec![0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    let builder = ParquetRecordBatchReaderBuilder::try_new(Bytes::from(original))?;
+    let schema = builder.schema().clone();
+    let batches = builder
+        .with_batch_size(1024)
+        .build()?
+        .collect::<Result<Vec<_>, _>>()?;
+    let checkpoint = concat_batches(&schema, &batches)?;
+    assert_eq!(checkpoint.num_rows(), 13);
+    for (name, count) in [("protocol", 1), ("metaData", 1), ("add", 11)] {
+        let column = checkpoint.column_by_name(name).unwrap();
+        assert_eq!(column.len() - column.null_count(), count);
+    }
+    for (path, offset, count) in [(FIRST, 0, 6), (SECOND, 6, 7)] {
+        let mut bytes = Vec::new();
+        let mut writer = ArrowWriter::try_new(&mut bytes, schema.clone(), None)?;
+        writer.write(&checkpoint.slice(offset, count))?;
+        writer.close()?;
+        files.insert(path.to_owned(), bytes);
+    }
+    // Earlier JSON is absent, so neither stock nor leaf can silently reconstruct
+    // Version10 by replaying its original complete JSON history.
+    files.retain(|path, _| !path.ends_with(".json"));
+    files.insert(
+        "_delta_log/_last_checkpoint".into(),
+        serde_json::to_vec(&json!({"version":10,"size":13,"parts":2}))?,
+    );
+    files.insert(
+        TAIL.into(),
+        serde_json::to_vec(&json!({"remove":{
+            "path":removed,"deletionTimestamp":1615751717000_i64,
+            "dataChange":true,"extendedFileMetadata":false
+        }}))?,
+    );
+
+    let seed = Arc::new(InMemory::new());
+    let mut source_sizes = BTreeMap::new();
+    for (path, bytes) in &files {
+        source_sizes.insert(path.clone(), bytes.len() as u64);
+        seed.put(&Path::parse(path)?, bytes.clone().into()).await?;
+    }
+    let store = Arc::new(ReadOnlyAuditStore::new(seed));
+    let location = Url::parse("memory:///")?;
+    let table = deltalake::DeltaTableBuilder::from_url(location.clone())?
+        .with_storage_backend(store.clone(), location)
+        .with_version(11)
+        .load()
+        .await?;
+    let opened = Opened {
+        table,
+        store,
+        allowed_keys: Arc::new(files.keys().cloned().collect()),
+        source_sizes: Arc::new(source_sizes),
+    };
+    let session = session(&opened, 2, 1, false)?;
+    let control = SeedControl::new(&session)?;
+    let input = inputs(&opened, &session, 11).await?;
+    let parts = &input.kernel.log_segment().listed.checkpoint_parts;
+    assert_eq!(parts.len(), 2);
+    assert_eq!(
+        parts
+            .iter()
+            .map(|p| p.filename.as_str())
+            .collect::<Vec<_>>(),
+        vec![
+            FIRST.rsplit('/').next().unwrap(),
+            SECOND.rsplit('/').next().unwrap()
+        ]
+    );
+    let commits = &input.kernel.log_segment().listed.ascending_commit_files;
+    assert_eq!(commits.len(), 1);
+    assert_eq!(commits[0].version, 11);
+    let leaf = bounded_leaf_from_opened(&opened, 11).await?;
+    let base = leaf.recipe.base.as_ref().unwrap();
+    assert_eq!(base.version, 10);
+    assert_eq!(
+        base.instance,
+        prisena_delta::DeltaCheckpointInstance::Multipart { parts: 2 }
+    );
+    assert_eq!(
+        base.members
+            .iter()
+            .map(|p| (p.relative_path.as_str(), p.part))
+            .collect::<Vec<_>>(),
+        vec![(FIRST, Some(1)), (SECOND, Some(2))]
+    );
+    assert_eq!(leaf.recipe.tail.as_ref().unwrap().first_version, 11);
+    assert_eq!(leaf.recipe.tail.as_ref().unwrap().last_version, 11);
+    assert_eq!(leaf.active_files.len(), 10);
+    assert_eq!(input.adds.len(), 10);
+    assert!(!leaf.active_files.iter().any(|a| a.relative_path == removed));
+    let active = leaf_adds(&leaf)?;
+    let expected_paths = input
+        .adds
+        .iter()
+        .map(|a| a.path.as_str())
+        .collect::<BTreeSet<_>>();
+    assert_eq!(
+        active
+            .iter()
+            .map(|a| a.path.as_str())
+            .collect::<BTreeSet<_>>(),
+        expected_paths
+    );
+    let typed = import(&input, &active, control.clone())?;
+    assert_eq!(typed.metadata(), input.core.metadata());
+    assert_eq!(typed.protocol(), input.core.protocol());
+    assert_eq!(typed.version(), 11);
+    let reference = DeltaScanNext::new(input.core.clone(), config())?
+        .with_read_context(Arc::new(RoutingContext::new(&opened, Refusal::None)));
+    session.register_table("reference_data", Arc::new(reference))?;
+    let stock_rows = session
+        .sql("SELECT version FROM reference_data ORDER BY version")
+        .await?
+        .collect()
+        .await?;
+    let expected_rows = (0..10)
+        .map(|v| vec![ScalarValue::Int32(Some(v))])
+        .collect::<Vec<_>>();
+    assert_eq!(row_scalars(&stock_rows)?, expected_rows);
+    let route = Arc::new(SeedContext::new(&opened, control.clone()));
+    let (actual, plan) = run(
+        &session,
+        typed,
+        route.clone(),
+        "SELECT version FROM typed_data ORDER BY version",
+    )
+    .await?;
+    assert_eq!(row_scalars(&actual)?, expected_rows);
+    assert!(!format!("{plan:?}").contains("DeltaScanMetaExec"));
+    assert_eq!(route.forbidden_io.load(Ordering::SeqCst), 0);
+    assert_eq!(route.activities.active.load(Ordering::SeqCst), 0);
+    // Removing a real part cannot succeed via the deliberately absent history.
+    files.remove(SECOND);
+    assert!(
+        prisena_delta::inspect_with_checkpoint_replay_at_version(
+            &mut FixtureInput(files.into_iter().map(|(p, b)| (p, Arc::from(b))).collect()),
+            &prisena_delta::DeltaOpenBudget::default(),
+            11
+        )
+        .is_err()
+    );
+    session.deregister_table("reference_data")?;
+    session.deregister_table("typed_data")?;
+    drop((
+        actual, plan, stock_rows, leaf, active, input, route, control,
+    ));
+    assert_eq!(session.runtime_env().memory_pool.reserved(), 0);
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn original_json_v1_checkpoint_v2_sidecars_keep_real_configuration_without_metadata_io()
 -> TestResult {
