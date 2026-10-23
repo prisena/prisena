@@ -662,3 +662,31 @@ fn delta_strict_distinct_data_paths_may_share_one_inode_without_metadata_aliases
     release(&hosted, &session);
     wait_inode_closed(identity);
 }
+
+#[test]
+fn delta_strict_reserved_case_component_refuses_role_before_missing_member_acquisition() {
+    let source = Source::new();
+    let reserved = "_DELTA_LOG/not-a-data-member.parquet";
+    assert!(!source.root.join(reserved).exists());
+    let actions = std::fs::read_to_string(source.log(1))
+        .unwrap()
+        .lines()
+        .map(|line| {
+            let mut value: Json = serde_json::from_str(line).unwrap();
+            if value.get("add").is_some() {
+                value["add"]["path"] = json!(reserved);
+            }
+            value
+        })
+        .collect::<Vec<_>>();
+    std::fs::write(source.log(1), ndjson(&actions)).unwrap();
+    let hosted = strict(None);
+    // Acquisition would return sourceTreeNotFound. The role check must win
+    // before asking the native walker to resolve this missing reserved member.
+    failed(
+        &hosted,
+        &source,
+        "strict-case-before-acquisition",
+        "sourceOutsideScope",
+    );
+}
