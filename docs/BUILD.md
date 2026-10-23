@@ -91,7 +91,10 @@ dependency edge. Feature unification grants no caller codec/source authority.
 
 [ADR-0194](decisions/0194-inventory-delta-provider-read-context-source.md)
 inventories published deltalake-core 1.1.2 with a read-context source patch
-selected only by its independent checks workspace. The root application graph
+selected only by its independent checks workspace.
+[ADR-0207](decisions/0207-import-reconciled-delta-seed-through-official-core.md)
+adds its process-only typed reconciled-seed import with NoStats/NoDV and actual
+metadata activity. The root application graph
 and Delta metadata-only capabilities are unchanged. Its
 [source guide](../third_party/deltalake-core/README.prisena.md) records full
 archive/patch identity, trusted-fixture limits and the independent Rust 1.95
@@ -102,18 +105,26 @@ Run the independent gates from the repository root:
 ```sh
 python3 third_party/deltalake-core/verify-source.py
 python3 third_party/deltalake-core/checks/verify-cohort.py
-cargo test --manifest-path third_party/deltalake-core/checks/Cargo.toml --lib --locked --offline -j 2
-cargo test --manifest-path third_party/deltalake-core/checks/Cargo.toml --features checked-data --lib --locked --offline -j 2
-cargo fmt --manifest-path third_party/deltalake-core/checks/Cargo.toml -- --check
-cargo clippy --manifest-path third_party/deltalake-core/checks/Cargo.toml --all-targets --locked --offline -j 2 -- -D warnings
-cargo clippy --manifest-path third_party/deltalake-core/checks/Cargo.toml --features checked-data --all-targets --locked --offline -j 2 -- -D warnings
+cargo +1.98.1 test --manifest-path third_party/deltalake-core/checks/Cargo.toml --lib --locked --offline -j 1
+cargo +1.98.1 test --manifest-path third_party/deltalake-core/checks/Cargo.toml --features checked-data --lib --locked --offline -j 1
+cargo +1.98.1 fmt --manifest-path third_party/deltalake-core/checks/Cargo.toml -- --check
+cargo +1.98.1 clippy --manifest-path third_party/deltalake-core/checks/Cargo.toml --all-targets --locked --offline -j 1 -- -D warnings
+cargo +1.98.1 clippy --manifest-path third_party/deltalake-core/checks/Cargo.toml --features checked-data --all-targets --locked --offline -j 1 -- -D warnings
 ```
 
 The optional `checked-data` proof (ADR-0195) also exercises the shared SDK and
 owned physical helper; run their workspace tests and strict Clippy, including
-both default and `--features physical` helper modes. Its 26 extra package
-identities match the application lock, with three fixed feature-edge expansions.
-The default 31-test source route remains independently runnable.
+both default and `--features physical` helper modes. Its 28 exact root proof
+identities include the approved Delta/JSON leaf paths and three fixed
+feature-edge expansions. The Delta leaf's optional checkpoint checks must
+explicitly select `checkpoints`, as its [guide](../crates/prisena-delta/README.md)
+requires. Historical source c0bfc520 on merged b6f56ed8 passed 42 default / 71
+checked-data tests; multipart source 10352527 on the private 9f684e81 base passed
+43/72 and both strict/source/cohort/format gates. The main-based source candidate
+90e3cd56 preserves all 21 final private source files, but its fresh default and
+checked-data tests, strict checks, source/cohort and format gates remain pending.
+The [typed-seed proof](research/delta-typed-seed-proof-20261024.md) separates
+those histories and the remaining production/native admission.
 
 Offline runs require the locked packages to be cached. Each excluded harness
 owns its normal target directory; its passing checks do not accept a native

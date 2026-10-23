@@ -91,5 +91,9 @@ may keep an old peer-link path usable without repeating the obsolete body;
 archive-local notices may point back to retained records. Repoint links in
 ordinary guides directly to the canonical location. Update the current index
 and archive catalog together, and verify the original bodies and local links.
-Archived numbers stay reserved; new records continue after the highest ID
-across both directories (the next record is ADR-0205).
+Archived numbers stay reserved. ADR-0205/0206 remain reserved for pending
+runtime/source-closure and actual LiveRead-context work; ADR-0208 is reserved
+for the independent Iceberg source proof. ADR-0209 is the proposed native Delta
+dependency/SDK decision and still needs human approval. These reservations do
+not imply accepted or implemented records in this checkout. ADR-0207 is the
+accepted finite excluded source contract; the next unreserved ID is ADR-0210.

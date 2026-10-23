@@ -1088,3 +1088,39 @@ or mark this goal complete while a required native gate remains outstanding.
   records exact source/binary/input/diagnostic evidence and boundaries.
 - Actual Preview pool/context composition and production profile admission,
   complete metadata/DV/provider admission, Delta rows, Iceberg and P7/P8 remain.
+
+
+### P4e-1 — official typed reconciled seed (main-based source gates pending)
+
+- ADR-0207 accepts one focused import inside the inventoried excluded core. It
+  preserves genuine root, fixed Version, selected recipe, original P/M/schema
+  and every active Add through official configuration and canonical scan-row
+  construction. The caller supplies complete admitted replay authority.
+- The process-only NoDV/NoStats route retains raw stats, full predicate residuals
+  before limits and actual DeltaScanExec execution. Actual queued/running
+  metadata owns activity through cleanup; new errors preserve their original
+  concrete owning source. Application Delta remains metadata-only.
+- Historical source c0bfc520 on merged #714 b6f56ed8 passed 42 default / 71
+  checked-data tests, both strict modes, source/cohort and focused format gates.
+  Independent absolute row oracles corrected a generated Add-envelope fixture
+  bug. Review then identified the missing promised multipart case; source
+  10352527 added genuine 6/7-row checkpoint parts, absent earlier history and
+  a Remove tail with exact stock/leaf recipes and literal physical row oracles.
+  Its private 9f684e81-based run passed 43/72 and both strict/source/cohort/format
+  gates. These results and the original finding remain historical evidence.
+- Main-based source 90e3cd56 is built directly on merged b6f56ed8. All 21 source,
+  harness and inventory files equal final private a141d808. B1 uses existing
+  merged SDK/Delta APIs and is independent of pending #715/ADR-0205 runtime
+  source closure and ADR-0206 actual-context work. Source identity does not
+  establish fresh verification: default 43 / checked-data 72 tests, both strict
+  modes, source/cohort, harness and 16-source format/diff gates and independent
+  review on this actual parent remain pending before publication.
+- The trusted finite fixture prepays 96 MiB on its actual Session pool and
+  retains original owners through every alias. This is not a production
+  constructor/layout bound. Root dependency/MSRV adoption (application 1.94,
+  core 1.95), production P/W, actual native Query/Preview and complete physical/
+  source/drain admission remain required. DV/mapping/wider physical profiles,
+  Iceberg and P7/P8 remain required. The
+  [source-bound record](research/delta-typed-seed-proof-20261024.md) separates
+  executed proof from those later gates; no additional PR or native acceptance
+  is assigned by this source branch.
