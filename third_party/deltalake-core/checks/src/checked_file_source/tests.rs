@@ -597,6 +597,15 @@ async fn source_contract_refusals_never_construct_a_default_reader() -> TestResu
 
 #[tokio::test]
 async fn physical_name_mapping_uses_the_checked_file_schema() -> TestResult {
+    physical_name_mapping_uses_the_checked_file_schema_mode(Choice::Checked).await
+}
+
+#[tokio::test]
+async fn range_physical_name_mapping_uses_the_checked_file_schema() -> TestResult {
+    physical_name_mapping_uses_the_checked_file_schema_mode(Choice::Ranges).await
+}
+
+async fn physical_name_mapping_uses_the_checked_file_schema_mode(choice: Choice) -> TestResult {
     let field = Field::new("col-a", DataType::Int64, false).with_metadata(HashMap::from([(
         "PARQUET:field_id".to_owned(),
         "1".to_owned(),
@@ -627,7 +636,7 @@ async fn physical_name_mapping_uses_the_checked_file_schema() -> TestResult {
         0,
     )
     .await?;
-    let context = opened.context(Choice::Checked);
+    let context = opened.context(choice);
     let session = session(&opened, None)?;
     register(&opened, &session, Arc::clone(&context)).await?;
     let batches = session
@@ -642,6 +651,17 @@ async fn physical_name_mapping_uses_the_checked_file_schema() -> TestResult {
 
 #[tokio::test]
 async fn additive_nullable_fields_are_null_only_in_older_physical_files() -> TestResult {
+    additive_nullable_fields_are_null_only_in_older_physical_files_mode(Choice::Checked).await
+}
+
+#[tokio::test]
+async fn range_additive_nullable_fields_are_null_only_in_older_physical_files() -> TestResult {
+    additive_nullable_fields_are_null_only_in_older_physical_files_mode(Choice::Ranges).await
+}
+
+async fn additive_nullable_fields_are_null_only_in_older_physical_files_mode(
+    choice: Choice,
+) -> TestResult {
     let old = integer_file("value", 0, 2)?;
     let batch = RecordBatch::try_new(
         Arc::new(Schema::new(vec![
@@ -686,7 +706,7 @@ async fn additive_nullable_fields_are_null_only_in_older_physical_files() -> Tes
         )?,
         ..opened
     };
-    let context = opened.context(Choice::Checked);
+    let context = opened.context(choice);
     let session = session(&opened, None)?;
     register(&opened, &session, Arc::clone(&context)).await?;
     let batches = session
