@@ -40,6 +40,23 @@ REGISTRY_CHECKSUMS = {
 AVRO_FEATURES = {"default", "deflate", "snappy", "zstd", "bzip2", "xz", "crc", "flate2", "snap"}
 JSON_FEATURES = {"default", "std", "indexmap", "preserve_order"}
 FLATE_FEATURES = {"any_impl", "any_zlib", "default", "miniz_oxide", "rust_backend", "zlib-rs"}
+ICEBERG_CHECKS_MANIFEST = Path("third_party/iceberg-rust/checks/Cargo.toml")
+# Source-backed additions apply only to this exact accepting workspace. In
+# serde_json1.0.151 Cargo.toml, alloc forwards serde_core/alloc; every source cfg
+# using alloc is std || alloc, already selected by this std cohort. MapImpl is
+# still selected only by preserve_order (src/map.rs), and Number still excludes
+# arbitrary_precision. indexmap2.14.0's serde feature adds src/serde.rs impls;
+# its src/map.rs IndexMap fields and Map construction are unchanged. In
+# particular serde_json's own Map visitor does not use IndexMap Deserialize.
+# These facts admit neither arbitrary feature supersets nor a new old caller.
+# The ordinary accepting build proved that package metadata reports the merged
+# package feature view, while its actual normal library units have narrower
+# feature sets. Authenticate both contexts separately; metadata is not an rlib.
+# Package/source IDs and actual fingerprint/event dependency edges stay shared.
+ICEBERG_METADATA_JSON_FEATURES = {"alloc", "default", "indexmap", "preserve_order", "std"}
+ICEBERG_METADATA_INDEXMAP_FEATURES = {"default", "serde", "std"}
+ICEBERG_COMPILED_JSON_FEATURES = {"default", "indexmap", "preserve_order", "std"}
+ICEBERG_COMPILED_INDEXMAP_FEATURES = {"default", "std"}
 
 class Refusal(Exception):
     pass
@@ -51,12 +68,54 @@ def need(condition: bool, message: str) -> None:
 def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
+def accepting_workspace(root: Path, build_manifest: Path) -> bool:
+    """Return the exact Iceberg profile; keep the two legacy profiles unchanged."""
+    root, build_manifest = root.resolve(), build_manifest.resolve()
+    if build_manifest in {root / "Cargo.toml", root / "spikes/ocf-complete-consumer/Cargo.toml"}:
+        return False
+    need(build_manifest == root / ICEBERG_CHECKS_MANIFEST, "unadmitted accepting workspace")
+    return True
+
+def iceberg_profile(root: Path | None, build_manifest: Path | None) -> bool:
+    if build_manifest is None:
+        return False
+    need(root is not None, "accepting workspace requires its selected root")
+    return accepting_workspace(root, build_manifest)
+
+def iceberg_feature_sets(native: bool, *, phase: str) -> dict[str, set[str]]:
+    need(phase in {"metadata", "compiled"}, "unadmitted Iceberg feature context")
+    own = {"default", "checked-records", "complete-records"}
+    if native:
+        own |= {"complete-native-deflate", "deflate"}
+    return {
+        "OCF": own,
+        "ArrowAvro": {"deflate", "flate2"} if native else set(),
+        "JSON": (ICEBERG_METADATA_JSON_FEATURES if phase == "metadata"
+                 else ICEBERG_COMPILED_JSON_FEATURES),
+        "IndexMap": (ICEBERG_METADATA_INDEXMAP_FEATURES if phase == "metadata"
+                     else ICEBERG_COMPILED_INDEXMAP_FEATURES),
+        "ArrowBuffer": set(),
+    }
+
+def check_iceberg_features(actual: dict[str, set[str]], native: bool, *, phase: str) -> None:
+    for name, expected in iceberg_feature_sets(native, phase=phase).items():
+        need(actual[name] == expected,
+             f"Iceberg accepting {phase} {name} features differ from exact cohort")
+
 def source_inputs(root: Path,build_manifest:Path) -> dict[str, str]:
     files = [root / "Cargo.toml",root / "Cargo.lock", root / "rust-toolchain.toml", root / "crates/prisena-ocf/Cargo.toml", Path(__file__).resolve(),build_manifest,build_manifest.with_name("Cargo.lock")]
     if build_manifest.parent!=root:
         for folder in ["src","examples","fixtures"]:
             files+=list((build_manifest.parent/folder).rglob("*"))
     files += list((root / "crates/prisena-ocf/src").rglob("*"))
+    if accepting_workspace(root, build_manifest):
+        # The bridge directly preflights Header schema/partition-spec JSON. Its
+        # selected source is part of this stamp, not just an unstamped path edge.
+        preflight = root / "crates/prisena-json"
+        need((preflight / "Cargo.toml").is_file() and (preflight / "src/lib.rs").is_file(),
+             "missing selected JSON preflight source")
+        files.append(preflight / "Cargo.toml")
+        files += list((preflight / "src").rglob("*"))
     reader=root/"third_party/arrow-avro"
     inventory=json.loads((reader/"source-inventory.json").read_text())
     for name,hashes in inventory.items():
@@ -155,7 +214,11 @@ def constructor_source(package: dict, root: Path, locks: list[tuple[str, dict]])
         identities.append({"lock": label, "name": name, "version": version, "source": source, "checksum": checksum})
     return {"package_id": package["id"], "name": name, "version": version, "source": source, "checksum": checksum, "lock_records": identities}
 
-def metadata_check(metadata: dict, root: Path, native: bool) -> dict:
+def metadata_check(metadata: dict, root: Path, native: bool, *, build_manifest: Path | None = None) -> dict:
+    iceberg = iceberg_profile(root, build_manifest)
+    if build_manifest is not None:
+        need(Path(metadata["workspace_root"]).resolve() == build_manifest.resolve().parent,
+             "metadata belongs to another accepting workspace")
     packages = {p["id"]: p for p in metadata["packages"]}
     nodes = {n["id"]: n for n in metadata["resolve"]["nodes"]}
     need(len(packages) == len(metadata["packages"]) and len(nodes) == len(metadata["resolve"]["nodes"]), "ambiguous metadata package/node identity")
@@ -176,6 +239,38 @@ def metadata_check(metadata: dict, root: Path, native: bool) -> dict:
     if index_ids:
         need(len(index_ids)==1,"ambiguous JSON indexmap")
         indexmap=packages[index_ids[0]];needed += [indexmap,dependency(indexmap,"hashbrown")]
+    preflight_source = None
+    if iceberg:
+        accepting = [p for p in packages.values()
+                     if Path(p["manifest_path"]).resolve() == build_manifest.resolve()]
+        need(len(accepting) == 1 and accepting[0].get("source") is None,
+             "actual metadata must resolve this local accepting package")
+        need(dependency(accepting[0], "prisena_ocf")["id"] == ocf["id"],
+             "accepting package resolves a different OCF identity")
+        preflight = dependency(accepting[0], "prisena_json")
+        need(preflight["id"] == dependency(ocf, "prisena_json")["id"],
+             "accepting package/OCF resolve different JSON preflight identities")
+        manifest = root / "crates/prisena-json/Cargo.toml"
+        need(preflight["name"] == "prisena-json" and preflight["version"] == "0.1.0"
+             and preflight.get("source") is None
+             and Path(preflight["manifest_path"]).resolve() == manifest
+             and preflight["id"] == f"path+{manifest.parent.as_uri()}#0.1.0",
+             "unselected local JSON preflight constructor source")
+        need(not node_features(nodes[preflight["id"]]),
+             "unadmitted local JSON preflight features")
+        preflight_source = {"package_id": preflight["id"], "name": preflight["name"],
+                            "version": preflight["version"], "source": preflight.get("source"),
+                            "manifest_path": str(manifest), "features": []}
+        indexmap = dependency(own_json, "indexmap")
+        need(indexmap["id"] == dependency(avro, "indexmap")["id"],
+             "reader/JSON resolve different IndexMap identities")
+        check_iceberg_features({
+            "OCF": node_features(nodes[ocf["id"]]),
+            "ArrowAvro": node_features(nodes[avro["id"]]),
+            "JSON": node_features(nodes[own_json["id"]]),
+            "IndexMap": node_features(nodes[indexmap["id"]]),
+            "ArrowBuffer": node_features(nodes[buffer["id"]]),
+        }, native, phase="metadata")
     if native:
         direct = dependency(ocf, "flate2")
         final = dependency(avro, "flate2")
@@ -196,9 +291,14 @@ def metadata_check(metadata: dict, root: Path, native: bool) -> dict:
     locks = [("reviewed root", tomllib.loads((root / "Cargo.lock").read_text())),
              ("accepting", tomllib.loads((Path(metadata["workspace_root"]) / "Cargo.lock").read_text()))]
     sources = {ident: constructor_source(package, root, locks) for ident, package in sorted(constructors.items())}
-    return {"ocf":ocf["id"],"arrow_avro":avro["id"],"native":native,"constructor_packages":list(sources),"constructor_sources":sources}
+    result = {"ocf":ocf["id"],"arrow_avro":avro["id"],"native":native,"constructor_packages":list(sources),"constructor_sources":sources}
+    if iceberg:
+        result["json_preflight_source"] = preflight_source
+        result["iceberg_checks_feature_context"] = "metadata"
+    return result
 
-def compiled_check(ocf: dict, graph: Artifacts, native: bool) -> dict:
+def compiled_check(ocf: dict, graph: Artifacts, native: bool, *, root: Path | None = None, build_manifest: Path | None = None) -> dict:
+    iceberg = iceberg_profile(root, build_manifest)
     need(ocf["value"].get("compile_kind")==0,"only the audited default native target is admitted")
     features = node_features(ocf["value"])
     own_allowed={"default","checked-records","complete-records","complete-native-deflate","deflate","snappy","zstd","bzip2","xz"}
@@ -212,14 +312,37 @@ def compiled_check(ocf: dict, graph: Artifacts, native: bool) -> dict:
     need(node_features(avro["value"]) <= AVRO_FEATURES, "unadmitted ArrowAvro extension/type feature")
     own_json, avro_json = edge(ocf, "serde_json"), edge(avro, "serde_json")
     need(own_json["artifact"] == avro_json["artifact"], "schema Value layouts come from different serde_json instances")
-    need(node_features(own_json["value"]) <= JSON_FEATURES, "unadmitted JSON Number/Map feature")
+    indexmap = None
+    if iceberg:
+        indexmap = edge(own_json, "indexmap")
+        need(indexmap["artifact"] == edge(avro, "indexmap")["artifact"],
+             "reader/JSON use different compiled IndexMap instances")
+        check_iceberg_features({
+            "OCF": features,
+            "ArrowAvro": node_features(avro["value"]),
+            "JSON": node_features(own_json["value"]),
+            "IndexMap": node_features(indexmap["value"]),
+            "ArrowBuffer": node_features(array_buffer["value"]),
+        }, native, phase="compiled")
+    else:
+        need(node_features(own_json["value"]) <= JSON_FEATURES, "unadmitted JSON Number/Map feature")
     for record in graph.records.values():
         name = Path(record["fingerprint"]).stem.removeprefix("lib-")
         if name == "arrow_buffer":
             need(not node_features(record["value"]), "ArrowBuffer pool/private layout is unadmitted")
         allowed={"serde":{"alloc","default","derive","rc","serde_derive","std"},"serde_core":{"alloc","default","rc","result","std"},"indexmap":{"default","std"}}
+        if iceberg and record is indexmap:
+            # Only this already correlated JSON/reader instance gets the exact
+            # new cohort; no other instance or legacy consumer is broadened.
+            continue
         if name in allowed:need(node_features(record["value"])<=allowed[name],f"unadmitted {name} constructor feature")
     result = {"ocf_features": sorted(features), "arrow_avro_features": sorted(node_features(avro["value"])), "serde_json_features": sorted(node_features(own_json["value"]))}
+    if iceberg:
+        result["iceberg_checks_features"] = {
+            "phase": "compiled",
+            "indexmap": sorted(node_features(indexmap["value"])),
+            "accepting_manifest": str(build_manifest.resolve()),
+        }
     if native:
         need("deflate" in node_features(avro["value"]),"final reader Deflate code is absent")
         direct, final = edge(ocf, "flate2"), edge(avro, "flate2")
@@ -316,7 +439,7 @@ def main() -> None:
     root = args.root.resolve()
     build_manifest=args.manifest_path.resolve()
     need(build_manifest.name=="Cargo.toml" and build_manifest.with_name("Cargo.lock").is_file(),"accepting workspace manifest and lock are required")
-    need(build_manifest==root/"Cargo.toml" or build_manifest==root/"spikes/ocf-complete-consumer/Cargo.toml","unadmitted accepting workspace")
+    accepting_workspace(root, build_manifest)
     sources = source_inputs(root,build_manifest)
     if args.command == "stamp":
         need(args.reader_archive is not None,"source stamp requires the exact published reader archive")
@@ -336,10 +459,10 @@ def main() -> None:
     input_hashes={str(p):digest(p) for p in [args.metadata_json,args.compiler_messages,args.rustc_version,args.source_stamp]}
     metadata_input=json.loads(args.metadata_json.read_text())
     need(Path(metadata_input["workspace_root"]).resolve()==build_manifest.parent,"metadata belongs to another accepting workspace")
-    metadata = metadata_check(metadata_input, root, args.mode == "native-deflate")
+    metadata = metadata_check(metadata_input, root, args.mode == "native-deflate", build_manifest=build_manifest)
     graph = Artifacts(args.ocf_fingerprint.resolve())
     ocf = graph.load(args.ocf_fingerprint.resolve())
-    compiled = compiled_check(ocf, graph, args.mode == "native-deflate")
+    compiled = compiled_check(ocf, graph, args.mode == "native-deflate", root=root, build_manifest=build_manifest)
     bound=bind_compiler_artifacts(args.compiler_messages,metadata_input,graph,ocf,stamp,metadata)
     graph.stable()
     need(source_inputs(root,build_manifest) == sources, "source changed during actual-cohort check")

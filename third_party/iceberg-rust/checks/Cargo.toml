@@ -7,6 +7,10 @@ publish = false
 
 [workspace]
 
+[features]
+default = []
+native-deflate = ["prisena-ocf/complete-native-deflate"]
+
 [dependencies]
 async-trait = "0.1"
 bytes = "1"
@@ -16,6 +20,8 @@ iceberg = { path = "../crates/iceberg" }
 iceberg-datafusion = { path = "../../datafusion-iceberg/crates/datafusion" }
 serde = { version = "1", features = ["derive"] }
 typetag = "0.2"
+prisena-ocf = { path = "../../../crates/prisena-ocf", features = ["complete-records"] }
+prisena-json = { path = "../../../crates/prisena-json" }
 
 [dev-dependencies]
 apache-avro = "=0.22.0"
@@ -30,3 +36,6 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 # The patch is local to this excluded harness; the application graph is unchanged.
 [patch."https://github.com/apache/iceberg-rust"]
 iceberg = { path = "../crates/iceberg" }
+
+[patch.crates-io]
+arrow-avro = { path = "../../arrow-avro" }

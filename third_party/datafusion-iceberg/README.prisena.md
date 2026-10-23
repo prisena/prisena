@@ -7,12 +7,16 @@ paired only with inventoried official core 0.10.1 at
 harness. All original upstream manifests, licenses, tests and fixtures remain.
 
 **Independent source verification, 2026-10-24.** The paired locked/offline
-harness passes 22 library unit tests and all-target Clippy with warnings denied.
-Actual macOS Cargo metadata/artifacts select this inventoried provider and core.
-This is not an application provider or native row/metadata authority. The
+harness passes 40 null-mode and 41 native-deflate library tests (zero ignored),
+including its original 22 unchanged source tests, and both all-target Clippy
+modes with warnings denied. Actual macOS Cargo metadata/compiler artifacts
+select this inventoried provider/core and preserve the original 46 engine
+compiled-unit features. The private finite Complete OCF consumer lives only in
+the independent harness; this provider source is unchanged. This is not an
+application provider or native row/metadata authority. The
 [core source guide](../iceberg-rust/README.prisena.md) owns the checked-record
-profile, allocation/alias/error ownership, actual per-execution injection,
-complete inventory/cohort verifiers and required independent test commands.
+profile, finite bridge scope, allocation/alias/error ownership, actual
+per-execution injection, complete inventory/cohort verifiers and commands.
 
 `source-origin.json` records the exact Git revision/archive identity:
 106 original non-directory entries / 710,212 bytes;

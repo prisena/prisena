@@ -36,3 +36,6 @@ mod exact_snapshot_query;
 
 #[cfg(test)]
 mod checked_record_values;
+
+#[cfg(test)]
+mod ocf_bridge;

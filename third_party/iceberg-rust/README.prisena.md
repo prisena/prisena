@@ -5,13 +5,16 @@ This is a complete source snapshot of official `apache/iceberg-rust` at
 [the inventoried official provider](../datafusion-iceberg/README.prisena.md)
 0.12.0 at `b641e5ebe9e92967499ae7e440ba10d7797712df`.
 
-**Independent source verification, 2026-10-24.** The locked/offline `checks/`
-library suite passes all 22 unit tests (zero ignored), and all-target Clippy
-passes with `-D warnings` on Rust 1.98.1. Actual host-filtered Cargo metadata and
-compiler-artifact events select these inventoried core/property-macro/provider
-paths and the 46 exact application engine packages. This is selected only by
-the independent `checks/` workspace. The application's manifest, lock, Rust
-floor, Worker selection, capabilities and default Parquet product are unchanged.
+**Independent source verification, 2026-10-24.** The expanded locked/offline
+`checks/` library suite passes 40 null-mode tests and 41 native-deflate tests
+(zero ignored), including the original 22 unchanged tests. Both modes pass
+all-target Clippy with `-D warnings` on Rust 1.98.1. Actual host-filtered Cargo
+metadata and same-round compiler artifacts select the exact inventoried local
+sources and the 46 unchanged application engine units. The Complete gate
+accepts 54 actual null-mode dependency artifacts and 60 native-mode artifacts.
+This is selected only by the independent `checks/` workspace. The application's
+manifest, lock, Rust floor, Worker selection, capabilities and default Parquet
+product are unchanged. These finite fixture proofs grant no native admission.
 
 The upstream workspace is retained in full: the core inherits its workspace
 manifest and depends on the sibling property macro. Every original manifest,
@@ -43,14 +46,10 @@ profile. Missing fields in the writer schema remain missing for official DTO
 defaults, which differs from dropping a field from a complete writer record.
 The API contains no decoder, codec, raw-byte reparse or FileIO.
 
-This source does **not** implement Complete OCF/Arrow → Value bridging. A future
-bridge must retain the exact admitted writer schema, physical field absence,
-null branch/order and primitive/raw byte representation, with original prior
-owners. It must refuse an unprovable representation and must not add another
-binary scanner or canonicalize decimal bytes. An Arrow logical schema alone
-cannot prove these facts. Current tests obtain Values from the exact Apache
-reader over trusted test fixtures; that is a differential oracle, not admission
-of that reader for untrusted native input.
+The upstream source seam itself contains no Complete OCF bridge. The private
+`checks/src/ocf_bridge.rs` consumer below is a separate finite proof. The
+original normalizer tests obtain Values from the exact Apache reader over
+trusted fixtures; this remains an oracle, not native admission of that reader.
 
 Manifest List V1 invokes Apache 0.22's existing `Value::resolve` with the exact
 canonical upstream reader schema when the writer schema differs, matching the
@@ -69,6 +68,84 @@ bounds use the existing official typed Datum conversion. Unknown schema IDs
 remain legal evolution: their raw byte shape is validated and the upstream
 converter may ignore them. Do not reinterpret this as blanket corrupt-file
 rejection for evolved IDs.
+
+## Private Complete OCF consumer: independent finite proof
+
+The independent harness's private, test-only `ocf_bridge` calls the existing
+`prisena-ocf::complete::check_complete` once with its real Header and borrowed
+all-column batch visitors. It adds no binary decoder, reader schema, row JSON
+roundtrip or second OCF traversal. Its sealed checked-Values owner can only be
+created after that call succeeds through physical EOF; visitor values remain
+provisional and inseparable from their error/permits on failure. The existing
+Complete finite source/Header/node/row/value/batch limits still apply. This
+consumer is not yet an Iceberg leaf, provider injection or native source.
+
+The original captured writer schema passes Complete's bounded preflight before
+Apache Schema construction. Manifest Header `schema` and `partition-spec` JSON
+receive separate direct bounded `prisena-json` preflight before official
+ManifestMetadata construction. Writer field order and absence come from that
+same frozen writer Schema, not Arrow name lookup or Value::validate. A
+writer-driven borrowed shape check accepts only exact Boolean/Int32/Int64/
+Float32/Float64/Binary/Utf8/Struct/List/Null arrays. Nullable two-branch union
+indices are reconstructed from actual validity plus writer branch order;
+empty Struct/zero-column root row counts are retained. Plain Bytes are copied
+verbatim once into owned Apache Values, while float bits, ordered Array KV
+records and duplicate metric IDs are preserved. Avro Map is unsupported; the
+Iceberg Array `logicalType: "map"` annotation remains permitted. Recognized
+logical value variants, Fixed, Enum, Ref and general unions remain unsupported.
+No promise is made about arbitrary logical attributes unknown to both parsers.
+
+These are **warm, trusted-fixture** allocation probes. Fixture writer-schema
+construction/Apache raw reading happens before `Current::new`; the V1 raw list
+oracle also initializes upstream `_const_schema.rs`'s process-global lazy
+canonical schema before its import probe. Published Apache validator/schema-
+equality singletons initialized by that bootstrap, and upstream schema constants,
+are process-lifetime state excluded from the original Query fixture payment.
+They are not refunded Query-owned aliases and no cold-bootstrap or whole-process
+RSS claim follows. A native caller still needs separately owned/funded bootstrap
+and all per-Query constructors; warming is not an untrusted admission path.
+Session/Current/ledger setup is trusted fixture control-plane work outside the
+input-driven import probe. Account zero concerns the actual original Session
+reservation, not every process allocation or a whole-process RSS bound.
+
+Before each Value constructor, a stack-only first pass obtains an exact
+same-original-ledger split for record tuple Vecs, writer field-name bytes,
+nullable Boxes, strings, binary values and Array Vecs. Root Value slots and
+permit-container slots are prepaid separately, with exact capacity and no
+resizing. A second borrowed pass copies into those fresh capacities; it retains
+no raw Arrow alias. All official schema/metadata/resolver/DTO/Datum/output/error
+constructors instead have a separately declared **96 MiB finite fixture scope**
+on the actual Session memory pool, prepaid before construction and held to last
+Drop. A separate test probe conservatively sums every requested System Layout
+during each finite list/manifest import and metric refusal, including the
+already separately paid source/Complete/Value work; the official constructor
+subset must fit that prior scope. This runtime observation authorizes no input. This is not a source-derived production allocation bound, a default,
+post-construction admission/payment, or admission based on input dimensions. The test
+pool's 512 MiB original reservation covers all of its subordinate splits;
+source bodies and Arc controls are separately prepaid. Already owned Arc body
+clones make no whole-body copy; converting fixture bytes to Arc and copying
+Arrow Binary into Value bytes are distinct, paid copies.
+
+Returned `Owned<T, Permit>` and owning failures retain the original permits
+past their contents, including typed semantic causes, original Complete failure
+guards and partial values. Borrowing a nested entry does not attach a lease to
+its stock Arc: a retained alias must explicitly keep the covering owner. The
+verified finite-fixture tests exercise both null orders, primitive bits/bytes, empty and
+zero-row records, original V1 resolution, V2 lists/manifests and inheritance,
+duplicate/negative metrics, late datum/EOF refusal, reserve-armed cancellation,
+exact/one-less splits, requested-Layout sums, explicit alias owners and actual
+pool zero after last Drop. A pre-capture exact Layout split covers a potential
+owning failure Box before it can be constructed. That Box is freed before its
+separate permit; the opaque failure exposes only borrowed causes. If even that
+first split refuses, a small inline failure retains the original source owner
+with the original callback error and allocates no failure Box. The first
+reserve-armed stop explicitly drops source bytes before the source owner.
+Fixture source body and Arc container have distinct prior payments, and the
+Arc container payment sits outside the Arc. An actual source-lease Drop probe
+requires zero body strong references and releases its sole observer Weak before
+refund. Generic callback error allocations still need the caller's own original
+allowance; retaining a source owner supplies lifetime, not new error credit. Native descriptor/revision/drain/payment closure
+remains a later gate even if these finite fixture tests pass.
 
 ## Actual scan/provider injection
 
@@ -134,43 +211,109 @@ Git objects with `git -C <official-checkout> archive --format=tar <revision>`.
 Do not modify the checkout, delete upstream source or use a replacement archive
 whose hash differs. No network is required if the exact objects are cached.
 
-The independent harness lock preserves the complete P1 resolved graph and
-46 application engine packages. Only core/property-macro/provider source
-identities become these local inventoried paths; Apache Avro 0.22.0 is an
-explicit direct **test oracle** dependency already present in P1. No package
-version/checksum or existing dependency edge changes. `verify-cohort.py` checks
-the full graph against P1 plus those explicit differences and the application
-engine cohort. Upstream source manifests/locks remain original, with no
-root patch. The independent source floor remains Rust 1.95; the app's 1.94
-floor does not change. Root adoption requires its own dependency-policy decision.
+The independent harness lock has 421 complete package records: the exact P1
+resolved graph, the three original local source substitutions, and exactly the
+local inventoried ArrowAvro 59.3.0, prisena-ocf and prisena-json bridge records.
+Only two harness edges are added; no existing package version/checksum or old
+dependency edge changes. Apache Avro 0.22.0 remains an explicit direct test
+oracle already present in P1. `verify-cohort.py` compares every full record,
+checks the exact direct paths/features/reader patch, and preserves all 46
+application engine identities. Actual Cargo metadata/compiler events also
+prove their compiled unit features match the previously verified 22-test
+source slice. Upstream manifests/locks and the application graph remain
+original. The source floor stays Rust 1.95; root adoption still requires its
+own dependency-policy decision.
+
+The Complete source/artifact gate admits this one exact accepting manifest;
+its direct Header preflight JSON and OCF dependency must select the same exact
+local prisena-json identity with no features, whose manifest and sources are
+included in the source stamp. For this cohort the package-level metadata JSON
+features are alloc/default/indexmap/preserve_order/std and IndexMap features
+are default/serde/std; the actual normal compiled JSON unit instead has
+exactly default/indexmap/preserve_order/std and IndexMap exactly default/std.
+Metadata's package-level resolved graph is not substituted for compiled units.
+The real OCF and final reader link the same JSON artifact, and that JSON and
+the reader link the same IndexMap artifact, as proved by dependency
+fingerprints and same-round compiler events. No second host JSON unit is
+claimed. Exact source-reviewed metadata/compiled profiles are checked
+separately; old callers' feature policies and artifact binding are unchanged.
 
 Verified independent commands, run from the repository root with its pinned
 1.98.1 toolchain (do not enter the preserved upstream nightly workspace):
 
 ```sh
-env -u CARGO_TARGET_DIR cargo +1.98.1 test --manifest-path third_party/iceberg-rust/checks/Cargo.toml --lib --locked --offline -j 1
-env -u CARGO_TARGET_DIR cargo +1.98.1 clippy --manifest-path third_party/iceberg-rust/checks/Cargo.toml --all-targets --locked --offline -j 1 -- -D warnings
-env -u CARGO_TARGET_DIR cargo +1.98.1 metadata --manifest-path third_party/iceberg-rust/checks/Cargo.toml --locked --offline --format-version 1 --filter-platform aarch64-apple-darwin
+env -u CARGO_TARGET_DIR cargo +1.98.1 test --manifest-path third_party/iceberg-rust/checks/Cargo.toml --lib --locked --offline -j 1 --no-default-features
+env -u CARGO_TARGET_DIR cargo +1.98.1 clippy --manifest-path third_party/iceberg-rust/checks/Cargo.toml --all-targets --locked --offline -j 1 --no-default-features -- -D warnings
+env -u CARGO_TARGET_DIR cargo +1.98.1 test --manifest-path third_party/iceberg-rust/checks/Cargo.toml --lib --locked --offline -j 1 --no-default-features --features native-deflate
+env -u CARGO_TARGET_DIR cargo +1.98.1 clippy --manifest-path third_party/iceberg-rust/checks/Cargo.toml --all-targets --locked --offline -j 1 --no-default-features --features native-deflate -- -D warnings
+env -u CARGO_TARGET_DIR cargo +1.98.1 metadata --manifest-path third_party/iceberg-rust/checks/Cargo.toml --locked --offline --format-version 1 --filter-platform aarch64-apple-darwin --no-default-features
+# Add --features native-deflate for the second metadata mode.
+
 ```
 
 Use the independent harness's ordinary target/profile, serially with the
 repository's compiler budget. Do not run the original upstream workspaces to
-substitute their different locks/cohorts for this harness. Keep failed attempts,
-source pre/post hashes, actual artifact/feature cohort proof and ordinary
-format checks. The 22 passing unit tests include the seven unchanged P1 tests, public
-normalizer differential/refusal tests and actual provider routing/task identity,
-repeat scans, warmed-cache isolation, missing-list/manifest no-fallback, typed owning-error Drop,
-historical/empty snapshots, deletes and partition-evolution literal results.
-The first cold compilation caught the test Writer constructor's Result return;
-strict checks then caught two helpers missing their test cfg, deprecated Writer
-append and unnecessary fixture copies. Only those new test helpers changed;
-no original P1 assertions, official normalizer/provider source or refusal
-boundary changed. Failed attempts are retained with their source pre/post logs.
-Unfiltered offline metadata required an uncached wasm-only package; the actual
-macOS-target metadata above passes without downloading or changing the lock.
-Core uses its default feature, provider/property macro use no features; actual
-artifacts were first compiled cold in this harness's ordinary target/profile.
-Native/domain integration is not accepted by these results. Allocation probes,
-exact/one-less original P,
-reserve-armed cancellation, Complete OCF bridge fidelity, native descriptor
-source/revision/drain and all alias ownership remain later required gates.
+substitute their different locks/cohorts. Keep failed attempts, source pre/post
+hashes, actual artifact/feature proof and ordinary format checks. The expanded
+suite retains the seven original P1 assertions and 22 source tests: public
+normalizer differentials/refusals and actual provider routing/task identity,
+repeat scans, warmed-cache isolation, missing-member no-fallback, typed owning
+error Drop, historical/empty snapshots, deletes and partition-evolution results.
+The 18 added null-mode tests prove the finite Complete consumer, with a further
+native-feature test for real Deflate primitive/nullable/List/Struct Value
+fidelity. Null policy still refuses Deflate even when native code is compiled.
+
+Independent Spec review found two missing matrix witnesses in the initial
+37/38-test proof. Three additional tests close them without runtime changes:
+borrowed real Complete batches sliced at a nonzero root/List/Struct position
+retain exact validity, bytes/bits and measured prior copy payment (including
+one-less refusal); actual negative-count/sized Array blocks match canonical
+Apache values and reject byte-size mismatches; and real Writer-flushed 64+2-row
+OCF blocks retain the valid 64-row provisional prefix when block2 fails. The
+Arrow slice wrappers have their own prior finite fixture allowance; no sliced
+projection is minted as CheckedValues. First execution was genuinely green,
+not a claimed RED or production fix.
+A later Spec recheck found the sliced test's partial State move kept its parsed
+writer alive beyond output-permit refund. A retained real-Schema observer with
+only Weak ledger ownership now checks actual Schema Drop before the real
+MemoryReservation refund. The old order genuinely fails that pre-refund check;
+explicitly dropping remaining writer/error/metadata while output permits live
+passes the same witness. Whole40/41, both strict modes and fresh54/60-artifact
+checks pass again. This corrects a test ownership proof, not production code;
+pool zero is never substituted for actual object/alias Drop.
+ Full40/41 tests, both strict modes and
+fresh same-round54/60 actual artifacts pass with original assertions retained.
+
+
+The first cold expanded build passed its 34 then-written tests but exposed an
+incorrect cohort assumption equating package metadata and compiled features.
+The gate refused before acceptance; the exact phase distinction above fixes
+that assumption without adding fake dependency features or broad allowlists.
+Build warnings and strict Clippy exposed private type visibility, large owning
+errors and complex signatures. Visibility was corrected, private aliases simplified the
+signatures, and an actually prepaid opaque failure container plus early source
+owner fixed errors without suppressing lints. Additional one-less/first-stop
+and post-EOF stop tests and a read-only ownership audit closed the new failure
+paths. Original normalizer/provider production sources and refusal boundaries
+never changed. Failed attempts and all actual source pre/post logs are retained.
+Published core emits an unchanged dead-code warning, and macOS ld emits its
+existing large __eh_frame warning in this unoptimized Query test binary; neither
+was suppressed. Clippy's warnings-denied harness checks pass in both modes.
+
+Unfiltered offline metadata previously required an uncached irrelevant wasm
+package. Actual host-filtered metadata passes without downloads or application
+lock changes. Core uses its default feature, provider/property macro use no
+features; all first artifacts were compiled cold in this worktree's ordinary
+target, with CARGO_TARGET_DIR unset and no profile/flags/cache identity changes.
+The Complete source/artifact gate must be rerun separately per mode with a
+source stamp, actual compiler events and an explicit matching OCF fingerprint.
+Its 32 synthetic Python controls verify refusal logic only; they do not mint
+compiled acceptance. A reused OCF artifact is not accepted: ordinary
+byte-identical mtime-only rebuilds precede new stamps when necessary, with
+before/after hashes retained.
+
+These results do not accept native/domain integration. A production full
+constructor bound, cold bootstrap payment, actual Query/source/descriptor
+revision and drain closure, and all native derived alias/error ownership remain
+required. The private bridge has no application leaf/provider hookup and grants
+no source or row authority.

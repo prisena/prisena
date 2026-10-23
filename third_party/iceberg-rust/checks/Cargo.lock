@@ -217,6 +217,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "arrow-avro"
+version = "59.3.0"
+dependencies = [
+ "arrow-array",
+ "arrow-buffer",
+ "arrow-schema",
+ "bytes",
+ "flate2",
+ "indexmap 2.14.0",
+ "rand 0.9.5",
+ "serde",
+ "serde_json",
+ "strum_macros 0.28.0",
+ "uuid",
+]
+
+[[package]]
 name = "arrow-buffer"
 version = "59.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2290,28 +2307,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "prisena-iceberg-checked-source-checks"
-version = "0.1.0"
-dependencies = [
- "apache-avro",
- "arrow-array",
- "arrow-schema",
- "async-trait",
- "bytes",
- "datafusion",
- "futures",
- "iceberg",
- "iceberg-datafusion",
- "libc",
- "parquet",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "typetag",
-]
-
-[[package]]
 name = "iceberg-property-macro"
 version = "0.10.1"
 dependencies = [
@@ -3051,6 +3046,46 @@ checksum = "2bfe0f4c752e450fc2faf62654f1c134747922825d5b04ca717b8874f41a40c0"
 dependencies = [
  "proc-macro2",
  "syn 3.0.3",
+]
+
+[[package]]
+name = "prisena-iceberg-checked-source-checks"
+version = "0.1.0"
+dependencies = [
+ "apache-avro",
+ "arrow-array",
+ "arrow-schema",
+ "async-trait",
+ "bytes",
+ "datafusion",
+ "futures",
+ "iceberg",
+ "iceberg-datafusion",
+ "libc",
+ "parquet",
+ "prisena-json",
+ "prisena-ocf",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "typetag",
+]
+
+[[package]]
+name = "prisena-json"
+version = "0.1.0"
+
+[[package]]
+name = "prisena-ocf"
+version = "0.1.0"
+dependencies = [
+ "arrow-array",
+ "arrow-avro",
+ "arrow-schema",
+ "flate2",
+ "prisena-json",
+ "serde_json",
 ]
 
 [[package]]
