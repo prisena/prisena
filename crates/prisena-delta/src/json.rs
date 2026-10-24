@@ -334,6 +334,17 @@ mod key_policy_tests {
                     == Some("{}")
         );
         eprintln!("reference serde RawValue branch enabled: {raw_value_enabled}");
+        let number_raw = br#"{"$serde_json::private::Number":"0"}"#;
+        let actual_number: Value = serde_json::from_slice(number_raw).unwrap();
+        let arbitrary_precision_enabled = actual_number == serde_json::json!(0);
+        assert!(
+            arbitrary_precision_enabled
+                || actual_number
+                    .get("$serde_json::private::Number")
+                    .and_then(Value::as_str)
+                    == Some("0")
+        );
+        eprintln!("reference serde Number branch enabled: {arbitrary_precision_enabled}");
         VALUE_CONSTRUCTORS.with(|n| n.set(0));
         assert!(matches!(
             attempt(raw, &mut Input::default(), &DeltaOpenBudget::default()),
