@@ -139,7 +139,7 @@ member. It never discovers a latest file or follows declared locations.
 Captured-JSON windows preserve at most 8 KiB of original source as UTF-8 JSON
 or explicitly labelled continuous hex (at most 16 KiB) when text cannot display
 legal DEL/C1 control bytes. Source byte offsets and UTF-8 boundaries are retained.
-Current-main automated checks pass at 984db983. The paired application from
+Automated checks on main6fa21acf pass at984db983. The paired application from
 305cd0f5 passes confined and functional native checks: explicit selected metadata,
 paged declarations/raw bytes, System/light/dark hex, source-change handling and
 File/Run/FD/normal-Quit cleanup. Native minimum-window acceptance remains pending.

@@ -284,7 +284,7 @@ source offsets/boundaries. The 22 automated gates at 267f430b remain historical
 for that revision. The corrected raw follow-up passes all 23 listed commands:
 workspace at 8dc8fbb6, and style/remaining checks at test-only a9ec61e9 as bound
 in the migration ledger. The workspace suite was not rerun after the equivalent
-test iterator change. Fresh current-main checks at984db983 pass workspace1548
+test iterator change. Recorded checks on main6fa21acf at984db983 pass workspace1548
 (24 existing ignored), strict Clippy, the26 Worker matrix, wire/registration and
 format gates. A new paired build from305cd0f5 passes confined/functional native,
 three-theme hex and normal cleanup; minimum-window acceptance remains pending.

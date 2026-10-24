@@ -1566,3 +1566,13 @@ or mark this goal complete while a required native gate remains outstanding.
   Query, Generate, wider P5, P6 rows/deletes, remaining Delta stages and P7/P8
   remain required. This slice is intermediate JSON metadata delivery, not
   completed read-only Iceberg support.
+
+- Later main alignment37981f8e follows excluded-core#720/main804761b2. It keeps
+  54 of the reviewed16f6a629's58 changed paths byte-identical and preserves both
+  stages in four overlapping owning documents; all26 nonoverlapping upstream
+  files equal main. Native build guards differ from305cd0f5 only in seven docs
+  and the known test-only Retry condition; both binaries remain unchanged.
+  Original tests/native observations stay bound to984db983/305cd0f5 onmain6fa;
+  this source equivalence check is not a new full test/native acceptance. The
+  [scoped record](research/iceberg-json-native-verification-20261024.md) gives the
+  exact alignment and preserves the unfinished native minimum-window gate.

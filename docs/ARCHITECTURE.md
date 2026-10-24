@@ -1547,8 +1547,8 @@ Locations and metadata/manifest references remain declarations. No latest-file
 discovery, manifest/data/delete access or row provider is admitted. The
 [leaf guide](../crates/prisena-iceberg/README.md) owns exact syntax/known-integer
 bounds and absent/null/empty semantics. Earlier automated checks remain bound
-to267f430b and the corrected raw8dc8fbb6/test-onlya9ec61e9 follow-up. Current-main
-checks at984db983 pass workspace/strict/the26 Worker matrix/wire/registration/
+to267f430b and the corrected raw8dc8fbb6/test-onlya9ec61e9 follow-up. Checks on
+main6fa21acf at984db983 pass workspace/strict/the26 Worker matrix/wire/registration/
 format. The [scoped native record](research/iceberg-json-native-verification-20261024.md)
 binds confined/functional native, three-theme hex, mutation/refusal/recovery,
 Parquet and normal cleanup to the new305cd0f5 pair; native minimum-window

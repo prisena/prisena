@@ -226,7 +226,7 @@ The leaf guide owns the 64 KiB source, syntax/semantic bounds and prior quotes.
 No manifest, data or delete file is acquired; there is no Data Preview, Query or
 Generate capability. Historical private-parent real-Host and browser checks
 remain distinct from completed public-main automated checks at267f430b and
-current-main checks at984db983. Confined/functional native checks pass at paired
+main6fa21acf checks at984db983. Confined/functional native checks pass at paired
 source305cd0f5; minimum-window acceptance remains pending in the migration ledger. This
 JSON plugin does not adopt the separate official core/provider or its
 production dependency policy.

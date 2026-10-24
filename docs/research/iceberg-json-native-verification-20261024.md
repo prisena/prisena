@@ -38,7 +38,7 @@ The real Iceberg spawned-Worker command passes2 tests/0 failures at305cd0f5. One
 
 The first Parquet confined command at305cd0f5 is a real RED:6 passed/1 failed, exit101, with `StaleStateRevision (entry-revision)` in `spawned_worker_loss_does_not_poison_subsequent_capture_generations` at Retry. Source analysis finds that a Failed observation may precede Retryable and its state revision may become stale; the exact scheduling interleaving was not directly observed. The test-only correction waits for both Failed and Retryable before supplying the revision. Existing lost-Session, fresh-epoch and later capture assertions remain. The unchanged application pair then passes all7 confined Parquet cases at test head984db983. The initial failure and its log remain preserved; no production fix or spontaneous-pass claim replaces them.
 
-## Current-main automated verification
+## Automated verification on main6fa21acf
 
 Recorded current-main checks at984db983 pass workspace1548/0 failures/24 existing ignored (216.379s), workspace strict Clippy (46.445s), full26 Worker tests/strict selections (309.057s), wire98 schemas/two generated outputs (25.513s),12 declaration outputs (0.430s) and rustfmt check (1.562s). The Iceberg confined result is at305cd0f5; the Parquet correction/full gates are at984db983 and explicitly bind the unchanged305cd0f5 app pair.
 
@@ -66,3 +66,29 @@ Every stage's independent inventory reports no other fixture source holder. The 
 The pending gate must observe the actual400×270 native frame and the controls hex page, its navigation/scroll/focus behavior and appearance. Until that independent observation is recorded, overall native presentation acceptance stays pending. The current visual-only Start process awaiting manual adjustment creates no result by itself.
 
 This record verifies only the stated intermediate selected-JSON metadata functionality and affected Parquet regression. Manifest lists/manifests/OCF interpretation, data/delete reads, active-file/delete/row totals, Iceberg Preview/Query/Generate, catalogs/remote access, distribution and later P5/P6/P7/P8 remain outside this acceptance. Saving or copying this candidate does not rerun any gate.
+
+
+## Later alignment onto merged main804761b2
+
+After the independent excluded-core PR#720 merges as804761b2, source37981f8e
+aligns this draft onto that verified main. Of the58 paths changed by the earlier
+reviewed16f6a629,54 remain byte-identical. The four overlapping owning documents
+keep both stages: Changelog has both entries; Build/Plugins link the excluded
+controls proof; the table ledger retains both P4e-2 and this P5b-1. Plugins also
+adopts main's existing wording that separate context/source mechanisms supply
+no native authority. The26 nonoverlapping upstream files equal main804 exactly.
+The one actual conflict was the two Changelog additions; both were retained.
+
+All1808 original native-build guard paths were compared again. Differences from
+the actual305cd0f5 build are seven documentation files and the already recorded
+test-only Retry observation condition. Every non-test/non-document input and
+both native binary hashes remain identical. Root dependencies and patches still
+do not select the excluded deltalake-core. This comparison does not rebuild the
+application, rerun the full workspace or create a fresh native acceptance: the
+recorded984db983 tests and305cd0f5 native observations retain their original
+main6fa21acf binding. The native minimum-window gate remains pending.
+
+The exact local alignment map is
+`/tmp/prisena-iceberg-json-native/alignment-main804/after.json`; the preserved
+branch `codex/iceberg-json-before-720` retains16f6a629 and its historical source
+objects. Later documentation edits only clarify these evidence bindings.

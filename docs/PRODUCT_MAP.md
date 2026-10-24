@@ -31,7 +31,7 @@ development plugins through the same generic path
 ([ADR-0188](decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md)).
 Delta has a bounded metadata implementation with JSON and checked checkpoint
 replay. Iceberg has an intermediate selected-JSON metadata implementation with
-current-main automated checks passed at 984db983 and confined/functional native
+automated checks on main6fa21acf passed at984db983 and confined/functional native
 checks at paired source305cd0f5. Native minimum-window acceptance remains pending. Captured raw
 windows keep at most 8 KiB of original source as UTF-8 JSON or explicitly
 labelled continuous hex of at most 16 KiB, preserving source offsets and UTF-8
