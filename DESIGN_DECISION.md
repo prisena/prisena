@@ -131,6 +131,16 @@ successor notes above and the owning contract before applying an older clause.
 
 ### Foundation, scope, dependencies and build
 
+- [ADR-0211: Permit the upstream Delta allocator pin exception](docs/decisions/0211-permit-upstream-delta-allocator-pin-exception.md)
+  — owner-accepted policy only: alloc-stdlib 0.2.4→0.2.2, preserving the other 659
+  old registry identities; lock/SDK/selected-cohort results are source-bound,
+  fresh core and scoped native compatibility checks pass. Final review and
+  publication are tracked in [#724](https://github.com/prisena/prisena/pull/724).
+- [ADR-0209: Adopt the inventoried Delta provider for a local NoDV row profile](docs/decisions/0209-adopt-inventoried-delta-provider-for-local-nodv-rows.md)
+  — owner-accepted dependency/SDK/floor policy; selection and scoped automated
+  results and scoped native compatibility are recorded. Final review/publication
+  are tracked in [#724](https://github.com/prisena/prisena/pull/724); provider rows remain unadmitted.
+
 - [ADR-0208: Normalize checked Iceberg records through inventoried official sources](docs/decisions/0208-normalize-checked-iceberg-records-through-inventoried-sources.md)
   — accepted finite excluded normalization/reader-injection source contract; fresh main-based source gates pass; independent review/publication remain pending.
 
@@ -327,9 +337,11 @@ successor notes above and the owning contract before applying an older clause.
 The next unreserved record is **ADR-0210**; archived numbers remain reserved.
 ADR-0205 records the gated source-closure proposal in this checkout; ADR-0206 records the proposed optional actual local LiveRead context contract;
 its compiled mechanism/component evidence grants no production profile or row
-authority. The owner approved
-ADR-0209's native Delta dependency/SDK policy on 2026-10-24; its application
-adoption and validation remain separate. ADR-0207 and ADR-0208 record only
+authority. The owner accepted ADR-0209 and ADR-0211's native Delta dependency/
+SDK and single allocator exception policies on 2026-10-24. Their original bodies
+remain verbatim; selection has source-bound automated/core and scoped native
+results; final review/publication are tracked in [#724](https://github.com/prisena/prisena/pull/724).
+These results grant no native rows. ADR-0207 and ADR-0208 record only
 their finite excluded source contracts. These statuses grant no row capability.
 [The domain documentation policy](docs/agents/domain.md#when-to-write-a-decision-record)
 owns the criteria for new records, immutable bodies and selective archival.

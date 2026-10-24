@@ -3,7 +3,7 @@ name = "prisena-plugin-iceberg"
 version = "0.1.0"
 description = "Local JSON-only Iceberg metadata through the generic plugin path"
 edition = "2024"
-rust-version = "1.94"
+rust-version = "1.95"
 publish = false
 
 [features]

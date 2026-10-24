@@ -246,7 +246,8 @@ fn prior_state_layout_and_eager_native_lock_are_paid_at_exact_boundary() {
                 "funded table source controls: Shared={} Arc={} native={} requested={} peak={}",
                 size_of::<Shared>(),
                 arc_layout::<Shared>().unwrap(),
-                3 * NATIVE_MUTEX_BYTES,
+                NATIVE_MUTEX_BYTES
+                    + 2 * crate::query_funding_driver::notify_native_bytes().unwrap(),
                 measured.requested,
                 measured.peak
             );

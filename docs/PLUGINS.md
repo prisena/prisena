@@ -842,6 +842,30 @@ SDK controls are prepaid before construction, including the selected native
 lock and real channel block storage. A retained checkpoint/error keeps the
 same charge. SourceDrain remains a producer fence, not consumer quiescence.
 
+The pure SDK `funded_source_declaration_bytes<F>()` quotes the exact factory
+capture type without constructing or invoking it; the original planning P must
+cover declaration/drain storage before construction. Its public result retains
+allocation-free `FundingError` refusals. Quote and actual reservation share the
+same pure layout components; framework-error conversion stays at the funded
+execution boundary. The existing pure
+`QueryPlanningOwner::control_bytes()` getter is unchanged and grants no credit.
+A private locked-source selector admits `(Notify, Semaphore)` requested sizes
+`(40, 48)` with 64 native bytes per selected lock, or `(32, 40)` with 0; unknown
+shapes refuse Platform. Drain/read controls pay their original 64-byte native
+std lock plus two selected Notify locks; channel controls pay their two selected
+native locks. Existing macOS 64-bit, native-Mutex, message-alignment and channel-
+block gates remain. These are selected-source Layout terms, not a general ABI
+or RSS bound. Both actual Tokio feature/artifact units and exact/one-less
+SDK control allocator witnesses pass at their recorded repaired sources;
+[verification](research/delta-provider-dependency-adoption-verification-20261024.md)
+keeps those units separate from later standard/Complete/core checks and fresh
+existing-caller/table-metadata native compatibility at46d4f28a. The actual release
+SDK features are `[remote]`; its feature identity is not a native allocator/Layout
+measurement, and the earlier `[]`/`[test-support]` witnesses retain their test-unit
+scope. Final review/publication are tracked in [#724](https://github.com/prisena/prisena/pull/724).
+Original P/W and last-alias ownership are unchanged
+(ADR-0209/0211); these component results supply no total provider budget or rows.
+
 Funding validates only Weak runtime/pool/exact immutable-options identity.
 Different Session IDs sharing those resources are not distinguished; the
 separate official Delta Session/execution contract remains required. There is

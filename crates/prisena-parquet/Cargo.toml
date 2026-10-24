@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Parquet evidence: footer overview, schema, Row Groups, Column Chunks, physical Pages, and inline preview"
 authors = ["Prisena contributors"]
 edition = "2024"
-rust-version = "1.94"
+rust-version = "1.95"
 
 [dependencies]
 prisena-parquet-admission = { path = "../prisena-parquet-admission" }

@@ -26,9 +26,8 @@ def identity(package: dict) -> tuple:
     return tuple(package.get(key) for key in ("version", "source", "checksum"))
 
 
-def main() -> None:
-    application = tomllib.loads((ROOT / "Cargo.lock").read_text())["package"]
-    proof = tomllib.loads((PROBE / "Cargo.lock").read_text())["package"]
+def check_cohort(application: list[dict], proof: list[dict], expected: dict) -> tuple[int, int]:
+    """Validate exact published proof identities before/after application adoption."""
     current = {}
     for package in application:
         if engine(package["name"]):
@@ -56,11 +55,12 @@ def main() -> None:
             new_helpers.add(name)
         else:
             raise SystemExit(f"unexpected new engine package: {name}")
-    if new_helpers != NEW_ENGINE_HELPERS or not {
+    # Adoption may make these helpers shared; they must still all exist in
+    # the proof and match both published pins and any application identities.
+    if (seen & NEW_ENGINE_HELPERS) != NEW_ENGINE_HELPERS or not {
         "datafusion", "arrow", "arrow-array", "arrow-schema", "parquet", "object_store"
     }.issubset(seen):
         raise SystemExit("missing required engine anchor/helper package")
-    expected = json.loads((PROBE / "dependency-identity.json").read_text())
     if set(expected) != NEW_ENGINE_HELPERS | {
         "deltalake", "deltalake-core", "deltalake-derive", "buoyant_kernel",
         "buoyant_kernel_engine", "buoyant_kernel_derive"
@@ -70,8 +70,87 @@ def main() -> None:
         found = [package for package in proof if package["name"] == name]
         if len(found) != 1 or identity(found[0]) != identity(pin):
             raise SystemExit(f"published dependency identity differs: {name}")
-    print(f"Delta proof: {len(seen - new_helpers)} shared packages retain application source/checksum; 3 exact helpers; published pins exact")
+    return len(seen - new_helpers), len(new_helpers)
 
+
+def main() -> None:
+    application = tomllib.loads((ROOT / "Cargo.lock").read_text())["package"]
+    proof = tomllib.loads((PROBE / "Cargo.lock").read_text())["package"]
+    expected = json.loads((PROBE / "dependency-identity.json").read_text())
+    shared, proof_only = check_cohort(application, proof, expected)
+    print(f"Delta proof: {shared} shared packages retain application source/checksum; "
+          f"3 exact helpers ({proof_only} proof-only); published pins exact")
+
+
+
+def self_test() -> None:
+    """Small stdlib unit regressions; synthetic identities grant no cohort proof."""
+    import copy
+    import unittest
+
+    class CohortTests(unittest.TestCase):
+        def setUp(self):
+            anchors = {"datafusion", "arrow", "arrow-array", "arrow-schema", "parquet", "object_store"}
+            providers = {"deltalake", "deltalake-core", "deltalake-derive", "buoyant_kernel",
+                         "buoyant_kernel_engine", "buoyant_kernel_derive"}
+            names = anchors | NEW_ENGINE_HELPERS | providers
+            self.packages = [{"name": name, "version": "55.1.0" if name.startswith("datafusion")
+                              else "0.13.2" if name == "object_store" else "59.3.0",
+                              "source": REGISTRY, "checksum": "fixture-" + name}
+                             for name in sorted(names)]
+            self.expected = {p["name"]: copy.deepcopy(p) for p in self.packages
+                             if p["name"] in NEW_ENGINE_HELPERS | providers}
+            self.application = [copy.deepcopy(p) for p in self.packages if engine(p["name"])]
+
+        def test_all_helpers_shared(self):
+            self.assertEqual(check_cohort(self.application, self.packages, self.expected), (9, 0))
+
+        def test_original_helpers_absent(self):
+            application = [p for p in self.application if p["name"] not in NEW_ENGINE_HELPERS]
+            self.assertEqual(check_cohort(application, self.packages, self.expected), (6, 3))
+
+        def test_mixed_shared_and_proof_only_helpers(self):
+            application = [p for p in self.application if p["name"] != "datafusion-proto"]
+            self.assertEqual(check_cohort(application, self.packages, self.expected), (8, 1))
+
+        def test_shared_helper_identity_mismatch_refuses(self):
+            for key, value in [("version", "55.2.0"), ("source", "git+fixture"), ("checksum", "changed")]:
+                with self.subTest(key=key):
+                    application = copy.deepcopy(self.application)
+                    next(p for p in application if p["name"] == "datafusion-proto")[key] = value
+                    with self.assertRaisesRegex(SystemExit, "application engine checksum/source differs"):
+                        check_cohort(application, self.packages, self.expected)
+
+        def test_missing_and_duplicate_helpers_refuse(self):
+            for name in sorted(NEW_ENGINE_HELPERS):
+                with self.subTest(name=name):
+                    with self.assertRaisesRegex(SystemExit, "missing required engine anchor/helper"):
+                        check_cohort(self.application, [p for p in self.packages if p["name"] != name], self.expected)
+                    duplicate = self.packages + [next(p for p in self.packages if p["name"] == name)]
+                    with self.assertRaisesRegex(SystemExit, "duplicate engine package"):
+                        check_cohort(self.application, duplicate, self.expected)
+
+        def test_expected_pin_and_name_set_remain_exact(self):
+            for name in sorted(NEW_ENGINE_HELPERS):
+                with self.subTest(name=name):
+                    expected = copy.deepcopy(self.expected)
+                    expected[name]["checksum"] = "changed"
+                    with self.assertRaisesRegex(SystemExit, "published dependency identity differs"):
+                        check_cohort(self.application, self.packages, expected)
+                    expected.pop(name)
+                    with self.assertRaisesRegex(SystemExit, "published dependency identity set differs"):
+                        check_cohort(self.application, self.packages, expected)
+            expected = {**self.expected, "unreviewed-helper": self.expected["datafusion-proto"]}
+            with self.assertRaisesRegex(SystemExit, "published dependency identity set differs"):
+                check_cohort(self.application, self.packages, expected)
+
+    result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(CohortTests))
+    if not result.wasSuccessful():
+        raise SystemExit(1)
 
 if __name__ == "__main__":
-    main()
+    import sys
+    if sys.argv[1:] == ["--self-test"]:
+        self_test()
+    else:
+        main()

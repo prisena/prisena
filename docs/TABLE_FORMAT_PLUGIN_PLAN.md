@@ -1694,3 +1694,42 @@ or mark this goal complete while a required native gate remains outstanding.
 - Complete still excludes raw/AP. This follow-up adds no table-provider/row,
   Iceberg/Delta Preview/SQL, official OCF provenance or full read-only migration
   authority. Broader dependency and table-row stages remain required.
+
+### Intermediate Delta dependency/SDK selection — scoped verification recorded
+
+- Owner-approved ADR-0209/0211 now have their exact accepted policy records.
+  Native Delta selects inventoried core 1.1.2, defaults false, datafusion/rustls,
+  through the root patch; ten engine-dependent manifests move to Rust 1.95,
+  while tested 1.98.1 and unaffected leaf/Host floors stay unchanged.
+- Controlled root resolution starts from 693/a42 and produces 751 packages
+  (717 registry/33 local/1 Git), lock 2773662f. Only alloc-stdlib 0.2.4→0.2.2
+  replaces an old registry identity; the other 659 and both Iceberg locals survive.
+  Lock identity/edge review and selected compiled-unit qualification are
+  recorded separately; fresh core and scoped paired/native compatibility pass.
+  Final review/publication are tracked in [#724](https://github.com/prisena/prisena/pull/724).
+- The SDK adds pure `funded_source_declaration_bytes<F>()` and known two-backend
+  Notify/Semaphore costs under original P. The existing planning getter stays
+  unchanged. Original source inventory/manifests/licenses/patch, 15 core source
+  files and public 213-line multipart regression are preserved.
+- #723 caller-local JSON restrictions remain a merged prerequisite with their
+  own acceptance. The repaired SDK units pass both actual backends. Workspace/
+  strict pass at b454be9d; the other eleven standard gates, including the complete
+  26-selection matrix, pass at46d4f28a. That source changes only a test and its
+  record, and the old workspace Worker units exclude that test. Snapshot18,
+  OCF20, reader9 and seven supported actual Complete cohorts also pass at46d4.
+  These source bindings are explicit; the thirteen gates were not all rerun at
+  one head. Fresh independent core default43/checked-data82 tests, both strict
+  modes and both format gates pass at46d4 using tested1.98.1; no actual1.95 run
+  is claimed. The new same-source pair passes confined7/1/2 and in-process
+  conformance1, real Parquet/ORC/Avro Preview/SQL/Plan/Profile, Delta/Iceberg
+  metadata, recovery and File/Run/normal-Quit lifecycle checks. Final review/
+  publication are tracked in [#724](https://github.com/prisena/prisena/pull/724); exact GUI limits are
+  in the verification record.
+- Current metadata code does not invoke the provider. All six production local
+  profiles stay None; Delta remains Open+MetadataPreview. Row/Some-profile,
+  complete P/W/consumer budgeting, remote/catalog and distribution acceptance
+  remain separate. No Rows WIP or wider source/network authority is imported.
+- The [verification record](research/delta-provider-dependency-adoption-verification-20261024.md)
+  preserves initial failures/repairs, split-source standard results, component
+  limits, core public Layout gate=false/kernel Scalar alignment16, the new pair
+  and scoped GUI results, with final review/publication tracked in [#724](https://github.com/prisena/prisena/pull/724).

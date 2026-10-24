@@ -1,15 +1,40 @@
 # Delta provider read-context source
 
 This is an inventoried copy of the complete published deltalake-core 1.1.2
-archive. Only the independent checks/ workspace selects its read-context patch.
+archive. The independent checks/ workspace preserves its finite source proofs.
 [ADR-0194](../../docs/decisions/0194-inventory-delta-provider-read-context-source.md)
 records its original source policy;
 [ADR-0195](../../docs/decisions/0195-admit-owned-checked-data-handoff.md)
 adds the excluded custom FileSource and owned-buffer handoff.
 [ADR-0207](../../docs/decisions/0207-import-reconciled-delta-seed-through-official-core.md)
-adds a process-only typed reconciled-seed import and NoStats policy. The source
-is excluded from the application workspace and changes neither the root
-Cargo.toml/Cargo.lock nor Delta's current metadata-only plugin capabilities.
+adds a process-only typed reconciled-seed import and NoStats policy.
+
+## Current application selection — scoped verification recorded
+
+[ADR-0209](../../docs/decisions/0209-adopt-inventoried-delta-provider-for-local-nodv-rows.md)
+and [ADR-0211](../../docs/decisions/0211-permit-upstream-delta-allocator-pin-exception.md)
+now authorize the native Delta dependency on exact core 1.1.2, defaults false,
+datafusion/rustls, through the root Cargo patch. The controlled root graph and
+SDK changes are implemented; current metadata code does not invoke this provider.
+[BUILD](../../docs/BUILD.md) owns the Rust floor/lock and verification bindings.
+Original vendor manifests/licenses, complete inventory, exact patch, 15 public
+core sources and the complete 213-line public multipart regression are preserved.
+The independent checks workspace stays separate and its gates remain required.
+The [verification record](../../docs/research/delta-provider-dependency-adoption-verification-20261024.md)
+binds repaired SDK backends, the split-source standard suite, Snapshot/OCF/reader
+and seven actual Complete cohorts. At46d4 this independent workspace passes
+default43/checked-data82 tests, both strict modes and both format gates, using
+actual +1.98.1 and ordinary debug-info2 harness units. Its lock and source stay
+unchanged; this is not a test on the declared minimum1.95. The public Layout
+gate remains false with kernel Scalar alignment16. A new46d4 paired app passes
+confined and scoped existing-caller/table-metadata GUI compatibility; final
+review/publication are tracked in [#724](https://github.com/prisena/prisena/pull/724).
+These finite source/native results grant no
+total constructor/P/W, native Some profile or row admission. Six production local profiles
+stay None; Delta remains Open+MetadataPreview, with no new row/remote authority.
+
+The historical sections below retain their original source-bound excluded-stage
+claims and results; their application-exclusion statements describe those stages.
 
 ## Historical B1 main-based verification
 

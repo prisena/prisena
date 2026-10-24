@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "The csv format plugin's native adapter: one standalone CSV file presented as an Inspection Document and a Query table"
 authors = ["Prisena contributors"]
 edition = "2024"
-rust-version = "1.94"
+rust-version = "1.95"
 publish = false
 
 [dependencies]

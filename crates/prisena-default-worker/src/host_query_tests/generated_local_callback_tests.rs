@@ -382,7 +382,24 @@ fn actual_generated_callback_preserves_borrowed_context_original_job_result_and_
                 assert!(Instant::now() < deadline);
                 std::thread::sleep(Duration::from_millis(1));
             }
-            let snapshot = hosted.workbench.poll_job(&job).unwrap().unwrap();
+            // Producer entry does not fence delivery of its Job channel event.
+            let snapshot = loop {
+                let snapshot = hosted.workbench.poll_job(&job).unwrap().unwrap();
+                if snapshot.progress.as_ref().and_then(|p| p.phase.as_deref())
+                    == Some("generated-callback-contract")
+                {
+                    break snapshot;
+                }
+                assert!(
+                    matches!(state(&snapshot), JobState::Queued | JobState::Running),
+                    "callback ended before Host received progress: {snapshot:?}"
+                );
+                assert!(
+                    Instant::now() < deadline,
+                    "Host did not receive callback progress: {snapshot:?}"
+                );
+                std::thread::sleep(Duration::from_millis(1));
+            };
             assert_eq!(
                 snapshot.progress.as_ref().and_then(|p| p.phase.as_deref()),
                 Some("generated-callback-contract")
