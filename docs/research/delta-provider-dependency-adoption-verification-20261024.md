@@ -281,7 +281,7 @@ Untouched upstream unused/deprecated warnings, the proc-macro-error2 future-
 compatibility notice and test-linker diagnostics remain in raw stderr. Passing
 the strict harness commands is not a claim that every dependency is warning-
 free. The actual checked-data trace still reports public Layout gate=false and
-ScalarValue alignment16; the earlier global <=8 formulas remain unsupported.
+kernel Scalar alignment16; the earlier global <=8 formulas remain unsupported.
 These finite independent-source tests provide no total native constructor/P/W
 budget, production Some profile, official Iceberg authority or table rows.
 
@@ -401,15 +401,44 @@ theme/minimum-window or whole-process RSS acceptance is claimed.
 
 ## Publication and source binding
 
-Native acceptance remains bound to46d4f28a. The subsequent documentation
-closeout changes only nine Markdown documents; all non-document source inputs,
-locks, manifests, toolchain, declarations and both approved ADR files retain
-their tested bytes. The final source-projection record binds the eventual
-documentation head without relabelling any earlier execution. Exact-head
-independent Standards and Spec review precede merge and are tracked with
-publication in [#724](https://github.com/prisena/prisena/pull/724). Native table-row admission and the broader
-migration remain unfinished; component quotas, legal Complete cohorts and
-current-capability native acceptance grant none of those row capabilities.
+Native acceptance remains bound to46d4f28a. The initial e9384424 closeout changes
+nine Markdown documents. Final review additionally renames one existing
+`cfg(test)` function and its declaration whitespace; its entire test body,
+assertions and all other code retain their bytes. Production Rust, locks,
+manifests, toolchain, declarations and both approved ADR files stay unchanged.
+The actual release SDK dep-info excludes that test file, as its module is
+explicitly `cfg(test)`. The final source-projection record binds this precise
+exception without relabelling any earlier execution. Exact-head independent
+Standards and Spec review precede merge and are tracked with publication in
+[#724](https://github.com/prisena/prisena/pull/724). Native table-row admission and
+the broader migration remain unfinished; component quotas, legal Complete
+cohorts and current-capability native acceptance grant none of those row
+capabilities.
+
+## Final review corrections
+
+The fixed e9384424 review reports no hard Standards violation and one optional
+P3 test-name finding; Spec identifies one P2 documentation type attribution.
+The actual source/trace is `delta_kernel::expressions::Scalar` alignment16,
+not DataFusion `ScalarValue`. The three owning-document statements now name
+kernel Scalar. The original raw trace, source gate and earlier audit reports
+are preserved; no global Layout gate is relaxed.
+
+The existing channel test is renamed to
+`unpublished_channel_pays_selected_native_locks_and_relocking_allocates_zero`,
+so both locked backends are described accurately. Its body and assertions are
+byte-identical after normalizing only the function declaration. The first
+format check requests a brace-indent adjustment for an intermediate overlong
+name; the final shorter name passes the same SDK format check.
+
+Two targeted locked/offline +1.98.1 commands execute this existing test with
+unchanged source/pair guards: std passes1/0 failed/0 ignored/127 filtered in
+15.126s with356 compiler-artifact events; Delta-unified passes the SDK1/0/0/127
+and a separately filtered Delta0/0/0/30 in11.089s with454 events. Actual Tokio
+features prove parking_lot off and on respectively. This reruns the renamed
+test, not the earlier complete SDK/workspace suites or native GUI. The native
+`[remote]` SDK dep-info remains byte-identical and excludes this test source.
+
 
 Raw records remain under `/tmp/prisena-delta-provider-adoption-main723/`.
 The following hashes bind completed automated evidence; these machine-local
@@ -441,3 +470,7 @@ diagnostics are not shipped assets.
 |`native/normal-quit-app-inventory-settled.json`|`656dc4f53a0bb7337840b4940bf538975c53ea89857b758721a8ba8274958726`|
 |`artifacts-final-preservation.json`|`31b9602aef6f83659ef864a80731132fa86bd675753bc74df90690102236e27e`|
 |`core-current-audit.json`|`8cb1df0f9ea913216a7409c54eea41655cf59c4625b011a26f79654985ab9b57`|
+|`final-findings-repair-final-inputs.json`|`8a781a2afb069f5426c865b0f55e5d7e39da8c21755924cf0eff9f5f0831a277`|
+|`final-review-repair-tests-01/RESULTS.json`|`6cc2c4744f12891179e74c686257fba9b0fc233ddb5b97754a89328364c49204`|
+|`final-standards-e938.json`|`1935f2ce56971b150af4abfc81747ae6a68d7db91953301629be7b88d11ae280`|
+|`final-spec-e938.json`|`857c482774f0e4446a7857ade2554f03883ef386b38562d1636099f43ad8e274`|

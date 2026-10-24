@@ -249,8 +249,7 @@ async fn actual_factory_sees_driver_credit_withheld_and_escaped_checkpoint_keeps
 
 #[cfg(all(target_os = "macos", target_pointer_width = "64"))]
 #[test]
-fn unpublished_channel_initialization_pays_exactly_two_native_boxes_and_later_locks_allocate_zero()
-{
+fn unpublished_channel_pays_selected_native_locks_and_relocking_allocates_zero() {
     let (pool, current) = context(64 * 1024);
     let planning = QueryPlanningOwner::admit(&current.task_ctx(), 16 * 1024).unwrap();
     let working = QueryWorkingOwner::admit_with_driver(

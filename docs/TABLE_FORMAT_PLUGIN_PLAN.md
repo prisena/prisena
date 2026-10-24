@@ -1731,5 +1731,5 @@ or mark this goal complete while a required native gate remains outstanding.
   remain separate. No Rows WIP or wider source/network authority is imported.
 - The [verification record](research/delta-provider-dependency-adoption-verification-20261024.md)
   preserves initial failures/repairs, split-source standard results, component
-  limits, core public Layout gate=false/ScalarValue alignment16, the new pair
+  limits, core public Layout gate=false/kernel Scalar alignment16, the new pair
   and scoped GUI results, with final review/publication tracked in [#724](https://github.com/prisena/prisena/pull/724).

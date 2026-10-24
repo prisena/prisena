@@ -26,7 +26,7 @@ and seven actual Complete cohorts. At46d4 this independent workspace passes
 default43/checked-data82 tests, both strict modes and both format gates, using
 actual +1.98.1 and ordinary debug-info2 harness units. Its lock and source stay
 unchanged; this is not a test on the declared minimum1.95. The public Layout
-gate remains false with ScalarValue alignment16. A new46d4 paired app passes
+gate remains false with kernel Scalar alignment16. A new46d4 paired app passes
 confined and scoped existing-caller/table-metadata GUI compatibility; final
 review/publication are tracked in [#724](https://github.com/prisena/prisena/pull/724).
 These finite source/native results grant no
