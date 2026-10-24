@@ -644,3 +644,188 @@ mod requested_layouts {
         run(bytes.as_bytes());
     }
 }
+
+thread_local! {
+    static VALUE_CONSTRUCTOR_ENTRIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+pub(super) fn note_value_constructor() {
+    VALUE_CONSTRUCTOR_ENTRIES.with(|n| n.set(n.get() + 1));
+}
+fn reset_value_constructor() {
+    VALUE_CONSTRUCTOR_ENTRIES.with(|n| n.set(0));
+}
+fn value_constructor_entries() -> usize {
+    VALUE_CONSTRUCTOR_ENTRIES.with(std::cell::Cell::get)
+}
+
+#[test]
+fn representation_key_refusal_is_before_semantic_payment_and_real_value_constructor() {
+    for bytes in [
+        br#"{"$serde_json::private::RawValue":"{}"}"#.as_slice(),
+        br#"{"\u0024serde_json::private::RawValue":"{}"}"#,
+        br#"{"$serde_json::private::Raw\u0056alue":"{}"}"#,
+        br#"{"normal":0,"$serde_json::private::RawValue":"{}"}"#,
+        br#"{"opaque":{"$serde_json::private::RawValue":"{}"}}"#,
+        br#"[{"$serde_json::private::RawValue":"{}"}]"#,
+        br#"{"$serde_json::private::Number":"0"}"#,
+        br#"{"\u0024serde_json::private::Number":"0"}"#,
+        br#"{"normal":0,"$serde_json::private::Number":"0"}"#,
+        br#"{"opaque":{"$serde_json::private::Number":"0"}}"#,
+    ] {
+        reset_value_constructor();
+        let mut phases = Vec::with_capacity(2);
+        let result = inspect_with_funding(
+            bytes,
+            || Ok::<_, Infallible>(()),
+            |phase, _| {
+                phases.push(phase);
+                Ok(())
+            },
+        );
+        assert!(matches!(
+            result,
+            Err(IcebergError::Json(JsonError::KeyRejected { .. }))
+        ));
+        assert_eq!(phases, [AllocationPhase::Lexical]);
+        assert_eq!(value_constructor_entries(), 0);
+    }
+}
+
+#[test]
+fn representation_key_strings_and_suffix_names_reach_a_real_admitted_constructor() {
+    let mut metadata = v1();
+    metadata["opaque"] = json!({
+        "rawName": "$serde_json::private::RawValue",
+        "numberName": "$serde_json::private::Number",
+        "$serde_json::private::RawValue_suffix": "{}",
+        "$serde_json::private::Number_suffix": "0"
+    });
+    let bytes = serde_json::to_vec(&metadata).unwrap();
+    reset_value_constructor();
+    let admitted = inspect(&bytes, || Ok::<_, Infallible>(())).unwrap();
+    assert_eq!(value_constructor_entries(), 1);
+    assert_eq!(admitted.metadata()["opaque"], metadata["opaque"]);
+}
+
+#[test]
+fn representation_key_checks_keep_original_typed_interruptions_and_funding_errors() {
+    use std::sync::Arc;
+    let bytes = serde_json::to_vec(&v1()).unwrap();
+    let mut calls = 0;
+    inspect(&bytes, || {
+        calls += 1;
+        Ok::<_, Arc<u8>>(())
+    })
+    .unwrap();
+    for fail_at in 1..=calls {
+        let original = Arc::new(73_u8);
+        let mut tick = 0;
+        let failure = inspect(&bytes, || {
+            tick += 1;
+            if tick == fail_at {
+                Err(Arc::clone(&original))
+            } else {
+                Ok(())
+            }
+        })
+        .unwrap_err();
+        assert!(
+            matches!(failure, IcebergError::Interrupted(ref got) if Arc::ptr_eq(got, &original))
+        );
+        assert_eq!(tick, fail_at);
+    }
+    for phase in [AllocationPhase::Lexical, AllocationPhase::Semantic] {
+        reset_value_constructor();
+        let original = Arc::new(74_u8);
+        let failure = inspect_with_funding(
+            &bytes,
+            || Ok::<_, Arc<u8>>(()),
+            |at, _| {
+                if at == phase {
+                    Err(Arc::clone(&original))
+                } else {
+                    Ok(())
+                }
+            },
+        )
+        .unwrap_err();
+        assert!(
+            matches!(failure, IcebergError::Interrupted(ref got) if Arc::ptr_eq(got, &original))
+        );
+        assert_eq!(value_constructor_entries(), 0);
+    }
+}
+
+#[test]
+fn representation_key_serde_reference_branches_are_observed_not_used_as_admission_policy() {
+    let raw: Value = serde_json::from_slice(br#"{"$serde_json::private::RawValue":"{}"}"#).unwrap();
+    let number: Value = serde_json::from_slice(br#"{"$serde_json::private::Number":"0"}"#).unwrap();
+    let raw_enabled = raw == json!({});
+    let number_enabled = number == json!(0);
+    assert!(
+        raw_enabled
+            || raw
+                .get("$serde_json::private::RawValue")
+                .and_then(Value::as_str)
+                == Some("{}")
+    );
+    assert!(
+        number_enabled
+            || number
+                .get("$serde_json::private::Number")
+                .and_then(Value::as_str)
+                == Some("0")
+    );
+    eprintln!("reference serde RawValue branch enabled: {raw_enabled}");
+    eprintln!("reference serde Number branch enabled: {number_enabled}");
+}
+
+#[test]
+fn representation_key_expansion_examples_refuse_before_the_real_constructor() {
+    let source = serde_json::to_string(&v1()).unwrap();
+    let padded = format!("{}{}", " ".repeat(4_000), source);
+    let wrapped = format!(
+        r#"{{"$serde_json::private::RawValue":{}}}"#,
+        serde_json::to_string(&padded).unwrap()
+    );
+    let inner = format!(
+        "[{}]",
+        std::iter::repeat_n("0", 2_000)
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+    let mut metadata = v1();
+    metadata["opaque"] = json!({"$serde_json::private::RawValue": inner});
+    let opaque = serde_json::to_vec(&metadata).unwrap();
+    for bytes in [wrapped.as_bytes(), opaque.as_slice()] {
+        reset_value_constructor();
+        assert!(matches!(
+            inspect(bytes, || Ok::<_, Infallible>(())),
+            Err(IcebergError::Json(JsonError::KeyRejected { .. }))
+        ));
+        assert_eq!(value_constructor_entries(), 0);
+    }
+}
+
+#[test]
+fn representation_key_observe_ordinary_work_checkpoint_and_payment_trace() {
+    let bytes = serde_json::to_vec(&v1()).unwrap();
+    let mut calls = 0;
+    let mut quotes = Vec::with_capacity(2);
+    let admitted = inspect_with_funding(
+        &bytes,
+        || {
+            calls += 1;
+            Ok::<_, Infallible>(())
+        },
+        |phase, bytes| {
+            quotes.push((phase, bytes));
+            Ok(())
+        },
+    )
+    .unwrap();
+    eprintln!(
+        "ordinary Iceberg trace: work={} checkpoints={calls} quotes={quotes:?}",
+        admitted.stats().work_steps
+    );
+}
