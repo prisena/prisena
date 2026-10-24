@@ -749,3 +749,25 @@ preserves the actual samples, compiler/input/artifact proof and comparison limit
 Warm Watching and both process-cold conditions qualified; both warm Recording
 attempts reported diagnostic loss and retain an unavailable A/B comparison.
 Native GUI acceptance remains separate and pending.
+
+## Caller-local Value-key verification
+
+PR #723 separates observed stages from acceptance still required. Iceberg ran
+two genuine semantic RED failures plus seven passing controls, then six actual
+serde cohorts (base, ordered, raw, ordered+raw, AP, ordered+raw+AP): 23 tests each
+and strict Clippy passed. OCF ran four genuine semantic RED failures plus seven
+passing controls, then 15 test/strict configurations: 12 legacy configurations
+with nine tests each, Complete null (38), native (41) and all-features (41 tests); all passed with zero ignored.
+Actual serde library compiler-artifacts and reference outputs identify the flags;
+legacy raw/AP references do not widen Complete's unchanged accepting cohort.
+Three root Complete builds passed source-stamp, ordinary rebuild, explicit
+fingerprint and unchanged actual-cohort gates at source `41a0814f`. Nine source/reader
+gates also passed: Avro/ORC inventories, synthetic refusal controls, independent
+ArrowAvro (26 tests), library/all-target strict, format, and Avro (20 tests) plus strict (zero ignored).
+
+Base ordinary traces show Iceberg work increased from 278 to 318; 56 checkpoints
+and lexical/semantic quotes of 39424/45764 stayed unchanged. OCF work increased
+from 62 to 70; 12 checkpoints and `before_schema=1` stayed unchanged. This is no ordered-RED trace comparison or full Read/Seek trace equality.
+Independent consumer/requested-Layout, full standard/Worker checks and fresh
+affected native acceptance remain pending; prepared native inputs are not results.
+Older native acceptances retain their original source/binary identities.

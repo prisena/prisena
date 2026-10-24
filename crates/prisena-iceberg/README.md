@@ -99,3 +99,19 @@ source37454827 has its own fresh pair, confined Parquet7/Iceberg2 and scoped
 explicit-member/raw/Parquet/retained-Run/normal-Quit native smoke. Full
 read-only Iceberg remains unaccepted; historical305 and984 results keep their
 separate identities.
+
+## Value representation-key restriction
+
+Selected JSON rejects the decoded keys `$serde_json::private::RawValue` and
+`$serde_json::private::Number` before semantic funding and actual Value
+construction, including escaped, later and nested occurrences. These legal
+JSON keys are newly restricted; string values and suffixed names stay admitted.
+The local opt-in list leaves neutral JSON's default unrestricted. Comparisons
+use the existing work account; ordinary input may incur more work/checkpoints
+or reach the existing limit earlier. Source/Raw authority and ceilings stay unchanged.
+
+Six actual serde feature cohorts pass 23 leaf tests each and strict Clippy;
+constructor sentinels, original causes and positive controls are covered. The
+[migration ledger](../../docs/TABLE_FORMAT_PLUGIN_PLAN.md) separates these checks
+from pending full Worker/native regression. Earlier native results retain their
+original source identities. This adds no manifest, provider, Preview or SQL authority.

@@ -201,3 +201,20 @@ checks. The original cached PyIceberg fixture's extra compressed tail remains
 a strict-profile refusal; new null/proper-Deflate derivatives keep distinct
 hashes and trusted-test provenance. No current official writer or application
 Iceberg acceptance is claimed.
+
+## Schema Value representation-key restriction
+
+Writer-schema capture rejects decoded `$serde_json::private::RawValue` and
+`$serde_json::private::Number` before `before_schema` and actual Value construction,
+including escaped, later and nested occurrences. These legal JSON keys are newly
+restricted; string values and suffixed names stay admitted. The opt-in local list
+leaves neutral defaults unrestricted. Comparisons use the existing work account;
+ordinary input may incur more work/checkpoints or reach the existing limit earlier.
+Legacy SchemaFirst retains String reasons; Complete FramingFirst maps policy
+refusal to an owning Invalid cause, retaining earlier Header/wrapper payments
+and original typed interruption/resource causes. Source/Raw authority and ceilings stay unchanged.
+
+Leaf feature/codec tests and three actual Complete cohort gates pass; see the
+[build ledger](../../docs/BUILD.md#caller-local-value-key-verification). Independent
+consumer/requested-Layout, full Worker and fresh native checks remain pending.
+Complete still excludes raw/AP; legacy feature references grant no wider Complete admission.

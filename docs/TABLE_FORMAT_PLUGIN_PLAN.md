@@ -1673,3 +1673,23 @@ or mark this goal complete while a required native gate remains outstanding.
   [scoped record](research/iceberg-json-native-verification-20261024.md) gives the
   exact alignment. At that historical alignment the native minimum-window gate
   was unfinished; the later separate305cd0f5 cohort closes it, not the rebase.
+
+### Caller-local Iceberg/OCF Value keys — implemented, acceptance in progress
+
+- PR #723 locally restricts decoded `$serde_json::private::RawValue` and
+  `$serde_json::private::Number`, including escaped/later/nested keys, before
+  actual Value construction and Iceberg semantic/OCF schema funding. These are
+  new restrictions on legal JSON; strings/suffixes and neutral defaults stay admitted.
+- Existing work accounts pay comparisons. Original causes/prior owners, ceilings,
+  source/Raw authority, dependencies/features, capabilities and None profiles stay unchanged.
+- Vertical RED→GREEN ran separately: Iceberg two semantic failures/seven controls
+  then six cohorts, 23 tests each plus strict Clippy; OCF four semantic failures/seven controls
+  then 15 test/strict configurations (12 legacy configurations, nine tests each;
+  Complete null 38/native 41/all-features 41 tests), all zero ignored.
+  Actual serde artifacts/reference outputs identify features. Three actual root
+  Complete cohort gates and nine source/reader gates pass; see the
+  [build ledger](BUILD.md#caller-local-value-key-verification) for bounded trace observations.
+- Consumer/requested-Layout, full standard/Worker checks, fresh affected native
+  regression and final independent reviews remain pending. Complete still excludes
+  raw/AP. Historical #719/#721/#722 records retain their original identities.
+  This follow-up admits no table provider/rows, Preview/SQL or full read-only migration.
