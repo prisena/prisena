@@ -34,7 +34,19 @@ A narrower limit may reject an input before another nominal ceiling is reached.
 | Cumulative retained / working policy allowance | 64 MiB / 64 MiB |
 
 Each action, schemaString, statistics JSON and last-checkpoint JSON passes
-`prisena-json` before serde construction. Value construction charges 2,048
+`prisena-json` before serde construction. Its decoded-key rejection list refuses
+the exact `$serde_json::private::RawValue` and `$serde_json::private::Number`
+object keys at every depth/position, including equivalent Unicode escapes,
+before Value construction. These representation keys can change object shape
+under downstream serde features; refusal is deterministic in every feature mode.
+String values containing these names remain ordinary source values. Refusal is
+`JsonError::KeyRejected`, not invalid JSON syntax, and carries only the original
+key offset. Source/cancellation errors retain their original typed identity.
+The neutral parser contains no serde rule. Each of Delta's two static list
+entries is prepaid, then compared through the existing metered byte/length
+comparison. That extra work is included in the original cumulative JSON work
+limit; no second decode or new heap allocation is introduced. Lexical/Value
+memory allowances are not widened. Value construction charges 2,048
 bytes per syntax node plus four times encoded string bytes; lexical scratch
 admits 256 bytes per source byte. serde_json defaults to std BTreeMap; the
 native DataFusion graph unifies `preserve_order`, selecting IndexMap 2.14.0.
@@ -77,7 +89,7 @@ with explicit row-unadmitted reasons, without implying reader support.
 Default coverage is `CompleteJsonActionReplay`, always metadata-only. This
 entry reads no checkpoint, data-file or DV/CDF payload and admits no Preview
 or SQL. The separate optional checkpoint API has the coverage described below. Errors distinguish
-`Limit`/`InvalidBudget`/`Allocation`, JSON syntax, malformed semantic input,
+`Limit`/`InvalidBudget`/`Allocation`, JSON syntax/key-policy rejection, malformed semantic input,
 `UnsupportedAction`, `OutsideScope`/`AmbiguousPath`, `SourceChanged`, no/missing
 Version, `MissingHistory` and `CheckpointRequired`. `into_input_error` preserves
 original caller failures, including interrupted JSON preflight, without formatting.

@@ -413,3 +413,210 @@ fn generated_valid_values_roundtrip_without_borrowing_semantic_representation() 
         );
     }
 }
+
+#[test]
+fn decoded_rejected_keys_cover_literal_escaped_first_later_and_nested_positions() {
+    for (bytes, offset) in [
+        (br#"{"blocked":0}"#.as_slice(), 1),
+        (br#"{"\u0062locked":0}"#.as_slice(), 1),
+        (br#"{"b\u006cocked":0}"#.as_slice(), 1),
+        (br#"{"ok":0,"blocked":1}"#.as_slice(), 8),
+        (br#"{"ok":{"blocked":0}}"#.as_slice(), 7),
+        (br#"[{"blocked":0}]"#.as_slice(), 2),
+    ] {
+        assert_eq!(
+            preflight_with_rejected_keys(bytes, &JsonLimits::default(), &["blocked"], || Ok::<
+                _,
+                Stop,
+            >(
+                ()
+            )),
+            Err(JsonError::KeyRejected { offset })
+        );
+        assert!(
+            inspect(bytes).is_ok(),
+            "ordinary preflight has no key policy"
+        );
+    }
+    assert!(
+        preflight_with_rejected_keys(
+            br#"{"ok":"blocked","blocked_suffix":0}"#,
+            &JsonLimits::default(),
+            &["blocked"],
+            || Ok::<_, Stop>(()),
+        )
+        .is_ok()
+    );
+    assert_eq!(
+        JsonError::<&str>::KeyRejected { offset: 17 }.to_string(),
+        "JSON object key rejected by caller policy at byte 17",
+    );
+}
+
+#[test]
+fn empty_rejected_list_preserves_stats_limits_syntax_and_checkpoint_schedule() {
+    let bytes = br#"{"normal":["\u0061",-12.5e+6],"other":{"z":null,"a":false}}"#;
+    let stats = inspect(bytes).unwrap();
+    for max_work_steps in [
+        0,
+        stats.work_steps - 1,
+        stats.work_steps,
+        stats.work_steps + 1,
+    ] {
+        let limits = JsonLimits {
+            max_work_steps,
+            ..JsonLimits::default()
+        };
+        let mut old_calls = 0;
+        let old = preflight(bytes, &limits, || {
+            old_calls += 1;
+            Ok::<_, Stop>(())
+        });
+        let mut new_calls = 0;
+        let new = preflight_with_rejected_keys(bytes, &limits, &[], || {
+            new_calls += 1;
+            Ok::<_, Stop>(())
+        });
+        assert_eq!(old, new);
+        assert_eq!(old_calls, new_calls);
+    }
+    for bytes in [
+        br#"{"a":0,"\u0061":1}"#.as_slice(),
+        br#"{"a" 0}"#,
+        br#"{"a":}"#,
+        b"{} trailing",
+    ] {
+        assert_eq!(
+            preflight(bytes, &JsonLimits::default(), || Ok::<_, Stop>(())),
+            preflight_with_rejected_keys(bytes, &JsonLimits::default(), &[], || Ok::<_, Stop>(())),
+        );
+    }
+    let mut calls = 0;
+    preflight(bytes, &JsonLimits::default(), || {
+        calls += 1;
+        Ok::<_, Stop>(())
+    })
+    .unwrap();
+    for fail_at in 1..=calls {
+        let mut old_ticks = 0;
+        let old = preflight(bytes, &JsonLimits::default(), || {
+            old_ticks += 1;
+            if old_ticks == fail_at {
+                Err(Stop::Cancel)
+            } else {
+                Ok(())
+            }
+        });
+        let mut new_ticks = 0;
+        let new = preflight_with_rejected_keys(bytes, &JsonLimits::default(), &[], || {
+            new_ticks += 1;
+            if new_ticks == fail_at {
+                Err(Stop::Cancel)
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(old, Err(JsonError::Interrupted(Stop::Cancel)));
+        assert_eq!(new, old);
+        assert_eq!(new_ticks, old_ticks);
+    }
+}
+
+#[test]
+fn rejected_list_comparison_and_empty_entries_are_prepaid_under_exact_work_limits() {
+    let bytes = br#"{"blockee":0}"#;
+    let baseline = inspect(bytes).unwrap();
+    // One list step plus seven compared bytes, with the last byte different.
+    let exact = JsonLimits {
+        max_work_steps: baseline.work_steps + 8,
+        ..JsonLimits::default()
+    };
+    let stats =
+        preflight_with_rejected_keys(bytes, &exact, &["blocked"], || Ok::<_, Stop>(())).unwrap();
+    assert_eq!(stats.work_steps, exact.max_work_steps);
+    let one_less = JsonLimits {
+        max_work_steps: exact.max_work_steps - 1,
+        ..exact
+    };
+    assert!(matches!(
+        preflight_with_rejected_keys(bytes, &one_less, &["blocked"], || Ok::<_, Stop>(())),
+        Err(JsonError::Limit {
+            axis: JsonLimit::WorkSteps,
+            ..
+        })
+    ));
+
+    let bytes = br#"{"safe":0}"#;
+    let baseline = inspect(bytes).unwrap();
+    // Every empty entry costs one traversal step plus its length comparison.
+    let exact = JsonLimits {
+        max_work_steps: baseline.work_steps + 4,
+        ..JsonLimits::default()
+    };
+    assert!(preflight_with_rejected_keys(bytes, &exact, &["", ""], || Ok::<_, Stop>(())).is_ok());
+    let one_less = JsonLimits {
+        max_work_steps: exact.max_work_steps - 1,
+        ..exact
+    };
+    assert!(matches!(
+        preflight_with_rejected_keys(bytes, &one_less, &["", ""], || Ok::<_, Stop>(())),
+        Err(JsonError::Limit {
+            axis: JsonLimit::WorkSteps,
+            ..
+        })
+    ));
+    let entries = [""; 8192];
+    let mut value_constructed = false;
+    let result =
+        preflight_with_rejected_keys(bytes, &exact, &entries, || Ok::<_, Stop>(())).map(|_| {
+            value_constructed = true;
+            serde_json::from_slice::<serde_json::Value>(bytes).unwrap()
+        });
+    assert!(matches!(
+        result,
+        Err(JsonError::Limit {
+            axis: JsonLimit::WorkSteps,
+            ..
+        })
+    ));
+    assert!(
+        !value_constructed,
+        "bounded preflight stops the consumer constructor"
+    );
+}
+
+#[test]
+fn key_rejection_preserves_earlier_work_and_original_checkpoint_failures() {
+    let bytes = br#"{"blocked": deliberately-not-json}"#;
+    let mut calls = 0;
+    let refused = preflight_with_rejected_keys(bytes, &JsonLimits::default(), &["blocked"], || {
+        calls += 1;
+        Ok::<_, Stop>(())
+    });
+    assert_eq!(refused, Err(JsonError::KeyRejected { offset: 1 }));
+    for fail_at in 1..=calls {
+        let mut ticks = 0;
+        let result =
+            preflight_with_rejected_keys(bytes, &JsonLimits::default(), &["blocked"], || {
+                ticks += 1;
+                if ticks == fail_at {
+                    Err(Stop::Deadline)
+                } else {
+                    Ok(())
+                }
+            });
+        assert_eq!(result, Err(JsonError::Interrupted(Stop::Deadline)));
+        assert_eq!(ticks, fail_at);
+    }
+    let limits = JsonLimits {
+        max_work_steps: 1,
+        ..JsonLimits::default()
+    };
+    assert!(matches!(
+        preflight_with_rejected_keys(bytes, &limits, &["blocked"], || Ok::<_, Stop>(())),
+        Err(JsonError::Limit {
+            axis: JsonLimit::WorkSteps,
+            ..
+        })
+    ));
+}

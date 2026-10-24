@@ -94,10 +94,24 @@ pub enum JsonSyntax {
 /// Parser-generated errors contain offsets and fixed classifications, never input excerpts.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum JsonError<E> {
-    Limit { axis: JsonLimit, offset: usize },
-    Syntax { kind: JsonSyntax, offset: usize },
-    UnsupportedDepthLimit { limit: usize },
-    Allocation { offset: usize },
+    Limit {
+        axis: JsonLimit,
+        offset: usize,
+    },
+    Syntax {
+        kind: JsonSyntax,
+        offset: usize,
+    },
+    /// A caller-rejected decoded key; independent of JSON syntax validity.
+    KeyRejected {
+        offset: usize,
+    },
+    UnsupportedDepthLimit {
+        limit: usize,
+    },
+    Allocation {
+        offset: usize,
+    },
     Interrupted(E),
 }
 
@@ -114,6 +128,12 @@ impl<E: fmt::Display> fmt::Display for JsonError<E> {
                 write!(f, "JSON repeats an object key at byte {offset}")
             }
             Self::Syntax { kind, offset } => write!(f, "Invalid JSON {kind:?} at byte {offset}"),
+            Self::KeyRejected { offset } => {
+                write!(
+                    f,
+                    "JSON object key rejected by caller policy at byte {offset}"
+                )
+            }
             Self::UnsupportedDepthLimit { limit } => {
                 write!(
                     f,
@@ -144,11 +164,32 @@ pub fn preflight<E>(
     limits: &JsonLimits,
     checkpoint: impl FnMut() -> Result<(), E>,
 ) -> Result<JsonStats, JsonError<E>> {
+    preflight_with_rejected_keys(bytes, limits, &[], checkpoint)
+}
+
+/// Admit one JSON value while refusing any decoded object key in a caller list.
+///
+/// The borrowed list conveys no format semantics. Existing key decoding is
+/// reused; each list iteration is charged before the existing metered string
+/// comparison, even for empty or duplicate list entries. The work ceiling and
+/// checkpoints therefore bound the list traversal too. No callback, additional
+/// decode, key copy, retained owner or heap allocation is introduced.
+/// `KeyRejected` contains only the original opening-quote offset. It is not a
+/// syntax error: a later grammar defect may remain unexamined. Earlier limits
+/// and checkpoint failures retain their original classifications and causes.
+/// An empty list preserves `preflight` counters and checkpoint scheduling.
+pub fn preflight_with_rejected_keys<E>(
+    bytes: &[u8],
+    limits: &JsonLimits,
+    rejected_keys: &[&str],
+    checkpoint: impl FnMut() -> Result<(), E>,
+) -> Result<JsonStats, JsonError<E>> {
     let mut parser = Parser {
         bytes,
         at: 0,
         limits,
         checkpoint,
+        rejected_keys,
         checkpoint_at: 0,
         stats: JsonStats {
             input_bytes: bytes.len(),
@@ -178,6 +219,7 @@ struct Parser<'a, F> {
     at: usize,
     limits: &'a JsonLimits,
     checkpoint: F,
+    rejected_keys: &'a [&'a str],
     checkpoint_at: usize,
     stats: JsonStats,
 }
@@ -299,6 +341,16 @@ impl<E, F: FnMut() -> Result<(), E>> Parser<'_, F> {
             }
             let token = self.string(true, None)?;
             let key = self.key(token)?;
+            let rejected_keys = self.rejected_keys;
+            for rejected in rejected_keys {
+                // Prepay list traversal, including empty/duplicate entries.
+                self.work(1)?;
+                if self.compare(&key, rejected)? == Ordering::Equal {
+                    return Err(JsonError::KeyRejected {
+                        offset: token.quote,
+                    });
+                }
+            }
             self.insert_key(&mut keys, key)?;
             self.whitespace()?;
             if self.take()? != b':' {

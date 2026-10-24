@@ -50,3 +50,24 @@ CARGO_TARGET_DIR=/private/tmp/prisena-json-admission-target \
 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 \
 cargo test -p prisena-json --locked
 ```
+
+## Optional decoded-key rejection
+
+`preflight_with_rejected_keys(bytes, limits, rejected_keys, checkpoint)` refuses
+keys equal to a member of the caller's borrowed `&[&str]`. The old `preflight`
+delegates to an empty list. The neutral crate contains no format/serde-specific
+key, dependency or arbitrary policy callback. Existing decoded keys are reused;
+no additional decode, key copy, parsing pass or heap owner is introduced.
+
+Every list iteration prepays one work step, including empty/duplicate entries,
+then uses the existing work-metered byte/length comparison. This work belongs to
+the same cumulative `max_work_steps` and checkpoint schedule. There is no
+unmetered caller computation, and a huge list cannot run unbounded free work.
+The empty-list path has no iteration and preserves the previous work counters
+and checkpoints. The borrowed slice adds only source-level stack state; exact
+compiler layouts remain a separate measured-cohort obligation.
+
+A match returns `JsonError::KeyRejected { offset }`, independently of syntax
+errors; the offset identifies the original opening quote. No key/source excerpt
+is returned. This can precede a later grammar error. Existing key UTF-8/escape,
+byte/node/item/work checks and original checkpoint failures retain precedence.
