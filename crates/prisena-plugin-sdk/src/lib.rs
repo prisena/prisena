@@ -29,6 +29,7 @@ pub mod catalog;
 pub mod document_support;
 #[cfg(test)]
 mod funding_test_alloc;
+pub mod local_context;
 pub mod local_source;
 pub mod local_table;
 pub mod plugin;

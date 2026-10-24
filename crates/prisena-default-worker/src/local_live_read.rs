@@ -5,37 +5,22 @@
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::Arc;
 
-use datafusion::execution::disk_manager::{DiskManagerBuilder, DiskManagerMode};
 use datafusion::execution::memory_pool::{GreedyMemoryPool, MemoryPool};
-use datafusion::execution::runtime_env::RuntimeEnvBuilder;
-use datafusion::prelude::{SessionConfig, SessionContext};
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext,
 };
-use prisena_plugin_sdk::adapter::{
-    DefaultFormatAdapter, LocalLiveReadContext, LocalLiveReadProfile,
-};
+use prisena_plugin_sdk::adapter::{DefaultFormatAdapter, LocalLiveReadProfile};
+use prisena_plugin_sdk::local_context::PreparedLocalContext;
 
 /// Cached beside the existing declaration, before runtime/account locks exist.
 pub(crate) struct PreparedLocalProfile {
     pub(crate) profile: LocalLiveReadProfile,
-    config: SessionConfig,
+    config: PreparedLocalContext,
 }
 
 impl PreparedLocalProfile {
     pub(crate) fn resolve(profile: LocalLiveReadProfile) -> Result<Self, AdapterFailure> {
-        let options = profile.execution;
-        if !(1..=16).contains(&options.executor_threads)
-            || options.target_partitions == 0
-            || options.batch_size == 0
-        {
-            return Err(AdapterFailure::new("localProfileInvalid", "execution"));
-        }
-        let mut config = SessionConfig::new()
-            .with_batch_size(options.batch_size)
-            .with_target_partitions(options.target_partitions)
-            .with_enforce_batch_size_in_joins(options.enforce_batch_size_in_joins);
-        config.options_mut().execution.enable_recursive_ctes = false;
+        let config = PreparedLocalContext::resolve(profile.execution)?;
         Ok(Self { profile, config })
     }
 }
@@ -113,38 +98,16 @@ fn run_with_actual_runtime(
         local,
         account.clone(),
     ));
-    let session = runtime.block_on(async {
-        let environment = RuntimeEnvBuilder::new()
-            .with_memory_pool(pool)
-            .with_disk_manager_builder(
-                DiskManagerBuilder::default().with_mode(DiskManagerMode::Disabled),
-            )
-            .build_arc()
-            .map_err(|_| AdapterFailure::new("localExecutionFailed", "datafusion"))?;
-        Ok::<_, AdapterFailure>(SessionContext::new_with_config_rt(
-            prepared.config.clone(),
-            environment,
-        ))
-    })?;
-    let task_context = session.task_ctx();
-    context.check_cancelled()?;
-    // Borrow on the Worker's existing blocking caller, outside block_on. Native
-    // binding can use this actual runtime for its async metadata work.
-    let result = catch_unwind(AssertUnwindSafe(|| {
-        adapter.execute_local_live_read(
-            job,
-            context,
-            LocalLiveReadContext {
-                session: &session,
-                task_context: &task_context,
-                runtime: &runtime,
-            },
-        )
-    }));
-    // Join the actual runtime, including queued/running blocking work, on every
-    // callback outcome. No timeout/background shutdown or plan reconstruction.
-    drop(task_context);
-    drop(session);
+    let result = prepared.config.with_context(pool, &runtime, |actual| {
+        context.check_cancelled()?;
+        // Constructor placement, runtime nesting and original callback semantics
+        // are unchanged; SDK owns the original rule identities beside the borrow.
+        Ok::<_, AdapterFailure>(catch_unwind(AssertUnwindSafe(|| {
+            adapter.execute_local_live_read(job, context, actual)
+        })))
+    })??;
+    // SDK has dropped the borrowed origin, original task and Session before
+    // this actual runtime is joined. No timeout or reconstructed context.
     drop(runtime);
     match result {
         Ok(result) => result,
