@@ -31,6 +31,146 @@ fn owned_metadata_failure(error: datafusion::error::DataFusionError) -> DeltaTab
     }
 }
 
+struct SeededReplayWork<T> {
+    inner: Arc<KernelScan>,
+    engine: Arc<dyn Engine>,
+    existing_version: Version,
+    existing_data: Box<T>,
+    existing_predicate: Option<PredicateRef>,
+    evaluator: Arc<dyn delta_kernel::ExpressionEvaluator>,
+    tx: tokio::sync::mpsc::Sender<DeltaResult<ScanMetadata>>,
+    #[cfg(feature = "datafusion")]
+    activity: Option<Box<dyn crate::delta_datafusion::DeltaMetadataActivity>>,
+}
+impl<T: Iterator<Item = RecordBatch> + Send + 'static> SeededReplayWork<T> {
+    fn run(self) -> DeltaResult<()> {
+        let Self {
+            inner,
+            engine,
+            existing_version,
+            existing_data,
+            existing_predicate,
+            evaluator,
+            tx,
+            #[cfg(feature = "datafusion")]
+            activity,
+        } = self;
+        #[cfg(feature = "datafusion")]
+        let activity_ref = activity.as_deref();
+        // Consume all replay captures inside this FnOnce before dropping
+        // the activity. Queued/running reader/iterator/sender/engine cleanup
+        // therefore precedes the caller's actual activity decrement.
+        let replay = move || {
+            #[cfg(feature = "datafusion")]
+            if let Some(activity) = activity_ref {
+                activity.checkpoint().map_err(owned_metadata_failure)?;
+            }
+            let evaluation_error = metadata_evaluation_error_slot();
+            let error_slot = Rc::clone(&evaluation_error);
+            let scan_row_data = seeded_scan_rows(existing_data, evaluator, error_slot);
+
+            for res in inner.scan_metadata_from(
+                engine.as_ref(),
+                existing_version,
+                Box::new(scan_row_data),
+                existing_predicate,
+            )? {
+                #[cfg(feature = "datafusion")]
+                if let Some(activity) = activity_ref {
+                    activity.checkpoint().map_err(owned_metadata_failure)?;
+                }
+                if let Some(err) = evaluation_error.borrow_mut().take() {
+                    return Err(err);
+                }
+                if tx.blocking_send(Ok(res?)).is_err() {
+                    break;
+                }
+            }
+            if let Some(err) = evaluation_error.borrow_mut().take() {
+                return Err(err);
+            }
+            Ok(())
+        };
+        let result = replay();
+        #[cfg(feature = "datafusion")]
+        drop(activity);
+        result
+    }
+}
+// These names preserve the existing constructors and make their concrete
+// payloads reflectable without constructing a stream, Rc or error.
+fn metadata_evaluation_error_slot() -> Rc<RefCell<Option<DeltaTableError>>> {
+    Rc::new(RefCell::new(None))
+}
+fn metadata_refusal_stream(
+    error: DeltaTableError,
+) -> impl Stream<Item = DeltaResult<ScanMetadata>> {
+    once(ready(Err(error)))
+}
+#[cfg(feature = "datafusion")]
+pub(crate) fn native_seeded_error_layouts() -> [std::alloc::Layout; 3] {
+    fn output<F>(_: fn(DeltaTableError) -> F) -> std::alloc::Layout {
+        std::alloc::Layout::new::<F>()
+    }
+    [
+        output(metadata_refusal_stream),
+        std::alloc::Layout::new::<datafusion::error::DataFusionError>(),
+        // Rc's allocation header is applied by the selected std-layout helper.
+        std::alloc::Layout::new::<RefCell<Option<DeltaTableError>>>(),
+    ]
+}
+
+// Keep this exact official evaluation chain named so its erased Box payload
+// can be reflected before constructing any iterator. The returned semantics are
+// unchanged; neither this getter nor its caller invokes the iterator factory.
+fn seeded_scan_rows<T: Iterator<Item = RecordBatch>>(
+    existing_data: Box<T>,
+    evaluator: Arc<dyn delta_kernel::ExpressionEvaluator>,
+    error_slot: Rc<RefCell<Option<DeltaTableError>>>,
+) -> impl Iterator<Item = Box<dyn EngineData>> {
+    existing_data
+        .map(|batch| Box::new(ArrowEngineData::new(batch)) as Box<dyn EngineData>)
+        .map_while(move |batch| match evaluator.evaluate(batch.as_ref()) {
+            Ok(data) => Some(data),
+            Err(err) => {
+                *error_slot.borrow_mut() = Some(err.into());
+                None
+            }
+        })
+        .fuse()
+}
+fn seeded_runner<T: Iterator<Item = RecordBatch> + Send + 'static>(
+    work: SeededReplayWork<T>,
+) -> impl FnOnce() -> DeltaResult<()> + Send {
+    move || work.run()
+}
+#[cfg(feature = "datafusion")]
+pub(crate) fn native_seeded_work_layouts() -> [std::alloc::Layout; 5] {
+    // The required private owned-seed path uses this actual shared slice
+    // iterator, rather than a Vec iterator from the public compatibility API.
+    type I = super::SharedRecordBatchIter;
+    fn output<A, R, F: FnOnce(A) -> R>(_: F) -> std::alloc::Layout {
+        std::alloc::Layout::new::<R>()
+    }
+    fn rows_output<T, F>(_: F) -> std::alloc::Layout
+    where
+        F: FnOnce(
+            Box<I>,
+            Arc<dyn delta_kernel::ExpressionEvaluator>,
+            Rc<RefCell<Option<DeltaTableError>>>,
+        ) -> T,
+    {
+        std::alloc::Layout::new::<T>()
+    }
+    [
+        std::alloc::Layout::new::<SeededReplayWork<I>>(),
+        std::alloc::Layout::new::<I>(),
+        output(seeded_runner::<I>),
+        ReceiverStreamBuilder::<ScanMetadata>::native_dispatched_layout(seeded_runner::<I>),
+        rows_output(seeded_scan_rows::<I>),
+    ]
+}
+
 /// A boxed, `Send`able stream of [`ScanMetadata`] results produced while scanning a snapshot.
 pub type SendableScanMetadataStream = Pin<Box<dyn Stream<Item = DeltaResult<ScanMetadata>> + Send>>;
 
@@ -527,9 +667,9 @@ impl Scan {
     /// Stream the per-file [`ScanMetadata`] for this scan, driving log replay on `engine`.
     pub fn scan_metadata(&self, engine: Arc<dyn Engine>) -> SendableScanMetadataStream {
         if self.process_only {
-            return Box::pin(once(ready(Err(DeltaTableError::Generic(
+            return Box::pin(metadata_refusal_stream(DeltaTableError::Generic(
                 "A reconciled scan requires its complete checked owned-seed route".into(),
-            )))));
+            )));
         }
         // TODO: which capacity to choose?
         let mut builder = ReceiverStreamBuilder::<ScanMetadata>::new(100);
@@ -561,9 +701,9 @@ impl Scan {
         let seed = materialized_files.and_then(|files| files.full_table_seed());
         let Some(seed) = seed else {
             if required {
-                return Box::pin(once(ready(Err(DeltaTableError::Generic(
+                return Box::pin(metadata_refusal_stream(DeltaTableError::Generic(
                     "Required reconciled seed missing; metadata replay fallback forbidden".into(),
-                )))));
+                )));
             }
             return self.scan_metadata(engine);
         };
@@ -572,12 +712,12 @@ impl Scan {
         // typed route cannot queue even a single task without a real owner.
         let activity = match context.as_ref().map(|c| c.metadata_activity()).transpose() {
             Ok(activity) => activity.flatten(),
-            Err(error) => return Box::pin(once(ready(Err(owned_metadata_failure(error))))),
+            Err(error) => return Box::pin(metadata_refusal_stream(owned_metadata_failure(error))),
         };
         if required && activity.is_none() {
-            return Box::pin(once(ready(Err(DeltaTableError::Generic(
+            return Box::pin(metadata_refusal_stream(DeltaTableError::Generic(
                 "Reconciled seed requires an owned metadata activity".into(),
-            )))));
+            )));
         }
         let (version, data, predicate) = seed.into_parts();
         self.scan_metadata_from_inner(engine, version, Box::new(data), predicate, activity)
@@ -596,9 +736,9 @@ impl Scan {
         existing_predicate: Option<PredicateRef>,
     ) -> SendableScanMetadataStream {
         if self.process_only {
-            return Box::pin(once(ready(Err(DeltaTableError::Generic(
+            return Box::pin(metadata_refusal_stream(DeltaTableError::Generic(
                 "A reconciled scan cannot bypass its original metadata activity".into(),
-            )))));
+            )));
         }
         self.scan_metadata_from_inner(
             engine,
@@ -626,63 +766,23 @@ impl Scan {
         // process our stored / cached data to conform to the expected input for log replay
         let evaluator = match scan_row_in_eval(&snapshot) {
             Ok(scan_row_in_eval) => scan_row_in_eval,
-            Err(err) => return Box::pin(once(ready(Err(err)))),
+            Err(err) => return Box::pin(metadata_refusal_stream(err)),
         };
         // TODO: which capacity to choose?
         let mut builder = ReceiverStreamBuilder::<ScanMetadata>::new(100);
         let tx = builder.tx();
-        let scan_inner = move || {
+        let work = SeededReplayWork {
+            inner,
+            engine,
+            existing_version,
+            existing_data,
+            existing_predicate,
+            evaluator,
+            tx,
             #[cfg(feature = "datafusion")]
-            let activity_ref = activity.as_deref();
-            // Consume all replay captures inside this FnOnce before dropping
-            // the activity. Queued/running reader/iterator/sender/engine cleanup
-            // therefore precedes the caller's actual activity decrement.
-            let replay = move || {
-                #[cfg(feature = "datafusion")]
-                if let Some(activity) = activity_ref {
-                    activity.checkpoint().map_err(owned_metadata_failure)?;
-                }
-                let evaluation_error: Rc<RefCell<Option<DeltaTableError>>> =
-                    Rc::new(RefCell::new(None));
-                let error_slot = Rc::clone(&evaluation_error);
-                let scan_row_data = existing_data
-                    .map(|batch| Box::new(ArrowEngineData::new(batch)) as Box<dyn EngineData>)
-                    .map_while(move |batch| match evaluator.evaluate(batch.as_ref()) {
-                        Ok(data) => Some(data),
-                        Err(err) => {
-                            *error_slot.borrow_mut() = Some(err.into());
-                            None
-                        }
-                    })
-                    .fuse();
-
-                for res in inner.scan_metadata_from(
-                    engine.as_ref(),
-                    existing_version,
-                    Box::new(scan_row_data),
-                    existing_predicate,
-                )? {
-                    #[cfg(feature = "datafusion")]
-                    if let Some(activity) = activity_ref {
-                        activity.checkpoint().map_err(owned_metadata_failure)?;
-                    }
-                    if let Some(err) = evaluation_error.borrow_mut().take() {
-                        return Err(err);
-                    }
-                    if tx.blocking_send(Ok(res?)).is_err() {
-                        break;
-                    }
-                }
-                if let Some(err) = evaluation_error.borrow_mut().take() {
-                    return Err(err);
-                }
-                Ok(())
-            };
-            let result = replay();
-            #[cfg(feature = "datafusion")]
-            drop(activity);
-            result
+            activity,
         };
+        let scan_inner = seeded_runner(work);
 
         builder.spawn_blocking(scan_inner);
         builder.build()

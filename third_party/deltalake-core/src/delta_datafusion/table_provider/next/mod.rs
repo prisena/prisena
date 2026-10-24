@@ -50,9 +50,9 @@ use self::scan::ProjectedScanContract;
 pub(crate) use self::scan::RuntimeFileFilter;
 use super::data_sink::DeltaDataSink;
 use crate::DeltaTableError;
-use crate::delta_datafusion::DeltaScanConfig;
 use crate::delta_datafusion::engine::DataFusionEngine;
 use crate::delta_datafusion::table_provider::TableProviderBuilder;
+use crate::delta_datafusion::{DeltaReadContext, DeltaScanConfig};
 use crate::kernel::transaction::{PROTOCOL, TransactionError};
 use crate::kernel::{Add, EagerSnapshot, SendableScanMetadataStream, Snapshot};
 use crate::logstore::LogStoreRef;
@@ -732,23 +732,44 @@ impl DeltaScan {
         scan_plan: &KernelScanPlan,
         engine: Arc<dyn Engine>,
     ) -> SendableScanMetadataStream {
-        use futures::StreamExt as _;
         let context = self.read_context.clone();
-        Box::pin(
-            scan_plan
-                .scan
-                .scan_metadata_seeded_owned(
-                    engine,
-                    self.snapshot.snapshot().materialized_files(),
-                    self.read_context.clone(),
-                    self.snapshot.snapshot().reconciled_no_stats(),
+        Box::pin(Self::checkpointed_metadata_stream(
+            scan_plan.scan.scan_metadata_seeded_owned(
+                engine,
+                self.snapshot.snapshot().materialized_files(),
+                self.read_context.clone(),
+                self.snapshot.snapshot().reconciled_no_stats(),
+            ),
+            context,
+        ))
+    }
+
+    // Name the actual existing adapter; reflection never calls this factory.
+    fn checkpointed_metadata_stream(
+        stream: SendableScanMetadataStream,
+        context: Option<Arc<dyn DeltaReadContext>>,
+    ) -> impl futures::Stream<Item = crate::DeltaResult<delta_kernel::scan::ScanMetadata>> + Send
+    {
+        use futures::StreamExt as _;
+        stream.map(move |item| {
+            super::super::read_context::checkpoint(context.as_ref()).map_err(|error| {
+                super::super::read_context::metadata_failure(
+                    context.as_ref(),
+                    error,
+                    "metadata-stream-checkpoint",
                 )
-                .map(move |item| {
-                    super::super::read_context::checkpoint(context.as_ref())
-                        .map_err(DeltaTableError::from)?;
-                    item
-                }),
-        )
+            })?;
+            item
+        })
+    }
+
+    pub(crate) fn native_metadata_map_layout() -> std::alloc::Layout {
+        fn output<F>(
+            _: fn(SendableScanMetadataStream, Option<Arc<dyn DeltaReadContext>>) -> F,
+        ) -> std::alloc::Layout {
+            std::alloc::Layout::new::<F>()
+        }
+        output(Self::checkpointed_metadata_stream)
     }
 
     async fn resolve_file_selection(
@@ -775,25 +796,8 @@ impl DeltaScan {
     }
 }
 
-#[async_trait::async_trait]
-impl TableProvider for DeltaScan {
-    fn schema(&self) -> SchemaRef {
-        self.full_schema.clone()
-    }
-
-    fn table_type(&self) -> TableType {
-        TableType::Base
-    }
-
-    fn get_table_definition(&self) -> Option<&str> {
-        None
-    }
-
-    fn get_logical_plan(&self) -> Option<Cow<'_, LogicalPlan>> {
-        None
-    }
-
-    async fn scan(
+impl DeltaScan {
+    async fn scan_impl(
         &self,
         session: &dyn Session,
         projection: Option<&Vec<usize>>,
@@ -835,6 +839,75 @@ impl TableProvider for DeltaScan {
             self.read_context.clone(),
         )
         .await
+    }
+    pub(crate) fn native_scan_future_layout() -> std::alloc::Layout {
+        fn returned<Fut>(
+            _: fn(
+                &'static DeltaScan,
+                &'static dyn Session,
+                Option<&'static Vec<usize>>,
+                &'static [Expr],
+                Option<usize>,
+            ) -> Fut,
+        ) -> std::alloc::Layout {
+            // Lifetimes are erased from the future Layout. No static reference
+            // is constructed: this function item is deliberately never called.
+            std::alloc::Layout::new::<Fut>()
+        }
+        returned(Self::scan_impl)
+    }
+}
+
+pub(crate) fn native_control_layouts() -> [std::alloc::Layout; 7] {
+    let scan = scan::native_control_layouts();
+    [
+        std::alloc::Layout::new::<DeltaScan>(),
+        DeltaScan::native_scan_future_layout(),
+        scan[0],
+        scan[1],
+        scan[2],
+        scan[3],
+        scan[4],
+    ]
+}
+
+#[async_trait::async_trait]
+impl TableProvider for DeltaScan {
+    fn schema(&self) -> SchemaRef {
+        self.full_schema.clone()
+    }
+
+    fn table_type(&self) -> TableType {
+        TableType::Base
+    }
+
+    fn get_table_definition(&self) -> Option<&str> {
+        None
+    }
+
+    fn get_logical_plan(&self) -> Option<Cow<'_, LogicalPlan>> {
+        None
+    }
+
+    fn scan<'a, 'b, 'c, 'd, 'async_trait>(
+        &'a self,
+        session: &'b dyn Session,
+        projection: Option<&'c Vec<usize>>,
+        filters: &'d [Expr],
+        limit: Option<usize>,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<Arc<dyn ExecutionPlan>>> + Send + 'async_trait>,
+    >
+    where
+        'a: 'async_trait,
+        'b: 'async_trait,
+        'c: 'async_trait,
+        'd: 'async_trait,
+        Self: 'async_trait,
+    {
+        // The exact named future is boxed directly. Its pure Layout getter
+        // can monomorphize this output without constructing any metadata work.
+        Box::pin(self.scan_impl(session, projection, filters, limit))
     }
 
     async fn insert_into(

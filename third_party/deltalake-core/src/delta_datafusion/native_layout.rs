@@ -1,0 +1,991 @@
+//! Pure requested-Layout components for the closed native reconciled profile.
+//! No pool, constructor, registry, I/O or user-derived global cache lives here.
+//! Component arithmetic does not itself grant source/provider/row authority.
+use arrow::array::builder::{
+    ArrayBuilder, Int32Builder, Int64Builder, MapBuilder, StringBuilder, StructBuilder,
+};
+use arrow::array::{
+    ArrayData, ArrayRef, Int32Array, Int64Array, MapArray, RecordBatch, StringArray, StructArray,
+};
+use arrow::buffer::Buffer;
+use delta_kernel::expressions::{Scalar, StructData};
+use delta_kernel::schema::{DataType, StructField, StructType};
+use std::alloc::Layout;
+use std::mem::{align_of, size_of, size_of_val};
+use std::sync::atomic::AtomicUsize;
+
+#[path = "native_layout_datafusion.rs"]
+mod datafusion_layout;
+#[path = "native_layout_foreign.rs"]
+mod foreign;
+#[path = "native_layout_transport.rs"]
+mod transport;
+pub use transport::{
+    ClosedNoDvMetadataTransport, closed_nodv_metadata_transport_upper,
+    metadata_transport_native_mutex_bytes,
+};
+
+/// Only an allocation-free, fixed refusal crosses this pre-constructor API.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NativeLayoutError {
+    /// A checked size, alignment or capacity operation overflowed.
+    Arithmetic,
+    /// The selected native compiler/target Layout witness is not admitted.
+    Platform,
+    /// Borrowed dimensions exceed the closed native input profile.
+    Profile,
+}
+impl std::fmt::Display for NativeLayoutError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Arithmetic => "Delta requested Layout overflow",
+            Self::Platform => "Delta requested Layout backend is unverified",
+            Self::Profile => "Delta requested Layout profile is unadmitted",
+        })
+    }
+}
+impl std::error::Error for NativeLayoutError {}
+type R<T> = std::result::Result<T, NativeLayoutError>;
+fn add(a: usize, b: usize) -> R<usize> {
+    a.checked_add(b).ok_or(NativeLayoutError::Arithmetic)
+}
+fn mul(a: usize, b: usize) -> R<usize> {
+    a.checked_mul(b).ok_or(NativeLayoutError::Arithmetic)
+}
+fn sum<const N: usize>(values: [usize; N]) -> R<usize> {
+    values.into_iter().try_fold(0, add)
+}
+fn up(n: usize, a: usize) -> R<usize> {
+    if !a.is_power_of_two() {
+        return Err(NativeLayoutError::Platform);
+    }
+    Ok(add(n, a - 1)? & !(a - 1))
+}
+/// The selected ArcInner repr(C), independently of its source payload.
+pub fn arc_bytes<T>() -> R<usize> {
+    Layout::new::<[AtomicUsize; 2]>()
+        .extend(Layout::new::<T>())
+        .map(|(l, _)| l.pad_to_align().size())
+        .map_err(|_| NativeLayoutError::Arithmetic)
+}
+/// Public type witnesses accompanying the caller's actual compiler/build gate.
+/// This performs no allocation or constructor; capacity/requested-Layout
+/// witnesses are independently exercised under that exact locked compiler.
+pub fn public_layout_supported() -> bool {
+    cfg!(all(
+        target_os = "macos",
+        target_arch = "aarch64",
+        target_pointer_width = "64"
+    )) && size_of::<usize>() == 8
+        && size_of::<String>() == 24
+        && size_of::<std::sync::Arc<()>>() == 8
+        && size_of::<std::collections::HashMap<String, String>>() == 48
+        && size_of::<indexmap::IndexMap<String, StructField>>() == 72
+        && align_of::<StructField>() <= 8
+        && align_of::<Scalar>() <= 8
+        && align_of::<ArrayData>() <= 8
+}
+fn group() -> R<usize> {
+    if cfg!(all(
+        target_os = "macos",
+        target_arch = "aarch64",
+        target_pointer_width = "64"
+    )) {
+        Ok(8)
+    } else {
+        Err(NativeLayoutError::Platform)
+    }
+}
+/// Exact hashbrown0.17.1 capacity/layout selected by Rust1.98.1 std and IndexMap2.14.
+/// The native caller separately verifies the actual compiler commit/build.
+pub fn hash_bytes(n: usize, item_size: usize, item_align: usize) -> R<usize> {
+    let g = group()?;
+    if n == 0 {
+        return Ok(0);
+    }
+    let buckets = if n < 15 {
+        let n = n.max(if g == 16 && item_size <= 1 {
+            14
+        } else if g == 16 && item_size <= 3 || g == 8 && item_size <= 1 {
+            7
+        } else {
+            3
+        });
+        if n < 4 {
+            4
+        } else if n < 8 {
+            8
+        } else {
+            16
+        }
+    } else {
+        mul(n, 8)?
+            .checked_div(7)
+            .and_then(usize::checked_next_power_of_two)
+            .ok_or(NativeLayoutError::Arithmetic)?
+    };
+    sum([up(mul(buckets, item_size)?, item_align.max(g))?, buckets, g])
+}
+fn h<T>(n: usize) -> R<usize> {
+    hash_bytes(n, size_of::<T>(), align_of::<T>())
+}
+fn growing_hash<T>(n: usize) -> R<usize> {
+    mul(2, h::<T>(n)?)
+}
+fn vec_peak<T>(initial: usize, final_count: usize) -> R<usize> {
+    if size_of::<T>() == 0 {
+        return Ok(0);
+    }
+    if final_count <= initial {
+        return mul(initial, size_of::<T>());
+    }
+    let minimum = if size_of::<T>() == 1 {
+        8
+    } else if size_of::<T>() <= 1024 {
+        4
+    } else {
+        1
+    };
+    mul(
+        2,
+        mul(
+            initial.max(mul(2, final_count)?).max(minimum),
+            size_of::<T>(),
+        )?,
+    )
+}
+fn bitmap(initial: usize, final_count: usize) -> R<usize> {
+    let a = up(add(initial, 7)? / 8, 64)?;
+    let b = up(add(final_count, 7)? / 8, 64)?;
+    if b <= a {
+        Ok(a)
+    } else {
+        mul(2, a.max(mul(2, b)?))
+    }
+}
+fn string_builder(a: usize, n: usize, bytes: usize) -> R<usize> {
+    sum([
+        vec_peak::<u8>(1024, bytes)?,
+        vec_peak::<i32>(add(a, 1)?, add(n, 1)?)?,
+        bitmap(a, n)?,
+    ])
+}
+fn primitive_builder<T>(a: usize) -> R<usize> {
+    add(mul(a, size_of::<T>())?, bitmap(a, a)?)
+}
+fn index_map<K, V>(n: usize) -> R<usize> {
+    // Bucket{hash:usize,key:K,value:V}; all selected fields align8, so no
+    // private repr(Rust) field permutation changes their total padded size.
+    if align_of::<K>() > 8 || align_of::<V>() > 8 {
+        return Err(NativeLayoutError::Platform);
+    }
+    if n == 0 {
+        return Ok(0);
+    }
+    let buckets = if n < 4 {
+        4
+    } else if n < 8 {
+        8
+    } else if n < 15 {
+        16
+    } else {
+        mul(n, 8)?
+            .checked_div(7)
+            .and_then(usize::checked_next_power_of_two)
+            .ok_or(NativeLayoutError::Arithmetic)?
+    };
+    let usable = if buckets < 8 {
+        buckets - 1
+    } else {
+        buckets / 8 * 7
+    };
+    let stride = up(
+        sum([size_of::<usize>(), size_of::<K>(), size_of::<V>()])?,
+        8,
+    )?;
+    mul(2, add(h::<usize>(n)?, mul(n.max(usable), stride)?)?)
+}
+fn schema_unit(fields: usize, names: usize) -> R<usize> {
+    sum([
+        index_map::<String, StructField>(fields)?,
+        vec_peak::<StructField>(0, fields)?,
+        growing_hash::<String>(fields)?,
+        mul(3, names)?,
+        12,
+        mul(14, fields)?,
+    ])
+}
+fn field_clone(field: &StructField) -> R<usize> {
+    add(field.name().len(), type_clone(field.data_type())?)
+}
+fn struct_clone(schema: &StructType) -> R<usize> {
+    let fields = schema.fields().len();
+    // IndexMap owns its key independently of StructField.name. Both
+    // String payloads clone, while primitive types have no nested heap.
+    let dynamic = schema
+        .fields()
+        .try_fold(0, |n, f| add(n, add(f.name().len(), field_clone(f)?)?))?;
+    sum([index_map::<String, StructField>(fields)?, dynamic, 6])
+}
+fn type_clone(t: &DataType) -> R<usize> {
+    match t {
+        DataType::Primitive(_) => Ok(0),
+        DataType::Struct(s) => add(size_of::<StructType>(), struct_clone(s)?),
+        DataType::Map(m) => sum([
+            size_of_val(m.as_ref()),
+            m.type_name.len(),
+            type_clone(m.key_type())?,
+            type_clone(m.value_type())?,
+        ]),
+        DataType::Array(a) => sum([
+            size_of_val(a.as_ref()),
+            a.type_name.len(),
+            type_clone(a.element_type())?,
+        ]),
+        _ => Err(NativeLayoutError::Profile),
+    }
+}
+/// Borrowed extents; no allocation is needed to collect these counters.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ReconciledInputLayout {
+    /// Logical flat field count.
+    pub fields: usize,
+    /// Sum of original logical field-name byte lengths.
+    pub field_name_bytes: usize,
+    /// Complete active Add count at the fixed Version.
+    pub active_adds: usize,
+    /// Selected metadata member count, including retained sidecar evidence.
+    pub recipe_members: usize,
+    /// Original schemaString UTF-8 byte length.
+    pub schema_json_bytes: usize,
+    /// Sum of original source string byte lengths.
+    pub source_string_bytes: usize,
+    /// Configuration plus active partition/tag entry count.
+    pub map_entries: usize,
+    /// Active Add partition map entry count.
+    pub partition_entries: usize,
+    /// Active Add tag map entry count.
+    pub tag_entries: usize,
+    /// Sum of once-decoded active Add path byte lengths.
+    pub path_bytes: usize,
+    /// Sum of retained raw Add stats string byte lengths.
+    pub stats_bytes: usize,
+    /// Sum of partition key byte lengths across active Adds.
+    pub partition_key_bytes: usize,
+    /// Sum of present partition value byte lengths across active Adds.
+    pub partition_value_bytes: usize,
+    /// Sum of tag key byte lengths across active Adds.
+    pub tag_key_bytes: usize,
+    /// Sum of present tag value byte lengths across active Adds.
+    pub tag_value_bytes: usize,
+    /// Declared partition column count; native kernel profile admits at most one.
+    pub partition_columns: usize,
+    /// Upper byte length of the genuine encoded local root URL.
+    pub root_url_bytes: usize,
+    /// Sum of selected metadata relative path byte lengths.
+    pub recipe_path_bytes: usize,
+}
+/// Explicit constructor components. This is not a total native planning bill:
+/// actual scan/future/private controls and native wrappers must also be paid.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ReconciledConstructorLayout {
+    /// Actual snapshot/cache/admission Arc controls and their one seed slice.
+    pub controls: usize,
+    /// Fresh fixed Metadata/Format IntoStructData schema/scalar controls.
+    pub metadata_scalar: usize,
+    /// Logical, physical and no-partition schema constructor storage.
+    pub schema: usize,
+    /// Genuine typed Protocol/Metadata/Add input copies and maps.
+    pub typed_inputs: usize,
+    /// Canonical scalar rows and nested owned type clones.
+    pub canonical_scalars: usize,
+    /// Canonical seed builder buffer requested extents.
+    pub seed_payload: usize,
+    /// Named seed builders, arrays, ArrayData and pointer vectors.
+    pub seed_controls: usize,
+    /// Genuine selected recipe URL and ParsedLogPath copies.
+    pub recipe: usize,
+}
+
+impl ReconciledInputLayout {
+    fn validate(&self) -> R<()> {
+        group()?;
+        if size_of::<String>() != 24
+            || size_of::<usize>() != 8
+            || self.fields == 0
+            || self.fields > 16
+            || self.active_adds > 16
+            || self.recipe_members > 128
+            || self.schema_json_bytes > 8192
+            || self.source_string_bytes > 256 * 1024
+            || self.map_entries > 1024
+            || self.partition_columns > self.fields
+        {
+            return Err(NativeLayoutError::Profile);
+        }
+        Ok(())
+    }
+    /// Compute constructor components before constructing original typed inputs.
+    /// This is not a complete native provider/scan or process-memory allowance.
+    pub fn constructor_components(self) -> R<ReconciledConstructorLayout> {
+        self.validate()?;
+        let a = self.active_adds;
+        let snapshots = crate::kernel::native_snapshot_control_layouts();
+        let controls = sum([
+            arc_layout(snapshots[0])?,
+            arc_layout(snapshots[1])?,
+            arc_layout(snapshots[2])?,
+            arc_layout(snapshots[3])?,
+            // MaterializedFiles::full converts Vec<RecordBatch> to Arc<[..]>.
+            // Both the original one-element Vec and new slice can coexist.
+            slice_arc_bytes::<RecordBatch>(usize::from(a != 0))?,
+            mul(usize::from(a != 0), size_of::<RecordBatch>())?,
+            // Exact v2 native protocol profile: one reader and <=five writer
+            // feature enums, retained in original/configuration/cache copies.
+            mul(
+                3,
+                vec_peak::<delta_kernel::table_features::TableFeature>(0, 6)?,
+            )?,
+            vec_peak::<String>(0, 6)?,
+        ])?;
+        let metadata_scalar = metadata_scalar_controls(self.partition_columns)?;
+        // At most one configuration map plus partition/tag maps for each Add.
+        // B(n)<=4n with selected48B pairs; old/new table growth overlaps.
+        let maps = mul(
+            2,
+            add(
+                mul(mul(4, self.map_entries)?, 49)?,
+                mul(15, add(1, mul(2, a)?)?)?,
+            )?,
+        )?;
+        let typed_inputs = sum([
+            mul(3, maps)?,
+            mul(4, self.source_string_bytes)?,
+            mul(a, size_of::<crate::kernel::Add>())?,
+            size_of::<delta_kernel::actions::Protocol>(),
+            size_of::<delta_kernel::actions::Metadata>(),
+        ])?;
+        // Parsed logical, physical and both no-partition schemas. Each clone
+        // fits the validating schema unit, which also covers its input Vec.
+        let schema = sum([
+            mul(
+                4,
+                add(
+                    arc_bytes::<StructType>()?,
+                    schema_unit(self.fields, self.field_name_bytes)?,
+                )?,
+            )?,
+            // serde_json StrRead's escaped-string scratch grows no further
+            // than the complete original input; old/new Vec overlap is prepaid.
+            vec_peak::<u8>(0, self.schema_json_bytes)?,
+        ])?;
+        let canonical = delta_kernel::scan::scan_row_schema();
+        let fixed_type = struct_clone(&canonical)?;
+        let scalars = mul(
+            a,
+            sum([
+                mul(2, struct_clone(&canonical)?)?,
+                mul(canonical.fields().len(), size_of::<Scalar>())?,
+                size_of::<StructData>(),
+            ])?,
+        )?;
+        // Null-DV and nested constants validation create fresh canonical type
+        // owners while original row fields and Scalars are still alive.
+        let scalar_pairs = mul(
+            2,
+            mul(
+                add(self.map_entries, mul(4, add(1, mul(2, a)?)?)?)?,
+                size_of::<(Scalar, Scalar)>(),
+            )?,
+        )?;
+        let canonical_scalars = sum([
+            scalars,
+            mul(mul(2, a)?, fixed_type)?,
+            scalar_pairs,
+            mul(3, self.source_string_bytes)?,
+            mul(2, self.path_bytes)?,
+        ])?;
+        let seed_payload = if a == 0 {
+            0
+        } else {
+            sum([
+                string_builder(a, a, mul(3, self.path_bytes)?)?,
+                string_builder(a, a, self.stats_bytes)?,
+                mul(3, string_builder(a, a, 0)?)?,
+                string_builder(a, self.partition_entries, self.partition_key_bytes)?,
+                string_builder(a, self.partition_entries, self.partition_value_bytes)?,
+                string_builder(a, self.tag_entries, self.tag_key_bytes)?,
+                string_builder(a, self.tag_entries, self.tag_value_bytes)?,
+                mul(5, primitive_builder::<i64>(a)?)?,
+                mul(2, primitive_builder::<i32>(a)?)?,
+                mul(2, add(mul(add(a, 1)?, 4)?, bitmap(a, a)?)?)?,
+                mul(2, bitmap(a, a)?)?,
+            ])?
+        };
+        let seed_controls = seed_control_bytes()?;
+        // Native+core selected and revalidated recipe URL copies are distinct
+        // from the fixed schema cache; every URL can contain root+encoded path.
+        let urls = add(
+            mul(add(self.recipe_members, 1)?, self.root_url_bytes)?,
+            mul(3, self.recipe_path_bytes)?,
+        )?;
+        let recipe = add(
+            mul(4, urls)?,
+            mul(
+                add(self.recipe_members, 1)?,
+                size_of::<delta_kernel::path::ParsedLogPath>(),
+            )?,
+        )?;
+        Ok(ReconciledConstructorLayout {
+            controls,
+            metadata_scalar,
+            schema,
+            typed_inputs,
+            canonical_scalars,
+            seed_payload,
+            seed_controls,
+            recipe,
+        })
+    }
+}
+fn slice_arc_bytes<T>(count: usize) -> R<usize> {
+    let body = Layout::array::<T>(count).map_err(|_| NativeLayoutError::Arithmetic)?;
+    arc_layout(body)
+}
+fn metadata_scalar_controls(partitions: usize) -> R<usize> {
+    // buoyant_kernel_derive1.2.0 IntoStructData expands to to_schema() then
+    // from_values_unchecked. Metadata's eight fields include a nested Format
+    // schema; converting the actual Format value builds its own two fields.
+    // This fresh work is not a fixed LazyLock/bootstrap schema.
+    let names = [
+        "id",
+        "name",
+        "description",
+        "format",
+        "schemaString",
+        "partitionColumns",
+        "createdTime",
+        "configuration",
+    ]
+    .into_iter()
+    .map(str::len)
+    .sum();
+    let format_names = "provider".len() + "options".len();
+    sum([
+        schema_unit(8, names)?,
+        mul(2, schema_unit(2, format_names)?)?,
+        vec_peak::<Scalar>(0, 8)?,
+        vec_peak::<Scalar>(0, 2)?,
+        vec_peak::<Scalar>(0, partitions)?,
+        // Three schema MapType Boxes, one schema ArrayType Box, and their
+        // owned fixed type_name Strings; the scalar types own names inline.
+        mul(3, size_of::<delta_kernel::schema::MapType>())?,
+        size_of::<delta_kernel::schema::ArrayType>(),
+        size_of::<StructType>(),
+        5 * "map".len() + 2 * "array".len(),
+        4 * "parquet".len(),
+    ])
+}
+
+fn seed_control_bytes() -> R<usize> {
+    // Exactly20 builder Boxes:9string,5long,2int,2struct,2map. There is no
+    // top-level StructBuilder: create_many owns a Vec of6 fat pointers.
+    let builders = sum([
+        mul(9, size_of::<StringBuilder>())?,
+        mul(5, size_of::<Int64Builder>())?,
+        mul(2, size_of::<Int32Builder>())?,
+        mul(2, size_of::<StructBuilder>())?,
+        mul(
+            2,
+            size_of::<MapBuilder<Box<dyn ArrayBuilder>, Box<dyn ArrayBuilder>>>(),
+        )?,
+        mul(16, size_of::<Box<dyn ArrayBuilder>>())?,
+    ])?;
+    let arrays = sum([
+        mul(9, arc_bytes::<StringArray>()?)?,
+        mul(5, arc_bytes::<Int64Array>()?)?,
+        mul(2, arc_bytes::<Int32Array>()?)?,
+        mul(4, arc_bytes::<StructArray>()?)?,
+        mul(2, arc_bytes::<MapArray>()?)?,
+    ])?;
+    // Initial builder finish and map entries into_data/from_data are two
+    // distinct reconstruction phases. The complete22-node envelope bounds
+    // each; shared payload is counted once in seed_payload.
+    let array_data = mul(
+        22,
+        sum([vec_peak::<Buffer>(0, 4)?, vec_peak::<ArrayData>(0, 5)?])?,
+    )?;
+    let record = sum([
+        mul(6, size_of::<ArrayRef>())?,
+        size_of::<delta_kernel::engine::arrow_data::ArrowEngineData>(),
+    ])?;
+    let shape = ArrowShape::schema(&delta_kernel::scan::scan_row_schema())?;
+    sum([
+        builders,
+        mul(2, arrays)?,
+        mul(2, array_data)?,
+        record,
+        mul(11, 16)?,
+        shape.schema_storage()?,
+        mul(3 * 22, arrow_buffer_control()?)?,
+    ])
+}
+
+/// Actual core-owned control Layouts. Dynamic Vec/Map/string storage remains
+/// separately dimensioned; fields embedded in these objects are not heap
+/// allocations of their own. Foreign kernel erasure uses a separate upper.
+#[derive(Clone, Copy, Debug)]
+pub struct CoreControls {
+    /// Official provider ArcInner requested extent.
+    pub provider_arc: usize,
+    /// Exact monomorphized official scan future Box payload.
+    pub scan_future_box: usize,
+    /// Official KernelScanPlan ArcInner requested extent.
+    pub plan_arc: usize,
+    /// Official DeltaScanExec ArcInner requested extent.
+    pub exec_arc: usize,
+    /// Official DeltaScanStream Box payload.
+    pub exec_stream_box: usize,
+    /// One public replay file-context Vec element stride.
+    pub file_context_stride: usize,
+    /// One private visiting file-context Vec element stride.
+    pub file_context_inner_stride: usize,
+    /// Actual checked ScopedEngine ArcInner requested extent.
+    pub scoped_engine_arc: usize,
+    /// Actual merged metadata receiver stream Box payload.
+    pub metadata_stream_box: usize,
+    /// Actual merged empty-NoDV receiver stream Box payload.
+    pub dv_stream_box: usize,
+    /// Actual metadata producer dispatcher closure payload, excluding scheduler header.
+    pub metadata_blocking_payload: usize,
+    /// Actual private SharedRecordBatchIter Box payload.
+    pub seed_iterator_box: usize,
+    /// Actual official raw-seed evaluation adapter Box payload.
+    pub seed_adapter_box: usize,
+    /// Actual existing consumer error Box with its static diagnostic callsite.
+    pub metadata_error_box: usize,
+    /// Actual extra map adapter Box around the metadata receiver stream.
+    pub metadata_map_box: usize,
+    /// Actual Once<Ready<Result<ScanMetadata>>> refusal Box payload.
+    pub metadata_refusal_box: usize,
+    /// Actual producer GenericError Box<DataFusionError> payload.
+    pub metadata_producer_error_box: usize,
+    /// Selected std RcInner around the replay RefCell<Option<DeltaTableError>>.
+    pub metadata_error_slot_rc: usize,
+    /// Source-field upper for the sealed zero/one-seed NoDV route only.
+    pub metadata_transport: ClosedNoDvMetadataTransport,
+}
+fn arc_layout(layout: Layout) -> R<usize> {
+    Layout::new::<[AtomicUsize; 2]>()
+        .extend(layout)
+        .map(|(l, _)| l.pad_to_align().size())
+        .map_err(|_| NativeLayoutError::Arithmetic)
+}
+/// Reflect actual core-owned heap controls without constructing work.
+pub fn core_controls() -> R<CoreControls> {
+    let next = crate::delta_datafusion::table_provider::next::native_control_layouts();
+    let seeded = crate::kernel::native_seeded_error_layouts();
+    // std RcInner is repr(C): two Cell<usize> counters then its data.
+    // The caller's exact compiler/cohort gate and allocator witness still apply.
+    let error_slot = Layout::new::<[std::cell::Cell<usize>; 2]>()
+        .extend(seeded[2])
+        .map_err(|_| NativeLayoutError::Arithmetic)?
+        .0
+        .pad_to_align();
+    Ok(
+        CoreControls {
+            provider_arc: arc_layout(next[0])?,
+            scan_future_box: next[1].size(),
+            plan_arc: arc_layout(next[2])?,
+            exec_arc: arc_layout(next[3])?,
+            exec_stream_box: next[4].size(),
+            file_context_stride: next[5].size(),
+            file_context_inner_stride: next[6].size(),
+            scoped_engine_arc: arc_layout(
+                crate::delta_datafusion::read_context::native_scoped_engine_layout(),
+            )?,
+            metadata_stream_box: crate::kernel::ReceiverStreamBuilder::<
+                delta_kernel::scan::ScanMetadata,
+            >::merged_stream_layout()
+            .size(),
+            dv_stream_box: crate::kernel::ReceiverStreamBuilder::<(
+                url::Url,
+                Option<Vec<bool>>,
+                Option<u64>,
+                i64,
+            )>::merged_stream_layout()
+            .size(),
+            metadata_blocking_payload: crate::kernel::native_seeded_work_layouts()[3].size(),
+            seed_iterator_box: crate::kernel::native_seeded_work_layouts()[1].size(),
+            seed_adapter_box: crate::kernel::native_seeded_work_layouts()[4].size(),
+            metadata_error_box:
+                crate::delta_datafusion::read_context::native_metadata_error_layout().size(),
+            metadata_map_box:
+                crate::delta_datafusion::table_provider::next::DeltaScan::native_metadata_map_layout().size(),
+            metadata_refusal_box: seeded[0].size(),
+            metadata_producer_error_box: seeded[1].size(),
+            metadata_error_slot_rc: error_slot.size(),
+            metadata_transport: closed_nodv_metadata_transport_upper()?,
+        },
+    )
+}
+
+impl ReconciledInputLayout {
+    /// Source-derived foreign controls in this order: KernelScan Arc, erased
+    /// iterator Box, StateInfo Arc, transform Vec/Arc, evaluators, metrics,
+    /// schema clones, expressions, maps, strings, per-row metadata, dedup.
+    /// This does not include Arrow evaluation, core/native or channel costs.
+    pub fn kernel_components(self) -> R<[usize; 12]> {
+        self.validate()?;
+        let c = foreign::components(&self)?;
+        Ok([
+            c.kernel_scan_arc,
+            c.opaque_iterator_box,
+            c.state_info_arc,
+            c.transform_spec_arc_and_vec,
+            c.evaluator_arcs,
+            c.metrics_arc,
+            c.schema_payload,
+            c.expression_payload,
+            c.map_payload,
+            c.string_payload,
+            c.row_metadata_payload,
+            c.dedup_table,
+        ])
+    }
+}
+
+impl ReconciledInputLayout {
+    /// Concrete DF55.1 components in this order: per-scan control/dynamic,
+    /// per-execution control/dynamic, one metrics set, one metric record/value.
+    /// Native limits, source controls, Arrow evaluation, and engine ownership
+    /// boundaries must be applied separately; this is not a total admission.
+    pub fn datafusion_components(self) -> R<[usize; 6]> {
+        self.validate()?;
+        let c = datafusion_layout::components(&self, &core_controls()?)?;
+        Ok([
+            c.scan_controls,
+            c.scan_dynamic,
+            c.execution_controls,
+            c.execution_dynamic,
+            c.metric_set,
+            c.metric_record,
+        ])
+    }
+}
+impl ReconciledInputLayout {
+    /// Prior source-derived storage for one native format plan rebuild attempt,
+    /// including the actual generated DF child FileGroup/path/scalar clone.
+    /// Call before child.with_fetch/repartitioned, even if it later returns None.
+    /// Generic user optimizer/executor nodes are outside this selected profile.
+    pub fn file_plan_rebuild_bytes(self) -> R<usize> {
+        datafusion_layout::file_plan_rebuild(&self)
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct ArrowShape {
+    fields: usize,
+    names: usize,
+    structs: usize,
+    maps: usize,
+    max_children: usize,
+}
+impl ArrowShape {
+    fn schema(schema: &StructType) -> R<Self> {
+        let mut facts = Self {
+            fields: schema.fields().len(),
+            structs: 1,
+            max_children: schema.fields().len(),
+            ..Self::default()
+        };
+        for field in schema.fields() {
+            facts.names = add(facts.names, field.name().len())?;
+            facts.merge_type(field.data_type())?;
+        }
+        Ok(facts)
+    }
+    fn merge(&mut self, new: Self) -> R<()> {
+        self.fields = add(self.fields, new.fields)?;
+        self.names = add(self.names, new.names)?;
+        self.structs = add(self.structs, new.structs)?;
+        self.maps = add(self.maps, new.maps)?;
+        self.max_children = self.max_children.max(new.max_children);
+        Ok(())
+    }
+    fn merge_type(&mut self, t: &DataType) -> R<()> {
+        match t {
+            DataType::Primitive(_) => Ok(()),
+            DataType::Struct(schema) => self.merge(Self::schema(schema)?),
+            DataType::Map(map) => {
+                // Arrow's map adds an entries Field and its key/value Fields, plus
+                // an entries Struct Fields slice. Canonical maps have scalar leaves.
+                self.fields = add(self.fields, 3)?;
+                self.maps = add(self.maps, 1)?;
+                self.structs = add(self.structs, 1)?;
+                self.names = add(self.names, "key_value".len() + "key".len() + "value".len())?;
+                self.max_children = self.max_children.max(2);
+                self.merge_type(map.key_type())?;
+                self.merge_type(map.value_type())
+            }
+            _ => Err(NativeLayoutError::Profile),
+        }
+    }
+    fn schema_storage(self) -> R<usize> {
+        sum([
+            // try_kernel_struct_to_arrow_fields first collects Field values, then
+            // Fields converts them into Field Arcs and an Arc<[FieldRef]>.
+            mul(self.fields, arc_bytes::<arrow::datatypes::Field>()?)?,
+            vec_peak::<arrow::datatypes::Field>(0, self.fields)?,
+            vec_peak::<arrow::datatypes::FieldRef>(0, self.fields)?,
+            mul(
+                self.structs,
+                slice_arc_bytes::<arrow::datatypes::FieldRef>(self.max_children)?,
+            )?,
+            self.names,
+            arc_bytes::<arrow::datatypes::Schema>()?,
+            // kernel_field_into_arrow creates key_path/value_path for each map.
+            mul(self.maps, mul(2, vec_peak::<u8>(0, add(self.names, 6)?)?)?)?,
+        ])
+    }
+    fn array_controls(self) -> R<usize> {
+        let nodes = add(self.fields, 1)?; // include the evaluated root StructArray.
+        let max_array = [
+            arc_bytes::<StringArray>()?,
+            arc_bytes::<Int32Array>()?,
+            arc_bytes::<Int64Array>()?,
+            arc_bytes::<StructArray>()?,
+            arc_bytes::<MapArray>()?,
+        ]
+        .into_iter()
+        .max()
+        .ok_or(NativeLayoutError::Profile)?;
+        sum([
+            mul(nodes, max_array)?,
+            vec_peak::<ArrayRef>(0, nodes)?,
+            // Every actual ArrayData node has <=two buffers and at most the
+            // observed fixed schema fanout. Leaves use fewer/zero child slots.
+            mul(
+                nodes,
+                add(
+                    vec_peak::<Buffer>(0, 2)?,
+                    vec_peak::<ArrayData>(0, self.max_children)?,
+                )?,
+            )?,
+        ])
+    }
+}
+fn arrow_buffer_control() -> R<usize> {
+    // arrow-buffer59.3 bytes.rs:48--60: ptr, len, Deallocation(three words),
+    // and optional pool Mutex<Option<Box<dyn MemoryReservation>>>. Pay the
+    // complete union of feature shapes, using a real fat-pointer Mutex Layout;
+    // no native constructor here invokes a user pool claim. Its potential std
+    // native lock is covered too, not hidden inside size_of<Buffer>.
+    let payload = foreign::foreign_fields([
+        Layout::new::<[usize; 5]>(),
+        Layout::new::<std::sync::Mutex<Option<Box<dyn std::any::Any + Send + Sync>>>>(),
+    ])?;
+    add(arc_layout(payload)?, 64)
+}
+fn metadata_arrow_evaluation(input: &ReconciledInputLayout) -> R<usize> {
+    let canonical = delta_kernel::scan::scan_row_schema();
+    let shape = ArrowShape::schema(&canonical)?;
+    // Raw-seed selector, official same-Version restoration, and checkpoint-like
+    // NoStats transformation each call evaluate_expression then apply_schema.
+    // Each call has those TWO concrete field/array reconstruction phases. The
+    // unused log transformation evaluator is constructed but never evaluated.
+    let one = sum([
+        mul(2, shape.schema_storage()?)?,
+        mul(2, shape.array_controls()?)?,
+        mul(
+            2,
+            size_of::<delta_kernel::engine::arrow_data::ArrowEngineData>(),
+        )?,
+        // DefaultExpressionEvaluator/Arrow wrappers have at most three fresh
+        // buffer owners per String/nullable primitive in this finite schema.
+        mul(mul(3, shape.fields)?, arrow_buffer_control()?)?,
+    ])?;
+    let null_stats = if input.active_adds == 0 {
+        0
+    } else {
+        string_builder(input.active_adds, input.active_adds, 0)?
+    };
+    // Core's all-true selection still constructs its BooleanArray bitmap and
+    // output column Vec; it never relies on Add.numRecords or reads stats JSON.
+    sum([
+        mul(3, one)?,
+        null_stats,
+        up(input.active_adds.div_ceil(8), 64)?,
+        vec_peak::<ArrayRef>(0, 6)?,
+    ])
+}
+fn parsed_input_schema(input: &ReconciledInputLayout) -> R<usize> {
+    let f = input.fields;
+    let names = input.field_name_bytes;
+    // scan_row_in_eval intentionally retains the official Full input schema,
+    // even though NoStats reads no stats datum. Stats construction creates a
+    // source subset, nullable base, nullCount, min, max, and the four-field root.
+    // Arrow conversion and back-to-kernel each own their corresponding fields.
+    let fixed_stats_names =
+        "numRecords".len() + "nullCount".len() + "minValues".len() + "maxValues".len();
+    let stats_family = sum([
+        mul(5, schema_unit(f, names)?)?,
+        schema_unit(4, fixed_stats_names)?,
+        mul(4, arc_bytes::<StructType>()?)?,
+        mul(3, size_of::<StructType>())?,
+        vec_peak::<String>(0, 1)?,
+        names,
+    ])?;
+    let canonical = delta_kernel::scan::scan_row_schema();
+    let canonical_shape = ArrowShape::schema(&canonical)?;
+    let stats_fields = add(4, mul(3, f)?)?;
+    let stats_names = add(fixed_stats_names, mul(3, names)?)?;
+    let stats_arrow = ArrowShape {
+        fields: stats_fields,
+        names: stats_names,
+        structs: 4,
+        maps: 0,
+        max_children: f.max(4),
+    };
+    // Kernel input root has raw six columns plus stats_parsed and optional
+    // partitionValues_parsed. Root fanout is eight; nested canonical schemas
+    // and both map types remain genuine official types.
+    let raw_root_names = canonical
+        .fields()
+        .try_fold(0, |n, field| add(n, field.name().len()))?;
+    sum([
+        stats_family,
+        mul(2, stats_arrow.schema_storage()?)?,
+        canonical_shape.schema_storage()?,
+        schema_unit(
+            8,
+            add(
+                raw_root_names,
+                "stats_parsed".len() + "partitionValues_parsed".len(),
+            )?,
+        )?,
+        // These are the official conversion's fixed nested canonical clones;
+        // include their root too as an upper, without constructing a new type.
+        struct_clone(&canonical)?,
+        mul(3, schema_unit(f, names)?)?,
+        schema_unit(4, fixed_stats_names)?,
+        mul(5, size_of::<StructType>())?,
+        arc_bytes::<StructType>()?,
+        // Initial parsed-input partition schema and later NoStats partition
+        // parsing each construct one single-column schema; P=0 uses less.
+        mul(
+            2,
+            schema_unit(input.partition_columns, mul(input.partition_columns, 64)?)?,
+        )?,
+        mul(2, arc_bytes::<StructType>()?)?,
+        // Core's raw evaluator retains its own output_type deep clone and Arc.
+        add(size_of::<StructType>(), struct_clone(&canonical)?)?,
+        arc_bytes::<delta_kernel::engine::arrow_expression::DefaultExpressionEvaluator>()?,
+    ])
+}
+impl ReconciledInputLayout {
+    /// Official Arrow input-schema/evaluation components, ordered as parsed
+    /// schema/evaluator storage then metadata Arrow work. Physical data and
+    /// native per-batch adaptation are separate original-W components.
+    pub fn arrow_components(self) -> R<[usize; 2]> {
+        self.validate()?;
+        Ok([
+            parsed_input_schema(&self)?,
+            metadata_arrow_evaluation(&self)?,
+        ])
+    }
+}
+
+impl ReconciledInputLayout {
+    /// Future official flat NoDV row-transform storage: fixed controls for one
+    /// nonempty file-ID run, then variable bytes per output row. A conforming
+    /// native caller prepays up to one run per physical row, covering real
+    /// generic coalescing/repartitioning without assuming one callback batch
+    /// remains one Delta run. This never pays already decoded input buffers.
+    pub fn flat_row_transform_components(self) -> R<[usize; 2]> {
+        self.validate()?;
+        if self.partition_columns > 1 || self.field_name_bytes > mul(self.fields, 64)? {
+            return Err(NativeLayoutError::Profile);
+        }
+        let f = self.fields;
+        let width = add(f, 1)?;
+        let max_array = [
+            arc_bytes::<arrow::array::BooleanArray>()?,
+            arc_bytes::<Int32Array>()?,
+            arc_bytes::<Int64Array>()?,
+            arc_bytes::<StringArray>()?,
+            arc_bytes::<arrow::array::BinaryArray>()?,
+            arc_bytes::<arrow::array::DictionaryArray<arrow::datatypes::UInt16Type>>()?,
+        ]
+        .into_iter()
+        .max()
+        .ok_or(NativeLayoutError::Profile)?;
+        let mut fixed = sum([
+            // split_by_file_id_runs slices flat arrays without copying their
+            // payload, owns one <=2-byte compact ID, run Vec and result Vec.
+            mul(width, max_array)?,
+            vec_peak::<ArrayRef>(0, width)?,
+            2,
+            vec_peak::<(String, RecordBatch)>(0, 1)?,
+            // batch_project results Vec plus pending VecDeque own their actual
+            // RecordBatch slots. Worst nonempty fanout has at most one run/row.
+            vec_peak::<RecordBatch>(0, 1)?,
+            size_of::<RecordBatch>(),
+            // Dictionary ArrayData type cloning owns its two boxed types.
+            mul(2, size_of::<arrow::datatypes::DataType>())?,
+            // Removing synthetic file ID clones only the field-reference Vec
+            // and its slice, then creates one Schema Arc.
+            vec_peak::<arrow::datatypes::FieldRef>(0, width)?,
+            slice_arc_bytes::<arrow::datatypes::FieldRef>(f)?,
+            arc_bytes::<arrow::datatypes::Schema>()?,
+        ])?;
+        let mut variable = 0;
+        if self.partition_columns != 0 {
+            fixed = add(
+                fixed,
+                sum([
+                    // batch_project_single_file constructs the real evaluator and
+                    // one owned logical output_type clone. Its flat primitive
+                    // schema has independent IndexMap keys and field names.
+                    arc_bytes::<delta_kernel::engine::arrow_expression::DefaultExpressionEvaluator>(
+                    )?,
+                    size_of::<StructType>(),
+                    index_map::<String, StructField>(f)?,
+                    mul(2, self.field_name_bytes)?,
+                    6,
+                    // evaluate_struct_patch_expression then apply_schema rebuild
+                    // two sets of Field controls/names and field-reference slices.
+                    mul(2, mul(f, arc_bytes::<arrow::datatypes::Field>()?)?)?,
+                    mul(2, vec_peak::<arrow::datatypes::Field>(0, f)?)?,
+                    mul(2, slice_arc_bytes::<arrow::datatypes::FieldRef>(f)?)?,
+                    mul(2, self.field_name_bytes)?,
+                    mul(4, vec_peak::<ArrayRef>(0, f)?)?,
+                    arc_bytes::<StructArray>()?,
+                    arc_bytes::<arrow::datatypes::Schema>()?,
+                    size_of::<delta_kernel::engine::arrow_data::ArrowEngineData>(),
+                    // Scalar.to_array uses make_builder(String, run_rows). Initial
+                    // byte capacity is1024, growing old+new <=2048+256*rows;
+                    // offset capacity rows+1, bitmap <=64+rows. Each finished
+                    // buffer owns its actual Arrow control; reset offsets use4i32.
+                    size_of::<StringBuilder>(),
+                    arc_bytes::<StringArray>()?,
+                    vec_peak::<Buffer>(0, 2)?,
+                    mul(3, arrow_buffer_control()?)?,
+                    2048,
+                    4,
+                    64,
+                    16,
+                ])?,
+            )?;
+            variable = 256 + 4 + 1;
+        }
+        Ok([fixed, variable])
+    }
+}
+
+/// Foreign Arrow Buffer owner-header upper from the complete selected source
+/// fields, including the optional pool-lock shape. This is not payload storage
+/// or a permission to invoke unknown pool/reservation implementations.
+pub fn arrow_buffer_owner_bytes() -> R<usize> {
+    arrow_buffer_control()
+}

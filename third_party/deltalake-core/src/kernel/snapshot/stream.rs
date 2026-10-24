@@ -73,6 +73,19 @@ pub(crate) struct ReceiverStreamBuilder<O> {
 }
 
 impl<O: Send + 'static> ReceiverStreamBuilder<O> {
+    /// Reflect the exact dispatcher+source closure output without invoking the
+    /// supplied factory or allocating a task/Arc/future.
+    #[cfg(feature = "datafusion")]
+    pub(crate) fn native_dispatched_layout<A, F, Factory>(_: Factory) -> std::alloc::Layout
+    where
+        Factory: FnOnce(A) -> F,
+        F: FnOnce() -> DeltaResult<()>,
+    {
+        fn output<A, R, Factory: FnOnce(A) -> R>(_: Factory) -> std::alloc::Layout {
+            std::alloc::Layout::new::<R>()
+        }
+        output(dispatched_runner::<F>)
+    }
     /// Create new channels with the specified buffer size
     pub fn new(capacity: usize) -> Self {
         let (tx, rx) = tokio::sync::mpsc::channel(capacity);
@@ -103,25 +116,38 @@ impl<O: Send + 'static> ReceiverStreamBuilder<O> {
         let dispatch = dispatcher::get_default(|d| d.clone());
         let span = Span::current();
 
-        self.join_set.spawn_blocking(move || {
-            dispatcher::with_default(&dispatch, || {
-                let _enter = span.enter();
-                f()
-            })
-        });
+        self.join_set
+            .spawn_blocking(dispatched_runner(DispatchedBlockingWork {
+                work: f,
+                dispatch,
+                span,
+            }));
     }
 
     /// Create a stream of all data written to `tx`
     pub fn build(self) -> BoxStream<'static, DeltaResult<O>> {
-        let Self {
-            tx,
-            rx,
-            mut join_set,
-        } = self;
+        let Self { tx, rx, join_set } = self;
 
         // Doesn't need tx
         drop(tx);
 
+        Self::merged_stream(rx, join_set).boxed()
+    }
+
+    /// Exact monomorphized Box payload before creating a channel/future.
+    /// Passing a function item computes its output Layout without calling it.
+    #[cfg(feature = "datafusion")]
+    pub(crate) fn merged_stream_layout() -> std::alloc::Layout {
+        fn returned_layout<A, B, R, F: FnOnce(A, B) -> R>(_: F) -> std::alloc::Layout {
+            std::alloc::Layout::new::<R>()
+        }
+        returned_layout(Self::merged_stream)
+    }
+
+    fn merged_stream(
+        rx: Receiver<DeltaResult<O>>,
+        mut join_set: JoinSet<DeltaResult<()>>,
+    ) -> impl Stream<Item = DeltaResult<O>> + Send {
         // future that checks the result of the join set, and propagates panic if seen
         let check = async move {
             while let Some(result) = join_set.join_next().await {
@@ -167,8 +193,32 @@ impl<O: Send + 'static> ReceiverStreamBuilder<O> {
 
         // Merge the streams together so whichever is ready first
         // produces the batch
-        futures::stream::select(rx_stream, check_stream).boxed()
+        futures::stream::select(rx_stream, check_stream)
     }
 }
 
 pub(crate) type RecordBatchReceiverStreamBuilder = ReceiverStreamBuilder<RecordBatch>;
+
+struct DispatchedBlockingWork<F> {
+    work: F,
+    dispatch: tracing::Dispatch,
+    span: Span,
+}
+impl<F: FnOnce() -> DeltaResult<()>> DispatchedBlockingWork<F> {
+    fn run(self) -> DeltaResult<()> {
+        let Self {
+            work,
+            dispatch,
+            span,
+        } = self;
+        dispatcher::with_default(&dispatch, || {
+            let _enter = span.enter();
+            work()
+        })
+    }
+}
+fn dispatched_runner<F: FnOnce() -> DeltaResult<()>>(
+    work: DispatchedBlockingWork<F>,
+) -> impl FnOnce() -> DeltaResult<()> {
+    move || work.run()
+}

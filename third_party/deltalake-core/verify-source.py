@@ -24,14 +24,20 @@ PATCHED = {
     "src/delta_datafusion/table_provider/next/scan/plan.rs",
     "src/delta_datafusion/table_provider/next/scan/replay.rs",
     "src/delta_datafusion/table_provider/next/scan/runtime_filter.rs",
+    "src/kernel/mod.rs",
     "src/kernel/models/actions.rs",
     "src/kernel/snapshot/iterators.rs",
     "src/kernel/snapshot/iterators/scan_row.rs",
     "src/kernel/snapshot/mod.rs",
     "src/kernel/snapshot/scan.rs",
     "src/kernel/snapshot/serde.rs",
+    "src/kernel/snapshot/stream.rs",
 }
 ADDED = {
+    "src/delta_datafusion/native_layout.rs",
+    "src/delta_datafusion/native_layout_datafusion.rs",
+    "src/delta_datafusion/native_layout_foreign.rs",
+    "src/delta_datafusion/native_layout_transport.rs",
     "src/delta_datafusion/read_context.rs",
     "src/kernel/snapshot/reconciled.rs",
 }

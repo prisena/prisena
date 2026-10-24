@@ -17,3 +17,6 @@ mod read_context;
 
 #[cfg(all(test, feature = "checked-data"))]
 mod checked_file_source;
+
+#[cfg(all(test, feature = "checked-data"))]
+mod allocation_probe;

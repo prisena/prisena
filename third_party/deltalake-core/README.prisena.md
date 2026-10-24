@@ -25,6 +25,40 @@ source-closure and actual-context work is not its implementation prerequisite.
 The [proof record](../../docs/research/delta-typed-seed-proof-20261024.md)
 separates the main-based candidate, historical runs and native adoption gates.
 
+## Additional excluded controls candidate: public-parent verification pending
+
+This candidate is prepared against actual public main
+`3c2b251f91480cd41e47f04689627993089d0835`. The earlier main-based B1 results
+below are retained as their historical evidence. The new parent has not been
+compiled, tested or independently reviewed with this candidate; private-WIP
+results are not public-parent acceptance.
+
+The excluded source adds default-no-op actual execution-Arc handoff and prior
+format-plan-rebuild seams, preservation of original owning metadata failures,
+and pure requested-Layout components. Actual metadata map/refusal/error/Rc
+controls and both unchanged capacity-100 mpsc payloads have a focused private
+proof over genuine zero/one-seed same-Version NoDV fixtures. The public
+multipart checkpoint/Remove-tail regression remains intact. No application,
+SDK, native plugin, dependency manifest or lockfile is part of this candidate.
+
+The private `f584a7ce` parent passed default42 and checked-data81 tests and
+default strict on 40-file freeze03. Final freeze04 differs only in two equivalent
+checked-test style repairs; corresponding checked strict, source/cohort and
+format gates pass. Full tests were not broadly repeated for those style-only
+repairs. The four focused cases preserve genuine initial failures and actual
+requested-Layout traces. Alignment keeps public main's additional multipart
+case, so43/default and82/checked are expected counts only; fresh locked runs
+on this exact public parent remain required.
+
+The current pure transport proof handles actual16-byte-aligned public payloads
+with the full source block-field Layout and explicitly observes the empty
+JoinSet allocation in its constructor window. The broader native gate remains
+false (Scalar has16-byte alignment); its foreign/kernel formulas and complete
+native constructor budget remain unfinished. These getters are not a total P/W
+allowance, native row admission or ADR-0209 approval. Only the existing excluded
+checks workspace selects this source; current Delta capabilities stay metadata
+only, and the application Rust floor and dependency graph remain unchanged.
+
 ## Source identity
 
 - Published archive SHA-256: dbbe04f5de2041c60621db9c6ea1d12dcfe836f61d4c23c19c8dffc9e1d34d5c.
@@ -220,7 +254,7 @@ above; source changes still require fresh verification:
     cargo +1.98.1 clippy --manifest-path third_party/deltalake-core/checks/Cargo.toml --features checked-data --all-targets --locked --offline -j 1 -- -D warnings
 
 
-Check all 16 inventoried changed/new Rust sources without reformatting immutable
+Check every inventoried changed/new Rust source without reformatting immutable
 upstream children (derive the list from the source inventory):
 
 ```python
