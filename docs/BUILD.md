@@ -154,8 +154,8 @@ Worker matrix. A separate ordinary release-Worker/debug-Host build selects
 Parquet/ORC/Avro/Delta with Query and existing Parquet generation; eight paired
 Worker tests and native four-format regression pass. The proof pins both new
 binaries and records retained Run evidence, zero source handles before Quit
-and independent process retirement. The preserved #719 pair is unchanged; its
-separate minimum-window gate and full native row budgeting remain outstanding.
+and independent process retirement. The preserved #719 pair is unchanged. A later separate cohort completes its
+native400×270 presentation gate; full native row budgeting remains outstanding.
 
 [ADR-0208](decisions/0208-normalize-checked-iceberg-records-through-inventoried-sources.md)
 inventories the complete official Iceberg core 0.10.1/property macro and
@@ -203,7 +203,8 @@ with equal whole-source/owning-doc pre/post; 46 engine units/features, seven
 locals, 421 lock records and 32 controls pass. Each mode rebuilds the actual OCF
 library and explicitly reuses the other 53/59 artifacts in the warm target.
 Independent Standards and Spec reviews at 0fb5c684 each report 0 actionable
-findings; PR #718 publication remains pending. The
+findings. The bridge merged in [#718](https://github.com/prisena/prisena/pull/718)
+as 3c2b251f91480cd41e47f04689627993089d0835. The
 [bridge proof](research/iceberg-complete-ocf-bridge-proof-20261024.md) keeps the
 initial 37/38, matrix 40/41 and real writer-Drop RED/GREEN history separate.
 Its 96 MiB constructor / 512 MiB original reservation are finite trusted-fixture
@@ -273,7 +274,27 @@ read; the script also accepts `--config`. Both parse it with the one
 | `orc-development.json` | `parquet` and the read-only `orc` plugin, Query, Parquet Generate and `testControls` |
 | `avro-development.json` | `parquet` and the read-only `avro` OCF plugin, Query, Parquet Generate and `testControls` |
 | `delta-development.json` | `parquet` and the metadata-only local `delta` table plugin; Query, Generate and `testControls` remain available for Parquet |
+| `iceberg-development.json` | `parquet` and the selected-JSON-only local `iceberg` table plugin; Query, Generate and `testControls` remain available for Parquet; automated984db983 and confined/functional native305cd0f5 checks pass; native Iceberg400×270 checks pass separately at305cd0f5; fresh37454827/main638 paired and scoped native smoke pass |
 | `format-development.json` | `parquet`, `orc` and `avro`, Query, Parquet Generate and `testControls`; combined local acceptance |
+
+Iceberg raw projections keep at most 8 KiB of original source per UTF-8 window.
+Representable windows display original JSON; legal DEL/C1 bytes that Code cannot
+represent use explicitly labelled continuous hex, at most 16 KiB, with the same
+source offsets/boundaries. The 22 automated gates at 267f430b remain historical
+for that revision. The corrected raw follow-up passes all 23 listed commands:
+workspace at 8dc8fbb6, and style/remaining checks at test-only a9ec61e9 as bound
+in the migration ledger. The workspace suite was not rerun after the equivalent
+test iterator change. Recorded checks on main6fa21acf at984db983 pass workspace1548
+(24 existing ignored), strict Clippy, the26 Worker matrix, wire/registration and
+format gates. A new paired build from305cd0f5 passes confined/functional native,
+three-theme hex and normal cleanup. A later third process cohort at that same
+pair passes native400×270 presentation and normal cleanup. A fresh ordinary
+37454827/main638 build succeeds in206.375s and passes confined Parquet7/
+Iceberg2 and scoped selected-member/raw/Parquet/retained-Run/normal-Quit smoke.
+The source-bound record pins the two distinct pairs; this fresh smoke does not
+replace the earlier305 minimum measurement or historical984 automated gates.
+The [source-bound record](research/iceberg-json-native-verification-20261024.md)
+keeps those identities and historical runs separate.
 
 ```sh
 PRISENA_BUILD_CONFIG=build-configs/parquet-development.json bun run dev

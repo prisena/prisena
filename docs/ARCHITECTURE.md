@@ -1517,6 +1517,48 @@ no-follow tree ceilings. Adapters may tighten them. Directory listing and
 member-open temporary descriptors are admitted before opening; the final
 retained audit independently measures the frozen input contribution.
 
+The Iceberg JSON metadata adapter uses no listing. It captures one explicitly
+selected regular JSON member under the Host-delivered table root, with a 64 KiB
+source ceiling. `prisena-iceberg` owns bounded JSON admission and immutable
+declarations; it has no filesystem or official Iceberg/provider dependency.
+Lexical scratch pays 256 bytes per actual source byte and drains before semantic
+construction. The semantic quote covers 2,048 bytes per admitted syntax node,
+four times encoded source strings, inline inspection storage and one reusable
+field-ID Vec bounded by the admitted node count; it refuses above 16 MiB.
+A final independent capacity audit precedes sealing. The native 32 MiB working
+ceiling is not an unconditional constructor bill; actual quotes are reserved.
+The retained SDK raw Arc is counted once. Open's landing Document construction
+reserves its working quote before its initial allocations. That Open quote
+supplies no reservation for later retained raw projections. Original covered
+admission and the metadata descriptor remain until the last covered alias.
+Retained projections perform no I/O. Generic tables page 32 declarations.
+Captured source windows stay at most 8 KiB with original byte offsets and UTF-8
+boundaries. Representable windows retain original UTF-8 JSON. A window with
+legal DEL/C1 bytes that fail Code's text policy instead uses explicitly labelled
+continuous lowercase hex: two digits per source byte, at most 16 KiB. A constant
+assertion binds `2 * RAW_WINDOW <= MAX_CODE_BYTES`. Each call bounds that one
+String plus its fixed page/navigation and bounded serialization under the
+existing 2 MiB response cap and retained-operation concurrency. These are
+explicit output/temporary bounds; no new retained reservation or changed Open/
+Session account is claimed. A declaration containing a parsed float
+is unavailable as a parsed table projection; its original bytes remain in raw
+JSON. Exact signed/unsigned integer projections retain their renderer bounds.
+Locations and metadata/manifest references remain declarations. No latest-file
+discovery, manifest/data/delete access or row provider is admitted. The
+[leaf guide](../crates/prisena-iceberg/README.md) owns exact syntax/known-integer
+bounds and absent/null/empty semantics. Earlier automated checks remain bound
+to267f430b and the corrected raw8dc8fbb6/test-onlya9ec61e9 follow-up. Checks on
+main6fa21acf at984db983 pass workspace/strict/the26 Worker matrix/wire/registration/
+format. The [scoped native record](research/iceberg-json-native-verification-20261024.md)
+binds confined/functional native, three-theme hex, mutation/refusal/recovery,
+Parquet and normal cleanup to the new305cd0f5 pair. A separate third cohort at
+that same pair passes native400×270 presentation and normal cleanup. A fresh
+37454827/main638 pair separately passes exact selected-member Open, raw
+UTF-8/hex and Parquet COUNT/Plan/Profile/retained-Run/same-cohort-FD/normal-Quit
+smoke, plus confined Parquet7/Iceberg2. Its raw screenshot is800×540 pixels,
+not a new macOS geometry measurement. These checks supply no full read-only
+Iceberg acceptance.
+
 The Delta metadata adapter tightens these for one complete `_delta_log`
 listing, at most 64 actual JSON tail commits, 32 checkpoint parts, 32 sidecars
 and 128 captured metadata members. Open selects one complete checkpoint

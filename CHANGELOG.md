@@ -21,6 +21,27 @@ interfaces are still experimental.
   closed. Application dependencies and metadata-only Delta capabilities remain
   unchanged.
 
+- Add an intermediate local Iceberg JSON metadata plugin through the generic
+  path. Explicit root/member selection, bounded v1/v2 declarations and paged
+  captured JSON use original covered admission; declared locations are not
+  followed. Private focused Host/browser evidence remains separate from the
+  completed historical public-main checks and current984db983 automated checks.
+  Paired305cd0f5 confined/functional native checks pass. A separate third cohort
+  at that same pair passes native400×270 presentation, three appearances and
+  File/source-FD/normal-Quit cleanup. Fresh37454827/main638 builds a distinct
+  pair and passes confined Parquet7/Iceberg2 plus selected-member/raw and
+  Parquet COUNT/Plan/Profile/retained-Run/normal-Quit native smoke.
+  Manifest/data/delete reads and Preview/SQL remain later stages.
+
+- Preserve literal DEL/C1 bytes in Iceberg captured-JSON pages using labelled
+  continuous hex when Code cannot represent the original text. Source windows
+  remain at most 8 KiB with the same offsets/UTF-8 boundaries; hex is at most
+  16 KiB. Corrected automated verification records workspace at 8dc8fbb6 and
+  the test-only a9ec61e9 follow-up separately. A fresh pair passes real raw
+  paging, all three themes, source mutation/refusal/restoration and File/Run/FD/
+  normal-Quit cleanup. A separate305cd0f5 cohort later completes native400×270
+  presentation; historical results retain their original source bindings.
+
 - Add a private Complete OCF-to-Value consumer in the excluded Iceberg harness,
   preserving exact writer representation and original owning credit through EOF
   or failure. Historical matrix and writer-Drop regressions remain preserved;

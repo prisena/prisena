@@ -61,6 +61,10 @@ mod avro_documents;
 #[path = "host_query_tests/delta_host_tests.rs"]
 mod delta_documents;
 
+#[cfg(feature = "plugin-iceberg")]
+#[path = "host_query_tests/iceberg_host_tests.rs"]
+mod iceberg_documents;
+
 #[cfg(all(feature = "plugin-parquet", feature = "query"))]
 #[path = "host_runtime_probes.rs"]
 mod runtime_probes;
@@ -1681,17 +1685,60 @@ struct OutcomeStatements {
 ///   --features plugin-csv,query record_browser_mock_payloads -- --ignored
 /// cargo test -p prisena-default-worker --lib --no-default-features \
 ///   --features plugin-avro,query record_browser_mock_payloads -- --ignored
+/// cargo test -p prisena-default-worker --lib --no-default-features \
+///   --features plugin-iceberg record_browser_mock_payloads -- --ignored
 /// ```
 #[cfg(any(
     feature = "plugin-parquet",
     feature = "plugin-csv",
     feature = "plugin-orc",
     feature = "plugin-avro",
-    feature = "plugin-delta"
+    feature = "plugin-delta",
+    feature = "plugin-iceberg"
 ))]
 #[test]
 #[ignore = "writes test-data/mock; run explicitly to re-record the Browser Mock fixtures"]
 fn record_browser_mock_payloads() {
+    #[cfg(feature = "plugin-iceberg")]
+    {
+        let (root, metadata) = iceberg_documents::recording();
+        let hosted = HostedPlugin::start("iceberg");
+        let (session, open) =
+            iceberg_documents::open_payload(&hosted, &root, Some(&metadata), "record-iceberg")
+                .unwrap();
+        record_open_document_payloads(
+            &hosted,
+            "iceberg",
+            iceberg_documents::FIXTURE_NAME,
+            ("iceberg.open.v1", session, open),
+            "",
+            None,
+            |recorder| {
+                // The bounded crawl records the exact section/offset requests
+                // declared by the real Document. Also retain real replies to
+                // each Function's default request, including captured raw JSON.
+                for function in [
+                    "iceberg.schema",
+                    "iceberg.snapshots",
+                    "iceberg.metadata",
+                    "iceberg.history",
+                    "iceberg.raw",
+                ] {
+                    if let Some(value) =
+                        recorder.project(&prisena_model::document::OperationRef::with_request(
+                            function,
+                            serde_json::json!({}),
+                        ))
+                    {
+                        let result: prisena_model::document::DocumentPageResultV1 =
+                            serde_json::from_value(value).unwrap();
+                        result.validate().unwrap();
+                        recorder.page(&result.page);
+                    }
+                }
+            },
+        );
+    }
     #[cfg(feature = "plugin-delta")]
     {
         let source = delta_documents::checkpoint_recording();

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { workspaceSourcePlan } from "../src/api/localSourceSelection";
 import type { WorkspaceEntry } from "../src/types";
+import { PLUGIN_MANIFEST_ICEBERG } from "../src/formats/frontend/manifests.generated";
 
 const directory: WorkspaceEntry = {
   entryId: "table-entry", name: "table", relativeDisplayPath: "table", structuralKind: "directory",
@@ -21,4 +22,12 @@ test("ordinary files retain focus semantics and cannot be silently upgraded to a
   });
   expect(() => workspaceSourcePlan("root", file, { targetShape: "directory", picker: "tableWithMetadata" })).toThrow();
   expect(() => workspaceSourcePlan("root", directory, { targetShape: "file", picker: "file" })).toThrow();
+});
+
+test("the Iceberg declaration routes directory discovery to the contained metadata chooser", () => {
+  const icebergEntry = { ...directory, recognition: { status: "candidate", targetKind: "icebergTable" } } as const;
+  expect(workspaceSourcePlan("root", icebergEntry, {
+    targetShape: PLUGIN_MANIFEST_ICEBERG.targetShape,
+    picker: PLUGIN_MANIFEST_ICEBERG.open.picker,
+  })).toEqual({ kind: "metadataPicker" });
 });

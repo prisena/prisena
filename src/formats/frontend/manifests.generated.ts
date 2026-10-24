@@ -270,6 +270,40 @@ export const PLUGIN_MANIFEST_DELTA = Object.freeze({
   "levels": []
 } as const);
 
+export const PLUGIN_MANIFEST_ICEBERG = Object.freeze({
+  "id": "iceberg",
+  "providerId": "prisena.plugin.iceberg.v1",
+  "formatId": "iceberg",
+  "targetKind": "icebergTable",
+  "targetShape": "directory",
+  "capabilities": [
+    "open",
+    "metadataPreview"
+  ],
+  "functions": [
+    "iceberg.history",
+    "iceberg.metadata",
+    "iceberg.open",
+    "iceberg.raw",
+    "iceberg.recognize",
+    "iceberg.schema",
+    "iceberg.snapshots"
+  ],
+  "open": {
+    "label": "app.icebergTable",
+    "hint": "app.icebergLocalHint",
+    "icon": "folder",
+    "order": 60,
+    "picker": "tableWithMetadata",
+    "start": null,
+    "progress": null
+  },
+  "frontend": null,
+  "generator": null,
+  "querySettings": [],
+  "levels": []
+} as const);
+
 /**
  * Every declared plugin in `open.order`, for build tooling and types. The
  * application reads the selected subset from `src/buildSelection.ts`.
@@ -280,6 +314,7 @@ export const PLUGIN_MANIFESTS = Object.freeze([
   PLUGIN_MANIFEST_ORC,
   PLUGIN_MANIFEST_AVRO,
   PLUGIN_MANIFEST_DELTA,
+  PLUGIN_MANIFEST_ICEBERG,
 ] as const);
 
 export type PluginManifest = (typeof PLUGIN_MANIFESTS)[number];

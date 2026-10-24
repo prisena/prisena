@@ -1,0 +1,113 @@
+{
+  "schemaVersion": "prisena-browser-mock-documents-v1",
+  "pluginId": "iceberg",
+  "source": "test-data/iceberg-json-v2",
+  "open": "open.json",
+  "classes": {
+    "iceberg.history": "retainedProjection",
+    "iceberg.metadata": "retainedProjection",
+    "iceberg.raw": "retainedProjection",
+    "iceberg.schema": "retainedProjection",
+    "iceberg.snapshots": "retainedProjection"
+  },
+  "projections": [
+    {
+      "functionId": "iceberg.raw",
+      "request": {
+        "offset": 0
+      },
+      "file": "projection-000.json"
+    },
+    {
+      "functionId": "iceberg.schema",
+      "request": {
+        "section": "schemas",
+        "offset": 0
+      },
+      "file": "projection-001.json"
+    },
+    {
+      "functionId": "iceberg.snapshots",
+      "request": {
+        "section": "snapshots",
+        "offset": 0
+      },
+      "file": "projection-002.json"
+    },
+    {
+      "functionId": "iceberg.metadata",
+      "request": {
+        "section": "partitionSpecs",
+        "offset": 0
+      },
+      "file": "projection-003.json"
+    },
+    {
+      "functionId": "iceberg.metadata",
+      "request": {
+        "section": "sortOrders",
+        "offset": 0
+      },
+      "file": "projection-004.json"
+    },
+    {
+      "functionId": "iceberg.metadata",
+      "request": {
+        "section": "refs",
+        "offset": 0
+      },
+      "file": "projection-005.json"
+    },
+    {
+      "functionId": "iceberg.metadata",
+      "request": {
+        "section": "properties",
+        "offset": 0
+      },
+      "file": "projection-006.json"
+    },
+    {
+      "functionId": "iceberg.history",
+      "request": {
+        "section": "snapshotLog",
+        "offset": 0
+      },
+      "file": "projection-007.json"
+    },
+    {
+      "functionId": "iceberg.history",
+      "request": {
+        "section": "metadataLog",
+        "offset": 0
+      },
+      "file": "projection-008.json"
+    },
+    {
+      "functionId": "iceberg.schema",
+      "request": {},
+      "file": "projection-009.json"
+    },
+    {
+      "functionId": "iceberg.snapshots",
+      "request": {},
+      "file": "projection-010.json"
+    },
+    {
+      "functionId": "iceberg.metadata",
+      "request": {},
+      "file": "projection-011.json"
+    },
+    {
+      "functionId": "iceberg.history",
+      "request": {},
+      "file": "projection-012.json"
+    },
+    {
+      "functionId": "iceberg.raw",
+      "request": {},
+      "file": "projection-013.json"
+    }
+  ],
+  "rows": [],
+  "query": null
+}

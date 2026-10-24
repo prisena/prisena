@@ -1,0 +1,46 @@
+{
+  "format-version": 2,
+  "table-uuid": "8fb646c9-0a09-4c1e-a3b4-f65b5907dc82",
+  "location": "s3://display-only-bucket/table",
+  "last-sequence-number": 1,
+  "last-updated-ms": 1735689600000,
+  "last-column-id": 2,
+  "schemas": [
+    {
+      "type": "struct",
+      "schema-id": 3,
+      "fields": [
+        {"id": 1, "name": "id", "required": true, "type": "long"},
+        {"id": 2, "name": "label", "required": false, "type": "string"}
+      ],
+      "identifier-field-ids": [1]
+    }
+  ],
+  "current-schema-id": 3,
+  "partition-specs": [{"spec-id": 0, "fields": []}],
+  "default-spec-id": 0,
+  "last-partition-id": 999,
+  "sort-orders": [{"order-id": 0, "fields": []}],
+  "default-sort-order-id": 0,
+  "properties": {"owner": "fixture", "write.format.default": "parquet"},
+  "current-snapshot-id": 9007199254740993,
+  "snapshots": [
+    {
+      "snapshot-id": 9007199254740993,
+      "parent-snapshot-id": 7,
+      "sequence-number": 1,
+      "timestamp-ms": 1735689600000,
+      "schema-id": 3,
+      "manifest-list": "s3://display-only-bucket/unopened-list.avro",
+      "summary": {"operation": "append", "total-records": "3"}
+    }
+  ],
+  "snapshot-log": [
+    {"timestamp-ms": 1735689599000, "snapshot-id": 7},
+    {"timestamp-ms": 1735689600000, "snapshot-id": 9007199254740993}
+  ],
+  "metadata-log": [
+    {"timestamp-ms": 1735689599000, "metadata-file": "file:///unopened/old.metadata.json"}
+  ],
+  "refs": {"main": {"snapshot-id": 9007199254740993, "type": "branch"}}
+}

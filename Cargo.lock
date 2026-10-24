@@ -4393,6 +4393,7 @@ dependencies = [
  "prisena-plugin-avro",
  "prisena-plugin-csv",
  "prisena-plugin-delta",
+ "prisena-plugin-iceberg",
  "prisena-plugin-orc",
  "prisena-plugin-parquet",
  "prisena-plugin-sdk",
@@ -4487,6 +4488,14 @@ dependencies = [
  "serde",
  "serde_json",
  "tpchgen",
+]
+
+[[package]]
+name = "prisena-iceberg"
+version = "0.1.0"
+dependencies = [
+ "prisena-json",
+ "serde_json",
 ]
 
 [[package]]
@@ -4612,6 +4621,21 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tokio",
+]
+
+[[package]]
+name = "prisena-plugin-iceberg"
+version = "0.1.0"
+dependencies = [
+ "prisena-capture",
+ "prisena-format-plugin-contract",
+ "prisena-format-worker-runtime",
+ "prisena-iceberg",
+ "prisena-model",
+ "prisena-plugin-sdk",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]

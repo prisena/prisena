@@ -218,7 +218,13 @@ async function main(): Promise<void> {
     await writeFile(deltaOnlyConfig, JSON.stringify({
       schemaVersion: "prisena-build-selection-v2", plugins: ["delta"], formats: [], query: false, generate: [],
     }));
+    const icebergOnlyConfig = join(outputRoot, "iceberg-only.json");
+    await writeFile(icebergOnlyConfig, JSON.stringify({
+      schemaVersion: "prisena-build-selection-v2", plugins: ["iceberg"], formats: [], query: false, generate: [],
+    }));
     const profiles: Profile[] = [
+      { name: "iceberg-only", configPath: icebergOnlyConfig, plugins: ["iceberg"], query: false, generate: false },
+      { name: "iceberg-development", configPath: join(repositoryRoot, "build-configs/iceberg-development.json"), plugins: ["parquet", "iceberg"], query: true, generate: true },
       { name: "delta-only", configPath: deltaOnlyConfig, plugins: ["delta"], query: false, generate: false },
       { name: "delta-development", configPath: join(repositoryRoot, "build-configs/delta-development.json"), plugins: ["parquet", "delta"], query: true, generate: true },
       { name: "avro-only", configPath: avroOnlyConfig, plugins: ["avro"], query: true, generate: false },

@@ -1,0 +1,101 @@
+# Bounded Iceberg JSON metadata
+
+This shell-free leaf admits one captured JSON metadata file. It has no source,
+filesystem, storage URL, catalog, OCF, manifest, data or delete reader. The native
+development adapter binds the exact user-selected regular JSON member below the
+Host-delivered table root. It never discovers a latest metadata file.
+
+The intermediate profile accepts format-version 1 and 2, retaining one private,
+immutable `serde_json::Value` tree. It checks schema/field identity, declared
+current schema and snapshot references, snapshot schema references, duplicate
+snapshot/schema/spec/order IDs, main-branch coherence, default spec/order IDs,
+ordered logs and the supported nested type shapes. An expired snapshot parent
+or snapshot-log target need not remain in `snapshots`. Missing v1 schema IDs
+remain unknown. An absent current snapshot is unknown; explicit `null` and `-1`
+declare no current snapshot and retain their distinct source representations.
+None of these establishes an empty table or a row count. Exact i64 IDs remain i64
+until presentation converts them to decimal text.
+
+Every location, manifest-list/manifests reference, snapshot summary and
+metadata-log reference remains declared evidence. Nothing follows them. Unknown
+metadata fields remain in the tree and original captured bytes. V3 and unknown
+structured type shapes are refused with a reason. No Preview, Query, Generate,
+active-file count, delete count or complete Snapshot interpretation is admitted.
+
+The source ceiling is 64 KiB. Shared `prisena-json` admission runs before DOM
+construction: depth 24, 4,096 syntax nodes, 256 items in one container, 4,096
+aggregate container items, 8,192 encoded bytes in one string, 64 KiB aggregate
+encoded strings, 32 bytes per number and 16 Mi work steps. Duplicate keys
+(including escaped spellings), invalid UTF-8 and incomplete JSON are refused.
+Recognized schema/current/snapshot-schema IDs, field/element/map/identifier IDs,
+partition spec/source/field IDs, last-column/partition counters and branch
+`min-snapshots-to-keep` must fit signed i32. Sort order/default-order IDs,
+snapshot IDs, timestamps, sequence numbers and retention ages retain signed i64.
+Existing nonnegative/positive and reference-coherence rules remain; the current
+snapshot additionally permits `null` or the `-1` sentinel. This checks the
+recognized declaration domains, without interpreting complete Snapshot semantics
+or narrowing opaque unknown JSON integers. Original raw bytes remain available.
+
+`inspect_with_funding` asks the caller to pay each checked quote before any
+allocation in that phase. Lexical scratch uses the existing Delta/shared JSON
+policy of 256 bytes per actual source byte. It drains before the semantic
+phase. The semantic quote is 2,048 bytes per admitted syntax node, four times
+admitted source-string bytes, the inspection's inline storage and one reusable
+field-ID Vec with at most the admitted node count. This is the existing locked
+serde_json 1.0.151 BTreeMap / feature-unified IndexMap 2.14.0 policy; compile-time
+layout checks cover both inline representations. It is a policy allowance,
+not allocator overhead or RSS. The native account has a 32 MiB working ceiling;
+it reserves actual quotes rather than using the ceiling as a constructor bill.
+
+The final semantic audit independently measures String/Vec capacities and
+immutable JSON map policy nodes. Raw bytes and their Arc control block belong
+to the original SDK input audit, never a second copy in this leaf. The native
+Session uses original covered admission through metadata/descriptor cleanup,
+with an independent final source fence and audit before sealing/publication.
+Retained pages perform no source I/O. Generic Document tables page 32 records;
+oversized cells point to the retained captured JSON, paged in 8 KiB UTF-8
+windows, preserving every byte without a rendered partial value. A window with
+DEL or C1 control characters uses explicitly labelled continuous hexadecimal
+instead of Code text that cannot represent it: at most 16 KiB for the same
+8 KiB source window. Other windows retain their original UTF-8 JSON. Byte
+offsets still refer to the captured source; no JSON is rewritten as original.
+JSON table cells are parsed projections. A declaration containing any parsed
+floating-point number is unavailable there, including overflowing integers and
+decimal/exponent numbers; its exact original bytes remain in captured JSON.
+Exact signed/unsigned integer projections remain available within renderer bounds.
+
+The native crate's explicit `test-support` feature follows Delta's submitted-Job
+probe pattern. Its normal generated factory always installs no observer. A
+caller-owned, one-shot action can observe the actual prepared covered Session
+before its final Required verification; a successful probe may hold the same
+original covered Arc through lookup release. The Worker enables this only as a
+dev-dependency for real Host-delivered source tests. This is no request,
+environment switch, production source constructor or alternate parser path.
+Two deterministic tests append one byte after real covered preparation (must
+fail `sourceChanged`, publish nothing, drain original admission and the exact
+metadata inode FD, then recover) and hold the last actual covered lease after
+lookup release (metadata FD and original bill remain until its Drop). The
+observer/closure/channel and descriptor-inventory test storage are caller-owned
+test harness costs, outside the claimed production construction allowance.
+
+Source tests include prior funding, cancellation causes, integer/ref coherence,
+resource refusal before DOM funding and actual requested-Layout regressions for
+small/low-occupancy objects, map growth and escaped strings. Run both JSON maps
+after the owning workspace's local lock records have been resolved:
+
+```sh
+cargo test -p prisena-iceberg --locked --offline
+cargo test -p prisena-iceberg --locked --offline --features serde_json/preserve_order
+cargo clippy -p prisena-iceberg --all-targets --locked --offline -- -D warnings
+cargo clippy -p prisena-iceberg --all-targets --locked --offline --features serde_json/preserve_order -- -D warnings
+cargo test -p prisena-plugin-iceberg --locked --offline
+```
+
+Automated leaf, native-adapter and real Host tests are recorded in the
+[migration ledger](../../docs/TABLE_FORMAT_PLUGIN_PLAN.md). Separate native
+selected-JSON functional and400×270 checks are recorded at paired305cd0f5;
+library/Host tests grant no native acceptance. The later main638-aligned
+source37454827 has its own fresh pair, confined Parquet7/Iceberg2 and scoped
+explicit-member/raw/Parquet/retained-Run/normal-Quit native smoke. Full
+read-only Iceberg remains unaccepted; historical305 and984 results keep their
+separate identities.

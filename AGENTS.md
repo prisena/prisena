@@ -47,6 +47,7 @@ build contracts; consult the ledger when reviewing that migration.
   the Parquet writer), `prisena-orc` (bounded ORC metadata/checked rows),
   `prisena-ocf` (shared bounded OCF framing/schema and optional checked records),
   `prisena-avro` (Avro compatibility surface and fixture generator),
+  `prisena-iceberg` (bounded selected-JSON metadata declarations),
   `prisena-delta` (bounded JSON and optional checkpoint metadata replay), and
   `prisena-capture`/`prisena-csv` (bounded capture and
   CSV reading for the development `csv` plugin).
@@ -58,7 +59,7 @@ build contracts; consult the ledger when reviewing that migration.
   the one plugin guide, before changing plugin composition, Worker ownership,
   Inspection Document presentation, or Run presentation. Every plugin is
   presented through its
-  Inspection Document. Five `plugins/formats/<id>/plugin.json` documents
+  Inspection Document. Six `plugins/formats/<id>/plugin.json` documents
   (schema `prisena-format-plugin-source-v10`) exist: `parquet`, the default
   product, whose frontend module adds only its Quick Look block renderer and
   SQL defaults; `csv`, a development-only plugin with no frontend module
@@ -66,7 +67,8 @@ build contracts; consult the ledger when reviewing that migration.
   development plugin (`build-configs/orc-development.json`); `avro` is the
   corresponding local read-only OCF plugin (`build-configs/avro-development.json`);
   `delta` is an intermediate local metadata-only table plugin
-  (`build-configs/delta-development.json`).
+  (`build-configs/delta-development.json`); `iceberg` is the intermediate
+  selected-JSON-only table plugin (`build-configs/iceberg-development.json`).
   Capability subsets and several plugins of one format are unit-tested with
   synthetic declarations, not with extra repository plugins. Nothing else
   enumerates formats; a new format is one declaration with its native crate
@@ -89,6 +91,12 @@ build contracts; consult the ledger when reviewing that migration.
   [Delta leaf guide](crates/prisena-delta/README.md) owns its optional checkpoint
   API and feature-mode checks; native Delta enables it, while isolated leaf
   tests must select checkpoints explicitly.
+  Before changing Iceberg JSON admission, projections or source selection, read
+  the [Iceberg leaf guide](crates/prisena-iceberg/README.md). JSON-only metadata
+  does not admit manifest/data/delete reads or complete a read-only plugin;
+  native acceptance is recorded separately in the table plan. Raw windows retain
+  at most 8 KiB of original source as UTF-8 JSON or labelled continuous hex;
+  the hex Code representation is at most 16 KiB.
 - For Worker source/output authority, Sessions, Jobs and the Job channel,
   Query, generation, admission, Hello, recognition, registration and live
   Callability, read the matching section of `docs/PLUGINS.md`; for build
@@ -168,7 +176,10 @@ plugin. ORC and Avro OCF have explicit local read-only development selections
 (`orc-development.json`, `avro-development.json`); `format-development.json`
 selects both beside Parquet. Their completed local acceptance and remaining
 limits are in `docs/FORMAT_REINTRODUCTION_PLAN.md`. Delta metadata has its own
-`delta-development.json` selection. Read `docs/TABLE_FORMAT_PLUGIN_PLAN.md`
+`delta-development.json` selection. Iceberg JSON metadata has an intermediate
+`iceberg-development.json` selection. Its completed scoped native acceptance,
+source-bound automated checks and remaining read-only stages are recorded in
+`docs/TABLE_FORMAT_PLUGIN_PLAN.md`. Read that plan
 for bounded JSON/checkpoint admission, unfinished row stages and native gates.
 Current architecture and evidence have one entry each: `docs/PRODUCT_MAP.md`
 (capabilities and deferred scope), `docs/ARCHITECTURE.md` (module interfaces

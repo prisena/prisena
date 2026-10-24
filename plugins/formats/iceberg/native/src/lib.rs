@@ -1,0 +1,496 @@
+//! Exact selected local JSON metadata; every other Iceberg object is evidence
+//! only and grants no reader or provider authority.
+use std::mem::size_of;
+use std::sync::Arc;
+
+use prisena_capture::{
+    CaptureFailure, CaptureLimits, CaptureRuntime, ResourceDelta, RetainedAudit,
+};
+use prisena_format_plugin_contract::grpc_wire::OwnerReference;
+use prisena_format_plugin_contract::{OperationDiagnosticV1, OperationFailureStage};
+use prisena_format_worker_runtime::{
+    AdapterFailure, AdapterJob, AdapterLocalSourceForm, AdapterResult, JobExecutionContext,
+    RetainedProjectionRequest,
+};
+use prisena_iceberg::{IcebergError, IcebergInspection, MAX_METADATA_BYTES};
+use prisena_model::document::DocumentOverviewV1;
+use prisena_plugin_sdk::document_support::{encode_document_page, encode_open_document};
+use prisena_plugin_sdk::local_table::{
+    FrozenTableInput, TableInputCapture, TableInputLimits, TableMemberId,
+};
+use prisena_plugin_sdk::plugin::PluginSessions;
+use prisena_plugin_sdk::plugin_support::decode;
+use prisena_plugin_sdk::session_admission::SessionAdmission;
+use prisena_plugin_sdk::session_store::{CoveredSession, CoveredSessionError, SessionStore};
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+
+use declaration::IcebergFunctions;
+#[path = "declaration.generated.rs"]
+mod declaration;
+mod document;
+pub use declaration::{MANIFEST, create};
+
+const MIB: u64 = 1024 * 1024;
+const RETAINED_CEILING: u64 = 16 * MIB;
+const WORKING_CEILING: u64 = 32 * MIB;
+const WARNING: &str = "JSON metadata only: the exact selected file is frozen. Manifest lists, manifests, data and delete files are not read. Snapshot declarations do not prove active files, row counts or complete Snapshot semantics. Preview and Query are not admitted.";
+
+pub(crate) struct IcebergAdapter {
+    sessions: SessionStore<CoveredSession<IcebergSession>>,
+    #[cfg(feature = "test-support")]
+    probe: Option<Arc<IcebergOpenProbe>>,
+}
+struct IcebergSession {
+    source: FrozenTableInput,
+    metadata_member: TableMemberId,
+    inspection: IcebergInspection,
+}
+impl IcebergSession {
+    fn retained_audit(&self) -> Result<RetainedAudit, AdapterFailure> {
+        let mut audit = self.source.retained_audit();
+        let shell =
+            size_of::<Self>() - size_of::<FrozenTableInput>() - size_of::<IcebergInspection>();
+        let semantic = self
+            .inspection
+            .semantic_retained_allowance()
+            .ok_or_else(|| failure("icebergBudgetExceeded", "Semantic retention overflowed"))?;
+        audit.retained_bytes = audit
+            .retained_bytes
+            .checked_add(semantic)
+            .and_then(|bytes| bytes.checked_add(shell as u64))
+            .ok_or_else(|| failure("icebergBudgetExceeded", "Session retention overflowed"))?;
+        Ok(audit)
+    }
+    fn raw(&self) -> Result<&[u8], AdapterFailure> {
+        self.source
+            .metadata_bytes(self.metadata_member)
+            .map(AsRef::as_ref)
+    }
+}
+impl IcebergAdapter {
+    fn new(admission: Arc<SessionAdmission>) -> Self {
+        Self {
+            sessions: SessionStore::new(admission),
+            #[cfg(feature = "test-support")]
+            probe: None,
+        }
+    }
+}
+
+/// Caller-owned probe storage, never a production request/source constructor.
+/// The normal generated factory always leaves this observer uninstalled.
+#[cfg(feature = "test-support")]
+type BeforeFinalVerification = Box<
+    dyn FnOnce(prisena_format_worker_runtime::AdapterReadPolicy) -> Result<(), AdapterFailure>
+        + Send,
+>;
+#[cfg(feature = "test-support")]
+type AfterNativeSessionRelease = Box<dyn FnOnce() + Send>;
+#[cfg(feature = "test-support")]
+#[derive(Default)]
+pub struct IcebergOpenProbe {
+    before_verify: std::sync::Mutex<Option<BeforeFinalVerification>>,
+    held: std::sync::Mutex<Option<Arc<CoveredSession<IcebergSession>>>>,
+    after_release: std::sync::Mutex<Option<AfterNativeSessionRelease>>,
+}
+#[cfg(feature = "test-support")]
+impl IcebergOpenProbe {
+    pub fn before_next_final_verification(
+        &self,
+        action: impl FnOnce(
+            prisena_format_worker_runtime::AdapterReadPolicy,
+        ) -> Result<(), AdapterFailure>
+        + Send
+        + 'static,
+    ) {
+        *self.before_verify.lock().expect("test probe lock") = Some(Box::new(action));
+    }
+    /// Move the actual original covered Arc; no new bill, source or payload copy.
+    pub fn take_covered_lease(&self) -> Option<IcebergCoveredLease> {
+        self.held
+            .lock()
+            .expect("test probe lock")
+            .take()
+            .map(|session| IcebergCoveredLease { session })
+    }
+    /// Observe actual native SessionStore removal, which is scheduled after
+    /// both the Host's File release and the Runtime's control acknowledgement.
+    /// The callback is caller-owned and cannot release or clone the Session.
+    pub fn after_next_native_session_release(&self, action: impl FnOnce() + Send + 'static) {
+        *self.after_release.lock().expect("test probe lock") = Some(Box::new(action));
+    }
+}
+#[cfg(feature = "test-support")]
+pub struct IcebergCoveredLease {
+    session: Arc<CoveredSession<IcebergSession>>,
+}
+#[cfg(feature = "test-support")]
+impl IcebergCoveredLease {
+    pub fn captured_metadata(&self) -> Result<&[u8], AdapterFailure> {
+        self.session.raw()
+    }
+    pub fn strong_count(&self) -> usize {
+        Arc::strong_count(&self.session)
+    }
+}
+/// Real native Open body, available only for explicit in-process Job probes.
+#[cfg(feature = "test-support")]
+pub fn create_open_probe(
+    admission: Arc<SessionAdmission>,
+    probe: Arc<IcebergOpenProbe>,
+) -> Arc<dyn prisena_plugin_sdk::adapter::DefaultFormatAdapter> {
+    let mut adapter = IcebergAdapter::new(admission);
+    adapter.probe = Some(probe);
+    Arc::new(declaration::IcebergPlugin(adapter))
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OpenRequest {}
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct WindowRequest {
+    #[serde(default)]
+    offset: u32,
+    #[serde(default)]
+    section: Option<document::Section>,
+}
+fn request<T: for<'de> Deserialize<'de>>(bytes: &[u8], subject: &str) -> Result<T, AdapterFailure> {
+    if bytes.iter().find(|byte| !byte.is_ascii_whitespace()) != Some(&b'{') {
+        return Err(AdapterFailure::new("privateSchemaMismatch", subject));
+    }
+    decode(bytes, subject)
+}
+fn failure(code: &str, reason: &str) -> AdapterFailure {
+    AdapterFailure::new(code, "iceberg-metadata").with_diagnostic(
+        OperationDiagnosticV1::public_message(OperationFailureStage::Execution, reason),
+    )
+}
+fn capture_failure(error: CaptureFailure) -> AdapterFailure {
+    match error {
+        CaptureFailure::Canceled => AdapterFailure::canceled(),
+        CaptureFailure::DeadlineExceeded { .. } => {
+            AdapterFailure::new("openDeadlineExceeded", "iceberg")
+        }
+        error => failure(
+            "icebergBudgetExceeded",
+            &format!("Iceberg bounded capture failed: {error}"),
+        ),
+    }
+}
+fn publication_failure(error: CoveredSessionError) -> AdapterFailure {
+    match error {
+        CoveredSessionError::Capture(error) => capture_failure(error),
+        CoveredSessionError::Admission(error) => error,
+    }
+}
+fn leaf_failure(error: IcebergError<AdapterFailure>) -> AdapterFailure {
+    match error {
+        IcebergError::Interrupted(error) => error,
+        IcebergError::Json(prisena_iceberg::JsonError::Interrupted(error)) => error,
+        IcebergError::Unsupported(reason) => failure("icebergUnsupported", reason),
+        IcebergError::Allowance => failure(
+            "icebergBudgetExceeded",
+            "Iceberg metadata exceeds the finite JSON storage profile",
+        ),
+        IcebergError::Json(
+            error @ (prisena_iceberg::JsonError::Limit { .. }
+            | prisena_iceberg::JsonError::Allocation { .. }
+            | prisena_iceberg::JsonError::UnsupportedDepthLimit { .. }),
+        ) => failure(
+            "icebergBudgetExceeded",
+            &format!("Iceberg JSON admission failed: {error:?}"),
+        ),
+        IcebergError::Invalid(reason) => failure("icebergInvalidMetadata", reason),
+        IcebergError::Json(error) => failure(
+            "icebergInvalidMetadata",
+            &format!("Iceberg JSON admission failed: {error:?}"),
+        ),
+    }
+}
+fn result(private_result: Vec<u8>) -> AdapterResult {
+    AdapterResult {
+        private_result,
+        published_session_id: None,
+        query_run: None,
+        generation_result: None,
+    }
+}
+
+impl IcebergFunctions for IcebergAdapter {
+    fn open(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        let _: OpenRequest = request(&job.private_request, "iceberg-open")?;
+        let authority = job.source.as_ref().filter(|s| !s.is_remote() && s.local_form() == Some(AdapterLocalSourceForm::TableRootWithMetadata))
+            .ok_or_else(|| failure("unsupportedSource", "Select a local table root and an explicit contained regular metadata JSON file"))?;
+        let root = authority
+            .local_table_root_path()
+            .ok_or_else(|| AdapterFailure::new("sourceUnavailable", "table-root"))?;
+        let relative = authority
+            .explicit_metadata_relative_path()
+            .filter(|path| {
+                path.extension()
+                    .is_some_and(|extension| extension == "json")
+            })
+            .ok_or_else(|| {
+                failure(
+                    "unsupportedSource",
+                    "The explicit selected metadata member must be a JSON file",
+                )
+            })?;
+        let owner = job
+            .owner
+            .window_id
+            .as_deref()
+            .ok_or_else(|| AdapterFailure::new("missingOwner", "window"))?;
+        let retained_limit = RETAINED_CEILING
+            .min(
+                job.read_policy
+                    .session_retained_mib
+                    .checked_mul(MIB)
+                    .ok_or_else(|| AdapterFailure::new("invalidReadPolicy", "retention"))?,
+            )
+            .min(self.sessions.retained_headroom(job.read_policy)?);
+        let deadline_millis = job
+            .read_policy
+            .open_deadline_seconds
+            .checked_mul(1000)
+            .filter(|n| *n > 0)
+            .ok_or_else(|| AdapterFailure::new("invalidReadPolicy", "deadline"))?;
+        let runtime = CaptureRuntime::new(
+            "iceberg-selected-json-v1",
+            CaptureLimits {
+                retained_bytes: retained_limit,
+                accounted_high_water_bytes: retained_limit + WORKING_CEILING,
+                metadata_source_read_bytes: MAX_METADATA_BYTES as u64,
+                witnessed_subjects: 1,
+                provider_paths: 1,
+                opaque_handles: 4,
+                deadline_millis,
+                max_blocking_tasks: 1,
+                max_open_subjects: 1,
+            },
+        )
+        .map_err(capture_failure)?;
+        context.authorize_read_attempt()?;
+        let limits = TableInputLimits {
+            max_metadata_file_bytes: MAX_METADATA_BYTES as u64,
+            max_metadata_bytes: MAX_METADATA_BYTES as u64,
+            max_listings: 1,
+            max_raw_entries: 2,
+            max_members: 1,
+            max_descriptors: 4,
+            ..TableInputLimits::default()
+        };
+        let mut capture = TableInputCapture::new(authority.clone(), runtime.clone(), limits)?;
+        let metadata_member =
+            capture.capture_metadata(relative, MAX_METADATA_BYTES as u64, &mut || {
+                context.authorize_read_attempt()
+            })?;
+        let raw = capture.metadata_bytes(metadata_member)?;
+        let mut semantic_working = None;
+        let inspection = prisena_iceberg::inspect_with_funding(
+            raw,
+            || {
+                runtime.check_live().map_err(capture_failure)?;
+                context.authorize_read_attempt()
+            },
+            |_, bytes| {
+                drop(semantic_working.take());
+                semantic_working = Some(
+                    runtime
+                        .reserve(ResourceDelta::default().working_bytes(bytes))
+                        .map_err(capture_failure)?,
+                );
+                Ok(())
+            },
+        )
+        .map_err(leaf_failure)?;
+        context.admit_read_completion()?;
+        // Prepay native revision/overview and Document construction before
+        // their first String or container is allocated.
+        let projection_quote = document::open_working_quote(
+            root.as_os_str().len(),
+            relative.as_os_str().len(),
+            job.job_id.len(),
+        )?;
+        let document_working = runtime
+            .reserve(ResourceDelta::default().working_bytes(projection_quote))
+            .map_err(capture_failure)?;
+        let witness = capture.member_witness(metadata_member)?;
+        let mut digest = Sha256::new();
+        digest.update(raw);
+        digest.update(relative.as_os_str().as_encoded_bytes());
+        for value in [
+            witness.device,
+            witness.inode,
+            witness.length,
+            witness.modified_seconds as u64,
+            witness.modified_nanoseconds as u64,
+            witness.changed_seconds as u64,
+            witness.changed_nanoseconds as u64,
+        ] {
+            digest.update(value.to_le_bytes());
+        }
+        let source_revision = format!("iceberg-json-sha256:{:x}", digest.finalize());
+        // Document construction has a bounded explicit quote separate from the
+        // semantic tree. It covers all cloned overview strings and the encoded
+        // maximum landing page, including JSON escaping and geometric buffers.
+        let id = format!("session-{}", job.job_id);
+        let overview = DocumentOverviewV1 {
+            session_id: id.clone(),
+            source_name: root
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "Iceberg table".into()),
+            source_path: root.display().to_string(),
+            source_revision,
+            file_size: None,
+            modified_at: None,
+            warnings: vec![WARNING.into()],
+            query_columns: Vec::new(),
+            query_tables: Vec::new(),
+        };
+        let private_result = encode_open_document(
+            overview.clone(),
+            document::open(&inspection, &overview, relative),
+        )?;
+        drop(overview);
+        if private_result.len() as u64 > job.result_policy.payload_bytes {
+            return Err(AdapterFailure::new("resultTooLarge", "iceberg-document"));
+        }
+        let source = capture.finish(&mut || context.authorize_read_attempt())?;
+        let session = IcebergSession {
+            source,
+            metadata_member,
+            inspection,
+        };
+        let audit = session.retained_audit()?;
+        let semantic = audit
+            .retained_bytes
+            .checked_sub(session.source.retained_audit().retained_bytes)
+            .ok_or_else(|| failure("icebergBudgetExceeded", "Session audit overflowed"))?;
+        runtime
+            .reserve(ResourceDelta::default().retained_bytes(semantic))
+            .map_err(capture_failure)?
+            .commit()
+            .map_err(capture_failure)?;
+        let publication = self
+            .sessions
+            .prepare_covered(&runtime, &id, owner, audit, job.read_policy, session)
+            .map_err(publication_failure)?;
+        #[cfg(feature = "test-support")]
+        if let Some(probe) = &self.probe {
+            let action = probe
+                .before_verify
+                .lock()
+                .map_err(|_| AdapterFailure::new("testProbeState", "iceberg"))?
+                .take();
+            if let Some(action) = action {
+                action(job.read_policy)?;
+            }
+        }
+        publication
+            .session()
+            .source
+            .verify(&runtime, &mut || context.authorize_read_attempt())?;
+        let audit = publication.retained_audit(publication.session().retained_audit()?)?;
+        drop(document_working);
+        drop(semantic_working);
+        runtime.seal(audit).map_err(capture_failure)?;
+        runtime.check_live().map_err(capture_failure)?;
+        context.admit_read_completion()?;
+        self.sessions.publish_covered(publication)?;
+        #[cfg(feature = "test-support")]
+        if let Some(probe) = &self.probe {
+            *probe
+                .held
+                .lock()
+                .map_err(|_| AdapterFailure::new("testProbeState", "iceberg"))? =
+                Some(self.sessions.get(&id, "iceberg-probe")?);
+        }
+        Ok(AdapterResult {
+            private_result,
+            published_session_id: Some(id),
+            query_run: None,
+            generation_result: None,
+        })
+    }
+    fn metadata(
+        &self,
+        projection: RetainedProjectionRequest,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        self.project(projection, document::Section::Properties)
+    }
+    fn schema(
+        &self,
+        projection: RetainedProjectionRequest,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        self.project(projection, document::Section::Schemas)
+    }
+    fn snapshots(
+        &self,
+        projection: RetainedProjectionRequest,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        self.project(projection, document::Section::Snapshots)
+    }
+    fn history(
+        &self,
+        projection: RetainedProjectionRequest,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        self.project(projection, document::Section::SnapshotLog)
+    }
+    fn raw(&self, projection: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure> {
+        let own: WindowRequest = request(&projection.private_request, "iceberg-raw")?;
+        if own.section.is_some() {
+            return Err(AdapterFailure::new("invalidRequest", "iceberg-raw"));
+        }
+        let session = self.sessions.get(&projection.session_id, "iceberg-raw")?;
+        Ok(result(encode_document_page(document::raw(
+            session.raw()?,
+            own.offset,
+        )?)?))
+    }
+}
+impl IcebergAdapter {
+    fn project(
+        &self,
+        projection: RetainedProjectionRequest,
+        default: document::Section,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        let own: WindowRequest = request(&projection.private_request, "iceberg-projection")?;
+        let section = own.section.unwrap_or(default);
+        if section.function() != default.function() {
+            return Err(AdapterFailure::new("invalidRequest", "iceberg-section"));
+        }
+        let session = self
+            .sessions
+            .get(&projection.session_id, "iceberg-projection")?;
+        Ok(result(encode_document_page(document::section(
+            &session.inspection,
+            section,
+            own.offset,
+        )?)?))
+    }
+}
+impl PluginSessions for IcebergAdapter {
+    fn release_session(&self, session_id: &str) {
+        self.sessions.release_session(session_id);
+        #[cfg(feature = "test-support")]
+        if let Some(probe) = &self.probe {
+            let after_release = probe.after_release.lock().expect("test probe lock").take();
+            if let Some(after_release) = after_release {
+                after_release();
+            }
+        }
+    }
+    fn release_owner(&self, owner: &OwnerReference) {
+        self.sessions.release_owner(owner);
+    }
+}
+
+#[cfg(test)]
+mod tests;

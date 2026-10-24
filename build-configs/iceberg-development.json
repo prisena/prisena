@@ -1,0 +1,8 @@
+{
+  "schemaVersion": "prisena-build-selection-v2",
+  "plugins": ["parquet", "iceberg"],
+  "formats": [],
+  "query": true,
+  "generate": ["parquet"],
+  "testControls": true
+}

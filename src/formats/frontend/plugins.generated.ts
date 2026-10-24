@@ -8,6 +8,7 @@ import {
   PLUGIN_SELECTED_ORC,
   PLUGIN_SELECTED_AVRO,
   PLUGIN_SELECTED_DELTA,
+  PLUGIN_SELECTED_ICEBERG,
 } from "../../buildSelection";
 import {
   PLUGIN_MANIFEST_PARQUET,
@@ -15,6 +16,7 @@ import {
   PLUGIN_MANIFEST_ORC,
   PLUGIN_MANIFEST_AVRO,
   PLUGIN_MANIFEST_DELTA,
+  PLUGIN_MANIFEST_ICEBERG,
 } from "./manifests.generated";
 import { pluginDeclaration, type CompiledPlugin } from "./pluginCapabilities";
 import { defineDocumentPlugin } from "./documentPlugin";
@@ -43,5 +45,8 @@ export const BUNDLED_PLUGINS: readonly CompiledPlugin[] = Object.freeze([
   )] : []),
   ...(PLUGIN_SELECTED_DELTA ? [defineDocumentPlugin(
     pluginDeclaration(PLUGIN_MANIFEST_DELTA, BUILD_QUERY, BUILD_GENERATE),
+  )] : []),
+  ...(PLUGIN_SELECTED_ICEBERG ? [defineDocumentPlugin(
+    pluginDeclaration(PLUGIN_MANIFEST_ICEBERG, BUILD_QUERY, BUILD_GENERATE),
   )] : []),
 ]);
