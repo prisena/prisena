@@ -137,6 +137,8 @@ successor notes above and the owning contract before applying an older clause.
 - [ADR-0207: Import a complete reconciled Delta seed through the official core](docs/decisions/0207-import-reconciled-delta-seed-through-official-core.md)
   — finite excluded typed-seed proof merged in #716; native adoption remains separate.
 
+- [ADR-0205: Bind a gated Delta active-data source closure at Open](docs/decisions/0205-bind-gated-delta-active-data-source-closure-at-open.md)
+
 - [ADR-0204: Retire local LiveRead accounts before terminal capacity](docs/decisions/0204-retire-local-live-read-accounts-before-terminal-capacity.md)
 
 - [ADR-0203: Retain original Session admission through source cleanup](docs/decisions/0203-retain-original-session-admission-through-source-cleanup.md)
@@ -318,11 +320,11 @@ successor notes above and the owning contract before applying an older clause.
 ## Record policy
 
 The next unreserved record is **ADR-0210**; archived numbers remain reserved.
-ADR-0205/0206 are reserved for separate pending runtime/source-closure and actual
-LiveRead-context work. ADR-0209 is the proposed native Delta dependency/SDK
-decision, pending human approval. These reservations add no accepted body or
-current capability here. ADR-0207 and ADR-0208 record only their finite excluded
-source contracts.
+ADR-0205 records the gated source-closure proposal in this checkout; ADR-0206
+remains reserved for separate actual LiveRead-context work. The owner approved
+ADR-0209's native Delta dependency/SDK policy on 2026-10-24; its application
+adoption and validation remain separate. ADR-0207 and ADR-0208 record only
+their finite excluded source contracts. These statuses grant no row capability.
 [The domain documentation policy](docs/agents/domain.md#when-to-write-a-decision-record)
 owns the criteria for new records, immutable bodies and selective archival.
 Current behavior belongs in its owning guide, with UI/copy/presentation changes

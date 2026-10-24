@@ -244,3 +244,27 @@ belongs to P3b-3b in the migration ledger. Data-file Preview/SQL and DV executio
 remain P4. Workspace feature unification now enables this mode through the
 native crate; the isolated no-default-features command above still checks the
 legacy JSON-only API.
+
+
+## Pure NoDV source-candidate classification
+
+`classify_no_dv_source_candidate` inspects already bounded `DeltaInspection`
+without allocation or source I/O, preserving the caller's typed interruption.
+It recognizes only explicit legacy1/2 or selected v2Checkpoint3/7 protocols,
+Parquet, flat Boolean/Int32/Int64/Utf8/Binary fields, exact string partition
+keys, known disabled/neutral configuration and no active DV/row tracking/CDF
+or unadmitted mapping/domain semantics. It returns a source candidate or a
+small typed refusal; it does not change `rows_unadmitted`, normalize an
+official Snapshot, construct Arrow schema/partitions or admit physical rows.
+All original inspection coverage and feature-mode commands above remain.
+
+The native internal strict strategy and original-capture/covered-Session
+source binding are owned by
+[ADR-0205](../../docs/decisions/0205-bind-gated-delta-active-data-source-closure-at-open.md)
+and the [table ledger](../../docs/TABLE_FORMAT_PLUGIN_PLAN.md). Current native
+Open remains metadata-only; strict production code is exercised only by the
+explicit test-support factory until actual row activation passes its gates.
+[Scoped verification at fa33a003](../../docs/research/delta-held-data-native-acceptance-20261024.md)
+records those in-process source tests and the separate normal metadata binary's
+native regression, retained Runs, source-FD release and normal Quit. This grants
+no Delta Preview/SQL or actual strict confined/native row acceptance.

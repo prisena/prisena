@@ -1511,6 +1511,21 @@ acquisition ID or clock nonce. Discovery hints and new commits do not retarget
 a published Version. Retained pages and byte windows read no source. No
 data-file, deletion-vector/CDF payload or row provider is admitted here.
 
+An internal gated strict active-data strategy
+([ADR-0205](decisions/0205-bind-gated-delta-active-data-source-closure-at-open.md))
+has strict in-process source verification and separate normal-factory native
+regression at `fa33a003`, including File/Run release and normal Quit, recorded in
+the [scoped acceptance](research/delta-held-data-native-acceptance-20261024.md).
+The current factory keeps metadata-only behavior; strict test-support exercises
+the same Open path. Pure candidate
+classification precedes active Add descriptor binding in the existing joint
+128/133 profile. Original paid/audited shallow recipe/Add IDs live in the same
+covered Session, and required data witnesses join the strict source revision.
+Case aliases and actual metadata/hint object aliases refuse data roles. This
+reads no data payload and supplies no provider/row authority; in-process strict
+composition, previous confined member mechanism and current native metadata
+acceptance remain separate evidence.
+
 The optional `prisena-delta/checkpoints` entry is the native adapter's one
 checkpoint path. JSON and typed Parquet actions share semantic constructors
 and one reducer; checkpoint state never becomes invented commit history.

@@ -133,6 +133,26 @@ No permanent Open Job context/deadline is retained. Retained projections do
 no I/O; later source operations must use their own Job runtime and verify the
 frozen required members. These input facilities alone do not admit row scans.
 
+The gated active-data source strategy implements proposed
+[ADR-0205](decisions/0205-bind-gated-delta-active-data-source-closure-at-open.md).
+The [scoped acceptance](research/delta-held-data-native-acceptance-20261024.md)
+records strict in-process source tests separately from normal-factory native
+metadata regression and completed File/Run release/normal Quit at `fa33a003`.
+The existing generated factory remains metadata-only. An explicit native
+`test-support` factory exercises the same Open body in strict candidate mode
+through submitted TableRoot Jobs; it is not a WebView option or row Function.
+Known unsupported metadata declines before data binding. A candidate uses the
+same joint128-member/133-descriptor inventory for hint, metadata and active
+Adds; any failure after strict binding begins aborts that Open with its original
+cause. Data payload bytes remain unread. Reserved log directory case aliases
+and held device/inode aliases of selected metadata/hint are refused as data
+roles. Shallow Add/recipe IDs are prepaid and audited in the original capture,
+retained by the same covered Session; strict revisions have their own fixed
+held-source domain. This gated source mechanism is separate from official
+normalization, physical/partition admission, provider/Preview/SQL and actual
+strict confined/native row acceptance. The
+[migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) records those distinct gates.
+
 The inventoried excluded core also has a process-only typed reconciled-seed
 route under [ADR-0207](decisions/0207-import-reconciled-delta-seed-through-official-core.md).
 It imports genuine fixed-Version protocol/metadata and the complete active Add

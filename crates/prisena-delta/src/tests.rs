@@ -711,3 +711,178 @@ fn listing_indexes_are_admitted_before_json_with_exact_and_one_smaller_allowance
     ));
     assert!(m.reads.is_empty());
 }
+
+fn source_candidate(inspection: &DeltaInspection) -> DeltaSourceCandidate {
+    classify_no_dv_source_candidate(inspection, || Ok::<_, &'static str>(())).unwrap()
+}
+fn partitioned_source_candidate() -> DeltaInspection {
+    let mut m = Memory::default();
+    let mut meta = metadata(json!([
+        {"name":"id","type":"long","nullable":false,"metadata":{}},
+        {"name":"label","type":"string","nullable":true,"metadata":{}},
+        {"name":"region","type":"string","nullable":true,"metadata":{}},
+        {"name":"score","type":"long","nullable":true,"metadata":{}}
+    ]));
+    meta["metaData"]["partitionColumns"] = json!(["region"]);
+    meta["metaData"]["configuration"] =
+        json!({"delta.appendOnly":"false","fixture.longValue":"opaque"});
+    let mut file = add("region=east/part.parquet");
+    file["add"]["partitionValues"] = json!({"region":"east"});
+    m.commit(0, &[
+        json!({"protocol":{"minReaderVersion":3,"minWriterVersion":7,"readerFeatures":["v2Checkpoint"],"writerFeatures":["v2Checkpoint","domainMetadata"]}}),
+        meta,
+        file,
+        json!({"domainMetadata":{"domain":"fixture-domain","configuration":"opaque","removed":false}}),
+    ]);
+    read(&mut m)
+}
+
+#[test]
+fn source_candidate_accepts_finite_legacy_and_canonical_v2_shape_without_row_authority() {
+    for inspection in [read(&mut demo()), partitioned_source_candidate()] {
+        assert_eq!(
+            source_candidate(&inspection),
+            DeltaSourceCandidate::FlatScalarStringPartitionNoDvV1
+        );
+        assert!(
+            inspection
+                .rows_unadmitted
+                .contains(&DeltaRowUnadmitted::MetadataOnly)
+        );
+    }
+    let mut x = partitioned_source_candidate();
+    x.active_files[0]
+        .partition_values
+        .insert("region".into(), None);
+    assert_eq!(
+        source_candidate(&x),
+        DeltaSourceCandidate::FlatScalarStringPartitionNoDvV1
+    );
+    x.active_files.clear();
+    assert_eq!(
+        source_candidate(&x),
+        DeltaSourceCandidate::FlatScalarStringPartitionNoDvV1
+    );
+}
+
+#[test]
+fn source_candidate_declines_each_metadata_known_semantic_before_source_binding() {
+    use DeltaSourceCandidateRefusal as R;
+    type Mutation = fn(&mut DeltaInspection);
+    let cases: &[(Mutation, R)] = &[
+        (|x| x.protocol.min_reader_version = 2, R::Protocol),
+        (
+            |x| x.protocol.reader_features.push("deletionVectors".into()),
+            R::Protocol,
+        ),
+        (
+            |x| x.protocol.writer_features.push("rowTracking".into()),
+            R::Protocol,
+        ),
+        (|x| x.metadata.format_provider = "orc".into(), R::Format),
+        (
+            |x| x.metadata.schema.nodes[1].data_type = "double".into(),
+            R::Schema,
+        ),
+        (|x| x.metadata.schema.nodes[1].parent = Some(1), R::Schema),
+        (
+            |x| x.metadata.schema.nodes[1].mapping_id = Some(1),
+            R::ColumnMapping,
+        ),
+        (
+            |x| {
+                x.metadata
+                    .configuration
+                    .insert("delta.unknown".into(), Some("true".into()));
+            },
+            R::Configuration,
+        ),
+        (
+            |x| {
+                x.metadata
+                    .configuration
+                    .insert("delta.appendOnly".into(), Some("unknown".into()));
+            },
+            R::Configuration,
+        ),
+        (
+            |x| x.metadata.partition_columns[0] = "id".into(),
+            R::Partitions,
+        ),
+        (
+            |x| {
+                x.active_files[0].partition_values.remove("region");
+            },
+            R::Partitions,
+        ),
+        (
+            |x| {
+                x.active_files[0]
+                    .partition_values
+                    .insert("unknown".into(), None);
+            },
+            R::Partitions,
+        ),
+        (|x| x.active_files[0].base_row_id = Some(1), R::RowTracking),
+        (
+            |x| x.active_files[0].default_row_commit_version = Some(1),
+            R::RowTracking,
+        ),
+        (
+            |x| x.active_files[0].clustering_provider = Some("liquid".into()),
+            R::Clustering,
+        ),
+        (
+            |x| x.rows_unadmitted.push(DeltaRowUnadmitted::ChangeData),
+            R::ChangeData,
+        ),
+        (
+            |x| x.domains[0].domain = "delta.rowTracking".into(),
+            R::DomainMetadata,
+        ),
+        (
+            |x| {
+                x.active_files[0].identity.deletion_vector = Some(DeltaDvIdentity {
+                    storage: DeltaDvStorage::Inline,
+                    path_or_inline: "00000".into(),
+                    offset: None,
+                })
+            },
+            R::DeletionVector,
+        ),
+    ];
+    for (mutation, expected) in cases {
+        let mut x = partitioned_source_candidate();
+        mutation(&mut x);
+        assert_eq!(
+            source_candidate(&x),
+            DeltaSourceCandidate::Unsupported(*expected)
+        );
+    }
+}
+
+#[test]
+fn source_candidate_keeps_the_original_interruption_at_every_bounded_checkpoint() {
+    let x = partitioned_source_candidate();
+    let mut checks = 0;
+    classify_no_dv_source_candidate(&x, || {
+        checks += 1;
+        Ok::<_, &'static str>(())
+    })
+    .unwrap();
+    assert!(checks > x.active_files.len());
+    for stop in 1..=checks {
+        let mut at = 0;
+        assert_eq!(
+            classify_no_dv_source_candidate(&x, || {
+                at += 1;
+                if at == stop {
+                    Err("original source cancellation")
+                } else {
+                    Ok(())
+                }
+            }),
+            Err("original source cancellation")
+        );
+    }
+}

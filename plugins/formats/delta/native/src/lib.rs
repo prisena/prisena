@@ -35,6 +35,7 @@ mod declaration;
 mod document;
 mod input;
 mod log_version;
+mod row_source;
 pub use declaration::{MANIFEST, create};
 
 const MIB: u64 = 1024 * 1024;
@@ -45,11 +46,15 @@ const WARNING: &str = "Local metadata only: bounded checkpoint state and complet
 
 pub(crate) struct DeltaAdapter {
     sessions: SessionStore<CoveredSession<DeltaSession>>,
+    row_source_policy: row_source::RowSourcePolicy,
+    #[cfg(feature = "test-support")]
+    row_source_observer: Option<RowSourceProbeObserver>,
 }
 struct DeltaSession {
     source_reference: String,
     source: FrozenTableInput,
     inspection: DeltaInspection,
+    row_sources: row_source::RowSources,
 }
 impl DeltaSession {
     fn retained_audit(&self) -> Result<RetainedAudit, AdapterFailure> {
@@ -60,6 +65,7 @@ impl DeltaSession {
                 "Delta final semantic retention allowance overflowed.",
             )
         })?;
+        let row_bytes = self.row_sources.retained_dynamic_bytes()?;
         let shell = size_of::<Self>()
             .checked_sub(size_of::<FrozenTableInput>() + size_of::<DeltaInspection>())
             .ok_or_else(|| {
@@ -73,6 +79,7 @@ impl DeltaSession {
             .checked_add(semantic)
             .and_then(|bytes| bytes.checked_add(shell as u64))
             .and_then(|bytes| bytes.checked_add(self.source_reference.capacity() as u64))
+            .and_then(|bytes| bytes.checked_add(row_bytes))
             .ok_or_else(|| {
                 budget_failure(
                     "session-retention",
@@ -86,8 +93,37 @@ impl DeltaAdapter {
     fn new(admission: Arc<SessionAdmission>) -> Self {
         Self {
             sessions: SessionStore::new(admission),
+            row_source_policy: row_source::RowSourcePolicy::METADATA_ONLY,
+            #[cfg(feature = "test-support")]
+            row_source_observer: None,
         }
     }
+}
+
+/// Caller-paid observer storage used only by explicit submitted-Job probes.
+#[cfg(feature = "test-support")]
+pub type RowSourceProbeObserver = Arc<dyn Fn(usize) -> Result<(), AdapterFailure> + Send + Sync>;
+
+/// Real native Open strategy for submitted TableRoot unit probes. The normal
+/// generated factory stays metadata-only until the declaration admits rows.
+#[cfg(feature = "test-support")]
+pub fn create_strict_row_source_probe(
+    admission: Arc<SessionAdmission>,
+) -> Arc<dyn prisena_plugin_sdk::adapter::DefaultFormatAdapter> {
+    create_strict_row_source_probe_with_observer(admission, None)
+}
+
+/// Caller-owned test observation after each real held data descriptor. It
+/// creates no Job/source authority, and is never retained by a Session.
+#[cfg(feature = "test-support")]
+pub fn create_strict_row_source_probe_with_observer(
+    admission: Arc<SessionAdmission>,
+    observer: Option<RowSourceProbeObserver>,
+) -> Arc<dyn prisena_plugin_sdk::adapter::DefaultFormatAdapter> {
+    let mut adapter = DeltaAdapter::new(admission);
+    adapter.row_source_policy = row_source::RowSourcePolicy::STRICT_CANDIDATE;
+    adapter.row_source_observer = observer;
+    Arc::new(declaration::DeltaPlugin(adapter))
 }
 
 #[derive(Default, Deserialize)]
@@ -327,9 +363,18 @@ impl DeltaFunctions for DeltaAdapter {
         let inspection = prisena_delta::inspect_with_checkpoint_replay(&mut input, &budget)
             .map_err(leaf_failure)?;
         context.admit_read_completion()?;
+        let row_sources =
+            input.bind_candidate_rows(&inspection, self.row_source_policy, |_completed| {
+                #[cfg(feature = "test-support")]
+                if let Some(observer) = &self.row_source_observer {
+                    observer(_completed)?;
+                }
+                Ok(())
+            })?;
+        context.admit_read_completion()?;
         context.report_timing(WorkerTimingStage::OpenRead, read_started.elapsed());
         let document_started = Instant::now();
-        let (source_revision, capture) = input.into_capture(&inspection)?;
+        let (source_revision, capture) = input.into_capture(&inspection, &row_sources)?;
         let document_working = capture_runtime
             .reserve(ResourceDelta::default().working_bytes(TRANSIENT_WORKING))
             .map_err(capture_failure)?;
@@ -361,12 +406,15 @@ impl DeltaFunctions for DeltaAdapter {
             source_reference: authority.source_reference().to_owned(),
             source,
             inspection,
+            row_sources,
         };
         let audit = session.retained_audit()?;
         let source_audit = session.source.retained_audit();
+        let prepaid_rows = session.row_sources.retained_dynamic_bytes()?;
         let semantic = audit
             .retained_bytes
             .checked_sub(source_audit.retained_bytes)
+            .and_then(|bytes| bytes.checked_sub(prepaid_rows))
             .ok_or_else(|| {
                 budget_failure("retention", "Delta final arena allowance overflowed.")
             })?;

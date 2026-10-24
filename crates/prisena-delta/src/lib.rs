@@ -19,6 +19,7 @@ mod json;
 mod path;
 mod reconcile;
 mod replay;
+mod row_candidate;
 mod schema;
 mod types;
 
@@ -27,6 +28,9 @@ pub use budget::{DeltaLimit, DeltaOpenBudget};
 #[cfg(feature = "checkpoints")]
 pub use checkpoint::{DeltaCheckpointInput, DeltaCheckpointMemberRequest};
 pub use prisena_json::JsonError as DeltaJsonError;
+pub use row_candidate::{
+    DeltaSourceCandidate, DeltaSourceCandidateRefusal, classify_no_dv_source_candidate,
+};
 pub use types::*;
 
 use std::fmt;

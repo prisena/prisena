@@ -1090,6 +1090,47 @@ or mark this goal complete while a required native gate remains outstanding.
   complete metadata/DV/provider admission, Delta rows, Iceberg and P7/P8 remain.
 
 
+### P4d-3b — gated Delta active-data source closure (scoped verification complete)
+
+- Begin from verified merged #714 `b6f56ed8`. One metadata Open body gains an
+  internal strict NoDV source-candidate policy. Existing generated factory and
+  private request remain metadata-only; explicit native `test-support` tests
+  select strict behavior without new row capabilities or product selection.
+- Allocation-free leaf classification declines known unsupported semantics
+  before data acquisition. Strict binding holds only current active Adds in
+  the same joint128-member/133-descriptor profile as hint/selected metadata.
+  All prefix source/size/budget/cancel errors abort Open with original cause;
+  shallow exact-storage payment/audit and covered publication stay original.
+- Strict fixed-V revision includes recipe/Add identities and required held
+  witnesses; hint/future commits do not retarget it. No data bytes, physical
+  schema/rows, official provider/normalization or partition transform is admitted.
+- Early independent source review found P2 role aliasing on macOS: lexical
+  spelling alone permits case/hardlink aliases of metadata as data. The source
+  fix adds pre-open reserved-directory case checks plus held metadata/hint
+  device/inode separation; data/data hardlinks are not deduplicated. Seven real
+  submitted role-alias cases supplement earlier coverage. The unchanged tests
+  produce genuine pre-fix RED (6 fail/12 pass) and then all18 pass after exact
+  restoration. Fixed `fa33a003` focused/feature/strict/full gates pass, including
+  workspace1,518/24 existing ignored, frontend2,395 and the full22 Worker matrix.
+- [The scoped acceptance](research/delta-held-data-native-acceptance-20261024.md)
+  binds the exact `fa33a003` source and unchanged Host/Worker pair. Normal native
+  ORC/Avro/Parquet workflows, cancel/recovery, Delta checkpoint Bytes and
+  malformed-latest refusal/recovery pass. After all four Files close, six Runs
+  remain and Run6 retains6,000/Profile255; the same five PIDs' fixture source-FDs
+  change [0,1,1,1,4] to [0,1,1,1,0], then all0 after Run close. Normal Quit and
+  independent ps/lsof inventory confirm process reaping. All8 input hashes and
+  both binary hashes remain unchanged. Alignment onto actual main3c2b251f
+  preserves1,767 application/source-control entries; two excluded OCF proof
+  scripts equal merged #718. Fresh32 control/native30/Host36 tests, strict
+  workspace, format and diff pass at ea698fc1. Final independent publication
+  review remains required; this is no native row claim.
+- Strict factory tests are in-process. Prior confined member-open mechanism
+  and normal spawned/native metadata regression are separate; actual strict
+  confined row composition is a later activation gate. Complete provider/
+  metadata/DV/physical/Preview profiles, Delta Preview/SQL, Iceberg and P7/P8
+  remain required.
+
+
 ### P4e-1 — official typed reconciled seed (main-based source verified)
 
 - ADR-0207 accepts one focused import inside the inventoried excluded core. It
