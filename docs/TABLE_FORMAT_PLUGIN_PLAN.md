@@ -1119,8 +1119,11 @@ or mark this goal complete while a required native gate remains outstanding.
   remain and Run6 retains6,000/Profile255; the same five PIDs' fixture source-FDs
   change [0,1,1,1,4] to [0,1,1,1,0], then all0 after Run close. Normal Quit and
   independent ps/lsof inventory confirm process reaping. All8 input hashes and
-  both binary hashes remain unchanged. Final publication review and alignment
-  with later main changes remain separate gates; this is no native row claim.
+  both binary hashes remain unchanged. Alignment onto actual main3c2b251f
+  preserves1,767 application/source-control entries; two excluded OCF proof
+  scripts equal merged #718. Fresh32 control/native30/Host36 tests, strict
+  workspace, format and diff pass at ea698fc1. Final independent publication
+  review remains required; this is no native row claim.
 - Strict factory tests are in-process. Prior confined member-open mechanism
   and normal spawned/native metadata regression are separate; actual strict
   confined row composition is a later activation gate. Complete provider/

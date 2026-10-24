@@ -239,3 +239,13 @@ The owner has separately approved ADR-0209's dependency policy; no application
 dependency, Rust-floor or row capability is adopted by this rebase. Fresh
 current-parent checks and final independent review are recorded separately below;
 the actual native evidence above remains bound to fa33a003.
+
+Fresh checks on rebased source `ea698fc1` pass all six recorded commands:
+the32 OCF proof-control tests, Rust format,30 native Delta tests,36 Delta
+Host tests including all18 strict source cases (four existing ignored;
+35 unrelated filtered), strict full-workspace Clippy and the full main-to-head
+diff check. Their durations are0.710s/1.665s/35.580s/20.525s/80.335s/0.084s;
+each preserves all1,777 captured source/owning-doc inputs. The final documentation
+update alone does not create another native acceptance. Command records remain
+in `/tmp/prisena-pr715-current-main-gates/RESULTS.json`. Final independent
+publication review is still required before merge.
