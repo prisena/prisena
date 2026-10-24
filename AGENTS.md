@@ -177,9 +177,9 @@ plugin. ORC and Avro OCF have explicit local read-only development selections
 selects both beside Parquet. Their completed local acceptance and remaining
 limits are in `docs/FORMAT_REINTRODUCTION_PLAN.md`. Delta metadata has its own
 `delta-development.json` selection. Iceberg JSON metadata has an intermediate
-`iceberg-development.json` selection with automated public-main and raw-follow-up
-checks passed at the revisions recorded in the table plan; native acceptance
-remains pending. Read `docs/TABLE_FORMAT_PLUGIN_PLAN.md`
+`iceberg-development.json` selection. Its completed scoped native acceptance,
+source-bound automated checks and remaining read-only stages are recorded in
+`docs/TABLE_FORMAT_PLUGIN_PLAN.md`. Read that plan
 for bounded JSON/checkpoint admission, unfinished row stages and native gates.
 Current architecture and evidence have one entry each: `docs/PRODUCT_MAP.md`
 (capabilities and deferred scope), `docs/ARCHITECTURE.md` (module interfaces
