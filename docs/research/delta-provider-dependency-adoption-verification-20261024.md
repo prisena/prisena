@@ -68,12 +68,41 @@ pass. Offline full metadata first refuses missing jni 0.22.4; a normal locked
 cache fetch completes, then the same offline command passes. No lock/source
 change is assigned to that cache operation.
 
-Initial compile input bytes are retained in a hash inventory. Subsequent
-pre-publication changes affect only ten owning documents and the Python
-cohort verifier; all compiled Rust, manifest, lock and ADR bytes remain equal.
-Each actual command preserves all tracked/untracked source bytes and six
+Initial compile input bytes are retained in a hash inventory. For first
+publication ad5754d, subsequent changes affect only ten owning documents and
+the Python cohort verifier; its compiled Rust, manifest, lock and ADR bytes
+remain equal to compile-01. Each initial command preserves all tracked/untracked
+source bytes and six
 historical native-pair locations. No flags, profile or target-directory
 workaround is used.
+
+## Independent review correction and fresh SDK checks
+
+The fixed ad5754d preflight reports one Spec P2: the public prior quote mapped
+its refusal into an allocated DataFusion error String before original P. The
+Standards review also reports one nonblocking P3 duplicated-layout heuristic.
+A genuine compiler regression at unchanged production requires the public
+function pointer to return `Result<usize, FundingError>` and fails E0308,
+exit 101 in 9.513s. No original allocator or budget assertion is removed.
+
+The in-flight standard-01 workspace command is explicitly interrupted for
+this source repair: SIGINT to the exact owned Cargo group, exit -2 after
+319.205s, 405 compiler-artifact events, no test summary. It is not a pass.
+Source and all six native-pair guards stay equal; the disk guard did not stop it.
+
+The two-file repair returns the static FundingError from the public getter and
+shares one private pure component calculation with actual reservations. Its
+existing exact-boundary test now checks the public result type and measures
+zero quote allocation before planning admission, with pool.reserved()==0.
+Unknown native layouts remain allocation-free refusals in the selector.
+
+Fresh locked/offline compile-02 passes standalone SDK 128 tests in 8.090s
+(356 compiler-artifact events) and SDK+Delta 128+30 tests in 12.101s (454
+events), zero failed or ignored. The actual test durations are 0.67s and
+0.69s/0.10s respectively; command wall times include compilation. All
+execution-time source and six pair guards pass. New artifacts and the final
+source binding remain separate from the original compile-01 witnesses.
+Full standard checks must restart on the repaired frozen source.
 
 ## Remaining publication gates
 

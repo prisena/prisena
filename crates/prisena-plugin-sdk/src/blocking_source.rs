@@ -468,26 +468,24 @@ where
     funded_source(schema, working_bytes, planning, Some(activity), factory)
 }
 /// Prior selected Layout for one funded declaration. F is the exact factory
-/// capture type. This pure function never constructs/invokes a factory.
-pub fn funded_source_declaration_bytes<F>() -> Result<usize> {
-    let native = super::query_funding_driver::notify_native_bytes()
-        .map_err(FundingError::execution_error)?;
-    let drain = arc_layout::<DrainState>()
-        .and_then(|n| {
-            n.checked_add(64 + 2 * native)
-                .ok_or(FundingError::ControlStorage)
-        })
-        .map_err(FundingError::execution_error)?;
-    let declaration = arc_layout::<BlockingPartition>()
-        .and_then(|n| {
-            arc_layout::<FundedFactory<F>>()?
-                .checked_add(n)
-                .ok_or(FundingError::ControlStorage)
-        })
-        .map_err(FundingError::execution_error)?;
+/// capture type. This pure function never constructs/invokes a factory or
+/// allocates a framework error; refusals retain the static funding type.
+pub fn funded_source_declaration_bytes<F>() -> std::result::Result<usize, FundingError> {
+    let (drain, declaration) = funded_source_declaration_layouts::<F>()?;
     drain
         .checked_add(declaration)
-        .ok_or_else(|| FundingError::ControlStorage.execution_error())
+        .ok_or(FundingError::ControlStorage)
+}
+
+fn funded_source_declaration_layouts<F>() -> std::result::Result<(usize, usize), FundingError> {
+    let native = super::query_funding_driver::notify_native_bytes()?;
+    let drain = arc_layout::<DrainState>()?
+        .checked_add(64 + 2 * native)
+        .ok_or(FundingError::ControlStorage)?;
+    let declaration = arc_layout::<BlockingPartition>()?
+        .checked_add(arc_layout::<FundedFactory<F>>()?)
+        .ok_or(FundingError::ControlStorage)?;
+    Ok((drain, declaration))
 }
 
 fn funded_source<F>(
@@ -503,24 +501,8 @@ where
         + Sync
         + 'static,
 {
-    if !cfg!(all(target_os = "macos", target_pointer_width = "64")) {
-        return Err(FundingError::Platform.execution_error());
-    }
-    let native = super::query_funding_driver::notify_native_bytes()
-        .map_err(FundingError::execution_error)?;
-    let drain_bytes = arc_layout::<DrainState>()
-        .and_then(|n| {
-            n.checked_add(64 + 2 * native)
-                .ok_or(FundingError::ControlStorage)
-        })
-        .map_err(FundingError::execution_error)?;
-    let declaration_bytes = arc_layout::<BlockingPartition>()
-        .and_then(|n| {
-            arc_layout::<FundedFactory<F>>()?
-                .checked_add(n)
-                .ok_or(FundingError::ControlStorage)
-        })
-        .map_err(FundingError::execution_error)?;
+    let (drain_bytes, declaration_bytes) =
+        funded_source_declaration_layouts::<F>().map_err(FundingError::execution_error)?;
     // Reserve BOTH portions before any new SDK declaration/native constructor.
     let drain_permit = planning
         .reserve(drain_bytes)

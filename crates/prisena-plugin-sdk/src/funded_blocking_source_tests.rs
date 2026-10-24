@@ -59,14 +59,16 @@ fn funded_source_declaration_prepays_native_controls_and_last_drain_clone_keeps_
 fn exact_p_declaration_budget_accepts_and_one_less_refuses_before_native_initializer() {
     type EmptyFactory = fn(usize, ScanCheckpoint, QueryWorkingOwner) -> Result<BlockingBatches>;
     let (pool, current) = context(64 * 1024);
-    let probe = QueryPlanningOwner::admit(&current.task_ctx(), 32 * 1024).unwrap();
-    let (declaration, measured) = crate::funding_test_alloc::measure(|| {
-        funded_source_declaration_bytes::<EmptyFactory>().unwrap()
-    });
+    // The public prior quote keeps refusals in the allocation-free funding type.
+    let quote: fn() -> std::result::Result<usize, FundingError> =
+        funded_source_declaration_bytes::<EmptyFactory>;
+    let (declaration, measured) = crate::funding_test_alloc::measure(|| quote().unwrap());
     assert_eq!(
         measured.calls, 0,
         "the prior declaration quote constructs nothing"
     );
+    assert_eq!(pool.reserved(), 0, "the quote precedes planning admission");
+    let probe = QueryPlanningOwner::admit(&current.task_ctx(), 32 * 1024).unwrap();
     let required = probe.logical_live() + declaration;
     drop(probe);
     assert_eq!(pool.reserved(), 0);
