@@ -5,6 +5,15 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Restrict two decoded serde Value representation keys locally before Iceberg
+  metadata/OCF schema construction and semantic funding. These legal JSON keys
+  become explicit caller restrictions; neutral defaults, original causes/owners,
+  source authority and ceilings stay unchanged. Metered comparisons may increase
+  work/checkpoints. Leaf/source/cohort and consumer/Layout gates, full standard/
+  Worker checks and fresh five-format native refusal/recovery and lifecycle
+  regression pass at source `2cd0093c`; [verification](docs/research/value-key-guards-verification-20261024.md).
+  Complete still excludes raw/AP; native table-row migration remains separate.
+
 - Add the optional actual local LiveRead context/callback mechanism and pure
   planning-control getter. Historical main638+22-path Snapshot18/focused10 and
   standard13 results retain their original identities. Fresh89f3befd on

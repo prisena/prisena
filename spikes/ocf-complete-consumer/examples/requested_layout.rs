@@ -412,6 +412,28 @@ fn main() {
         "X".repeat(16000)
     );
     run("schema-owned-error", ocf(&bad, 0, &[], None), false, None);
+    {
+        // Reuse the exact public-entry allocator/permit/last-owner checks.
+        let raw_key_schema = r#"{"$serde_json::private::RawValue":"{}"}"#;
+        let mut number_key_schema =
+            String::from(r#"{"type":"record","name":"R","fields":[],"opaque":{"#);
+        number_key_schema.push_str(&" ".repeat(200_000));
+        number_key_schema.push_str(r#""\u0024serde_json::private::Number":"0"}}"#);
+        let number_offset = number_key_schema
+            .find(r#""\u0024serde_json::private::Number""#)
+            .unwrap();
+        assert!((100_000..256 * 1024).contains(&number_offset));
+        for (schema, offset) in [
+            (raw_key_schema, 1),
+            (number_key_schema.as_str(), number_offset),
+        ] {
+            let expected =
+                format!("Avro schema JSON object key rejected by caller policy at byte {offset}");
+            canonical_route_probe(0, ocf(schema, 0, &[], None), None, Some(&expected), false);
+            #[cfg(feature = "native-deflate")]
+            canonical_route_probe(0, ocf(schema, 0, &[], None), None, Some(&expected), true);
+        }
+    }
     let one = nested_fixture::nested_payload(false, false);
     let mut all = Vec::new();
     for _ in 0..129 {

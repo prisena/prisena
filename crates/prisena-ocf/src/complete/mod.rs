@@ -2,7 +2,9 @@
 //!
 //! This opt-in API admits only its named constructor/codec cohort. It grants no
 //! filesystem, format, Session, future Job or later materializer authority.
-//! The default crate and every legacy reader API keep their original behavior.
+//! Legacy APIs retain their existing ownership and decode policy; shared schema
+//! admission additionally rejects the two documented Value representation keys.
+//! Metered key checks can change work/checkpoint traces, requiring fresh gates.
 //!
 //! All aliases of visited Arrow buffers require the returned success OR failure
 //! to remain alive. A raw Array clone carries no automatic permit. Caller-made

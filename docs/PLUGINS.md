@@ -3357,3 +3357,22 @@ the baseline contrast even when business Jobs succeed; both warm Recording
 attempts are retained with that result. Warm Watching and process-cold Open have
 qualified coverage in the recorded runs. Interleaved Open read/decode summaries
 remain canonical/report observations without fabricated continuous trace spans.
+
+## Caller-local JSON Value-key restrictions
+
+Iceberg selected JSON and shared OCF writer-schema capture reject decoded
+`$serde_json::private::RawValue` and `$serde_json::private::Number` before actual
+Value construction and semantic/schema funding. Escaped, later and nested keys
+are included; string values and suffixed names remain admitted. These are new
+caller-local restrictions on legal JSON; neutral defaults remain unrestricted.
+Comparisons use existing cumulative work and may increase work/checkpoints or
+reach the existing limit earlier. Original caller errors/Complete typed causes
+and prior owners remain covered. Source/Raw authority, ceilings, capabilities
+and production None profiles stay unchanged; Complete still excludes raw/AP.
+Leaf/source/cohort, consumer/requested-Layout, full standard/Worker and fresh
+five-format native checks pass at their recorded sources; the new Avro/Iceberg
+reserved-key refusals recover in the same Workers. File closure retains three
+Runs; closing the Runs drains sampled source descriptors before normal Quit.
+The [verification record](research/value-key-guards-verification-20261024.md) binds
+these facts and their limits. Earlier native records retain their original sources.
+This follow-up grants no native table-row authority.

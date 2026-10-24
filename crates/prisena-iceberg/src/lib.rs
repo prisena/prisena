@@ -23,6 +23,13 @@ pub const LEXICAL_WORKING_BYTES: u64 = MAX_METADATA_BYTES as u64 * 256;
 pub const SEMANTIC_WORKING_BYTES: u64 = 16 * 1024 * 1024;
 
 const JSON_NODE_ALLOWANCE: u64 = 2048;
+
+// Reject known serde Value representation keys before construction. These are
+// caller-local input restrictions, independent of the selected feature mode.
+const REJECTED_VALUE_REPRESENTATION_KEYS: [&str; 2] = [
+    "$serde_json::private::RawValue",
+    "$serde_json::private::Number",
+];
 // Match the locked serde_json BTreeMap and feature-unified preserve_order
 // IndexMap policy used by Delta. Number lexemes are bounded to 32 bytes.
 const _: () = assert!(
@@ -168,11 +175,16 @@ pub fn inspect_with_funding<E>(
         max_number_bytes: 32,
         max_work_steps: 16 * 1024 * 1024,
     };
-    let stats =
-        prisena_json::preflight(bytes, &limits, &mut checkpoint).map_err(|error| match error {
-            JsonError::Interrupted(e) => IcebergError::Interrupted(e),
-            error => IcebergError::Json(error),
-        })?;
+    let stats = prisena_json::preflight_with_rejected_keys(
+        bytes,
+        &limits,
+        &REJECTED_VALUE_REPRESENTATION_KEYS,
+        &mut checkpoint,
+    )
+    .map_err(|error| match error {
+        JsonError::Interrupted(e) => IcebergError::Interrupted(e),
+        error => IcebergError::Json(error),
+    })?;
     let semantic_allowance = (stats.nodes as u64)
         .checked_mul(JSON_NODE_ALLOWANCE)
         .and_then(|bytes| bytes.checked_add((stats.string_source_bytes as u64) * 4))
@@ -187,6 +199,8 @@ pub fn inspect_with_funding<E>(
     }
     fund(AllocationPhase::Semantic, semantic_quote).map_err(IcebergError::Interrupted)?;
     checkpoint().map_err(IcebergError::Interrupted)?;
+    #[cfg(test)]
+    tests::note_value_constructor();
     let metadata: Value = serde_json::from_slice(bytes)
         .map_err(|_| IcebergError::Invalid("JSON contains an unrepresentable number or value"))?;
     checkpoint().map_err(IcebergError::Interrupted)?;

@@ -1484,3 +1484,106 @@ fn public_error_source_downcasts_original_typed_cause_and_keeps_prior_until_last
         assert_eq!(drops.load(Ordering::Acquire), 0);
     }
 }
+
+#[test]
+fn representation_key_refusal_uses_the_shared_complete_capture_route_before_schema_payment() {
+    for schema in [
+        r#"{"type":"record","name":"R","fields":[],"opaque":{"$serde_json::private::RawValue":"{}"}}"#,
+        r#"{"type":"record","name":"R","fields":[],"opaque":{"\u0024serde_json::private::Number":"0"}}"#,
+    ] {
+        crate::schema::instrumentation::reset();
+        let mut control = current();
+        let ledger = Arc::clone(&control.ledger);
+        let failure = capture_stage(
+            fixture(schema, &[], &[]),
+            (),
+            &budget(),
+            &mut control,
+            check(),
+        )
+        .err()
+        .unwrap();
+        assert!(matches!(&failure.cause, Cause::Invalid(message)
+            if message.starts_with("Avro schema JSON object key rejected by caller policy at byte ")));
+        assert_eq!(crate::schema::instrumentation::entries(), (0, 0));
+        assert_eq!(
+            control.reserves, 2,
+            "only wrapper/Header payment precedes shared JSON preflight"
+        );
+        assert!(ledger.used.load(Ordering::Acquire) > 0);
+        drop(control);
+        assert!(ledger.used.load(Ordering::Acquire) > 0);
+        drop(failure);
+        assert_eq!(ledger.used.load(Ordering::Acquire), 0);
+    }
+}
+
+#[test]
+fn representation_key_complete_preflight_checkpoints_preserve_original_typed_reason() {
+    struct Typed {
+        inner: Current,
+        calls: usize,
+        fail_at: Option<usize>,
+        original: Arc<Reason>,
+    }
+    impl Control for Typed {
+        type Error = Arc<Reason>;
+        type Permit = Permit;
+        fn checkpoint(&mut self) -> Result<(), Self::Error> {
+            self.calls += 1;
+            if self.fail_at == Some(self.calls) {
+                Err(Arc::clone(&self.original))
+            } else {
+                Ok(())
+            }
+        }
+        fn reserve_working(&mut self, n: u64) -> Result<Permit, Self::Error> {
+            self.inner.reserve_working(n).map_err(Arc::new)
+        }
+    }
+    let schema = r#"{"type":"record","name":"R","fields":[],"opaque":{"$serde_json::private::RawValue":"{}"}}"#;
+    let source = fixture(schema, &[], &[]);
+    let original = Arc::new(Reason::Cancel(977));
+    let mut baseline = Typed {
+        inner: current(),
+        calls: 0,
+        fail_at: None,
+        original: Arc::clone(&original),
+    };
+    let rejected = capture_stage(
+        Arc::clone(&source),
+        (),
+        &budget(),
+        &mut baseline,
+        Arc::new(|| Ok(())),
+    )
+    .err()
+    .unwrap();
+    assert!(
+        matches!(&rejected.cause, Cause::Invalid(message) if message.contains("key rejected by caller policy"))
+    );
+    let calls = baseline.calls;
+    drop(rejected);
+    for fail_at in 1..=calls {
+        let mut control = Typed {
+            inner: current(),
+            calls: 0,
+            fail_at: Some(fail_at),
+            original: Arc::clone(&original),
+        };
+        let ledger = Arc::clone(&control.inner.ledger);
+        let error = capture_stage(
+            Arc::clone(&source),
+            (),
+            &budget(),
+            &mut control,
+            Arc::new(|| Ok(())),
+        )
+        .err()
+        .unwrap();
+        assert!(matches!(&error.cause, Cause::Interrupted(got) if Arc::ptr_eq(got, &original)));
+        assert_eq!(control.calls, fail_at);
+        drop(error);
+        assert_eq!(ledger.used.load(Ordering::Acquire), 0);
+    }
+}

@@ -1935,3 +1935,21 @@ The [phase5 evidence](research/observability-phase5-verification-20261006.md)
 preserves raw samples and validated canonical captures with hash-bound provenance.
 Timing success does not conceal diagnostic loss: both warm Recording comparisons
 remain unavailable, separately from the qualified Watching and cold runs.
+
+## Caller-local JSON Value-key restrictions
+
+Iceberg selected metadata and shared OCF schema capture each opt into a static
+two-key list before actual Value construction: decoded
+`$serde_json::private::RawValue` and `$serde_json::private::Number`. These legal
+JSON keys are newly restricted, including escaped/later/nested occurrences;
+string values and suffixed names remain admitted. Neutral defaults stay unrestricted.
+Iceberg refuses before semantic funding and preserves generic caller causes.
+The shared OCF entry refuses before schema funding: legacy retains String reasons;
+Complete retains typed causes and prior owners, using an owning Invalid for policy refusal.
+Comparisons consume existing cumulative work; ordinary work/checkpoints may increase.
+Limits, source/Raw authority, capabilities and production None profiles stay unchanged.
+Complete's raw/AP exclusion remains. Existing Header.errors covers the policy
+message; the failed capture acquires no Schema payment. Consumer tests and
+requested-Layout checks, full standard/Worker checks and fresh affected native
+regression pass at their recorded sources. The [verification record](research/value-key-guards-verification-20261024.md)
+binds these stages; historical acceptance retains its original source identities.

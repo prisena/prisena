@@ -5,6 +5,13 @@ use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem::size_of;
 
+// Reject known serde Value representation keys before construction. These are
+// caller-local input restrictions, independent of the selected feature mode.
+const REJECTED_VALUE_REPRESENTATION_KEYS: [&str; 2] = [
+    "$serde_json::private::RawValue",
+    "$serde_json::private::Number",
+];
+
 /// One actual writer-schema type, including union branches and named references.
 /// The original JSON remains available on the Inspection as the source evidence.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,7 +67,13 @@ fn preflight(
         max_number_bytes: budget.max_string_bytes,
         max_work_steps: budget.max_header_bytes.saturating_mul(64),
     };
-    prisena_json::preflight(text.as_bytes(), &limits, checkpoint).map_err(|error| match error {
+    prisena_json::preflight_with_rejected_keys(
+        text.as_bytes(),
+        &limits,
+        &REJECTED_VALUE_REPRESENTATION_KEYS,
+        checkpoint,
+    )
+    .map_err(|error| match error {
         prisena_json::JsonError::Interrupted(reason) => reason,
         error => format!("Avro schema {error}"),
     })
@@ -76,6 +89,8 @@ pub(crate) fn capture_admitted<C: CaptureAdmission>(
     let permit = control.before_schema(input, stats, budget)?;
     #[cfg(all(test, feature = "complete-records"))]
     instrumentation::tree_entry();
+    #[cfg(test)]
+    representation_key_tests::note_value_constructor();
     let value: Value = serde_json::from_str(text)
         .map_err(|error| format!("Invalid Avro writer-schema JSON: {error}"))?;
     let mut checkpoint = || control.checkpoint();
@@ -415,5 +430,196 @@ mod json_preflight_tests {
             .unwrap_err();
             assert_eq!(error, reason);
         }
+    }
+}
+
+#[cfg(test)]
+mod representation_key_tests {
+    use super::*;
+    use std::cell::Cell;
+
+    thread_local! { static CONSTRUCTORS: Cell<usize> = const { Cell::new(0) }; }
+    pub(super) fn note_value_constructor() {
+        CONSTRUCTORS.with(|n| n.set(n.get() + 1));
+    }
+    fn reset() {
+        CONSTRUCTORS.with(|n| n.set(0));
+    }
+    fn constructors() -> usize {
+        CONSTRUCTORS.with(Cell::get)
+    }
+    #[derive(Default)]
+    struct Control {
+        calls: usize,
+        fail_at: Option<usize>,
+        before: usize,
+        stats: Option<JsonStats>,
+    }
+    impl CaptureAdmission for Control {
+        type HeaderPermit = ();
+        type SchemaPermit = ();
+        fn checkpoint(&mut self) -> Result<(), String> {
+            self.calls += 1;
+            if self.fail_at == Some(self.calls) {
+                Err("original-ocf-key-policy-stop".into())
+            } else {
+                Ok(())
+            }
+        }
+        fn before_header(&mut self, _: u64, _: &AvroOpenBudget) -> Result<(), String> {
+            Ok(())
+        }
+        fn before_schema(
+            &mut self,
+            _: SchemaInput<'_>,
+            stats: JsonStats,
+            _: &AvroOpenBudget,
+        ) -> Result<(), String> {
+            self.before += 1;
+            self.stats = Some(stats);
+            Ok(())
+        }
+    }
+    fn capture(
+        text: &str,
+        budget: &AvroOpenBudget,
+        control: &mut Control,
+    ) -> Result<Vec<AvroSchemaNode>, String> {
+        capture_admitted(
+            SchemaInput {
+                writer_schema: text,
+                #[cfg(feature = "complete-records")]
+                compression: "null",
+                #[cfg(feature = "complete-records")]
+                metadata: &[],
+                #[cfg(feature = "complete-records")]
+                blocks: &[],
+                #[cfg(feature = "complete-records")]
+                declared_rows: 0,
+            },
+            budget,
+            control,
+        )
+        .map(|(nodes, ())| nodes)
+    }
+    fn is_key_refusal(message: &str) -> bool {
+        message.starts_with("Avro schema JSON object key rejected by caller policy at byte ")
+    }
+
+    #[test]
+    fn representation_key_refusal_precedes_schema_payment_and_real_value_constructor() {
+        for text in [
+            r#"{"$serde_json::private::RawValue":"{}"}"#,
+            r#"{"\u0024serde_json::private::RawValue":"{}"}"#,
+            r#"{"$serde_json::private::Raw\u0056alue":"{}"}"#,
+            r#"{"type":"long","$serde_json::private::RawValue":"{}"}"#,
+            r#"{"type":"long","opaque":{"$serde_json::private::RawValue":"{}"}}"#,
+            r#"[{"$serde_json::private::RawValue":"{}"}]"#,
+            r#"{"$serde_json::private::Number":"0"}"#,
+            r#"{"\u0024serde_json::private::Number":"0"}"#,
+            r#"{"type":"long","$serde_json::private::Number":"0"}"#,
+            r#"{"type":"long","opaque":{"$serde_json::private::Number":"0"}}"#,
+        ] {
+            reset();
+            let mut control = Control::default();
+            let error = capture(text, &AvroOpenBudget::default(), &mut control).unwrap_err();
+            assert!(is_key_refusal(&error), "{error}");
+            assert_eq!(control.before, 0);
+            assert_eq!(constructors(), 0);
+        }
+    }
+
+    #[test]
+    fn representation_key_strings_and_suffixes_still_reach_real_schema_capture() {
+        let text = r#"{"type":"long","rawName":"$serde_json::private::RawValue","numberName":"$serde_json::private::Number","$serde_json::private::RawValue_suffix":"{}","$serde_json::private::Number_suffix":"0"}"#;
+        reset();
+        let mut control = Control::default();
+        let nodes = capture(text, &AvroOpenBudget::default(), &mut control).unwrap();
+        assert_eq!(constructors(), 1);
+        assert_eq!(control.before, 1);
+        assert_eq!(nodes.len(), 1);
+        assert_eq!(nodes[0].kind, "long");
+        assert!(nodes[0].attributes.iter().any(
+            |(key, value)| key == "rawName" && value.contains("$serde_json::private::RawValue")
+        ));
+    }
+
+    #[test]
+    fn representation_key_comparison_keeps_legacy_original_string_checkpoint_cause() {
+        let text = r#"{"type":"long","note":"ordinary source value"}"#;
+        let mut baseline = Control::default();
+        capture(text, &AvroOpenBudget::default(), &mut baseline).unwrap();
+        for fail_at in 1..=baseline.calls {
+            let mut control = Control {
+                fail_at: Some(fail_at),
+                ..Control::default()
+            };
+            let error = capture(text, &AvroOpenBudget::default(), &mut control).unwrap_err();
+            assert_eq!(error, "original-ocf-key-policy-stop");
+            assert_eq!(control.calls, fail_at);
+        }
+    }
+
+    #[test]
+    fn representation_key_serde_reference_branches_do_not_select_schema_policy() {
+        let raw: Value =
+            serde_json::from_str(r#"{"$serde_json::private::RawValue":"{}"}"#).unwrap();
+        let number: Value =
+            serde_json::from_str(r#"{"$serde_json::private::Number":"0"}"#).unwrap();
+        let raw_enabled = raw == serde_json::json!({});
+        let number_enabled = number == serde_json::json!(0);
+        assert!(
+            raw_enabled
+                || raw
+                    .get("$serde_json::private::RawValue")
+                    .and_then(Value::as_str)
+                    == Some("{}")
+        );
+        assert!(
+            number_enabled
+                || number
+                    .get("$serde_json::private::Number")
+                    .and_then(Value::as_str)
+                    == Some("0")
+        );
+        eprintln!("reference serde RawValue branch enabled: {raw_enabled}");
+        eprintln!("reference serde Number branch enabled: {number_enabled}");
+    }
+
+    #[test]
+    fn representation_key_opaque_expansion_refuses_before_real_value_construction() {
+        let nested = format!("{}0{}", "[".repeat(30), "]".repeat(30));
+        let many = format!(
+            "[{}]",
+            std::iter::repeat_n("0", 1024).collect::<Vec<_>>().join(",")
+        );
+        let budget = AvroOpenBudget {
+            max_schema_nodes: 1,
+            max_schema_depth: 1,
+            ..AvroOpenBudget::default()
+        };
+        for inside in [nested, many] {
+            let text = format!(
+                r#"{{"type":"long","opaque":{{"$serde_json::private::RawValue":{}}}}}"#,
+                serde_json::to_string(&inside).unwrap()
+            );
+            reset();
+            let error = capture(&text, &budget, &mut Control::default()).unwrap_err();
+            assert!(is_key_refusal(&error));
+            assert_eq!(constructors(), 0);
+        }
+    }
+
+    #[test]
+    fn representation_key_observe_ordinary_work_and_checkpoint_trace() {
+        let text = r#"{"type":"long","note":"ordinary source value"}"#;
+        let mut control = Control::default();
+        capture(text, &AvroOpenBudget::default(), &mut control).unwrap();
+        eprintln!(
+            "ordinary OCF trace: work={} checkpoints={} before_schema={}",
+            control.stats.unwrap().work_steps,
+            control.calls,
+            control.before
+        );
     }
 }

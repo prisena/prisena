@@ -749,3 +749,34 @@ preserves the actual samples, compiler/input/artifact proof and comparison limit
 Warm Watching and both process-cold conditions qualified; both warm Recording
 attempts reported diagnostic loss and retain an unavailable A/B comparison.
 Native GUI acceptance remains separate and pending.
+
+## Caller-local Value-key verification
+
+PR #723 completes scoped automated and fresh native verification at source
+`2cd0093c5627d80d50a2da157a27274286298c31` on main `b52258ec`.
+Iceberg RED has two semantic failures/seven controls; GREEN has six actual serde
+cohorts, 23 tests each plus strict Clippy. OCF RED has four semantic failures/seven
+controls; GREEN has 15 test/strict configurations (12 legacy × nine tests,
+Complete null 38/native 41/all-features 41), zero ignored. Actual library artifacts identify flags.
+Three root and two consumer Complete builds pass fresh source-stamp, ordinary
+rebuild, exact fingerprint and unchanged accepting-cohort gates. Both consumer
+policies pass tests (null 5/native 6), strict Clippy and requested-Layout probes.
+Six reserved-key probe outputs report zero violations with existing last-Drop
+checks intact. The 68-byte message/204-byte growth source bound belongs to
+Header.errors; this is not an isolated String allocation trace or a Schema payment.
+Nine source/reader gates pass, including independent ArrowAvro 26 and Avro 20 tests.
+
+All 13 standard gates pass: workspace 1568 passed/0 failed/24 existing ignored across 65
+summaries, strict Clippy, complete 26-selection Worker matrix, Host/registration/
+wire/import/selection, Bun 2398 passed/0 failed, frontend build, marks, format and diff.
+The matrix finishes in 298.109 seconds without interruption. Three confined filters
+using the exact new Worker pass Parquet 7/Delta 1/Iceberg 2, all zero ignored;
+separate in-process operation conformance passes 1 test. The fresh
+151.255-second five-format app build and native refusal/recovery, Preview/SQL,
+retained-Run/source-FD/normal-Quit observations are separately source/binary bound.
+
+Base ordinary work increases Iceberg 278→318 and OCF 62→70; checkpoints stay56/12,
+Iceberg quotes 39424/45764 and OCF `before_schema=1` stay unchanged. No ordered-RED
+or full Read/Seek trace equality is inferred. The [verification record](research/value-key-guards-verification-20261024.md)
+retains all stage identities, original historical native bindings and explicit
+limits. Complete still excludes raw/AP; table-row/dependency migration remains separate.
