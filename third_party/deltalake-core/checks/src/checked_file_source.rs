@@ -953,3 +953,60 @@ fn adapt_batch(
 }
 
 mod tests;
+
+// Test-only facade over the EXISTING checked source and ActualHandoff. No copy
+// of capture, adaptation, stream, producer, Scope drain or Task binding logic.
+#[derive(Clone, Debug)]
+pub(crate) struct PreviewFscFixtureSource {
+    scope: Arc<Scope>,
+    handoff: Arc<ActualHandoff>,
+}
+impl PreviewFscFixtureSource {
+    pub(crate) fn new(
+        files: BTreeMap<String, Arc<[u8]>>,
+        actual: &Arc<TaskContext>,
+    ) -> Result<Self> {
+        Ok(Self {
+            scope: Scope::new(files)?,
+            handoff: ActualHandoff::new(actual),
+        })
+    }
+    pub(crate) fn source(
+        &self,
+        schema: TableSchema,
+        session: &dyn Session,
+    ) -> Result<Arc<dyn FileSource>> {
+        Ok(Arc::new(CheckedFileSource::with_handoff(
+            schema,
+            self.scope.clone(),
+            session,
+            Some(self.handoff.clone()),
+        )?))
+    }
+    pub(crate) fn validate_session(&self, actual: &dyn Session) -> Result<()> {
+        self.handoff.validate_session(actual)
+    }
+    pub(crate) fn validate_execution(&self, actual: &TaskContext) -> Result<()> {
+        self.scope.checkpoint()?;
+        self.handoff.validate(actual)
+    }
+    pub(crate) fn bind(&self, actual: &Arc<TaskContext>) -> Result<()> {
+        self.handoff.bind(actual)
+    }
+    pub(crate) fn checkpoint(&self) -> Result<()> {
+        self.scope.checkpoint()
+    }
+    pub(crate) async fn drain(&self) -> Result<()> {
+        self.scope.drain().await
+    }
+    pub(crate) fn binds(&self) -> usize {
+        self.handoff.binds.load(Ordering::Acquire)
+    }
+    pub(crate) fn all_openers_use(&self, actual: &Weak<TaskContext>) -> bool {
+        let values = self.handoff.opener_tasks.lock().unwrap();
+        !values.is_empty() && values.iter().all(|value| Weak::ptr_eq(value, actual))
+    }
+    pub(crate) fn task_is_not_retained_by_planning(&self) -> bool {
+        self.scope.execution.lock().unwrap().is_none()
+    }
+}

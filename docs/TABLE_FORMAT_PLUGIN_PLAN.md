@@ -1706,7 +1706,7 @@ or mark this goal complete while a required native gate remains outstanding.
   replaces an old registry identity; the other 659 and both Iceberg locals survive.
   Lock identity/edge review and selected compiled-unit qualification are
   recorded separately; fresh core and scoped paired/native compatibility pass.
-  Final review/publication are tracked in [#724](https://github.com/prisena/prisena/pull/724).
+  This slice merged in [#724](https://github.com/prisena/prisena/pull/724) as b761d52a.
 - The SDK adds pure `funded_source_declaration_bytes<F>()` and known two-backend
   Notify/Semaphore costs under original P. The existing planning getter stays
   unchanged. Original source inventory/manifests/licenses/patch, 15 core source
@@ -1722,8 +1722,8 @@ or mark this goal complete while a required native gate remains outstanding.
   modes and both format gates pass at46d4 using tested1.98.1; no actual1.95 run
   is claimed. The new same-source pair passes confined7/1/2 and in-process
   conformance1, real Parquet/ORC/Avro Preview/SQL/Plan/Profile, Delta/Iceberg
-  metadata, recovery and File/Run/normal-Quit lifecycle checks. Final review/
-  publication are tracked in [#724](https://github.com/prisena/prisena/pull/724); exact GUI limits are
+  metadata, recovery and File/Run/normal-Quit lifecycle checks. This slice
+  merged in [#724](https://github.com/prisena/prisena/pull/724) as b761d52a; exact GUI limits are
   in the verification record.
 - Current metadata code does not invoke the provider. All six production local
   profiles stay None; Delta remains Open+MetadataPreview. Row/Some-profile,
@@ -1732,4 +1732,34 @@ or mark this goal complete while a required native gate remains outstanding.
 - The [verification record](research/delta-provider-dependency-adoption-verification-20261024.md)
   preserves initial failures/repairs, split-source standard results, component
   limits, core public Layout gate=false/kernel Scalar alignment16, the new pair
-  and scoped GUI results, with final review/publication tracked in [#724](https://github.com/prisena/prisena/pull/724).
+  and scoped GUI results, with the slice merged in [#724](https://github.com/prisena/prisena/pull/724) as b761d52a.
+
+### P4 prerequisite — fixed Preview Limit source components (scoped verification recorded)
+
+- On merged #724 main b761d52a, the named source quote now takes actual offset:
+  offset 0 requires 2 FSC/Exec/OnceLock and 1 source Properties; positive offset
+  requires 4/4/4/2 because the pinned rule recursively visits its rewritten child.
+- The first actual 6/1 RED and independent source diagnosis remain preserved;
+  the repair changes the quote and original-q admission, not just an assertion.
+  Focused-02 passes 7 tests, zero failed/ignored; fresh core default 43/checked 89,
+  both strict modes, source/cohort/format/diff pass on their frozen WIP source.
+- Original 96 MiB fixture/Frame/payload/Weak assertions, global kernel Scalar <=8
+  refusal and multipart 213 lines remain. Source provenance is a separate caller
+  obligation; these finite parts do not buy queue/W/framer/errors or total budget.
+- The ten root/application gates pass across explicitly bound sources: original
+  workspace 1,569 passed/24 existing ignored and strict, then eight fresh gates
+  including the full 26-selection Worker matrix/strict. A legal submit/fault test
+  race and its later identity-conversion lint failure remain recorded alongside
+  the single-function test repair; production and source quote inputs stay equal.
+- The clean 48d7 source-bound pair passes actual confined 7/1/2 and separate
+  in-process conformance 1, scoped Avro/ORC/Parquet Preview/SQL/retained Plan/Profile,
+  raw-key refusal/recovery, ORC revision recovery, Delta/Iceberg metadata and
+  bounded byte-prefix checks, File/Run source-FD release and normal Quit. The
+  release Worker is freshly compiled and byte-equal to #724; this does not prove
+  invocation of the new source quote or activate rows. The proof records this
+  run's exact limits and the cases not repeated.
+- Final-head independent review/publication remain pending. Production profiles
+  stay None and Delta stays metadata-only; local Preview/SQL and the wider
+  Delta/Iceberg migration remain required.
+- [Source proof](research/delta-preview-limit-source-proof-20261025.md) binds
+  the first failure, offset repair, actual traces, source policy and remaining gates.

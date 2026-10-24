@@ -409,8 +409,10 @@ manifests, toolchain, declarations and both approved ADR files stay unchanged.
 The actual release SDK dep-info excludes that test file, as its module is
 explicitly `cfg(test)`. The final source-projection record binds this precise
 exception without relabelling any earlier execution. Exact-head independent
-Standards and Spec review precede merge and are tracked with publication in
-[#724](https://github.com/prisena/prisena/pull/724). Native table-row admission and
+Standards and Spec review and publication completed with
+[#724](https://github.com/prisena/prisena/pull/724), squash merged as
+`b761d52ab4ca3cbb3630a7b16838f4b04c4e01f4`. That publication does not relabel
+the earlier command/native/review source identities above. Native table-row admission and
 the broader migration remain unfinished; component quotas, legal Complete
 cohorts and current-capability native acceptance grant none of those row
 capabilities.

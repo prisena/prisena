@@ -1644,3 +1644,7 @@ async fn bounded_leaf_remove_then_same_path_readd_and_evolution_match_official_f
 #[cfg(feature = "checked-data")]
 #[path = "metadata_control_layout_tests.rs"]
 mod control_layout_tests;
+
+#[cfg(feature = "checked-data")]
+#[path = "preview_fsc_clone_tests.rs"]
+mod preview_fsc_clone_tests;

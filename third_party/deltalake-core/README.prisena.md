@@ -17,8 +17,10 @@ now authorize the native Delta dependency on exact core 1.1.2, defaults false,
 datafusion/rustls, through the root Cargo patch. The controlled root graph and
 SDK changes are implemented; current metadata code does not invoke this provider.
 [BUILD](../../docs/BUILD.md) owns the Rust floor/lock and verification bindings.
-Original vendor manifests/licenses, complete inventory, exact patch, 15 public
-core sources and the complete 213-line public multipart regression are preserved.
+Original vendor manifests/licenses and archive identity remain unchanged. The
+complete inventory keeps 4,036 published+6 added files and the 16-patched/6-added
+surface; the new source component below updates only two ADDED checked hashes
+and the complete patch. The 213-line public multipart regression is preserved.
 The independent checks workspace stays separate and its gates remain required.
 The [verification record](../../docs/research/delta-provider-dependency-adoption-verification-20261024.md)
 binds repaired SDK backends, the split-source standard suite, Snapshot/OCF/reader
@@ -27,11 +29,38 @@ default43/checked-data82 tests, both strict modes and both format gates, using
 actual +1.98.1 and ordinary debug-info2 harness units. Its lock and source stay
 unchanged; this is not a test on the declared minimum1.95. The public Layout
 gate remains false with kernel Scalar alignment16. A new46d4 paired app passes
-confined and scoped existing-caller/table-metadata GUI compatibility; final
-review/publication are tracked in [#724](https://github.com/prisena/prisena/pull/724).
+confined and scoped existing-caller/table-metadata GUI compatibility. That slice
+merged in [#724](https://github.com/prisena/prisena/pull/724) as b761d52a; its original test/native sources remain separate.
 These finite source/native results grant no
 total constructor/P/W, native Some profile or row admission. Six production local profiles
 stay None; Delta remains Open+MetadataPreview, with no new row/remote authority.
+
+## Fixed Preview Limit source components
+
+The [new source proof](../../docs/research/delta-preview-limit-source-proof-20261025.md)
+records the first real positive-offset underquote and its repair. The pure
+`preview_limit_source_components(offset)` returns named FSC/Exec/OnceLock/
+source-Properties counts 2/2/2/1 for zero offset and 4/4/4/2 for positive offset,
+for one qualified official inner source and one default LimitPushdown application
+with positive fetch. It is not arbitrary-FSC/source-origin or window admission.
+`fsc_clone_bytes()` and sibling outer/inner controls remain partial source parts;
+queue/stream/W/framer/error/whole-native budget and row activation are separate.
+
+The repaired focused 7 and current independent default 43/checked 89 tests, both
+strict/source/cohort/format/diff gates pass at their exact recorded source snapshots.
+The public kernel Scalar <=8/global-gate refusal and multipart 213 regression are
+unchanged. Only two existing ADDED inventory checked hashes and the complete
+archive-derived patch change; original manifests/licenses/locks/policy stay exact.
+Ten root/application gates pass with explicit split-source bindings: the original
+workspace tests/strict and eight fresh gates including the full 26-selection
+Worker matrix/strict after a single-function fatal-account test repair and lint
+fix. That cfg-test file is outside the earlier actual workspace/core units;
+production/FSC/lock inputs are unchanged. Both initial Worker failures remain in
+the proof. The clean 48d7 pair passes confined 7/1/2 and separate in-process
+conformance 1, scoped five-format existing-caller/table-metadata GUI compatibility,
+retained Runs, source-FD release and normal Quit. Current release core/Worker are
+compiled; Worker bytes equal #724. This proves compatibility, not invocation of
+this getter or native row admission. Final-head review/publication remain pending.
 
 The historical sections below retain their original source-bound excluded-stage
 claims and results; their application-exclusion statements describe those stages.
