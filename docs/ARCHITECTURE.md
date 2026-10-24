@@ -1513,8 +1513,11 @@ data-file, deletion-vector/CDF payload or row provider is admitted here.
 
 An internal gated strict active-data strategy
 ([ADR-0205](decisions/0205-bind-gated-delta-active-data-source-closure-at-open.md))
-is in implementation verification. The current factory keeps metadata-only
-behavior; strict test-support exercises the same Open path. Pure candidate
+has strict in-process source verification and separate normal-factory native
+regression at `fa33a003`, including File/Run release and normal Quit, recorded in
+the [scoped acceptance](research/delta-held-data-native-acceptance-20261024.md).
+The current factory keeps metadata-only behavior; strict test-support exercises
+the same Open path. Pure candidate
 classification precedes active Add descriptor binding in the existing joint
 128/133 profile. Original paid/audited shallow recipe/Add IDs live in the same
 covered Session, and required data witnesses join the strict source revision.

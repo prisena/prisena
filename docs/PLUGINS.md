@@ -133,8 +133,11 @@ No permanent Open Job context/deadline is retained. Retained projections do
 no I/O; later source operations must use their own Job runtime and verify the
 frozen required members. These input facilities alone do not admit row scans.
 
-The gated active-data source strategy is being verified under
+The gated active-data source strategy implements proposed
 [ADR-0205](decisions/0205-bind-gated-delta-active-data-source-closure-at-open.md).
+The [scoped acceptance](research/delta-held-data-native-acceptance-20261024.md)
+records strict in-process source tests separately from normal-factory native
+metadata regression and completed File/Run release/normal Quit at `fa33a003`.
 The existing generated factory remains metadata-only. An explicit native
 `test-support` factory exercises the same Open body in strict candidate mode
 through submitted TableRoot Jobs; it is not a WebView option or row Function.

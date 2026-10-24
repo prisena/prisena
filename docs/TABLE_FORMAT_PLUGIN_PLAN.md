@@ -1090,7 +1090,7 @@ or mark this goal complete while a required native gate remains outstanding.
   complete metadata/DV/provider admission, Delta rows, Iceberg and P7/P8 remain.
 
 
-### P4d-3b — gated Delta active-data source closure (in verification)
+### P4d-3b — gated Delta active-data source closure (scoped verification complete)
 
 - Begin from verified merged #714 `b6f56ed8`. One metadata Open body gains an
   internal strict NoDV source-candidate policy. Existing generated factory and
@@ -1108,9 +1108,19 @@ or mark this goal complete while a required native gate remains outstanding.
   spelling alone permits case/hardlink aliases of metadata as data. The source
   fix adds pre-open reserved-directory case checks plus held metadata/hint
   device/inode separation; data/data hardlinks are not deduplicated. Seven real
-  submitted regression cases supplement the original16 tests. Genuine RED,
-  compiled/feature/strict/full gates, formal review and fresh native regression
-  remain required; no unexecuted source test is recorded as passing.
+  submitted role-alias cases supplement earlier coverage. The unchanged tests
+  produce genuine pre-fix RED (6 fail/12 pass) and then all18 pass after exact
+  restoration. Fixed `fa33a003` focused/feature/strict/full gates pass, including
+  workspace1,518/24 existing ignored, frontend2,395 and the full22 Worker matrix.
+- [The scoped acceptance](research/delta-held-data-native-acceptance-20261024.md)
+  binds the exact `fa33a003` source and unchanged Host/Worker pair. Normal native
+  ORC/Avro/Parquet workflows, cancel/recovery, Delta checkpoint Bytes and
+  malformed-latest refusal/recovery pass. After all four Files close, six Runs
+  remain and Run6 retains6,000/Profile255; the same five PIDs' fixture source-FDs
+  change [0,1,1,1,4] to [0,1,1,1,0], then all0 after Run close. Normal Quit and
+  independent ps/lsof inventory confirm process reaping. All8 input hashes and
+  both binary hashes remain unchanged. Final publication review and alignment
+  with later main changes remain separate gates; this is no native row claim.
 - Strict factory tests are in-process. Prior confined member-open mechanism
   and normal spawned/native metadata regression are separate; actual strict
   confined row composition is a later activation gate. Complete provider/

@@ -264,3 +264,7 @@ source binding are owned by
 and the [table ledger](../../docs/TABLE_FORMAT_PLUGIN_PLAN.md). Current native
 Open remains metadata-only; strict production code is exercised only by the
 explicit test-support factory until actual row activation passes its gates.
+[Scoped verification at fa33a003](../../docs/research/delta-held-data-native-acceptance-20261024.md)
+records those in-process source tests and the separate normal metadata binary's
+native regression, retained Runs, source-FD release and normal Quit. This grants
+no Delta Preview/SQL or actual strict confined/native row acceptance.
