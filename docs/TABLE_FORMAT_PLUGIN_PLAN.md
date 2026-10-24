@@ -1785,9 +1785,15 @@ or mark this goal complete while a required native gate remains outstanding.
   All ten automated checks pass at the same frozen source, including workspace
   1,569/strict and the complete 26-selection Worker matrix/strict. The first
   matrix disk-guard interruption is retained; cache cleanup changes no source,
-  lock, compiler flag or profile. Fresh pair/native and final review/publication
-  remain pending. Production remains None/metadata-only; all nine logical Required
-  families and complete-quote Err remain, with no actual Delta provider fixture,
-  complete P/W, Some or Rows acceptance.
+  lock, compiler flag or profile.
+- The clean 0c302 current pair passes confined 7/1/2 and separate in-process
+  conformance 1, scoped five-format existing-caller/table-metadata GUI compatibility,
+  retained Results/Plan/Profile, source FDs 10→4→0 on the same six live processes
+  and normal Quit. All 12 post-GUI guards pass; the complete eighth pair is
+  preserved. Exact source/byte-prefix/lifecycle limits are in the proof.
+- Final code-head review/publication remain pending. Production remains
+  None/metadata-only; all nine logical Required families and complete-quote Err
+  remain, with no actual Delta provider fixture, whole P/W, Some, getter-invocation
+  or Rows acceptance. Native compatibility does not complete the migration.
 - [Source and result bindings](research/delta-logical-origin-components-20261025.md)
   keep each actual stage separate; this is an unfinished local read-only migration.

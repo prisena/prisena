@@ -4,8 +4,12 @@ This slice starts from merged #725 `1069d1837028bcfb24f79877539c9d0cd0a66a75`.
 The automated commands executed eight changed Rust paths as WIP on that base;
 HEAD alone did not identify those bytes. The frozen complete source snapshot is
 `693b23548d2762d9c57b08e8637349fca44a17e00e13ef10e252c84823d29983`.
-All ten automated checks pass at that same source. A fresh paired/native run
-and final-head review/publication remain pending. Earlier #725 results remain bound to their original sources.
+All ten automated checks pass at that same source. The clean build/native commit
+`0c302e80bce9f981bdd6f5d00a31365164caabb5` retains those eight Rust paths exactly;
+its source projection changes only four existing documents and adds this proof.
+Fresh paired/native compatibility is now recorded below at 0c302. Final code-head
+review/publication remain pending; the earlier automated and #725 executions keep
+their original source identities.
 
 ## Implemented interface and limits
 
@@ -99,8 +103,8 @@ eight `standard-02` commands. Their exact source snapshot is the same 693b2354
 identity above; this is not a source-changing retry. Every completed command's
 source/input/pair guard is true. Both raw attempts and the combined record remain.
 Unchanged frontend Bun/marks and independent reader source harnesses are not
-presented as rerun; native build's normal frontend hook and scoped compatibility
-remain their separate later executions.
+presented as rerun. The native build below executes its normal frontend hook;
+its compatibility scope and source identity remain separate from these commands.
 
 | Command | Seconds | Result |
 | --- | ---: | --- |
@@ -114,6 +118,60 @@ remain their separate later executions.
 | `frontend-selection` | 33.235 | Pass |
 | `workspace-format` | 2.026 | Pass |
 | `diff` | 1.014 | Pass |
+
+## Scoped current native compatibility — 0c302
+
+The ordinary debug-Host/release-Worker app build passes in 201.170s using pinned
+1.98.1, the unchanged five-format/Query/Generate/test-control selection and root
+lock. Logs compile current SDK/plugins/Worker and Host and pass the normal frontend
+build. This is current-pair compatibility, not native invocation of the new
+current-origin getter, complete allocation/source authority or Rows activation.
+
+| Current pair | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Host | 101,525,608 | `edf989cd15b0451d0ff8895123a99d49ffa85f2e42ff76fa226c8ada57298834` |
+| Worker | 169,836,256 | `9ef144d2a702058b6eb0e4052e1fb3e24e2d8b917d29aadd0a9af716f56c6786` |
+
+Three actual confined Worker filters pass Parquet 7/Delta 1/Iceberg 2; separate
+in-process conformance passes 1, all zero failed/ignored. The final independent
+native-facts audit reports zero findings and freezes 168 raw files
+(145 AX/20 JSON/one screenshot/one original-bytes file/one build log), not 168 GUI
+actions. Its current scope is:
+
+| Format | Actual observations |
+| --- | --- |
+| Avro | Raw-key refusal at schema byte 1098 and source FD 0, then same-Worker recovery. After Read rows, actual Preview 3×15; Run1 count/sum 3/6, Plan 4 phases, Profile 214 observations/6 distinct operators. |
+| ORC | Preview 1..4; Run2 gives 4/10 with Plan 4/Profile 214/6. Append NUL114→115 B on the same inode: Run3 sourceChanged(revision). Restore original 114 B/hash with new mtime; OpenLatest changes f264f28b2236c061→9cdcf66a6d976376 and Run4 recovers 4/10. The old pending_restore=true and separate pending_restore=false restoration records remain. |
+| Parquet | Preview label 0–49 of 6,000, retaining 13/13 columns; Run5 COUNT 6,000, Plan 4/Profile 255/6. No claim that all 50 virtualized rows are visible or that 13 displayed columns equal 15 primitive leaves. |
+| Delta | Version 9/base 8/actions 8/members 2. AX reconstructs two 16-byte sidecar slices at offsets 0 and 16,384 exactly matching original bytes. A retained screenshot supplements those limited slices; no whole-hex claim. |
+| Iceberg | Raw-key refusal at JSON byte 1208 and source FD 0; explicit recovery selects metadata/00003.controls.metadata.json, with 99999 only offered. Snapshot 9007199254740993 stays exact. Raw0 UTF-8 verifies 512 original source bytes; Raw8192 labelled hex verifies 512 hex characters/256 source bytes, only visible prefixes. |
+
+Six Files close individually while five Runs remain. Retained Run1/2/5 Results
+stay 3/6, 4/10, 6,000; Plan 4 and Profiles 214/6, 214/6, 255/6 reopen after File closure.
+Distinct profile operator IDs are 0..5, excluding the repeated selected label.
+The same six processes remain alive through source release:
+
+| Stage; order Host 35501/Avro 35598/ORC 35778/Parquet 35871/Delta 35998/Iceberg 36055 | Source FDs | Total |
+| --- | --- | ---: |
+| Before File closure | 0/1/2/1/4/2 | 10 |
+| Files closed, five Runs retained | 0/1/2/1/0/0 | 4 |
+| All five Runs closed | 0/0/0/0/0/0 | 0 |
+
+Normal Cmd-Q preserves its immediate running transition. Later all six prior PIDs
+are absent, process inventory is empty and settled apps=[]/noneRunning=true.
+Independent read-only process inspection at 21:52:31UTC also finds no matching
+process, without a signal, UI control or relaunch. The audit retains early
+no-effect GoTo/search attempts and a dismissed Window menu; successful later
+captures establish the stated scope.
+
+All 7,487 source content/mode/link entries, selection and 17 restored original
+inputs remain equal; seven historical pairs and the complete preserved eighth
+pair independently rehash. All 12 post-GUI guards pass, including restored ORC
+bytes/new mtime and normal process exit. This run does not repeat number-key,
+DELETE, held/cancel, theme or minimum-window checks, and establishes no RSS,
+actual Job account-zero, whole P/W, Some/native rows or full-goal acceptance.
+Final code-head Standards/Spec review and publication remain pending. No app
+relaunch or new native acceptance follows from this documentation update.
 
 Raw machine-local records remain under `/tmp/prisena-delta-logical-main725/`.
 
@@ -138,3 +196,11 @@ Raw machine-local records remain under `/tmp/prisena-delta-logical-main725/`.
 | `pre-standards-wip.json` | `379a815e281d9a5b2ec615084777cf187d6fafd083570527c7d9cb4757d20cc6` |
 | `pre-spec-wip.md` | `fff940a09460e701835c7d9d7c212a944509b7558e26db47ff0a77e224b99125` |
 | `pre-spec-wip.json` | `52342c3fd6b18dac79d122f80c829c5da2d066099b0a37b35e37472f8fd00e87` |
+| `initial-commit-source-projection.json` | `60f94e8ecaa99883948c358a3fafb19a02d0e4082c0eb312dafa740d090058c9` |
+| `native/build.json` | `f08d97d1ebe9a0968d23563a4cae74176c93eba2bccc0cbd39254fa82ac18b4d` |
+| `paired-01/RESULTS.json` | `4601fd8e1bc6595a28cc7d70fee89e3163c46ac2344943aa9e5739900a805a64` |
+| `native/gui-facts-final.md` | `2cd10298fa83324d653cf650d2c615be170736f388263cc7f76c0ab43b2f5d57` |
+| `native/gui-facts-final.json` | `01d021fb09da4dce9bbbcbd0c0e1fe00ebeb627aa15923eb0d827cc01f54f897` |
+| `native/POST-GUI-GUARDS.json` | `41b594eef46b44e40fc79b04481a0d3d057ae457bd3df9f90ec06b5a78a894f1` |
+| `native-process-independent-0c302.json` | `02d32c2671211c7bf2c0771fb911aba8bf9abfc9a88fe352d8ab824bce6744eb` |
+| `preserved-0c302-pair.json` | `e9cf92d582b697fd8e717f8152126157f5f25b35561254cd00f618974dbe612d` |

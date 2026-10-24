@@ -10,7 +10,9 @@ interfaces are still experimental.
   Add test-only ordinary logical source components, correct small-schema merge
   qualifier growth and retain both real REDs. The current Snapshot/logical/origin
   parent passes 30 tests; ten automated gates, including the full Worker
-  matrix/strict, pass at the same frozen source. Fresh native and final gates
+  matrix/strict, pass at the same frozen source. The clean 0c302 pair passes actual
+  confined 7/1/2 and separate in-process conformance 1, scoped five-format GUI,
+  retained Runs, source-FD release and normal Quit. Final-head review/publication
   remain pending. Production stays None/metadata-only; complete budgets and rows remain
   unfinished. [Scoped proof](docs/research/delta-logical-origin-components-20261025.md).
 
