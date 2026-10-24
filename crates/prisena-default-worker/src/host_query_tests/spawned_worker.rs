@@ -1005,6 +1005,7 @@ fn spawned_worker_loss_does_not_poison_subsequent_capture_generations() {
     assert_eq!(unsafe { libc::kill(pid, libc::SIGKILL) }, 0);
     let failed = wait_for_entry(hosted.spawned(), |entry| {
         entry.status == WorkerAvailabilityStatusV1::Failed
+            && entry.recovery == WorkerRecoveryStateV1::Retryable
     });
     assert!(!endpoint.counters().open);
     let loss = finish(&recorder, first);
