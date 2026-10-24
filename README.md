@@ -156,8 +156,9 @@ intermediate delivery; full read-only Iceberg support remains unfinished.
 - macOS 26 or newer, with Xcode 26.4 or newer selected by `xcode-select`;
 - Bun 1.4.2, pinned in `package.json`; the native launcher downloads a
   project-local copy when Bun is absent or a different version is active;
-- Rust and Cargo installed through `rustup`, which prepares the pinned
-  `rust-toolchain.toml` version (1.98.1) on first launch;
+- Rust and Cargo installed through `rustup`; whole-app builds require Rust
+  1.95 or newer, with tested `rust-toolchain.toml` version 1.98.1 prepared on
+  first launch (see [build prerequisites](docs/BUILD.md));
 - Protobuf compiler (`protoc`) compatible with the checked Worker descriptor
   set: 33.4 is the reference version and 36.2 is also verified;
 - dependency registry access on the first build, or a populated local cache.

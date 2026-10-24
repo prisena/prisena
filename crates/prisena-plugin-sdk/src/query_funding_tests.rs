@@ -324,8 +324,19 @@ fn actual_sdk_owner_layouts_fit_the_prepaid_controls_beyond_framework_registrati
     // name/registration/SDK owner source terms, not an unexplained margin.
     let pool = new_pool(16 * 1024);
     let current = context(&pool);
+    let (quoted, quote_measure) =
+        crate::funding_test_alloc::measure(|| QueryPlanningOwner::control_bytes().unwrap());
+    assert_eq!(
+        quote_measure.calls, 0,
+        "the owner quote precedes constructors"
+    );
     let (planning, measured) =
         crate::funding_test_alloc::measure(|| QueryPlanningOwner::admit(&current, 4096).unwrap());
+    assert_eq!(
+        quoted,
+        planning.logical_live(),
+        "actual initial subdivision equals its pure quote"
+    );
     assert!(measured.calls > 0);
     assert!(
         measured.peak <= p_controls(),

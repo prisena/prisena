@@ -8,9 +8,35 @@ is no staging tree, inventory, package manifest, receipt or artifact hashing.
 
 The tested tools are Bun 1.4.2 (`package.json`) and Rust 1.98.1
 (`rust-toolchain.toml`). The root manifest and lockfile select published
-DataFusion 55.1.0 with Arrow/Parquet 59.3.0; the engine requires Rust 1.94.
+DataFusion 55.1.0 with Arrow/Parquet 59.3.0. Whole-app builds and ten affected
+engine-dependent packages require Rust 1.95: default Worker, Parquet leaf,
+plugin SDK, Query and all six native plugin crates. Unaffected leaf/Host
+packages retain their declared floors; checks use the pinned 1.98.1 toolchain.
 Arrow/Parquet 60 is a separate, incompatible engine migration. See
-[ADR-0161](decisions/0161-upgrade-the-published-engine-and-toolchains.md).
+[ADR-0161](decisions/0161-upgrade-the-published-engine-and-toolchains.md) and
+[ADR-0209](decisions/0209-adopt-inventoried-delta-provider-for-local-nodv-rows.md).
+
+### Delta dependency/SDK selection — verification pending
+
+The native Delta manifest selects workspace `deltalake-core =1.1.2`, defaults
+false, explicit datafusion/rustls, through one root crates.io patch to the
+complete inventoried `third_party/deltalake-core`. Its original manifests,
+licenses, source inventory and exact patch remain unchanged. Current Delta
+metadata code does not invoke the provider. DataFusion 55.1/Arrow 59.3,
+object_store 0.13.2 and credential/ORC/Avro source policies remain pinned.
+
+Controlled resolution from the 693-package a42 lock produced 751 packages:
+717 registry identities, 33 local and 1 Git. The current lock SHA-256 is
+`2773662fe18c27a290b39abe7ff818d8778d4ba5333048079c39e6cb7ce7c3e1`.
+[ADR-0211](decisions/0211-permit-upstream-delta-allocator-pin-exception.md)
+permits only old alloc-stdlib 0.2.4→exact 0.2.2; the other 659 registry identities
+and both local Iceberg records are preserved. Package identity is separate
+from edge/compiled-feature qualification; the full edge/feature audit and
+actual SDK backend/allocator, allowed Complete, full-suite and new native gates
+remain pending. Upstream TLS/cloud edges grant no new remote/source authority.
+Earlier #719/#721/#722/#723 artifacts and native results retain their own sources.
+The [verification record](research/delta-provider-dependency-adoption-verification-20261024.md)
+separates actual initial results from pending publication gates.
 
 ## Commands
 

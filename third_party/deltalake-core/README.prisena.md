@@ -1,15 +1,31 @@
 # Delta provider read-context source
 
 This is an inventoried copy of the complete published deltalake-core 1.1.2
-archive. Only the independent checks/ workspace selects its read-context patch.
+archive. The independent checks/ workspace preserves its finite source proofs.
 [ADR-0194](../../docs/decisions/0194-inventory-delta-provider-read-context-source.md)
 records its original source policy;
 [ADR-0195](../../docs/decisions/0195-admit-owned-checked-data-handoff.md)
 adds the excluded custom FileSource and owned-buffer handoff.
 [ADR-0207](../../docs/decisions/0207-import-reconciled-delta-seed-through-official-core.md)
-adds a process-only typed reconciled-seed import and NoStats policy. The source
-is excluded from the application workspace and changes neither the root
-Cargo.toml/Cargo.lock nor Delta's current metadata-only plugin capabilities.
+adds a process-only typed reconciled-seed import and NoStats policy.
+
+## Current application selection — verification pending
+
+[ADR-0209](../../docs/decisions/0209-adopt-inventoried-delta-provider-for-local-nodv-rows.md)
+and [ADR-0211](../../docs/decisions/0211-permit-upstream-delta-allocator-pin-exception.md)
+now authorize the native Delta dependency on exact core 1.1.2, defaults false,
+datafusion/rustls, through the root Cargo patch. The controlled root graph and
+SDK changes are implemented; current metadata code does not invoke this provider.
+[BUILD](../../docs/BUILD.md) owns the current Rust floor/lock and pending gates.
+Original vendor manifests/licenses, complete inventory, exact patch, 15 public
+core sources and the complete 213-line public multipart regression are preserved.
+The independent checks workspace stays separate and its gates remain required.
+Actual new application features/backend Layouts, allowed Complete selections,
+full checks and native regression remain pending. Six production local profiles
+stay None; Delta remains Open+MetadataPreview, with no new row/remote authority.
+
+The historical sections below retain their original source-bound excluded-stage
+claims and results; their application-exclusion statements describe those stages.
 
 ## Historical B1 main-based verification
 

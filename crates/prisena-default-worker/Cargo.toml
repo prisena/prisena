@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Prisena's one first-party Format Worker binary; each selected plugin is a Cargo feature"
 authors = ["Prisena contributors"]
 edition = "2024"
-rust-version = "1.94"
+rust-version = "1.95"
 publish = false
 
 [features]

@@ -359,12 +359,13 @@ impl QueryTableReads {
     /// Selected source/control storage only; excludes existing engine/bootstrap.
     pub fn control_bytes() -> Result<usize, TableReadError> {
         platform()?;
-        if std::mem::size_of::<Notify>() != 40 {
-            return Err(TableReadError::refused(TableReadRefusal::Platform));
-        }
-        // Account + both Tokio1.53.1 Notify internal std Mutexes; initialize
-        // serially before Arc publication, exactly as the funded SourceDrain.
-        checked_add(arc_layout::<Shared>()?, 3 * NATIVE_MUTEX_BYTES)
+        // Account's native std lock plus both selected Tokio1.53.1 Notify
+        // lock owners; initialize serially before Arc publication, as Drain.
+        let notify_native = crate::query_funding_driver::notify_native_bytes()?;
+        checked_add(
+            arc_layout::<Shared>()?,
+            NATIVE_MUTEX_BYTES + 2 * notify_native,
+        )
     }
     /// Full overlapping callback source buffer/owner and one original error.
     /// A returned error can retain this error grant beyond the read/stream.

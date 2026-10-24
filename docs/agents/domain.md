@@ -95,7 +95,10 @@ Archived numbers stay reserved. ADR-0205 records the gated source-closure
 proposal in this checkout; ADR-0206 records the proposed optional actual LiveRead context contract.
 Component tests and native existing-caller compatibility while production hooks
 remain None do not accept a Some production profile, complete native budget or
-row admission. The owner approved ADR-0209's native Delta dependency/SDK
-policy on 2026-10-24; application adoption and validation remain separate.
+row admission. The owner accepted [ADR-0209](../decisions/0209-adopt-inventoried-delta-provider-for-local-nodv-rows.md)
+and [ADR-0211](../decisions/0211-permit-upstream-delta-allocator-pin-exception.md)
+on 2026-10-24 for dependency/SDK/floor policy and its single allocator exception.
+Their bodies stay verbatim; implemented selection, verified application adoption
+and native row admission remain distinct.
 ADR-0207 and ADR-0208 are accepted finite excluded source contracts; the next
 unreserved ID is ADR-0210. These statuses add no current row capability.

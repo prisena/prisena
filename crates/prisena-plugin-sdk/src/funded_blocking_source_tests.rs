@@ -60,11 +60,14 @@ fn exact_p_declaration_budget_accepts_and_one_less_refuses_before_native_initial
     type EmptyFactory = fn(usize, ScanCheckpoint, QueryWorkingOwner) -> Result<BlockingBatches>;
     let (pool, current) = context(64 * 1024);
     let probe = QueryPlanningOwner::admit(&current.task_ctx(), 32 * 1024).unwrap();
-    let required = probe.logical_live()
-        + arc_layout::<DrainState>().unwrap()
-        + 3 * 64
-        + arc_layout::<BlockingPartition>().unwrap()
-        + arc_layout::<FundedFactory<EmptyFactory>>().unwrap();
+    let (declaration, measured) = crate::funding_test_alloc::measure(|| {
+        funded_source_declaration_bytes::<EmptyFactory>().unwrap()
+    });
+    assert_eq!(
+        measured.calls, 0,
+        "the prior declaration quote constructs nothing"
+    );
+    let required = probe.logical_live() + declaration;
     drop(probe);
     assert_eq!(pool.reserved(), 0);
     for p in [required - 1, required] {
@@ -258,9 +261,10 @@ fn unpublished_channel_initialization_pays_exactly_two_native_boxes_and_later_lo
     let (sender, receiver) = mpsc::channel::<Result<RecordBatch>>(1);
     let ((), stats) =
         crate::funding_test_alloc::measure(|| initialize_funded_channel(&sender).unwrap());
-    assert_eq!(stats.calls, 2, "{stats:?}");
-    assert_eq!(stats.requested, 128, "{stats:?}");
-    assert_eq!(stats.live, 128);
+    let native = 2 * crate::query_funding_driver::notify_native_bytes().unwrap();
+    assert_eq!(stats.calls, native / 64, "{stats:?}");
+    assert_eq!(stats.requested, native, "{stats:?}");
+    assert_eq!(stats.live, native);
     let ((), again) =
         crate::funding_test_alloc::measure(|| initialize_funded_channel(&sender).unwrap());
     assert_eq!(again.calls, 0, "{again:?}");

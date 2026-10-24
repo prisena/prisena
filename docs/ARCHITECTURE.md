@@ -19,6 +19,18 @@ alternative execution path.
 
 ## Composition and ownership
 
+Native Delta now selects exact inventoried deltalake-core 1.1.2, defaults false,
+explicit datafusion/rustls, through the root patch under ADR-0209/0211. Whole-app
+and ten affected engine-dependent packages require Rust 1.95, tested 1.98.1;
+[BUILD](BUILD.md) owns prerequisites, lock identity and pending validation.
+The metadata adapter does not invoke the provider. All six production local
+profiles remain None and Delta remains Open+MetadataPreview only.
+The SDK adds a pure source-declaration quote and admits only its two known
+Notify/Semaphore native-lock Layout branches; original P/W ownership and unknown-
+shape refusal remain. [PLUGINS](PLUGINS.md) owns that contract. Actual compiled
+backend/allocator, Complete and new native verification remain pending.
+Registration, wire, default-product selection and source/network permissions stay unchanged.
+
 ```mermaid
 flowchart TB
   Manifests["plugins/formats/*/plugin.json"] --> Generator["scripts/format-plugins.ts"]

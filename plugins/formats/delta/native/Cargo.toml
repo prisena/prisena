@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Bounded local Delta metadata through the generic Inspection Document"
 authors = ["Prisena contributors"]
 edition = "2024"
-rust-version = "1.94"
+rust-version = "1.95"
 publish = false
 
 [features]
@@ -12,6 +12,7 @@ publish = false
 test-support = []
 
 [dependencies]
+deltalake-core.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 prisena-capture = { path = "../../../../crates/prisena-capture" }
 prisena-delta = { path = "../../../../crates/prisena-delta", features = ["checkpoints"] }

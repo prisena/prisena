@@ -228,8 +228,9 @@ impl SourceDrain {
             _funding: Some(permit),
         };
         // Rust1.98.1 macOS64 std Mutex requests one native64B Box on first
-        // lock. Locked Tokio1.53.1 (no parking_lot) Notify contains another
-        // std Mutex each. All three are prepaid, initialized before publication.
+        // lock. Locked Tokio1.53.1 Notify uses either std Mutex or inline
+        // parking_lot RawMutex. The actual selected Layout is prepaid and
+        // initialized serially before publication under both graphs.
         drop(state.active.lock().map_err(|_| drain_invariant())?);
         state.closing.notify_waiters();
         state.drained.notify_waiters();
@@ -466,6 +467,29 @@ where
     }
     funded_source(schema, working_bytes, planning, Some(activity), factory)
 }
+/// Prior selected Layout for one funded declaration. F is the exact factory
+/// capture type. This pure function never constructs/invokes a factory.
+pub fn funded_source_declaration_bytes<F>() -> Result<usize> {
+    let native = super::query_funding_driver::notify_native_bytes()
+        .map_err(FundingError::execution_error)?;
+    let drain = arc_layout::<DrainState>()
+        .and_then(|n| {
+            n.checked_add(64 + 2 * native)
+                .ok_or(FundingError::ControlStorage)
+        })
+        .map_err(FundingError::execution_error)?;
+    let declaration = arc_layout::<BlockingPartition>()
+        .and_then(|n| {
+            arc_layout::<FundedFactory<F>>()?
+                .checked_add(n)
+                .ok_or(FundingError::ControlStorage)
+        })
+        .map_err(FundingError::execution_error)?;
+    drain
+        .checked_add(declaration)
+        .ok_or_else(|| FundingError::ControlStorage.execution_error())
+}
+
 fn funded_source<F>(
     schema: SchemaRef,
     working_bytes: usize,
@@ -482,8 +506,13 @@ where
     if !cfg!(all(target_os = "macos", target_pointer_width = "64")) {
         return Err(FundingError::Platform.execution_error());
     }
+    let native = super::query_funding_driver::notify_native_bytes()
+        .map_err(FundingError::execution_error)?;
     let drain_bytes = arc_layout::<DrainState>()
-        .and_then(|n| n.checked_add(3 * 64).ok_or(FundingError::ControlStorage))
+        .and_then(|n| {
+            n.checked_add(64 + 2 * native)
+                .ok_or(FundingError::ControlStorage)
+        })
         .map_err(FundingError::execution_error)?;
     let declaration_bytes = arc_layout::<BlockingPartition>()
         .and_then(|n| {

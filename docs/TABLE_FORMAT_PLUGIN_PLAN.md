@@ -1694,3 +1694,29 @@ or mark this goal complete while a required native gate remains outstanding.
 - Complete still excludes raw/AP. This follow-up adds no table-provider/row,
   Iceberg/Delta Preview/SQL, official OCF provenance or full read-only migration
   authority. Broader dependency and table-row stages remain required.
+
+### Intermediate Delta dependency/SDK selection — verification pending
+
+- Owner-approved ADR-0209/0211 now have their exact accepted policy records.
+  Native Delta selects inventoried core 1.1.2, defaults false, datafusion/rustls,
+  through the root patch; ten engine-dependent manifests move to Rust 1.95,
+  while tested 1.98.1 and unaffected leaf/Host floors stay unchanged.
+- Controlled root resolution starts from 693/a42 and produces 751 packages
+  (717 registry/33 local/1 Git), lock 2773662f. Only alloc-stdlib 0.2.4→0.2.2
+  replaces an old registry identity; the other 659 and both Iceberg locals survive.
+  Edge/actual-feature qualification is separate and remains pending.
+- The SDK adds pure `funded_source_declaration_bytes<F>()` and known two-backend
+  Notify/Semaphore costs under original P. The existing planning getter stays
+  unchanged. Original source inventory/manifests/licenses/patch, 15 core source
+  files and public 213-line multipart regression are preserved.
+- #723 caller-local JSON restrictions are a merged prerequisite, with their
+  original source-bound acceptance. New actual compilation, both SDK backends,
+  Snapshot/allowed Complete units, core/source gates, full 26-selection/standard
+  checks and fresh same-graph native app/paired/Preview/SQL/metadata/lifecycle
+  regression remain pending; historical results do not qualify this new graph.
+- Current metadata code does not invoke the provider. All six production local
+  profiles stay None; Delta remains Open+MetadataPreview. Row/Some-profile,
+  complete P/W/consumer budgeting, remote/catalog and distribution acceptance
+  remain separate. No Rows WIP or wider source/network authority is imported.
+- The [verification record](research/delta-provider-dependency-adoption-verification-20261024.md)
+  preserves initial actual results and the remaining publication gates.

@@ -120,17 +120,21 @@ build contracts; consult the ledger when reviewing that migration.
   `orc-source:check` / `avro-source:check` and each independent locked `checks/`
   harness when changing their checked APIs or leaf handoffs. Only the admitted
   synchronous paths have application authority; the source guides state limits.
-- **Delta provider source proof (ADR-0194/0195/0207):** the complete inventoried
-  deltalake-core 1.1.2 snapshot is selected only by its independent
-  third_party/deltalake-core/checks workspace. Read its
+- **Delta provider selection (ADR-0194/0195/0207/0209/0211):** native Delta now
+  selects exact inventoried deltalake-core 1.1.2 through the root Cargo patch,
+  with defaults disabled and explicit datafusion/rustls. Current metadata code
+  does not invoke the provider; application/SDK verification remains pending.
+  Before changing this selection or its checked handoffs, read its
   [source guide](third_party/deltalake-core/README.prisena.md) and run its
   source/cohort/locked harness gates, including the optional checked-data
   feature, when changing provider routing, typed reconciled-seed import,
   NoStats policy, metadata activity or owned physical handoffs. The typed seed
   is process-only and requires complete caller admission and original payment;
   its finite fixture allowance is not a production constructor bound.
-  Application dependencies and Delta metadata-only capabilities are unchanged;
-  these trusted-fixture hooks grant no production row authority.
+  Preserve original manifests/licenses, complete inventory and exact patch.
+  The [table plan](docs/TABLE_FORMAT_PLUGIN_PLAN.md) separates dependency/SDK
+  adoption from row admission. Delta remains Open+MetadataPreview only and all
+  six production local profiles remain None; fixture hooks grant no row authority.
 - **Iceberg source proof (ADR-0208):** complete official core/provider workspaces
   are inventoried under `third_party/iceberg-rust` and
   `third_party/datafusion-iceberg`, selected only by the independent core
@@ -195,8 +199,9 @@ native lifecycle contracts.
 
 ## Backend conventions
 
-- Rust edition is 2024; the engine's minimum Rust version is 1.94 and the
-  tested toolchain is pinned to 1.98.1 in `rust-toolchain.toml` (ADR-0161).
+- Rust edition is 2024; whole-app and affected engine packages require Rust
+  1.95 (ADR-0209/0211). The tested toolchain stays pinned to 1.98.1 in
+  `rust-toolchain.toml`; unaffected leaf/Host packages keep their declared floors.
   Format with rustfmt and treat every Clippy warning as
   an error. Tauri payload structs use `serde(rename_all = "camelCase")`.
 - Return contextual, actionable errors for user-controlled inputs; do not

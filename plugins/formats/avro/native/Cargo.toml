@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Local read-only Avro OCF inspection, Preview and Query through the generic plugin path"
 authors = ["Prisena contributors"]
 edition = "2024"
-rust-version = "1.94"
+rust-version = "1.95"
 publish = false
 
 [dependencies]

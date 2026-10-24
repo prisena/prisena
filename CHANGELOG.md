@@ -5,6 +5,15 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Select inventoried deltalake-core 1.1.2 for the native Delta dependency graph,
+  with defaults disabled and datafusion/rustls; raise whole-app and ten affected
+  engine-dependent package floors to Rust 1.95, retaining tested 1.98.1. Add the
+  pure SDK declaration quote and two known native-lock Layout branches under
+  original P. Controlled lock resolution follows ADR-0209/0211's single allocator
+  exception. Provider invocation, Delta Open+MetadataPreview, six None profiles,
+  default product and source authority stay unchanged. New graph/allocator/full/
+  native validation remains pending; broader table rows remain unfinished.
+
 - Restrict two decoded serde Value representation keys locally before Iceberg
   metadata/OCF schema construction and semantic funding. These legal JSON keys
   become explicit caller restrictions; neutral defaults, original causes/owners,

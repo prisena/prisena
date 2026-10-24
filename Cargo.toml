@@ -42,6 +42,8 @@ debug = 1
 # ADR-0003 keeps the engine on the published crates.io release. Define shared
 # engine-facing versions once so the concern crates cannot drift independently.
 datafusion = "55.1.0"
+# ADR-0209/0211: exact inventoried provider selection; metadata capabilities remain unchanged.
+deltalake-core = { version = "=1.1.2", default-features = false, features = ["datafusion", "rustls"] }
 # The S3 transport is a feature of the crate that reads remote sources
 # (`prisena-plugin-sdk/remote` enables `aws`), not of every user.
 object_store = { version = "=0.13.2", default-features = false }
@@ -68,3 +70,6 @@ libsqlite3-sys = { git = "https://github.com/prisena/rusqlite.git", rev = "c78cf
 orc-rust = { path = "third_party/orc-rust" }
 # ADR-0187 admits the inventoried synchronous OCF reader with explicit bounds.
 arrow-avro = { path = "third_party/arrow-avro" }
+
+# ADR-0209: complete published snapshot and exact inventoried patch; no row admission.
+deltalake-core = { path = "third_party/deltalake-core" }

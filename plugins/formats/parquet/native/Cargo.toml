@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "The parquet format plugin's native adapter: Parquet files, local or S3, as an Inspection Document, a Query table and generated outputs"
 authors = ["Prisena contributors"]
 edition = "2024"
-rust-version = "1.94"
+rust-version = "1.95"
 publish = false
 
 [features]
