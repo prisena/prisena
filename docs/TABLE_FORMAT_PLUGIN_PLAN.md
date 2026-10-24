@@ -1791,9 +1791,43 @@ or mark this goal complete while a required native gate remains outstanding.
   retained Results/Plan/Profile, source FDs 10→4→0 on the same six live processes
   and normal Quit. All 12 post-GUI guards pass; the complete eighth pair is
   preserved. Exact source/byte-prefix/lifecycle limits are in the proof.
-- Final code-head review/publication remain pending. Production remains
-  None/metadata-only; all nine logical Required families and complete-quote Err
-  remain, with no actual Delta provider fixture, whole P/W, Some, getter-invocation
-  or Rows acceptance. Native compatibility does not complete the migration.
+- This prerequisite merged in [#726](https://github.com/prisena/prisena/pull/726)
+  as c5cd2a10; its execution/native results retain their earlier source identities.
+  Production remains None/metadata-only; all nine logical Required families and
+  complete-quote Err remain. That stage supplied no actual Delta provider fixture,
+  whole P/W, Some, getter-invocation or Rows acceptance. Native compatibility does
+  not complete the migration.
 - [Source and result bindings](research/delta-logical-origin-components-20261025.md)
   keep each actual stage separate; this is an unfinished local read-only migration.
+
+
+### P4 prerequisite — genuine reconciled logical provider fixture
+
+- On merged #726 main c5cd2a10, a test-support-only bridge holds the original
+  strict submitted-Open CoveredSession, captured bytes and recipe witnesses.
+  Original-task P/C precedes genuine typed NoDV/NoStats seed/provider construction;
+  the fixed DeltaScanNext config has all three flags false and no schema override
+  or file column. The ordinary central Session/rules are retained.
+- Nine finite shapes, two offsets and two rounds run 18 actual Jobs/36 logical
+  rounds with held schema-Arc/callback/zero-scan assertions. View/override-origin
+  and metadata controls refuse. The initial P1 lifecycle finding is repaired:
+  positive work retains the legitimate Host File, then a separate release probe
+  observes real sourceReleased refusal while opaque ownership retains its FD.
+  Paid errors retain original C; last errors/opaque Drop separately release C/FD.
+- Reconciled-02 passes 3 and parent-02 passes 33, both zero failed/ignored;
+  selected five-format strict passes on source inventory 6bebe587…. Core-01's
+  source/cohort/default 43/checked 89/dual strict/format/diff gates pass at its
+  earlier 885d09f3… source with unchanged core inputs. Compile/lint failures and
+  the initial review remain recorded. Ten application gates pass at the same
+  final inventory: original workspace 1,569/0/24 existing ignored and strict,
+  then the eight-gate retry including complete Worker matrix/strict. The first
+  matrix disk-guard interruption and source-preserving incremental cleanup remain
+  recorded.
+- Actual offline resolution preserves all 751 package identities/checksums and
+  default/all-feature unions, adding only the optional native test-support kernel
+  edge. No new GUI is required for this cfg-only scope; #726's prior GUI retains
+  its historical identity and does not validate the new fixture natively.
+- Trusted fixture P=128 MiB/C=96 MiB is no production budget. All nine Required
+  families/complete Err remain, with production None/metadata-only and no physical
+  scans, Some, complete P/W or Rows acceptance. The local read-only migration
+  remains unfinished. [Scoped proof](research/delta-reconciled-logical-fixture-proof-20261025.md).

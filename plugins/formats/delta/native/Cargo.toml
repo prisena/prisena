@@ -9,9 +9,11 @@ publish = false
 
 [features]
 # Explicit real-Job source-closure probes; never selected by the product build.
-test-support = []
+test-support = ["dep:delta_kernel"]
 
 [dependencies]
+# Test-only typed recipe construction uses the already selected core kernel.
+delta_kernel = { package = "buoyant_kernel", version = "=0.28.1", default-features = false, features = ["arrow-59", "internal-api"], optional = true }
 deltalake-core.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 prisena-capture = { path = "../../../../crates/prisena-capture" }

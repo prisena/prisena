@@ -1,7 +1,7 @@
 //! Include as a CHILD of snapshot_clone_tests.rs in a disposable legal stage.
 //! Reuses its unique fixed TLS allocator and actual Host/central Job harness.
 //! No replacement Session, rule pipeline or physical plan is constructed.
-//! These unexecuted mechanism probes do NOT admit/fund complete Delta Preview.
+//! These logical mechanism probes do not admit or fund complete Delta Preview.
 
 use super::*;
 use datafusion::catalog::{Session, TableProvider};
@@ -226,33 +226,33 @@ struct Calls {
     filters: AtomicUsize,
 }
 #[derive(Debug)]
-struct CountedEmpty {
-    inner: datafusion::catalog::empty::EmptyTable,
+struct CountedProvider {
+    inner: Arc<dyn TableProvider>,
     calls: Arc<Calls>,
 }
-impl TableProvider for CountedEmpty {
+impl TableProvider for CountedProvider {
     fn schema(&self) -> Arc<Schema> {
         self.calls.schema.fetch_add(1, Ordering::SeqCst);
         self.inner.schema()
     }
     fn table_type(&self) -> TableType {
-        TableType::Base
+        self.inner.table_type()
     }
     fn constraints(&self) -> Option<&Constraints> {
         self.calls.constraints.fetch_add(1, Ordering::SeqCst);
-        None
+        self.inner.constraints()
     }
     fn get_logical_plan(&'_ self) -> Option<Cow<'_, LogicalPlan>> {
         self.calls.logical.fetch_add(1, Ordering::SeqCst);
-        None
+        self.inner.get_logical_plan()
     }
     fn supports_filters_pushdown(
         &self,
-        _: &[&Expr],
+        filters: &[&Expr],
     ) -> datafusion::common::Result<Vec<datafusion::logical_expr::TableProviderFilterPushDown>>
     {
         self.calls.filters.fetch_add(1, Ordering::SeqCst);
-        panic!("fixed Limit/TableScan cannot call filter pushdown")
+        self.inner.supports_filters_pushdown(filters)
     }
     fn scan<'a, 'b, 'c, 'd, 'async_trait>(
         &'a self,
@@ -289,6 +289,8 @@ struct LogicalAdapter {
     delegate: LocalAdapter,
     offset: u64,
     report: Mutex<Option<LogicalReport>>,
+    #[cfg(feature = "plugin-delta")]
+    fixture: Option<prisena_plugin_delta::logical_component_fixture::HeldFixtureOpen>,
 }
 impl DefaultFormatAdapter for LogicalAdapter {
     fn local_live_read_profile(&self, operation: &str) -> Option<LocalLiveReadProfile> {
@@ -313,7 +315,7 @@ impl DefaultFormatAdapter for LogicalAdapter {
     fn execute_local_live_read(
         &self,
         job: AdapterJob,
-        _: JobExecutionContext,
+        context: JobExecutionContext,
         actual: LocalLiveReadContext<'_>,
     ) -> Result<AdapterResult, AdapterFailure> {
         assert!(
@@ -358,13 +360,73 @@ impl DefaultFormatAdapter for LogicalAdapter {
                 );
             })
             .expect("actual central default construction/rule identities");
-        let schema = fixed_schema(16, true);
-        let d = Dimensions::inspect(&schema, 16, self.offset, 100).unwrap();
+        context.check_cancelled()?;
+        #[cfg(feature = "plugin-delta")]
+        let fixture_p = self
+            .fixture
+            .as_ref()
+            .map(|_| QueryPlanningOwner::admit(actual.task_context, 128 * 1024 * 1024).unwrap());
+        #[cfg(feature = "plugin-delta")]
+        let fixture = self.fixture.as_ref().map(|held| {
+            held.reconciled_no_stats(
+                &actual,
+                fixture_p.as_ref().unwrap().clone(),
+                context.clone(),
+            )
+            .unwrap()
+        });
+        #[cfg(feature = "plugin-delta")]
+        let base_provider: Arc<dyn TableProvider> =
+            fixture.as_ref().map(|f| f.provider()).unwrap_or_else(|| {
+                Arc::new(datafusion::catalog::empty::EmptyTable::new(fixed_schema(
+                    16, true,
+                )))
+            });
+        #[cfg(not(feature = "plugin-delta"))]
+        let base_provider: Arc<dyn TableProvider> = Arc::new(
+            datafusion::catalog::empty::EmptyTable::new(fixed_schema(16, true)),
+        );
+        let schema = base_provider.schema();
+        #[cfg(feature = "plugin-delta")]
+        if let Some(fixture) = &fixture {
+            fixture.validate_provider_origin(&base_provider).unwrap();
+            assert_eq!(fixture.reserve_calls(), 1);
+            assert_eq!(fixture.original_layout().active_adds, 1);
+            assert_eq!(fixture.original_layout().recipe_files, 2);
+            assert!(
+                Arc::ptr_eq(&schema, &base_provider.schema()),
+                "genuine provider holds its schema Arc"
+            );
+            assert!(base_provider.constraints().is_none());
+            assert!(base_provider.get_logical_plan().is_none());
+            let view = fixture.negative_view_provider().unwrap();
+            assert!(fixture.validate_provider_origin(&view).is_err());
+            assert_eq!(
+                Dimensions::inspect(&view.schema(), 1, self.offset, 100),
+                Err(Error::Shape)
+            );
+            let overridden = fixture
+                .negative_schema_override_provider(schema.clone())
+                .unwrap();
+            assert!(
+                Dimensions::inspect(&overridden.schema(), 1, self.offset, 100).is_ok(),
+                "shape equality alone cannot authenticate config"
+            );
+            assert!(
+                fixture.validate_provider_origin(&overridden).is_err(),
+                "schema override is not the original fixed provider"
+            );
+        }
+        #[cfg(feature = "plugin-delta")]
+        let adds = if fixture.is_some() { 1 } else { 16 };
+        #[cfg(not(feature = "plugin-delta"))]
+        let adds = 16;
+        let d = Dimensions::inspect(&schema, adds, self.offset, 100).unwrap();
         let mut report = LogicalReport::default();
         for _ in 0..2 {
             let calls = Arc::new(Calls::default());
-            let provider = Arc::new(CountedEmpty {
-                inner: datafusion::catalog::empty::EmptyTable::new(schema.clone()),
+            let provider = Arc::new(CountedProvider {
+                inner: base_provider.clone(),
                 calls: calls.clone(),
             });
             let handle = actual.session.state_ref();
@@ -461,7 +523,7 @@ impl DefaultFormatAdapter for LogicalAdapter {
             assert_eq!(scan.fetch, Some(d.rows_needed));
             assert_eq!(
                 scan.projection.as_deref(),
-                Some((0..16).collect::<Vec<_>>().as_slice())
+                Some((0..schema.fields().len()).collect::<Vec<_>>().as_slice())
             );
             assert!(scan.filters.is_empty() && scan.statistics_requests.is_empty());
             for (raw, planned) in schema.fields().iter().zip(scan.projected_schema.fields()) {
@@ -502,6 +564,25 @@ impl DefaultFormatAdapter for LogicalAdapter {
             drop(plan);
             drop(snapshot);
         }
+        #[cfg(feature = "plugin-delta")]
+        if let Some(fixture) = &fixture {
+            fixture.final_required().unwrap();
+        }
+        #[cfg(feature = "plugin-delta")]
+        let payment_weak = fixture.as_ref().map(|f| f.payment_weak());
+        drop(schema);
+        drop(base_provider);
+        #[cfg(feature = "plugin-delta")]
+        drop(fixture);
+        #[cfg(feature = "plugin-delta")]
+        if let Some(weak) = payment_weak {
+            assert!(
+                weak.upgrade().is_none(),
+                "all seeded aliases die before original P refund"
+            );
+        }
+        #[cfg(feature = "plugin-delta")]
+        drop(fixture_p);
         assert_eq!(actual.task_context.memory_pool().reserved(), 0);
         *self.report.lock().unwrap() = Some(report);
         Err(AdapterFailure::new(
@@ -522,6 +603,8 @@ fn run_logical(offset: u64) -> LogicalReport {
         delegate: LocalAdapter(probe.clone()),
         offset,
         report: Mutex::new(None),
+        #[cfg(feature = "plugin-delta")]
+        fixture: None,
     });
     let assembly =
         crate::adapter::assemble_worker(&native_platform(), adapter.clone(), None).unwrap();
@@ -636,3 +719,7 @@ fn logical_component_small_schema_merge_pays_actual_destination_qualifier_backin
         "real merge source family exceeds its quote: actual={actual_bytes:?}, quoted={quoted_bytes:?}"
     );
 }
+
+#[cfg(feature = "plugin-delta")]
+#[path = "reconciled_provider_tests.rs"]
+mod reconciled_provider_tests;

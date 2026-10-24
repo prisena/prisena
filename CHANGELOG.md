@@ -5,6 +5,18 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add a test-support bridge from a real strict Delta Open to a genuine reconciled
+  NoDV/NoStats provider in the original central logical pipeline. Keep the
+  legitimate File live for positive work and independently verify real
+  sourceReleased refusal, paid-error retention and last-Drop FD cleanup.
+  Focused 3/parent 33/selected strict and independent core 43/89 gates pass;
+  ten application gates pass at one frozen source, including workspace
+  1,569/0/24 existing ignored and the complete Worker matrix/strict. Retain the
+  first disk-guard matrix interruption and same-source retry.
+  The controlled optional test-support kernel edge preserves all 751 package
+  identities/checksums and feature unions. Production stays None/metadata-only;
+  [proof](docs/research/delta-reconciled-logical-fixture-proof-20261025.md).
+
 - Move the actual local Session/task constructor into SDK and add current
   original-rule/resource identity checks without replacing the central runtime.
   Add test-only ordinary logical source components, correct small-schema merge
@@ -12,8 +24,9 @@ interfaces are still experimental.
   parent passes 30 tests; ten automated gates, including the full Worker
   matrix/strict, pass at the same frozen source. The clean 0c302 pair passes actual
   confined 7/1/2 and separate in-process conformance 1, scoped five-format GUI,
-  retained Runs, source-FD release and normal Quit. Final-head review/publication
-  remain pending. Production stays None/metadata-only; complete budgets and rows remain
+  retained Runs, source-FD release and normal Quit. This prerequisite merged in
+  [#726](https://github.com/prisena/prisena/pull/726) as c5cd2a10. Production stays
+  None/metadata-only; complete budgets and rows remain
   unfinished. [Scoped proof](docs/research/delta-logical-origin-components-20261025.md).
 
 - Add offset-aware named FileScanConfig/Limit source components for the finite

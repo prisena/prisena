@@ -35,6 +35,8 @@ mod declaration;
 mod document;
 mod input;
 mod log_version;
+#[cfg(feature = "test-support")]
+pub mod logical_component_fixture;
 mod row_source;
 pub use declaration::{MANIFEST, create};
 
@@ -49,6 +51,8 @@ pub(crate) struct DeltaAdapter {
     row_source_policy: row_source::RowSourcePolicy,
     #[cfg(feature = "test-support")]
     row_source_observer: Option<RowSourceProbeObserver>,
+    #[cfg(feature = "test-support")]
+    logical_fixture_inbox: Option<logical_component_fixture::FixtureInbox>,
 }
 struct DeltaSession {
     source_reference: String,
@@ -96,6 +100,8 @@ impl DeltaAdapter {
             row_source_policy: row_source::RowSourcePolicy::METADATA_ONLY,
             #[cfg(feature = "test-support")]
             row_source_observer: None,
+            #[cfg(feature = "test-support")]
+            logical_fixture_inbox: None,
         }
     }
 }
@@ -287,6 +293,10 @@ impl DeltaFunctions for DeltaAdapter {
         let root = authority
             .local_table_root_path()
             .ok_or_else(|| AdapterFailure::new("sourceUnavailable", "table-root"))?;
+        #[cfg(feature = "test-support")]
+        if let Some(inbox) = &self.logical_fixture_inbox {
+            inbox.accepts_root(root)?;
+        }
         let owner = job
             .owner
             .window_id
@@ -444,6 +454,17 @@ impl DeltaFunctions for DeltaAdapter {
         capture_runtime.check_live().map_err(capture_failure)?;
         context.admit_read_completion()?;
         self.sessions.publish_covered(publication)?;
+        #[cfg(feature = "test-support")]
+        if let Some(inbox) = &self.logical_fixture_inbox {
+            let retained = self
+                .sessions
+                .get(&id, "logical-held-fixture")
+                .and_then(|held| inbox.record(held));
+            if let Err(error) = retained {
+                self.sessions.release_session(&id);
+                return Err(error);
+            }
+        }
         context.report_timing(WorkerTimingStage::OpenDocument, document_started.elapsed());
         context.report_progress("publish", 1, Some(1));
         Ok(AdapterResult {
