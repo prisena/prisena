@@ -678,3 +678,10 @@ fn snapshot_component_actual_mutated_table_map_refuses_unproved_allocation_histo
     let report = run_actual_component_probe(Experiment::RejectMapHistory);
     assert_eq!(report.clone_calls, 0);
 }
+
+// Logical component probes reuse this module's single requested-Layout allocator.
+#[path = "logical_tests.rs"]
+mod logical_quote_candidate_tests;
+
+#[path = "origin_tests.rs"]
+mod current_default_origin_tests;

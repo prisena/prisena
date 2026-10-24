@@ -5,6 +5,17 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Move the actual local Session/task constructor into SDK and add current
+  original-rule/resource identity checks without replacing the central runtime.
+  Add test-only ordinary logical source components, correct small-schema merge
+  qualifier growth and retain both real REDs. The current Snapshot/logical/origin
+  parent passes 30 tests; ten automated gates, including the full Worker
+  matrix/strict, pass at the same frozen source. The clean 0c302 pair passes actual
+  confined 7/1/2 and separate in-process conformance 1, scoped five-format GUI,
+  retained Runs, source-FD release and normal Quit. Final-head review/publication
+  remain pending. Production stays None/metadata-only; complete budgets and rows remain
+  unfinished. [Scoped proof](docs/research/delta-logical-origin-components-20261025.md).
+
 - Add offset-aware named FileScanConfig/Limit source components for the finite
   official NoDV/NoStats Preview source family. Preserve the first 6/1 failure;
   zero-offset 2 and positive-offset 4 clone families now receive matching prior
@@ -14,7 +25,8 @@ interfaces are still experimental.
   race and lint failures with their minimal test-only repairs. A new 48d7 pair
   passes confined 7/1/2 and separate in-process conformance 1, scoped five-format
   existing-caller/table-metadata GUI compatibility, retained Runs, source-FD
-  release and normal Quit. Final-head review/publication remain pending. Production stays
+  release and normal Quit. This prerequisite merged in [#725](https://github.com/prisena/prisena/pull/725)
+  as 1069d183. Production stays
   None/metadata-only, without complete native budget or row admission.
 
 - Select inventoried deltalake-core 1.1.2 for the native Delta dependency graph,

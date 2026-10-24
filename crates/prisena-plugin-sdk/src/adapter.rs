@@ -228,6 +228,8 @@ pub struct LocalLiveReadContext<'a> {
     pub session: &'a datafusion::prelude::SessionContext,
     pub task_context: &'a Arc<datafusion::execution::TaskContext>,
     pub runtime: &'a tokio::runtime::Runtime,
+    /// Minted by the actual SDK constructor; never captured from a foreign Session.
+    pub(crate) origin: &'a crate::local_context::CentralDefaultOrigin<'a>,
 }
 
 /// The adapter a Worker process serves: a repository plugin's generated

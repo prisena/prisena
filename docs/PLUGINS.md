@@ -3137,14 +3137,22 @@ choice and define no production numeric default.
 
 A selected start owns both ordinary LiveRead and local slots, including
 credential wait. Only launch issues the real JobRecord-owned account handle.
-The blocking adapter caller checks Job/Worker/epoch/core identity before creating
-the actual local runtime, finite GreedyMemoryPool, SessionContext and retained
-TaskContext Arc. The generated synchronous
-`execute_local_live_read(job, context, actual)` callback borrows
-`LocalLiveReadContext { session: &SessionContext, task_context: &Arc<TaskContext>,
-runtime: &Runtime }` outside block_on. Native asynchronous preparation must use
-those same resources. The default callback returns unsupported; None follows
-the existing execute path without constructing this local engine context.
+The Worker checks Job/Worker/epoch/core identity and builds the actual local
+runtime and finite pool; SDK `PreparedLocalContext` uses the cached config and
+that runtime/pool to create the one Session/task. Its private origin retains the
+original 2 analyzer/25 logical/21 physical rule Arcs and planner Arc. The generated
+synchronous callback still borrows `LocalLiveReadContext` outside block_on and
+uses those actual resources. `with_current_default_state` checks current original
+Session/task/runtime/pool/config/planner/rule identities under a nonblocking read
+borrow; StateBusy refuses and the closure must not re-enter raw Session methods.
+`validate_snapshot_origin` checks an owning read_table Snapshot before immutable
+use. Neither method proves arbitrary mutation history or authenticates a Job;
+Worker admission remains separate. Raw Session negative controls remain valid,
+and restoring the same original Arcs is accepted. The fixed witnesses add inline
+storage/Arc retention; on every callback outcome they drop with task/Session
+before the actual runtime joins. Owning aliases retain their existing account
+obligations. The default callback stays unsupported and None constructs no local
+engine context. [Scoped proof](research/delta-logical-origin-components-20261025.md).
 
 The existing memory-pool transaction composes one private Query/Local account
 choice. The inner pool and authoritative local account observe the same

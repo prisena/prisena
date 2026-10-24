@@ -1758,8 +1758,42 @@ or mark this goal complete while a required native gate remains outstanding.
   release Worker is freshly compiled and byte-equal to #724; this does not prove
   invocation of the new source quote or activate rows. The proof records this
   run's exact limits and the cases not repeated.
-- Final-head independent review/publication remain pending. Production profiles
-  stay None and Delta stays metadata-only; local Preview/SQL and the wider
-  Delta/Iceberg migration remain required.
+- This prerequisite merged in [#725](https://github.com/prisena/prisena/pull/725)
+  as 1069d183. Original source/native results keep their earlier identities.
+  Production profiles stay None and Delta stays metadata-only; local Preview/SQL
+  and the wider Delta/Iceberg migration remain required.
 - [Source proof](research/delta-preview-limit-source-proof-20261025.md) binds
   the first failure, offset repair, actual traces, source policy and remaining gates.
+
+
+### P4 prerequisite — logical source components and current central origin
+
+- On merged #725 main 1069d183, SDK owns the existing actual Session/task
+  constructor and an identity borrow of original 48 rule Arcs plus planner. Worker Job/account
+  authentication, actual runtime/pool, config clone count and join order remain.
+  Same-named foreign rules/config and busy-state controls refuse; original-Arc
+  restoration passes, without claiming generic no-mutation history.
+- Test-only logical components retain the ordinary Analyzer/default25 pipeline,
+  original resources and owning Snapshot check. A new small-N merge probe first
+  exposes a real 416/480/544 versus 584/592/600-byte underquote; the named
+  destination qualifier growth is corrected. A separate negative-rule fixture
+  initially changes ConfigOptions via builder COW; restoring only the original
+  config and asserting config/runtime/planner identity isolates the rule test.
+- The repaired current parent module passes 30/0 failed/0 ignored (Snapshot18,
+  logical10, origin2), bound to its frozen source. Both RED binaries/records
+  remain preserved; independent origin source audit reports zero findings.
+  All ten automated checks pass at the same frozen source, including workspace
+  1,569/strict and the complete 26-selection Worker matrix/strict. The first
+  matrix disk-guard interruption is retained; cache cleanup changes no source,
+  lock, compiler flag or profile.
+- The clean 0c302 current pair passes confined 7/1/2 and separate in-process
+  conformance 1, scoped five-format existing-caller/table-metadata GUI compatibility,
+  retained Results/Plan/Profile, source FDs 10→4→0 on the same six live processes
+  and normal Quit. All 12 post-GUI guards pass; the complete eighth pair is
+  preserved. Exact source/byte-prefix/lifecycle limits are in the proof.
+- Final code-head review/publication remain pending. Production remains
+  None/metadata-only; all nine logical Required families and complete-quote Err
+  remain, with no actual Delta provider fixture, whole P/W, Some, getter-invocation
+  or Rows acceptance. Native compatibility does not complete the migration.
+- [Source and result bindings](research/delta-logical-origin-components-20261025.md)
+  keep each actual stage separate; this is an unfinished local read-only migration.

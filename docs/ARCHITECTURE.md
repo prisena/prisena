@@ -554,11 +554,20 @@ Its Job account seals zero bytes/registrations after actual adapter join and
 closes before either ordinary/local slot returns; leaks/stale mutation fence
 the epoch. [Proposed ADR-0206](decisions/0206-lend-one-actual-local-live-read-engine-context.md)
 adds one combined compiled resource-core/typed-options profile cached in the
-existing selected declaration values. `local_live_read.rs` creates and lends one
-actual runtime/Session/task Arc and finite local pool through the generated
-synchronous callback outside block_on. Local spill and recursive CTEs are
-disabled. One private Query/Local account choice reuses the existing transaction
-without changing Query settings/cohort/executor/Run evidence.
+existing selected declaration values. Worker `local_live_read.rs` authenticates
+the Job/account and creates the actual runtime/pool; SDK `PreparedLocalContext`
+constructs the one Session/task on those resources with the same cached config.
+Its private fixed arrays strongly retain original 2/25/21 rule allocations plus
+the planner. `LocalLiveReadContext::with_current_default_state` borrows/validates
+current rule and resource identities without waiting; its closure must not re-enter
+raw Session methods. `validate_snapshot_origin` checks the actual owning Snapshot
+before immutable use. These are current identities, not a Job capability, complete
+budget or arbitrary mutation-history certificate. Existing raw negative controls
+remain; restoring original Arcs passes. Witness/task/Session drop precedes actual
+runtime join on success/error/cancel/unwind, retaining existing alias/account
+obligations. Local spill and recursive CTEs stay disabled; Query settings/cohort/
+executor/Run evidence stay separate. The [scoped proof](research/delta-logical-origin-components-20261025.md)
+records the test-only logical components and actual verification limits.
 
 The caller drops context owners and joins actual queued/running runtime work on
 every outcome before Job-owned sealing/retirement. Producer stop/drain/final
