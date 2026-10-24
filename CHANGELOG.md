@@ -24,8 +24,9 @@ interfaces are still experimental.
 - Add an intermediate local Iceberg JSON metadata plugin through the generic
   path. Explicit root/member selection, bounded v1/v2 declarations and paged
   captured JSON use original covered admission; declared locations are not
-  followed. Private focused Host and browser presentation checks pass; fresh
-  public-main checks and native GUI/confined acceptance remain pending.
+  followed. Private focused Host/browser evidence remains separate from the
+  completed public-main automated checks at 267f430b. Native GUI/confined
+  acceptance remains pending.
   Manifest/data/delete reads and Preview/SQL remain later stages.
 
 - Add a private Complete OCF-to-Value consumer in the excluded Iceberg harness,

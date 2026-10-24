@@ -109,7 +109,7 @@ capabilities from native acceptance. The default product remains Parquet.
 | ORC (`.orc`) | `orc-development.json`: bounded local inspection, Schema, Stripe/Column/Stream pages, Row Index/Bloom details, raw Stream Bytes, Preview and read-only SQL through the checked reader; no generation or remote reading |
 | Avro OCF (`.avro`) | `avro-development.json`: bounded Header, Writer Schema and Data Block inspection, stored/decoded Block Bytes, Preview and read-only SQL; local only, no generation |
 | Delta Lake (local table directory) | `delta-development.json`: bounded JSON or complete checked checkpoint/base-plus-tail replay; Overview, Schema, History, Files, Metadata, checkpoint members/Bytes and retained state; metadata only. Preview and SQL remain migration stages |
-| Iceberg (local root and selected metadata JSON) | `iceberg-development.json`: bounded v1/v2 JSON declarations, schemas, snapshots, logs, refs, specs/orders and captured JSON; metadata only. Manifest/data/delete reads, Preview and SQL remain migration stages; fresh public-main verification and native GUI acceptance are pending |
+| Iceberg (local root and selected metadata JSON) | `iceberg-development.json`: bounded v1/v2 JSON declarations, schemas, snapshots, logs, refs, specs/orders and captured JSON; metadata only. Manifest/data/delete reads, Preview and SQL remain migration stages; automated public-main verification passes at 267f430b; native GUI/confined acceptance is pending |
 
 Six plugins are declared under `plugins/formats/`: the default `parquet`
 plugin (all five capabilities) and development `csv`, `orc`, `avro`, `delta` and `iceberg` plugins.
@@ -136,8 +136,10 @@ For the intermediate Iceberg JSON plugin, use
 `PRISENA_BUILD_CONFIG=build-configs/iceberg-development.json bun run dev`,
 choose **Iceberg table**, then select the table root and exact metadata JSON
 member. It never discovers a latest file or follows declared locations.
-The same ledger separates its historical private focused checks, pending fresh
-public-main gates and native GUI/confined acceptance.
+The same ledger separates its historical private focused checks, completed
+public-main automated verification at 267f430b and pending native GUI/confined
+acceptance. JSON metadata is intermediate delivery; full read-only Iceberg
+support remains unfinished.
 
 ## Requirements
 

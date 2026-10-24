@@ -221,9 +221,10 @@ unavailable as a parsed projection, with original raw bytes still accessible.
 The leaf guide owns the 64 KiB source, syntax/semantic bounds and prior quotes.
 No manifest, data or delete file is acquired; there is no Data Preview, Query or
 Generate capability. Historical private-parent real-Host and browser checks
-remain distinct from pending fresh actual-main full gates and native
-GUI/confined acceptance in the migration ledger. This JSON plugin does not
-adopt the separate official core/provider or its production dependency policy.
+remain distinct from completed public-main automated checks at 267f430b.
+Native GUI/confined acceptance remains pending in the migration ledger. This
+JSON plugin does not adopt the separate official core/provider or its
+production dependency policy.
 
 The inventoried excluded Iceberg core/provider source under
 [ADR-0208](decisions/0208-normalize-checked-iceberg-records-through-inventoried-sources.md)

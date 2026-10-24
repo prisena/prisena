@@ -1537,8 +1537,10 @@ JSON. Exact signed/unsigned integer projections retain their renderer bounds.
 Locations and metadata/manifest references remain declarations. No latest-file
 discovery, manifest/data/delete access or row provider is admitted. The
 [leaf guide](../crates/prisena-iceberg/README.md) owns exact syntax/known-integer
-bounds and absent/null/empty semantics. Fresh actual-main full checks and native
-GUI/confined acceptance are separately pending in the table migration ledger.
+bounds and absent/null/empty semantics. Automated checks pass at public-main
+source 267f430b; native GUI/confined acceptance remains pending in the table
+migration ledger. Automated adapter/Host evidence supplies no full read-only
+Iceberg or native GUI acceptance.
 
 The Delta metadata adapter tightens these for one complete `_delta_log`
 listing, at most 64 actual JSON tail commits, 32 checkpoint parts, 32 sidecars
