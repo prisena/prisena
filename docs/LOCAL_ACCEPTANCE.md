@@ -116,6 +116,24 @@ then quit. The [table ledger](TABLE_FORMAT_PLUGIN_PLAN.md) records exact
 tested sources/hashes and completed observations; this checklist performs no
 acceptance and does not complete the later row/Iceberg stages.
 
+## Iceberg selected-JSON native workflow
+
+Use `PRISENA_BUILD_CONFIG=build-configs/iceberg-development.json bun run dev`.
+Choose the table root, then the exact metadata JSON member. Check picker cancel,
+wide Snapshot IDs, Properties/raw pagination and explicit hex for literal control
+bytes. Mutate only a disposable selected member: retained pages remain readable,
+fresh Open refuses invalid metadata, and restoration permits a new acquisition.
+Check System/light/dark and the native400×270 minimum window, then affected
+Parquet Preview/COUNT/Plan/Profile. Close every File/Run, verify source FDs reach
+zero on the same live Workers, and quit normally. No manifest/data/delete or
+Iceberg row authority follows from this intermediate JSON workflow.
+
+The [2026-10-24 scoped record](research/iceberg-json-native-verification-20261024.md)
+binds functional/confined/three-theme/cleanup results to paired305cd0f5 and
+current automated gates to984db983. Its native minimum-window gate is still
+pending; this checklist and earlier Browser Mock small-window checks do not
+complete it.
+
 ## Automated gate
 
 From the repository root:

@@ -1546,13 +1546,13 @@ JSON. Exact signed/unsigned integer projections retain their renderer bounds.
 Locations and metadata/manifest references remain declarations. No latest-file
 discovery, manifest/data/delete access or row provider is admitted. The
 [leaf guide](../crates/prisena-iceberg/README.md) owns exact syntax/known-integer
-bounds and absent/null/empty semantics. Automated checks pass at public-main
-source 267f430b; native GUI/confined acceptance remains pending in the table
-migration ledger. Corrected raw verification records workspace at 8dc8fbb6
-separately from the equivalent test-only a9ec61e9 style/follow-up checks; all
-23 listed commands pass with their explicit source binding. The new paired
-application, native GUI/confined and hex presentation acceptance remain pending.
-Automated adapter/Host evidence supplies no full read-only Iceberg acceptance.
+bounds and absent/null/empty semantics. Earlier automated checks remain bound
+to267f430b and the corrected raw8dc8fbb6/test-onlya9ec61e9 follow-up. Current-main
+checks at984db983 pass workspace/strict/the26 Worker matrix/wire/registration/
+format. The [scoped native record](research/iceberg-json-native-verification-20261024.md)
+binds confined/functional native, three-theme hex, mutation/refusal/recovery,
+Parquet and normal cleanup to the new305cd0f5 pair; native minimum-window
+acceptance remains pending. These checks supply no full read-only Iceberg acceptance.
 
 The Delta metadata adapter tightens these for one complete `_delta_log`
 listing, at most 64 actual JSON tail commits, 32 checkpoint parts, 32 sidecars

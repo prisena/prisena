@@ -109,7 +109,7 @@ capabilities from native acceptance. The default product remains Parquet.
 | ORC (`.orc`) | `orc-development.json`: bounded local inspection, Schema, Stripe/Column/Stream pages, Row Index/Bloom details, raw Stream Bytes, Preview and read-only SQL through the checked reader; no generation or remote reading |
 | Avro OCF (`.avro`) | `avro-development.json`: bounded Header, Writer Schema and Data Block inspection, stored/decoded Block Bytes, Preview and read-only SQL; local only, no generation |
 | Delta Lake (local table directory) | `delta-development.json`: bounded JSON or complete checked checkpoint/base-plus-tail replay; Overview, Schema, History, Files, Metadata, checkpoint members/Bytes and retained state; metadata only. Preview and SQL remain migration stages |
-| Iceberg (local root and selected metadata JSON) | `iceberg-development.json`: bounded v1/v2 JSON declarations, schemas, snapshots, logs, refs, specs/orders and captured JSON; metadata only. Manifest/data/delete reads, Preview and SQL remain migration stages; automated public-main verification passes at 267f430b; native GUI/confined acceptance is pending |
+| Iceberg (local root and selected metadata JSON) | `iceberg-development.json`: bounded v1/v2 JSON declarations, schemas, snapshots, logs, refs, specs/orders and captured JSON; metadata only. Manifest/data/delete reads, Preview and SQL remain migration stages; current-main automated and confined/functional native checks pass; native minimum-window acceptance remains pending |
 
 Six plugins are declared under `plugins/formats/`: the default `parquet`
 plugin (all five capabilities) and development `csv`, `orc`, `avro`, `delta` and `iceberg` plugins.
@@ -139,14 +139,13 @@ member. It never discovers a latest file or follows declared locations.
 Captured-JSON windows preserve at most 8 KiB of original source as UTF-8 JSON
 or explicitly labelled continuous hex (at most 16 KiB) when text cannot display
 legal DEL/C1 control bytes. Source byte offsets and UTF-8 boundaries are retained.
-The raw fix has completed automated verification with workspace results at
-8dc8fbb6 and a test-only a9ec61e9 follow-up, recorded separately in the ledger.
-Its new paired application, native GUI/confined and hex-view acceptance remain
-pending; the earlier 267f430b verification stays bound to that past source.
-The same ledger separates its historical private focused checks, completed
-public-main automated verification at 267f430b and pending native GUI/confined
-acceptance. JSON metadata is intermediate delivery; full read-only Iceberg
-support remains unfinished.
+Current-main automated checks pass at 984db983. The paired application from
+305cd0f5 passes confined and functional native checks: explicit selected metadata,
+paged declarations/raw bytes, System/light/dark hex, source-change handling and
+File/Run/FD/normal-Quit cleanup. Native minimum-window acceptance remains pending.
+The [scoped record](docs/research/iceberg-json-native-verification-20261024.md)
+separates these observations and historical automated runs. JSON metadata is
+intermediate delivery; full read-only Iceberg support remains unfinished.
 
 ## Requirements
 

@@ -25,7 +25,8 @@ interfaces are still experimental.
   path. Explicit root/member selection, bounded v1/v2 declarations and paged
   captured JSON use original covered admission; declared locations are not
   followed. Private focused Host/browser evidence remains separate from the
-  completed public-main automated checks at 267f430b. Native GUI/confined
+  completed historical public-main checks and current984db983 automated checks.
+  Paired305cd0f5 confined/functional native checks pass; native minimum-window
   acceptance remains pending.
   Manifest/data/delete reads and Preview/SQL remain later stages.
 
@@ -33,8 +34,10 @@ interfaces are still experimental.
   continuous hex when Code cannot represent the original text. Source windows
   remain at most 8 KiB with the same offsets/UTF-8 boundaries; hex is at most
   16 KiB. Corrected automated verification records workspace at 8dc8fbb6 and
-  the test-only a9ec61e9 follow-up separately; native/hex-view acceptance remains
-  pending. Earlier 267f430b results retain their original source binding.
+  the test-only a9ec61e9 follow-up separately. A fresh pair passes real raw
+  paging, all three themes, source mutation/refusal/restoration and File/Run/FD/
+  normal-Quit cleanup. Native minimum-window acceptance remains pending;
+  historical results retain their original source bindings.
 
 - Add a private Complete OCF-to-Value consumer in the excluded Iceberg harness,
   preserving exact writer representation and original owning credit through EOF

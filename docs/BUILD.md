@@ -274,7 +274,7 @@ read; the script also accepts `--config`. Both parse it with the one
 | `orc-development.json` | `parquet` and the read-only `orc` plugin, Query, Parquet Generate and `testControls` |
 | `avro-development.json` | `parquet` and the read-only `avro` OCF plugin, Query, Parquet Generate and `testControls` |
 | `delta-development.json` | `parquet` and the metadata-only local `delta` table plugin; Query, Generate and `testControls` remain available for Parquet |
-| `iceberg-development.json` | `parquet` and the selected-JSON-only local `iceberg` table plugin; Query, Generate and `testControls` remain available for Parquet; automated public-main checks pass at 267f430b; native Iceberg GUI/confined acceptance is pending |
+| `iceberg-development.json` | `parquet` and the selected-JSON-only local `iceberg` table plugin; Query, Generate and `testControls` remain available for Parquet; current-main automated/confined/functional native checks pass; native Iceberg minimum-window acceptance is pending |
 | `format-development.json` | `parquet`, `orc` and `avro`, Query, Parquet Generate and `testControls`; combined local acceptance |
 
 Iceberg raw projections keep at most 8 KiB of original source per UTF-8 window.
@@ -284,8 +284,12 @@ source offsets/boundaries. The 22 automated gates at 267f430b remain historical
 for that revision. The corrected raw follow-up passes all 23 listed commands:
 workspace at 8dc8fbb6, and style/remaining checks at test-only a9ec61e9 as bound
 in the migration ledger. The workspace suite was not rerun after the equivalent
-test iterator change. New paired application/native/confined/hex-view acceptance
-remains pending.
+test iterator change. Fresh current-main checks at984db983 pass workspace1548
+(24 existing ignored), strict Clippy, the26 Worker matrix, wire/registration and
+format gates. A new paired build from305cd0f5 passes confined/functional native,
+three-theme hex and normal cleanup; minimum-window acceptance remains pending.
+The [source-bound record](research/iceberg-json-native-verification-20261024.md)
+keeps those identities and historical runs separate.
 
 ```sh
 PRISENA_BUILD_CONFIG=build-configs/parquet-development.json bun run dev

@@ -46,7 +46,7 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream Bytes; no frontend module | Development only (`build-configs/orc-development.json`) |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes; no frontend module | Development only (`build-configs/avro-development.json`) |
 | `delta` | Open, Metadata Preview; no frontend module | Metadata-only local development (`build-configs/delta-development.json`) |
-| `iceberg` | Open, Metadata Preview; no frontend module | Selected-JSON-only local development (`build-configs/iceberg-development.json`); native GUI acceptance pending |
+| `iceberg` | Open, Metadata Preview; no frontend module | Selected-JSON-only local development (`build-configs/iceberg-development.json`); confined/functional native checks pass, native minimum-window acceptance pending |
 
 These are the only declarations. Capability subsets and several plugins of one
 format are unit-tested with synthetic declarations (`tests/sourceOnlyPlugin.ts`,
@@ -225,15 +225,18 @@ unavailable as a parsed projection, with original raw bytes still accessible.
 The leaf guide owns the 64 KiB source, syntax/semantic bounds and prior quotes.
 No manifest, data or delete file is acquired; there is no Data Preview, Query or
 Generate capability. Historical private-parent real-Host and browser checks
-remain distinct from completed public-main automated checks at 267f430b.
-Native GUI/confined acceptance remains pending in the migration ledger. This
+remain distinct from completed public-main automated checks at267f430b and
+current-main checks at984db983. Confined/functional native checks pass at paired
+source305cd0f5; minimum-window acceptance remains pending in the migration ledger. This
 JSON plugin does not adopt the separate official core/provider or its
 production dependency policy.
 Corrected automated raw verification passes all 23 listed commands with
 workspace at 8dc8fbb6 and the equivalent test-only a9ec61e9 follow-up explicitly
 separated. The completed 267f430b gates and f96ae523 documentation retain their
-past source binding. New paired application, native GUI/confined and hex-view
-acceptance remain pending.
+past source binding. The [scoped native record](research/iceberg-json-native-verification-20261024.md)
+records real selected-member paging, all three hex themes, mutation/refusal/
+restoration, Parquet regression and File/Run/FD/normal-Quit cleanup. A separate
+visual-only restart still needs the native minimum-window check.
 
 The inventoried excluded Iceberg core/provider source under
 [ADR-0208](decisions/0208-normalize-checked-iceberg-records-through-inventoried-sources.md)
