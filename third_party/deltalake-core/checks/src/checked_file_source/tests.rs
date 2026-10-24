@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use arrow_array::{Array, Int32Array, Int64Array, StringArray};
 use arrow_schema::Schema;
+use datafusion::catalog::TableProvider;
 use datafusion::common::tree_node::TreeNodeRecursion;
 use datafusion::datasource::physical_plan::parquet::ParquetFileReaderFactory;
 use datafusion::execution::memory_pool::{GreedyMemoryPool, MemoryPool};
@@ -22,7 +23,7 @@ use deltalake_core::delta_datafusion::{
     engine::DataFusionEngine,
 };
 use deltalake_core::kernel::DeletionVectorDescriptor;
-use futures::future::BoxFuture;
+use futures::{TryStreamExt, future::BoxFuture};
 use object_store::{ObjectMeta, ObjectStoreExt, memory::InMemory, path::Path as StorePath};
 use parquet::arrow::ArrowWriter;
 use parquet::basic::Compression;
@@ -90,6 +91,12 @@ impl Drop for ExecutionRelease {
 }
 
 #[derive(Debug)]
+struct CheckpointFault {
+    at: usize,
+    error: Weak<DataFusionError>,
+}
+
+#[derive(Debug)]
 struct Context {
     scope: Arc<Scope>,
     store: Arc<ReadOnlyAuditStore>,
@@ -97,26 +104,73 @@ struct Context {
     old_factory_calls: AtomicUsize,
     choice_calls: AtomicUsize,
     execution_gate: Option<Arc<ExecutionGate>>,
+    actual_handoff: Option<Arc<ActualHandoff>>,
+    rebuild_refusal: Mutex<Option<Arc<DataFusionError>>>,
+    rebuild_calls: AtomicUsize,
+    checkpoints: AtomicUsize,
+    checkpoint_failure: Mutex<Option<CheckpointFault>>,
 }
 
 impl DeltaReadContext for Context {
     fn checkpoint(&self) -> Result<()> {
-        self.scope.checkpoint()
+        self.scope.checkpoint()?;
+        let current = self.checkpoints.fetch_add(1, Ordering::AcqRel);
+        if let Some(fault) = self.checkpoint_failure.lock().unwrap().as_ref()
+            && fault.at == current
+        {
+            let error = fault
+                .error
+                .upgrade()
+                .expect("the test caller keeps its actual injection alive until receipt");
+            return Err(DataFusionError::Shared(error));
+        }
+        Ok(())
     }
 
     fn validate_execution(&self, context: &TaskContext) -> Result<()> {
-        self.scope.validate_execution(context)?;
+        match &self.actual_handoff {
+            Some(handoff) => {
+                self.scope.checkpoint()?;
+                handoff.validate(context)?;
+            }
+            None => self.scope.validate_execution(context)?,
+        }
         if let Some(gate) = &self.execution_gate {
             gate.wait()?;
         }
         Ok(())
     }
 
+    fn bind_execution_task(&self, actual: &Arc<TaskContext>) -> Result<()> {
+        match &self.actual_handoff {
+            Some(handoff) => handoff.bind(actual),
+            None => Ok(()),
+        }
+    }
+
+    fn before_plan_rebuild(
+        &self,
+        _: &DeltaScanExec,
+        _: &Arc<dyn ExecutionPlan>,
+        _: bool,
+    ) -> Result<()> {
+        self.rebuild_calls.fetch_add(1, Ordering::AcqRel);
+        match self.rebuild_refusal.lock().unwrap().as_ref() {
+            Some(error) => Err(DataFusionError::Shared(error.clone())),
+            None => Ok(()),
+        }
+    }
+
     fn kernel_engine(&self, session: &dyn Session) -> Result<Arc<dyn Engine>> {
         // Bind the actual scan Session even when the active-file inventory is
         // empty and core correctly builds no FileSource. Metadata remains
         // trusted delegation, without a checked JSON/kernel claim.
-        self.scope.bind_execution(session.task_ctx())?;
+        match &self.actual_handoff {
+            Some(handoff) => handoff.validate_session(session)?,
+            None => {
+                self.scope.bind_execution(session.task_ctx())?;
+            }
+        }
         Ok(DataFusionEngine::new_from_session(session))
     }
 
@@ -146,10 +200,11 @@ impl DeltaReadContext for Context {
                 "checked custom choice failed".to_owned(),
             ));
         }
-        let mut source = CheckedFileSource::new(
+        let mut source = CheckedFileSource::with_handoff(
             request.table_schema.clone(),
             Arc::clone(&self.scope),
             session,
+            self.actual_handoff.clone(),
         )?;
         if matches!(self.choice, Choice::Ranges) {
             source.mode = ReadMode::Ranges;
@@ -294,6 +349,11 @@ impl Opened {
             old_factory_calls: AtomicUsize::new(0),
             choice_calls: AtomicUsize::new(0),
             execution_gate: None,
+            actual_handoff: None,
+            rebuild_refusal: Mutex::new(None),
+            rebuild_calls: AtomicUsize::new(0),
+            checkpoints: AtomicUsize::new(0),
+            checkpoint_failure: Mutex::new(None),
         })
     }
 }
@@ -819,6 +879,11 @@ async fn malformed_physical_bytes_refuse_before_any_checked_output() -> TestResu
         old_factory_calls: AtomicUsize::new(0),
         choice_calls: AtomicUsize::new(0),
         execution_gate: None,
+        actual_handoff: None,
+        rebuild_refusal: Mutex::new(None),
+        rebuild_calls: AtomicUsize::new(0),
+        checkpoints: AtomicUsize::new(0),
+        checkpoint_failure: Mutex::new(None),
     });
     let session = session(&opened, None)?;
     register(&opened, &session, Arc::clone(&context)).await?;
@@ -1400,5 +1465,477 @@ async fn range_delivery_reports_only_actual_bounded_callback_bytes_and_drains_sc
     assert!(delivery.largest_request.load(Ordering::Acquire) <= 64 * 1024);
     assert_eq!(delivery.live_callback_bytes.load(Ordering::Acquire), 0);
     assert_eq!(context.old_factory_calls.load(Ordering::Acquire), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn actual_complete_delta_execution_lends_the_same_arc_to_the_checked_opener_and_releases_it()
+-> TestResult {
+    for choice in [Choice::Checked, Choice::Ranges] {
+        let opened = integers().await?;
+        let session = session(&opened, None)?;
+        let actual = session.task_ctx();
+        let weak = Arc::downgrade(&actual);
+        let runtime = Arc::downgrade(&actual.runtime_env());
+        let witness = ActualHandoff::new(&actual);
+        let mut context = opened.context(choice);
+        Arc::get_mut(&mut context).unwrap().actual_handoff = Some(Arc::clone(&witness));
+        register(&opened, &session, Arc::clone(&context)).await?;
+        let plan = session
+            .sql("SELECT value FROM data")
+            .await?
+            .create_physical_plan()
+            .await?;
+        assert!(delta(&plan).is_some());
+        assert!(
+            opened.scope.execution.lock().unwrap().is_none(),
+            "actual route does not retain a planning-created replacement task"
+        );
+        assert_eq!(witness.binds.load(Ordering::Acquire), 0);
+        let stream = plan.execute(0, Arc::clone(&actual))?;
+        assert_eq!(
+            witness.binds.load(Ordering::Acquire),
+            1,
+            "real outer DeltaScanExec execution handoff"
+        );
+        drop(actual);
+        assert!(
+            weak.upgrade().is_some(),
+            "the actual complete-plan stream owns the original task during deferred opens"
+        );
+        let batches = stream.try_collect::<Vec<_>>().await?;
+        assert_eq!(values(&batches), vec![0, 1, 2, 3, 4, 5]);
+        assert!(!witness.opener_tasks.lock().unwrap().is_empty());
+        for opener in witness.opener_tasks.lock().unwrap().iter() {
+            assert!(
+                Weak::ptr_eq(opener, &weak),
+                "FileOpener must receive the same actual Arc allocation"
+            );
+        }
+        opened.scope.drain().await?;
+        assert!(
+            weak.upgrade().is_none(),
+            "task dies after outer stream and actual source work cleanup, while plan/metrics/arrays remain"
+        );
+        assert!(opened.scope.execution.lock().unwrap().is_none());
+        assert_eq!(context.old_factory_calls.load(Ordering::Acquire), 0);
+        drop(batches);
+        drop(plan);
+        drop(context);
+        drop(session);
+        drop(opened);
+        assert!(
+            runtime.upgrade().is_none(),
+            "no task/runtime/provider cycle remains"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn same_resources_with_a_foreign_task_arc_refuse_before_actual_handoff_or_checked_work()
+-> TestResult {
+    let opened = integers().await?;
+    let session = session(&opened, None)?;
+    let actual = session.task_ctx();
+    let foreign = session.task_ctx();
+    assert!(!Arc::ptr_eq(&actual, &foreign));
+    assert_eq!(actual.session_id(), foreign.session_id());
+    assert!(Arc::ptr_eq(&actual.runtime_env(), &foreign.runtime_env()));
+    assert!(Arc::ptr_eq(actual.memory_pool(), foreign.memory_pool()));
+    assert!(Arc::ptr_eq(
+        actual.session_config().options(),
+        foreign.session_config().options()
+    ));
+    let witness = ActualHandoff::new(&actual);
+    let mut context = opened.context(Choice::Ranges);
+    Arc::get_mut(&mut context).unwrap().actual_handoff = Some(Arc::clone(&witness));
+    register(&opened, &session, Arc::clone(&context)).await?;
+    let plan = session
+        .sql("SELECT value FROM data")
+        .await?
+        .create_physical_plan()
+        .await?;
+    let error = collect(Arc::clone(&plan), foreign)
+        .await
+        .expect_err("resource-equal replacement must not acquire the actual execution identity");
+    assert!(error.to_string().contains("frozen Query binding"));
+    assert_eq!(witness.binds.load(Ordering::Acquire), 0);
+    assert!(witness.opener_tasks.lock().unwrap().is_empty());
+    assert_eq!(opened.scope.constructed.load(Ordering::Acquire), 0);
+    let batches = collect(plan, Arc::clone(&actual)).await?;
+    assert_eq!(
+        values(&batches),
+        vec![0, 1, 2, 3, 4, 5],
+        "original actual Arc still executes correctly after the refusal"
+    );
+    opened.scope.drain().await?;
+    assert_eq!(witness.binds.load(Ordering::Acquire), 1);
+    let weak = Arc::downgrade(&actual);
+    drop(actual);
+    assert!(weak.upgrade().is_none());
+    Ok(())
+}
+
+#[tokio::test]
+async fn self_join_and_repeated_jobs_handoff_each_actual_task_without_cross_job_capture()
+-> TestResult {
+    let mut opened = integers().await?;
+    let session = session(&opened, None)?;
+    let first = session.task_ctx();
+    let second = session.task_ctx();
+    assert!(!Arc::ptr_eq(&first, &second));
+    for (index, actual) in [first, second].into_iter().enumerate() {
+        if index != 0 {
+            session.deregister_table("data")?;
+            opened.scope = Scope::new(opened.scope.files.clone())?;
+        }
+        let weak = Arc::downgrade(&actual);
+        let witness = ActualHandoff::new(&actual);
+        let mut context = opened.context(Choice::Ranges);
+        Arc::get_mut(&mut context).unwrap().actual_handoff = Some(Arc::clone(&witness));
+        register(&opened, &session, Arc::clone(&context)).await?;
+        let plan = session
+            .sql("SELECT COUNT(*) FROM data a JOIN data b ON a.value=b.value")
+            .await?
+            .create_physical_plan()
+            .await?;
+        let batches = collect(plan, Arc::clone(&actual)).await?;
+        assert_eq!(values(&batches), vec![6]);
+        assert_eq!(
+            witness.binds.load(Ordering::Acquire),
+            2,
+            "both complete Delta scans observe this Job's actual Arc"
+        );
+        assert_eq!(opened.scope.constructed.load(Ordering::Acquire), 2);
+        assert_eq!(witness.opener_tasks.lock().unwrap().len(), 2);
+        assert!(
+            witness
+                .opener_tasks
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|task| Weak::ptr_eq(task, &weak))
+        );
+        opened.scope.drain().await?;
+        drop(actual);
+        assert!(
+            weak.upgrade().is_none(),
+            "neither provider nor source caches an actual task across Jobs"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn actual_task_is_released_after_checked_failure_and_unpolled_cancellation() -> TestResult {
+    for malformed in [true, false] {
+        let opened = integers().await?;
+        let mut files = opened.scope.files.clone();
+        if malformed {
+            let mut bytes = files["part.parquet"].to_vec();
+            bytes[..4].copy_from_slice(b"BAD!");
+            files.insert("part.parquet".to_owned(), Arc::from(bytes));
+        }
+        let scope = Scope::new(files)?;
+        let session = session(&opened, None)?;
+        let actual = session.task_ctx();
+        let weak = Arc::downgrade(&actual);
+        let witness = ActualHandoff::new(&actual);
+        let mut context = opened.context(Choice::Ranges);
+        let editable = Arc::get_mut(&mut context).unwrap();
+        editable.scope = Arc::clone(&scope);
+        editable.actual_handoff = Some(Arc::clone(&witness));
+        register(&opened, &session, Arc::clone(&context)).await?;
+        let plan = session
+            .sql("SELECT value FROM data")
+            .await?
+            .create_physical_plan()
+            .await?;
+        let stream = plan.execute(0, Arc::clone(&actual))?;
+        assert_eq!(witness.binds.load(Ordering::Acquire), 1);
+        drop(actual);
+        assert!(weak.upgrade().is_some());
+        if !malformed {
+            scope.cancelled.store(true, Ordering::Release);
+        }
+        let error = stream
+            .try_collect::<Vec<_>>()
+            .await
+            .expect_err("actual route must preserve a physical or cancellation failure");
+        if !malformed {
+            assert!(error.to_string().contains("checked file scope cancelled"));
+        }
+        // Source failure may be the producer's terminal reason. Drain still
+        // waits all registered work before last-task lifetime is inspected.
+        let _terminal_source_reason = scope.drain().await;
+        assert!(
+            weak.upgrade().is_none(),
+            "no TaskContext is retained by the error, plan or closed source"
+        );
+        let late = session.task_ctx();
+        let error = collect(plan, late)
+            .await
+            .expect_err("closed source cannot register late work");
+        assert!(error.to_string().contains(if malformed {
+            "checked file scope closed"
+        } else {
+            "checked file scope cancelled"
+        }));
+        assert_eq!(
+            witness.binds.load(Ordering::Acquire),
+            1,
+            "closed checkpoint precedes another actual handoff"
+        );
+    }
+    Ok(())
+}
+
+#[derive(Debug)]
+struct OriginalRebuildFailure {
+    cause: prisena_plugin_sdk::query_funding::FundingError,
+    _owner: prisena_plugin_sdk::query_funding::QueryPlanningOwner,
+}
+impl std::fmt::Display for OriginalRebuildFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(&self.cause, f)
+    }
+}
+impl Error for OriginalRebuildFailure {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        Some(&self.cause)
+    }
+}
+#[tokio::test]
+async fn actual_nodv_with_fetch_refusal_returns_none_without_erasing_the_original_owning_error()
+-> TestResult {
+    use prisena_plugin_sdk::query_funding::{FundingError, QueryPlanningOwner};
+    let opened = integers().await?;
+    let pool = Arc::new(GreedyMemoryPool::new(2 * 1024 * 1024));
+    let session = session(&opened, Some(pool.clone()))?;
+    let context = opened.context(Choice::Ranges);
+    register(&opened, &session, context.clone()).await?;
+    let plan = session
+        .sql("SELECT value FROM data")
+        .await?
+        .create_physical_plan()
+        .await?;
+    let exec = delta(&plan).expect("actual complete DeltaScanExec");
+    let owner = QueryPlanningOwner::admit(&session.task_ctx(), 64 * 1024)?;
+    let cause = match owner.reserve(usize::MAX) {
+        Err(cause) => cause,
+        Ok(_) => panic!("impossible reservation must refuse"),
+    };
+    assert_eq!(cause, FundingError::Arithmetic);
+    let failure = Arc::new(DataFusionError::External(Box::new(
+        OriginalRebuildFailure {
+            cause,
+            _owner: owner.clone(),
+        },
+    )));
+    *context.rebuild_refusal.lock().unwrap() = Some(failure.clone());
+    let before = context.rebuild_calls.load(Ordering::Acquire);
+    let (rebuilt, allocations) = crate::allocation_probe::calls(|| exec.with_fetch(Some(1)));
+    assert!(
+        rebuilt.is_none(),
+        "ExecutionPlan Option API returns None for the real admission refusal"
+    );
+    assert_eq!(
+        allocations, 0,
+        "the actual generated DF child cannot deep-clone before the real callback refuses"
+    );
+    assert_eq!(
+        context.rebuild_calls.load(Ordering::Acquire),
+        before + 1,
+        "the actual core callback runs before clone/allocation"
+    );
+    assert_eq!(
+        opened.scope.constructed.load(Ordering::Acquire),
+        0,
+        "plan rebuild refuses before a physical opener"
+    );
+    let mut source: Option<&(dyn Error + 'static)> = Some(failure.as_ref());
+    let mut found = false;
+    while let Some(error) = source {
+        if let Some(funding) = error.downcast_ref::<FundingError>() {
+            assert_eq!(*funding, cause);
+            found = true;
+        }
+        source = error.source();
+    }
+    assert!(found);
+    opened.scope.drain().await?;
+    drop(exec);
+    drop(plan);
+    drop(context);
+    drop(owner);
+    drop(session);
+    drop(opened);
+    assert_eq!(
+        pool.reserved(),
+        64 * 1024,
+        "retained original cause, not its Display, owns the actual funding"
+    );
+    drop(failure);
+    assert_eq!(pool.reserved(), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn every_actual_metadata_consumer_checkpoint_preserves_original_typed_error_and_payment()
+-> TestResult {
+    use prisena_plugin_sdk::query_funding::{FundingError, QueryPlanningOwner};
+    let baseline = integers().await?;
+    let scan_session = session(&baseline, None)?;
+    let baseline_context = baseline.context(Choice::Ranges);
+    let provider = baseline
+        .table
+        .table_provider()
+        .with_session(Arc::new(scan_session.state()))
+        .with_read_context(baseline_context.clone())
+        .build()
+        .await?;
+    baseline_context.checkpoints.store(0, Ordering::Release);
+    let scan = provider
+        .scan(&scan_session.state(), None, &[], None)
+        .await?;
+    let checkpoints = baseline_context.checkpoints.load(Ordering::Acquire);
+    assert!(checkpoints > 0);
+    baseline.scope.drain().await?;
+    drop(scan);
+    drop(provider);
+    drop(baseline_context);
+    drop(scan_session);
+    drop(baseline);
+    let mut injected = 0;
+    let mut crossed_metadata_boundary = false;
+    let mut consumer_sites = 0u8;
+    for at in 0..checkpoints {
+        let opened = integers().await?;
+        let pool = Arc::new(GreedyMemoryPool::new(2 * 1024 * 1024));
+        let session = session(&opened, Some(pool.clone()))?;
+        let context = opened.context(Choice::Ranges);
+        let provider = opened
+            .table
+            .table_provider()
+            .with_session(Arc::new(session.state()))
+            .with_read_context(context.clone())
+            .build()
+            .await?;
+        let owner = QueryPlanningOwner::admit(&session.task_ctx(), 64 * 1024)?;
+        let failure = Arc::new(DataFusionError::External(Box::new(
+            OriginalRebuildFailure {
+                cause: FundingError::Capacity,
+                _owner: owner.clone(),
+            },
+        )));
+        context.checkpoints.store(0, Ordering::Release);
+        let weak_fault = Arc::downgrade(&failure);
+        // The injector is a Weak probe, not an additional owning alias hidden
+        // in every still-cleaning metadata engine's Context. The real caller
+        // holds failure until receipt; returned errors must own it themselves.
+        *context.checkpoint_failure.lock().unwrap() = Some(CheckpointFault {
+            at,
+            error: Arc::downgrade(&failure),
+        });
+        let error = match provider.scan(&session.state(), None, &[], None).await {
+            Err(error) => {
+                injected += 1;
+                error
+            }
+            Ok(plan) => {
+                // Poll::Pending can add a checkpoint in the baseline and not
+                // this independent execution. An unvisited ordinal is not an
+                // injected failure. A reached error may NEVER become success.
+                assert!(
+                    context.checkpoints.load(Ordering::Acquire) <= at,
+                    "a reached injected failure was swallowed"
+                );
+                assert!(delta(&plan).is_some());
+                opened.scope.drain().await?;
+                drop(plan);
+                drop(failure);
+                drop(owner);
+                drop(provider);
+                drop(context);
+                drop(session);
+                drop(opened);
+                assert_eq!(weak_fault.strong_count(), 0);
+                assert_eq!(
+                    pool.reserved(),
+                    0,
+                    "the unvisited fault probe owns no retained credit"
+                );
+                break;
+            }
+        };
+        // Static diagnostics distinguish the actual three production consumer
+        // callsites without a public stage API. Original typed errors/credit
+        // below remain independently checked; no runtime logic parses Debug.
+        let observed = format!("{error:?}");
+        for (marker, bit) in [
+            ("site: \"metadata-stream-checkpoint\"", 1),
+            ("site: \"scan-files-checkpoint\"", 2),
+            ("site: \"scan-files-visitor\"", 4),
+        ] {
+            if observed.contains(marker) {
+                consumer_sites |= bit;
+            }
+        }
+        let mut source: Option<&(dyn Error + 'static)> = Some(&error);
+        let mut found = false;
+        while let Some(next) = source {
+            if let Some(funding) = next.downcast_ref::<FundingError>() {
+                assert_eq!(*funding, FundingError::Capacity);
+                found = true;
+            }
+            if matches!(
+                next.downcast_ref::<deltalake_core::DeltaTableError>(),
+                Some(deltalake_core::DeltaTableError::GenericError { .. })
+            ) {
+                crossed_metadata_boundary = true;
+            }
+            source = next.source();
+        }
+        assert!(
+            found,
+            "metadata checkpoint {at} erased the original typed source: {error:?}"
+        );
+        opened.scope.drain().await?;
+        drop(failure);
+        drop(owner);
+        drop(provider);
+        drop(context);
+        drop(session);
+        drop(opened);
+        assert_eq!(
+            pool.reserved(),
+            64 * 1024,
+            "checkpoint {at}: only returned original failure owns P"
+        );
+        drop(error);
+        // This assertion concerns the returned error's actual aliases, not
+        // quiescence of the legacy trusted metadata producer. That producer
+        // may still own Context; the injection slot itself owns no error/P.
+        assert_eq!(
+            weak_fault.strong_count(),
+            0,
+            "the returned-error test has no hidden owning injection alias"
+        );
+        assert_eq!(
+            pool.reserved(),
+            0,
+            "checkpoint {at}: last original error alias releases P"
+        );
+    }
+    assert_eq!(
+        consumer_sites, 7,
+        "each real metadata-stream, file-stream checkpoint and visitor context-error conversion must actually fire"
+    );
+    assert!(injected > 0);
+    assert!(
+        crossed_metadata_boundary,
+        "exercise the real DF-to-Delta consumer conversion, not only an early direct DF return"
+    );
     Ok(())
 }

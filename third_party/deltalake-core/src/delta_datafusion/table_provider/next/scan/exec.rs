@@ -230,6 +230,78 @@ impl DeltaScanExec {
         }
     }
 
+    fn admit_rebuild(&self, input: &Arc<dyn ExecutionPlan>, recompute: bool) -> Result<()> {
+        if let Some(context) = &self.read_context {
+            context.before_plan_rebuild(self, input, recompute)?;
+        }
+        Ok(())
+    }
+
+    /// Prior requested storage for the selected native NoDV/no-file-column
+    /// rebuild. This allocation-free profile refuses arbitrary partition Expr
+    /// clones; ordinary provider rebuilds do not call this native calculator.
+    pub fn native_rebuild_bytes(
+        &self,
+        input: &Arc<dyn ExecutionPlan>,
+        recompute: bool,
+    ) -> std::result::Result<usize, crate::delta_datafusion::native_layout::NativeLayoutError> {
+        use crate::delta_datafusion::native_layout::{NativeLayoutError, arc_bytes, hash_bytes};
+        use datafusion::common::stats::Precision;
+        use datafusion::physical_expr::Partitioning;
+        use std::mem::{align_of, size_of};
+        let plus = |a: usize, b: usize| a.checked_add(b).ok_or(NativeLayoutError::Arithmetic);
+        if self.has_deletion_vectors()
+            || self.file_pruner.is_some()
+            || self.file_id_column.is_some()
+            || self.partition_stats.len() > 1
+            || self.partition_stats.capacity() > 3
+            || self.input_file_id_column.len() > 64
+            || recompute
+                && !matches!(
+                    &input.properties().partitioning,
+                    Partitioning::UnknownPartitioning(_) | Partitioning::RoundRobinBatch(_)
+                )
+        {
+            return Err(NativeLayoutError::Profile);
+        }
+        let scalar = |v: &Precision<ScalarValue>| match v {
+            Precision::Absent => Ok(0),
+            Precision::Exact(ScalarValue::Utf8(v)) | Precision::Inexact(ScalarValue::Utf8(v)) => {
+                let n = v.as_ref().map_or(0, String::len);
+                if n > 64 {
+                    Err(NativeLayoutError::Profile)
+                } else {
+                    Ok(n)
+                }
+            }
+            _ => Err(NativeLayoutError::Profile),
+        };
+        let mut n = plus(arc_bytes::<Self>()?, self.input_file_id_column.len())?;
+        n = plus(
+            n,
+            hash_bytes(
+                self.partition_stats.capacity(),
+                size_of::<(String, ColumnStatistics)>(),
+                align_of::<(String, ColumnStatistics)>(),
+            )?,
+        )?;
+        for (name, stats) in &self.partition_stats {
+            if name.len() > 64 {
+                return Err(NativeLayoutError::Profile);
+            }
+            n = plus(n, name.len())?;
+            n = plus(n, scalar(&stats.min_value)?)?;
+            n = plus(n, scalar(&stats.max_value)?)?;
+            n = plus(n, scalar(&stats.sum_value)?)?;
+        }
+        if recompute {
+            n = plus(n, arc_bytes::<PlanProperties>()?)?;
+            // EquivalenceProperties::new contains empty Vec-backed
+            // constraints/equality/order collections: no separate allocation.
+        }
+        Ok(n)
+    }
+
     fn has_deletion_vectors(&self) -> bool {
         self.dv_state.is_present()
     }
@@ -507,6 +579,13 @@ impl ExecutionPlan for DeltaScanExec {
         if self.has_deletion_vectors() {
             self.validate_dv_child_topology(&input)?;
         }
+        self.admit_rebuild(
+            &input,
+            matches!(
+                options.children_properties,
+                ChildrenPropertiesMode::Recompute
+            ),
+        )?;
         match options.children_properties {
             ChildrenPropertiesMode::Keep => {
                 Ok(Arc::new(self.with_new_input_same_properties(input)))
@@ -538,6 +617,9 @@ impl ExecutionPlan for DeltaScanExec {
             return Ok(None);
         }
 
+        // Admission precedes the actual child's source-derived clone too.
+        // A None attempt is still one bounded checked-caller optimizer try.
+        self.admit_rebuild(&self.input, true)?;
         if let Some(input) = self.input.repartitioned(target_partitions, config)? {
             Ok(Some(Arc::new(self.with_new_input(input))))
         } else {
@@ -553,7 +635,11 @@ impl ExecutionPlan for DeltaScanExec {
         checkpoint(self.read_context.as_ref())?;
         if let Some(read_context) = &self.read_context {
             read_context.validate_execution(context.as_ref())?;
+            read_context.bind_execution_task(&context)?;
         }
+        // The exact actual task, not a replacement from planning Session,
+        // covers delayed FileOpener callbacks for this complete execution.
+        let execution_task = self.read_context.as_ref().map(|_| Arc::clone(&context));
         // Normal planning enforces this through EnforceDistribution. Keep this check for
         // callers that build DeltaScanExec directly or replace its child plan.
         let retains_row_index = self.scan_plan.contract.retained_row_index_field().is_some();
@@ -590,6 +676,7 @@ impl ExecutionPlan for DeltaScanExec {
         };
 
         Ok(Box::pin(DeltaScanStream {
+            _execution_task: execution_task,
             read_context: self.read_context.clone(),
             scan_plan: Arc::clone(&self.scan_plan),
             kernel_type: Arc::clone(self.scan_plan.scan.logical_schema()).into(),
@@ -637,6 +724,7 @@ impl ExecutionPlan for DeltaScanExec {
         if self.has_deletion_vectors() {
             return None;
         }
+        self.admit_rebuild(&self.input, false).ok()?;
         let new_input = self.input.with_fetch(limit)?;
         Some(Arc::new(self.with_new_input_same_properties(new_input)))
     }
@@ -770,8 +858,11 @@ struct DeltaScanStream {
     pending: VecDeque<RecordBatch>,
     /// Cached schema adapter for efficient batch adaptation across batches
     schema_adapter: super::SchemaAdapter,
-    // Last: input, masks and pending output buffers are released first.
+    // Input, masks and pending output buffers are released before this owner.
     read_context: Option<Arc<dyn DeltaReadContext>>,
+    // Last: exact actual task/runtime covers child and checked-context cleanup.
+    // Never constructed from a planning Session.task_ctx replacement.
+    _execution_task: Option<Arc<TaskContext>>,
 }
 
 impl DeltaScanStream {
@@ -1080,6 +1171,13 @@ fn split_by_file_id_runs(
     runs.push((file_id, batch.slice(start, batch.num_rows() - start)));
 
     Ok(runs)
+}
+
+pub(super) fn native_execution_layouts() -> [std::alloc::Layout; 2] {
+    [
+        std::alloc::Layout::new::<DeltaScanExec>(),
+        std::alloc::Layout::new::<DeltaScanStream>(),
+    ]
 }
 
 #[cfg(test)]
@@ -2938,6 +3036,7 @@ mod tests {
             )
         });
         DeltaScanStream {
+            _execution_task: None,
             read_context: None,
             scan_plan,
             kernel_type,

@@ -99,6 +99,8 @@ pub mod planner;
 mod session;
 pub use session::SessionFallbackPolicy;
 pub(crate) use session::{SessionResolveContext, resolve_session_state};
+/// Pure finite requested-Layout components for the selected native typed route.
+pub mod native_layout;
 mod read_context;
 mod table_provider;
 pub use read_context::{

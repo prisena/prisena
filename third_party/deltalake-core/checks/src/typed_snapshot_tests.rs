@@ -75,13 +75,17 @@ struct ActivityState {
 #[derive(Debug)]
 struct Activity {
     state: Arc<ActivityState>,
+    #[cfg(feature = "checked-data")]
+    control_probe: Option<Arc<control_layout_tests::Probe>>,
     // Original caller payment covers even genuinely queued work after awaiter
     // cancellation; dropping the facade is not this activity's cleanup.
     _control: Arc<SeedControl>,
 }
 impl DeltaMetadataActivity for Activity {
     fn checkpoint(&self) -> DfResult<()> {
-        self.state.starts.fetch_add(1, Ordering::SeqCst);
+        let ordinal = self.state.starts.fetch_add(1, Ordering::SeqCst);
+        #[cfg(not(feature = "checked-data"))]
+        let _ = ordinal;
         if let Some(failure) = self.state.failure.lock().unwrap().take() {
             return Err(DataFusionError::External(Box::new(failure)));
         }
@@ -91,6 +95,12 @@ impl DeltaMetadataActivity for Activity {
         }
         if self.state.cancelled.load(Ordering::SeqCst) {
             return Err(refused("original metadata activity stop"));
+        }
+        #[cfg(feature = "checked-data")]
+        if ordinal == 0
+            && let Some(probe) = &self.control_probe
+        {
+            probe.begin_producer();
         }
         Ok(())
     }
@@ -107,6 +117,8 @@ struct SeedContext {
     activities: Arc<ActivityState>,
     allow_activity: bool,
     forbidden_io: Arc<AtomicUsize>,
+    #[cfg(feature = "checked-data")]
+    control_probe: Option<Arc<control_layout_tests::Probe>>,
 }
 impl SeedContext {
     fn new(opened: &Opened, control: Arc<SeedControl>) -> Self {
@@ -116,29 +128,49 @@ impl SeedContext {
             activities: Arc::default(),
             allow_activity: true,
             forbidden_io: Arc::default(),
+            #[cfg(feature = "checked-data")]
+            control_probe: None,
         }
     }
 }
 impl DeltaReadContext for SeedContext {
     fn checkpoint(&self) -> DfResult<()> {
+        #[cfg(feature = "checked-data")]
+        if let Some(probe) = &self.control_probe {
+            probe.finish_main();
+        }
         self.route.checkpoint()
     }
     fn metadata_activity(&self) -> DfResult<Option<Box<dyn DeltaMetadataActivity>>> {
         if let Some(failure) = self.activities.registration_failure.lock().unwrap().take() {
-            return Err(DataFusionError::External(Box::new(failure)));
+            let error = DataFusionError::External(Box::new(failure));
+            #[cfg(feature = "checked-data")]
+            if let Some(probe) = &self.control_probe {
+                probe.begin_main();
+            }
+            return Err(error);
         }
         if !self.allow_activity {
             return Ok(None);
         }
         self.activities.active.fetch_add(1, Ordering::SeqCst);
-        Ok(Some(Box::new(Activity {
+        let activity = Box::new(Activity {
             state: self.activities.clone(),
+            #[cfg(feature = "checked-data")]
+            control_probe: self.control_probe.clone(),
             _control: self.control.clone(),
-        })))
+        });
+        #[cfg(feature = "checked-data")]
+        if let Some(probe) = &self.control_probe {
+            probe.begin_main();
+        }
+        Ok(Some(activity))
     }
     fn kernel_engine(&self, _session: &dyn Session) -> DfResult<Arc<dyn Engine>> {
         Ok(Arc::new(DenyIoEngine {
             io: Arc::new(DenyIo(self.forbidden_io.clone())),
+            #[cfg(feature = "checked-data")]
+            control_probe: self.control_probe.clone(),
         }))
     }
     fn parquet_reader_factory(
@@ -160,6 +192,10 @@ impl DeltaReadContext for SeedContext {
         self.route.admit_data_file(url, bytes)
     }
     fn admit_deletion_vector(&self, _url: &Url, _dv: &DeletionVectorDescriptor) -> DfResult<()> {
+        #[cfg(feature = "checked-data")]
+        if let Some(probe) = &self.control_probe {
+            probe.dv_calls.fetch_add(1, Ordering::SeqCst);
+        }
         Err(refused("typed NoDV"))
     }
 }
@@ -176,9 +212,15 @@ impl DenyIo {
 #[derive(Debug)]
 struct DenyIoEngine {
     io: Arc<DenyIo>,
+    #[cfg(feature = "checked-data")]
+    control_probe: Option<Arc<control_layout_tests::Probe>>,
 }
 impl Engine for DenyIoEngine {
     fn evaluation_handler(&self) -> Arc<dyn EvaluationHandler> {
+        #[cfg(feature = "checked-data")]
+        if let Some(probe) = &self.control_probe {
+            probe.finish_producer();
+        }
         Arc::new(ArrowEvaluationHandler {})
     }
     fn storage_handler(&self) -> Arc<dyn StorageHandler> {
@@ -1267,6 +1309,8 @@ async fn cloned_builder_cannot_reenable_stats_or_bypass_checked_activity_and_con
     let typed = import(&input, &input.adds, control.clone())?;
     let engine: Arc<dyn Engine> = Arc::new(DenyIoEngine {
         io: Arc::new(DenyIo(Arc::default())),
+        #[cfg(feature = "checked-data")]
+        control_probe: None,
     });
     let scan = typed
         .clone()
@@ -1596,3 +1640,7 @@ async fn bounded_leaf_remove_then_same_path_readd_and_evolution_match_official_f
     assert_eq!(route.activities.active.load(Ordering::SeqCst), 0);
     Ok(())
 }
+
+#[cfg(feature = "checked-data")]
+#[path = "metadata_control_layout_tests.rs"]
+mod control_layout_tests;

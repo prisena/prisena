@@ -1317,6 +1317,18 @@ impl SchemaAdapter {
     }
 }
 
+pub(super) fn native_control_layouts() -> [std::alloc::Layout; 5] {
+    let exec = exec::native_execution_layouts();
+    let files = replay::native_file_context_layouts();
+    [
+        plan::native_plan_layout(),
+        exec[0],
+        exec[1],
+        files[0],
+        files[1],
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use arrow::array::AsArray;

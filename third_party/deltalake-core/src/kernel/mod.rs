@@ -45,3 +45,8 @@ where
         })
     })
 }
+
+#[cfg(feature = "datafusion")]
+pub(crate) use snapshot::{
+    native_seeded_error_layouts, native_seeded_work_layouts, native_snapshot_control_layouts,
+};

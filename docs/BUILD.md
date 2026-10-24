@@ -129,6 +129,16 @@ findings. B1 merged in [#716](https://github.com/prisena/prisena/pull/716) as
 The [typed-seed proof](research/delta-typed-seed-proof-20261024.md) separates
 those histories and the remaining production/native admission.
 
+The later [execution-controls source proof](research/delta-execution-controls-proof-20261024.md)
+binds f4724337 directly to actual main6fa21acf: default43/checked-data82
+(zero ignored), both strict modes and all nine independent gates pass. It adds
+excluded execution-Arc/rebuild/error ownership seams and pure requested-Layout
+components, selected only by the same checks workspace. The broader native
+Scalar/layout gate stays false; known-lock arithmetic is not a std allocator
+witness or total native P/W. No root/SDK dependency, floor, capability or native
+application change is included. Preserve the historical private42/81 traces and
+current43/82 results as distinct evidence; the new record gives exact commands.
+
 [ADR-0208](decisions/0208-normalize-checked-iceberg-records-through-inventoried-sources.md)
 inventories the complete official Iceberg core 0.10.1/property macro and
 DataFusion provider 0.12.0 workspaces. Only their independent

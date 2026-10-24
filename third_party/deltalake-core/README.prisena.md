@@ -11,7 +11,7 @@ adds a process-only typed reconciled-seed import and NoStats policy. The source
 is excluded from the application workspace and changes neither the root
 Cargo.toml/Cargo.lock nor Delta's current metadata-only plugin capabilities.
 
-## Main-based verification status
+## Historical B1 main-based verification
 
 Candidate 90e3cd563cf19bd984d986ec0cbf40d6d5e46eec is based directly on merged
 main b6f56ed890edc79480663b98258ef1c342bcbd26. All 21 source/harness/inventory
@@ -19,11 +19,56 @@ files equal final private a141d808. At clean99f539a5 on this actual parent,
 fresh default43 /checked-data72 tests (zero ignored), both strict modes, source/
 cohort, harness and16-source format gates pass with equal pre/post in all nine
 rounds; the full main-to-head diff check passes. Independent Standards and Spec
-reviews at 3b954a9b each report 0 actionable findings. Publication remains pending.
+reviews at 3b954a9b each report 0 actionable findings. B1 later merged in
+[#716](https://github.com/prisena/prisena/pull/716) as 60a5a67c with the
+reviewed 56a0951b tree; those results remain bound to their earlier sources.
 Historical results below remain separate. B1 uses existing merged SDK/Delta APIs; pending runtime/
 source-closure and actual-context work is not its implementation prerequisite.
 The [proof record](../../docs/research/delta-typed-seed-proof-20261024.md)
 separates the main-based candidate, historical runs and native adoption gates.
+
+## Excluded execution and metadata controls: main-based source verified
+
+Source `f472433737139921c274fa07b1fdb20ac06535ad` is based directly on actual
+merged main `6fa21acf7f81c166a93f7419b0fa36cc1b362e0d`. The independent source
+slice changes 25 paths within this excluded core; 7,406 protected paths remain
+unchanged. No application, SDK, native plugin, dependency manifest or lockfile
+is part of it. The complete public 213-line multipart checkpoint/Remove-tail/
+missing-part regression is byte-identical and present exactly once.
+
+Fresh locked default 43 and checked-data 82 tests pass with zero ignored at
+that exact source, in 86.691s and 94.727s. Both all-target strict modes,
+source/cohort, harness and all 22 inventoried changed-source format checks,
+and the main-to-head diff check pass. Each of the nine gates preserves all
+7,431 source-input hashes and the active application binary pair. Independent
+Standards and Spec reviews of f4724337 each report zero actionable findings.
+The [execution-controls proof](../../docs/research/delta-execution-controls-proof-20261024.md)
+binds exact commands, source identities, historical failures and remaining gates.
+These are excluded-library source results, not application/native acceptance.
+
+The source adds default-no-op actual execution-Arc handoff and prior format-plan
+rebuild hooks, preserves original owning errors at metadata consumer boundaries,
+and exposes pure requested-Layout components. Named factories reflect actual
+future/iterator/dispatcher types without invoking them. The four metadata
+controls and both unchanged capacity-100 mpsc payloads are tested on genuine
+zero/one-seed same-Version NoDV fixtures.
+
+Private `f584a7ce` results remain separate: default 42 and checked-data 81 tests
+and default strict passed on freeze03. Freeze04 changed only two equivalent
+checked-test style repairs; checked strict, source/cohort and format passed,
+without broadly repeating full tests for those repairs. Initial attempts had
+two compiler errors and then four semantic failures. The private traces exposed
+16-byte-aligned payloads and the empty JoinSet as the fourth allocation in its
+window; the corrected narrow transport Layout proof preserves that evidence.
+The private 15 traces/709 allocator requests are not a new main-based trace set.
+
+The broader `public_layout_supported` gate remains false: Scalar aligns to
+16 bytes while the unfinished global formulas require at most 8. Narrow
+transport arithmetic for both known lock shapes does not supply an actual std
+backend allocator witness or a complete native constructor/P/W allowance.
+Only this independent checks workspace selects the source. Application graph,
+Rust floor and metadata-only Delta capabilities remain unchanged; this slice
+supplies no ADR-0209 decision, application adoption or native row authority.
 
 ## Source identity
 
@@ -37,7 +82,7 @@ separates the main-based candidate, historical runs and native adoption gates.
   its own checkpoint fixtures, 1,557 Parquet files and a ZIP; these are
   upstream source inventory, not new application fixtures or build assets.
 - source-inventory.json records every original/current file hash. The exact
-  read-context.patch covers 14 patched and 2 added source files. verify-source.py
+  read-context.patch covers 16 patched and 6 added source files. verify-source.py
   checks the archive, full regular file set, fixed patch surface, manifests
   and exact diff without network access, extraction, changes or compilation.
 
@@ -208,8 +253,8 @@ Arrow/Parquet 59.3.0 and object_store 0.13.2. The kernel 0.28.1 and default
 engine 0.28.0 remain the exact published registry packages. The excluded
 workspace requires Rust 1.95; it does not change Prisena's application floor.
 
-Run from the repository root. These gates pass on main-based99f539a5 as recorded
-above; source changes still require fresh verification:
+Run from the repository root. The nine current gates pass on main-based
+f4724337 as recorded above; source changes still require fresh verification:
 
     python3 third_party/deltalake-core/verify-source.py
     python3 third_party/deltalake-core/checks/verify-cohort.py
@@ -220,7 +265,7 @@ above; source changes still require fresh verification:
     cargo +1.98.1 clippy --manifest-path third_party/deltalake-core/checks/Cargo.toml --features checked-data --all-targets --locked --offline -j 1 -- -D warnings
 
 
-Check all 16 inventoried changed/new Rust sources without reformatting immutable
+Check every inventoried changed/new Rust source without reformatting immutable
 upstream children (derive the list from the source inventory):
 
 ```python

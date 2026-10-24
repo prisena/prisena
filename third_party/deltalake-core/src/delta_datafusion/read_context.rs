@@ -103,6 +103,18 @@ pub trait DeltaReadContext: Debug + Send + Sync + 'static {
     fn metadata_activity(&self) -> Result<Option<Box<dyn DeltaMetadataActivity>>> {
         Ok(None)
     }
+    /// Admit this format-owned physical-plan rebuild before it clones source
+    /// strings/statistics or allocates the new Delta node/properties. Ordinary
+    /// callers keep their existing no-op behavior. A conforming checked caller
+    /// retains original covering payment through every derived plan/error.
+    fn before_plan_rebuild(
+        &self,
+        _plan: &super::DeltaScanExec,
+        _new_input: &Arc<dyn datafusion::physical_plan::ExecutionPlan>,
+        _recompute_properties: bool,
+    ) -> Result<()> {
+        Ok(())
+    }
     /// Validate the actual execution context before any child starts work.
     ///
     /// Sources bound to planning-time resources override this to require the
@@ -112,6 +124,14 @@ pub trait DeltaReadContext: Debug + Send + Sync + 'static {
     /// Existing factory callers retain their cooperative checkpoint behavior.
     fn validate_execution(&self, _context: &TaskContext) -> Result<()> {
         self.checkpoint()
+    }
+    /// Lend the exact actual execution Arc before a child can open a file.
+    /// The enclosing Delta stream retains this Arc through lazy child opening.
+    /// A custom source may retain only a Weak handoff and upgrade it inside its
+    /// opener; no planning Session.task_ctx replacement is authorized here.
+    /// Legacy contexts retain their existing validation and need no handoff.
+    fn bind_execution_task(&self, _actual: &Arc<TaskContext>) -> Result<()> {
+        Ok(())
     }
     /// Create a fresh checked metadata engine for this scan's actual Session.
     fn kernel_engine(&self, session: &dyn Session) -> Result<Arc<dyn Engine>>;
@@ -164,6 +184,52 @@ pub trait DeltaReadContext: Debug + Send + Sync + 'static {
 
 pub(crate) fn checkpoint(context: Option<&Arc<dyn DeltaReadContext>>) -> Result<()> {
     context.map_or(Ok(()), |context| context.checkpoint())
+}
+
+// A checked context's failure can own its original source/payment. The
+// published blanket conversion stringifies general DataFusion errors; preserve
+// this actual object at the two metadata consumer boundaries as well as in the
+// separately owned producer. Ordinary no-context behavior remains unchanged.
+struct MetadataContextFailure {
+    site: &'static str,
+    cause: DataFusionError,
+}
+impl std::fmt::Debug for MetadataContextFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MetadataContextFailure")
+            .field("site", &self.site)
+            .field("cause", &self.cause)
+            .finish()
+    }
+}
+impl std::fmt::Display for MetadataContextFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(&self.cause, f)
+    }
+}
+impl std::error::Error for MetadataContextFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.cause)
+    }
+}
+pub(crate) fn metadata_failure(
+    context: Option<&Arc<dyn DeltaReadContext>>,
+    error: DataFusionError,
+    site: &'static str,
+) -> crate::DeltaTableError {
+    if context.is_some() {
+        // Replace the existing one Box payload, not another wrapping Box.
+        // Display stays the original cause. Debug carries a fixed diagnostic
+        // callsite; runtime admission/classification never reads that text.
+        crate::DeltaTableError::GenericError {
+            source: Box::new(MetadataContextFailure { site, cause: error }),
+        }
+    } else {
+        error.into()
+    }
+}
+pub(crate) fn native_metadata_error_layout() -> std::alloc::Layout {
+    std::alloc::Layout::new::<MetadataContextFailure>()
 }
 
 pub(crate) fn admit_data_file(
@@ -304,4 +370,9 @@ pub(crate) fn missing_context() -> DataFusionError {
     DataFusionError::Plan(
         "Delta scan requires its non-serializable checked read context to be rebound".to_string(),
     )
+}
+
+/// Actual private facade Layout; no engine or account is constructed.
+pub(crate) fn native_scoped_engine_layout() -> std::alloc::Layout {
+    std::alloc::Layout::new::<ScopedEngine>()
 }

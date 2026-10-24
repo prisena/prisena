@@ -782,6 +782,10 @@ fn rewrite_expression(expr: Expr, config: &TableConfiguration) -> Result<Expr> {
     Ok(transformed.data)
 }
 
+pub(super) fn native_plan_layout() -> std::alloc::Layout {
+    std::alloc::Layout::new::<KernelScanPlan>()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

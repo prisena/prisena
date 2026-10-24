@@ -15,6 +15,18 @@
 //!
 //!
 
+#[cfg(feature = "datafusion")]
+pub(crate) use scan::{native_seeded_error_layouts, native_seeded_work_layouts};
+#[cfg(feature = "datafusion")]
+pub(crate) fn native_snapshot_control_layouts() -> [std::alloc::Layout; 4] {
+    [
+        std::alloc::Layout::new::<Snapshot>(),
+        std::alloc::Layout::new::<KernelSnapshot>(),
+        std::alloc::Layout::new::<MaterializedFiles>(),
+        std::alloc::Layout::new::<reconciled::ReconciledAdmission>(),
+    ]
+}
+
 use std::sync::{Arc, LazyLock};
 
 use arrow::array::RecordBatch;

@@ -15,7 +15,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use arrow_array::{ArrayRef, Int64Array, RecordBatch, new_null_array};
 use arrow_schema::{DataType, Field, SchemaRef};
@@ -299,6 +299,82 @@ fn erased_lease(lease: impl Send + Sync + 'static) -> Result<Box<dyn Send + Sync
     Ok(Box::new(lease))
 }
 
+// Opt-in observer for the actual complete-plan Arc handoff. Ordinary proof
+// contexts below retain their earlier resource-only behavior; this observer
+// owns no TaskContext/Runtime and manufactures no planning replacement.
+#[derive(Debug)]
+struct ActualHandoff {
+    expected: usize,
+    session_id: String,
+    runtime: Weak<datafusion::execution::runtime_env::RuntimeEnv>,
+    pool: Weak<dyn datafusion::execution::memory_pool::MemoryPool>,
+    options: Weak<datafusion::common::config::ConfigOptions>,
+    actual: Mutex<Weak<TaskContext>>,
+    binds: AtomicUsize,
+    opener_tasks: Mutex<Vec<Weak<TaskContext>>>,
+}
+impl ActualHandoff {
+    fn new(actual: &Arc<TaskContext>) -> Arc<Self> {
+        Arc::new(Self {
+            expected: Arc::as_ptr(actual) as usize,
+            session_id: actual.session_id().to_owned(),
+            runtime: Arc::downgrade(&actual.runtime_env()),
+            pool: Arc::downgrade(actual.memory_pool()),
+            options: Arc::downgrade(actual.session_config().options()),
+            actual: Mutex::new(Weak::new()),
+            binds: AtomicUsize::new(0),
+            opener_tasks: Mutex::new(Vec::new()),
+        })
+    }
+    fn validate_session(&self, session: &dyn Session) -> Result<()> {
+        if self.session_id != session.session_id()
+            || !Weak::ptr_eq(&self.runtime, &Arc::downgrade(session.runtime_env()))
+            || !Weak::ptr_eq(
+                &self.pool,
+                &Arc::downgrade(&session.runtime_env().memory_pool),
+            )
+            || !Weak::ptr_eq(&self.options, &Arc::downgrade(session.config().options()))
+        {
+            return Err(execution_mismatch());
+        }
+        Ok(())
+    }
+    fn validate(&self, actual: &TaskContext) -> Result<()> {
+        if self.expected != std::ptr::from_ref(actual) as usize
+            || self.session_id != actual.session_id()
+            || !Weak::ptr_eq(&self.runtime, &Arc::downgrade(&actual.runtime_env()))
+            || !Weak::ptr_eq(&self.pool, &Arc::downgrade(actual.memory_pool()))
+            || !Weak::ptr_eq(
+                &self.options,
+                &Arc::downgrade(actual.session_config().options()),
+            )
+        {
+            return Err(execution_mismatch());
+        }
+        Ok(())
+    }
+    fn bind(&self, actual: &Arc<TaskContext>) -> Result<()> {
+        self.validate(actual)?;
+        *self.actual.lock().unwrap() = Arc::downgrade(actual);
+        self.binds.fetch_add(1, Ordering::AcqRel);
+        Ok(())
+    }
+    fn opener_task(&self) -> Result<Arc<TaskContext>> {
+        let actual = self
+            .actual
+            .lock()
+            .unwrap()
+            .upgrade()
+            .ok_or_else(execution_mismatch)?;
+        self.validate(&actual)?;
+        self.opener_tasks
+            .lock()
+            .unwrap()
+            .push(Arc::downgrade(&actual));
+        Ok(actual)
+    }
+}
+
 #[derive(Debug)]
 struct ExecutionBinding {
     task: Arc<TaskContext>,
@@ -513,13 +589,22 @@ struct CheckedFileSource {
     mode: ReadMode,
     schema: TableSchema,
     scope: Arc<Scope>,
-    task: Arc<TaskContext>,
+    task: Option<Arc<TaskContext>>,
+    actual_handoff: Option<Arc<ActualHandoff>>,
     batch_size: usize,
     metrics: ExecutionPlanMetricsSet,
 }
 
 impl CheckedFileSource {
     fn new(schema: TableSchema, scope: Arc<Scope>, session: &dyn Session) -> Result<Self> {
+        Self::with_handoff(schema, scope, session, None)
+    }
+    fn with_handoff(
+        schema: TableSchema,
+        scope: Arc<Scope>,
+        session: &dyn Session,
+        actual_handoff: Option<Arc<ActualHandoff>>,
+    ) -> Result<Self> {
         if schema.table_schema().fields().len() > MAX_FIELDS
             || schema.table_partition_cols().len() != 1
             || schema.virtual_columns().len() > 1
@@ -536,12 +621,19 @@ impl CheckedFileSource {
                 unsupported("only the physical RowNumber virtual field is admitted")
             })?;
         }
-        let task = scope.bind_execution(session.task_ctx())?;
+        let task = match &actual_handoff {
+            Some(handoff) => {
+                handoff.validate_session(session)?;
+                None
+            }
+            None => Some(scope.bind_execution(session.task_ctx())?),
+        };
         Ok(Self {
             mode: ReadMode::Captured,
             schema,
             scope,
             task,
+            actual_handoff,
             batch_size: session.config().batch_size().clamp(1, 256),
             metrics: ExecutionPlanMetricsSet::new(),
         })
@@ -635,7 +727,10 @@ impl FileOpener for CheckedOpener {
         let schema = Arc::clone(source.schema.table_schema());
         let output_schema = Arc::clone(&schema);
         let scope = Arc::clone(&source.scope);
-        let task = Arc::clone(&source.task);
+        let task = match &source.actual_handoff {
+            Some(handoff) => handoff.opener_task()?,
+            None => Arc::clone(source.task.as_ref().expect("ordinary proof source task")),
+        };
         let batch_limit = source.batch_size;
         let factory = move |requested: usize,
                             receiver_check: ScanCheckpoint,

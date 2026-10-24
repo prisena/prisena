@@ -40,7 +40,7 @@ use crate::{
     delta_datafusion::{
         DeltaReadContext, DeltaScanConfig,
         engine::to_datafusion_scalar,
-        read_context::{admit_data_file, checkpoint},
+        read_context::{admit_data_file, checkpoint, metadata_failure},
     },
     kernel::{
         LogicalFileView, ReceiverStreamBuilder, Scan, StatsProjection, StructDataExt,
@@ -126,7 +126,11 @@ where
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         let this = self.project();
         if let Err(error) = checkpoint(this.read_context.as_ref()) {
-            return Poll::Ready(Some(Err(error.into())));
+            return Poll::Ready(Some(Err(metadata_failure(
+                this.read_context.as_ref(),
+                error,
+                "scan-files-checkpoint",
+            ))));
         }
         let physical_arrow = this
             .kernel_scan
@@ -163,7 +167,13 @@ where
                     .and_then(ScanContext::error_or)
                 {
                     Ok(ctx) => ctx,
-                    Err(err) => return Poll::Ready(Some(Err(err.into()))),
+                    Err(err) => {
+                        return Poll::Ready(Some(Err(metadata_failure(
+                            this.read_context.as_ref(),
+                            err,
+                            "scan-files-visitor",
+                        ))));
+                    }
                 };
 
                 let (data, selection_vector) = scan_data.scan_files.into_parts();
@@ -580,6 +590,13 @@ fn visit_scan_file(ctx: &mut ScanContext, scan_file: ScanFile) {
         num_records: scan_file.stats.map(|stats| stats.num_records),
     });
     ctx.count += 1;
+}
+
+pub(super) fn native_file_context_layouts() -> [std::alloc::Layout; 2] {
+    [
+        std::alloc::Layout::new::<ScanFileContext>(),
+        std::alloc::Layout::new::<ScanFileContextInner>(),
+    ]
 }
 
 #[cfg(test)]

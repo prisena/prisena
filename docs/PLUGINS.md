@@ -163,10 +163,21 @@ The [source guide](../third_party/deltalake-core/README.prisena.md) and
 [finite proof](research/delta-typed-seed-proof-20261024.md) distinguish historical
 verification from the main-based99f539a5 gates (43/72, both strict modes and
 source/cohort/format pass). This independent
-source mechanism uses existing merged APIs; separate pending runtime/source-
-closure and actual-context work supplies no authority here. Production
+source mechanism uses existing merged APIs; runtime/source-closure and actual-
+context mechanisms remain separate and supply no native authority here. Production
 constructor/physical P/W, application dependency adoption and native rows remain
 required. The application Delta plugin remains metadata-only.
+
+The later [excluded execution-controls proof](research/delta-execution-controls-proof-20261024.md)
+at f4724337 on actual main6fa21acf validates and lends the actual execution Arc
+before child work, retains it through lazy opening/cleanup, and admits format
+rebuilds before cloning or delegation. Existing contexts keep no-op defaults;
+metadata failures preserve their original owning causes. Pure layout getters
+reflect actual controls without constructing work. Fresh43/82 tests and nine
+source gates pass, but the global Scalar/layout gate remains false. These
+excluded-core mechanisms are not adopted plugin/SDK contracts, a complete native
+P/W allowance, ADR-0209 approval or application row authority. No new app native
+smoke is supplied or required by this excluded-only source change.
 
 P3a local native acceptance and exact tested source/executable hashes are
 recorded in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) and its
