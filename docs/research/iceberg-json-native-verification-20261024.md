@@ -15,7 +15,7 @@ The actual `bun run app:build --debug --bundles app` succeeds in216.144s with so
 | Host `prisena` |101436344|`89729cc7ff1e740162290b78ee9b67f2a40330cda0c74a113570502844a9efc7`|
 | Worker `prisena-default-worker` |159145264|`94a7bf98b8ad5029c7930d76f0b8eb4c426de6262206d69c04c93da3da77ca52`|
 
-The source fixture root is `/var/folders/m1/3pjmjzbx1dx3dlfk83fn2qyc0000gn/T/prisena-iceberg-json-public-native-uj6kpmj8`. Its selected paged metadata is16942 bytes; the controls member is16988 bytes. The original1485-byte metadata and124-byte latest-looking invalid companion are present without granting discovery/latest fallback. The Parquet copy is346300 bytes. Final fixture content hashes equal the initial manifest after restoration; both binary hashes also remain unchanged. Candidate assembly independently rereads those same files and confirms equality, without rerunning native work.
+The source is a disposable native fixture root whose absolute location remains in the local evidence manifest. Selected members `table/metadata/00002.paged.metadata.json` and `00003.controls.metadata.json` are16942 and16988 bytes respectively. The original1485-byte metadata and124-byte latest-looking invalid companion are present without granting discovery/latest fallback. The Parquet copy is346300 bytes. Final fixture content hashes equal the initial manifest after restoration; both binary hashes also remain unchanged. Candidate assembly independently rereads those same files and confirms equality, without rerunning native work.
 
 ## Actual native observations
 
