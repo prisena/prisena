@@ -263,12 +263,41 @@ records and matching RawValue/Number stdout lines support the actual-unit table.
 `green-source.json` is a source freeze, not itself a test result. Alignment's
 six-byte-equality and unchanged manifest/lock facts do not silently rerun tests.
 
-Broader Delta checkpoint modes, shared physical helper/checked-reader and source
-cohort gates, Worker selections and affected native regression have **not** run
-for this repair and remain required. Shared neutral users also retain their
-existing regression obligations. No new application build or #719 native400×270
-minimum-window observation is supplied; that separate native visual gate awaits
-human adjustment. Source/parser layout and stack evidence, complete production
-P/W/error budgeting and application/native row admission remain independent.
-This record completes only the listed leaf/source checks, not those broader
-gates, the full native budget, a goal or the table migration.
+At owning-document source `00882673c4bfce47d7f33655c88c215b728aca58` on
+main804761b2, all34 additional leaf/source/control gates pass with every tracked
+source and the active719 pair unchanged. Delta checkpoint replay passes127 tests
+in each default/ordered map mode and both strict checks. The ten independent OCF
+modes (light, checked, five codecs, Complete, native Complete, all) and their
+strict checks pass; Complete has30/null and33/native-or-all tests. Existing Avro
+passes20, and the physical helper passes28/light and109/physical. Both checked
+reader source inventories and the synthetic cohort-refusal controls pass.
+
+Both **actual** Complete OCF accepting root builds also pass the unchanged
+two-phase gate: null and native Deflate bind46/52 actual library artifacts,
+respectively. The original OCF source bytes are ordinarily rebuilt after a
+source-mtime-only trigger and source stamp; no flags, profiles, cache keys or
+production features change. Exact Cargo compiler-artifact events select the
+emitted hashed rmeta's sibling rlib, whose hash equals Cargo's emitted root
+rlib alias. The first temporary selector incorrectly expected a hashed rlib in
+the emitted filenames after a successful build; that preserved runner failure
+ran no cohort check. The corrected attempt02 supplies both real proofs, rather
+than relabeling attempt01 as success. Reused dependency artifacts retain their
+fresh labels. No complete-consumer or independent reader harness rerun is
+claimed by these root tests; those sources/handoffs are unchanged.
+
+Worker selections, workspace and affected native regression remain required.
+No new application build or #719 native400×270 minimum-window observation is
+supplied; that separate native visual gate awaits human adjustment. Source/parser
+layout and stack evidence, complete production P/W/error budgeting and
+application/native row admission remain independent. This record completes the
+listed leaf/source/shared-reader checks, not a native budget, goal or table migration.
+
+- `broader-01/RESULTS.json` SHA-256 `9a0c5c0895e29dc8f67af0e1f946344466a1df99ca40ed0c8d80b4cc6a289060`.
+
+- `complete-cohort-02/RESULTS.json` SHA-256 `dae5c5ed95dfea0ec8a3347e1fc750b215dafe75566d6bc4b75e3debf7f8616a`.
+
+- `complete-cohort-02/null-proof.json` SHA-256 `0c7b48e6bdb0d23df20b2e8990262b52d0a4e619b6be7edcc17f598c5ba10a93`.
+
+- `complete-cohort-02/native-deflate-proof.json` SHA-256 `bcad25ec96b197a98d309a300b56f3d6913a5706cd6e7f3dee889477e94da685`.
+
+- `complete-cohort-runner-failure01.json` SHA-256 `04a5489704f1be1325e82e6e2679cf1e14f5d0f72918a3700599d972de00f9fc`.

@@ -1212,7 +1212,7 @@ or mark this goal complete while a required native gate remains outstanding.
   is not acceptance of these excluded mechanisms. Later Delta stages/P7/P8 remain.
 
 
-### P4e-3 — Delta decoded JSON key policy (leaf verified; broader regression pending)
+### P4e-3 — Delta decoded JSON key policy (leaf and shared-reader verified; Worker/native pending)
 
 - The neutral `preflight_with_rejected_keys` accepts a borrowed caller list and
   reuses each existing paid decoded key. Each list iteration prepays one work
@@ -1251,9 +1251,10 @@ or mark this goal complete while a required native gate remains outstanding.
 - Memory ceilings, wire/generated schemas, manifests/locks, SDK/OCF gates,
   production feature selection and capabilities are unchanged. The parser's
   added slice is a source field, not a measured SizeDelta or completed stack/
-  layout/native budget. Broader checkpoint/helper/reader/Worker and affected
-  native regression remain required; #719's native minimum-window observation
-  and any new #721 app build are not supplied here. No enabled native
+  layout/native budget. At owning-doc source00882673, 34 checkpoint/OCF/Avro/helper
+  checks pass, plus null/native Complete OCF gates binding 46/52 actual artifacts.
+  Worker and affected native regression remain required; #719's native
+  minimum-window observation and any new application build are not supplied here. No enabled native
   vulnerability, full budget, row authority or migration completion is claimed.
 
 

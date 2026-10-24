@@ -90,8 +90,8 @@ work-metered and an empty list preserves the original API behavior. Refusal is
 `KeyRejected`, separate from JSON syntax failure, with the original quote offset
 and no source excerpt. Original interruption causes and memory ceilings remain.
 The [leaf/source proof](research/delta-json-key-policy-proof-20261024.md) records
-six actual serde test units and the pending wider checkpoint/Worker/native
-gates. It does not establish an enabled native vulnerability or complete native
+six actual serde test units, aligned checkpoint/OCF/helper regressions and actual
+Complete cohorts. Worker/native gates remain pending. It does not establish an enabled native vulnerability or complete native
 budget/row admission.
 
 Its generic Document offers Overview, Schema, History, Files/file detail,
