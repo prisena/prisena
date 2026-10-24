@@ -1734,7 +1734,7 @@ or mark this goal complete while a required native gate remains outstanding.
   limits, core public Layout gate=false/kernel Scalar alignment16, the new pair
   and scoped GUI results, with the slice merged in [#724](https://github.com/prisena/prisena/pull/724) as b761d52a.
 
-### P4 prerequisite — fixed Preview Limit source components (automated checks verified)
+### P4 prerequisite — fixed Preview Limit source components (scoped verification recorded)
 
 - On merged #724 main b761d52a, the named source quote now takes actual offset:
   offset 0 requires 2 FSC/Exec/OnceLock and 1 source Properties; positive offset
@@ -1751,7 +1751,15 @@ or mark this goal complete while a required native gate remains outstanding.
   including the full 26-selection Worker matrix/strict. A legal submit/fault test
   race and its later identity-conversion lint failure remain recorded alongside
   the single-function test repair; production and source quote inputs stay equal.
-  Fresh paired/native compatibility and final review/publication remain pending. Production profiles stay None and Delta stays metadata-only;
-  local Preview/SQL and the wider Delta/Iceberg migration remain required.
+- The clean 48d7 source-bound pair passes actual confined 7/1/2 and separate
+  in-process conformance 1, scoped Avro/ORC/Parquet Preview/SQL/retained Plan/Profile,
+  raw-key refusal/recovery, ORC revision recovery, Delta/Iceberg metadata and
+  bounded byte-prefix checks, File/Run source-FD release and normal Quit. The
+  release Worker is freshly compiled and byte-equal to #724; this does not prove
+  invocation of the new source quote or activate rows. The proof records this
+  run's exact limits and the cases not repeated.
+- Final-head independent review/publication remain pending. Production profiles
+  stay None and Delta stays metadata-only; local Preview/SQL and the wider
+  Delta/Iceberg migration remain required.
 - [Source proof](research/delta-preview-limit-source-proof-20261025.md) binds
   the first failure, offset repair, actual traces, source policy and remaining gates.

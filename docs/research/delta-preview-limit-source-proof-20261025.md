@@ -8,10 +8,14 @@ Root workspace/strict also pass at A. The later single-function Worker test
 repair is tested in snapshot B:
 `dd379eb1f2c51e214275ba53cb9c5f8bdb226acea24da2a63cc89bf90c6c8f1f`.
 The ten application gates combine two A commands and eight B commands; they
-were not all rerun at one head. A HEAD alone does not identify these WIP bytes.
-Fresh paired/native checks, final review and publication remain pending. Delta
-stays Open+MetadataPreview, every production local profile remains None, and the
-broader Delta/Iceberg read-only migration remains unfinished.
+were not all rerun at one head. The clean native-build commit
+`48d7ab11ffba908c3cef2eb585257a3a3babc7ed` is bound to B by the retained source
+projection, with only five documentation files differing from the executed
+snapshot. Its fresh paired/native compatibility is now recorded below;
+the earlier commands keep their A/B source identities. Final-head independent
+review and publication remain pending. Delta stays Open+MetadataPreview, every
+production local profile remains None, and the broader Delta/Iceberg read-only
+migration remains unfinished.
 
 ## First actual RED and source attribution
 
@@ -145,7 +149,7 @@ The final matrix's last two units pass 142/0 failed/22 existing ignored and
 143/0 failed/22 existing ignored. Every completed source/application command
 preserves its source and six recorded pairs; no disk guard stops those commands.
 
-## Source policy and remaining native gates
+## Source policy and scoped native compatibility
 
 Only two existing ADDED core files change their checked inventory hashes;
 4,036 published files/18,019,405 original archive bytes, 4,042 inventory entries
@@ -161,14 +165,57 @@ missing-part 213 lines remain exactly once, SHA-256
 full public Layout predicate remains byte-identical,
 `144c6693b14acded9c2acb8ae61cd9c40fa093293761720fbcd2ca481c31bb41`.
 
-Core is already selected by the #724 application graph. Fresh source-bound
-five-format app/paired/native compatibility and final independent review/publication
-remain pending. No completed source/application check is native row authority.
-Unchanged frontend Bun/marks are not presented as rerun; the normal native-build
-frontend hook remains its own required execution. No old #724 binary or native
-result qualifies this new component merely because declarations remain unchanged.
-Final independent review/publication follow those gates; successful component
-checks enable neither native Delta Preview/SQL nor the full goal.
+Core is already selected by the #724 application graph. The clean 48d7 native
+build passes in 363.168s with the ordinary debug-Host/release-Worker launcher,
+pinned 1.98.1 and the five-format development selection. Its normal frontend
+hook runs TypeScript/build-bundle checks; unchanged frontend Bun/marks and visual
+interaction checks are not presented as rerun. The release log explicitly
+compiles current core, Delta plugin and Worker; Host is also built. The resulting
+Worker is byte-equal to #724's accepted Worker despite fresh compilation. This
+is existing-caller compatibility, not evidence that the new quote executes or
+that Delta rows/Some profiles are enabled.
+
+| Binary in the source-bound 48d7 pair | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Host | 101,525,608 | `6c091502a304dc433353430fb47676330c253f4bdcd2d5937cc815bb4a1998c3` |
+| Worker | 169,812,768 | `ee86368cb618784a87df3213f6e567968ec511df14e6568ab8f7ab403bb0e251` |
+
+Three separate real confined Worker filters pass Parquet 7, Delta checkpoint 1
+and Iceberg 2; separate in-process all-operation conformance passes 1, all zero
+failed/ignored. The scoped GUI evidence is:
+
+| Format | Actual observations in this run |
+| --- | --- |
+| Avro | Raw-key refusal at schema byte 1098 with zero source FDs, then recovery on the same Worker; Preview 3×15, Run 1 count/sum 3/6, Plan 4 phases, Profile 214 observations/6 operators. |
+| ORC | Preview 1..4; Run 2 count/sum 4/10. Append NUL to the fresh 114-byte input: Run 3 returns sourceChanged(revision). Restore original bytes/hash with a new mtime, then OpenLatest revision rev·4639ecffe52fde02 and Run 4 recover 4/10. Historical pending_restore=true remains, with a separate restored record marked pending_restore=false. |
+| Parquet | Preview label 0–49 of 6,000, with bounded virtualized visible rows; Run 5 COUNT 6,000, Plan 4, Profile 255/6. |
+| Delta | Version 9/checkpoint base 8/actions 8/members 2. Two 16-byte sidecar slices at offsets 0 and 16,384 match original bytes; no whole-hex claim. |
+| Iceberg | Raw-key refusal at JSON byte 1208 with zero source FDs, then explicit metadata/00003.controls.metadata.json recovery. Snapshot 9007199254740993 stays exact. Raw 0 labelled UTF-8 verifies 512 source bytes; Raw 8192 labelled hex verifies 512 hex characters/256 source bytes. These are visible prefixes. |
+
+Six Files close individually while five Runs remain. Results, Plan 4 and
+Profiles for retained Runs 1/2/5 are re-opened: results 3/6, 4/10 and 6,000,
+Profiles 214/6, 214/6 and 255/6. No source File tab remains. With the same six
+live processes, source descriptor counts progress as follows:
+
+| Stage; order Host/Avro/ORC/Parquet/Delta/Iceberg | Source FDs |
+| --- | --- |
+| Before File closure | 0/1/2/1/4/2 |
+| Files closed, five Runs retained | 0/1/2/1/0/0 |
+| All five Runs closed | 0/0/0/0/0/0 |
+
+Normal Cmd-Q uses no kill/relaunch. Immediate inventory truthfully still reports
+running; the later check finds all six prior PIDs absent and settled inventory
+apps=[]/noneRunning=true. Final fact review freezes 101 raw records, not 101 GUI
+actions, and reports zero findings. Its scope is this current pair and existing
+callers/table metadata; final-head code review/publication are separate and pending.
+
+All 7,482 source content/link entries, 17 original inputs, six historical pairs
+and the new pair match their recorded guards; all nine post-GUI guards pass,
+including ORC restoration and normal process exit. A complete preserved 48d7
+bundle records this pair separately for later work. Number-key refusals, DELETE,
+held/cancel, light/dark and minimum-window checks were not repeated in this run.
+There is no RSS/transient-allocation, actual Job account-zero, whole P/W,
+source-origin/Some/native-row or full-migration acceptance claim.
 
 Machine-local raw records are under `/tmp/prisena-delta-fsc-main724/`; this
 proof preserves their source/stage and does not ship those diagnostics.
@@ -192,3 +239,10 @@ proof preserves their source/stage and does not ship those diagnostics.
 | `standard-03/RESULTS.json` | `2a573b884867a31c4deb9ede3f02c20ea6c0b0b19e0ff9d69f76727155aa0137` |
 | `worker-test-repair-final-source-projection.json` | `817327034825e3d2690d64d5b30b63a3980350b2ff029590c5cf59f637f2b2e2` |
 | `standard-COMBINED-RESULTS.json` | `f23a070e12e73edc7e566cdc6eb6c10d863482dfa2a772cb9dc6822df2aab33d` |
+| `initial-commit-source-projection.json` | `f1044c2b4cbe88a8c266c4f2a6c890d72bfe4c5074c7f802b3297945c0aded8c` |
+| `native/build.json` | `3649f30efae77124b5ee77f702eeb43de2dbb66477e129d68d1486bcb6e6601e` |
+| `paired-01/RESULTS.json` | `fa6f83741d297f2648a63732db63d7a679a01f051cc2235d21b3816c331a342c` |
+| `native/gui-facts-final.md` | `eb417b2629b71f84fa9179cf81f0c41b2b7526fc38ff01c663a5dca86d3c3a98` |
+| `native/gui-facts-final.json` | `7cf88fab875b0108aca10671b7d0a4653824a539deee57012d3f2f6b99335574` |
+| `native/POST-GUI-GUARDS.json` | `5686e584a276c6e1706cdea94084b9165982e5c8d6d83019c993aa6fbaafbbab` |
+| `preserved-48d7-pair.json` | `d7076f8c56ed5a6d041ec5a41812b836405eaf8b60f88927f250fc4f6d4c92ee` |

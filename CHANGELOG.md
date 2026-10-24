@@ -11,8 +11,10 @@ interfaces are still experimental.
   component quotes. Repaired focused 7 and independent core 43/89/strict/source
   gates and ten source-bound application checks pass, including the complete
   26-selection Worker matrix/strict. Preserve the initial fatal-account submit
-  race and lint failures with their minimal test-only repairs. Fresh native and
-  final gates remain pending. Production stays
+  race and lint failures with their minimal test-only repairs. A new 48d7 pair
+  passes confined 7/1/2 and separate in-process conformance 1, scoped five-format
+  existing-caller/table-metadata GUI compatibility, retained Runs, source-FD
+  release and normal Quit. Final-head review/publication remain pending. Production stays
   None/metadata-only, without complete native budget or row admission.
 
 - Select inventoried deltalake-core 1.1.2 for the native Delta dependency graph,

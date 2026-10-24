@@ -47,7 +47,7 @@ with positive fetch. It is not arbitrary-FSC/source-origin or window admission.
 queue/stream/W/framer/error/whole-native budget and row activation are separate.
 
 The repaired focused 7 and current independent default 43/checked 89 tests, both
-strict/source/cohort/format/diff gates pass at their exact recorded WIP source.
+strict/source/cohort/format/diff gates pass at their exact recorded source snapshots.
 The public kernel Scalar <=8/global-gate refusal and multipart 213 regression are
 unchanged. Only two existing ADDED inventory checked hashes and the complete
 archive-derived patch change; original manifests/licenses/locks/policy stay exact.
@@ -56,7 +56,11 @@ workspace tests/strict and eight fresh gates including the full 26-selection
 Worker matrix/strict after a single-function fatal-account test repair and lint
 fix. That cfg-test file is outside the earlier actual workspace/core units;
 production/FSC/lock inputs are unchanged. Both initial Worker failures remain in
-the proof. Fresh paired/native checks and final review remain pending.
+the proof. The clean 48d7 pair passes confined 7/1/2 and separate in-process
+conformance 1, scoped five-format existing-caller/table-metadata GUI compatibility,
+retained Runs, source-FD release and normal Quit. Current release core/Worker are
+compiled; Worker bytes equal #724. This proves compatibility, not invocation of
+this getter or native row admission. Final-head review/publication remain pending.
 
 The historical sections below retain their original source-bound excluded-stage
 claims and results; their application-exclusion statements describe those stages.
