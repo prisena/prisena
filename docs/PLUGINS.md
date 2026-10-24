@@ -3148,15 +3148,19 @@ are separate gates. Detached bounded rows keep the existing result budget.
 controls that `admit` itself withholds; it creates no registration, source or
 credit and chooses no P allowance. The test-only Snapshot component retains
 the real read_table/SessionState clone route and observes original payment,
-one-less refusal and owning-error last aliases. Its18 tests and10 focused gates
-pass on main638aaf82 plus the recorded22-path composition, as bound by the
-[source proof](research/local-live-read-context-snapshot-proof-20261024.md).
-Current VarProviders=None and this one artifact set do not qualify arbitrary
-maps, contexts/features or complete Preview planning/physical/working/frame/
-error storage. The test-only partial SnapshotComponentQuote retains4 required
-evidence items; no complete Preview budget/admission is supplied or enabled.
-The subsequent13 standard gates pass separately; fresh native checks,
-production profile and Delta/Iceberg Preview/SQL stay separate in the
+one-less refusal and owning-error last aliases. Historical Snapshot18/focused10
+and standard13 observations stay bound to main638+22 source hashes. Fresh89f
+on main586a724a repeats Snapshot18/focused10 with its own419-event/27-unit/
+53-file artifact record, then passes exact confined Parquet7/Delta1/Iceberg2,
+separate operation conformance1 and five-format native existing-caller
+regression/retained-Run/source-FD/normal-Quit cleanup. The
+[source proof](research/local-live-read-context-snapshot-proof-20261024.md)
+keeps actual sources, units and prior failures separate. None-variable and
+None-production-hook observations do not qualify arbitrary maps/features,
+Some profiles or complete Preview planning/physical/working/frame/error storage.
+The partial SnapshotComponentQuote retains4 requirements; no complete Preview
+budget/admission is supplied or enabled. Fresh current-parent13 standard gates pass separately. Production
+Delta/Iceberg profiles/rows remain unadmitted in the
 [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md); ADR-0206 remains Proposed.
 
 ## Shared Query resource policy

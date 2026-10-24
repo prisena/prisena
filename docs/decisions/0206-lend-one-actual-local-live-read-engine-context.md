@@ -92,3 +92,15 @@ mechanism does not claim to fix or accept every operator's growth/cooperation.
 Actual production P/W/M/K/engine profile, complete provider/metadata/DV/normalizer
 constructor and task admission, Delta/Iceberg Preview/SQL and migration closeout
 remain required.
+
+## Separate implementation-evidence follow-up — 2026-10-24
+
+The original94-line Proposed body above remains unchanged. The
+[source-bound record](../research/local-live-read-context-snapshot-proof-20261024.md)
+separates historical638+22-path evidence from fresh89f3befd on main586a724a:
+Snapshot18/focused10, exact confined filters and five-format existing-caller
+native compatibility/retained-Run/source-FD/normal-Quit pass. Every production
+profile remains None. Current-parent13 standards pass separately; final review/merge remain
+separate, and neither these results nor this follow-up accept a Some production
+profile, complete native allocation budget, row provider or dependency graph.
+The decision remains Proposed; this is a progress link, not a body/status rewrite.

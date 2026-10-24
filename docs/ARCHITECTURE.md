@@ -547,15 +547,18 @@ The caller drops context owners and joins actual queued/running runtime work on
 every outcome before Job-owned sealing/retirement. Producer stop/drain/final
 Required validation and original P/W/covered-Session/Arrow/error last-alias
 ownership remain separate. The pure `QueryPlanningOwner::control_bytes()` getter
-creates no credit or policy allowance. The actual-central-context Snapshot18
-and focused10 results bind main638aaf82 plus a recorded uncommitted source map;
-they establish a component mechanism, not complete Preview allocation or native
-row admission. The test-only partial quote retains4 required evidence items;
-no complete Preview budget/admission is supplied or enabled. Subsequent13
-standard gates pass; all production adapters remain None and ADR-0206 remains
-Proposed. The [plugin contract](PLUGINS.md#optional-local-liveread-resource-accounts),
+creates no credit or policy allowance. Historical main638+22-path Snapshot18,
+focused10 and standard13 observations retain their identities. Fresh89f3befd
+on main586a724a repeats Snapshot18/focused10 and passes five-format existing-
+caller native compatibility, including retained Runs, source FD0 on the same
+live Workers before normal Quit and process reaping. Current-parent13 standard
+gates also pass at89f; the historical638 totals are not relabelled. All production adapters remain None; this
+native regression does not activate a Some profile. The test-only partial quote
+retains4 required evidence items and supplies no complete Preview allocation
+or provider-row admission. ADR-0206 remains Proposed. The
+[plugin contract](PLUGINS.md#optional-local-liveread-resource-accounts),
 [source proof](research/local-live-read-context-snapshot-proof-20261024.md) and
-[migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) distinguish those gates.
+[migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) distinguish these gates.
 
 ## Query
 

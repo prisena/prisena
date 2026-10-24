@@ -138,8 +138,9 @@ successor notes above and the owning contract before applying an older clause.
   — finite excluded typed-seed proof merged in #716; native adoption remains separate.
 
 - [ADR-0206: Lend one actual local LiveRead engine context](docs/decisions/0206-lend-one-actual-local-live-read-engine-context.md)
-  — Proposed; optional compiled mechanism and Snapshot component tested,
-  broader/native and production admission remain separate.
+  — Proposed; optional mechanism/Snapshot tests and five-format existing-caller
+  native compatibility are source-bound; Some-profile/production admission
+  and complete native budgeting remain separate.
 
 - [ADR-0205: Bind a gated Delta active-data source closure at Open](docs/decisions/0205-bind-gated-delta-active-data-source-closure-at-open.md)
 
