@@ -886,3 +886,27 @@ fn source_candidate_keeps_the_original_interruption_at_every_bounded_checkpoint(
         );
     }
 }
+
+#[test]
+fn serde_private_schema_metadata_refuses_before_schema_value_construction() {
+    for key in [
+        "$serde_json::private::RawValue",
+        r"\u0024serde_json::private::RawValue",
+        "$serde_json::private::Number",
+    ] {
+        let mut memory = Memory::default();
+        let schema = format!(
+            r#"{{"type":"struct","fields":[{{"name":"id","type":"long","nullable":false,"metadata":{{"{key}":"{{}}"}}}}]}}"#
+        );
+        let mut action = metadata(id_fields());
+        action["metaData"]["schemaString"] = Value::String(schema);
+        memory.commit(0, &[protocol(), action]);
+        assert!(matches!(
+            inspect(&mut memory, &DeltaOpenBudget::default()),
+            Err(DeltaError::Json {
+                scope: "schema JSON",
+                error: prisena_json::JsonError::KeyRejected { .. }
+            })
+        ));
+    }
+}

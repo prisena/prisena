@@ -79,6 +79,24 @@ with explicit row-admission limitations; data-file, DV and CDF payloads are
 not read. Unknown non-null actions are refused. Unprojected known checkpoint
 fields remain explicitly named as unread rather than fabricated evidence.
 
+Delta's shared JSON source parser additionally refuses the exact decoded object
+keys `$serde_json::private::RawValue` and `$serde_json::private::Number` before
+Value construction, even when escaped, nested or after another member. Both
+names are legal JSON; this is a Delta admission restriction against downstream
+serde representation changes, independent of the selected feature mode. String
+values containing a name and keys with a suffix are unaffected. The neutral
+preflight has no serde-specific rule; its optional borrowed rejection list is
+work-metered and an empty list preserves the original API behavior. Refusal is
+`KeyRejected`, separate from JSON syntax failure, with the original quote offset
+and no source excerpt. Original interruption causes and memory ceilings remain.
+The [leaf/source proof](research/delta-json-key-policy-proof-20261024.md) records
+six actual serde test units, aligned checkpoint/OCF/helper regressions and actual
+Complete cohorts. All13 standard gates and eight paired Worker tests pass at
+2f33c38e. Its new native pair rejects both keys, retains prior checkpoint Bytes,
+recovers after restoration and passes ORC/Avro/Parquet regression, retained Run
+evidence, source-handle release and normal retirement. These results establish
+neither an enabled native vulnerability nor complete native budget/row admission.
+
 Its generic Document offers Overview, Schema, History, Files/file detail,
 Metadata, checkpoint/member facts and captured Bytes, retained state and
 bounded original JSON/decoded-string windows. Tables use 100-entry windows;

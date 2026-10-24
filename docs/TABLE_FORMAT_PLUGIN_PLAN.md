@@ -1212,6 +1212,65 @@ or mark this goal complete while a required native gate remains outstanding.
   is not acceptance of these excluded mechanisms. Later Delta stages/P7/P8 remain.
 
 
+### P4e-3 — Delta decoded JSON key policy (leaf, shared-reader, Worker and metadata-native verified)
+
+- The neutral `preflight_with_rejected_keys` accepts a borrowed caller list and
+  reuses each existing paid decoded key. Each list iteration prepays one work
+  step, then uses the existing byte/length comparison and checkpoint meter;
+  empty/duplicate entries cannot create unmetered traversal. The old neutral
+  API passes an empty list and preserves its prior counters/schedule. No format
+  name, arbitrary callback, second decode, key copy or heap owner is added.
+- Delta rejects the two exact decoded object keys
+  `$serde_json::private::RawValue` and `$serde_json::private::Number` in its real
+  shared parser before Value construction. Literal/escaped/first/later/nested
+  occurrences refuse; ordinary string values and suffix names remain admitted.
+  These are two documented restrictions on legal JSON, not neutral grammar
+  errors. `KeyRejected` carries only the original quote offset; earlier limits
+  and original typed cancellation retain their precedence/identity.
+- The actual RED keeps Delta's original unrestricted preflight entry while
+  adding the refusal tests: raw-feature off/on each0 passed/3 failed, schema
+  metadata0/1; neutral18 passes and every command has0 compiler errors. The
+  GREEN changes the real shared entry, with a genuinely successful constructor
+  positive control and original-cause identity checks.
+- At d6bc3c7151234032985153618141e579b59af420 on main6fa21acf, all16 completed
+  gates pass: neutral18, Delta64 in each of six no-checkpoint serde modes,
+  corresponding strict checks, four-source format and diff. Each mode's actual
+  serde library artifact features match both independently observed RawValue
+  and Number reference branches. Source-wide workspace metadata is not used
+  as a substitute. Initial gate09's runner bool.get/merged-output failure has
+  a64-pass test summary but no persisted process exit and is not a passing
+  gate; unchanged source/commands resume09..16. All7,419 protected paths and
+  active binary observations remain equal throughout those runs.
+- Standards and Spec reviews at d6bc each report0 actionable findings. Aligned
+  source088d2162dac9b42476ce43156ad5850b1265de12 on actual main804761b23f69dcf7f71fe6a537dd29172dd23a25
+  keeps all six fix files byte-identical; the30 upstream alignment changes
+  match that main, with no conflicts and unchanged root manifests/locks. The16
+  gates were not repeated for parent alignment. The
+  [proof record](research/delta-json-key-policy-proof-20261024.md) preserves exact
+  source hashes, commands, actual unit features, REDs and runner recovery.
+- Memory ceilings, wire/generated schemas, manifests/locks, SDK/OCF gates,
+  production feature selection and capabilities are unchanged. The parser's
+  added slice is a source field, not a measured SizeDelta or completed stack/
+  layout/native budget. At owning-doc source00882673, 34 checkpoint/OCF/Avro/helper
+  checks pass, plus null/native Complete OCF gates binding 46/52 actual artifacts.
+  At2f33c38e, all13 standard gates pass: workspace1,526 tests/24 existing ignored
+  across61 suites, strict checks, all22 Worker selections, Host/registration/
+  wire/import/frontend-selection gates, frontend2,395 tests/build, marks,
+  format and diff. Eight actual paired Worker tests pass against a separately
+  built release Worker/debug Host; the extra pressure probe selected in the
+  original nine-test attempt failed before Open for a missing prerequisite,
+  and that failed attempt remains recorded separately.
+- The new2f33 native pair passes Delta version9/checkpoint8 acquisition,
+  sidecar Bytes at offset20,000, both key refusals at bytes29/38, retained prior
+  Bytes and valid retry after removing only the disposable commit10. ORC and
+  Avro Preview/SQL, Parquet paging/COUNT/plan/profile, retained Run evidence,
+  all-source-handle release in the same live cohort and normal Quit/independent
+  reaping pass. The proof pins both binaries, input hashes and process identities.
+  The preserved #719 pair and its minimum-window gate remain separate. No
+  enabled native vulnerability, full budget, new row authority or migration
+  completion is claimed.
+
+
 ### P5a-1 — inventoried Iceberg normalization (main-based source verified)
 
 - ADR-0208 preserves complete official core 0.10.1 and provider 0.12.0 workspaces,
