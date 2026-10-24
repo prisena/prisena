@@ -1171,6 +1171,47 @@ or mark this goal complete while a required native gate remains outstanding.
   is assigned by this source branch.
 
 
+### P4e-2 — excluded execution handoff and metadata controls (main-based source verified)
+
+- Source f472433737139921c274fa07b1fdb20ac06535ad is based directly on actual
+  merged main6fa21acf7f81c166a93f7419b0fa36cc1b362e0d. All25 changed paths stay
+  inside the inventoried excluded core; 7,406 protected paths, application/SDK
+  sources and all manifests/locks remain unchanged. Only the independent checks
+  workspace selects the patched source.
+- Default-no-op hooks validate/lend the actual execution Arc before child work
+  and admit format rebuilds before cloning/delegation. The real Delta stream
+  retains that Arc through lazy opening and cleanup. Metadata consumer failures
+  preserve original owning errors; named factory types supply pure requested-
+  Layout controls. This does not implement a native caller or total P/W budget.
+- Both capacity-100 channels and genuine zero/one-seed same-Version NoDV replay
+  remain. The private initial two compiler errors and four semantic failures are
+  retained: actual payload alignment16 and the empty JoinSet fourth allocation
+  corrected the narrow transport derivation. Private42/81 and15 traces/709
+  requests remain historical; they are not main-based output. The broader
+  Scalar/layout gate still refuses alignment16, and arithmetic for known std/
+  parking_lot lock shapes does not constitute a new actual std allocator witness.
+- Fresh f472 default43/checked-data82 tests pass with zero ignored in86.691s/
+  94.727s. Both strict modes, source/cohort, harness and22-source format, and the
+  full main-to-head diff check pass: nine gates, each with7,431 equal pre/post
+  source inputs and the unchanged active binary pair. Source inventory is4,036
+  original files/18,019,405 bytes,16 patched/six added; cohort preserves433
+  registry identities,28 exact root proof identities,47 shared packages/three
+  helpers and the same three feature-edge additions.
+- Independent Standards and Spec reviews at f472 each report0 actionable
+  findings. The complete public213-line multipart checkpoint/Remove-tail/missing-
+  part regression is unchanged, present once, SHA-256
+  `2b5f37c14c754e47a74f1e3ce907f036522c052d4cab193c8698e6ced503f40c`.
+  The [source-bound record](research/delta-execution-controls-proof-20261024.md)
+  preserves exact commands, source binding and historical corrections.
+- Application dependencies/floor, native Delta metadata-only capabilities,
+  declarations and permissions remain unchanged. This slice supplies no new
+  ADR-0209 policy approval, native constructor/error/bootstrap allowance,
+  physical/source/provider admission or Delta Preview/SQL acceptance. It changes
+  no application backend/bridge and therefore adds no new app-native smoke gate.
+  Separate Iceberg #719 native work, including its pending minimum-window gate,
+  is not acceptance of these excluded mechanisms. Later Delta stages/P7/P8 remain.
+
+
 ### P5a-1 — inventoried Iceberg normalization (main-based source verified)
 
 - ADR-0208 preserves complete official core 0.10.1 and provider 0.12.0 workspaces,
