@@ -5,6 +5,16 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add offset-aware named FileScanConfig/Limit source components for the finite
+  official NoDV/NoStats Preview source family. Preserve the first 6/1 failure;
+  zero-offset 2 and positive-offset 4 clone families now receive matching prior
+  component quotes. Repaired focused 7 and independent core 43/89/strict/source
+  gates and ten source-bound application checks pass, including the complete
+  26-selection Worker matrix/strict. Preserve the initial fatal-account submit
+  race and lint failures with their minimal test-only repairs. Fresh native and
+  final gates remain pending. Production stays
+  None/metadata-only, without complete native budget or row admission.
+
 - Select inventoried deltalake-core 1.1.2 for the native Delta dependency graph,
   with defaults disabled and datafusion/rustls; raise whole-app and ten affected
   engine-dependent package floors to Rust 1.95, retaining tested 1.98.1. Add the
@@ -16,7 +26,7 @@ interfaces are still experimental.
   checks and fresh independent core tests/strict/format have recorded results.
   A new five-format pair passes confined checks and scoped existing-caller/table-
   metadata native regression at46d4f28a, including retained Runs and normal Quit.
-  Final review and publication are tracked in [#724](https://github.com/prisena/prisena/pull/724);
+  This dependency/SDK slice merged in [#724](https://github.com/prisena/prisena/pull/724) as b761d52a;
   broader table rows remain unfinished;
   [verification](docs/research/delta-provider-dependency-adoption-verification-20261024.md).
 

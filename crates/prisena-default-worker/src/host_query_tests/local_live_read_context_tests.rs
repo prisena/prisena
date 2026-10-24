@@ -1017,31 +1017,48 @@ fn actual_local_zero_registration_value_alias_and_infallible_overrun_fence_epoch
         let hosted = local_hosted(&probe);
         let session = open(&hosted, &source);
         let _unblock = Unblock(probe.clone());
-        let job = submit_local(&hosted, &session);
-        let until = Instant::now() + Duration::from_secs(10);
-        loop {
-            match hosted.workbench.poll_job(&job) {
-                Ok(Some(snapshot)) => assert!(
-                    !matches!(
-                        state(&snapshot),
-                        JobState::Succeeded | JobState::Failed | JobState::Canceled
-                    ),
-                    "unsafe account cannot publish ordinary terminal"
-                ),
-                Err(error) => {
-                    assert_eq!(
-                        error.code,
-                        prisena_core::SelectedHostErrorCode::WorkerEpochFailed
-                    );
-                    break;
+        // The intentional account fault can fence the epoch before submission returns.
+        match hosted.workbench.submit_job(
+            "parquet.preview.v1",
+            &FormatJobTarget::Session {
+                session_handle: session,
+            },
+            PrivateFormatPayload::new(b"{}".to_vec()).unwrap(),
+            HostedPlugin::policy(),
+        ) {
+            Ok(job) => {
+                let until = Instant::now() + Duration::from_secs(10);
+                loop {
+                    match hosted.workbench.poll_job(&job) {
+                        Ok(Some(snapshot)) => assert!(
+                            !matches!(
+                                state(&snapshot),
+                                JobState::Succeeded | JobState::Failed | JobState::Canceled
+                            ),
+                            "unsafe account cannot publish ordinary terminal"
+                        ),
+                        Err(error) => {
+                            assert_eq!(
+                                error.code,
+                                prisena_core::SelectedHostErrorCode::WorkerEpochFailed
+                            );
+                            break;
+                        }
+                        Ok(None) => panic!("accepted local Job disappeared"),
+                    }
+                    assert!(Instant::now() < until);
+                    std::thread::sleep(Duration::from_millis(1));
                 }
-                Ok(None) => panic!("accepted local Job disappeared"),
             }
-            assert!(Instant::now() < until);
-            std::thread::sleep(Duration::from_millis(1));
+            Err(error) => assert_eq!(
+                error.code,
+                prisena_core::SelectedHostErrorCode::WorkerEpochFailed
+            ),
         }
         assert!(!hosted.connection.is_live());
+        assert_eq!(probe.constructors.load(Ordering::Acquire), 1);
         let mut observed = probe.observed.lock().unwrap();
+        assert_eq!(observed.handles.len(), 1);
         let usage = observed.handles.last().unwrap().usage();
         assert!(usage.fault);
         if mode == Mode::LeakZero {

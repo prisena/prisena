@@ -296,3 +296,108 @@ pub(super) fn file_plan_rebuild(input: &ReconciledInputLayout) -> R<usize> {
         mul(mul(3, width)?, scalar_dictionary)?,
     ])
 }
+
+// Partial source family for the future selected Preview profile and finite
+// trusted fixture: ONE official inner source, positive fetch, pinned default
+// rule. No arbitrary FSC/window is admitted; complete caller proof stays external.
+pub(super) fn preview_limit_source_parts(
+    input: &ReconciledInputLayout,
+    offset: usize,
+) -> R<super::PreviewLimitSourceParts> {
+    input.validate()?;
+    if !super::preview_source_control_layout_supported(
+        size_of::<usize>(),
+        size_of::<Arc<()>>(),
+        size_of::<String>(),
+    ) {
+        return Err(super::NativeLayoutError::Platform);
+    }
+    if input.active_adds == 0
+        || input.partition_columns > 1
+        || input.field_name_bytes > mul(input.fields, 64)?
+        || input.path_bytes > input.source_string_bytes
+        || input.root_url_bytes < "file:///".len()
+        || input.root_url_bytes > 3 * 4096 + 9
+    {
+        return Err(super::NativeLayoutError::Profile);
+    }
+    // Zero offset rewrites this source once. With positive global skip the
+    // first rewrite rewraps a GlobalLimit; pushdown_limits then recursively
+    // visits that rewritten source child, even with satisfied state. Each visit
+    // invokes both with_fetch and with_preserve_order(false) before ancestor
+    // admission. This is source-derived multiplicity, not a caller count.
+    let source_visits = if offset == 0 { 1 } else { 2 };
+    let fsc_clone_count = mul(2, source_visits)?;
+    let data_source_exec_count = fsc_clone_count;
+    let execution_once_lock_count = fsc_clone_count;
+    let recomputed_properties_count = source_visits;
+    let a = input.active_adds;
+    // Physical file fields exclude the <=1 injected Delta partition column;
+    // N+1 is therefore an UPPER, not an equality on partitioned schemas.
+    let width = add(input.fields, 1)?;
+    let path_upper = add(mul(a, input.root_url_bytes)?, mul(3, input.path_bytes)?)?;
+    let id_strings = if a <= 10 {
+        a
+    } else {
+        add(10, mul(2, a - 10)?)?
+    };
+    // Selected Rust1.98.1 Vec::clone uses slice::to_vec_in(len): one exact
+    // requested backing for each clone. Use the actual public ScalarValue
+    // Layout, independently of the different kernel Scalar global gate.
+    fn clone_vector<T>(n: usize) -> R<usize> {
+        Ok(Layout::array::<T>(n)
+            .map_err(|_| super::NativeLayoutError::Arithmetic)?
+            .size())
+    }
+    Ok(super::PreviewLimitSourceParts {
+        one_fsc: super::PreviewFscCloneParts {
+            config_arc: arc_bytes::<FileScanConfig>()?,
+            object_store_url: "file:///".len(),
+            file_group_vector: clone_vector::<datafusion_datasource::file_groups::FileGroup>(1)?,
+            partitioned_file_vector: clone_vector::<PartitionedFile>(a)?,
+            owned_paths_upper: path_upper,
+            partition_values_vectors: mul(a, clone_vector::<datafusion::scalar::ScalarValue>(1)?)?,
+            dictionary_key_boxes: mul(a, Layout::new::<arrow::datatypes::DataType>().size())?,
+            dictionary_value_boxes: mul(
+                a,
+                Layout::new::<datafusion::scalar::ScalarValue>().size(),
+            )?,
+            compact_id_strings: id_strings,
+            aggregate_statistics_vector: clone_vector::<ColumnStatistics>(width)?,
+        },
+        fsc_clone_count,
+        data_source_exec_count,
+        execution_once_lock_count,
+        recomputed_properties_count,
+        data_source_exec_arcs: mul(data_source_exec_count, arc_bytes::<DataSourceExec>()?)?,
+        execution_once_lock_arcs: mul(
+            execution_once_lock_count,
+            arc_bytes::<OnceLock<Option<Arc<dyn Any + Send + Sync>>>>()?,
+        )?,
+        recomputed_properties_arcs: mul(
+            recomputed_properties_count,
+            arc_bytes::<PlanProperties>()?,
+        )?,
+        // eq_properties() has empty fresh classes/orders/constraints, no source
+        // filter/projection; output_partitioning None -> UnknownPartitioning(1).
+        empty_properties_dynamic: 0,
+        statistics_width_upper: width,
+    })
+}
+pub(super) fn preview_sibling_controls() -> R<[usize; 2]> {
+    super::group()?;
+    if !super::preview_source_control_layout_supported(
+        size_of::<usize>(),
+        size_of::<Arc<()>>(),
+        size_of::<String>(),
+    ) {
+        return Err(super::NativeLayoutError::Platform);
+    }
+    Ok([
+        // SharedWorkSource's COMPLETE one field is a thin Arc; outer allocation
+        // is header + this pointer body, not header + zero-sized unit.
+        arc_bytes::<Arc<()>>()?,
+        // SharedWorkSourceInner's COMPLETE one field has this public Layout.
+        arc_bytes::<parking_lot::Mutex<VecDeque<PartitionedFile>>>()?,
+    ])
+}

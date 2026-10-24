@@ -989,3 +989,128 @@ impl ReconciledInputLayout {
 pub fn arrow_buffer_owner_bytes() -> R<usize> {
     arrow_buffer_control()
 }
+
+/// Pure selected pointer/String witness; this is not source/row admission.
+/// Actual getters feed their own public Layouts, not caller-chosen values.
+pub fn preview_source_control_layout_supported(
+    word: usize,
+    thin_arc: usize,
+    string: usize,
+) -> bool {
+    (word, thin_arc, string) == (8, 8, 24)
+}
+/// One FULL derived FileScanConfig clone of the selected generated NoStats
+/// source. Numeric source upper only: not a quote for arbitrary public configs.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PreviewFscCloneParts {
+    /// Complete cloned FileScanConfig Arc request.
+    pub config_arc: usize,
+    /// Owned local ObjectStoreUrl serialization clone.
+    pub object_store_url: usize,
+    /// One cloned FileGroup backing slot.
+    pub file_group_vector: usize,
+    /// Cloned complete PartitionedFile vector backing.
+    pub partitioned_file_vector: usize,
+    /// Complete owned Path serialization byte upper.
+    pub owned_paths_upper: usize,
+    /// One owned ScalarValue vector per file.
+    pub partition_values_vectors: usize,
+    /// One full UInt16 DataType Box per dictionary scalar.
+    pub dictionary_key_boxes: usize,
+    /// One full nested ScalarValue Box per dictionary scalar.
+    pub dictionary_value_boxes: usize,
+    /// Canonical decimal file-id String clone bytes.
+    pub compact_id_strings: usize,
+    /// Owned full-width aggregate ColumnStatistics backing.
+    pub aggregate_statistics_vector: usize,
+}
+impl PreviewFscCloneParts {
+    /// Sum these requested-byte components with checked arithmetic.
+    pub fn total(self) -> R<usize> {
+        sum([
+            self.config_arc,
+            self.object_store_url,
+            self.file_group_vector,
+            self.partitioned_file_vector,
+            self.owned_paths_upper,
+            self.partition_values_vectors,
+            self.dictionary_key_boxes,
+            self.dictionary_value_boxes,
+            self.compact_id_strings,
+            self.aggregate_statistics_vector,
+        ])
+    }
+}
+/// Partial successful source family for ONE official inner scan under the
+/// pinned default LimitPushdown rule and a positive fetch. Offset zero visits
+/// the source once (2 clones); positive offset rewraps GlobalLimit and visits
+/// its rewritten child again (4 clones). This is not a whole planner budget.
+/// Original constructors, ancestors/traversal/stats/errors/metrics and all
+/// execution buffers remain separate. Each fetch shares its old properties.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PreviewLimitSourceParts {
+    /// Named parts for ONE complete source clone.
+    pub one_fsc: PreviewFscCloneParts,
+    /// Complete FSC clones: 2 at offset zero, 4 at positive offset.
+    pub fsc_clone_count: usize,
+    /// Fresh DataSourceExec instances: one per complete FSC clone.
+    pub data_source_exec_count: usize,
+    /// Fresh uninitialized execution OnceLocks: one per cloned Exec.
+    pub execution_once_lock_count: usize,
+    /// Recomputed properties: 1 at offset zero, 2 at positive offset.
+    pub recomputed_properties_count: usize,
+    /// Accumulated complete DataSourceExec Arc requests.
+    pub data_source_exec_arcs: usize,
+    /// Accumulated fresh uninitialized execution OnceLock Arc requests.
+    pub execution_once_lock_arcs: usize,
+    /// Accumulated fresh properties Arcs; each fetch shares the old cache.
+    pub recomputed_properties_arcs: usize,
+    /// Zero for the admitted empty equivalence/order/constraint source branch.
+    pub empty_properties_dynamic: usize,
+    /// Logical field count plus internal ID; an upper for partitioned schemas.
+    pub statistics_width_upper: usize,
+}
+impl PreviewLimitSourceParts {
+    /// Requested bytes to prepay before the ordinary rule call.
+    pub fn fsc_clone_bytes(self) -> R<usize> {
+        mul(self.fsc_clone_count, self.one_fsc.total()?)
+    }
+    /// Sum these requested-byte components with checked arithmetic.
+    pub fn total(self) -> R<usize> {
+        sum([
+            self.fsc_clone_bytes()?,
+            self.data_source_exec_arcs,
+            self.execution_once_lock_arcs,
+            self.recomputed_properties_arcs,
+            self.empty_properties_dynamic,
+        ])
+    }
+}
+impl ReconciledInputLayout {
+    /// Partial source component BEFORE the real default physical planner runs.
+    /// A future selected Preview profile (and the finite trusted fixture) must
+    /// establish one genuine official inner NoDV/NoStats/flat source, one local
+    /// store/group, the checked FileSource, positive fetch and the pinned default
+    /// rule. Its inner scan is unprojected; an outer all-column ProjectionExec
+    /// does not become a FileSource projection. Current production stays None.
+    /// Offset chooses the source family only: complete window/fetch arithmetic
+    /// and source provenance must be admitted by the caller before this quote.
+    ///
+    /// Genuine source-owned origin is still a caller obligation. Fresh-empty
+    /// PF extensions, absent optional fields and owned unknown aggregate stats
+    /// follow from the exact selected constructor induction. If runtime stats
+    /// inspection is used instead, public FSC::statistics() allocates a clone
+    /// and cannot be used as an unpaid prior getter. This
+    /// getter neither inspects nor accepts an arbitrary public FileScanConfig.
+    /// It does not complete NativeBudget or grant provider/row authority.
+    pub fn preview_limit_source_components(self, offset: usize) -> R<PreviewLimitSourceParts> {
+        datafusion_layout::preview_limit_source_parts(&self, offset)
+    }
+}
+/// Per executed DataSource sibling-state controls ONLY. Outer SharedWorkSource
+/// and inner Arc<parking_lot::Mutex<VecDeque<PartitionedFile>>> are DISTINCT.
+/// The first is not the smaller Arc<()> allocation. Queue/source/file payloads,
+/// its collection capacities and same actual-task execution remain separate.
+pub fn preview_sibling_control_components() -> R<[usize; 2]> {
+    datafusion_layout::preview_sibling_controls()
+}
