@@ -1551,8 +1551,9 @@ to267f430b and the corrected raw8dc8fbb6/test-onlya9ec61e9 follow-up. Checks on
 main6fa21acf at984db983 pass workspace/strict/the26 Worker matrix/wire/registration/
 format. The [scoped native record](research/iceberg-json-native-verification-20261024.md)
 binds confined/functional native, three-theme hex, mutation/refusal/recovery,
-Parquet and normal cleanup to the new305cd0f5 pair; native minimum-window
-acceptance remains pending. These checks supply no full read-only Iceberg acceptance.
+Parquet and normal cleanup to the new305cd0f5 pair. A separate third cohort at
+that same pair passes native400×270 presentation and normal cleanup. These
+checks supply no full read-only Iceberg acceptance.
 
 The Delta metadata adapter tightens these for one complete `_delta_log`
 listing, at most 64 actual JSON tail commits, 32 checkpoint parts, 32 sidecars

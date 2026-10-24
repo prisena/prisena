@@ -154,8 +154,8 @@ Worker matrix. A separate ordinary release-Worker/debug-Host build selects
 Parquet/ORC/Avro/Delta with Query and existing Parquet generation; eight paired
 Worker tests and native four-format regression pass. The proof pins both new
 binaries and records retained Run evidence, zero source handles before Quit
-and independent process retirement. The preserved #719 pair is unchanged; its
-separate minimum-window gate and full native row budgeting remain outstanding.
+and independent process retirement. The preserved #719 pair is unchanged. A later separate cohort completes its
+native400×270 presentation gate; full native row budgeting remains outstanding.
 
 [ADR-0208](decisions/0208-normalize-checked-iceberg-records-through-inventoried-sources.md)
 inventories the complete official Iceberg core 0.10.1/property macro and
@@ -274,7 +274,7 @@ read; the script also accepts `--config`. Both parse it with the one
 | `orc-development.json` | `parquet` and the read-only `orc` plugin, Query, Parquet Generate and `testControls` |
 | `avro-development.json` | `parquet` and the read-only `avro` OCF plugin, Query, Parquet Generate and `testControls` |
 | `delta-development.json` | `parquet` and the metadata-only local `delta` table plugin; Query, Generate and `testControls` remain available for Parquet |
-| `iceberg-development.json` | `parquet` and the selected-JSON-only local `iceberg` table plugin; Query, Generate and `testControls` remain available for Parquet; automated984db983 and confined/functional native305cd0f5 checks pass; native Iceberg minimum-window acceptance is pending |
+| `iceberg-development.json` | `parquet` and the selected-JSON-only local `iceberg` table plugin; Query, Generate and `testControls` remain available for Parquet; automated984db983 and confined/functional native305cd0f5 checks pass; native Iceberg400×270 checks pass separately at305cd0f5 |
 | `format-development.json` | `parquet`, `orc` and `avro`, Query, Parquet Generate and `testControls`; combined local acceptance |
 
 Iceberg raw projections keep at most 8 KiB of original source per UTF-8 window.
@@ -287,7 +287,8 @@ in the migration ledger. The workspace suite was not rerun after the equivalent
 test iterator change. Recorded checks on main6fa21acf at984db983 pass workspace1548
 (24 existing ignored), strict Clippy, the26 Worker matrix, wire/registration and
 format gates. A new paired build from305cd0f5 passes confined/functional native,
-three-theme hex and normal cleanup; minimum-window acceptance remains pending.
+three-theme hex and normal cleanup. A later third process cohort at that same
+pair passes native400×270 presentation and normal cleanup.
 The [source-bound record](research/iceberg-json-native-verification-20261024.md)
 keeps those identities and historical runs separate.
 

@@ -92,5 +92,8 @@ cargo test -p prisena-plugin-iceberg --locked --offline
 ```
 
 Automated leaf, native-adapter and real Host tests are recorded in the
-[migration ledger](../../docs/TABLE_FORMAT_PLUGIN_PLAN.md). Native GUI acceptance
-is separate and remains pending; library/Host tests grant no native acceptance.
+[migration ledger](../../docs/TABLE_FORMAT_PLUGIN_PLAN.md). Separate native
+selected-JSON functional and400×270 checks are recorded at paired305cd0f5;
+library/Host tests grant no native acceptance. The later main638-aligned source
+requires its own new paired build/smoke, and full read-only Iceberg remains
+unaccepted.

@@ -1,6 +1,6 @@
 # Selected Iceberg JSON metadata: scoped native verification — 2026-10-24
 
-**Functional verification only; native minimum-window acceptance remains pending.** Functional native checks, System/Light/Dark, source-mutation retention/refusal/recovery, Parquet regression and the recorded functional cohort's File/Run/FD/normal-Quit lifecycle are complete. The three screenshots named `hex-minimum*` are JPEG images at2560×1410 and do not establish the required400×270 logical native window. A separate visual-only empty Start process is awaiting the owner's window adjustment. Do not mark P5b-1/native presentation complete from this candidate.
+**Scoped functional and native400×270 verification complete at paired305cd0f5.** Functional checks, mutation/refusal/recovery, Parquet regression and the first cohort's cleanup remain bound to their original source/process identities. A later separate third cohort completes native400×270 Overview/raw/Snapshot presentation and normal cleanup at the same old pair. The three old minimum-named JPEG2560×1410 attempts remain unsuccessful. This does not build/smoke the later main638-aligned source or complete read-only Iceberg support.
 
 [PR #719](https://github.com/prisena/prisena/pull/719) is the intermediate selected-JSON metadata plugin. It does not complete read-only Iceberg support. This record follows the contracts and limits in [the table migration ledger](../TABLE_FORMAT_PLUGIN_PLAN.md). The detailed local evidence is under `/tmp/prisena-iceberg-json-native/`, including `acceptance-facts.json`; saving this record performs no new acceptance.
 
@@ -30,7 +30,7 @@ The source is a disposable native fixture root whose absolute location remains i
 | Fresh refusal and restoration |Fresh acquisition refuses `icebergInvalidMetadata (iceberg-metadata)` / `format-version`; it does not turn the old retained capture into a new successful Open. Restoring exact content permits a new File Session at Revision `iceberg-json-sha256:ad171fb32b7fffcfc9a7c0ee77e6fa0f541a90e3492ed43a552fd51ce55d09ea`. The exact mutation bytes are not asserted by this candidate. |
 | Parquet regression |Preview shows0–49 of6000. `SELECT COUNT(*) AS n FROM data` returns6000, Run `job-handle-efd7ce78b4ed4e2d2f2a7dccf89e12432b29`; four plan phases and255 Profile observations on6 operators are visible. The completed Run remains readable after its File closes. |
 
-The evidence uses native paired binaries and actual Worker replies. Earlier Browser Mock System/Light/Dark/400×270 results remain presentation-only and cannot close the native minimum-window gap.
+The evidence uses native paired binaries and actual Worker replies. Earlier Browser Mock System/Light/Dark/400×270 results remain presentation-only; the separate native400×270 cohort below supplies the minimum-window observation.
 
 ## Confined tests and honest failures
 
@@ -57,13 +57,19 @@ The recorded functional cohort is Host38699, Iceberg Worker45850 and later Parqu
 | All File and Run Tabs closed, same three processes live |0|0|0|
 | After normal native Quit |absent|absent|absent|
 
-Every stage's independent inventory reports no other fixture source holder. The UI returns to Start/No active tab when File/Run closure completes. The subsequent native Quit observation is AX−10005 with underlying `procNotFound`; the separate process inventory confirms `processes: []` and `other_processes: []`. Source FDs reach zero before process exit. No forced termination supplies this final cleanup result. A later separately restarted visual-only Start process is not part of this completed functional cohort and has not supplied another minimum-window or Quit acceptance.
+Every stage's independent inventory reports no other fixture source holder. The UI returns to Start/No active tab when File/Run closure completes. The subsequent native Quit observation is AX−10005 with underlying `procNotFound`; the separate process inventory confirms `processes: []` and `other_processes: []`. Source FDs reach zero before process exit. No forced termination supplies this final cleanup result. A later empty visual-only Start process (Host48712) is a separate second cohort and supplies no minimum acceptance. The completed native minimum-window observations below belong to the distinct third cohort79856/80205.
 
-## Remaining native minimum-window gate
+## Later separate native400×270 minimum-window cohort
 
 `hex-minimum.png`, `hex-minimum-attempt2.png` and `hex-minimum-frame.png` are actually JPEG2560×1410, as are the existing large-window theme captures. The filenames and unchanged screenshot size are not evidence of400×270 logical window geometry. Their attempts are retained as unsuccessful minimum-size evidence; System/Light/Dark large-window observations remain usable. No logical frame size is inferred from image pixels or a Browser Mock viewport.
 
-The pending gate must observe the actual400×270 native frame and the controls hex page, its navigation/scroll/focus behavior and appearance. Until that independent observation is recorded, overall native presentation acceptance stays pending. The current visual-only Start process awaiting manual adjustment creates no result by itself.
+The third cohort uses the same305cd0f5 Host/Worker pair: Host79856 and Iceberg80205. With explicit human authorization, the saved osascript selects only that exact PID's standard Prisena window and sets size400×270. macOS measurements are400,270,0,30 initially and400,270,240,30 finally (width,height,x,y); all14 saved JPEGs are800×540. Logical geometry is measured directly, not inferred from screenshots.
+
+The selected16988-byte controls member opens at Revision `iceberg-json-sha256:ad171fb32b7fffcfc9a7c0ee77e6fa0f541a90e3492ed43a552fd51ce55d09ea`. An inherited empty Bottom Panel is explicitly hidden before Document inspection; the initial AX/image remain retained. Overview/raw pages scroll at400×270. The raw window `[8192,16384)` remains labelled `Captured bytes (hex)`; its own horizontal scrollbar is actually dragged, with thumb position and visible hex changing between `raw-hex-inner-pan-system.jpg` and `raw-hex-drag-system.jpg`. Complete AX still carries a512-character excerpt whose256-byte prefix matches the original at8192; no full-window GUI reconstruction is claimed. Declared snapshots have their own horizontal scrollbar, and complete AX retains exact9007199254740993, although the viewport displays a prefix. System/Dark/Light/restored-System raw captures are retained.
+
+The Properties side bar is explicitly `Temporarily unavailable at this window size`; invoking Properties produces no AX change. No400×270 Properties view is claimed. Earlier large-window Properties pages remain their first-cohort observation. File close returns to Start while the same Host79856/Iceberg80205 remain alive with source FD0; normal native Quit then leaves no process or other source holder. All five inputs and both old305 binaries remain unchanged. The final Quit observation is `Error: Computer Use server error -10005: App quit`; it is separate from the first cohort's historical underlying procNotFound observation.
+
+Exact native evidence is retained under `/tmp/prisena-iceberg-json-native/minimum-400x270/`, including `min-acceptance-facts.json`, the script/measurements, full AX, images and three process inventories. The original functional `acceptance-facts.json` and its first-cohort fields are unchanged. This closes the stated minimum gate at the old305 pair. Root's later main638-aligned source requires its own new paired build/smoke before publication; no new native result is assigned to its rebase.
 
 This record verifies only the stated intermediate selected-JSON metadata functionality and affected Parquet regression. Manifest lists/manifests/OCF interpretation, data/delete reads, active-file/delete/row totals, Iceberg Preview/Query/Generate, catalogs/remote access, distribution and later P5/P6/P7/P8 remain outside this acceptance. Saving or copying this candidate does not rerun any gate.
 
@@ -86,7 +92,8 @@ both native binary hashes remain identical. Root dependencies and patches still
 do not select the excluded deltalake-core. This comparison does not rebuild the
 application, rerun the full workspace or create a fresh native acceptance: the
 recorded984db983 tests and305cd0f5 native observations retain their original
-main6fa21acf binding. The native minimum-window gate remains pending.
+main6fa21acf binding. At that alignment, the minimum-window gate was still
+pending; the later separate305cd0f5 cohort above closes it, not the rebase.
 
 The exact local alignment map is
 `/tmp/prisena-iceberg-json-native/alignment-main804/after.json`; the preserved

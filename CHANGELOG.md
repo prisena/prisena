@@ -26,8 +26,9 @@ interfaces are still experimental.
   captured JSON use original covered admission; declared locations are not
   followed. Private focused Host/browser evidence remains separate from the
   completed historical public-main checks and current984db983 automated checks.
-  Paired305cd0f5 confined/functional native checks pass; native minimum-window
-  acceptance remains pending.
+  Paired305cd0f5 confined/functional native checks pass. A separate third cohort
+  at that same pair passes native400×270 presentation, three appearances and
+  File/source-FD/normal-Quit cleanup.
   Manifest/data/delete reads and Preview/SQL remain later stages.
 
 - Preserve literal DEL/C1 bytes in Iceberg captured-JSON pages using labelled
@@ -36,8 +37,8 @@ interfaces are still experimental.
   16 KiB. Corrected automated verification records workspace at 8dc8fbb6 and
   the test-only a9ec61e9 follow-up separately. A fresh pair passes real raw
   paging, all three themes, source mutation/refusal/restoration and File/Run/FD/
-  normal-Quit cleanup. Native minimum-window acceptance remains pending;
-  historical results retain their original source bindings.
+  normal-Quit cleanup. A separate305cd0f5 cohort later completes native400×270
+  presentation; historical results retain their original source bindings.
 
 - Add a private Complete OCF-to-Value consumer in the excluded Iceberg harness,
   preserving exact writer representation and original owning credit through EOF

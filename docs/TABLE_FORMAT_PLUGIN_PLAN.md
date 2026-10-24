@@ -31,7 +31,7 @@ when a dependency, authority change or decoder warrants separate review.
 | P2 | Generic directory recognition, bounded descriptor-relative member discovery, truthful table summary and confined source-access proof | Generated contracts; no-follow/traversal/FIFO/overflow/cancellation tests; real spawned confined Worker; all affected automated gates and native smoke | P2a merged in [#695](https://github.com/prisena/prisena/pull/695); P2b–d merged in [#696](https://github.com/prisena/prisena/pull/696) as `3a60446e`; actual table workflows remain P3/P5 gates |
 | P3 | Delta bounded log/checkpoint capture, immutable Version evidence, metadata-only generic plugin and development selection | Replay/extent/path/budget/source-change tests; paged Documents and real recordings; native Open/navigation | P3a merged [#698](https://github.com/prisena/prisena/pull/698) as `14099275`, tested source `00168e0e`; P3b-1 merged [#699](https://github.com/prisena/prisena/pull/699) as `15158676`; P3b-2 merged [#700](https://github.com/prisena/prisena/pull/700) as 4f50e993; P3b-3a merged [#701](https://github.com/prisena/prisena/pull/701) as 21975e9b; P3b-3b merged [#702](https://github.com/prisena/prisena/pull/702) as `f78197d5`, native tested source `b753ff93` |
 | P4 | Delta snapshot-correct Preview and Query, admitted local detail capabilities | Add/Remove, checkpoints, deletion vectors, mapping, partitions/schema evolution, fresh scans, SQL guard, exact Results/Plan/Profile, cancellation and revision fences; native smoke | P4a merged [#703](https://github.com/prisena/prisena/pull/703) as `81c8d0be`; P4b finite owned-source proof merged [#704](https://github.com/prisena/prisena/pull/704) as `7f45130f`, verified at `871394b9`, affected existing-caller native regression passed; production admission/integration remains required |
-| P5 | Iceberg bounded metadata/manifest capture, immutable Snapshot evidence, metadata-only generic plugin and selection | Snapshot/schema/spec IDs, manifests/entries/statuses, metrics/deletes/path/budget tests; real recordings and native Open/navigation | P5b-1 selected-JSON-only automated984db983 and confined/functional native305cd0f5 checks pass; native minimum window and manifests/entries/deletes remain required |
+| P5 | Iceberg bounded metadata/manifest capture, immutable Snapshot evidence, metadata-only generic plugin and selection | Snapshot/schema/spec IDs, manifests/entries/statuses, metrics/deletes/path/budget tests; real recordings and native Open/navigation | P5b-1 selected-JSON-only automated984db983 and confined/functional native305cd0f5 checks pass; native400×270 checks pass separately at305cd0f5; manifests/entries/deletes remain required |
 | P6 | Iceberg snapshot-correct Preview and Query | Position/equality deletes and sequence rules, field IDs/schema evolution, partitions, repeated scans; exact Results/Plan/Profile, SQL guard, cancellation/revision fences; native smoke | Planned |
 | P7 | Complete format-owned structure/detail presentation and local feature reconciliation | Each historical local feature classified and tested or explicitly limited; all appearance modes and 400×270; no invented evidence or format branches in shared UI | Planned |
 | P8 | Combined selection, full acceptance and documentation closeout | All automated selections; confined/native workflow at recorded commits; Parquet regression; clean diff and explicit remaining limits | Planned |
@@ -1208,8 +1208,9 @@ or mark this goal complete while a required native gate remains outstanding.
   ADR-0209 policy approval, native constructor/error/bootstrap allowance,
   physical/source/provider admission or Delta Preview/SQL acceptance. It changes
   no application backend/bridge and therefore adds no new app-native smoke gate.
-  Separate Iceberg #719 native work, including its pending minimum-window gate,
-  is not acceptance of these excluded mechanisms. Later Delta stages/P7/P8 remain.
+  Separate Iceberg #719 native work, including its later completed305cd0f5
+  minimum-window cohort, is not acceptance of these excluded mechanisms.
+  Later Delta stages/P7/P8 remain.
 
 
 ### P4e-3 — Delta decoded JSON key policy (leaf, shared-reader, Worker and metadata-native verified)
@@ -1266,7 +1267,8 @@ or mark this goal complete while a required native gate remains outstanding.
   Avro Preview/SQL, Parquet paging/COUNT/plan/profile, retained Run evidence,
   all-source-handle release in the same live cohort and normal Quit/independent
   reaping pass. The proof pins both binaries, input hashes and process identities.
-  The preserved #719 pair and its minimum-window gate remain separate. No
+  The preserved #719 pair and its separately completed minimum-window cohort
+  remain separate from this #721 verification. No
   enabled native vulnerability, full budget, new row authority or migration
   completion is claimed.
 
@@ -1354,7 +1356,7 @@ or mark this goal complete while a required native gate remains outstanding.
   required. No application dependency/SDK or native row adoption is included.
 
 
-### P5b-1 — selected Iceberg JSON metadata (functional native verified; minimum window pending)
+### P5b-1 — selected Iceberg JSON metadata (functional and400×270 native verified at305cd0f5)
 
 - Add the v10 `iceberg` declaration, shell-free `prisena-iceberg` leaf, native
   adapter and `iceberg-development.json` through the generic plugin path.
@@ -1469,8 +1471,9 @@ or mark this goal complete while a required native gate remains outstanding.
   `/tmp/prisena-iceberg-json-main-gates/FINAL-RESULTS-267f.json`.
 - Independent Standards and Spec source reviews at 267f430b each report zero
   remaining findings. [Draft #719](https://github.com/prisena/prisena/pull/719)
-  is the JSON-only publication candidate and stays draft pending native
-  acceptance. All automated results above bind source
+  is the JSON-only publication candidate and at this historical point stayed
+  draft pending native acceptance, later recorded separately below. All
+  automated results above bind source
   267f430b, not native application/UI or confined acceptance.
 - A later P2 raw-byte audit of source 267f430b / document head f96ae523 found
   literal DEL and C1 controls are legal JSON, but putting that original window
@@ -1557,11 +1560,20 @@ or mark this goal complete while a required native gate remains outstanding.
   and255 Profile observations pass; the completed Run survives File close.
   Source FDs reach zero on the same live Host/two Workers before normal Quit
   reaps all three. Fixture contents and both binary hashes remain unchanged.
-- Native400×270 remains pending. Three minimum-named captures actually remain
-  large2560×1410 images and cannot supply acceptance. A separate visual-only
-  empty Start process was reopened for manual resizing after functional Quit;
-  it is a different process cohort and has not completed its visual/Quit gate.
-  Draft#719 remains unready until minimum-window and final-document review.
+- A later third cohort at the same305cd0f5 pair completes native400×270
+  presentation: Host79856/Iceberg80205, macOS size400×270 measured at start/end
+  and JPEG800×540. Overview/raw scrolling, actual inner hex horizontal drag,
+  exact Snapshot9007199254740993 in AX with table scrolling, and
+  System/Dark/Light/restored-System captures pass. Properties are explicitly
+  temporarily unavailable at this size; no minimum-size Properties view is
+  claimed. The inherited empty Bottom Panel was explicitly hidden before
+  Document inspection. File close leaves those same two processes alive with
+  source FD0; normal Quit then reaps both, with five input and old-pair hashes
+  unchanged. The first functional cohort38699/45850/48522 stays unchanged;
+  empty Start Host48712 is a separate second cohort. The three old2560×1410
+  minimum-named images remain failed attempts. The source-bound record keeps
+  these cohorts separate. The later main638-aligned source still requires its
+  own new paired build/smoke and final-document review before publication.
 - Manifest/list/data/delete interpretation, active-file/delete counts, Preview,
   Query, Generate, wider P5, P6 rows/deletes, remaining Delta stages and P7/P8
   remain required. This slice is intermediate JSON metadata delivery, not
@@ -1575,4 +1587,5 @@ or mark this goal complete while a required native gate remains outstanding.
   Original tests/native observations stay bound to984db983/305cd0f5 onmain6fa;
   this source equivalence check is not a new full test/native acceptance. The
   [scoped record](research/iceberg-json-native-verification-20261024.md) gives the
-  exact alignment and preserves the unfinished native minimum-window gate.
+  exact alignment. At that historical alignment the native minimum-window gate
+  was unfinished; the later separate305cd0f5 cohort closes it, not the rebase.

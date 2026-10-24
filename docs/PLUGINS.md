@@ -46,7 +46,7 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream Bytes; no frontend module | Development only (`build-configs/orc-development.json`) |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes; no frontend module | Development only (`build-configs/avro-development.json`) |
 | `delta` | Open, Metadata Preview; no frontend module | Metadata-only local development (`build-configs/delta-development.json`) |
-| `iceberg` | Open, Metadata Preview; no frontend module | Selected-JSON-only local development (`build-configs/iceberg-development.json`); confined/functional native checks pass, native minimum-window acceptance pending |
+| `iceberg` | Open, Metadata Preview; no frontend module | Selected-JSON-only local development (`build-configs/iceberg-development.json`); confined/functional native checks pass; a separate305cd0f5 cohort also passes native400×270 presentation |
 
 These are the only declarations. Capability subsets and several plugins of one
 format are unit-tested with synthetic declarations (`tests/sourceOnlyPlugin.ts`,
@@ -227,7 +227,8 @@ No manifest, data or delete file is acquired; there is no Data Preview, Query or
 Generate capability. Historical private-parent real-Host and browser checks
 remain distinct from completed public-main automated checks at267f430b and
 main6fa21acf checks at984db983. Confined/functional native checks pass at paired
-source305cd0f5; minimum-window acceptance remains pending in the migration ledger. This
+source305cd0f5; a separate third cohort at that same pair passes native400×270
+presentation and normal cleanup, as recorded in the migration ledger. This
 JSON plugin does not adopt the separate official core/provider or its
 production dependency policy.
 Corrected automated raw verification passes all 23 listed commands with
@@ -236,7 +237,9 @@ separated. The completed 267f430b gates and f96ae523 documentation retain their
 past source binding. The [scoped native record](research/iceberg-json-native-verification-20261024.md)
 records real selected-member paging, all three hex themes, mutation/refusal/
 restoration, Parquet regression and File/Run/FD/normal-Quit cleanup. A separate
-visual-only restart still needs the native minimum-window check.
+third cohort at the same305cd0f5 pair completes the native400×270 check.
+Properties remain temporarily unavailable at that size; this does not change
+capabilities or complete Iceberg rows.
 
 The inventoried excluded Iceberg core/provider source under
 [ADR-0208](decisions/0208-normalize-checked-iceberg-records-through-inventoried-sources.md)

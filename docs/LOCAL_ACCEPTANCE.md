@@ -130,9 +130,11 @@ Iceberg row authority follows from this intermediate JSON workflow.
 
 The [2026-10-24 scoped record](research/iceberg-json-native-verification-20261024.md)
 binds functional/confined/three-theme/cleanup results to paired305cd0f5 and
-current automated gates to984db983. Its native minimum-window gate is still
-pending; this checklist and earlier Browser Mock small-window checks do not
-complete it.
+historical automated gates to984db983/main6fa21acf. A separate third cohort at
+the same305cd0f5 pair completes native400×270 presentation and normal Quit.
+This checklist and earlier Browser Mock views do not themselves perform that
+acceptance. The later main638-aligned source still needs its own new paired
+build/smoke before publication.
 
 ## Automated gate
 
