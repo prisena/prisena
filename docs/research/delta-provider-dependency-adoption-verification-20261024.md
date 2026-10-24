@@ -104,10 +104,76 @@ execution-time source and six pair guards pass. New artifacts and the final
 source binding remain separate from the original compile-01 witnesses.
 Full standard checks must restart on the repaired frozen source.
 
+## Full workspace and matrix attempts
+
+Frozen b454be9d passes the complete workspace: 1,569 passed, zero failed,
+24 existing ignored across 65 summaries in 479.413s (730 compiler-artifact
+events). Its all-target warnings-denied workspace Clippy passes in 251.853s
+(802 events). These actual results are retained independently of later matrix
+attempts; they are not rerun or relabelled after a cache cleanup.
+
+Matrix attempts standard-02/03/04 are incomplete disk-guard interruptions,
+exit -2 after 772.417/417.927/187.377s. All source/six-pair guards pass; none is
+a full matrix success. A new verbose read-only debug-map investigation added
+2.73 GB and contributed to the second interruption; its original data was
+subsequently losslessly compressed with decompressed hashes checked.
+Idle generated-cache cleanup preserves source, native pairs and named artifact
+proofs; flags, profiles, target directories and cache keys never change.
+The later exact 16 GiB primary object cleanup additionally excludes complete
+flat N_OSO references, protected artifacts and historical object names, with
+independent review and full hash/stat/age/type/ignore/lsof gates. All 569 image
+aliases, 176 protected files and both source checkouts rehash unchanged.
+Cache management supplies no application acceptance.
+
+With enough disk, standard-05 reaches a genuine single failure after 634.313s,
+exit 101, minimum free 13.38 GB and no disk interruption. The failing all-plugin
+Query+Generate unit has 141 passed/one failed/22 existing ignored. All actual
+source and six-pair guards pass; the full matrix remains incomplete.
+
+## Generated callback test delivery synchronization
+
+The original b454be9d failure is `snapshot.progress.phase == None` at test
+line 386, expected `generated-callback-contract`. It is not a failure-subject
+loss: that separate original error assertion remains unchanged. The old exact
+test passes ten isolated runs; the original full parallel executable actually
+fails again in 5.414s. A smaller Host-test subset fails on iteration three in
+5.538s (115 passed/one failed/21 ignored, 27 filtered) after three green rounds.
+The old executable is preserved before its legitimate rebuild.
+
+Independent source review confirms the documented asynchronous boundary:
+report_progress updates the Worker record and notifies its channel task;
+a separate channel sender and Host reader publish the Host's cached snapshot.
+The producer's entered Release/Acquire flag is not a delivery barrier for that
+Host cache. Probe round one actually observes entered=true, Host Running,
+progress=None and failure=None, followed by receipt of the precise phase.
+Five instrumented full parallel rounds pass 142 tests each; they are diagnostic
+runs, separately identified from the final no-probe source.
+
+Only the test now waits for the Host-observed exact phase before Cancel. It
+retains the entered Acquire loop and the same original ten-second deadline,
+fails on unexpected early termination, and preserves every original phase,
+identity, pointer, result/error, original-cancel, account and last-owner check.
+No timeout is increased, test serialization imposed or production behavior
+changed. Temporary tagged logs are removed. Independent source review reports
+zero findings for this narrow synchronization correction.
+
+The final no-probe full parallel all-plugin unit passes 142/0 failed/22 existing
+ignored in 12.109s command wall time (5.39s tests, 504 artifacts). The matching
+all-target strict command passes in 145.068s (521 artifacts). Five more direct
+full parallel rounds each pass 142 tests with unchanged source/binary hashes.
+These results do not turn the interrupted/failed full matrix into a pass.
+
+All production Rust, manifests, locks and toolchain inputs remain equal to
+b454be9d; only this test and its verification record change. The earlier workspace
+Worker units actually select default/lifecycle-test-adapter, excluding this
+plugin-csv-gated test file. The preserved workspace/strict results remain at
+b454be9d; the changed all-plugin test and strict unit are freshly verified.
+The whole 26-selection matrix still requires a fresh complete run.
+
 ## Remaining publication gates
 
-Full workspace/strict and 26-selection Worker checks, generated/frontend gates,
-fresh source/core/reader checks, supported actual Complete root/consumer
+The complete 26-selection Worker matrix, generated/frontend gates, fresh
+source/core/reader checks, supported actual Complete root/consumer
 cohorts, source-bound paired app/confinement and native existing-caller
 Preview/SQL/metadata/lifecycle regression remain pending. Independent final
 Standards and Spec review is also required before merge. No prior artifact or
