@@ -274,7 +274,7 @@ read; the script also accepts `--config`. Both parse it with the one
 | `orc-development.json` | `parquet` and the read-only `orc` plugin, Query, Parquet Generate and `testControls` |
 | `avro-development.json` | `parquet` and the read-only `avro` OCF plugin, Query, Parquet Generate and `testControls` |
 | `delta-development.json` | `parquet` and the metadata-only local `delta` table plugin; Query, Generate and `testControls` remain available for Parquet |
-| `iceberg-development.json` | `parquet` and the selected-JSON-only local `iceberg` table plugin; Query, Generate and `testControls` remain available for Parquet; automated984db983 and confined/functional native305cd0f5 checks pass; native Iceberg400×270 checks pass separately at305cd0f5 |
+| `iceberg-development.json` | `parquet` and the selected-JSON-only local `iceberg` table plugin; Query, Generate and `testControls` remain available for Parquet; automated984db983 and confined/functional native305cd0f5 checks pass; native Iceberg400×270 checks pass separately at305cd0f5; fresh37454827/main638 paired and scoped native smoke pass |
 | `format-development.json` | `parquet`, `orc` and `avro`, Query, Parquet Generate and `testControls`; combined local acceptance |
 
 Iceberg raw projections keep at most 8 KiB of original source per UTF-8 window.
@@ -288,7 +288,11 @@ test iterator change. Recorded checks on main6fa21acf at984db983 pass workspace1
 (24 existing ignored), strict Clippy, the26 Worker matrix, wire/registration and
 format gates. A new paired build from305cd0f5 passes confined/functional native,
 three-theme hex and normal cleanup. A later third process cohort at that same
-pair passes native400×270 presentation and normal cleanup.
+pair passes native400×270 presentation and normal cleanup. A fresh ordinary
+37454827/main638 build succeeds in206.375s and passes confined Parquet7/
+Iceberg2 and scoped selected-member/raw/Parquet/retained-Run/normal-Quit smoke.
+The source-bound record pins the two distinct pairs; this fresh smoke does not
+replace the earlier305 minimum measurement or historical984 automated gates.
 The [source-bound record](research/iceberg-json-native-verification-20261024.md)
 keeps those identities and historical runs separate.
 

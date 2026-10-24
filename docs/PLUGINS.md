@@ -46,7 +46,7 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream Bytes; no frontend module | Development only (`build-configs/orc-development.json`) |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes; no frontend module | Development only (`build-configs/avro-development.json`) |
 | `delta` | Open, Metadata Preview; no frontend module | Metadata-only local development (`build-configs/delta-development.json`) |
-| `iceberg` | Open, Metadata Preview; no frontend module | Selected-JSON-only local development (`build-configs/iceberg-development.json`); confined/functional native checks pass; a separate305cd0f5 cohort also passes native400×270 presentation |
+| `iceberg` | Open, Metadata Preview; no frontend module | Selected-JSON-only local development (`build-configs/iceberg-development.json`); confined/functional native305cd0f5 and its separate400×270 cohort pass; fresh37454827/main638 paired and scoped native smoke also pass |
 
 These are the only declarations. Capability subsets and several plugins of one
 format are unit-tested with synthetic declarations (`tests/sourceOnlyPlugin.ts`,
@@ -239,7 +239,10 @@ records real selected-member paging, all three hex themes, mutation/refusal/
 restoration, Parquet regression and File/Run/FD/normal-Quit cleanup. A separate
 third cohort at the same305cd0f5 pair completes the native400×270 check.
 Properties remain temporarily unavailable at that size; this does not change
-capabilities or complete Iceberg rows.
+capabilities or complete Iceberg rows. A separate fresh37454827/main638 pair
+passes confined Parquet7/Iceberg2 and scoped explicit-member/raw/Parquet/
+retained-Run/same-cohort-FD/normal-Quit smoke; older full/minimum observations
+retain their original305 identity.
 
 The inventoried excluded Iceberg core/provider source under
 [ADR-0208](decisions/0208-normalize-checked-iceberg-records-through-inventoried-sources.md)

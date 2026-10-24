@@ -133,8 +133,11 @@ binds functional/confined/three-theme/cleanup results to paired305cd0f5 and
 historical automated gates to984db983/main6fa21acf. A separate third cohort at
 the same305cd0f5 pair completes native400×270 presentation and normal Quit.
 This checklist and earlier Browser Mock views do not themselves perform that
-acceptance. The later main638-aligned source still needs its own new paired
-build/smoke before publication.
+acceptance. The later main638-aligned source37454827 now has its own fresh
+206.375s paired build, confined Parquet7/Iceberg2 and explicit-member/raw/
+Parquet COUNT/Plan/Profile/retained-Run/normal-Quit native smoke. These scoped
+new observations do not relabel the earlier305 full/minimum evidence. Final
+standard-suite results and independent review remain separately recorded.
 
 ## Automated gate
 

@@ -28,7 +28,9 @@ interfaces are still experimental.
   completed historical public-main checks and current984db983 automated checks.
   Paired305cd0f5 confined/functional native checks pass. A separate third cohort
   at that same pair passes native400×270 presentation, three appearances and
-  File/source-FD/normal-Quit cleanup.
+  File/source-FD/normal-Quit cleanup. Fresh37454827/main638 builds a distinct
+  pair and passes confined Parquet7/Iceberg2 plus selected-member/raw and
+  Parquet COUNT/Plan/Profile/retained-Run/normal-Quit native smoke.
   Manifest/data/delete reads and Preview/SQL remain later stages.
 
 - Preserve literal DEL/C1 bytes in Iceberg captured-JSON pages using labelled

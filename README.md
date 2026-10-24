@@ -109,7 +109,7 @@ capabilities from native acceptance. The default product remains Parquet.
 | ORC (`.orc`) | `orc-development.json`: bounded local inspection, Schema, Stripe/Column/Stream pages, Row Index/Bloom details, raw Stream Bytes, Preview and read-only SQL through the checked reader; no generation or remote reading |
 | Avro OCF (`.avro`) | `avro-development.json`: bounded Header, Writer Schema and Data Block inspection, stored/decoded Block Bytes, Preview and read-only SQL; local only, no generation |
 | Delta Lake (local table directory) | `delta-development.json`: bounded JSON or complete checked checkpoint/base-plus-tail replay; Overview, Schema, History, Files, Metadata, checkpoint members/Bytes and retained state; metadata only. Preview and SQL remain migration stages |
-| Iceberg (local root and selected metadata JSON) | `iceberg-development.json`: bounded v1/v2 JSON declarations, schemas, snapshots, logs, refs, specs/orders and captured JSON; metadata only. Manifest/data/delete reads, Preview and SQL remain migration stages; automated984db983 and confined/functional native305cd0f5 checks pass; native400×270 checks pass in a separate305cd0f5 cohort |
+| Iceberg (local root and selected metadata JSON) | `iceberg-development.json`: bounded v1/v2 JSON declarations, schemas, snapshots, logs, refs, specs/orders and captured JSON; metadata only. Manifest/data/delete reads, Preview and SQL remain migration stages; automated984db983 and confined/functional native305cd0f5 checks pass; native400×270 checks pass in a separate305cd0f5 cohort; fresh37454827/main638 paired and selected-JSON/Parquet native smoke pass |
 
 Six plugins are declared under `plugins/formats/`: the default `parquet`
 plugin (all five capabilities) and development `csv`, `orc`, `avro`, `delta` and `iceberg` plugins.
@@ -143,7 +143,10 @@ Automated checks on main6fa21acf pass at984db983. The paired application from
 305cd0f5 passes confined and functional native checks: explicit selected metadata,
 paged declarations/raw bytes, System/light/dark hex, source-change handling and
 File/Run/FD/normal-Quit cleanup. A separate third cohort at the same305cd0f5
-pair passes native400×270 presentation and normal cleanup.
+pair passes native400×270 presentation and normal cleanup. A fresh build at
+37454827 on main638 passes both confined commands and a new selected-member/
+UTF-8-and-hex/Parquet COUNT/Plan/Profile/retained-Run/normal-Quit smoke; that
+new smoke does not reassign the earlier full/minimum observations to its source.
 The [scoped record](docs/research/iceberg-json-native-verification-20261024.md)
 separates these observations and historical automated runs. JSON metadata is
 intermediate delivery; full read-only Iceberg support remains unfinished.

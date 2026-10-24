@@ -1,6 +1,6 @@
 # Selected Iceberg JSON metadata: scoped native verification — 2026-10-24
 
-**Scoped functional and native400×270 verification complete at paired305cd0f5.** Functional checks, mutation/refusal/recovery, Parquet regression and the first cohort's cleanup remain bound to their original source/process identities. A later separate third cohort completes native400×270 Overview/raw/Snapshot presentation and normal cleanup at the same old pair. The three old minimum-named JPEG2560×1410 attempts remain unsuccessful. This does not build/smoke the later main638-aligned source or complete read-only Iceberg support.
+**Scoped functional and native400×270 verification complete at paired305cd0f5.** Functional checks, mutation/refusal/recovery, Parquet regression and the first cohort's cleanup remain bound to their original source/process identities. A later separate third cohort completes native400×270 Overview/raw/Snapshot presentation and normal cleanup at the same old pair. The three old minimum-named JPEG2560×1410 attempts remain unsuccessful. That old-pair minimum observation does not build/smoke a later source. Fresh37454827/main638 has its own scoped pair/native smoke recorded below; full read-only Iceberg remains incomplete.
 
 [PR #719](https://github.com/prisena/prisena/pull/719) is the intermediate selected-JSON metadata plugin. It does not complete read-only Iceberg support. This record follows the contracts and limits in [the table migration ledger](../TABLE_FORMAT_PLUGIN_PLAN.md). The detailed local evidence is under `/tmp/prisena-iceberg-json-native/`, including `acceptance-facts.json`; saving this record performs no new acceptance.
 
@@ -69,7 +69,19 @@ The selected16988-byte controls member opens at Revision `iceberg-json-sha256:ad
 
 The Properties side bar is explicitly `Temporarily unavailable at this window size`; invoking Properties produces no AX change. No400×270 Properties view is claimed. Earlier large-window Properties pages remain their first-cohort observation. File close returns to Start while the same Host79856/Iceberg80205 remain alive with source FD0; normal native Quit then leaves no process or other source holder. All five inputs and both old305 binaries remain unchanged. The final Quit observation is `Error: Computer Use server error -10005: App quit`; it is separate from the first cohort's historical underlying procNotFound observation.
 
-Exact native evidence is retained under `/tmp/prisena-iceberg-json-native/minimum-400x270/`, including `min-acceptance-facts.json`, the script/measurements, full AX, images and three process inventories. The original functional `acceptance-facts.json` and its first-cohort fields are unchanged. This closes the stated minimum gate at the old305 pair. Root's later main638-aligned source requires its own new paired build/smoke before publication; no new native result is assigned to its rebase.
+Exact native evidence is retained under `/tmp/prisena-iceberg-json-native/minimum-400x270/`, including `min-acceptance-facts.json`, the script/measurements, full AX, images and three process inventories. The original functional `acceptance-facts.json` and its first-cohort fields are unchanged. This closes the stated minimum gate at the old305 pair. The later main638-aligned source37454827 receives its own fresh paired build and scoped smoke below; no native result is assigned to the rebase alone.
+
+## Fresh37454827/main638 pair and scoped native smoke
+
+Source `37454827ab1a8ea902ad4444fdc555f4af1c5435` is based on main `638aaf82f02272ad8699d262b3e25fe4d0d811c5`. Ordinary `bun run app:build --debug --bundles app` passes in206.375s with the same Parquet+Iceberg/Query/Parquet-Generate/test-controls selection and normal release-Worker/debug-Host policy. The fresh Host is101436344 bytes/SHA `6f9b69cdf4d552817bffb1fd0b204326482664e74e39543970af1fadbeb1fe6d`; Worker is159145760 bytes/SHA `5cfc043881c04dc533419daea925c826c603ef37632109d3b2f1ba075660c4e2`. The old complete305 app is separately preserved; old/new native source and binary identities are not merged.
+
+Two exact confined commands pass at374: `host_query_tests::spawned_worker::` has7passed/0failed/0ignored in106.376s, and `iceberg_spawned_worker` has2passed/0failed/0ignored in1.008s. Both select `plugin-parquet,plugin-iceberg,query,generate,query-test-controls` and record source plus three binary-pair guards unchanged. These are actual confined Host/Worker tests, separate from GUI. Their exact command arrays are retained in `/tmp/prisena-iceberg-json-main638/paired-01/RESULTS.json`; a resource-pressure workload is not claimed.
+
+The new native cohort is Host85023/Iceberg85128/Parquet85287. Explicit16988-byte controls-member Open shows exact Snapshot9007199254740993 and Revision `iceberg-json-sha256:ad171fb32b7fffcfc9a7c0ee77e6fa0f541a90e3492ed43a552fd51ce55d09ea`. Raw0 is original UTF-8 JSON; raw8192 is labelled hex for `[8192,16384)`. Complete AX's512hex characters independently match the256-byte source prefix at8192; no full-window GUI reconstruction is claimed. The new JPEG800×540 records pixels only, not a fresh macOS400×270 frame measurement. The old305 measured minimum remains its separate third cohort.
+
+Parquet Overview opens and the exposed native zoom action expands Query. COUNT returns6000 in21ms, Run `job-handle-b17d70c5a8ea9c25119d4aec785e0fa0b492`, with four Plan phases and255 Profile observations on6operators. After both File tabs close, the retained Run still shows6000 and its Plan/Profile. Source-FD counts on the same live three processes change0/2/1 → 0/0/1 → 0/0/0 before normal Cmd+Q leaves no process or other holder. Five original inputs and the new pair remain unchanged; the post-Quit AX error is `-10005: App quit`. The fresh GUI record does not assert a Preview row window or repeat the older full picker/71Properties/mutation/refusal/restoration/theme matrix.
+
+The complete new evidence is under `/tmp/prisena-iceberg-json-main638/native/`, including `acceptance-facts-374.json`, build/source records, full AX and final process inventories. The native build's `native_status` is its historical build-time snapshot; it is not overwritten. All7466 source guard records match build before/after and current source; the paired schema spells link records `link`, while native/standard use `symlink`, and their target/hash semantics independently agree. The full13-standard run was still in progress when these TMP facts were assembled; no aggregate pass is supplied here. Final standard results and independent publication review must be recorded separately. #722's separate draft native gate is not supplied by these observations.
 
 This record verifies only the stated intermediate selected-JSON metadata functionality and affected Parquet regression. Manifest lists/manifests/OCF interpretation, data/delete reads, active-file/delete/row totals, Iceberg Preview/Query/Generate, catalogs/remote access, distribution and later P5/P6/P7/P8 remain outside this acceptance. Saving or copying this candidate does not rerun any gate.
 
@@ -99,3 +111,59 @@ The exact local alignment map is
 `/tmp/prisena-iceberg-json-native/alignment-main804/after.json`; the preserved
 branch `codex/iceberg-json-before-720` retains16f6a629 and its historical source
 objects. Later documentation edits only clarify these evidence bindings.
+
+
+## Main638 publication verification at37454827
+
+The branch was aligned without conflicts onto main638aaf82 after #721. All58
+prior diff files remain byte-identical apart from owning-document combinations;
+the incoming JSON policy source/proof files equal that main. The693-package
+root lock and all previous registry identities remain unchanged. Minimum-window
+observations above stay bound to305cd0f5; they are not relabelled as this source.
+
+At37454827ab1a8ea902ad4444fdc555f4af1c5435 all13 standard gates pass: workspace
+1,556 tests/24 existing ignored across65 suites, strict workspace, the complete
+26-selection Worker gate, Host graph, registration, wire, plugin imports,
+frontend selections, frontend tests/build, marks, Rust format and diff. These
+are new actual-main results. An initial full matrix attempt was interrupted
+by the8GiB disk guard; its passing prefixes are not counted as a completed gate.
+After process/open-file checks, only unused ignored incremental/test-executable
+caches were removed. Libraries, fingerprints, source, locks, native bundles,
+actual Snapshot artifact witnesses and raw proofs were preserved. The complete
+original matrix then passes with unchanged configuration and source.
+
+The new ordinary debug-Host/release-Worker build succeeds in206.375s. Explicit
+Parquet and Iceberg confined filters pass7 and2 tests respectively,0 ignored.
+The GUI selects the root and00003.controls.metadata.json explicitly, displays
+9007199254740993 unchanged, and reads UTF-8/raw-hex windows0/8192. Parquet COUNT
+returns6,000 with four real plan phases and255 observations. This new GUI smoke
+does not assert a Preview row window; that remains covered by historical305
+native Preview and the new confined tests. Native zoom expands the Query view.
+
+Host85023 and Workers85128/Iceberg,85287/Parquet stay in one cohort. Closing the
+two File Tabs releases Iceberg's two source handles while the retained Run keeps
+Parquet's source, result and Profile. After the Run closes, all three live PIDs
+have zero fixture handles. Normal Cmd+Q is followed by an independent process
+inventory with none of them present. All five original input hashes and both
+new executable hashes remain equal. Source305's complete app bundle is preserved
+separately before the primary output path is legitimately rebuilt.
+
+The final documentation update preserves every executed non-document source.
+This verifies the bounded metadata-only plugin; data Preview/SQL, official
+normalizer/provider admission, physical/delete reading and full Iceberg/local
+format migration remain required stages.
+
+| New374 executable | Bytes | SHA-256 |
+| --- | ---: | --- |
+|Host|101436344|`6f9b69cdf4d552817bffb1fd0b204326482664e74e39543970af1fadbeb1fe6d`|
+|Worker|159145760|`5cfc043881c04dc533419daea925c826c603ef37632109d3b2f1ba075660c4e2`|
+
+The following source-bound local records are under `/tmp/prisena-iceberg-json-main638/`.
+
+| Record | SHA-256 |
+| --- | --- |
+|`FINAL-standard-374.json`|`4de74a617d4caa65f649cb25674d9634d88278ef26f2087e55ea1bb007b35244`|
+|`native/build.json`|`8e649c2e52b7320b963a4e8c2cd3f043a3d7673cbcdc8699bb35df8806caf1ac`|
+|`paired-01/RESULTS.json`|`c51d566802ba277dab79a6568ef61a4e068f5c6e4b4d10ff8acfc1669f8d6787`|
+|`native/process-all-files-runs-closed.json`|`2dc5b295fbba132e15739458525393ad1a6264eaa62c45b32b53736bd187a19e`|
+|`native/process-after-normal-quit.json`|`6eced11b7ca4cdc30ab788fa7ed64d44915b887dc03e578c07fd46fe5217c042`|

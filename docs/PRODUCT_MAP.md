@@ -33,7 +33,10 @@ Delta has a bounded metadata implementation with JSON and checked checkpoint
 replay. Iceberg has an intermediate selected-JSON metadata implementation with
 automated checks on main6fa21acf passed at984db983 and confined/functional native
 checks at paired source305cd0f5. A separate third cohort at that pair passes
-native400×270 presentation and normal cleanup. Captured raw
+native400×270 presentation and normal cleanup. Fresh37454827/main638 also
+passes a new paired build, confined Parquet7/Iceberg2 and scoped selected-JSON/
+Parquet native smoke. The earlier full/minimum observations keep their source
+bindings. Captured raw
 windows keep at most 8 KiB of original source as UTF-8 JSON or explicitly
 labelled continuous hex of at most 16 KiB, preserving source offsets and UTF-8
 boundaries. The [scoped native record](research/iceberg-json-native-verification-20261024.md)
@@ -284,7 +287,7 @@ Parquet writer's controls and output semantics.
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream/index detail and Bytes | Local read-only development (`orc-development.json`); no frontend module |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes/detail | Local read-only OCF development (`avro-development.json`); no frontend module |
 | `delta` | Open and Metadata Preview: Version-bound Schema, History, Files, Metadata, checkpoint members/Bytes and retained state | Local metadata-only development (`delta-development.json`); complete JSON from 0 or a checked base plus contiguous tail is required; Preview and Query remain in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) |
-| `iceberg` | Open and Metadata Preview: selected v1/v2 JSON declarations, schemas, snapshots, history, refs, specs/orders and raw JSON | Local JSON-only development (`iceberg-development.json`); explicit root/member selection, no latest discovery or manifest/data/delete access; automated984db983 and confined/functional native305cd0f5 checks pass; native400×270 checks pass separately at305cd0f5; Preview/Query and full P5/P6 remain in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) |
+| `iceberg` | Open and Metadata Preview: selected v1/v2 JSON declarations, schemas, snapshots, history, refs, specs/orders and raw JSON | Local JSON-only development (`iceberg-development.json`); explicit root/member selection, no latest discovery or manifest/data/delete access; automated984db983 and confined/functional native305cd0f5 checks pass; native400×270 checks pass separately at305cd0f5; fresh37454827/main638 paired and scoped native smoke pass; Preview/Query and full P5/P6 remain in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) |
 
 New independent Open/Generate for a format uses the format's Settings choice
 when it names a plugin the Worker described, otherwise the format's described
