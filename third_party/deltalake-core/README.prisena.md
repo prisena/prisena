@@ -9,19 +9,28 @@ adds the excluded custom FileSource and owned-buffer handoff.
 [ADR-0207](../../docs/decisions/0207-import-reconciled-delta-seed-through-official-core.md)
 adds a process-only typed reconciled-seed import and NoStats policy.
 
-## Current application selection — verification pending
+## Current application selection — scoped verification recorded
 
 [ADR-0209](../../docs/decisions/0209-adopt-inventoried-delta-provider-for-local-nodv-rows.md)
 and [ADR-0211](../../docs/decisions/0211-permit-upstream-delta-allocator-pin-exception.md)
 now authorize the native Delta dependency on exact core 1.1.2, defaults false,
 datafusion/rustls, through the root Cargo patch. The controlled root graph and
 SDK changes are implemented; current metadata code does not invoke this provider.
-[BUILD](../../docs/BUILD.md) owns the current Rust floor/lock and pending gates.
+[BUILD](../../docs/BUILD.md) owns the Rust floor/lock and verification bindings.
 Original vendor manifests/licenses, complete inventory, exact patch, 15 public
 core sources and the complete 213-line public multipart regression are preserved.
 The independent checks workspace stays separate and its gates remain required.
-Actual new application features/backend Layouts, allowed Complete selections,
-full checks and native regression remain pending. Six production local profiles
+The [verification record](../../docs/research/delta-provider-dependency-adoption-verification-20261024.md)
+binds repaired SDK backends, the split-source standard suite, Snapshot/OCF/reader
+and seven actual Complete cohorts. At46d4 this independent workspace passes
+default43/checked-data82 tests, both strict modes and both format gates, using
+actual +1.98.1 and ordinary debug-info2 harness units. Its lock and source stay
+unchanged; this is not a test on the declared minimum1.95. The public Layout
+gate remains false with ScalarValue alignment16. A new46d4 paired app passes
+confined and scoped existing-caller/table-metadata GUI compatibility; final
+review/publication are tracked in [#724](https://github.com/prisena/prisena/pull/724).
+These finite source/native results grant no
+total constructor/P/W, native Some profile or row admission. Six production local profiles
 stay None; Delta remains Open+MetadataPreview, with no new row/remote authority.
 
 The historical sections below retain their original source-bound excluded-stage

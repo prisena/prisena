@@ -11,8 +11,14 @@ interfaces are still experimental.
   pure SDK declaration quote and two known native-lock Layout branches under
   original P. Controlled lock resolution follows ADR-0209/0211's single allocator
   exception. Provider invocation, Delta Open+MetadataPreview, six None profiles,
-  default product and source authority stay unchanged. New graph/allocator/full/
-  native validation remains pending; broader table rows remain unfinished.
+  default product and source authority stay unchanged. SDK controls, the standard
+  suite with explicit source bindings, Snapshot, OCF/reader and selected Complete
+  checks and fresh independent core tests/strict/format have recorded results.
+  A new five-format pair passes confined checks and scoped existing-caller/table-
+  metadata native regression at46d4f28a, including retained Runs and normal Quit.
+  Final review and publication are tracked in [#724](https://github.com/prisena/prisena/pull/724);
+  broader table rows remain unfinished;
+  [verification](docs/research/delta-provider-dependency-adoption-verification-20261024.md).
 
 - Restrict two decoded serde Value representation keys locally before Iceberg
   metadata/OCF schema construction and semantic funding. These legal JSON keys

@@ -856,8 +856,15 @@ std lock plus two selected Notify locks; channel controls pay their two selected
 native locks. Existing macOS 64-bit, native-Mutex, message-alignment and channel-
 block gates remain. These are selected-source Layout terms, not a general ABI
 or RSS bound. Both actual Tokio feature/artifact units and exact/one-less
-allocator witnesses remain pending for the new dependency graph; original P/W
-and last-alias ownership are unchanged (ADR-0209/0211).
+SDK control allocator witnesses pass at their recorded repaired sources;
+[verification](research/delta-provider-dependency-adoption-verification-20261024.md)
+keeps those units separate from later standard/Complete/core checks and fresh
+existing-caller/table-metadata native compatibility at46d4f28a. The actual release
+SDK features are `[remote]`; its feature identity is not a native allocator/Layout
+measurement, and the earlier `[]`/`[test-support]` witnesses retain their test-unit
+scope. Final review/publication are tracked in [#724](https://github.com/prisena/prisena/pull/724).
+Original P/W and last-alias ownership are unchanged
+(ADR-0209/0211); these component results supply no total provider budget or rows.
 
 Funding validates only Weak runtime/pool/exact immutable-options identity.
 Different Session IDs sharing those resources are not distinguished; the

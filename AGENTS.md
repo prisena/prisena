@@ -123,7 +123,10 @@ build contracts; consult the ledger when reviewing that migration.
 - **Delta provider selection (ADR-0194/0195/0207/0209/0211):** native Delta now
   selects exact inventoried deltalake-core 1.1.2 through the root Cargo patch,
   with defaults disabled and explicit datafusion/rustls. Current metadata code
-  does not invoke the provider; application/SDK verification remains pending.
+  does not invoke the provider. Source-bound automated/core and scoped native
+  compatibility results are recorded below; final review and publication are tracked
+  in [#724](https://github.com/prisena/prisena/pull/724). See the
+  [verification record](docs/research/delta-provider-dependency-adoption-verification-20261024.md).
   Before changing this selection or its checked handoffs, read its
   [source guide](third_party/deltalake-core/README.prisena.md) and run its
   source/cohort/locked harness gates, including the optional checked-data

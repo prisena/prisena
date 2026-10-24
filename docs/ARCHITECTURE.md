@@ -22,13 +22,18 @@ alternative execution path.
 Native Delta now selects exact inventoried deltalake-core 1.1.2, defaults false,
 explicit datafusion/rustls, through the root patch under ADR-0209/0211. Whole-app
 and ten affected engine-dependent packages require Rust 1.95, tested 1.98.1;
-[BUILD](BUILD.md) owns prerequisites, lock identity and pending validation.
+[BUILD](BUILD.md) owns prerequisites, lock identity and verification sources.
 The metadata adapter does not invoke the provider. All six production local
 profiles remain None and Delta remains Open+MetadataPreview only.
 The SDK adds a pure source-declaration quote and admits only its two known
 Notify/Semaphore native-lock Layout branches; original P/W ownership and unknown-
-shape refusal remain. [PLUGINS](PLUGINS.md) owns that contract. Actual compiled
-backend/allocator, Complete and new native verification remain pending.
+shape refusal remain. [PLUGINS](PLUGINS.md) owns that contract. SDK control/
+allocator, standard and selected Complete results have exact source/artifact
+bindings in the [verification record](research/delta-provider-dependency-adoption-verification-20261024.md).
+Fresh independent core checks and new paired/confined/scoped native existing-
+caller/table-metadata regression pass at46d4f28a. Final review and publication
+are tracked in [#724](https://github.com/prisena/prisena/pull/724). The release SDK unit has features `[remote]`; its compiled-feature proof
+is distinct from the earlier test-unit allocator witnesses and grants no rows.
 Registration, wire, default-product selection and source/network permissions stay unchanged.
 
 ```mermaid
