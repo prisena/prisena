@@ -204,16 +204,52 @@ pub struct QueryTable {
     pub guard: Arc<dyn QueryTableGuard>,
 }
 
+/// Frozen engine options for an explicitly compiled local LiveRead context.
+/// Local contexts disable disk spill; these are never Query settings or wire data.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LocalExecutionOptions {
+    pub executor_threads: u64,
+    pub target_partitions: usize,
+    pub batch_size: usize,
+    pub enforce_batch_size_in_joins: bool,
+}
+
+/// The one compiled profile resolved before runtime/account locks exist.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LocalLiveReadProfile {
+    pub resources: prisena_format_worker_runtime::LocalExecutionResourceProfile,
+    pub execution: LocalExecutionOptions,
+}
+
+/// The actual local Job's one centrally owned context, lent on its blocking caller.
+/// Native execution must use these resources and retain no context in a Session.
+/// Its own stop guard and final source fence remain the producing adapter's duty.
+pub struct LocalLiveReadContext<'a> {
+    pub session: &'a datafusion::prelude::SessionContext,
+    pub task_context: &'a Arc<datafusion::execution::TaskContext>,
+    pub runtime: &'a tokio::runtime::Runtime,
+}
+
 /// The adapter a Worker process serves: a repository plugin's generated
 /// `<Plugin>Plugin` wrapper over its `<Plugin>Functions` implementation, or
 /// the Worker's non-shipping lifecycle adapter.
 pub trait DefaultFormatAdapter: Send + Sync + 'static {
-    /// Optional compiled LiveRead account core; no production default.
-    fn local_live_read_profile(
-        &self,
-        _operation_key: &str,
-    ) -> Option<prisena_format_worker_runtime::LocalExecutionResourceProfile> {
+    /// Optional combined compiled LiveRead profile; no production default.
+    fn local_live_read_profile(&self, _operation_key: &str) -> Option<LocalLiveReadProfile> {
         None
+    }
+
+    /// Execute only explicitly opted local LiveReads using the actual resources.
+    /// Stop requesting source work on every outcome and validate the final source
+    /// fence before success; runtime join and account-zero are independent gates.
+    fn execute_local_live_read(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+        actual: LocalLiveReadContext<'_>,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        let _ = (job, context, actual);
+        Err(AdapterFailure::new("unsupported", "local-live-read"))
     }
 
     fn contribution(&self, platform: &PlatformIdentity) -> AdapterContribution;

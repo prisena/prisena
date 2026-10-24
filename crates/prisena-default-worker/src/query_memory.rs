@@ -1,4 +1,4 @@
-//! Compose the existing per-Query pool with the Worker's authoritative ledger.
+//! Compose one actual engine pool with its authoritative Query or local account.
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -6,11 +6,91 @@ use datafusion::error::{DataFusionError, Result};
 use datafusion::execution::memory_pool::{
     MemoryConsumer, MemoryLimit, MemoryPool, MemoryReservation,
 };
-use prisena_format_worker_runtime::{QueryMemoryAccount, QueryMemoryError};
+use prisena_format_worker_runtime::{
+    LocalExecutionError, LocalExecutionHandle, QueryMemoryAccount, QueryMemoryError,
+};
+
+/// A private bridge: each pool charges exactly one original runtime account.
+/// This does not construct an account, own retirement, or borrow another cohort.
+enum MemoryAccount {
+    Query(QueryMemoryAccount),
+    Local(LocalExecutionHandle),
+}
+
+impl MemoryAccount {
+    fn local_error(error: LocalExecutionError) -> QueryMemoryError {
+        match error {
+            LocalExecutionError::Capacity => QueryMemoryError::Capacity,
+            LocalExecutionError::Invariant => QueryMemoryError::Invariant,
+        }
+    }
+    fn register(&self, consumer: u64) -> Result<(), QueryMemoryError> {
+        match self {
+            Self::Query(account) => account.register(consumer),
+            Self::Local(account) => account.register(consumer).map_err(Self::local_error),
+        }
+    }
+    fn unregister(&self, consumer: u64) -> Result<(), QueryMemoryError> {
+        match self {
+            Self::Query(account) => account.unregister(consumer),
+            Self::Local(account) => account.unregister(consumer).map_err(Self::local_error),
+        }
+    }
+    fn grow(&self, consumer: u64, bytes: u64, fallible: bool) -> Result<(), QueryMemoryError> {
+        match self {
+            Self::Query(account) => account.grow(consumer, bytes, fallible),
+            Self::Local(account) => account
+                .grow(consumer, bytes, fallible)
+                .map_err(Self::local_error),
+        }
+    }
+    fn shrink(&self, consumer: u64, bytes: u64) -> Result<(), QueryMemoryError> {
+        match self {
+            Self::Query(account) => account.shrink(consumer, bytes),
+            Self::Local(account) => account.shrink(consumer, bytes).map_err(Self::local_error),
+        }
+    }
+    fn reserved(&self) -> u64 {
+        match self {
+            Self::Query(account) => account.reserved(),
+            Self::Local(account) => account.usage().reserved,
+        }
+    }
+    fn limit(&self) -> Option<u64> {
+        match self {
+            Self::Query(account) => account.limit(),
+            Self::Local(account) => Some(account.profile().memory_bytes()),
+        }
+    }
+    fn poison(&self) {
+        match self {
+            Self::Query(account) => account.poison(),
+            Self::Local(account) => account.poison(),
+        }
+    }
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Query(_) => "QueryMemoryPool",
+            Self::Local(_) => "LocalLiveReadMemoryPool",
+        }
+    }
+    fn capacity_error(&self) -> &'static str {
+        match self {
+            Self::Query(_) => "Worker Query memory reservation capacity is exhausted",
+            Self::Local(_) => "Worker local LiveRead memory reservation capacity is exhausted",
+        }
+    }
+    fn invariant_error(&self) -> &'static str {
+        match self {
+            Self::Query(_) => "Query resource accounting is unsafe",
+            Self::Local(_) => "Local LiveRead resource accounting is unsafe",
+        }
+    }
+}
 
 pub(crate) struct QueryMemoryPool {
     local: Arc<dyn MemoryPool>,
-    account: QueryMemoryAccount,
+    account: MemoryAccount,
     /// This gate is always outermost. Local pool methods release their locks
     /// before a ledger method is called; no local and shared lock is held
     /// together. Fallible growth is local-first with rollback, while
@@ -21,7 +101,7 @@ pub(crate) struct QueryMemoryPool {
 
 impl std::fmt::Debug for QueryMemoryPool {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("QueryMemoryPool")
+        f.debug_struct(self.account.name())
             .field("reserved", &self.account.reserved())
             .finish_non_exhaustive()
     }
@@ -29,7 +109,7 @@ impl std::fmt::Debug for QueryMemoryPool {
 
 impl std::fmt::Display for QueryMemoryPool {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "QueryMemoryPool({})", self.local)
+        write!(f, "{}({})", self.account.name(), self.local)
     }
 }
 
@@ -37,7 +117,15 @@ impl QueryMemoryPool {
     pub(crate) fn new(local: Arc<dyn MemoryPool>, account: QueryMemoryAccount) -> Self {
         Self {
             local,
-            account,
+            account: MemoryAccount::Query(account),
+            transaction: Mutex::new(()),
+        }
+    }
+
+    pub(crate) fn for_local(local: Arc<dyn MemoryPool>, account: LocalExecutionHandle) -> Self {
+        Self {
+            local,
+            account: MemoryAccount::Local(account),
             transaction: Mutex::new(()),
         }
     }
@@ -49,14 +137,14 @@ impl QueryMemoryPool {
         })
     }
 
-    fn invariant_error() -> DataFusionError {
-        DataFusionError::Internal("Query resource accounting is unsafe".into())
+    fn invariant_error(&self) -> DataFusionError {
+        DataFusionError::Internal(self.account.invariant_error().into())
     }
 }
 
 impl MemoryPool for QueryMemoryPool {
     fn name(&self) -> &str {
-        "QueryMemoryPool"
+        self.account.name()
     }
     fn register(&self, consumer: &MemoryConsumer) {
         let _transaction = self.lock();
@@ -73,8 +161,9 @@ impl MemoryPool for QueryMemoryPool {
 
     fn grow(&self, reservation: &MemoryReservation, additional: usize) {
         let _transaction = self.lock();
-        // MemoryPool::grow cannot reject capacity. Overcommit is observable;
-        // only accounting/lifetime faults fail the Worker epoch.
+        // MemoryPool::grow cannot reject capacity. Record growth before
+        // touching the inner pool, including local profile overrun (Ok plus
+        // epoch fault). Query overcommit keeps its existing separate policy.
         if self
             .account
             .grow(reservation.consumer().id() as u64, additional as u64, false)
@@ -98,9 +187,9 @@ impl MemoryPool for QueryMemoryPool {
                 self.local.shrink(reservation, additional);
                 match error {
                     QueryMemoryError::Capacity => Err(DataFusionError::ResourcesExhausted(
-                        "Worker Query memory reservation capacity is exhausted".into(),
+                        self.account.capacity_error().into(),
                     )),
-                    QueryMemoryError::Invariant => Err(Self::invariant_error()),
+                    QueryMemoryError::Invariant => Err(self.invariant_error()),
                 }
             }
         }

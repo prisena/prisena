@@ -92,8 +92,9 @@ archive-local notices may point back to retained records. Repoint links in
 ordinary guides directly to the canonical location. Update the current index
 and archive catalog together, and verify the original bodies and local links.
 Archived numbers stay reserved. ADR-0205 records the gated source-closure
-proposal in this checkout; ADR-0206 remains reserved for separate actual
-LiveRead-context work. The owner approved ADR-0209's native Delta dependency/SDK
+proposal in this checkout; ADR-0206 records the proposed optional actual LiveRead context contract;
+component tests do not accept its remaining broader/native or production
+admission gates. The owner approved ADR-0209's native Delta dependency/SDK
 policy on 2026-10-24; application adoption and validation remain separate.
 ADR-0207 and ADR-0208 are accepted finite excluded source contracts; the next
 unreserved ID is ADR-0210. These statuses add no current row capability.

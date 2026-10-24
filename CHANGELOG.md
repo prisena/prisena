@@ -5,6 +5,15 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add the optional actual local LiveRead context/callback mechanism and pure
+  planning-control getter. Actual-central-context Snapshot18 and10 focused
+  gates pass on main638aaf82 plus the source map recorded in the proof. Runtime
+  join/account retirement and producer P/W/last-alias duties remain separate.
+  A separate13-gate standard batch passes on unchanged source/pairs. All
+  production adapters remain None; no complete Preview budget/admission is
+  supplied or enabled. Fresh native acceptance and proposed ADR-0206's remaining
+  gates stay open; no Delta/Iceberg row capability or production profile is enabled.
+
 - Reject exact decoded `$serde_json::private::RawValue` and
   `$serde_json::private::Number` object keys in Delta JSON before Value
   construction, including escaped and nested spellings. These legal JSON names

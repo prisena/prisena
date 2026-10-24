@@ -28,6 +28,33 @@ Arrow/Parquet 60 is a separate, incompatible engine migration. See
 | `bun run wire:write` | Export `schemas/*.schema.json` from the Rust wire types (`cargo run -p prisena-schemas -- write`), then render `src/generated/wire/` (`scripts/generate-types.ts write`) |
 | `bun run wire:check` | Render both steps in memory and fail on any drift from the checked-in files |
 
+### Optional local context Snapshot component
+
+The [source-bound Snapshot record](research/local-live-read-context-snapshot-proof-20261024.md)
+binds18 actual central-context component tests and10 focused gates to
+main638aaf82 plus22 uncommitted source hashes. From that ordinary WT5 checkout,
+using its existing target, locked/offline graph and jobs1, the executed command is:
+
+```sh
+cargo +1.98.1 test -p prisena-default-worker --lib --locked --offline -j 1 \
+  --no-default-features --features plugin-parquet,query \
+  --message-format=json-render-diagnostics snapshot_clone_candidate \
+  -- --test-threads=1 --nocapture
+```
+
+The native-host unit uses Rust1.98.1 commit48a229cea, DataFusion55.1/Arrow59.3;
+417 actual artifact events and27 selected emitted-file identities record the
+compiled features, including Tokio without parking_lot and DF-common without
+backtrace. A workspace feature union or another target cannot replace them.
+The preserved first compile failure and the separate nonexistent SDK-feature
+command failure are not passing tests. No profile/RUSTFLAGS/target-directory,
+dependency or MSRV workaround is introduced. A separate subsequent13-gate
+standard batch passes on unchanged source/pairs; workspace1,526/24 ignored
+does not stand in for the explicit Snapshot feature unit. A fresh context-change
+native pair remains pending. Current production adapters remain None; the
+test-only partial quote retains4 required evidence items and supplies/enables
+no complete Preview budget/admission. ADR-0206 remains Proposed.
+
 The `bun run dev:browser` server also serves the
 [design-system reference](../design/design-system/README.md) at
 `/design/design-system/index.html`. It is never a build input;

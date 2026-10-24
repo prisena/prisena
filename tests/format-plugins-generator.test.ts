@@ -304,8 +304,10 @@ describe("format-plugin generator", () => {
       expect(declarationOutput("csv-probe")).toBe("plugins/formats/csv-probe/native/src/declaration.generated.rs");
       expect(worker).toContain("pub const MANIFEST: PluginManifest = PluginManifest {");
       expect(worker).toContain("pub(crate) trait CsvProbeFunctions: PluginSessions {");
-      expect(worker).toMatch(/fn local_live_read_profile\(\s*&self,\s*_operation_key: &str,?\s*\) -> Option<LocalExecutionResourceProfile> \{\s*None\s*\}/);
+      expect(worker).toMatch(/fn local_live_read_profile\(\s*&self,\s*_operation_key: &str,?\s*\) -> Option<LocalLiveReadProfile> \{\s*None\s*\}/);
       expect(worker).toContain("self.0.local_live_read_profile(operation_key)");
+      expect(worker).toContain("self.0.execute_local_live_read(job, context, actual)");
+      expect(worker).toContain('AdapterFailure::new("unsupported", "local-live-read")');
       // One method per Function, named after it; Recognition is the Host's.
       expect(worker).toMatch(/fn page_index\(\s*&self,\s*job: AdapterJob,\s*context: JobExecutionContext,?\s*\)/);
       expect(worker).toMatch(/fn query\(\s*&self,\s*session_id: &str,\s*request: QueryTableRequest<'_>,?\s*\)/);

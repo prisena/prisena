@@ -1059,8 +1059,21 @@ mod tests {
     #[test]
     fn generated_wrapper_forwards_the_compiled_local_profile_and_defaults_to_none() {
         use prisena_format_worker_runtime::LocalExecutionResourceProfile;
-        use prisena_plugin_sdk::adapter::DefaultFormatAdapter;
+        use prisena_plugin_sdk::adapter::{
+            DefaultFormatAdapter, LocalExecutionOptions, LocalLiveReadProfile,
+        };
 
+        fn profile() -> LocalLiveReadProfile {
+            LocalLiveReadProfile {
+                resources: LocalExecutionResourceProfile::new(8, 1).unwrap(),
+                execution: LocalExecutionOptions {
+                    executor_threads: 1,
+                    target_partitions: 1,
+                    batch_size: 2,
+                    enforce_batch_size_in_joins: true,
+                },
+            }
+        }
         struct ProfiledCsv(CsvAdapter);
         impl PluginSessions for ProfiledCsv {
             fn release_session(&self, session_id: &str) {
@@ -1071,12 +1084,8 @@ mod tests {
             }
         }
         impl CsvFunctions for ProfiledCsv {
-            fn local_live_read_profile(
-                &self,
-                operation_key: &str,
-            ) -> Option<LocalExecutionResourceProfile> {
-                (operation_key == "csv.preview.v1")
-                    .then(|| LocalExecutionResourceProfile::new(8, 1).unwrap())
+            fn local_live_read_profile(&self, operation_key: &str) -> Option<LocalLiveReadProfile> {
+                (operation_key == "csv.preview.v1").then(profile)
             }
             fn open(
                 &self,
@@ -1114,7 +1123,7 @@ mod tests {
         let generated = declaration::CsvPlugin(ProfiledCsv(CsvAdapter::new(admission)));
         assert_eq!(
             generated.local_live_read_profile("csv.preview.v1"),
-            Some(LocalExecutionResourceProfile::new(8, 1).unwrap())
+            Some(profile())
         );
         assert_eq!(generated.local_live_read_profile("csv.query.v1"), None);
     }
