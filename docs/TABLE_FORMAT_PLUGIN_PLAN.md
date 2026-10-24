@@ -1212,7 +1212,7 @@ or mark this goal complete while a required native gate remains outstanding.
   is not acceptance of these excluded mechanisms. Later Delta stages/P7/P8 remain.
 
 
-### P4e-3 — Delta decoded JSON key policy (leaf and shared-reader verified; Worker/native pending)
+### P4e-3 — Delta decoded JSON key policy (leaf, shared-reader, Worker and metadata-native verified)
 
 - The neutral `preflight_with_rejected_keys` accepts a borrowed caller list and
   reuses each existing paid decoded key. Each list iteration prepays one work
@@ -1253,9 +1253,22 @@ or mark this goal complete while a required native gate remains outstanding.
   added slice is a source field, not a measured SizeDelta or completed stack/
   layout/native budget. At owning-doc source00882673, 34 checkpoint/OCF/Avro/helper
   checks pass, plus null/native Complete OCF gates binding 46/52 actual artifacts.
-  Worker and affected native regression remain required; #719's native
-  minimum-window observation and any new application build are not supplied here. No enabled native
-  vulnerability, full budget, row authority or migration completion is claimed.
+  At2f33c38e, all13 standard gates pass: workspace1,526 tests/24 existing ignored
+  across61 suites, strict checks, all22 Worker selections, Host/registration/
+  wire/import/frontend-selection gates, frontend2,395 tests/build, marks,
+  format and diff. Eight actual paired Worker tests pass against a separately
+  built release Worker/debug Host; the extra pressure probe selected in the
+  original nine-test attempt failed before Open for a missing prerequisite,
+  and that failed attempt remains recorded separately.
+- The new2f33 native pair passes Delta version9/checkpoint8 acquisition,
+  sidecar Bytes at offset20,000, both key refusals at bytes29/38, retained prior
+  Bytes and valid retry after removing only the disposable commit10. ORC and
+  Avro Preview/SQL, Parquet paging/COUNT/plan/profile, retained Run evidence,
+  all-source-handle release in the same live cohort and normal Quit/independent
+  reaping pass. The proof pins both binaries, input hashes and process identities.
+  The preserved #719 pair and its minimum-window gate remain separate. No
+  enabled native vulnerability, full budget, new row authority or migration
+  completion is claimed.
 
 
 ### P5a-1 — inventoried Iceberg normalization (main-based source verified)

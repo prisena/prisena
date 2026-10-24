@@ -148,9 +148,14 @@ unit's feature proof. Feature-on command arguments select test cohorts only and
 add no production dependency/feature. The six fix files remain byte-identical
 at aligned088d2162 on actual main804761b2; the16 gates were not repeated for that
 parent alignment. At owning-doc source00882673, 34 checkpoint/OCF/Avro/helper
-checks and both actual Complete OCF cohorts pass; Worker and affected native
-gates remain required. Leaf results and an unchanged active binary pair do not supply
-a new app build or native acceptance.
+checks and both actual Complete OCF cohorts pass. At2f33c38e, all13 standard
+gates pass, including workspace tests/strict checks and the full22-selection
+Worker matrix. A separate ordinary release-Worker/debug-Host build selects
+Parquet/ORC/Avro/Delta with Query and existing Parquet generation; eight paired
+Worker tests and native four-format regression pass. The proof pins both new
+binaries and records retained Run evidence, zero source handles before Quit
+and independent process retirement. The preserved #719 pair is unchanged; its
+separate minimum-window gate and full native row budgeting remain outstanding.
 
 [ADR-0208](decisions/0208-normalize-checked-iceberg-records-through-inventoried-sources.md)
 inventories the complete official Iceberg core 0.10.1/property macro and

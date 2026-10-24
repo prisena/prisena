@@ -149,8 +149,9 @@ The reference tests observe feature behavior but never choose Delta's refusal
 policy from that observation: both exact keys refuse in every mode. Explicit
 raw_value/arbitrary_precision flags here select test cohorts. No production
 manifest/feature is enabled by this change. The source hazard and feature-on
-reference cases do not establish an enabled native vulnerability, and the
-unchanged active app binaries were not rebuilt to run this fix.
+reference cases do not establish an enabled native vulnerability. The active
+#719 pair was unchanged during those leaf runs; the later separate2f33 build
+and native acceptance are recorded below.
 
 ## Completed GREEN records and runner recovery
 
@@ -285,12 +286,11 @@ than relabeling attempt01 as success. Reused dependency artifacts retain their
 fresh labels. No complete-consumer or independent reader harness rerun is
 claimed by these root tests; those sources/handoffs are unchanged.
 
-Worker selections, workspace and affected native regression remain required.
-No new application build or #719 native400×270 minimum-window observation is
-supplied; that separate native visual gate awaits human adjustment. Source/parser
-layout and stack evidence, complete production P/W/error budgeting and
-application/native row admission remain independent. This record completes the
-listed leaf/source/shared-reader checks, not a native budget, goal or table migration.
+The later2f33 standard, paired-Worker and native regression below complete
+those gates for this fix. The separate #719 native400×270 observation remains
+outstanding. Source/parser layout and stack evidence, complete production
+P/W/error budgeting and application/native row admission remain independent.
+This record does not complete a native budget, goal or table migration.
 
 - `broader-01/RESULTS.json` SHA-256 `9a0c5c0895e29dc8f67af0e1f946344466a1df99ca40ed0c8d80b4cc6a289060`.
 
@@ -301,3 +301,116 @@ listed leaf/source/shared-reader checks, not a native budget, goal or table migr
 - `complete-cohort-02/native-deflate-proof.json` SHA-256 `bcad25ec96b197a98d309a300b56f3d6913a5706cd6e7f3dee889477e94da685`.
 
 - `complete-cohort-runner-failure01.json` SHA-256 `04a5489704f1be1325e82e6e2679cf1e14f5d0f72918a3700599d972de00f9fc`.
+
+
+## Standard gates and separate native acceptance at2f33
+
+At source `2f33c38e51f3538f61b2dfb5474fb2a06ff01cf3`, all13 standard gates
+pass with pinned Rust1.98.1, jobs1 and ordinary profiles/targets. All tracked
+source and the old #719 binary pair remain equal before/after. Commands are
+`cargo +1.98.1 test --workspace --locked --offline -j1`, workspace/all-targets
+Clippy with `-D warnings`, `bun run default-worker:check`, `format-host:check`,
+`format-plugins:check`, `wire:check`, `plugin-imports:check`,
+`frontend-selection:check`, `bun test tests`, `bun run build`, `marks:check`,
+workspace rustfmt check and diff check against main804761b2. Workspace totals
+are1,526 passed/24 existing ignored across61 suites; the full Worker matrix
+has22 selections, wire98 schemas/two generated outputs, and frontend2,395
+passed/0 failed across208 files.
+
+The initial workspace attempt stopped at the absent ignored generated icon;
+the standard icon command repaired that prerequisite before successful tests.
+Two Worker-matrix attempts were interrupted by the8GiB free-space guard. Their
+partial successes do not count as a full matrix pass; the later complete
+ordinary retry does. Only individually inventoried unused ignored compilation
+products were cleaned after process/open-file checks, preserving source,
+locks, actual artifact proof records and both app pairs. No profile, RUSTFLAGS,
+target-directory or cohort-gate workaround was introduced.
+
+`bun run app:build --debug --bundles app` then builds the ordinary release
+Worker and debug Host in this worktree's own target. The explicit selection
+contains Parquet, ORC, Avro and Delta, Query, existing Parquet generation and
+Query test controls. Its SHA-256 is
+`14dbd02e08f762975707fb66dccbf164d54d0663c5938e0fb40c5bbe400a6aec`.
+It neither overwrites nor accepts the separate older #719 pair. The old visual
+cohort normally quits and is independently reaped before the new app launches.
+
+| Built2f33 executable | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Host |101,494,120|`dd5d344e1b5dd675c3f267d44cba197b1cdc21a1e01f4dbc1a8d647375eb763a`|
+| Worker |167,102,192|`91c987dd1f7f5f1c60d6dde5789f91c30a544d7d30ca4febea00b52ac479a231`|
+
+The first paired command used the broad `spawned_worker -- --ignored` filter.
+Its nine tests include the separately gated resource-pressure probe, which
+fails at its required `PRISENA_RESOURCE_PRESSURE_FIXTURE` environment lookup
+before Open/SQL; the intended eight tests pass. That aggregate command remains
+exit101,8 passed/1 failed. The explicit corrected command adds
+`--skip host_query_tests::resource_probes::spawned_worker_capture_maps_streams_resources_and_spill`:
+all eight intended tests pass,0 ignored. It uses
+`cargo +1.98.1 test -p prisena-default-worker --lib --locked --offline -j1
+--no-default-features --features
+plugin-parquet,plugin-orc,plugin-avro,plugin-delta,query,generate,query-test-controls
+spawned_worker -- --ignored --test-threads=1 --nocapture` plus that skip,
+with the exact built Worker supplied through `PRISENA_SMOKE_WORKER`. Seven
+Parquet lifecycle/query/generation cases and the Delta checkpoint retained-Bytes
+case execute against the actual confined Worker. No product/test source or
+assertion is changed to repair the selection error.
+
+### Real native observations
+
+Native CUA observes Host71146 with child Workers Delta71755, ORC72084,
+Avro72167 and Parquet72545, all from the pair above. The new create-only
+disposable fixture root holds eight hash-checked copies of previously verified
+inputs; canonical/tracked fixtures are untouched.
+
+- Delta opens version9 over checkpoint8, with2 active files,1 JSON commit,
+  8 checkpoint action records and2 members. The checked sidecar has2 rows,
+  1 Row Group,12 Column Chunks and22 Pages. Its captured Bytes select offset
+  20,000 (`0x4E20`, byte`65`), beyond the first16KiB window.
+- A new disposable commit10 containing legal JSON with the later RawValue
+  key fails Open Latest with `deltaInvalidMetadata (action JSON)` and
+  `JSON object key rejected by caller policy at byte 29`. A second legal
+  commit10 uses a nested Unicode-escaped Number key and fails at byte38.
+  The prior File Tab still selects its retained sidecar byte`65` at0x4E20.
+  Both failures keep the same Delta PID and exactly its original four source
+  handles. Only the new commit10 is removed; all eight originals match their
+  hashes, and Retry reacquires valid version9 with the same source revision.
+- ORC Preview contains4 rows; SQL `COUNT(*)`/`SUM(id)` returns4/10, with
+  four plan phases and214 actual metric observations.
+- Avro **Sample rows → Read rows** returns all3 rows/15 fields in the main
+  Document, including nested/map/list/nullable/empty values. Its bottom Preview
+  Tool's empty message on metadata pages is a distinct route, not a missing
+  capability. SQL count/id sum/nested sum returns3/6/−6, with four phases and
+  223 observations. `SELECT *` returns3 rows/15 columns. `DELETE FROM data`
+  reaches a failed Run; subsequent count succeeds with3. Input hashes remain
+  unchanged. An earlier operator mistake invoked generic Cmd+O (Parquet) for
+  the ORC fixture; its error tab is retained in the raw evidence, followed by
+  successful acquisition through the explicit ORC action.
+- Parquet Preview pages0–49 then50–99 of6,000. COUNT returns6,000, with four
+  actual plan phases and255 metric observations. The executed-plan map and
+  Profile are inspected; no synthetic evidence is substituted.
+- Closing seven File/error tabs retains six Runs with their real Results,
+  plan phases and Profile. Delta has no Run and releases all its source handles;
+  the other three Workers each retain their one actual source for their Runs.
+  Each Run is selected again and its evidence remains readable before closing.
+  After all six Runs close, the **same live** Host/four Workers have zero
+  fixture handles. Cmd+Q normally quits; independent process observation then
+  finds none of those five processes, with input/pair hashes still unchanged.
+
+This is acceptance of the key-policy repair and existing local format
+regression. It does not add Delta or Iceberg row/SQL capability, complete P/W
+or source/layout proofs, or satisfy #719's separate400×270 visual observation.
+The final documentation-only update retains the exact executed production
+source; later leaf/core/SDK adoption must still run its own required gates.
+
+Local evidence is under `/tmp/prisena-json-key-policy-main/`; the source-bound
+records below permit comparison without treating a log path as acceptance.
+
+| Record (relative to that directory) | SHA-256 |
+| --- | --- |
+|`FINAL-standard-2f33.json`|`2201e8dc4caa2a9b39ec64856fba439fb85334a53318337620e7a24f20f696ca`|
+|`native/build.json`|`44ed877e5e61dde174f4087f644e2dc2ed270c805d613f7c80c63e0fb38b40a4`|
+|`native/paired-tests-01/RESULTS.json`|`722a07af31a4c0966e5f78b9b6dcc559b907e80e88788b3167d2b9224536e941`|
+|`native/paired-tests-02/RESULTS.json`|`d11898639ada728eaa1fb683c15113ddd5060e1243c06d7f93c8cc16a8faf27d`|
+|`native/inputs.json`|`815414bff94067663f7d80beb88114c796ac7f88fc1ffea5b19f25b64f5707f4`|
+|`native/process-all-runs-closed.json`|`24b46cb667d28f52c1dbedcc6f08af8f6c9ccb2de48d0f2c3d154bb4d4f70466`|
+|`native/process-after-normal-quit.json`|`0f500eaae039c30c1e0e60e5f778a119143a006bc77358fd4d4206f2aebdd1b5`|

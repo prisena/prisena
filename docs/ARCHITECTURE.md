@@ -259,9 +259,13 @@ checkpoint JSON through their existing shared parser. JSON memory ceilings are
 not widened; list comparison joins the original cumulative work ceiling.
 The parser's borrowed-slice source field is not a measured compiler SizeDelta:
 exact stack/layout and native-budget validation remain separate. The
-[source proof](research/delta-json-key-policy-proof-20261024.md) binds leaf tests, the aligned checkpoint/OCF/helper regressions and actual Complete
-cohorts; Worker/native regression is still required. No production serde feature, wire schema or source authority
-is added.
+[source proof](research/delta-json-key-policy-proof-20261024.md) binds leaf tests,
+aligned shared-reader/Complete cohorts, all13 standard gates and eight paired
+Worker tests. The separately built2f33c38e pair passes native Delta key refusal
+and existing-format regression; retained Runs, zero source handles and normal
+retirement are observed on that exact pair. Full production layout/budget/row
+admission remains separate. No production serde feature, wire schema or source
+authority is added.
 
 The Parquet leaf retains raw Page-header inspection and field recording in
 its private `page_header` module. The bounded protocol is shared through

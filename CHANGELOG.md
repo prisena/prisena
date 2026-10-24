@@ -10,8 +10,10 @@ interfaces are still experimental.
   construction, including escaped and nested spellings. These legal JSON names
   are a Delta input restriction; the neutral parser's optional metered caller
   list preserves its original empty-list API behavior. Memory ceilings and
-  production features remain unchanged. Leaf feature checks pass; checkpoint/OCF/helper and actual Complete cohort checks pass; Worker/native
-  regression remains pending.
+  production features remain unchanged. Leaf/shared-reader and actual Complete
+  cohort checks pass. At source2f33c38e, all13 standard gates, eight paired
+  Worker tests and native Delta/ORC/Avro/Parquet regression pass, including
+  retained Run evidence, zero source handles and normal process retirement.
 
 - Add excluded Delta execution-Arc handoff, prior rebuild admission and owning
   metadata-error controls with pure requested-Layout proofs. Main-based43/82

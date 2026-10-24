@@ -91,8 +91,11 @@ work-metered and an empty list preserves the original API behavior. Refusal is
 and no source excerpt. Original interruption causes and memory ceilings remain.
 The [leaf/source proof](research/delta-json-key-policy-proof-20261024.md) records
 six actual serde test units, aligned checkpoint/OCF/helper regressions and actual
-Complete cohorts. Worker/native gates remain pending. It does not establish an enabled native vulnerability or complete native
-budget/row admission.
+Complete cohorts. All13 standard gates and eight paired Worker tests pass at
+2f33c38e. Its new native pair rejects both keys, retains prior checkpoint Bytes,
+recovers after restoration and passes ORC/Avro/Parquet regression, retained Run
+evidence, source-handle release and normal retirement. These results establish
+neither an enabled native vulnerability nor complete native budget/row admission.
 
 Its generic Document offers Overview, Schema, History, Files/file detail,
 Metadata, checkpoint/member facts and captured Bytes, retained state and
