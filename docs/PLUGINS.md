@@ -3369,7 +3369,10 @@ Comparisons use existing cumulative work and may increase work/checkpoints or
 reach the existing limit earlier. Original caller errors/Complete typed causes
 and prior owners remain covered. Source/Raw authority, ceilings, capabilities
 and production None profiles stay unchanged; Complete still excludes raw/AP.
-Leaf/source/cohort checks are recorded in the [build ledger](BUILD.md#caller-local-value-key-verification).
-Consumer/requested-Layout, full Worker and fresh native acceptance remain pending.
-Earlier native records retain their original sources and grant no acceptance to
-these changed callers or native table-row authority.
+Leaf/source/cohort, consumer/requested-Layout, full standard/Worker and fresh
+five-format native checks pass at their recorded sources; the new Avro/Iceberg
+reserved-key refusals recover in the same Workers. File closure retains three
+Runs; closing the Runs drains sampled source descriptors before normal Quit.
+The [verification record](research/value-key-guards-verification-20261024.md) binds
+these facts and their limits. Earlier native records retain their original sources.
+This follow-up grants no native table-row authority.

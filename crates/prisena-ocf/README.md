@@ -214,7 +214,11 @@ Legacy SchemaFirst retains String reasons; Complete FramingFirst maps policy
 refusal to an owning Invalid cause, retaining earlier Header/wrapper payments
 and original typed interruption/resource causes. Source/Raw authority and ceilings stay unchanged.
 
-Leaf feature/codec tests and three actual Complete cohort gates pass; see the
-[build ledger](../../docs/BUILD.md#caller-local-value-key-verification). Independent
-consumer/requested-Layout, full Worker and fresh native checks remain pending.
-Complete still excludes raw/AP; legacy feature references grant no wider Complete admission.
+Leaf feature/codec, three root and two consumer actual Complete cohort gates,
+both consumer tests/strict/requested-Layout policies, full standard/Worker and
+fresh native Avro key-refusal/recovery checks pass. The key-error message source
+bound (68 bytes, 204 bytes during growth) is funded by existing Header.errors,
+without a Schema payment. Whole-call Layout probes retain original last-Drop
+checks; they do not isolate String allocation. The [verification record](../../docs/research/value-key-guards-verification-20261024.md)
+binds the observed stages. Complete still excludes raw/AP; legacy feature
+references grant no wider Complete or native Iceberg admission.

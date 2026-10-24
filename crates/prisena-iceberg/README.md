@@ -110,8 +110,10 @@ The local opt-in list leaves neutral JSON's default unrestricted. Comparisons
 use the existing work account; ordinary input may incur more work/checkpoints
 or reach the existing limit earlier. Source/Raw authority and ceilings stay unchanged.
 
-Six actual serde feature cohorts pass 23 leaf tests each and strict Clippy;
-constructor sentinels, original causes and positive controls are covered. The
-[migration ledger](../../docs/TABLE_FORMAT_PLUGIN_PLAN.md) separates these checks
-from pending full Worker/native regression. Earlier native results retain their
-original source identities. This adds no manifest, provider, Preview or SQL authority.
+Six actual serde feature cohorts pass 23 leaf tests each and strict Clippy. At
+source `2cd0093c`, full standard/Worker checks, paired confined tests and fresh
+five-format native regression also pass: both reserved keys refuse before
+metadata publication and the same Iceberg Worker recovers on the selected member.
+The [verification record](../../docs/research/value-key-guards-verification-20261024.md)
+binds those results to their actual source and binary identities. Earlier native
+records stay separate. This adds no manifest, provider, Preview or SQL authority.

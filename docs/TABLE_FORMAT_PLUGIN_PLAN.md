@@ -1674,22 +1674,23 @@ or mark this goal complete while a required native gate remains outstanding.
   exact alignment. At that historical alignment the native minimum-window gate
   was unfinished; the later separate305cd0f5 cohort closes it, not the rebase.
 
-### Caller-local Iceberg/OCF Value keys — implemented, acceptance in progress
+### Caller-local Iceberg/OCF Value keys — scoped verification complete
 
 - PR #723 locally restricts decoded `$serde_json::private::RawValue` and
-  `$serde_json::private::Number`, including escaped/later/nested keys, before
-  actual Value construction and Iceberg semantic/OCF schema funding. These are
-  new restrictions on legal JSON; strings/suffixes and neutral defaults stay admitted.
-- Existing work accounts pay comparisons. Original causes/prior owners, ceilings,
-  source/Raw authority, dependencies/features, capabilities and None profiles stay unchanged.
-- Vertical RED→GREEN ran separately: Iceberg two semantic failures/seven controls
-  then six cohorts, 23 tests each plus strict Clippy; OCF four semantic failures/seven controls
-  then 15 test/strict configurations (12 legacy configurations, nine tests each;
-  Complete null 38/native 41/all-features 41 tests), all zero ignored.
-  Actual serde artifacts/reference outputs identify features. Three actual root
-  Complete cohort gates and nine source/reader gates pass; see the
-  [build ledger](BUILD.md#caller-local-value-key-verification) for bounded trace observations.
-- Consumer/requested-Layout, full standard/Worker checks, fresh affected native
-  regression and final independent reviews remain pending. Complete still excludes
-  raw/AP. Historical #719/#721/#722 records retain their original identities.
-  This follow-up admits no table provider/rows, Preview/SQL or full read-only migration.
+  `$serde_json::private::Number` before Value construction and semantic/schema
+  funding. Escaped/later/nested keys refuse; string values/suffixes and neutral
+  defaults remain admitted. Comparisons use existing work; ceilings, original
+  causes/owners, source/Raw authority, dependencies/features and None profiles stay unchanged.
+- Separate vertical RED→GREEN, actual feature/codec/source/cohort checks and both
+  independent consumer tests/strict/requested-Layout policies pass. Header.errors
+  covers the new policy message without Schema payment. Full 13 standard gates,
+  complete 26-selection Worker matrix, Bun 2398 and exact paired 7/1/2/1 pass.
+- Fresh source `2cd0093c` five-format native regression refuses both keys through
+  Avro/Iceberg, samples zero source FDs during each refusal and recovers in the same
+  Workers. Avro/Parquet/ORC Preview and SQL, Iceberg selected metadata/Raw, Delta
+  checkpoint Overview, retained Runs, zero source FDs after closure and normal Quit pass.
+  The [verification record](research/value-key-guards-verification-20261024.md) binds
+  actual results and limits; historical #719/#721/#722 identities remain separate.
+- Complete still excludes raw/AP. This follow-up adds no table-provider/row,
+  Iceberg/Delta Preview/SQL, official OCF provenance or full read-only migration
+  authority. Broader dependency and table-row stages remain required.

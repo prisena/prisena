@@ -752,22 +752,31 @@ Native GUI acceptance remains separate and pending.
 
 ## Caller-local Value-key verification
 
-PR #723 separates observed stages from acceptance still required. Iceberg ran
-two genuine semantic RED failures plus seven passing controls, then six actual
-serde cohorts (base, ordered, raw, ordered+raw, AP, ordered+raw+AP): 23 tests each
-and strict Clippy passed. OCF ran four genuine semantic RED failures plus seven
-passing controls, then 15 test/strict configurations: 12 legacy configurations
-with nine tests each, Complete null (38), native (41) and all-features (41 tests); all passed with zero ignored.
-Actual serde library compiler-artifacts and reference outputs identify the flags;
-legacy raw/AP references do not widen Complete's unchanged accepting cohort.
-Three root Complete builds passed source-stamp, ordinary rebuild, explicit
-fingerprint and unchanged actual-cohort gates at source `41a0814f`. Nine source/reader
-gates also passed: Avro/ORC inventories, synthetic refusal controls, independent
-ArrowAvro (26 tests), library/all-target strict, format, and Avro (20 tests) plus strict (zero ignored).
+PR #723 completes scoped automated and fresh native verification at source
+`2cd0093c5627d80d50a2da157a27274286298c31` on main `b52258ec`.
+Iceberg RED has two semantic failures/seven controls; GREEN has six actual serde
+cohorts, 23 tests each plus strict Clippy. OCF RED has four semantic failures/seven
+controls; GREEN has 15 test/strict configurations (12 legacy × nine tests,
+Complete null 38/native 41/all-features 41), zero ignored. Actual library artifacts identify flags.
+Three root and two consumer Complete builds pass fresh source-stamp, ordinary
+rebuild, exact fingerprint and unchanged accepting-cohort gates. Both consumer
+policies pass tests (null 5/native 6), strict Clippy and requested-Layout probes.
+Six reserved-key probe outputs report zero violations with existing last-Drop
+checks intact. The 68-byte message/204-byte growth source bound belongs to
+Header.errors; this is not an isolated String allocation trace or a Schema payment.
+Nine source/reader gates pass, including independent ArrowAvro 26 and Avro 20 tests.
 
-Base ordinary traces show Iceberg work increased from 278 to 318; 56 checkpoints
-and lexical/semantic quotes of 39424/45764 stayed unchanged. OCF work increased
-from 62 to 70; 12 checkpoints and `before_schema=1` stayed unchanged. This is no ordered-RED trace comparison or full Read/Seek trace equality.
-Independent consumer/requested-Layout, full standard/Worker checks and fresh
-affected native acceptance remain pending; prepared native inputs are not results.
-Older native acceptances retain their original source/binary identities.
+All 13 standard gates pass: workspace 1568 passed/0 failed/24 existing ignored across 65
+summaries, strict Clippy, complete 26-selection Worker matrix, Host/registration/
+wire/import/selection, Bun 2398 passed/0 failed, frontend build, marks, format and diff.
+The matrix finishes in 298.109 seconds without interruption. Three confined filters
+using the exact new Worker pass Parquet 7/Delta 1/Iceberg 2, all zero ignored;
+separate in-process operation conformance passes 1 test. The fresh
+151.255-second five-format app build and native refusal/recovery, Preview/SQL,
+retained-Run/source-FD/normal-Quit observations are separately source/binary bound.
+
+Base ordinary work increases Iceberg 278→318 and OCF 62→70; checkpoints stay56/12,
+Iceberg quotes 39424/45764 and OCF `before_schema=1` stay unchanged. No ordered-RED
+or full Read/Seek trace equality is inferred. The [verification record](research/value-key-guards-verification-20261024.md)
+retains all stage identities, original historical native bindings and explicit
+limits. Complete still excludes raw/AP; table-row/dependency migration remains separate.

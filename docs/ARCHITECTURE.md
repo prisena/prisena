@@ -1948,6 +1948,8 @@ The shared OCF entry refuses before schema funding: legacy retains String reason
 Complete retains typed causes and prior owners, using an owning Invalid for policy refusal.
 Comparisons consume existing cumulative work; ordinary work/checkpoints may increase.
 Limits, source/Raw authority, capabilities and production None profiles stay unchanged.
-Complete's raw/AP exclusion remains. The [verification ledger](BUILD.md#caller-local-value-key-verification)
-records completed leaf/source/cohort checks and pending consumer, full Worker and
-fresh native gates; historical acceptance remains bound to its original source.
+Complete's raw/AP exclusion remains. Existing Header.errors covers the policy
+message; the failed capture acquires no Schema payment. Consumer tests and
+requested-Layout checks, full standard/Worker checks and fresh affected native
+regression pass at their recorded sources. The [verification record](research/value-key-guards-verification-20261024.md)
+binds these stages; historical acceptance retains its original source identities.
