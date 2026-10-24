@@ -136,6 +136,13 @@ For the intermediate Iceberg JSON plugin, use
 `PRISENA_BUILD_CONFIG=build-configs/iceberg-development.json bun run dev`,
 choose **Iceberg table**, then select the table root and exact metadata JSON
 member. It never discovers a latest file or follows declared locations.
+Captured-JSON windows preserve at most 8 KiB of original source as UTF-8 JSON
+or explicitly labelled continuous hex (at most 16 KiB) when text cannot display
+legal DEL/C1 control bytes. Source byte offsets and UTF-8 boundaries are retained.
+The raw fix has completed automated verification with workspace results at
+8dc8fbb6 and a test-only a9ec61e9 follow-up, recorded separately in the ledger.
+Its new paired application, native GUI/confined and hex-view acceptance remain
+pending; the earlier 267f430b verification stays bound to that past source.
 The same ledger separates its historical private focused checks, completed
 public-main automated verification at 267f430b and pending native GUI/confined
 acceptance. JSON metadata is intermediate delivery; full read-only Iceberg

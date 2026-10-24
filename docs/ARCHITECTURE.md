@@ -1527,11 +1527,20 @@ four times encoded source strings, inline inspection storage and one reusable
 field-ID Vec bounded by the admitted node count; it refuses above 16 MiB.
 A final independent capacity audit precedes sealing. The native 32 MiB working
 ceiling is not an unconditional constructor bill; actual quotes are reserved.
-The retained SDK raw Arc is counted once. Document construction reserves its
-working allowance before the first projection allocation. Original covered
+The retained SDK raw Arc is counted once. Open's landing Document construction
+reserves its working quote before its initial allocations. That Open quote
+supplies no reservation for later retained raw projections. Original covered
 admission and the metadata descriptor remain until the last covered alias.
-Retained projections perform no I/O. Generic tables page 32 declarations; exact
-captured JSON uses 8 KiB UTF-8 windows. A declaration containing a parsed float
+Retained projections perform no I/O. Generic tables page 32 declarations.
+Captured source windows stay at most 8 KiB with original byte offsets and UTF-8
+boundaries. Representable windows retain original UTF-8 JSON. A window with
+legal DEL/C1 bytes that fail Code's text policy instead uses explicitly labelled
+continuous lowercase hex: two digits per source byte, at most 16 KiB. A constant
+assertion binds `2 * RAW_WINDOW <= MAX_CODE_BYTES`. Each call bounds that one
+String plus its fixed page/navigation and bounded serialization under the
+existing 2 MiB response cap and retained-operation concurrency. These are
+explicit output/temporary bounds; no new retained reservation or changed Open/
+Session account is claimed. A declaration containing a parsed float
 is unavailable as a parsed table projection; its original bytes remain in raw
 JSON. Exact signed/unsigned integer projections retain their renderer bounds.
 Locations and metadata/manifest references remain declarations. No latest-file
@@ -1539,8 +1548,11 @@ discovery, manifest/data/delete access or row provider is admitted. The
 [leaf guide](../crates/prisena-iceberg/README.md) owns exact syntax/known-integer
 bounds and absent/null/empty semantics. Automated checks pass at public-main
 source 267f430b; native GUI/confined acceptance remains pending in the table
-migration ledger. Automated adapter/Host evidence supplies no full read-only
-Iceberg or native GUI acceptance.
+migration ledger. Corrected raw verification records workspace at 8dc8fbb6
+separately from the equivalent test-only a9ec61e9 style/follow-up checks; all
+23 listed commands pass with their explicit source binding. The new paired
+application, native GUI/confined and hex presentation acceptance remain pending.
+Automated adapter/Host evidence supplies no full read-only Iceberg acceptance.
 
 The Delta metadata adapter tightens these for one complete `_delta_log`
 listing, at most 64 actual JSON tail commits, 32 checkpoint parts, 32 sidecars

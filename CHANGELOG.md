@@ -29,6 +29,13 @@ interfaces are still experimental.
   acceptance remains pending.
   Manifest/data/delete reads and Preview/SQL remain later stages.
 
+- Preserve literal DEL/C1 bytes in Iceberg captured-JSON pages using labelled
+  continuous hex when Code cannot represent the original text. Source windows
+  remain at most 8 KiB with the same offsets/UTF-8 boundaries; hex is at most
+  16 KiB. Corrected automated verification records workspace at 8dc8fbb6 and
+  the test-only a9ec61e9 follow-up separately; native/hex-view acceptance remains
+  pending. Earlier 267f430b results retain their original source binding.
+
 - Add a private Complete OCF-to-Value consumer in the excluded Iceberg harness,
   preserving exact writer representation and original owning credit through EOF
   or failure. Historical matrix and writer-Drop regressions remain preserved;

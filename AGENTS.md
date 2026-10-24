@@ -94,7 +94,9 @@ build contracts; consult the ledger when reviewing that migration.
   Before changing Iceberg JSON admission, projections or source selection, read
   the [Iceberg leaf guide](crates/prisena-iceberg/README.md). JSON-only metadata
   does not admit manifest/data/delete reads or complete a read-only plugin;
-  native acceptance is recorded separately in the table plan.
+  native acceptance is recorded separately in the table plan. Raw windows retain
+  at most 8 KiB of original source as UTF-8 JSON or labelled continuous hex;
+  the hex Code representation is at most 16 KiB.
 - For Worker source/output authority, Sessions, Jobs and the Job channel,
   Query, generation, admission, Hello, recognition, registration and live
   Callability, read the matching section of `docs/PLUGINS.md`; for build
@@ -175,8 +177,9 @@ plugin. ORC and Avro OCF have explicit local read-only development selections
 selects both beside Parquet. Their completed local acceptance and remaining
 limits are in `docs/FORMAT_REINTRODUCTION_PLAN.md`. Delta metadata has its own
 `delta-development.json` selection. Iceberg JSON metadata has an intermediate
-`iceberg-development.json` selection with automated public-main checks passed
-at 267f430b and native acceptance pending. Read `docs/TABLE_FORMAT_PLUGIN_PLAN.md`
+`iceberg-development.json` selection with automated public-main and raw-follow-up
+checks passed at the revisions recorded in the table plan; native acceptance
+remains pending. Read `docs/TABLE_FORMAT_PLUGIN_PLAN.md`
 for bounded JSON/checkpoint admission, unfinished row stages and native gates.
 Current architecture and evidence have one entry each: `docs/PRODUCT_MAP.md`
 (capabilities and deferred scope), `docs/ARCHITECTURE.md` (module interfaces

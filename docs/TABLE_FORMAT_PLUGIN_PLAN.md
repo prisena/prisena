@@ -1384,8 +1384,11 @@ or mark this goal complete while a required native gate remains outstanding.
   Raw captured bytes are counted once through the SDK. Original covered
   admission and the selected metadata descriptor survive lookup release until
   last covered alias Drop. Retained pages do no source I/O. Tables page 32
-  declarations; raw windows cover 8 KiB at UTF-8 boundaries. Oversized or
-  unavailable parsed cells retain access to exact original raw JSON.
+  declarations. Raw windows retain at most 8 KiB of original source at UTF-8
+  boundaries, as original JSON or explicitly labelled continuous lowercase hex
+  when Code cannot represent legal DEL/C1 bytes. Hex uses two digits per byte
+  and at most 16 KiB; offsets continue to refer to the original source.
+  Oversized or unavailable parsed cells retain exact source access.
 - Historical private-parent checks initially passed leaf 9 in both JSON maps,
   native 7, Host 5 with Query off and on, conformance, frontend 2,397, build and
   strict leaf/native gates. The first Host run exposed test observations before
@@ -1469,6 +1472,67 @@ or mark this goal complete while a required native gate remains outstanding.
   is the JSON-only publication candidate and stays draft pending native
   acceptance. All automated results above bind source
   267f430b, not native application/UI or confined acceptance.
+- A later P2 raw-byte audit of source 267f430b / document head f96ae523 found
+  literal DEL and C1 controls are legal JSON, but putting that original window
+  directly into Code failed the model's text policy. An admitted document could
+  Open and then fail its raw fallback with `documentInvalidText`. The real
+  rawcontrol-25-red run executed five tests: 2 passed / 3 semantic failures,
+  zero ignored, eight unrelated filtered, exit 101 in 20.991s. Original
+  production was unchanged; ordinary UTF-8/raw and invalid-offset assertions
+  were retained. Escaped control spellings had not covered literal source bytes.
+- Source 8dc8fbb690ea61b6c086cdb9340815d5a8bb49bb keeps representable windows
+  as original UTF-8 JSON. Otherwise the same retained raw operation emits
+  `Captured bytes (hex)` with `language: text`, using existing `hex_of` to
+  preserve every original byte as continuous lowercase hexadecimal. Window
+  offsets, UTF-8 boundaries and next/previous links stay source-based. An 8 KiB
+  source window expands to at most 16 KiB, exactly the existing Code bound;
+  `2 * RAW_WINDOW <= MAX_CODE_BYTES` is asserted at compile time. No JSON is
+  rewritten and relabelled as original. There is no new capability, wire type,
+  source I/O, permission or Session/Open account.
+- Open's `open_working_quote` covers the landing Document only and is not a
+  retained raw-call reservation. The raw call bounds one at-most-16-KiB String
+  plus existing fixed page/navigation and bounded serialization under the
+  existing 2 MiB response cap and retained-operation concurrency. The expansion
+  bound grants no additional source authority or allocation credit.
+- Four new raw regressions bring native unit tests to 13. The five targeted raw
+  tests, native 13, Host 5 with Query off/on, leaf 17 in both JSON maps,
+  conformance and production recording decoder pass for the fixed source.
+  Ordinary JSON/UTF-8, exact byte reconstruction for normal/hex windows, full
+  8 KiB/16 KiB boundaries and a split multibyte character are covered without
+  weakening old assertions. Independent Standards and Spec reviews at 8dc8fbb6
+  report zero remaining findings. Those focused results are separate from the
+  corrected full verification below and grant no native acceptance. The earlier
+  all-22 267f430b gates and f96ae523 status/review closure remain bound to those
+  past revisions.
+- The follow-up workspace suite at 8dc8fbb6 passes 1,543 with 24 existing
+  ignored in 207.504s. Its first strict attempt exits 101 after 3.718s on the
+  new regression helper's chunk API idiom. a9ec61e9 changes only that test from
+  `chunks_exact(2)` to fixed-array `as_chunks::<2>().0.iter()`, preserving the
+  even-length assertion, production bytes and all semantic assertions.
+  Formatting, five focused raw tests, native 13 and strict checks pass at a9ec61e9;
+  its strict run takes 1.958s. This is a test-only style correction, not another
+  production or raw representation change.
+- Corrected raw verification passes all 23 listed commands with explicit mixed
+  source binding: the 1,543 / 24-existing-ignored full workspace result is at
+  8dc8fbb6 (207.504s). The test-only a9ec61e9 change has identical production and
+  leaf README bytes, with the original even-length assertion preserved. No
+  second full workspace run is claimed. Formatting, raw 5, native 13 and strict
+  (1.958s), all 26 Worker tests/strict selections (357.287s), wire/Host graph,
+  Bun 2,398 / 0 failures (43.774s), build (16.383s), 15 frontend profiles
+  (31.128s), declarations, marks and source verifiers pass at a9ec61e9. Leaf 17
+  in both maps, Host 5 with Query off/on, conformance and decoder results remain
+  bound to their recorded 8dc8fbb6 runs. Each command's own 47-path guard has
+  equal pre/post hashes, as do its #715 binary-pair observations and 207 other
+  recordings; the completion's 53-path closure matches a9ec61e9. The two heads
+  are not assigned the same hash. Actual commands/timings are retained in
+  `/tmp/prisena-iceberg-json-main-gates/FINAL-RESULTS-raw-controls-a9ec.json`.
+- The separate #715 predecessor has now passed closing its four Files and six
+  Runs, source FD zero, normal Quit and process reaping; that cleanup is no
+  longer a blocker. It supplies no #719 native acceptance. Draft #719 still
+  needs its own new paired application build, formal confined/GUI acceptance
+  and hex-view System/light/dark plus minimum-window checks. Native/new-hex
+  acceptance and final status-document head confirmation remain pending; the
+  metadata-only intermediate is not full read-only Iceberg support.
 - Native confined Open/navigation, GUI acceptance, manifest/list/data/delete
   interpretation, active-file/delete counts, Preview, Query, Generate, wider P5,
   P6 rows/deletes, remaining Delta stages and P7/P8 remain required. This slice

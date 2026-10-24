@@ -210,8 +210,12 @@ captures the exact explicitly selected regular JSON member. It performs no
 listing, latest-file discovery, catalog lookup or URI following. Its shell-free
 [leaf](../crates/prisena-iceberg/README.md) checks one bounded v1/v2 declaration
 tree, with original covered Session admission and final source verification.
-Generic Documents page 32 declarations and captured raw JSON in 8 KiB UTF-8
-windows. Admitted optional collections remain unknown when absent; explicit
+Generic Documents page 32 declarations. Captured raw windows keep at most
+8 KiB of original source at UTF-8 boundaries, displayed as original JSON or
+explicitly labelled continuous lowercase hex when legal DEL/C1 bytes cannot be
+represented as Code text. The same original byte offsets apply; hex uses two
+digits per byte and at most 16 KiB. This changes no capability, wire type,
+source I/O, permission, Session or Open account. Admitted optional collections remain unknown when absent; explicit
 empty collections count retained declarations only. An absent current snapshot
 is unknown; explicit null and -1 preserve distinct no-current declarations.
 None establishes an empty table, active files/deletes or rows. Recognized
@@ -225,6 +229,11 @@ remain distinct from completed public-main automated checks at 267f430b.
 Native GUI/confined acceptance remains pending in the migration ledger. This
 JSON plugin does not adopt the separate official core/provider or its
 production dependency policy.
+Corrected automated raw verification passes all 23 listed commands with
+workspace at 8dc8fbb6 and the equivalent test-only a9ec61e9 follow-up explicitly
+separated. The completed 267f430b gates and f96ae523 documentation retain their
+past source binding. New paired application, native GUI/confined and hex-view
+acceptance remain pending.
 
 The inventoried excluded Iceberg core/provider source under
 [ADR-0208](decisions/0208-normalize-checked-iceberg-records-through-inventoried-sources.md)

@@ -32,7 +32,12 @@ development plugins through the same generic path
 Delta has a bounded metadata implementation with JSON and checked checkpoint
 replay. Iceberg has an intermediate selected-JSON metadata implementation with
 private focused checks recorded and public-main automated verification passed
-at 267f430b. Native GUI/confined acceptance remains pending. Both formats'
+at 267f430b. Native GUI/confined acceptance remains pending. Captured raw
+windows keep at most 8 KiB of original source as UTF-8 JSON or explicitly
+labelled continuous hex of at most 16 KiB, preserving source offsets and UTF-8
+boundaries. The corrected raw automated follow-up passes with workspace at
+8dc8fbb6 and equivalent test-only a9ec61e9 checks explicitly separated in the
+ledger. New paired application/native/confined/hex-view acceptance remains pending. Both formats'
 Preview/SQL and Iceberg manifest/delete interpretation remain unfinished. The
 [checkpoint metadata native acceptance](research/delta-checkpoint-native-acceptance-20261022.md)
 is source-bound; the [migration plan](TABLE_FORMAT_PLUGIN_PLAN.md) retains the
