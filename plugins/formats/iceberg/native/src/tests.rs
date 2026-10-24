@@ -273,6 +273,194 @@ fn paged_properties_preserve_long_control_and_large_integer_evidence_in_captured
     assert_eq!(captured.as_bytes(), bytes);
 }
 
+// Construct exact literal UTF-8 source bytes. json! serialization would hide
+// the original control-character counterexample behind escape spellings.
+fn literal_control_metadata(value: &str) -> Vec<u8> {
+    let mut bytes = br#"{"format-version":1,"schema":{"type":"struct","fields":[{"id":1,"name":"id","required":true,"type":"long"}]},"partition-spec":[],"current-snapshot-id":-1,"vendor":""#.to_vec();
+    bytes.extend_from_slice(value.as_bytes());
+    bytes.extend_from_slice(br#""}"#);
+    bytes
+}
+
+fn admit_literal_control_metadata(bytes: &[u8]) {
+    let inspection = prisena_iceberg::inspect(bytes, || Ok::<_, Infallible>(())).unwrap();
+    assert_eq!(inspection.stats().input_bytes, bytes.len());
+}
+
+struct DecodedRawControlWindow {
+    end: usize,
+    hex: bool,
+    code_bytes: usize,
+    recovered: Vec<u8>,
+}
+
+fn decoded_raw_control_window(bytes: &[u8], start: usize) -> DecodedRawControlWindow {
+    use prisena_model::document::LinkTarget;
+
+    let payload = encode_document_page(document::raw(bytes, start as u32).unwrap()).unwrap();
+    let reply: prisena_model::document::DocumentPageResultV1 =
+        serde_json::from_slice(&payload).unwrap();
+    reply.validate().unwrap();
+    assert_eq!(reply.page.id, format!("raw-{start}"));
+    let navigation = reply
+        .page
+        .blocks
+        .iter()
+        .find_map(|block| match block {
+            Block::KeyValues { rows, .. } => Some(rows),
+            _ => None,
+        })
+        .unwrap();
+    let number = |label: &str| {
+        let row = navigation.iter().find(|row| row.label == label).unwrap();
+        let Value::Number { value, .. } = &row.value else {
+            panic!("expected bounded byte offset: {row:?}");
+        };
+        assert!((0.0..=bytes.len() as f64).contains(value) && value.fract() == 0.0);
+        *value as usize
+    };
+    assert_eq!(number("Window start byte"), start);
+    let end = number("Window end byte");
+    assert!(end > start && end <= bytes.len());
+    assert_eq!(
+        navigation
+            .iter()
+            .find(|row| row.label == "Total captured bytes")
+            .unwrap()
+            .value,
+        Value::bytes(bytes.len() as u64)
+    );
+    let next = navigation
+        .iter()
+        .find(|row| row.label == "Next captured window");
+    if end < bytes.len() {
+        let Value::Link {
+            target: LinkTarget::DeferredPage { page },
+            ..
+        } = &next.unwrap().value
+        else {
+            panic!("next window must retain a deferred Raw operation");
+        };
+        assert_eq!(page.load.function_id, "iceberg.raw");
+        assert_eq!(page.load.request, json!({"offset":end}));
+    } else {
+        assert!(next.is_none());
+    }
+    let (title, language, text) = reply
+        .page
+        .blocks
+        .iter()
+        .find_map(|block| match block {
+            Block::Code {
+                title,
+                language,
+                text,
+                ..
+            } => Some((title.as_deref(), language.as_str(), text)),
+            _ => None,
+        })
+        .unwrap();
+    let (hex, recovered) = match (title, language) {
+        (Some("Captured bytes (hex)"), "text") => {
+            assert_eq!(text.len() % 2, 0);
+            assert!(
+                text.bytes()
+                    .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
+            );
+            let recovered = text
+                .as_bytes()
+                .chunks_exact(2)
+                .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+                .collect::<Vec<_>>();
+            (true, recovered)
+        }
+        (Some("Original JSON bytes decoded as UTF-8"), "json") => (false, text.as_bytes().to_vec()),
+        other => panic!("Raw representation must be explicitly identified: {other:?}"),
+    };
+    assert_eq!(recovered.len(), end - start);
+    assert_eq!(recovered.as_slice(), &bytes[start..end]);
+    DecodedRawControlWindow {
+        end,
+        hex,
+        code_bytes: text.len(),
+        recovered,
+    }
+}
+
+#[test]
+fn raw_literal_del_and_c1_controls_have_valid_explicit_hex_evidence() {
+    for scalar in 0x7f..=0x9f {
+        let value = format!("before{}after", char::from_u32(scalar).unwrap());
+        let bytes = literal_control_metadata(&value);
+        // Establish that the real bounded parser admits these literal bytes
+        // before asking the production Raw renderer/encoder to handle them.
+        admit_literal_control_metadata(&bytes);
+        let window = decoded_raw_control_window(&bytes, 0);
+        assert!(
+            window.hex,
+            "literal U+{scalar:04X} requires labelled hexadecimal"
+        );
+        assert_eq!(window.end, bytes.len());
+        assert_eq!(window.recovered, bytes);
+    }
+}
+
+#[test]
+fn raw_hex_evidence_at_full_source_window_fits_the_exact_code_byte_limit() {
+    let mut bytes = literal_control_metadata("\u{007f}");
+    // Valid trailing JSON whitespace fills a source window without exceeding
+    // the leaf's independent per-string encoded-byte ceiling.
+    bytes.resize(8192, b' ');
+    admit_literal_control_metadata(&bytes);
+    let window = decoded_raw_control_window(&bytes, 0);
+    assert!(window.hex);
+    assert_eq!(window.end, 8192);
+    assert_eq!(window.code_bytes, prisena_model::document::MAX_CODE_BYTES);
+    assert_eq!(window.recovered, bytes);
+}
+
+#[test]
+fn raw_mixed_windows_keep_multibyte_c1_boundary_offsets_and_every_original_byte() {
+    let prefix_bytes = literal_control_metadata("").len() - 2;
+    let value = format!("{}\u{0085}tail", "a".repeat(8191 - prefix_bytes));
+    let mut bytes = literal_control_metadata(&value);
+    assert_eq!(&bytes[8191..8193], "\u{0085}".as_bytes());
+    bytes.resize(2 * 8192 + 97, b' ');
+    admit_literal_control_metadata(&bytes);
+    let mut start = 0;
+    let mut recovered = Vec::new();
+    for (expected_end, expected_hex) in [(8191, false), (16383, true), (16481, false)] {
+        let window = decoded_raw_control_window(&bytes, start);
+        assert_eq!(window.end, expected_end);
+        assert_eq!(window.hex, expected_hex);
+        recovered.extend_from_slice(&window.recovered);
+        start = window.end;
+    }
+    assert_eq!(start, bytes.len());
+    assert_eq!(recovered, bytes);
+}
+
+#[test]
+fn raw_normal_json_and_allowed_whitespace_keep_the_existing_utf8_representation() {
+    let canonical =
+        include_bytes!("../../../../../test-data/iceberg-json-v2/metadata/00001.metadata.json");
+    let mut whitespace = b"\n\r\t".to_vec();
+    whitespace.extend_from_slice(canonical);
+    whitespace.extend_from_slice(b"\n\r\t");
+    for bytes in [
+        canonical.to_vec(),
+        whitespace,
+        literal_control_metadata("\\n\\r\\t"),
+    ] {
+        admit_literal_control_metadata(&bytes);
+        let window = decoded_raw_control_window(&bytes, 0);
+        assert!(!window.hex);
+        assert_eq!(window.end, bytes.len());
+        assert_eq!(window.code_bytes, bytes.len());
+        assert_eq!(window.recovered, bytes);
+    }
+}
+
 #[test]
 fn raw_windows_keep_utf8_boundaries_and_original_bytes() {
     let bytes = format!("{{\"x\":\"{}\"}}", "中".repeat(3000)).into_bytes();

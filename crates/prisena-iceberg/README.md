@@ -54,7 +54,11 @@ Session uses original covered admission through metadata/descriptor cleanup,
 with an independent final source fence and audit before sealing/publication.
 Retained pages perform no source I/O. Generic Document tables page 32 records;
 oversized cells point to the retained captured JSON, paged in 8 KiB UTF-8
-windows, preserving every byte without a rendered partial value.
+windows, preserving every byte without a rendered partial value. A window with
+DEL or C1 control characters uses explicitly labelled continuous hexadecimal
+instead of Code text that cannot represent it: at most 16 KiB for the same
+8 KiB source window. Other windows retain their original UTF-8 JSON. Byte
+offsets still refer to the captured source; no JSON is rewritten as original.
 JSON table cells are parsed projections. A declaration containing any parsed
 floating-point number is unavailable there, including overflowing integers and
 decimal/exponent numbers; its exact original bytes remain in captured JSON.

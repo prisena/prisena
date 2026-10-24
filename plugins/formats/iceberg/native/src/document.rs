@@ -6,14 +6,15 @@ use prisena_format_worker_runtime::AdapterFailure;
 use prisena_iceberg::{CurrentSnapshotDeclaration, IcebergInspection};
 use prisena_model::document::{
     Block, BlockProvenance, Breadcrumb, DocumentOverviewV1, InspectionDocumentV1, KeyValueRow,
-    LinkTarget, MAX_TEXT_BYTES, OperationRef, OutlineNode, Page, PageDescriptor, TableColumn,
-    Value, ValueKind,
+    LinkTarget, MAX_CODE_BYTES, MAX_TEXT_BYTES, OperationRef, OutlineNode, Page, PageDescriptor,
+    TableColumn, Value, ValueKind, hex_of,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
 
 const WINDOW: usize = 32;
 const RAW_WINDOW: usize = 8192;
+const _: () = assert!(2 * RAW_WINDOW <= MAX_CODE_BYTES);
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -455,15 +456,28 @@ pub(super) fn raw(bytes: &[u8], offset: u32) -> Result<Page, AdapterFailure> {
             link(raw_descriptor(previous)),
         ));
     }
+    let window = &text[start..end];
+    let (caption, language, code) = if window
+        .chars()
+        .any(|character| character.is_control() && !matches!(character, '\n' | '\r' | '\t'))
+    {
+        ("Captured bytes (hex)", "text", hex_of(window.as_bytes()))
+    } else {
+        (
+            "Original JSON bytes decoded as UTF-8",
+            "json",
+            window.into(),
+        )
+    };
     Ok(page(
         format!("raw-{start}"),
         format!("Captured JSON · byte {start}"),
         vec![
             facts("Captured source window", navigation),
             Block::Code {
-                title: Some("Original JSON bytes decoded as UTF-8".into()),
-                language: "json".into(),
-                text: text[start..end].into(),
+                title: Some(caption.into()),
+                language: language.into(),
+                text: code,
                 tool: None,
                 icon: Some("dataFile".into()),
                 tone: None,
