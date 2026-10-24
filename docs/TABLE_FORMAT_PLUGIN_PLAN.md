@@ -1831,3 +1831,33 @@ or mark this goal complete while a required native gate remains outstanding.
   families/complete Err remain, with production None/metadata-only and no physical
   scans, Some, complete P/W or Rows acceptance. The local read-only migration
   remains unfinished. [Scoped proof](research/delta-reconciled-logical-fixture-proof-20261025.md).
+
+
+### P4 prerequisite — original local unwind payment
+
+- On merged [#727](https://github.com/prisena/prisena/pull/727) main 7661f65a,
+  the actual blocking outcome can hold the same already-funded payment through
+  original panic/discarded-outcome Drop. Payload dies before payment; weak
+  handle/Account links break retention cycles and owner release stays outside
+  slot/account/runtime locks. It creates no allowance or arbitrary-result owner.
+- The explicit test-only genuine Delta fixture installs its original C payment
+  before QueryTableReads/typed copies. The old uninstalled entry remains. Real
+  Host probes cover panic with naked provider schema, detached encoded-frame
+  success, ordinary failure, cancellation, wrong Job/group/epoch, duplicate and
+  late install, original payment/pool/account zero and separate source-FD last Drop.
+- On source inventory 382fa72a…, runtime-02 passes 3, host-outcomes-01 passes
+  3 tests/five submitted Jobs, parent-01 passes 36, all zero failed/ignored, and
+  selected five-format strict passes. Workspace 1,572/0/24 existing ignored and
+  strict also pass. The combined ten application gates pass at this same source,
+  using the initial two commands plus the final eight-command retry. Two earlier
+  Worker matrix disk-guard interruptions (390.329/98.565 s) remain non-passes;
+  source-preserving idle incremental cleanup permits the complete 330.945 s
+  matrix/strict retry. Fresh build/paired/native regression remains to be executed.
+- Open/LiveRead have no execution timeout; the real Tokio timeout/abandoned-output
+  probe is framework mechanism evidence. Moved ordinary result/failure aliases
+  need their own payment. New control/handle/backend requested-Layout remains
+  unqualified for native P/W; producer stop/drain/final Required is still separate.
+  Production stays None/metadata-only, all logical Required/complete Err remain,
+  and no Some, physical rows or complete budget is admitted.
+- [Source/result proof](research/local-unwind-payment-proof-20261025.md) keeps
+  actual source inventories, future native compatibility and PR review separate.

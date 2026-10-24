@@ -569,6 +569,19 @@ obligations. Local spill and recursive CTEs stay disabled; Query settings/cohort
 executor/Run evidence stay separate. The [scoped proof](research/delta-logical-origin-components-20261025.md)
 records the test-only logical components and actual verification limits.
 
+The actual blocking outcome may retain one already-funded original payment
+through its original `Any` panic payload's last Drop. Handles hold only a Weak
+slot reference and the slot holds only a Weak Account reference; the outcome is
+the strong slot owner. Payload Drop precedes slot close/payment release, outside
+slot/account/runtime locks, including abandoned outcomes. Duplicate install
+preserves the first payment; late install fences the account/epoch. Ordinary
+result/failure moves close the slot immediately, so escaped aliases must retain
+their own payment. This is not automatic result funding, a new allowance or an
+arbitrary-destructor guarantee. Open/LiveRead have no execution timeout; the
+Tokio timeout/discard probe tests only the framework outcome. New control/handle
+and selected backend Layout qualification remains separate from lifecycle
+mechanism evidence. [Proof](research/local-unwind-payment-proof-20261025.md).
+
 The caller drops context owners and joins actual queued/running runtime work on
 every outcome before Job-owned sealing/retirement. Producer stop/drain/final
 Required validation and original P/W/covered-Session/Arrow/error last-alias

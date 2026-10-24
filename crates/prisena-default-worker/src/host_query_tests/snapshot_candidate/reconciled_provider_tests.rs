@@ -267,3 +267,6 @@ fn wait_source_closed(path: &Path) {
 
 #[path = "reconciled_release_tests.rs"]
 mod released_source_tests;
+
+#[path = "reconciled_unwind_tests.rs"]
+mod unwind_payment_tests;

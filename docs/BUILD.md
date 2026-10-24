@@ -64,6 +64,16 @@ pair/GUI scope and the final review/publication route.
 | `bun run wire:write` | Export `schemas/*.schema.json` from the Rust wire types (`cargo run -p prisena-schemas -- write`), then render `src/generated/wire/` (`scripts/generate-types.ts write`) |
 | `bun run wire:check` | Render both steps in memory and fail on any drift from the checked-in files |
 
+### Local unwind payment controls
+
+The runtime's optional unwind-payment slot adds a native control and a Weak
+reference in the local handle. Prior component/control Layout witnesses do not
+qualify those additions or their selected backend. Require their source/artifact
+cohort and requested-Layout evidence before native P/W admission; test-profile
+lifecycle success and fresh existing-caller compatibility do not substitute for
+that proof. Current production profiles stay None. The
+[execution record](research/local-unwind-payment-proof-20261025.md) separates these gates.
+
 ### Optional local context Snapshot component
 
 The [source-bound Snapshot record](research/local-live-read-context-snapshot-proof-20261024.md)

@@ -51,6 +51,10 @@ use crate::{
     timing::{WorkerStageTiming, WorkerTimingStage, saturating_micros},
 };
 
+#[path = "job/adapter_execution.rs"]
+mod adapter_execution;
+use adapter_execution::AdapterExecutionOutcome;
+
 #[cfg(test)]
 use prisena_format_plugin_contract::WorkerOpenReadPolicyV1;
 
@@ -3229,7 +3233,14 @@ impl JobRuntime {
         }
     }
 
-    fn spawn_execution(self: &Arc<Self>, launch: ExecutionLaunch) {
+    fn spawn_execution(self: &Arc<Self>, mut launch: ExecutionLaunch) {
+        // This strong slot moves into the outcome. Adapter handles carry Weak;
+        // timeout/detachment cannot separate an owning panic from this payment.
+        let unwind_escrow = launch
+            .job
+            .local_execution
+            .as_mut()
+            .map(LocalExecutionHandle::prepare_unwind_escrow);
         let runtime = Arc::clone(self);
         let adapter = Arc::clone(&self.adapter);
         let job_id = launch.job.job_id.clone();
@@ -3281,20 +3292,26 @@ impl JobRuntime {
                 let scope = context.diagnostic_scope(
                     prisena_format_plugin_contract::worker_diagnostics::Stage::Job,
                 );
-                let outcome = adapter.execute(launch.job, context);
-                if let Some(scope) = scope {
-                    scope.finish(outcome.is_err());
+                let outcome = AdapterExecutionOutcome::capture(unwind_escrow, || {
+                    adapter.execute(launch.job, context)
+                });
+                // Keep prior panic diagnostic/timing behavior. The original
+                // payload is owned by outcome, unchanged, until final discard.
+                if !outcome.panicked() {
+                    if let Some(scope) = scope {
+                        scope.finish(outcome.failed());
+                    }
+                    reported_duration.store(
+                        started.elapsed().as_micros().min(u64::MAX as u128) as u64,
+                        Ordering::Release,
+                    );
                 }
-                reported_duration.store(
-                    started.elapsed().as_micros().min(u64::MAX as u128) as u64,
-                    Ordering::Release,
-                );
                 outcome
             });
             let mut panicked = false;
             let outcome = match execution_timeout {
                 Some(timeout) => match tokio::time::timeout(timeout, &mut task).await {
-                    Ok(Ok(outcome)) => outcome,
+                    Ok(Ok(outcome)) => outcome.into_result(&mut panicked),
                     Ok(Err(_)) => {
                         panicked = true;
                         Err(AdapterFailure::new("adapterPanic", "operation"))
@@ -3313,7 +3330,7 @@ impl JobRuntime {
                         };
                         if publication_won {
                             match tokio::time::timeout(cancel_drain, &mut task).await {
-                                Ok(Ok(outcome)) => outcome,
+                                Ok(Ok(outcome)) => outcome.into_result(&mut panicked),
                                 Ok(Err(_)) => {
                                     panicked = true;
                                     Err(AdapterFailure::new("adapterPanic", "operation"))
@@ -3330,7 +3347,12 @@ impl JobRuntime {
                             // interrupted envelope during the drain stays.
                             match tokio::time::timeout(cancel_drain, &mut task).await {
                                 Ok(joined) => {
-                                    panicked = joined.is_err();
+                                    panicked = match joined {
+                                        Ok(outcome) => outcome.panicked(),
+                                        Err(_) => true,
+                                    };
+                                    // The outcome is dropped before sealing;
+                                    // its Drop discards payload before payment.
                                     Err(AdapterFailure::new("executionTimeout", "operation"))
                                 }
                                 Err(_) => {
@@ -3342,7 +3364,7 @@ impl JobRuntime {
                     }
                 },
                 None => match task.await {
-                    Ok(outcome) => outcome,
+                    Ok(outcome) => outcome.into_result(&mut panicked),
                     Err(_) => {
                         panicked = true;
                         Err(AdapterFailure::new("adapterPanic", "operation"))
