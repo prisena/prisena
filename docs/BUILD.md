@@ -139,6 +139,18 @@ witness or total native P/W. No root/SDK dependency, floor, capability or native
 application change is included. Preserve the historical private42/81 traces and
 current43/82 results as distinct evidence; the new record gives exact commands.
 
+The separate [Delta JSON key-policy proof](research/delta-json-key-policy-proof-20261024.md)
+records neutral18 and Delta64 tests in six explicit no-checkpoint serde feature
+modes, with strict/format/diff gates at d6bc3c71. Actual serde_json library
+`compiler-artifact` features and RawValue/Number reference behavior are checked
+for each test unit; a broad workspace metadata feature union is not an executed
+unit's feature proof. Feature-on command arguments select test cohorts only and
+add no production dependency/feature. The six fix files remain byte-identical
+at aligned088d2162 on actual main804761b2; the16 gates were not repeated for that
+parent alignment. Checkpoint/helper/reader, Worker and affected native gates
+remain required; leaf results and an unchanged active binary pair do not supply
+a new app build or native acceptance.
+
 [ADR-0208](decisions/0208-normalize-checked-iceberg-records-through-inventoried-sources.md)
 inventories the complete official Iceberg core 0.10.1/property macro and
 DataFusion provider 0.12.0 workspaces. Only their independent

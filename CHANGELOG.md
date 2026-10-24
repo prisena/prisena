@@ -5,6 +5,14 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Reject exact decoded `$serde_json::private::RawValue` and
+  `$serde_json::private::Number` object keys in Delta JSON before Value
+  construction, including escaped and nested spellings. These legal JSON names
+  are a Delta input restriction; the neutral parser's optional metered caller
+  list preserves its original empty-list API behavior. Memory ceilings and
+  production features remain unchanged. Leaf feature checks pass; wider
+  checkpoint/Worker/native regression remains pending.
+
 - Add excluded Delta execution-Arc handoff, prior rebuild admission and owning
   metadata-error controls with pure requested-Layout proofs. Main-based43/82
   tests and independent source gates pass; the broader native layout gate stays

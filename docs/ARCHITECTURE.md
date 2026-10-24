@@ -239,6 +239,31 @@ official Iceberg manifest/list normalization, adoption and table row execution
 remain separate stages. Existing
 checked-reader sources and format dependency isolation remain unchanged.
 
+The optional `preflight_with_rejected_keys` reuses the existing paid decoded
+object key and compares it with a caller-owned borrowed list. Each list entry
+first consumes one work step, including empty/duplicate entries, before the
+existing metered byte/length comparison. It adds no format names, arbitrary
+policy callback, second decode, key copy or heap owner. The original `preflight`
+uses an empty list and preserves its counters/checkpoint schedule. A match
+returns `JsonError::KeyRejected` with the original key-quote offset, independently
+of `Syntax`; remaining grammar may not yet have been examined. Earlier limits
+and original checkpoint failures retain their classifications and causes.
+
+Delta's shared JSON entry rejects the exact decoded object keys
+`$serde_json::private::RawValue` and `$serde_json::private::Number` before its
+separate semantic allowance/Value constructor, including escaped keys at any
+depth or position. These are legal JSON keys restricted by Delta's input policy,
+not by neutral JSON grammar. String values and suffixed names remain ordinary
+input. The restriction applies to actions, schemaString, statistics and selected
+checkpoint JSON through their existing shared parser. JSON memory ceilings are
+not widened; list comparison joins the original cumulative work ceiling.
+The parser's borrowed-slice source field is not a measured compiler SizeDelta:
+exact stack/layout and native-budget validation remain separate. The
+[source proof](research/delta-json-key-policy-proof-20261024.md) binds leaf tests
+and feature observations; broader checkpoint/reader/Worker/native regression
+is still required. No production serde feature, wire schema or source authority
+is added.
+
 The Parquet leaf retains raw Page-header inspection and field recording in
 its private `page_header` module. The bounded protocol is shared through
 `prisena-parquet-admission` with exact `polars-parquet-format 0.1.0` (default
