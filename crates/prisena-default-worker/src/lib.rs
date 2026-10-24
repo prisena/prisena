@@ -15,6 +15,7 @@ mod plugin;
 mod process;
 // The runtime's Query service: it executes every plugin's engine-backed
 // operation from the plugin's `table_provider`.
+mod local_live_read;
 mod query_engine;
 mod query_memory;
 
@@ -28,6 +29,11 @@ mod test_adapter;
 // is gated on the plugin it drives.
 #[cfg(test)]
 mod host_query_tests;
+
+// The actual CSV generated factory compiled inside the private Host contract
+// test names its crate's adapter. This alias adds no production/test export.
+#[cfg(all(test, feature = "plugin-csv"))]
+type CsvAdapter = host_query_tests::GeneratedDefaultFunctions;
 
 use std::ffi::OsString;
 use std::sync::Arc;

@@ -48,12 +48,22 @@ pub fn assemble_worker(
         .operations
         .iter()
         .map(|operation| {
-            (
+            Ok((
                 operation.operation.operation_key.clone(),
-                operation.operation.clone(),
-            )
+                ResolvedDeclaration {
+                    declaration: operation.operation.clone(),
+                    local: adapter
+                        .local_live_read_profile(&operation.operation.operation_key)
+                        .map(crate::local_live_read::PreparedLocalProfile::resolve)
+                        .transpose()
+                        .map_err(|_| CatalogError {
+                            code: crate::catalog::CatalogErrorCode::InvalidOperationCatalog,
+                            subject: operation.operation.operation_key.clone(),
+                        })?,
+                },
+            ))
         })
-        .collect();
+        .collect::<Result<BTreeMap<_, _>, CatalogError>>()?;
     Ok(WorkerAssembly {
         catalog,
         adapter: Arc::new(AssembledAdapter {
@@ -70,16 +80,22 @@ pub fn assemble_worker(
 /// common runtime's registry decides which of them exist in this epoch.
 struct AssembledAdapter {
     adapter: Arc<dyn DefaultFormatAdapter>,
-    declarations: BTreeMap<String, OperationDeclarationV1>,
+    declarations: BTreeMap<String, ResolvedDeclaration>,
     /// The plugin's declared Query settings, which the shared executor applies.
     query_settings: &'static [DeclaredQuerySetting],
     query_resources: Arc<QueryMemoryLedger>,
+}
+
+struct ResolvedDeclaration {
+    declaration: OperationDeclarationV1,
+    local: Option<crate::local_live_read::PreparedLocalProfile>,
 }
 
 impl AssembledAdapter {
     fn declaration(&self, operation_key: &str) -> Result<&OperationDeclarationV1, AdapterFailure> {
         self.declarations
             .get(operation_key)
+            .map(|resolved| &resolved.declaration)
             .ok_or_else(|| AdapterFailure::new("unknownOperation", "operation"))
     }
 }
@@ -90,9 +106,9 @@ impl FormatWorkerAdapter for AssembledAdapter {
         operation_key: &str,
     ) -> Option<prisena_format_worker_runtime::LocalExecutionResourceProfile> {
         self.declarations
-            .contains_key(operation_key)
-            .then(|| self.adapter.local_live_read_profile(operation_key))
-            .flatten()
+            .get(operation_key)
+            .and_then(|resolved| resolved.local.as_ref())
+            .map(|prepared| prepared.profile.resources)
     }
 
     fn query_memory_ledger(&self) -> Option<Arc<QueryMemoryLedger>> {
@@ -123,6 +139,10 @@ impl FormatWorkerAdapter for AssembledAdapter {
     ) -> Result<AdapterResult, AdapterFailure> {
         let declaration = self.declaration(&job.operation_key)?;
         if declaration.class == OperationClassV1::EngineExecution {
+            if let Some(account) = &job.local_execution {
+                account.poison();
+                return Err(AdapterFailure::new("localExecutionInvalid", "account"));
+            }
             return crate::query_engine::execute_query_job(
                 self.adapter.as_ref(),
                 declaration,
@@ -130,6 +150,17 @@ impl FormatWorkerAdapter for AssembledAdapter {
                 job,
                 context,
             );
+        }
+        if let Some(local) = self
+            .declarations
+            .get(&job.operation_key)
+            .and_then(|resolved| resolved.local.as_ref())
+        {
+            return crate::local_live_read::execute(self.adapter.as_ref(), local, job, context);
+        }
+        if let Some(account) = &job.local_execution {
+            account.poison();
+            return Err(AdapterFailure::new("localExecutionInvalid", "account"));
         }
         self.adapter.execute(job, context)
     }
@@ -175,9 +206,9 @@ mod tests {
         fn local_live_read_profile(
             &self,
             _operation_key: &str,
-        ) -> Option<prisena_format_worker_runtime::LocalExecutionResourceProfile> {
+        ) -> Option<prisena_plugin_sdk::adapter::LocalLiveReadProfile> {
             self.profile_requests.fetch_add(1, Ordering::Relaxed);
-            Some(prisena_format_worker_runtime::LocalExecutionResourceProfile::new(8, 1).unwrap())
+            Some(profile())
         }
 
         fn contribution(&self, _platform: &PlatformIdentity) -> AdapterContribution {
@@ -206,18 +237,33 @@ mod tests {
         }
     }
 
-    fn declaration(key: &str) -> OperationDeclarationV1 {
-        OperationDeclarationV1 {
-            operation_key: key.into(),
-            function_id: "first.preview".into(),
-            class: OperationClassV1::LiveRead,
-            max_request_bytes: 1024,
-            max_response_bytes: 1024,
-            cancellable: true,
-            requires_execution_permit: false,
-            required_authority: Vec::new(),
-            opened_target_kind: None,
-            query: None,
+    fn profile() -> prisena_plugin_sdk::adapter::LocalLiveReadProfile {
+        prisena_plugin_sdk::adapter::LocalLiveReadProfile {
+            resources: prisena_format_worker_runtime::LocalExecutionResourceProfile::new(8, 1)
+                .unwrap(),
+            execution: prisena_plugin_sdk::adapter::LocalExecutionOptions {
+                executor_threads: 1,
+                target_partitions: 1,
+                batch_size: 2,
+                enforce_batch_size_in_joins: true,
+            },
+        }
+    }
+    fn declaration(key: &str) -> ResolvedDeclaration {
+        ResolvedDeclaration {
+            declaration: OperationDeclarationV1 {
+                operation_key: key.into(),
+                function_id: "first.preview".into(),
+                class: OperationClassV1::LiveRead,
+                max_request_bytes: 1024,
+                max_response_bytes: 1024,
+                cancellable: true,
+                requires_execution_permit: false,
+                required_authority: Vec::new(),
+                opened_target_kind: None,
+                query: None,
+            },
+            local: None,
         }
     }
 
@@ -264,10 +310,23 @@ mod tests {
             None
         );
         assert_eq!(counting.profile_requests.load(Ordering::Relaxed), 0);
-        assert_eq!(
-            assembled.local_live_read_profile("first.preview.v1"),
-            Some(prisena_format_worker_runtime::LocalExecutionResourceProfile::new(8, 1).unwrap())
-        );
-        assert_eq!(counting.profile_requests.load(Ordering::Relaxed), 1);
+        assert_eq!(assembled.local_live_read_profile("first.preview.v1"), None);
+        assert_eq!(counting.profile_requests.load(Ordering::Relaxed), 0);
+        let mut declaration = declaration("first.preview.v1");
+        declaration.local =
+            Some(crate::local_live_read::PreparedLocalProfile::resolve(profile()).unwrap());
+        let assembled = AssembledAdapter {
+            adapter: counting.clone(),
+            declarations: BTreeMap::from([("first.preview.v1".into(), declaration)]),
+            query_settings: &[],
+            query_resources: Arc::new(QueryMemoryLedger::default()),
+        };
+        for _ in 0..2 {
+            assert_eq!(
+                assembled.local_live_read_profile("first.preview.v1"),
+                Some(profile().resources)
+            );
+        }
+        assert_eq!(counting.profile_requests.load(Ordering::Relaxed), 0);
     }
 }

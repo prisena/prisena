@@ -533,12 +533,32 @@ head's units; other classes continue. No running Query is preempted.
 
 Optional local LiveRead accounting follows
 [ADR-0204](decisions/0204-retire-local-live-read-accounts-before-terminal-capacity.md).
-Its runtime-owned Job account must seal both bytes and registrations after
-actual adapter join, then retire before either ordinary/local slot returns;
-leaks or stale mutation fence the epoch. Current compiled adapters remain
-unselected. Actual Preview engine context/pool/profile adoption is separate;
-the [plugin contract](PLUGINS.md#optional-local-liveread-resource-accounts)
-and [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) own scope and verification.
+Its Job account seals zero bytes/registrations after actual adapter join and
+closes before either ordinary/local slot returns; leaks/stale mutation fence
+the epoch. [Proposed ADR-0206](decisions/0206-lend-one-actual-local-live-read-engine-context.md)
+adds one combined compiled resource-core/typed-options profile cached in the
+existing selected declaration values. `local_live_read.rs` creates and lends one
+actual runtime/Session/task Arc and finite local pool through the generated
+synchronous callback outside block_on. Local spill and recursive CTEs are
+disabled. One private Query/Local account choice reuses the existing transaction
+without changing Query settings/cohort/executor/Run evidence.
+
+The caller drops context owners and joins actual queued/running runtime work on
+every outcome before Job-owned sealing/retirement. Producer stop/drain/final
+Required validation and original P/W/covered-Session/Arrow/error last-alias
+ownership remain separate. The pure `QueryPlanningOwner::control_bytes()` getter
+creates no credit or policy allowance. Historical main638+22-path Snapshot18,
+focused10 and standard13 observations retain their identities. Fresh89f3befd
+on main586a724a repeats Snapshot18/focused10 and passes five-format existing-
+caller native compatibility, including retained Runs, source FD0 on the same
+live Workers before normal Quit and process reaping. Current-parent13 standard
+gates also pass at89f; the historical638 totals are not relabelled. All production adapters remain None; this
+native regression does not activate a Some profile. The test-only partial quote
+retains4 required evidence items and supplies no complete Preview allocation
+or provider-row admission. ADR-0206 remains Proposed. The
+[plugin contract](PLUGINS.md#optional-local-liveread-resource-accounts),
+[source proof](research/local-live-read-context-snapshot-proof-20261024.md) and
+[migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) distinguish these gates.
 
 ## Query
 

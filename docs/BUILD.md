@@ -28,6 +28,39 @@ Arrow/Parquet 60 is a separate, incompatible engine migration. See
 | `bun run wire:write` | Export `schemas/*.schema.json` from the Rust wire types (`cargo run -p prisena-schemas -- write`), then render `src/generated/wire/` (`scripts/generate-types.ts write`) |
 | `bun run wire:check` | Render both steps in memory and fail on any drift from the checked-in files |
 
+### Optional local context Snapshot component
+
+The [source-bound Snapshot record](research/local-live-read-context-snapshot-proof-20261024.md)
+keeps the historical main638+22-path composition separate from fresh89f3befd
+on main586a724a. Both explicitly run18 actual central-context component tests
+and10 focused gates. From the ordinary WT5 checkout, using its existing target,
+locked/offline graph and jobs1, the executed Snapshot command is:
+
+```sh
+cargo +1.98.1 test -p prisena-default-worker --lib --locked --offline -j 1 \
+  --no-default-features --features plugin-parquet,query \
+  --message-format=json-render-diagnostics snapshot_clone_candidate \
+  -- --test-threads=1 --nocapture
+```
+
+The native-host units use Rust1.98.1 commit48a229cea, DataFusion55.1/Arrow59.3.
+Historical Snapshot02 has417 artifact events/27 selected units; fresh89f
+Snapshot01 has419 events/27 units/53 emitted files on the693-package a42 lock.
+Its actual Tokio unit lacks parking_lot and DF-common lacks backtrace. Old53
+artifact files are preserved before legitimate rebuilding; a workspace feature
+union or another target cannot replace either unit's actual manifest. The first
+compile failure and nonexistent SDK-feature command remain failures at their
+original source. No profile/RUSTFLAGS/target-directory/MSRV workaround is used.
+The historical standard13/workspace1,526/24 ignored record does not stand in for
+fresh current-parent standards or the explicit Snapshot feature unit. Fresh
+89f standard13 passes separately: workspace1556/24ignored/65suites and all26
+Worker selections/strict; its complete record retains exact source/pair guards. A fresh
+89f five-format pair builds in227.370s; confined Parquet7/Delta1/Iceberg2 and
+separate operation conformance1 pass. Existing-caller native regression and
+retained-Run/source-FD/normal-Quit cleanup pass. Current production adapters
+remain None; partial Snapshot evidence enables no complete Preview budget or
+Some-profile/provider admission. ADR-0206 remains Proposed.
+
 The `bun run dev:browser` server also serves the
 [design-system reference](../design/design-system/README.md) at
 `/design/design-system/index.html`. It is never a build input;

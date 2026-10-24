@@ -5,6 +5,18 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add the optional actual local LiveRead context/callback mechanism and pure
+  planning-control getter. Historical main638+22-path Snapshot18/focused10 and
+  standard13 results retain their original identities. Fresh89f3befd on
+  main586a724a repeats Snapshot18/focused10, passes exact paired filters and a
+  five-format native existing-caller regression with retained Runs, source-FD
+  zero before normal Quit and independent process reaping. All production
+  adapters remain None; the test-only partial quote retains4 requirements and
+  supplies no complete Preview budget/admission. ADR-0206 remains Proposed;
+  production profiles, Delta/Iceberg rows and migration closeout stay separate.
+  The fresh current-parent13 standard gates pass separately at89f; historical
+  totals keep their original source identities.
+
 - Reject exact decoded `$serde_json::private::RawValue` and
   `$serde_json::private::Number` object keys in Delta JSON before Value
   construction, including escaped and nested spellings. These legal JSON names

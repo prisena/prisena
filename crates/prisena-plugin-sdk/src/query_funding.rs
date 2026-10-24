@@ -190,6 +190,12 @@ pub(crate) fn working_control_bytes(
         .ok_or(FundingError::ControlStorage)
 }
 impl QueryPlanningOwner {
+    /// Exact selected source-control storage withheld by `admit` itself.
+    /// Pure Layout arithmetic; creates no registration, source or credit.
+    pub fn control_bytes() -> std::result::Result<usize, FundingError> {
+        fixed_controls::<PlanningEnvelope>(PLANNING_CONSUMER)
+    }
+
     pub(crate) fn shares_owner(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
     }

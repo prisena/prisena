@@ -11,10 +11,11 @@ use prisena_format_plugin_contract::{
     RecognitionMarkerKindV1,
 };
 use prisena_format_worker_runtime::{
-    AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, LocalExecutionResourceProfile,
-    RetainedProjectionRequest,
+    AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, RetainedProjectionRequest,
 };
-use prisena_plugin_sdk::adapter::DefaultFormatAdapter;
+use prisena_plugin_sdk::adapter::{
+    DefaultFormatAdapter, LocalLiveReadContext, LocalLiveReadProfile,
+};
 use prisena_plugin_sdk::catalog::AdapterContribution;
 use prisena_plugin_sdk::plugin::{
     DeclaredFunction, PluginManifest, PluginRecognition, PluginRecognitionMarker, PluginSessions,
@@ -78,12 +79,19 @@ pub const MANIFEST: PluginManifest = PluginManifest {
 /// Function. Recognition is the Host's, from the declared rules, so
 /// `recognize` has none.
 pub(crate) trait IcebergFunctions: PluginSessions {
-    /// Optional compiled LiveRead resource core; all adapters default to None.
-    fn local_live_read_profile(
-        &self,
-        _operation_key: &str,
-    ) -> Option<LocalExecutionResourceProfile> {
+    /// Optional combined compiled LiveRead profile; all adapters default to None.
+    fn local_live_read_profile(&self, _operation_key: &str) -> Option<LocalLiveReadProfile> {
         None
+    }
+
+    fn execute_local_live_read(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+        actual: LocalLiveReadContext<'_>,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        let _ = (job, context, actual);
+        Err(AdapterFailure::new("unsupported", "local-live-read"))
     }
 
     /// `iceberg.history`: a projection of one retained Session; no source read.
@@ -122,11 +130,17 @@ pub fn create(admission: Arc<SessionAdmission>) -> Arc<dyn DefaultFormatAdapter>
 }
 
 impl<T: IcebergFunctions> DefaultFormatAdapter for IcebergPlugin<T> {
-    fn local_live_read_profile(
-        &self,
-        operation_key: &str,
-    ) -> Option<LocalExecutionResourceProfile> {
+    fn local_live_read_profile(&self, operation_key: &str) -> Option<LocalLiveReadProfile> {
         self.0.local_live_read_profile(operation_key)
+    }
+
+    fn execute_local_live_read(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+        actual: LocalLiveReadContext<'_>,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        self.0.execute_local_live_read(job, context, actual)
     }
 
     fn contribution(&self, _platform: &PlatformIdentity) -> AdapterContribution {

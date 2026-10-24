@@ -1131,6 +1131,78 @@ or mark this goal complete while a required native gate remains outstanding.
   remain required.
 
 
+### P4d-3c — one actual local context and Snapshot component (component and existing-caller native compatibility verified)
+
+- Proposed ADR-0206 combines the existing resource core and typed engine options
+  in one compiled hook, cached in selected declaration values. An opted actual
+  Job lends one original runtime/Session/task Arc/finite pool through the
+  generated synchronous callback outside block_on. Local spill is disabled;
+  all production adapters remain None. Native source stop/drain/final validation
+  and original P/W/value/error last aliases remain distinct producer duties.
+- Historical b6f56ed8 focused tests and d811's17-source equality on private fa33,
+  followed by composed9f684e81 workspace/strict/selection/frontend checks, remain
+  recorded at their original sources. They are not relabelled as main results.
+- After #721 merges, main638aaf82 plus a recorded uncommitted22-path composition
+  adds the17 sources, a6-line pure control getter and4 Snapshot component files.
+  No Cargo/lock/core/MSRV/provider/ADR-0211 adoption occurs. Candidate-only format
+  and minimal std/DF-common map typing repair preserve the quote/assertions.
+  The initial E0631 compilation failure runs no tests and remains recorded.
+- Actual Snapshot02 passes18/0/0. Each cold/warm clone requests25,037 bytes in354
+  requests; fresh mark24 and state Box1,840 give the named26,901-byte component.
+  One-less original P/pool refuse before cloning. Real read_table28,042 is not
+  compared to that partial quote. A synthetic owning-error case holds27,396
+  until final Shared-alias cleanup observes both priced controls deallocated,
+  then returns the actual account to zero. This proves no native DTO transfer.
+- The10 focused gates pass: selected Worker86/16 existing ignored, SDK127,
+  CSV-only35/7 existing ignored, actual generated callbacks2,2 strict gates,
+  registration, generator13 and format/diff. An initial nonexistent SDK query
+  feature argument fails before compilation; corrected argv resumes unchanged
+  source, preserving both attempts. Actual417 artifact events select27 identities
+  on locked Rust1.98.1/DataFusion55.1/Arrow59.3. The observed Tokio unit lacks
+  parking_lot and DF-common lacks backtrace; these are this unit's facts only.
+- [The source proof](research/local-live-read-context-snapshot-proof-20261024.md)
+  binds base,22 hashes, commands, artifacts and failures. VarProviders=None
+  proves no Some/foreign-map/history/full-budget branch. Complete Preview
+  constructor/planning/physical/working/frame/error budget or admission is not
+  supplied or enabled by the test-only partial quote and its4 required items.
+- The historical638+22-path subsequent13 standard gates all pass, preserving
+  that source and its two prior pairs: workspace1,526/24 existing ignored/61
+  suites, workspace strict, all22 Worker selections/strict, Host/registration/
+  wire/import/frontend-selection, frontend2,395/build, marks, format and diff.
+  Default lifecycle Worker units do not cover Snapshot18 or the8 context cases;
+  explicit feature cohorts remain separately identified, not added to workspace
+  totals. The historical native-pending statement is superseded only by the
+  fresh source-bound compatibility observations below.
+- After#719 merges, fresh89f3befd on actual main586a724a keeps all4 Snapshot
+  files and21/22 original mechanism source hashes; only the parent Host-test
+  file incorporates Iceberg. The generated Iceberg wrapper is aligned with the
+  new SDK contract. Root locka42 has693 packages; all660 prior registry
+  identities remain, with the independently pinned Git vault source separate.
+  This is no core/provider/MSRV/ADR-0211 application adoption.
+- Fresh Snapshot01 passes18/0/0 in50.529s with419 actual artifact events and
+ 27 selected units/53 files; clone25,037+mark24+Box1,840 remains26,901 while
+  full read_table28,042 remains separate. Old Snapshot02's53 artifacts were
+  preserved before rebuilding. Fresh focused10 and exact confined Parquet7/
+  Delta1/Iceberg2 plus separate operation conformance1 pass.
+- The new five-format pair builds in227.370s. Native Parquet Preview0–49 then
+ 50–99of6000/COUNT6000/Plan4/Profile255, ORC Preview4/COUNT4/SUM10/Plan4/
+  Profile214, Avro Sample3×15/aggregate3,6,-6/Plan4/Profile223 pass. DELETE
+  visibly fails with queryPlanningFailed(sql); the same Avro aggregate recovers.
+  Delta selected9/checkpoint8/two members/50.0KiB and member0 Bytes, plus
+  Iceberg explicit controls-member/wide Snapshot/raw UTF-8-and-hex pass. This
+  is existing-caller compatibility while all production hooks remain None.
+- Closing5Files leaves4 successful Runs and same live Host/five Workers;
+  source FDs are0/1/1/1/0/0, then all0 after allRuns close. Normal Cmd+Q reaps
+  all6 with13input/newpair hashes unchanged. No new appearance/minimum/source-
+  mutation/remote observation or Some-profile authority is claimed.
+- Fresh current-parent standard13 passes: workspace1556/24 existing ignored/
+  65suites227.735s, strict68.227s, full26Worker matrix629.383s, Host/registration/
+  wire98+2/imports,15frontend profiles, Bun2398/0/build,114marks,format/diff.
+  All13 source/pair guards remain equal; the matrix has no interruption/disk
+  stop. Final independent review/merge remain separate. ADR-0206 stays Proposed;
+  production budgets/profiles, Delta/Iceberg rows and migration remain required.
+
+
 ### P4e-1 — official typed reconciled seed (main-based source verified)
 
 - ADR-0207 accepts one focused import inside the inventoried excluded core. It

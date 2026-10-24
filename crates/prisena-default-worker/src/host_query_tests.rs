@@ -53,6 +53,12 @@ mod query_preparation_tests;
 mod operation_conformance;
 mod spawned_worker;
 
+#[cfg(feature = "plugin-csv")]
+#[path = "host_query_tests/generated_local_callback_tests.rs"]
+mod generated_local_callback_tests;
+#[cfg(feature = "plugin-csv")]
+pub(crate) use generated_local_callback_tests::DefaultFunctions as GeneratedDefaultFunctions;
+
 #[cfg(feature = "plugin-avro")]
 #[path = "host_query_tests/avro_host_tests.rs"]
 mod avro_documents;

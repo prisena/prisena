@@ -3089,30 +3089,79 @@ scope.
 ## Optional local LiveRead resource accounts
 
 [ADR-0204](decisions/0204-retire-local-live-read-accounts-before-terminal-capacity.md)
-defines the verified engine-free opt-in account for actual LiveRead Jobs. The generated Functions trait provides the compiled
-hook, its wrapper forwards it through the assembled adapter, and the runtime
-resolves it once. Current adapters remain None; this does not give existing Preview calls a DataFusion
-pool or adopt table rows/production profile values. The
-[table migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) tracks implementation
-and verification separately.
+owns the runtime-minted account and terminal retirement.
+[Proposed ADR-0206](decisions/0206-lend-one-actual-local-live-read-engine-context.md)
+adds the optional actual local engine context/callback mechanism. Every current
+production adapter remains None; no existing Preview receives a new profile or
+row authority from this mechanism.
 
-A compiled profile resolves once against validated declarations, outside
-runtime/account locks. One Worker accepts one compatible finite memory/active
-core for its selected LiveRead operations. A selected start owns both its
-ordinary LiveRead slot and local slot, including credential wait. The real
-JobRecord owns retirement; launched adapter handles can reserve but cannot
-create/reset/close accounts. After actual task join, atomic zero-byte and
-zero-registration sealing precedes result preparation. Close precedes either
-slot refund. Accounting failure, leaked consumer or stale post-seal mutation
-fences the Worker epoch with truthful counts instead of returning reusable
-ordinary terminal capacity. Empty unlaunched credential waits can close directly.
+The generated Functions hook `local_live_read_profile(&self, operation_key)`
+returns `Option<LocalLiveReadProfile>`. The SDK profile combines
+`resources: LocalExecutionResourceProfile` with `execution: LocalExecutionOptions`.
+Options are typed `executor_threads: u64`, `target_partitions: usize`,
+`batch_size: usize` and `enforce_batch_size_in_joins: bool`. Assembly resolves and
+validates the combined hook once for selected validated declarations, outside
+runtime/account locks, and caches it in those declaration values. The generated
+Plugin forwards it; the engine-free runtime's same-named hook returns only the
+cached resource core. No parallel hook, registry or Query settings snapshot is
+introduced.
 
-Fallible capacity refusal rolls back. Infallible growth is recorded even above
-the local profile and fences on overrun; it is no hard reservation/RSS bound.
-Source P/W/last-alias admission and detached result budgets remain independent.
-This account changes no Query settings, cohort, execution weight, Run evidence,
-public telemetry, source permissions or wire shape. Actual engine-context/pool
-composition and admitted production profiles remain later gates.
+Threads retain the existing1–16 domain; partitions and batch size must be
+nonzero. The prepared SessionConfig keeps recursive CTEs disabled. Local contexts
+disable disk spill. These options accept no arbitrary engine-key list or scratch
+choice and define no production numeric default.
+
+A selected start owns both ordinary LiveRead and local slots, including
+credential wait. Only launch issues the real JobRecord-owned account handle.
+The blocking adapter caller checks Job/Worker/epoch/core identity before creating
+the actual local runtime, finite GreedyMemoryPool, SessionContext and retained
+TaskContext Arc. The generated synchronous
+`execute_local_live_read(job, context, actual)` callback borrows
+`LocalLiveReadContext { session: &SessionContext, task_context: &Arc<TaskContext>,
+runtime: &Runtime }` outside block_on. Native asynchronous preparation must use
+those same resources. The default callback returns unsupported; None follows
+the existing execute path without constructing this local engine context.
+
+The existing memory-pool transaction composes one private Query/Local account
+choice. The inner pool and authoritative local account observe the same
+reservation; this grants no second allowance. Fallible account refusal rolls
+back prior growth. Infallible growth remains honestly counted before an overrun
+fences the epoch. The finite core is not an allocator/transient-memory or RSS
+bound. Query constructors, settings/cohort/weight, executed-plan identity and
+Run evidence remain governed by the existing Query path.
+
+On callback success, failure, cancellation or unwind, the caller drops retained
+context/task owners and joins the real runtime before returning the original
+result/failure or resuming the original panic. The Job runtime then seals zero
+bytes and registrations before result preparation and closes before either slot
+returns. Leaks, faults or stale mutation fence the epoch with truthful counts;
+an empty unlaunched credential exit can close directly. Timeout/background
+shutdown does not substitute for actual queued/running work cleanup.
+
+The producer still owns nonblocking stop-on-Drop before source activity, stop on
+failure/cancel/unwind, actual producer drain and final Required source validation
+before success. Original covered Session, P/W/control/Arrow/error credit must
+survive every real last alias. Source quiescence, runtime join and account zero
+are separate gates. Detached bounded rows keep the existing result budget.
+
+`QueryPlanningOwner::control_bytes()` performs pure Layout arithmetic for the
+controls that `admit` itself withholds; it creates no registration, source or
+credit and chooses no P allowance. The test-only Snapshot component retains
+the real read_table/SessionState clone route and observes original payment,
+one-less refusal and owning-error last aliases. Historical Snapshot18/focused10
+and standard13 observations stay bound to main638+22 source hashes. Fresh89f
+on main586a724a repeats Snapshot18/focused10 with its own419-event/27-unit/
+53-file artifact record, then passes exact confined Parquet7/Delta1/Iceberg2,
+separate operation conformance1 and five-format native existing-caller
+regression/retained-Run/source-FD/normal-Quit cleanup. The
+[source proof](research/local-live-read-context-snapshot-proof-20261024.md)
+keeps actual sources, units and prior failures separate. None-variable and
+None-production-hook observations do not qualify arbitrary maps/features,
+Some profiles or complete Preview planning/physical/working/frame/error storage.
+The partial SnapshotComponentQuote retains4 requirements; no complete Preview
+budget/admission is supplied or enabled. Fresh current-parent13 standard gates pass separately. Production
+Delta/Iceberg profiles/rows remain unadmitted in the
+[migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md); ADR-0206 remains Proposed.
 
 ## Shared Query resource policy
 
