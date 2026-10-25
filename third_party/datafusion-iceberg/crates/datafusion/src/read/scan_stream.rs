@@ -37,6 +37,15 @@ use super::IcebergDataSource;
 /// falls back to the stock FileIO, Parquet reader or another execution route.
 /// Do not retain the executing TaskContext in an inspection Session.
 pub trait QueryScanStreamFactory: Debug + Send + Sync {
+    /// Create a distinct source/metrics owner for this one physical scan build.
+    /// The caller reserves original P before all owner/metrics constructors.
+    /// Repeat plans and self-join scans must not reuse another scan's metrics.
+    fn for_scan(&self) -> Result<Arc<dyn QueryScanStream>>;
+}
+
+/// One physical scan's original funded stream and metrics owner.
+/// Its lifetime does not grant source/decoder admission or stop/drain authority.
+pub trait QueryScanStream: Debug + Send + Sync {
     /// The same current-Query metrics set exposed by the original DataSourceExec.
     /// The caller prepays its construction and updates only real execution work.
     fn metrics(&self) -> ExecutionPlanMetricsSet;

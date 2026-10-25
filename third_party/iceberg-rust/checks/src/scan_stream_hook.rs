@@ -15,7 +15,7 @@ use datafusion::prelude::SessionContext;
 use iceberg::TableIdent;
 use iceberg::scan::ScanMetadataReader;
 use iceberg_datafusion::IcebergStaticTableProvider;
-use iceberg_datafusion::read::{IcebergDataSource, QueryScanStreamFactory};
+use iceberg_datafusion::read::{IcebergDataSource, QueryScanStream, QueryScanStreamFactory};
 
 use super::exact_snapshot_query::{SNAPSHOT_ID, build_fixture, cache_disabled_static_table};
 use crate::frozen_storage::FrozenInventory;
@@ -23,11 +23,27 @@ use crate::frozen_storage::FrozenInventory;
 #[derive(Debug)]
 struct Hook {
     task: Weak<TaskContext>,
-    metrics: ExecutionPlanMetricsSet,
-    calls: AtomicUsize,
+    calls: Arc<AtomicUsize>,
     refuse: bool,
 }
 impl QueryScanStreamFactory for Hook {
+    fn for_scan(&self) -> Result<Arc<dyn QueryScanStream>> {
+        Ok(Arc::new(Scan {
+            task: self.task.clone(),
+            metrics: ExecutionPlanMetricsSet::new(),
+            calls: self.calls.clone(),
+            refuse: self.refuse,
+        }))
+    }
+}
+#[derive(Debug)]
+struct Scan {
+    task: Weak<TaskContext>,
+    metrics: ExecutionPlanMetricsSet,
+    calls: Arc<AtomicUsize>,
+    refuse: bool,
+}
+impl QueryScanStream for Scan {
     fn metrics(&self) -> ExecutionPlanMetricsSet {
         self.metrics.clone()
     }
@@ -76,8 +92,7 @@ async fn real_static_provider_keeps_exact_task_original_plan_metrics_and_fetch_o
     let task = context.task_ctx();
     let hook = Arc::new(Hook {
         task: Arc::downgrade(&task),
-        metrics: ExecutionPlanMetricsSet::new(),
-        calls: AtomicUsize::new(0),
+        calls: Arc::new(AtomicUsize::new(0)),
         refuse: false,
     });
     let provider = IcebergStaticTableProvider::try_new_from_table_snapshot(table, SNAPSHOT_ID)
@@ -111,14 +126,6 @@ async fn real_static_provider_keeps_exact_task_original_plan_metrics_and_fetch_o
             .as_usize(),
         1
     );
-    assert_eq!(
-        hook.metrics
-            .clone_inner()
-            .sum_by_name("actual_scan_hook_open")
-            .unwrap()
-            .as_usize(),
-        1
-    );
     assert_eq!(inventory.reads(), 0);
     assert_eq!(inventory.denied_reads(), 0);
 }
@@ -135,8 +142,7 @@ async fn checked_stream_refusal_has_no_legacy_fileio_or_second_execution_fallbac
     let task = context.task_ctx();
     let hook = Arc::new(Hook {
         task: Arc::downgrade(&task),
-        metrics: ExecutionPlanMetricsSet::new(),
-        calls: AtomicUsize::new(0),
+        calls: Arc::new(AtomicUsize::new(0)),
         refuse: true,
     });
     let provider = IcebergStaticTableProvider::try_new_from_table_snapshot(table, SNAPSHOT_ID)
@@ -155,6 +161,55 @@ async fn checked_stream_refusal_has_no_legacy_fileio_or_second_execution_fallbac
             .contains("checked stream refused")
     );
     assert_eq!(hook.calls.load(Ordering::Relaxed), 1);
+    assert_eq!(inventory.reads(), 0);
+    assert_eq!(inventory.denied_reads(), 0);
+}
+
+#[tokio::test]
+async fn two_scans_from_one_provider_keep_distinct_original_plan_metrics() {
+    let fixture = build_fixture().await;
+    let inventory = FrozenInventory::new(BTreeMap::new());
+    let table = cache_disabled_static_table(
+        fixture.metadata,
+        TableIdent::from_strs(["prisena", "independent_scan_metrics"]).unwrap(),
+        inventory.file_io(),
+    );
+    let context = SessionContext::new();
+    let task = context.task_ctx();
+    let hook = Arc::new(Hook {
+        task: Arc::downgrade(&task),
+        calls: Arc::new(AtomicUsize::new(0)),
+        refuse: false,
+    });
+    let provider = IcebergStaticTableProvider::try_new_from_table_snapshot(table, SNAPSHOT_ID)
+        .await
+        .unwrap()
+        .with_scan_stream_factory(hook.clone());
+    let a = provider
+        .scan(&context.state(), Some(&vec![0]), &[], Some(1))
+        .await
+        .unwrap();
+    let b = provider
+        .scan(&context.state(), Some(&vec![0]), &[], Some(1))
+        .await
+        .unwrap();
+    assert!(!Arc::ptr_eq(&a, &b));
+    let opens = |plan: &Arc<dyn datafusion::physical_plan::ExecutionPlan>| {
+        plan.metrics()
+            .unwrap()
+            .sum_by_name("actual_scan_hook_open")
+            .map_or(0, |v| v.as_usize())
+    };
+    assert_eq!((opens(&a), opens(&b)), (0, 0));
+    datafusion::physical_plan::collect(a.clone(), task.clone())
+        .await
+        .unwrap();
+    assert_eq!((opens(&a), opens(&b)), (1, 0));
+    datafusion::physical_plan::collect(b.clone(), task)
+        .await
+        .unwrap();
+    assert_eq!((opens(&a), opens(&b)), (1, 1));
+    assert_eq!(hook.calls.load(Ordering::Relaxed), 2);
     assert_eq!(inventory.reads(), 0);
     assert_eq!(inventory.denied_reads(), 0);
 }

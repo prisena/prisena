@@ -25,4 +25,4 @@ mod metadata_reader;
 pub use metadata_reader::QueryMetadataReaderFactory;
 
 mod scan_stream;
-pub use scan_stream::QueryScanStreamFactory;
+pub use scan_stream::{QueryScanStream, QueryScanStreamFactory};

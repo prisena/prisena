@@ -53,7 +53,9 @@ constructor/ownership/native gates.
 ## Opt-in execution stream — unqualified implementation
 
 `QueryScanStreamFactory` is a separate opt-in on the static provider and source.
-The original DataSourceExec calls it with the exact executing TaskContext,
+Each source build calls `for_scan` to obtain a distinct original-P-prepaid
+`QueryScanStream` owner and metrics set. Repeat plans and self-join scans must
+not share that per-scan metrics owner. The original DataSourceExec calls it with the exact executing TaskContext,
 partition, borrowed original scan request, the same metrics set returned by its
 `metrics` method, and any current-task checked metadata reader. Projection and
 fetch remain on that source. A refusal has no stock fallback; a caller must not

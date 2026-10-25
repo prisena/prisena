@@ -2212,7 +2212,8 @@ or mark this goal complete while a required native gate remains outstanding.
   production factory, Some/Rows, Preview or SQL capability is activated.
 
 - P6 now has an opt-in stream constructor on the original official
-  DataSourceExec, passing the actual Task and same plan metrics; the default
+  DataSourceExec, with a distinct original-P-prepaid stream/metrics owner per
+  source build, passing the actual Task and same plan metrics; the default
   source route is unchanged and failure has no stock fallback. The native
   exact-member range adapter binds the actual local Query context/account and
   covered source, takes only callback-supplied original W, and uses the shared

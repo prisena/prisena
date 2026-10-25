@@ -35,7 +35,7 @@ use futures::{Stream, TryStreamExt};
 use iceberg::expr::Predicate;
 use iceberg::table::Table;
 
-use super::{QueryMetadataReaderFactory, QueryScanStreamFactory};
+use super::{QueryMetadataReaderFactory, QueryScanStream, QueryScanStreamFactory};
 use super::predicate::convert_filters_to_predicate;
 use crate::to_datafusion_error;
 
@@ -56,7 +56,7 @@ pub struct IcebergDataSource {
     /// Optional limit on the number of rows to return
     fetch: Option<usize>,
     metadata_reader_factory: Option<Arc<dyn QueryMetadataReaderFactory>>,
-    scan_stream_factory: Option<Arc<dyn QueryScanStreamFactory>>,
+    scan_stream: Option<Arc<dyn QueryScanStream>>,
 }
 
 impl IcebergDataSource {
@@ -195,7 +195,9 @@ impl IcebergDataSourceBuilder {
             predicate: self.predicate,
             fetch: self.fetch,
             metadata_reader_factory: self.metadata_reader_factory,
-            scan_stream_factory: self.scan_stream_factory,
+            scan_stream: self.scan_stream_factory
+                .map(|factory| factory.for_scan())
+                .transpose()?,
         })
     }
 }
@@ -218,7 +220,7 @@ impl DataSource for IcebergDataSource {
             .as_ref()
             .map(|factory| factory.for_task(&context))
             .transpose()?;
-        let stream = if let Some(factory) = &self.scan_stream_factory {
+        let stream = if let Some(factory) = &self.scan_stream {
             let metrics = factory.metrics();
             futures::future::Either::Left(
                 factory.open(self, partition, context, &metrics, metadata_reader)?,
@@ -261,7 +263,7 @@ impl DataSource for IcebergDataSource {
     }
 
     fn metrics(&self) -> ExecutionPlanMetricsSet {
-        self.scan_stream_factory.as_ref().map_or_else(
+        self.scan_stream.as_ref().map_or_else(
             ExecutionPlanMetricsSet::new,
             |factory| factory.metrics(),
         )

@@ -50,7 +50,7 @@
 +pub use metadata_reader::QueryMetadataReaderFactory;
 +
 +mod scan_stream;
-+pub use scan_stream::QueryScanStreamFactory;
++pub use scan_stream::{QueryScanStream, QueryScanStreamFactory};
 --- a/crates/datafusion/src/read/scan.rs
 +++ b/crates/datafusion/src/read/scan.rs
 @@ -28,12 +28,14 @@
@@ -64,7 +64,7 @@
  use iceberg::expr::Predicate;
  use iceberg::table::Table;
  
-+use super::{QueryMetadataReaderFactory, QueryScanStreamFactory};
++use super::{QueryMetadataReaderFactory, QueryScanStream, QueryScanStreamFactory};
  use super::predicate::convert_filters_to_predicate;
  use crate::to_datafusion_error;
  
@@ -73,7 +73,7 @@
      /// Optional limit on the number of rows to return
      fetch: Option<usize>,
 +    metadata_reader_factory: Option<Arc<dyn QueryMetadataReaderFactory>>,
-+    scan_stream_factory: Option<Arc<dyn QueryScanStreamFactory>>,
++    scan_stream: Option<Arc<dyn QueryScanStream>>,
  }
  
  impl IcebergDataSource {
@@ -117,16 +117,18 @@
      /// Returns only the columns of the schema at these indices, or all of them
      /// if `None` (the default). Indices are into the schema passed to
      /// [`IcebergDataSource::builder`].
-@@ -167,6 +194,8 @@
+@@ -167,6 +194,10 @@
              projection,
              predicate: self.predicate,
              fetch: self.fetch,
 +            metadata_reader_factory: self.metadata_reader_factory,
-+            scan_stream_factory: self.scan_stream_factory,
++            scan_stream: self.scan_stream_factory
++                .map(|factory| factory.for_scan())
++                .transpose()?,
          })
      }
  }
-@@ -181,16 +210,29 @@
+@@ -181,16 +212,29 @@
  
      fn open(
          &self,
@@ -147,7 +149,7 @@
 +            .as_ref()
 +            .map(|factory| factory.for_task(&context))
 +            .transpose()?;
-+        let stream = if let Some(factory) = &self.scan_stream_factory {
++        let stream = if let Some(factory) = &self.scan_stream {
 +            let metrics = factory.metrics();
 +            futures::future::Either::Left(
 +                factory.open(self, partition, context, &metrics, metadata_reader)?,
@@ -165,12 +167,12 @@
  
          // Apply the fetch if specified.
          let limited_stream: Pin<Box<dyn Stream<Item = Result<RecordBatch>> + Send>> =
-@@ -218,6 +260,13 @@
+@@ -218,6 +262,13 @@
          )))
      }
  
 +    fn metrics(&self) -> ExecutionPlanMetricsSet {
-+        self.scan_stream_factory.as_ref().map_or_else(
++        self.scan_stream.as_ref().map_or_else(
 +            ExecutionPlanMetricsSet::new,
 +            |factory| factory.metrics(),
 +        )
@@ -179,7 +181,7 @@
      fn fmt_as(
          &self,
          _t: DisplayFormatType,
-@@ -274,6 +323,7 @@
+@@ -274,6 +325,7 @@
      snapshot_id: Option<i64>,
      column_names: Option<Vec<String>>,
      predicate: Option<Predicate>,
@@ -187,7 +189,7 @@
  ) -> Result<Pin<Box<dyn Stream<Item = Result<RecordBatch>> + Send>>> {
      let scan_builder = match snapshot_id {
          Some(snapshot_id) => table.scan().snapshot_id(snapshot_id),
-@@ -287,12 +337,21 @@
+@@ -287,12 +339,21 @@
      if let Some(predicate) = predicate {
          scan_builder = scan_builder.with_filter(predicate);
      }
@@ -214,7 +216,7 @@
  }
 --- a/crates/datafusion/src/read/scan_stream.rs
 +++ b/crates/datafusion/src/read/scan_stream.rs
-@@ -0,0 +1,58 @@
+@@ -0,0 +1,67 @@
 +// Licensed to the Apache Software Foundation (ASF) under one
 +// or more contributor license agreements.  See the NOTICE file
 +// distributed with this work for additional information
@@ -254,6 +256,15 @@
 +/// falls back to the stock FileIO, Parquet reader or another execution route.
 +/// Do not retain the executing TaskContext in an inspection Session.
 +pub trait QueryScanStreamFactory: Debug + Send + Sync {
++    /// Create a distinct source/metrics owner for this one physical scan build.
++    /// The caller reserves original P before all owner/metrics constructors.
++    /// Repeat plans and self-join scans must not reuse another scan's metrics.
++    fn for_scan(&self) -> Result<Arc<dyn QueryScanStream>>;
++}
++
++/// One physical scan's original funded stream and metrics owner.
++/// Its lifetime does not grant source/decoder admission or stop/drain authority.
++pub trait QueryScanStream: Debug + Send + Sync {
 +    /// The same current-Query metrics set exposed by the original DataSourceExec.
 +    /// The caller prepays its construction and updates only real execution work.
 +    fn metrics(&self) -> ExecutionPlanMetricsSet;
