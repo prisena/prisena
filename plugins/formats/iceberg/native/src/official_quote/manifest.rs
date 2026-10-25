@@ -358,10 +358,10 @@ fn entry(
         FormatVersion::V3 => return unsupported(Unsupported::Version),
     }
     let values = fields(required(values, "data_file")?)?;
-    if let Some(value) = field(values, "content") {
-        if !(0..=2).contains(&integer32(value)?) {
-            return unsupported(Unsupported::Range);
-        }
+    if let Some(value) = field(values, "content")
+        && !(0..=2).contains(&integer32(value)?)
+    {
+        return unsupported(Unsupported::Range);
     }
     if !matches!(required(values, "file_path")?, Value::String(_)) {
         return unsupported(Unsupported::Shape);
