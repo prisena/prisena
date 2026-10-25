@@ -635,6 +635,7 @@ impl ReconciledInputLayout {
     /// iterator Box, StateInfo Arc, transform Vec/Arc, evaluators, metrics,
     /// schema clones, expressions, maps, strings, per-row metadata, dedup.
     /// This does not include Arrow evaluation, core/native or channel costs.
+    /// Legacy alignment<=8 kernel request families; this is not a total caller bill.
     pub fn kernel_components(self) -> R<[usize; 12]> {
         self.validate()?;
         let c = foreign::components(&self)?;
@@ -660,6 +661,7 @@ impl ReconciledInputLayout {
 /// source/producer controls, first errors and the caller's full P/W bill.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct NativeMetadataKernelParts {
+    /// The twelve source-owned kernel families, in the legacy documented order.
     pub kernel: [usize; 12],
     /// StateInfo independently calls StructField::make_physical for each
     /// ordinary flat field. Each fresh MakePhysical pushes one &str path into
@@ -668,6 +670,8 @@ pub struct NativeMetadataKernelParts {
     pub physical_field_paths: usize,
 }
 impl ReconciledInputLayout {
+    /// Sealed native Expr/Scalar-align16 metadata families and independent
+    /// StateInfo paths; grants no complete planning/execution or row authority.
     pub fn native_metadata_kernel_components(self) -> R<NativeMetadataKernelParts> {
         let c = foreign::native_components(&self)?;
         Ok(NativeMetadataKernelParts {
@@ -698,6 +702,20 @@ impl ReconciledInputLayout {
     pub fn datafusion_components(self) -> R<[usize; 6]> {
         self.validate()?;
         let c = datafusion_layout::components(&self, &core_controls()?)?;
+        Ok([
+            c.scan_controls,
+            c.scan_dynamic,
+            c.execution_controls,
+            c.execution_dynamic,
+            c.metric_set,
+            c.metric_record,
+        ])
+    }
+    /// Native DF ScalarValue/EquivalenceClass-align16 projection components.
+    /// This narrow one-Add recipe grants no complete caller or row authority.
+    pub fn native_metadata_datafusion_components(self) -> R<[usize; 6]> {
+        self.validate()?;
+        let c = datafusion_layout::native_components(&self, &core_controls()?)?;
         Ok([
             c.scan_controls,
             c.scan_dynamic,

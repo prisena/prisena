@@ -197,7 +197,29 @@ fn actual_same_delta_job_fn4_buffer_aliases_keep_original_w_until_last_drop() {
         probe.profile,
         callback,
     );
-    let hosted = HostedPlugin::start_with_adapter("delta", move |_| adapter);
+    let assembly = crate::adapter::assemble_worker(
+        &native_platform(),
+        adapter,
+        Some(&same_session_probe::MANIFEST),
+    )
+    .unwrap();
+    let declared = assembly
+        .catalog()
+        .operation_catalog()
+        .operations
+        .iter()
+        .find(|operation| operation.operation_key == same_session_probe::OPERATION)
+        .unwrap();
+    assert_eq!(
+        declared.class,
+        prisena_format_plugin_contract::OperationClassV1::LiveRead
+    );
+    let hosted = HostedPlugin::serve(
+        "delta",
+        same_session_probe::MANIFEST.provider_id(),
+        assembly,
+        None,
+    );
     let (session, _) = open_table(&hosted, &root, "same-source-forwarded-open", b"{}").unwrap();
     let job = hosted
         .workbench

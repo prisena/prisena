@@ -23,6 +23,7 @@ use prisena_plugin_sdk::query_funding::{
     FundingError, PlanningLease, QueryPlanningOwner, QueryWorkingOwner, WorkingLease,
 };
 use prisena_plugin_sdk::table_source_test_support::Bytes;
+pub(in crate::logical_component_fixture) use range_aliases::{BatchToken, projection_payment};
 pub use range_aliases::{ForwardedBatchWitness, ForwardedRangeBatch};
 use std::{fmt, ops::Range, sync::Arc};
 

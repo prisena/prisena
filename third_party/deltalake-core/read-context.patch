@@ -1,6 +1,6 @@
 --- a/src/delta_datafusion/mod.rs
 +++ b/src/delta_datafusion/mod.rs
-@@ -99,7 +99,13 @@
+@@ -99,7 +99,14 @@
  mod session;
  pub use session::SessionFallbackPolicy;
  pub(crate) use session::{SessionResolveContext, resolve_session_state};
@@ -9,14 +9,15 @@
 +mod read_context;
  mod table_provider;
 +pub use read_context::{
-+    DeltaFileSource, DeltaFileSourceRequest, DeltaMetadataActivity, DeltaReadContext,
++    DeltaBatchProjectionPayment, DeltaFileSource, DeltaFileSourceRequest, DeltaMetadataActivity,
++    DeltaReadContext,
 +};
  pub(crate) mod utils;
  
  impl From<DeltaTableError> for DataFusionError {
 --- a/src/delta_datafusion/native_layout.rs
 +++ b/src/delta_datafusion/native_layout.rs
-@@ -0,0 +1,1504 @@
+@@ -0,0 +1,1522 @@
 +//! Pure requested-Layout components for the closed native reconciled profile.
 +//! No pool, constructor, registry, I/O or user-derived global cache lives here.
 +//! Component arithmetic does not itself grant source/provider/row authority.
@@ -654,6 +655,7 @@
 +    /// iterator Box, StateInfo Arc, transform Vec/Arc, evaluators, metrics,
 +    /// schema clones, expressions, maps, strings, per-row metadata, dedup.
 +    /// This does not include Arrow evaluation, core/native or channel costs.
++    /// Legacy alignment<=8 kernel request families; this is not a total caller bill.
 +    pub fn kernel_components(self) -> R<[usize; 12]> {
 +        self.validate()?;
 +        let c = foreign::components(&self)?;
@@ -679,6 +681,7 @@
 +/// source/producer controls, first errors and the caller's full P/W bill.
 +#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 +pub struct NativeMetadataKernelParts {
++    /// The twelve source-owned kernel families, in the legacy documented order.
 +    pub kernel: [usize; 12],
 +    /// StateInfo independently calls StructField::make_physical for each
 +    /// ordinary flat field. Each fresh MakePhysical pushes one &str path into
@@ -687,6 +690,8 @@
 +    pub physical_field_paths: usize,
 +}
 +impl ReconciledInputLayout {
++    /// Sealed native Expr/Scalar-align16 metadata families and independent
++    /// StateInfo paths; grants no complete planning/execution or row authority.
 +    pub fn native_metadata_kernel_components(self) -> R<NativeMetadataKernelParts> {
 +        let c = foreign::native_components(&self)?;
 +        Ok(NativeMetadataKernelParts {
@@ -717,6 +722,20 @@
 +    pub fn datafusion_components(self) -> R<[usize; 6]> {
 +        self.validate()?;
 +        let c = datafusion_layout::components(&self, &core_controls()?)?;
++        Ok([
++            c.scan_controls,
++            c.scan_dynamic,
++            c.execution_controls,
++            c.execution_dynamic,
++            c.metric_set,
++            c.metric_record,
++        ])
++    }
++    /// Native DF ScalarValue/EquivalenceClass-align16 projection components.
++    /// This narrow one-Add recipe grants no complete caller or row authority.
++    pub fn native_metadata_datafusion_components(self) -> R<[usize; 6]> {
++        self.validate()?;
++        let c = datafusion_layout::native_components(&self, &core_controls()?)?;
 +        Ok([
 +            c.scan_controls,
 +            c.scan_dynamic,
@@ -1523,7 +1542,7 @@
 +}
 --- a/src/delta_datafusion/native_layout_datafusion.rs
 +++ b/src/delta_datafusion/native_layout_datafusion.rs
-@@ -0,0 +1,403 @@
+@@ -0,0 +1,479 @@
 +//! Requested-Layout components of the fixed DF55.1 file/column route.
 +//! This retains official work-stealing/morsel logic. Only unnameable foreign
 +//! controls use complete source-field/variant uppers; public types use Layout.
@@ -1635,11 +1654,10 @@
 +// enters: DeltaScanExec constructs empty EquivalenceProperties. Consequently
 +// projected_orderings/dependency-map remain empty, constants are absent and
 +// each target belongs to one disjoint class (no bridge allocation expansion).
-+fn projection(fields: usize, names: usize) -> R<usize> {
++fn projection(fields: usize, names: usize, classes: usize) -> R<usize> {
 +    type E = Arc<dyn PhysicalExpr>;
 +    let mapping = index_map::<E, ProjectionTargets>(fields)?;
 +    let targets = mul(fields, vec_peak::<(E, usize)>(0, fields)?)?;
-+    let classes = index_map::<E, EquivalenceClass>(fields)?;
 +    let class_sets = mul(fields, index_map::<E, ()>(fields)?)?;
 +    sum([
 +        arc_bytes::<ProjectionExec>()?,
@@ -1665,6 +1683,83 @@
 +    core: &super::CoreControls,
 +) -> R<Components> {
 +    input.validate()?;
++    components_with_classes(
++        input,
++        core,
++        index_map::<Arc<dyn PhysicalExpr>, EquivalenceClass>(input.fields)?,
++    )
++}
++
++pub(super) fn native_components(
++    input: &ReconciledInputLayout,
++    core: &super::CoreControls,
++) -> R<Components> {
++    input.validate()?;
++    if !cfg!(all(
++        target_os = "macos",
++        target_arch = "aarch64",
++        target_pointer_width = "64"
++    )) || std::mem::align_of::<datafusion::scalar::ScalarValue>() != 16
++        || std::mem::align_of::<EquivalenceClass>() != 16
++        || input.active_adds != 1
++        || input.recipe_members != 1
++    {
++        return Err(super::NativeLayoutError::Platform);
++    }
++    components_with_classes(input, core, native_equivalence_map(input.fields)?)
++}
++
++fn native_equivalence_map(count: usize) -> R<usize> {
++    // IndexMap2.14 IndexMapCore owns HashTable<usize> plus Vec<Bucket<K,V>>.
++    // Bucket has precisely hash:usize, key:E, value:EquivalenceClass. The
++    // latter contains Option<AcrossPartitions::Uniform(Option<ScalarValue>)>,
++    // so Decimal128 keeps alignment16 even when constants are actually None.
++    // Pay the complete field-permutation upper and real alignment, separately
++    // from the older helper's unchanged alignment<=8 source profile.
++    let bucket = foreign_fields([
++        Layout::new::<usize>(),
++        Layout::new::<Arc<dyn PhysicalExpr>>(),
++        Layout::new::<EquivalenceClass>(),
++    ])?;
++    if count == 0 {
++        return Ok(0);
++    }
++    let buckets = if count < 4 {
++        4
++    } else if count < 8 {
++        8
++    } else if count < 15 {
++        16
++    } else {
++        count
++            .checked_mul(8)
++            .and_then(|n| n.checked_div(7))
++            .and_then(usize::checked_next_power_of_two)
++            .ok_or(super::NativeLayoutError::Arithmetic)?
++    };
++    let usable = if buckets < 8 {
++        buckets - 1
++    } else {
++        buckets / 8 * 7
++    };
++    let entries = mul(count.max(usable), bucket.size())?;
++    // As in the existing IndexMap source family, old/new table and entry
++    // storage may overlap on growth. There is no borrowed unrelated margin.
++    mul(
++        2,
++        add(
++            super::hash_bytes(count, size_of::<usize>(), std::mem::align_of::<usize>())?,
++            entries,
++        )?,
++    )
++}
++
++fn components_with_classes(
++    input: &ReconciledInputLayout,
++    core: &super::CoreControls,
++    classes: usize,
++) -> R<Components> {
++    input.validate()?;
 +    let a = input.active_adds;
 +    let f = input.fields;
 +    let width = add(f, 1)?;
@@ -1684,7 +1779,7 @@
 +        mul(3, arc_bytes::<PlanProperties>()?)?,
 +        arc_bytes::<OnceLock<Option<Arc<dyn Any + Send + Sync>>>>()?,
 +        mul(a, arc_bytes::<Statistics>()?)?,
-+        projection(f, input.field_name_bytes)?,
++        projection(f, input.field_name_bytes, classes)?,
 +    ])?;
 +    let replay_map = growing_hash::<(
 +        url::Url,
@@ -2492,7 +2587,7 @@
 +}
 --- a/src/delta_datafusion/read_context.rs
 +++ b/src/delta_datafusion/read_context.rs
-@@ -0,0 +1,378 @@
+@@ -0,0 +1,407 @@
 +//! Caller-owned checked read implementations for the Delta provider.
 +//! This seam is not itself a parser, budget, source authority or executor.
 +use crate::kernel::DeletionVectorDescriptor;
@@ -2573,6 +2668,21 @@
 +pub trait DeltaMetadataActivity: Debug + Send + 'static {
 +    /// Check the same current caller before/after a bounded replay unit.
 +    fn checkpoint(&self) -> Result<()>;
++}
++
++/// Prior payment for one actual batch projection, including its first error.
++/// Native callers bind the input to its original execution owner before this
++/// object is built. Completion must cover every newly derived owning Arrow
++/// buffer, even when no input column survives the official Delta transform.
++/// The object is process-local and supplies no source or pool authority.
++pub trait DeltaBatchProjectionPayment: Debug + Send + 'static {
++    /// Runs after the actual transform has released its local temporaries.
++    /// Preserve an original typed cooperative failure; other escaping causes
++    /// and successful derived values retain their original covering payment.
++    fn complete(
++        self: Box<Self>,
++        result: Result<Vec<arrow::record_batch::RecordBatch>>,
++    ) -> Result<Vec<arrow::record_batch::RecordBatch>>;
 +}
 +
 +/// One operation's non-serializable source, memory and cooperative lifetime.
@@ -2666,6 +2776,20 @@
 +    /// Selection/replay may visit one identity repeatedly; validation must remain
 +    /// idempotent while reservations cover actual overlapping owners.
 +    fn admit_data_file(&self, file_url: &Url, declared_size: u64) -> Result<()>;
++
++    /// Prepay the complete actual official batch_project prefix before it
++    /// allocates file runs, transforms, masks, projected arrays or its result
++    /// queue. Existing contexts retain their unqualified legacy behavior.
++    /// Checked callers return Some only from an original input/execution token,
++    /// never from a supplied byte count, boolean or a replacement W account.
++    fn before_batch_projection(
++        &self,
++        _input: &arrow::record_batch::RecordBatch,
++        _file_id_column: &str,
++        _output_schema: &arrow::datatypes::SchemaRef,
++    ) -> Result<Option<Box<dyn DeltaBatchProjectionPayment>>> {
++        Ok(None)
++    }
 +
 +    /// Admit exact inline/external framing, Roaring structure, cardinality,
 +    /// highest index and physical row bound before kernel conversion. Prepay
@@ -3458,7 +3582,7 @@
          let new_input = self.input.with_fetch(limit)?;
          Some(Arc::new(self.with_new_input_same_properties(new_input)))
      }
-@@ -744,6 +858,11 @@
+@@ -744,10 +858,31 @@
      pending: VecDeque<RecordBatch>,
      /// Cached schema adapter for efficient batch adaptation across batches
      schema_adapter: super::SchemaAdapter,
@@ -3470,7 +3594,27 @@
  }
  
  impl DeltaScanStream {
-@@ -905,6 +1024,9 @@
+     fn batch_project(&mut self, batch: RecordBatch) -> Result<Vec<RecordBatch>> {
++        let payment = match &self.read_context {
++            Some(context) => context.before_batch_projection(
++                &batch,
++                &self.input_file_id_column,
++                &self.schema(),
++            )?,
++            None => None,
++        };
++        let result = self.batch_project_inner(batch);
++        match payment {
++            Some(payment) => payment.complete(result),
++            None => result,
++        }
++    }
++
++    fn batch_project_inner(&mut self, batch: RecordBatch) -> Result<Vec<RecordBatch>> {
+         // Clone the metric so the timer guard does not immutably borrow `self`,
+         // which would conflict with the `&mut self` calls below.
+         let elapsed = self.baseline_metrics.elapsed_compute().clone();
+@@ -905,6 +1040,9 @@
      type Item = Result<RecordBatch>;
  
      fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
@@ -3480,7 +3624,7 @@
          if let Some(batch) = self.pending.pop_front() {
              return self
                  .baseline_metrics
-@@ -1049,6 +1171,13 @@
+@@ -1049,6 +1187,13 @@
      runs.push((file_id, batch.slice(start, batch.num_rows() - start)));
  
      Ok(runs)
@@ -3494,7 +3638,7 @@
  }
  
  #[cfg(test)]
-@@ -2907,6 +3036,8 @@
+@@ -2907,6 +3052,8 @@
              )
          });
          DeltaScanStream {

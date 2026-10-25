@@ -109,11 +109,10 @@ pub(super) fn metric_record() -> R<usize> {
 // enters: DeltaScanExec constructs empty EquivalenceProperties. Consequently
 // projected_orderings/dependency-map remain empty, constants are absent and
 // each target belongs to one disjoint class (no bridge allocation expansion).
-fn projection(fields: usize, names: usize) -> R<usize> {
+fn projection(fields: usize, names: usize, classes: usize) -> R<usize> {
     type E = Arc<dyn PhysicalExpr>;
     let mapping = index_map::<E, ProjectionTargets>(fields)?;
     let targets = mul(fields, vec_peak::<(E, usize)>(0, fields)?)?;
-    let classes = index_map::<E, EquivalenceClass>(fields)?;
     let class_sets = mul(fields, index_map::<E, ()>(fields)?)?;
     sum([
         arc_bytes::<ProjectionExec>()?,
@@ -139,6 +138,83 @@ pub(super) fn components(
     core: &super::CoreControls,
 ) -> R<Components> {
     input.validate()?;
+    components_with_classes(
+        input,
+        core,
+        index_map::<Arc<dyn PhysicalExpr>, EquivalenceClass>(input.fields)?,
+    )
+}
+
+pub(super) fn native_components(
+    input: &ReconciledInputLayout,
+    core: &super::CoreControls,
+) -> R<Components> {
+    input.validate()?;
+    if !cfg!(all(
+        target_os = "macos",
+        target_arch = "aarch64",
+        target_pointer_width = "64"
+    )) || std::mem::align_of::<datafusion::scalar::ScalarValue>() != 16
+        || std::mem::align_of::<EquivalenceClass>() != 16
+        || input.active_adds != 1
+        || input.recipe_members != 1
+    {
+        return Err(super::NativeLayoutError::Platform);
+    }
+    components_with_classes(input, core, native_equivalence_map(input.fields)?)
+}
+
+fn native_equivalence_map(count: usize) -> R<usize> {
+    // IndexMap2.14 IndexMapCore owns HashTable<usize> plus Vec<Bucket<K,V>>.
+    // Bucket has precisely hash:usize, key:E, value:EquivalenceClass. The
+    // latter contains Option<AcrossPartitions::Uniform(Option<ScalarValue>)>,
+    // so Decimal128 keeps alignment16 even when constants are actually None.
+    // Pay the complete field-permutation upper and real alignment, separately
+    // from the older helper's unchanged alignment<=8 source profile.
+    let bucket = foreign_fields([
+        Layout::new::<usize>(),
+        Layout::new::<Arc<dyn PhysicalExpr>>(),
+        Layout::new::<EquivalenceClass>(),
+    ])?;
+    if count == 0 {
+        return Ok(0);
+    }
+    let buckets = if count < 4 {
+        4
+    } else if count < 8 {
+        8
+    } else if count < 15 {
+        16
+    } else {
+        count
+            .checked_mul(8)
+            .and_then(|n| n.checked_div(7))
+            .and_then(usize::checked_next_power_of_two)
+            .ok_or(super::NativeLayoutError::Arithmetic)?
+    };
+    let usable = if buckets < 8 {
+        buckets - 1
+    } else {
+        buckets / 8 * 7
+    };
+    let entries = mul(count.max(usable), bucket.size())?;
+    // As in the existing IndexMap source family, old/new table and entry
+    // storage may overlap on growth. There is no borrowed unrelated margin.
+    mul(
+        2,
+        add(
+            super::hash_bytes(count, size_of::<usize>(), std::mem::align_of::<usize>())?,
+            entries,
+        )?,
+    )
+}
+
+fn components_with_classes(
+    input: &ReconciledInputLayout,
+    core: &super::CoreControls,
+    classes: usize,
+) -> R<Components> {
+    input.validate()?;
     let a = input.active_adds;
     let f = input.fields;
     let width = add(f, 1)?;
@@ -158,7 +234,7 @@ pub(super) fn components(
         mul(3, arc_bytes::<PlanProperties>()?)?,
         arc_bytes::<OnceLock<Option<Arc<dyn Any + Send + Sync>>>>()?,
         mul(a, arc_bytes::<Statistics>()?)?,
-        projection(f, input.field_name_bytes)?,
+        projection(f, input.field_name_bytes, classes)?,
     ])?;
     let replay_map = growing_hash::<(
         url::Url,

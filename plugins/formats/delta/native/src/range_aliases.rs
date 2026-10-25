@@ -26,9 +26,14 @@ struct BatchOwner {
     // Payload and its original physical lease drop before forwarding credit.
     _forwarding: WorkingLease,
 }
+#[derive(Clone)]
+enum BufferCover {
+    Physical { _owner: Arc<BatchOwner> },
+    Projection { _owner: Arc<ProjectionOwner> },
+}
 struct BufferOwner {
     original: Buffer,
-    _batch: Arc<BatchOwner>,
+    _batch: BufferCover,
 }
 impl AsRef<[u8]> for BufferOwner {
     fn as_ref(&self) -> &[u8] {
@@ -141,9 +146,12 @@ impl HeldRangeBatch {
             _source_payment: None,
             _forwarding: credit,
         });
+        let cover = BufferCover::Physical {
+            _owner: owner.clone(),
+        };
         let mut columns = Vec::with_capacity(owner.original.batch.num_columns());
         for array in owner.original.batch.columns() {
-            columns.push(forward_array(array, &owner));
+            columns.push(forward_array(array, &cover));
         }
         // Only this module can make the original HeldRangeBatch, and the
         // checked reader returns these concrete flat arrays. We changed no
@@ -191,7 +199,7 @@ impl HeldRangeScope {
         schema: SchemaRef,
         file_id: &str,
         payment: Arc<super::super::query_execution::PlanningPayment>,
-    ) -> Result<RecordBatch, RangeError> {
+    ) -> Result<ForwardedFileBatch, RangeError> {
         if !Arc::ptr_eq(&self.payment.0, &original.origin.0)
             || schema.fields().is_empty()
             || schema.fields().len() > original.batch.num_columns() + 1
@@ -212,11 +220,20 @@ impl HeldRangeScope {
             return Err(RangeError::Invalid("official compact file identity type"));
         }
         for field in &schema.fields()[..schema.fields().len() - 1] {
-            if !original.batch.schema_ref().fields().iter().any(|actual| {
-                field.name() == actual.name() && field.data_type() == actual.data_type()
-            }) {
-                return Err(RangeError::Invalid(
+            let index = original
+                .batch
+                .schema_ref()
+                .fields()
+                .iter()
+                .position(|actual| {
+                    field.name() == actual.name() && field.data_type() == actual.data_type()
+                })
+                .ok_or(RangeError::Invalid(
                     "physical fields differ from official FileSource request",
+                ))?;
+            if !field.is_nullable() && original.batch.column(index).null_count() != 0 {
+                return Err(RangeError::Invalid(
+                    "non-null Delta field has null physical values",
                 ));
             }
         }
@@ -260,6 +277,13 @@ impl HeldRangeScope {
             sum(sum(original.forwarding_bytes()?, raw)?, wrapped)?,
             std::mem::size_of::<ArrayRef>(),
         )?;
+        // A registry Weak can keep this Arc allocation after its W payload
+        // has dropped. Pay that exact owner-header allocation from original P
+        // for the Weak's complete lifetime; no new source/credit is minted.
+        let header = payment.reserve_header(
+            native_layout::arc_bytes::<BatchOwner>()
+                .map_err(|_| RangeError::Invalid("batch token header Layout"))?,
+        )?;
         let forwarding = original.working.reserve(amount)?;
         let keys = UInt16Array::from(vec![0u16; rows]);
         let mut strings = StringBuilder::with_capacity(1, file_id.len());
@@ -275,6 +299,9 @@ impl HeldRangeScope {
             _source_payment: Some(payment),
             _forwarding: forwarding,
         });
+        let cover = BufferCover::Physical {
+            _owner: owner.clone(),
+        };
         let mut columns = Vec::with_capacity(owner.original.batch.num_columns() + 1);
         for field in &schema.fields()[..schema.fields().len() - 1] {
             let index = owner
@@ -287,7 +314,7 @@ impl HeldRangeScope {
                     actual.name() == field.name() && actual.data_type() == field.data_type()
                 })
                 .expect("official physical fields validated before allocation");
-            columns.push(forward_array(owner.original.batch.column(index), &owner));
+            columns.push(forward_array(owner.original.batch.column(index), &cover));
         }
         let dictionary = owner
             .additional
@@ -297,26 +324,33 @@ impl HeldRangeScope {
             .downcast_ref::<DictionaryArray<UInt16Type>>()
             .unwrap();
         let keys = UInt16Array::new(
-            ScalarBuffer::from(buffer(dictionary.keys().values().inner().clone(), &owner)),
+            ScalarBuffer::from(buffer(dictionary.keys().values().inner().clone(), &cover)),
             None,
         );
-        let values = forward_array(dictionary.values(), &owner);
+        let values = forward_array(dictionary.values(), &cover);
         columns.push(Arc::new(
             DictionaryArray::try_new(keys, values)
                 .expect("same zero keys retain original compact file id"),
         ) as ArrayRef);
-        Ok(RecordBatch::try_new(schema, columns)
-            .expect("validated exact source columns preserve official whole-file schema"))
+        let token = BatchToken {
+            original: Arc::downgrade(&owner),
+            _header: header,
+        };
+        Ok(ForwardedFileBatch {
+            batch: RecordBatch::try_new(schema, columns)
+                .expect("validated exact source columns preserve official whole-file schema"),
+            token,
+        })
     }
 }
 
-fn buffer(original: Buffer, owner: &Arc<BatchOwner>) -> Buffer {
+fn buffer(original: Buffer, owner: &BufferCover) -> Buffer {
     Buffer::from(Bytes::from_owner(BufferOwner {
         original,
         _batch: owner.clone(),
     }))
 }
-fn nulls(original: Option<NullBuffer>, owner: &Arc<BatchOwner>) -> Option<NullBuffer> {
+fn nulls(original: Option<NullBuffer>, owner: &BufferCover) -> Option<NullBuffer> {
     original.map(|nulls| {
         NullBuffer::new(BooleanBuffer::new(
             buffer(nulls.buffer().clone(), owner),
@@ -325,7 +359,7 @@ fn nulls(original: Option<NullBuffer>, owner: &Arc<BatchOwner>) -> Option<NullBu
         ))
     })
 }
-fn forward_array(array: &ArrayRef, owner: &Arc<BatchOwner>) -> ArrayRef {
+fn forward_array(array: &ArrayRef, owner: &BufferCover) -> ArrayRef {
     match array.data_type() {
         DataType::Boolean => {
             let (values, valid) = array
@@ -400,5 +434,253 @@ fn forward_array(array: &ArrayRef, owner: &Arc<BatchOwner>) -> ArrayRef {
             ))
         }
         _ => unreachable!("forwarding quote checked the private reader profile before allocation"),
+    }
+}
+
+pub(in crate::logical_component_fixture) struct ForwardedFileBatch {
+    pub(in crate::logical_component_fixture) batch: RecordBatch,
+    pub(in crate::logical_component_fixture) token: BatchToken,
+}
+/// A real source-produced token, not an allocator observation or caller flag.
+/// The Weak drops before its original-P header receipt.
+pub(in crate::logical_component_fixture) struct BatchToken {
+    original: Weak<BatchOwner>,
+    _header: prisena_plugin_sdk::query_funding::PlanningLease,
+}
+pub(in crate::logical_component_fixture) struct ProjectionOrigin(Arc<BatchOwner>);
+impl BatchToken {
+    pub(in crate::logical_component_fixture) fn match_input(
+        &self,
+        batch: &RecordBatch,
+        file_id: &str,
+        expected: &Arc<super::super::query_execution::PlanningPayment>,
+    ) -> Option<ProjectionOrigin> {
+        let original = self.original.upgrade()?;
+        if !original
+            ._source_payment
+            .as_ref()
+            .is_some_and(|p| Arc::ptr_eq(p, expected))
+        {
+            return None;
+        }
+        let index = batch
+            .schema_ref()
+            .fields()
+            .iter()
+            .position(|f| f.name() == file_id)?;
+        let id = batch
+            .column(index)
+            .as_any()
+            .downcast_ref::<DictionaryArray<UInt16Type>>()?;
+        let input = id.values().as_any().downcast_ref::<StringArray>()?;
+        let source = original
+            .additional
+            .as_ref()?
+            .as_any()
+            .downcast_ref::<DictionaryArray<UInt16Type>>()?;
+        let source = source.values().as_any().downcast_ref::<StringArray>()?;
+        // A live original owner prevents pointer reuse. The canonical compact
+        // dictionary value remains shared through ordinary clones/slices.
+        if input.value_data().as_ptr() != source.value_data().as_ptr()
+            || input.len() != 1
+            || input.value(0) != "0"
+            || id.keys().iter().any(|key| key != Some(0))
+            || batch.num_rows() > original.original.batch.num_rows()
+        {
+            return None;
+        }
+        Some(ProjectionOrigin(original))
+    }
+}
+struct ProjectionPayment {
+    _input: ProjectionOrigin,
+    _lease: WorkingLease,
+}
+struct ProjectionOwner {
+    original: RecordBatch,
+    _payment: Arc<ProjectionPayment>,
+}
+struct ProjectionReceipt {
+    payment: Arc<ProjectionPayment>,
+    schema: SchemaRef,
+    scope: Weak<super::super::query_execution::Scope>,
+}
+impl std::fmt::Debug for ProjectionReceipt {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OriginalDeltaProjectionReceipt")
+    }
+}
+#[derive(Debug)]
+enum ProjectionCause {
+    Engine(deltalake_core::datafusion::error::DataFusionError),
+    Shape,
+}
+#[derive(Debug)]
+struct ProjectionFailure {
+    cause: ProjectionCause,
+    _payment: Arc<ProjectionPayment>,
+}
+impl std::fmt::Debug for ProjectionPayment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OriginalDeltaProjectionPayment")
+    }
+}
+impl std::fmt::Display for ProjectionFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.cause {
+            ProjectionCause::Engine(cause) => cause.fmt(f),
+            ProjectionCause::Shape => {
+                f.write_str("projected values differ from the admitted Delta result fields")
+            }
+        }
+    }
+}
+impl std::error::Error for ProjectionFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match &self.cause {
+            ProjectionCause::Engine(cause) => Some(cause),
+            ProjectionCause::Shape => None,
+        }
+    }
+}
+fn schema_view_upper(schema: &SchemaRef) -> Result<usize, RangeError> {
+    let mut total = sum(
+        native_layout::arc_bytes::<ProjectionOwner>()
+            .map_err(|_| RangeError::Invalid("projected owner Layout"))?,
+        Layout::array::<ArrayRef>(schema.fields().len())
+            .map_err(|_| RangeError::Invalid("projected column Layout"))?
+            .size(),
+    )?;
+    for field in schema.fields() {
+        let (array, buffers) = match field.data_type() {
+            DataType::Boolean => (native_layout::arc_bytes::<BooleanArray>(), 2usize),
+            DataType::Int32 => (native_layout::arc_bytes::<Int32Array>(), 2),
+            DataType::Int64 => (native_layout::arc_bytes::<Int64Array>(), 2),
+            DataType::Utf8 => (native_layout::arc_bytes::<StringArray>(), 3),
+            DataType::Binary => (native_layout::arc_bytes::<BinaryArray>(), 3),
+            _ => return Err(RangeError::Invalid("projected flat scalar profile")),
+        };
+        total = sum(
+            total,
+            array.map_err(|_| RangeError::Invalid("projected array Layout"))?,
+        )?;
+        total = sum(
+            total,
+            buffers
+                .checked_mul(buffer_bytes()?)
+                .ok_or(RangeError::Invalid("projected buffer arithmetic"))?,
+        )?;
+    }
+    Ok(total)
+}
+pub(in crate::logical_component_fixture) fn projection_payment(
+    origin: ProjectionOrigin,
+    rows: usize,
+    output: &SchemaRef,
+    parts: [usize; 2],
+    scope: Weak<super::super::query_execution::Scope>,
+) -> Result<Box<dyn deltalake_core::delta_datafusion::DeltaBatchProjectionPayment>, RangeError> {
+    // This sealed input has one compact file ID/run. Ordinary multi-file
+    // coalescing is not inferred from a matching byte ceiling or an observed
+    // allocation: match_input must retain its real original source token.
+    let core = sum(
+        parts[0],
+        rows.checked_mul(parts[1])
+            .ok_or(RangeError::Invalid("row transformation extent"))?,
+    )?;
+    let total = sum(
+        sum(
+            sum(core, schema_view_upper(output)?)?,
+            native_layout::arc_bytes::<ProjectionPayment>()
+                .map_err(|_| RangeError::Invalid("projection payment Layout"))?,
+        )?,
+        std::mem::size_of::<ProjectionReceipt>()
+            + std::mem::size_of::<ProjectionFailure>()
+            + std::mem::size_of::<RecordBatch>(),
+    )?;
+    let lease = origin.0.original.working.reserve(total)?;
+    let payment = Arc::new(ProjectionPayment {
+        _input: origin,
+        _lease: lease,
+    });
+    Ok(Box::new(ProjectionReceipt {
+        payment,
+        schema: output.clone(),
+        scope,
+    }))
+}
+impl deltalake_core::delta_datafusion::DeltaBatchProjectionPayment for ProjectionReceipt {
+    fn complete(
+        self: Box<Self>,
+        result: deltalake_core::datafusion::error::Result<Vec<RecordBatch>>,
+    ) -> deltalake_core::datafusion::error::Result<Vec<RecordBatch>> {
+        use deltalake_core::datafusion::error::DataFusionError;
+        let batches = match result {
+            Ok(value) => value,
+            // The SDK's existing typed Shared already owns its exact stop and
+            // original W; no new diagnostic/Box changes that identity here.
+            Err(DataFusionError::Shared(original)) => {
+                return Err(DataFusionError::Shared(original));
+            }
+            Err(cause) => {
+                let error = DataFusionError::External(Box::new(ProjectionFailure {
+                    cause: ProjectionCause::Engine(cause),
+                    _payment: self.payment.clone(),
+                }));
+                return Err(match self.scope.upgrade() {
+                    Some(scope) => scope.remember_projection(error),
+                    None => error,
+                });
+            }
+        };
+        if batches.len() > 1
+            || batches.iter().any(|batch| {
+                batch.num_columns() != self.schema.fields().len()
+                    || self
+                        .schema
+                        .fields()
+                        .iter()
+                        .enumerate()
+                        .any(|(index, field)| {
+                            let array = batch.column(index);
+                            field.name() != batch.schema_ref().field(index).name()
+                                || field.data_type() != array.data_type()
+                                || (!field.is_nullable() && array.null_count() != 0)
+                        })
+            })
+        {
+            let error = DataFusionError::External(Box::new(ProjectionFailure {
+                cause: ProjectionCause::Shape,
+                _payment: self.payment.clone(),
+            }));
+            return Err(match self.scope.upgrade() {
+                Some(scope) => scope.remember_projection(error),
+                None => error,
+            });
+        }
+        let mut output = Vec::with_capacity(batches.len());
+        for original in batches {
+            let owner = Arc::new(ProjectionOwner {
+                original,
+                _payment: self.payment.clone(),
+            });
+            let cover = BufferCover::Projection {
+                _owner: owner.clone(),
+            };
+            let mut columns = Vec::with_capacity(owner.original.num_columns());
+            for array in owner.original.columns() {
+                columns.push(forward_array(array, &cover));
+            }
+            // Core may validly return zero columns for COUNT; no decoded
+            // payload escapes that value. Fixed queue/Vec controls remain
+            // covered by the actual checked planning context until cleanup.
+            let options = deltalake_core::arrow::record_batch::RecordBatchOptions::new()
+                .with_row_count(Some(owner.original.num_rows()));
+            output.push(
+                RecordBatch::try_new_with_options(self.schema.clone(), columns, &options)
+                    .expect("same actual projected scalar columns/row count"),
+            );
+        }
+        Ok(output)
     }
 }

@@ -15069,15 +15069,15 @@
   },
   "src/delta_datafusion/mod.rs": {
     "upstream": "8637caa4bca7b890836bba86e2c857c5398c5c354e295411825c4f621575bb7f",
-    "checked": "8f8d74e15029056f79973c20a3b258aae3ca0a8938e81e0aac36803d6ac8b456"
+    "checked": "026433ccdba020850d92462c7193867538ebbcb409cdaf425ec67830054d84a3"
   },
   "src/delta_datafusion/native_layout.rs": {
     "upstream": null,
-    "checked": "56c93fbfae8aebb60a1f243602d331975f3f60b9ef9390b8469c174c64682ff4"
+    "checked": "90e69c074b876c8774c899346b006df0fc895a865930714c7c525d7befe00707"
   },
   "src/delta_datafusion/native_layout_datafusion.rs": {
     "upstream": null,
-    "checked": "e4480022477961a14fa3617d361ee69f6654987f7efaf7086d831a2a8d38e790"
+    "checked": "14ccdbce0da5dd0aa3894418591ad84b598771289a080b77c82592730e21642d"
   },
   "src/delta_datafusion/native_layout_foreign.rs": {
     "upstream": null,
@@ -15097,7 +15097,7 @@
   },
   "src/delta_datafusion/read_context.rs": {
     "upstream": null,
-    "checked": "1340e6ebc234a6ff8c728d27b8e458ff7cdd2da720c1eb5e74a53bb019e1093a"
+    "checked": "ebea17528730e6076a5e31abfc16c96dba6f2ba16b7d1b756194fb84f6aaf72a"
   },
   "src/delta_datafusion/session.rs": {
     "upstream": "985af7edfdfe72a486808c89740b7af8cb8bddacccd2aa416e902c3c7f5df62a",
@@ -15117,7 +15117,7 @@
   },
   "src/delta_datafusion/table_provider/next/scan/exec.rs": {
     "upstream": "450cb19e520737adab04f3fc958dd308441a5fe4ac1f5d156cc634b1d9ef8525",
-    "checked": "3cf0e1265af172c3ee2bdd1b2a50a545646a80c7c706d16d3135cd77eae7089f"
+    "checked": "78b6eb99d4ad15efd3e50cde34db71ad7b12a2ca193d42b7a08282bbfcd8b857"
   },
   "src/delta_datafusion/table_provider/next/scan/exec_meta.rs": {
     "upstream": "2c6cdd5b47d0e15cd6bbe038896cafae746b7de84b5681ba57aecfcc695e5682",

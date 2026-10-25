@@ -2113,3 +2113,11 @@ or mark this goal complete while a required native gate remains outstanding.
   matrix. This does not close the nine logical Required gates, enable a
   production profile/Rows, or shrink approved DV/mapping/checkpoint/partition/
   evolution scope.
+
+- Follow-on source prepays the official Delta batch projection from its real
+  source token's original W and attaches the same receipt to generated buffers,
+  including partition-only outputs. Four string/NULL/empty/literal-null cases
+  are added as unexecuted test source. The first two admitted-Host attempts
+  remain 1/3 RED before callback (compiled-manifest filtering, then an invalid
+  underscore Function ID); the record preserves both and the narrow repairs.
+  No production EngineExecution/Rows or complete-budget claim follows.

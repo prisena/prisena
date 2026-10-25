@@ -33,7 +33,7 @@ use prisena_plugin_sdk::{
         BlockingBatches, ScanCheckpoint, SourceDrain, funded_task_table_blocking_batch_source,
     },
     local_table::query_reads::{QueryReadSnapshot, TableActivity},
-    query_funding::{PlanningLease, QueryPlanningOwner, QueryWorkingOwner},
+    query_funding::{PlanningLease, QueryPlanningOwner, QueryWorkingOwner, WorkingLease},
 };
 use std::{
     fmt,
@@ -54,7 +54,7 @@ pub(super) struct PlanningPayment {
     _original_c: Arc<FixturePayment>,
     _lease: PlanningLease,
 }
-struct Scope {
+pub(super) struct Scope {
     self_weak: Weak<Scope>,
     input: FundedQueryInput,
     planning: QueryPlanningOwner,
@@ -65,11 +65,20 @@ struct Scope {
     size: u64,
     engine: Arc<EvaluationOnly>,
     drains: Mutex<Vec<SourceDrain>>,
+    tokens: Mutex<Vec<super::range_reader::BatchToken>>,
     rebuilds: Mutex<Vec<PlanningLease>>,
     opens: AtomicUsize,
     closing: std::sync::atomic::AtomicBool,
     first_error: std::sync::OnceLock<Arc<DataFusionError>>,
     payment: Arc<PlanningPayment>,
+}
+impl PlanningPayment {
+    pub(in crate::logical_component_fixture) fn reserve_header(
+        &self,
+        bytes: usize,
+    ) -> std::result::Result<PlanningLease, prisena_plugin_sdk::query_funding::FundingError> {
+        self._original_c._planning.reserve(bytes)
+    }
 }
 impl fmt::Debug for Scope {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -110,6 +119,23 @@ impl Scope {
                 })
                 .clone(),
         )
+    }
+    pub(in crate::logical_component_fixture) fn remember_projection(
+        &self,
+        cause: DataFusionError,
+    ) -> DataFusionError {
+        DataFusionError::Shared(self.first_error.get_or_init(|| Arc::new(cause)).clone())
+    }
+    fn register_token(&self, token: super::range_reader::BatchToken) -> Result<()> {
+        let mut tokens = self
+            .tokens
+            .lock()
+            .map_err(|_| self.error("batch token registry poisoned"))?;
+        if tokens.len() == tokens.capacity() || self.closing.load(Ordering::Acquire) {
+            return Err(self.error("original batch token mechanism limit"));
+        }
+        tokens.push(token);
+        Ok(())
     }
     fn session(&self, session: &dyn Session) -> Result<()> {
         self.checkpoint()?;
@@ -241,6 +267,28 @@ impl FundedQueryInput {
         let engine = EvaluationOnly::new(&planning)
             .map_err(|error| DataFusionError::External(Box::new(error)))?;
         let provider = self.fixture.provider.as_ref().clone();
+        let batch_rows = actual.task_context.session_config().batch_size().min(256);
+        if batch_rows == 0 {
+            return Err(DataFusionError::Execution("zero actual batch size".into()));
+        }
+        let rows = usize::try_from(
+            prisena_parquet_admission::physical::PhysicalLimits::default()
+                .footer
+                .max_rows,
+        )
+        .map_err(|error| DataFusionError::External(Box::new(error)))?;
+        let slots = rows
+            .div_ceil(batch_rows)
+            .checked_mul(MAX_HANDOFFS)
+            .ok_or_else(|| DataFusionError::Execution("batch token capacity overflow".into()))?;
+        let storage = std::alloc::Layout::array::<super::range_reader::BatchToken>(slots)
+            .map_err(|error| DataFusionError::External(Box::new(error)))?
+            .size();
+        if storage > planning_storage {
+            return Err(DataFusionError::Execution(
+                "batch registry exceeds prepaid planning storage".into(),
+            ));
+        }
         let scope = Arc::new_cyclic(|weak| Scope {
             self_weak: weak.clone(),
             actual: self.task.clone(),
@@ -252,6 +300,7 @@ impl FundedQueryInput {
             size,
             engine,
             drains: Mutex::new(Vec::with_capacity(MAX_HANDOFFS)),
+            tokens: Mutex::new(Vec::with_capacity(slots)),
             rebuilds: Mutex::new(Vec::with_capacity(MAX_HANDOFFS)),
             opens: AtomicUsize::new(0),
             closing: std::sync::atomic::AtomicBool::new(false),
@@ -346,14 +395,10 @@ impl DeltaReadContext for Scope {
         recompute: bool,
     ) -> Result<()> {
         self.checkpoint()?;
-        let parts = self
-            .input
-            .fixture
-            ._payment
-            .held
-            .constructor_layout_input()
-            .map_err(|error| DataFusionError::External(Box::new(error)))?
-            .parts;
+        // This quote uses the same private input admitted before original C.
+        // Ordinary metadata work installs its captured dispatcher (including
+        // NoSubscriber); its ever flag is not a new constructor precondition.
+        let parts = self.input.layout;
         let bytes = plan
             .native_rebuild_bytes(input, recompute)
             .and_then(|bytes| {
@@ -428,6 +473,40 @@ impl DeltaReadContext for Scope {
         )))
     }
 
+    fn before_batch_projection(
+        &self,
+        input: &deltalake_core::arrow::record_batch::RecordBatch,
+        file_id: &str,
+        output: &deltalake_core::arrow::datatypes::SchemaRef,
+    ) -> Result<Option<Box<dyn deltalake_core::delta_datafusion::DeltaBatchProjectionPayment>>>
+    {
+        self.checkpoint()?;
+        let origin = {
+            let tokens = self
+                .tokens
+                .lock()
+                .map_err(|_| self.error("batch token registry poisoned"))?;
+            tokens
+                .iter()
+                .find_map(|token| token.match_input(input, file_id, &self.payment))
+                .ok_or_else(|| self.error("projected input has no original held execution token"))?
+        };
+        let parts = self
+            .input
+            .layout
+            .flat_row_transform_components()
+            .map_err(super::constructor_candidate_refusal)
+            .map_err(|error| DataFusionError::External(Box::new(error)))?;
+        super::range_reader::projection_payment(
+            origin,
+            input.num_rows(),
+            output,
+            parts,
+            self.self_weak.clone(),
+        )
+        .map(Some)
+        .map_err(|error| DataFusionError::External(Box::new(error)))
+    }
     fn deletion_vector_metadata<'a>(
         &'a self,
         _: &'a dyn Session,
@@ -663,12 +742,30 @@ impl FileFactory {
         if !Weak::ptr_eq(&scope.actual, &Arc::downgrade(actual)) {
             return Err(scope.error("Fn4 changed original actual Task Arc"));
         }
+        let width = self.source.schema.file_schema().fields().len();
+        let id = match &self.partition[0] {
+            ScalarValue::Dictionary(_, value) => match value.as_ref() {
+                ScalarValue::Utf8(Some(id)) => id,
+                _ => unreachable!("opener validated exact id"),
+            },
+            _ => unreachable!("opener validated exact dictionary"),
+        };
+        // Native requests outside the helper's reservations: selected Vec,
+        // owned compact ID and this actual iterator Box. Pay before copying.
+        let controls = std::alloc::Layout::array::<usize>(width.max(1))
+            .map_err(|_| scope.error("selected column Layout"))?
+            .size()
+            .checked_add(id.len())
+            .and_then(|n| n.checked_add(std::mem::size_of::<FileRows>()))
+            .ok_or_else(|| scope.error("native file iterator arithmetic"))?;
+        let controls = working
+            .reserve(controls)
+            .map_err(|error| DataFusionError::External(Box::new(error)))?;
         let prepared = scope
             .input
             .ranges()
             .prepare_execution(0, working)
             .map_err(|error| scope.input.ranges().execution_error(error))?;
-        let width = self.source.schema.file_schema().fields().len();
         let mut selected = Vec::with_capacity(width.max(1));
         for field in self.source.schema.file_schema().fields() {
             let found = prepared.schema().columns().iter().position(|column| {
@@ -690,41 +787,64 @@ impl FileFactory {
                 .ok_or_else(|| scope.error("no checked flat physical row carrier"))?;
             selected.push(carrier);
         }
-        let mut rows = prepared
+        let rows = prepared
             .reader(&selected, requested.min(256), checkpoint)
             .map_err(|error| scope.input.ranges().execution_error(error))?;
-        let source = self.source.clone();
-        let id = match &self.partition[0] {
-            ScalarValue::Dictionary(_, value) => match value.as_ref() {
-                ScalarValue::Utf8(Some(id)) => id.clone(),
-                _ => unreachable!("opener validated exact id"),
-            },
-            _ => unreachable!("opener validated exact dictionary"),
-        };
-        Ok(Box::new(std::iter::from_fn(move || match rows.next() {
-            Some(Ok(batch)) => {
-                let scope = &source.scope;
-                Some(
-                    scope
-                        .input
-                        .ranges()
-                        .forward_file_batch(
-                            batch,
-                            source.schema.table_schema().clone(),
-                            &id,
-                            scope.payment.clone(),
-                        )
-                        .map_err(|error| DataFusionError::External(Box::new(error))),
-                )
-            }
-            Some(Err(error)) => Some(Err(source.scope.input.ranges().execution_error(error))),
-            None => {
-                assert!(rows.is_complete(), "actual checked physical EOF");
-                None
-            }
-        })))
+        Ok(Box::new(FileRows {
+            rows,
+            source: self.source.clone(),
+            id: id.clone(),
+            stopped: false,
+            _controls: controls,
+        }))
     }
 }
+struct FileRows {
+    rows: super::range_reader::HeldRangeBatches,
+    source: Arc<CheckedFileSource>,
+    id: String,
+    stopped: bool,
+    // The actual iterator/payload fields drop before this original W receipt.
+    _controls: WorkingLease,
+}
+impl Iterator for FileRows {
+    type Item = Result<deltalake_core::arrow::record_batch::RecordBatch>;
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.stopped {
+            return None;
+        }
+        let result = match self.rows.next() {
+            Some(Ok(batch)) => {
+                let scope = &self.source.scope;
+                scope
+                    .input
+                    .ranges()
+                    .forward_file_batch(
+                        batch,
+                        self.source.schema.table_schema().clone(),
+                        &self.id,
+                        scope.payment.clone(),
+                    )
+                    .map_err(|error| DataFusionError::External(Box::new(error)))
+                    .and_then(|delivery| {
+                        scope.register_token(delivery.token)?;
+                        Ok(delivery.batch)
+                    })
+            }
+            Some(Err(error)) => Err(self.source.scope.input.ranges().execution_error(error)),
+            None => {
+                assert!(self.rows.is_complete(), "actual checked physical EOF");
+                self.stopped = true;
+                return None;
+            }
+        };
+        if result.is_err() {
+            self.stopped = true;
+        }
+        Some(result)
+    }
+}
+
 fn factory_callback(
     factory: FileFactory,
 ) -> impl Fn(usize, ScanCheckpoint, QueryWorkingOwner, &Arc<TaskContext>) -> Result<BlockingBatches>

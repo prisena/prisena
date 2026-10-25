@@ -3,9 +3,10 @@
 This unverified implementation continues the approved local read-only plugin
 goal. It is a test-support whole-file execution route, not a production budget,
 native acceptance, or a completed Delta row plugin. Constructor qualification
-and historical results retain their original source heads. No new Rust
-compilation, allocator qualification or GUI run has occurred for this checkpoint.
-The pull-request record owns execution results and final exact-head review/publication.
+and historical results retain their original source heads. The original unverified checkpoint is now followed by the source-bound results
+below; subsequent projection-receipt source has not run. No allocator or GUI
+qualification is implied. The pull-request record owns execution results and
+final exact-head review/publication.
 
 ## Concrete call tree
 
@@ -91,8 +92,80 @@ Native test-support adds optional url =2.5.8, default features disabled, using
 the already resolved identity. The root lock has not been hand-edited; Root
 must perform the controlled resolver before locked compilation. No upstream
 manifest, archive, compiler/profile/target/flag, production feature or declared
-capability changes. Vendor inventory/exact patch cover only the two new
-metadata-Layout paths. Immutable source verification, narrow rustfmt and diff
+capability changes. Vendor inventory/exact patch cover the native metadata-Layout paths and the
+additive official batch-projection payment handoff. Immutable source verification, narrow rustfmt and diff
 whitespace checks pass. Full source/cohort, independent harness, application
 strict/matrix and applicable actual native checks belong to the eventual fixed
 source record.
+
+## Actual first executions and later projection work
+
+At controlled-lock source `4462ab8e`, native Delta all-targets test-support check
+passes (31.192 s), and SDK source-fence tests pass 11/0/0 (11.089 s). The actual
+four-Host group compiles but is 1/3 RED (106.729 s): three same-Session submissions
+fail UnknownOperation before callback entry. The ordinary compiled manifest
+correctly filters the invented probe. A complete test-only manifest preserves
+that filtering/validation; its first retry `f02d9c72` is again 1/3 RED
+(37.247 s), now CatalogError UnknownFunction before serving. The authored
+underscore name violates the contract's kebab Function grammar. A two-literal
+repair uses `delta.funded-input-probe[.v1]`, with no validator or ordinary
+manifest change. Both real RED binaries/records remain preserved; neither is
+relabelled a passing read test. These are test-only LiveRead callbacks invoking
+ordinary DF Preview/SQL internally, not a newly admitted EngineExecution
+operation/editor or a finished native SQL plugin.
+
+The later source adds a real pre-projection receipt to the official
+`batch_project` prefix. It identifies the live original source batch by its
+compact-dictionary buffer and the same concrete context payment, then pays
+from that batch's original W before the actual kernel/Arrow transformation.
+Newly derived buffers retain the transform receipt and original batch even if
+partition output replaces every physical column. Original Shared SDK stops
+keep their identity; other first causes retain their receipt. The returned
+schema is the official P-covered result schema, and bare schema aliases still
+need their caller's P lifetime. Weak token registries separately hold original-P
+credit for the full retained batch Arc allocation, not merely its two counters.
+Native iterator Box/selected Vec/ID copies also reserve original W first.
+
+New actual-Host test source selects only a partition absent from the file and
+covers ordinary string, NULL, empty string and literal `null`. It retains that
+new output through producer join/final source verification and checks W returns
+only after alias Drop. These new tests and the new hook have not executed.
+Rebuilt/coalesced inputs without a proven original token refuse; arbitrary
+operator/coalescing and multi-file shapes are still qualification work, not
+implicitly admitted by matching a byte total. Fixture budgets and all global
+production/complete-bill gates above remain in force.
+
+At valid-Function source `8c41bcf0`, the four-Host group advances to 3/1
+(10.081 s): the original source/constructor and naked-buffer callbacks run,
+while Preview/SQL stops in the pure metadata component getter. Joined C quoted
+successfully before that call. Its shared error mapper had obscured the stage.
+Source inspection finds the independent DF EquivalenceClass IndexMap family:
+AcrossPartitions can inline ScalarValue (including Decimal128/i128), so its
+alignment16 is rejected by the legacy alignment<=8 IndexMap helper. A strict
+native-only six-part DF route now prices the complete Bucket hash/key/value
+Layout at actual alignment16 and its source capacity/growth history; legacy
+and global guards remain unchanged. Actual Layout/capacity witnesses and the
+caller run remain required. No broader amount is used to force success.
+
+
+At strict native DF-Layout source `976e219c`, the four-Host group advances
+past that pure quote but remains 0/4 RED (112.71 s). The first Preview actually
+fails at physical-plan creation, wrapped by LimitedDistinctAggregation; the
+later three fixtures then refuse their initial constructor quote. Official
+metadata `ReceiverStreamBuilder` captures and installs a dispatcher even when
+it is NoSubscriber. The selected tracing implementation permanently sets its
+process-wide `has_been_set` flag on that installation. Rebuild had incorrectly
+repeated the constructor-only diagnostics-off admission after this work.
+The later source captures its private input Layout before original C and uses
+that same value for rebuild and projection arithmetic. It preserves the actual
+constructor predicate. Query fixtures execute in exact fresh children, with
+initial diagnostics-off and post-metadata history assertions; this isolates
+this finite legacy fixture and does not make a fresh process a product
+requirement. All four real RED rounds and original executables remain owned
+by their original records. No new passing result is inferred from this repair.
+
+Qualification must separately cover multiple Delta Runs/Sessions and earlier
+Parquet/ORC/Avro work in one application. A source-proved current NoSubscriber
+or other tightly controlled native diagnostics route is still required; the
+legacy history guard is unchanged. Production None, logical Required refusals,
+and complete source/allocator/native qualification remain unchanged.

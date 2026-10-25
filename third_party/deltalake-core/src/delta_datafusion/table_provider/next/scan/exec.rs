@@ -867,6 +867,22 @@ struct DeltaScanStream {
 
 impl DeltaScanStream {
     fn batch_project(&mut self, batch: RecordBatch) -> Result<Vec<RecordBatch>> {
+        let payment = match &self.read_context {
+            Some(context) => context.before_batch_projection(
+                &batch,
+                &self.input_file_id_column,
+                &self.schema(),
+            )?,
+            None => None,
+        };
+        let result = self.batch_project_inner(batch);
+        match payment {
+            Some(payment) => payment.complete(result),
+            None => result,
+        }
+    }
+
+    fn batch_project_inner(&mut self, batch: RecordBatch) -> Result<Vec<RecordBatch>> {
         // Clone the metric so the timer guard does not immutably borrow `self`,
         // which would conflict with the `&mut self` calls below.
         let elapsed = self.baseline_metrics.elapsed_compute().clone();

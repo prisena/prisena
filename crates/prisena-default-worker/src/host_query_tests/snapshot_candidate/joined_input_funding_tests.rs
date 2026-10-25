@@ -254,7 +254,29 @@ fn joined_funding_on_the_same_actual_delta_session_job_and_source() {
             probe.profile,
             callback,
         );
-        let hosted = HostedPlugin::start_with_adapter("delta", move |_| adapter);
+        let assembly = crate::adapter::assemble_worker(
+            &native_platform(),
+            adapter,
+            Some(&same_session_probe::MANIFEST),
+        )
+        .unwrap();
+        let declared = assembly
+            .catalog()
+            .operation_catalog()
+            .operations
+            .iter()
+            .find(|operation| operation.operation_key == same_session_probe::OPERATION)
+            .unwrap();
+        assert_eq!(
+            declared.class,
+            prisena_format_plugin_contract::OperationClassV1::LiveRead
+        );
+        let hosted = HostedPlugin::serve(
+            "delta",
+            same_session_probe::MANIFEST.provider_id(),
+            assembly,
+            None,
+        );
         let (session, _) = open_table(&hosted, &root, "same-source-original-open", b"{}").unwrap();
         assert_eq!(source_descriptor_count::<8>(&data), 1);
         let job = hosted

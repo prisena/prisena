@@ -409,3 +409,18 @@ Application dependency/MSRV policy, actual Preview/Query resource binding,
 production finite budgets, fixed-cache bootstrap policy and confined/native row
 acceptance remain gates. Current Delta remains metadata-only; Iceberg and
 remaining P4–P8 work are required.
+
+The row-source implementation additionally prepays the actual official
+`batch_project` prefix through an optional process-only
+`DeltaBatchProjectionPayment`. A checked context binds it to its real input and
+original execution owner, and completion covers newly derived Arrow buffers or
+the original first failure. Legacy absent/default-None context behavior is
+unchanged and gains no funding authority. Native field-only projection receipts,
+capacity/source proof and actual cohort tests remain separate qualification;
+see the [composition record](../../docs/research/delta-row-source-composition-20261025.md).
+
+The same native metadata route separately handles DF55.1 EquivalenceClass's
+inline ScalarValue/alignment16 IndexMap Bucket family with complete hash/key/
+value Layout and source growth capacities. The older alignment<=8 IndexMap and
+global public predicates are unchanged. This pure narrow family needs its own
+actual cohort/Layout witness; success does not qualify a complete P/W caller.
