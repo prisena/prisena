@@ -5,7 +5,7 @@ use super::{
     FixturePayment, checked_evaluation::EvaluationOnly, original_input,
     source_funding::FundedQueryInput,
 };
-use delta_kernel::{DeletionVectorDescriptor, Engine};
+use delta_kernel::Engine;
 use deltalake_core::datafusion::{
     catalog::{Session, TableProvider},
     common::{DataFusionError, Result, ScalarValue, tree_node::TreeNodeRecursion},
@@ -24,6 +24,7 @@ use deltalake_core::delta_datafusion::{
     DeltaFileSource, DeltaFileSourceRequest, DeltaMetadataActivity, DeltaReadContext,
     DeltaScanExec, native_layout,
 };
+use deltalake_core::kernel::DeletionVectorDescriptor;
 use deltalake_core::parquet::file::metadata::ParquetMetaData;
 use deltalake_core::{ObjectMeta, ObjectStore, Path};
 use prisena_plugin_sdk::{
@@ -527,6 +528,7 @@ impl FileSource for CheckedFileSource {
                 return source;
             }
         }
+        let _ = self.scope.error("unsupported frozen file batch size");
         self.refusal.clone()
     }
     fn metrics(&self) -> &ExecutionPlanMetricsSet {
