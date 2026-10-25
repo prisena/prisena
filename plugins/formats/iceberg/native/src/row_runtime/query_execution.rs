@@ -89,6 +89,8 @@ struct Common {
     origin: Arc<DataFusionError>,
     first_scan_funding: ScanFailureSlot,
     working_bytes: usize,
+    #[cfg(feature = "test-support")]
+    projected_probe: std::sync::OnceLock<super::inline_read::ProjectedBatchProbe>,
     _controls: Arc<Controls>,
 }
 impl Common {
@@ -453,7 +455,18 @@ impl QueryScanStream for PerScan {
                     ));
                 }
             };
-            match planned.into_ready_batches(factory_context.expected.clone(), rows) {
+            #[cfg(feature = "test-support")]
+            let read = match common.projected_probe.get() {
+                Some(probe) => planned.probe_projected_batches(
+                    factory_context.expected.clone(),
+                    rows,
+                    probe.clone(),
+                ),
+                None => planned.into_ready_batches(factory_context.expected.clone(), rows),
+            };
+            #[cfg(not(feature = "test-support"))]
+            let read = planned.into_ready_batches(factory_context.expected.clone(), rows);
+            match read {
                 Ok(v) => Ok(v.batches),
                 Err(e) => Err(own_open(
                     OpenCause::Read(e),
@@ -637,6 +650,8 @@ impl CheckedQuery {
             origin,
             first_scan_funding: ScanFailureSlot::new(),
             working_bytes,
+            #[cfg(feature = "test-support")]
+            projected_probe: std::sync::OnceLock::new(),
             _controls: controls,
         });
         let future_common = common.clone();
@@ -666,6 +681,23 @@ impl CheckedQuery {
             validation,
         })
     }
+    /// Explicit source-observation fixture only, prepared before Open. Actual
+    /// source/Task/P/W validation and the official pipeline are unchanged.
+    #[cfg(feature = "test-support")]
+    pub fn new_with_projected_probe(
+        source: &QuerySource,
+        provider: PaidProvider,
+        actual: &Arc<TaskContext>,
+        working_bytes: usize,
+        probe: super::inline_read::ProjectedBatchProbe,
+    ) -> std::result::Result<Self, RangeError> {
+        let query = Self::new(source, provider, actual, working_bytes)?;
+        assert!(
+            query.common.projected_probe.set(probe).is_ok(),
+            "one Query projection probe"
+        );
+        Ok(query)
+    }
     pub fn provider(&self) -> Arc<dyn TableProvider> {
         self.provider.clone()
     }
@@ -694,6 +726,19 @@ impl<F: Future<Output = std::result::Result<(), AdapterFailure>>> Future for Val
 #[cfg(test)]
 pub(crate) fn validation_bytes<F>(_: &F) -> usize {
     size_of::<Validation<F>>()
+}
+/// Trusted guard-observation fixture only. Reuse the exact native typed
+/// future prepayment before Query begins, rather than boxing an unpaid test
+/// wrapper after final validation. This grants no source/Task/W authority.
+#[cfg(feature = "test-support")]
+pub fn prepay_probe_guard<F>(
+    planning: &prisena_plugin_sdk::query_funding::QueryPlanningOwner,
+    future: F,
+) -> std::result::Result<GuardFuture<'static>, FundingError>
+where
+    F: Future<Output = std::result::Result<(), AdapterFailure>> + Send + 'static,
+{
+    prepaid_validation(planning, future)
 }
 pub(crate) fn prepaid_validation<F>(
     planning: &prisena_plugin_sdk::query_funding::QueryPlanningOwner,

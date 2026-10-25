@@ -40,6 +40,14 @@ fn profile() -> LocalLiveReadProfile {
     }
 }
 fn fixture(rows: usize) -> CompleteSource {
+    fixture_regions(
+        rows,
+        Arc::new(StringArray::from_iter_values(std::iter::repeat_n(
+            "east", rows,
+        ))),
+    )
+}
+fn fixture_regions(rows: usize, regions: Arc<StringArray>) -> CompleteSource {
     let schema = Arc::new(Schema::new(vec![
         Field::new("id", DataType::Int64, true)
             .with_metadata([(PARQUET_FIELD_ID_META_KEY.to_owned(), "1".to_owned())].into()),
@@ -50,9 +58,7 @@ fn fixture(rows: usize) -> CompleteSource {
         schema.clone(),
         vec![
             Arc::new(Int64Array::from_iter_values((0..rows).map(|n| n as i64))),
-            Arc::new(StringArray::from_iter_values(std::iter::repeat_n(
-                "east", rows,
-            ))),
+            regions,
         ],
     )
     .unwrap();
@@ -984,8 +990,19 @@ fn ordinary_sql_uses_original_datasource_fn4_count_and_result_schema_owner_throu
         "SELECT region, id FROM data LIMIT 3",
     ] {
         let projected = hosted.claim_function_query(ready_read::QUERY, &session, sql);
-        let (_, _, batches) = decode_frame(&projected.frame);
+        let (_, schema, batches) = decode_frame(&projected.frame);
+        let expected_columns = if sql.contains("region, id") {
+            vec![("region", DataType::Utf8), ("id", DataType::Int64)]
+        } else {
+            vec![("region", DataType::Utf8)]
+        };
+        assert_eq!(schema.fields().len(), expected_columns.len());
+        for (field, (name, datatype)) in schema.fields().iter().zip(expected_columns) {
+            assert_eq!(field.name(), name);
+            assert_eq!(field.data_type(), &datatype);
+        }
         assert_eq!(rows(&batches), 3);
+        let mut ordinal = 0i64;
         for batch in &batches {
             let values = batch
                 .column(0)
@@ -993,6 +1010,17 @@ fn ordinary_sql_uses_original_datasource_fn4_count_and_result_schema_owner_throu
                 .downcast_ref::<StringArray>()
                 .unwrap();
             assert!(values.iter().all(|value| value == Some("east")));
+            if batch.num_columns() == 2 {
+                let ids = batch
+                    .column(1)
+                    .as_any()
+                    .downcast_ref::<Int64Array>()
+                    .unwrap();
+                for value in ids.iter() {
+                    assert_eq!(value, Some(ordinal));
+                    ordinal += 1;
+                }
+            }
         }
     }
     let observations = observed.lock().unwrap();
@@ -1154,4 +1182,354 @@ fn explicit_none_canonical_empty_plan_emits_no_synthetic_rows_and_undeclared_nev
             full(&probe)
         );
     }
+}
+
+#[test]
+fn ordinary_projected_null_empty_values_and_raw_alias_survive_final_source_fence_then_release_inside_original_job()
+ {
+    use datafusion::arrow::array::Array;
+    use datafusion::arrow::buffer::Buffer;
+    use prisena_plugin_iceberg::row_runtime::inline_read::ProjectedBatchProbe;
+    use prisena_plugin_iceberg::row_runtime::query_execution::{CheckedQuery, prepay_probe_guard};
+    use prisena_plugin_sdk::adapter::{GuardFuture, QueryResultOwner, QueryTable, QueryTableGuard};
+    use prisena_plugin_sdk::query_funding::PlanningLease;
+    const WORKING: usize = 64 * 1024 * 1024;
+    fn region(id: usize) -> Option<String> {
+        match id % 4 {
+            0 => None,
+            1 => Some(String::new()),
+            2 => Some(format!("east-{id}")),
+            _ => Some(format!("west-{id}")),
+        }
+    }
+    #[derive(Default)]
+    struct RawAliases {
+        closed: bool,
+        captured: bool,
+        values: Option<Buffer>,
+        offsets: Option<Buffer>,
+        validity: Option<Buffer>,
+    }
+    struct AliasCleanup(Arc<Mutex<RawAliases>>);
+    impl AliasCleanup {
+        fn clear(&self) {
+            let mut aliases = self
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            aliases.closed = true;
+            aliases.values = None;
+            aliases.offsets = None;
+            aliases.validity = None;
+        }
+    }
+    impl Drop for AliasCleanup {
+        fn drop(&mut self) {
+            self.clear();
+        }
+    }
+    struct FixtureGuard {
+        inner: Arc<dyn QueryTableGuard>,
+        validation: Mutex<Option<GuardFuture<'static>>>,
+        cleanup: Option<AliasCleanup>,
+        _payment: PlanningLease,
+    }
+    impl Drop for FixtureGuard {
+        fn drop(&mut self) {
+            // Also close capture on never-polled validation/cancel/unwind. A
+            // late producer callback cannot retain another buffer afterwards.
+            if let Some(cleanup) = &self.cleanup {
+                cleanup.clear();
+            }
+            self.inner.request_stop();
+        }
+    }
+    impl QueryTableGuard for FixtureGuard {
+        fn result_owner(&self) -> Option<Arc<dyn QueryResultOwner>> {
+            self.inner.result_owner()
+        }
+        fn request_stop(&self) {
+            self.inner.request_stop();
+        }
+        fn validate_after_execution(&self) -> GuardFuture<'_> {
+            self.validation
+                .lock()
+                .unwrap()
+                .take()
+                .expect("one fixture final validation")
+        }
+        fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
+            self.inner.explain_failure(code, subject)
+        }
+    }
+    type Observation = (
+        prisena_format_worker_runtime::QueryMemoryAccount,
+        String,
+        std::sync::Weak<dyn QueryResultOwner>,
+        std::sync::Weak<datafusion::execution::TaskContext>,
+    );
+    let fixture = fixture_regions(257, Arc::new(StringArray::from_iter((0..257).map(region))));
+    let aliases = Arc::new(Mutex::new(RawAliases::default()));
+    drop(aliases.lock().unwrap()); // fixture mutex warm before Open
+    let observed_aliases = aliases.clone();
+    let reader_drops = Arc::new(AtomicUsize::new(0));
+    let drop_observation = reader_drops.clone();
+    let on_batch = Arc::new(move |batch: &RecordBatch| {
+        let mut aliases = observed_aliases.lock().unwrap();
+        if aliases.closed || aliases.captured {
+            return;
+        }
+        assert_eq!(
+            batch.num_columns(),
+            1,
+            "actual COUNT(region) source projection"
+        );
+        assert_eq!(batch.schema().field(0).name(), "region");
+        assert_eq!(batch.schema().field(0).data_type(), &DataType::Utf8);
+        let values = batch
+            .column(0)
+            .as_any()
+            .downcast_ref::<StringArray>()
+            .unwrap();
+        assert!(values.iter().any(|value| value.is_none()));
+        assert!(values.iter().any(|value| value == Some("")));
+        assert!(values.iter().flatten().any(|value| !value.is_empty()));
+        // Public typed Buffer borrows only: no to_data(), fresh batch, clone
+        // of values, observer-owned W, or raw-schema escape is introduced.
+        aliases.values = Some(values.values().clone());
+        aliases.offsets = Some(values.offsets().inner().inner().clone());
+        aliases.validity = Some(values.nulls().unwrap().buffer().clone());
+        aliases.captured = true;
+    });
+    let probe = ProjectedBatchProbe {
+        on_batch,
+        reader_drops: reader_drops.clone(),
+    };
+    let enabled = Arc::new(AtomicBool::new(false));
+    let mode = enabled.clone();
+    let fence_seen = Arc::new(AtomicBool::new(false));
+    let final_seen = fence_seen.clone();
+    let accounts: Arc<Mutex<Vec<Observation>>> = Arc::new(Mutex::new(Vec::new()));
+    let account_records = accounts.clone();
+    let validation_aliases = aliases.clone();
+    let query: QueryCallback = Arc::new(move |sessions, id, request| {
+        let observing = mode.load(Ordering::Acquire);
+        let witness = request.query_job.as_ref().unwrap();
+        witness
+            .validate(request.task_context, &request.context)
+            .unwrap();
+        let account = witness.account().clone();
+        let original_job = witness.job_id().to_owned();
+        // Existing finite mechanism fixture only; every native stage still
+        // reserves its source quote on original P / actual Fn4 W.
+        let p = QueryPlanningOwner::admit(request.task_context, 32 * 1024 * 1024).unwrap();
+        let source =
+            QuerySource::new_ordinary(sessions, id, &request, p.clone(), read_limits()).unwrap();
+        let provider = PaidProvider::new_ordinary(&source, &request).unwrap();
+        let query = if observing {
+            CheckedQuery::new_with_projected_probe(
+                &source,
+                provider,
+                request.task_context,
+                WORKING,
+                probe.clone(),
+            )
+            .unwrap()
+        } else {
+            CheckedQuery::new(&source, provider, request.task_context, WORKING).unwrap()
+        };
+        let provider = query.provider();
+        let owner = query.result_owner();
+        account_records.lock().unwrap().push((
+            account.clone(),
+            original_job.clone(),
+            Arc::downgrade(&owner),
+            Arc::downgrade(request.task_context),
+        ));
+        drop(owner);
+        let inner = query.into_guard();
+        let future_inner = inner.clone();
+        let future_aliases = validation_aliases.clone();
+        let future_drops = drop_observation.clone();
+        let future_fence = final_seen.clone();
+        let validation = prepay_probe_guard(&p, async move {
+            // Cleanup exists before the await, preserving the first original
+            // typed failure and dropping aliases even on error/cancel/unwind.
+            let cleanup = observing.then(|| AliasCleanup(future_aliases.clone()));
+            let result = future_inner.validate_after_execution().await;
+            if result.is_ok() && observing {
+                let fence = source.snapshot();
+                assert_eq!((fence.metadata_in_flight, fence.data_in_flight), (0, 0));
+                assert!(!fence.accounting_incomplete);
+                assert!(fence.metadata_delivered > 0 && fence.data_delivered > 0);
+                assert!(
+                    account.belongs_to(&original_job),
+                    "still inside the original live Job"
+                );
+                assert_eq!(future_drops.load(Ordering::Acquire), 0);
+                let mut aliases = future_aliases.lock().unwrap();
+                assert!(aliases.captured);
+                aliases.closed = true;
+                let values = aliases.values.take().unwrap();
+                let offsets = aliases.offsets.take().unwrap();
+                let validity = aliases.validity.take().unwrap();
+                drop(aliases);
+                let before = account.reserved();
+                drop(values);
+                assert_eq!(future_drops.load(Ordering::Acquire), 0);
+                assert_eq!(account.reserved(), before);
+                drop(offsets);
+                assert_eq!(future_drops.load(Ordering::Acquire), 0);
+                assert_eq!(account.reserved(), before);
+                drop(validity); // LAST raw alias, after real source quiescence
+                assert_eq!(future_drops.load(Ordering::Acquire), 1);
+                assert_eq!(
+                    before - account.reserved(),
+                    WORKING as u64,
+                    "only last raw validity Buffer releases original native W"
+                );
+                future_fence.store(true, Ordering::Release);
+            }
+            drop(cleanup);
+            result // original failure remains untouched
+        })
+        .unwrap();
+        let prefix = "iceberg-complete-sha256:";
+        let length = prefix.len() + 64;
+        let fixed = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
+            .extend(std::alloc::Layout::new::<FixtureGuard>())
+            .unwrap()
+            .0
+            .pad_to_align()
+            .size();
+        let payment = p.reserve(2 * length + fixed + 64).unwrap();
+        let held = sessions
+            .owned(id, Some(&request.window_id), "projected-alias-test")
+            .unwrap();
+        let mut revision = String::with_capacity(length);
+        revision.push_str(prefix);
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        for byte in held.revision() {
+            revision.push(HEX[(byte >> 4) as usize] as char);
+            revision.push(HEX[(byte & 15) as usize] as char);
+        }
+        let source_revision = revision.clone();
+        revision.replace_range(prefix.len() - 1..prefix.len(), "-");
+        assert!(prisena_format_plugin_contract::grpc::valid_wire_id(
+            &revision, 160
+        ));
+        let validation = Mutex::new(Some(validation));
+        drop(validation.lock().unwrap()); // exact already-paid fixture mutex
+        Ok(QueryTable {
+            provider,
+            metadata: Vec::new(),
+            source_revision,
+            revision_id: revision,
+            binding_profile_id: "target.iceberg.session.v1",
+            guard: Arc::new(FixtureGuard {
+                inner,
+                validation,
+                cleanup: observing.then(|| AliasCleanup(validation_aliases.clone())),
+                _payment: payment,
+            }),
+        })
+    });
+    let read: ReadCallback = Arc::new(|_, _, _, _| {
+        Err(AdapterFailure::new(
+            "unexpectedLocalRead",
+            "projected-alias-test",
+        ))
+    });
+    let (hosted, capture, admission) = start_ready(read, query);
+    let session = open_ready(&hosted, &fixture);
+    let result = hosted.claim_function_query(
+        ready_read::QUERY,
+        &session,
+        "SELECT region, id FROM data ORDER BY id",
+    );
+    let (_, schema, batches) = decode_frame(&result.frame);
+    assert_eq!(
+        schema
+            .fields()
+            .iter()
+            .map(|field| (field.name().as_str(), field.data_type()))
+            .collect::<Vec<_>>(),
+        vec![("region", &DataType::Utf8), ("id", &DataType::Int64)]
+    );
+    assert_eq!(rows(&batches), 514);
+    let mut ordinal = 0usize;
+    for batch in &batches {
+        let values = batch
+            .column(0)
+            .as_any()
+            .downcast_ref::<StringArray>()
+            .unwrap();
+        let ids = batch
+            .column(1)
+            .as_any()
+            .downcast_ref::<Int64Array>()
+            .unwrap();
+        for row in 0..batch.num_rows() {
+            let id = ordinal / 2; // each actual file contains the same id range
+            assert!(!ids.is_null(row));
+            assert_eq!(ids.value(row), id as i64);
+            let expected = region(id);
+            assert_eq!(values.is_null(row), expected.is_none());
+            if let Some(expected) = expected {
+                assert_eq!(values.value(row), expected);
+            }
+            ordinal += 1;
+        }
+    }
+    assert_eq!(ordinal, 514);
+    enabled.store(true, Ordering::Release);
+    let count = hosted.claim_function_query(
+        ready_read::QUERY,
+        &session,
+        "SELECT COUNT(region) AS present FROM data",
+    );
+    let (_, schema, batches) = decode_frame(&count.frame);
+    assert_eq!(schema.field(0).name(), "present");
+    assert_eq!(schema.field(0).data_type(), &DataType::Int64);
+    assert_eq!(rows(&batches), 1);
+    assert_eq!(
+        batches[0]
+            .column(0)
+            .as_any()
+            .downcast_ref::<Int64Array>()
+            .unwrap()
+            .value(0),
+        384
+    );
+    assert!(
+        fence_seen.load(Ordering::Acquire),
+        "actual post-fence branch ran inside Job"
+    );
+    assert_eq!(reader_drops.load(Ordering::Acquire), 1);
+    assert!(aliases.lock().unwrap().closed);
+    let recorded = accounts.lock().unwrap();
+    assert_eq!(recorded.len(), 2, "both genuine ordinary bindings ran");
+    for (account, job, result_owner, task) in recorded.iter() {
+        assert_eq!(account.reserved(), 0);
+        assert!(!account.belongs_to(job));
+        assert!(result_owner.upgrade().is_none());
+        assert!(task.upgrade().is_none());
+    }
+    drop(recorded);
+    let lease = capture.take_lease().unwrap();
+    let (sent, received) = std::sync::mpsc::sync_channel(1);
+    capture.after_next_release(move || sent.send(()).unwrap());
+    hosted
+        .workbench
+        .release_session_reference(&session, SessionReferenceKind::File)
+        .unwrap();
+    received.recv_timeout(Duration::from_secs(5)).unwrap();
+    drop(lease);
+    assert_eq!(fixture.descriptors(), 0);
+    assert_eq!(
+        admission
+            .retained_headroom(capture.policy().unwrap())
+            .unwrap(),
+        full(&capture)
+    );
 }

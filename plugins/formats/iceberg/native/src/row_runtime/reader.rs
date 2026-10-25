@@ -41,8 +41,18 @@ const FUNDING: [FundingError; 6] = [
 struct ReaderOwner {
     execution: ExecutionSource,
     expected: RegisteredExpected,
+    #[cfg(feature = "test-support")]
+    drop_counter: std::sync::OnceLock<Arc<std::sync::atomic::AtomicUsize>>,
     // This real debit survives the reader, static errors and open failures.
     _payment: PlanningLease,
+}
+#[cfg(feature = "test-support")]
+impl Drop for ReaderOwner {
+    fn drop(&mut self) {
+        if let Some(counter) = self.drop_counter.get() {
+            counter.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        }
+    }
 }
 #[derive(Clone, Copy, Debug)]
 enum StaticReason {
@@ -155,6 +165,8 @@ impl NativeReader {
         let owner = Arc::new(ReaderOwner {
             execution,
             expected,
+            #[cfg(feature = "test-support")]
+            drop_counter: std::sync::OnceLock::new(),
             _payment: payment,
         });
         let profiles = std::array::from_fn(|i| {
@@ -207,6 +219,15 @@ impl NativeReader {
             owner,
             batch_rows: requested_batch_rows.min(PhysicalLimits::default().max_batch_rows),
         }))
+    }
+    /// Only before publication by the explicit observation constructor. This
+    /// is an external fixture atomic, not a Reader/observer/source back-edge.
+    #[cfg(feature = "test-support")]
+    pub(super) fn observe_owner_drop(&self, counter: Arc<std::sync::atomic::AtomicUsize>) {
+        assert!(
+            self.owner.drop_counter.set(counter).is_ok(),
+            "one reader drop probe"
+        );
     }
     fn funding(&self, error: FundingError) -> iceberg::Error {
         let index = funding_index(error);

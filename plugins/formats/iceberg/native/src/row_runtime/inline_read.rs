@@ -25,6 +25,22 @@ use super::schema_escrow::RegisteredExpected;
 #[cfg(feature = "test-support")]
 pub type ProbeStream = ArrowRecordBatchStream;
 
+/// Caller-created before Open, explicit tests only. The callback borrows the
+/// ACTUAL successfully projected/forwarded batch and may clone immutable raw
+/// Buffer aliases. Its storage is trusted fixture setup, not a source grant.
+/// The independent drop atomic is the only part stored in ReaderOwner; no
+/// closure/raw-alias back-edge can make the observed owner cyclic.
+#[cfg(feature = "test-support")]
+#[derive(Clone)]
+pub struct ProjectedBatchProbe {
+    /// Borrows the already-projected native output before its actual SDK send.
+    pub on_batch: Arc<dyn Fn(&RecordBatch) + Send + Sync>,
+    /// Independent fixture atomic; ReaderOwner retains no callback or aliases.
+    pub reader_drops: Arc<std::sync::atomic::AtomicUsize>,
+}
+#[cfg(not(feature = "test-support"))]
+type ProjectedBatchProbe = ();
+
 /// The stream's real physical metrics. This owner introduces no counter and
 /// refers to the same official read stream; it is not another physical plan.
 pub struct ReadBatches {
@@ -112,6 +128,8 @@ struct ReadIterator {
     stream: Option<ArrowRecordBatchStream>,
     _metrics: ScanMetrics,
     failure: Option<FailurePermit>,
+    #[cfg(feature = "test-support")]
+    probe: Option<ProjectedBatchProbe>,
     _payment: PlanningLease,
 }
 impl ReadIterator {
@@ -131,7 +149,13 @@ impl Iterator for ReadIterator {
         }
         let mut context = Context::from_waker(Waker::noop());
         match self.stream.as_mut()?.as_mut().poll_next(&mut context) {
-            Poll::Ready(Some(Ok(batch))) => Some(Ok(batch)),
+            Poll::Ready(Some(Ok(batch))) => {
+                #[cfg(feature = "test-support")]
+                if let Some(probe) = &self.probe {
+                    (probe.on_batch)(&batch);
+                }
+                Some(Ok(batch))
+            }
             Poll::Ready(Some(Err(cause))) => self.fail(Cause::Official(cause)),
             Poll::Ready(None) => {
                 self.stream = None;
@@ -177,6 +201,31 @@ impl PaidPlanned {
     where
         F: FnOnce(ArrowRecordBatchStream) -> ArrowRecordBatchStream,
     {
+        self.into_ready_batches_observing(expected, batch_rows, replace, None)
+    }
+    /// Observe real native projected batches on the actual original Fn4.
+    /// No stock reader, synthetic values, source permissions or W owner added.
+    #[cfg(feature = "test-support")]
+    pub fn probe_projected_batches(
+        self,
+        expected: RegisteredExpected,
+        batch_rows: usize,
+        probe: ProjectedBatchProbe,
+    ) -> Result<ReadBatches, ReadyReadError> {
+        self.into_ready_batches_observing(expected, batch_rows, |stream| stream, Some(probe))
+    }
+    fn into_ready_batches_observing<F>(
+        self,
+        expected: RegisteredExpected,
+        batch_rows: usize,
+        replace: F,
+        probe: Option<ProjectedBatchProbe>,
+    ) -> Result<ReadBatches, ReadyReadError>
+    where
+        F: FnOnce(ArrowRecordBatchStream) -> ArrowRecordBatchStream,
+    {
+        #[cfg(not(feature = "test-support"))]
+        let _ = probe;
         let execution = self.execution().clone();
         if !expected.matches(execution.query_source()) {
             return Err(ReadyReadError::Before(RangeError::Refused(
@@ -202,7 +251,11 @@ impl PaidPlanned {
             Ok(reader) => reader,
             Err(cause) => return Err(ReadyReadError::Owned(failure.own(Cause::Source(cause)))),
         };
-        self.read_ready(reader, failure, payment, replace)
+        #[cfg(feature = "test-support")]
+        if let Some(probe) = &probe {
+            reader.observe_owner_drop(probe.reader_drops.clone());
+        }
+        self.read_ready(reader, failure, payment, replace, probe)
     }
     fn read_ready<F>(
         self,
@@ -210,10 +263,13 @@ impl PaidPlanned {
         failure: FailurePermit,
         payment: PlanningLease,
         replace: F,
+        probe: Option<ProjectedBatchProbe>,
     ) -> Result<ReadBatches, ReadyReadError>
     where
         F: FnOnce(ArrowRecordBatchStream) -> ArrowRecordBatchStream,
     {
+        #[cfg(not(feature = "test-support"))]
+        let _ = probe;
         let result = match self.read_checked(reader) {
             Ok(result) => result,
             Err(cause) => return Err(ReadyReadError::Owned(failure.own(Cause::Official(cause)))),
@@ -224,6 +280,8 @@ impl PaidPlanned {
                 stream: Some(replace(result.stream())),
                 _metrics: metrics.clone(),
                 failure: Some(failure),
+                #[cfg(feature = "test-support")]
+                probe,
                 _payment: payment,
             }),
             metrics,
