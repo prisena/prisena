@@ -673,9 +673,10 @@ The pure typed `funded_source_execution_control_bytes()` exposes that same
 SDK execution-control contribution before any W registration; decoder/alias/
 error payloads remain separate original charges. Exact task forwarding does
 not replace native Session/Job/source checks, and
-no current task, runtime or deadline may enter an Inspection Session. Source
-implementation and focused exact/one-less/queue tests are not yet compiled or
-qualified for either selected Tokio profile.
+no current task, runtime or deadline may enter an Inspection Session. SDK tests pass133 units at `c387b85a` with the standalone Tokio profile and135
+at `a39b1b22` under the actual five-format Worker graph, including its selected
+Tokio `parking_lot` feature. These source-bound tests do not complete native
+source/allocator qualification or either format’s full P/W and row admission.
 [ADR-0198](decisions/0198-fund-current-query-source-planning-and-execution.md)
 owns the boundary; native held-member integration, complete planning/DV admission, alias and
 source fences and native Delta/Iceberg adoption remain later integration.
