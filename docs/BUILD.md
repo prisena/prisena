@@ -26,7 +26,7 @@ metadata code does not invoke the provider. DataFusion 55.1/Arrow 59.3,
 object_store 0.13.2 and credential/ORC/Avro source policies remain pinned.
 
 Controlled resolution from the 693-package a42 lock produced 751 packages:
-717 registry identities, 33 local and 1 Git. The current lock SHA-256 is
+717 registry identities, 33 local and 1 Git. That adoption's lock SHA-256 is
 `2773662fe18c27a290b39abe7ff818d8778d4ba5333048079c39e6cb7ce7c3e1`.
 [ADR-0211](decisions/0211-permit-upstream-delta-allocator-pin-exception.md)
 permits only old alloc-stdlib 0.2.4→exact 0.2.2; the other 659 registry identities
@@ -47,6 +47,36 @@ Earlier #719/#721/#722/#723 artifacts and native results retain their own source
 The [verification record](research/delta-provider-dependency-adoption-verification-20261024.md)
 separates initial/repaired units, automated/core results, the exact new native
 pair/GUI scope and the final review/publication route.
+
+### Iceberg dependency selection — verification in progress
+
+[ADR-0212](decisions/0212-adopt-inventoried-iceberg-core-and-provider.md), accepted
+on 2026-10-25, selects official core 0.10.1 at
+`5b82ab99aeaf50bf4f5b3b776ac9cd6380a5f3e3` and provider 0.12.0 at
+`b641e5ebe9e92967499ae7e440ba10d7797712df` through exact root Git dependencies
+and Git-source patches to their complete inventories. The core retains its
+original sibling property macro. Native uses exact Apache Avro 0.22.0 and
+neutral OCF Complete/native-Deflate; original upstream manifests stay intact.
+
+The reviewed final root lock is 810 records (773 registry, 36 local, 1 Git),
+SHA-256 `604bf1526dd667cf6aa54f5dca11ed0da97e8c7eef3c317c0ca023c46fa690cf`.
+All 718 previous external identities/checksums remain; 56 registry and three
+inventoried path packages are added. Allocator 0.2.2/0.3.0, existing source pins,
+DF 55.1/Arrow-Parquet 59.3/object_store 0.13.2, affected Rust 1.95 minimum and
+tested 1.98.1 remain unchanged. Both staged TMP graphs passed locked/offline
+Darwin metadata; the initial unfiltered offline attempt failed on missing Wasm
+cache and remains a non-pass. Exact source/application checks are recorded in
+[the selection record](research/iceberg-application-dependency-selection-20261025.md).
+
+Shared feature changes include Parquet encryption/ring, OCF Complete,
+reqwest JSON, numeric serde, crypto RNG, Syn3 traits/visit and UUIDv7; Apache
+Avro is new with snappy/zstandard. JSON/IndexMap/Tokio parking_lot and existing
+ArrowAvro codec aggregate lists remain unchanged. The provider enables core's
+empty `default` marker. Metadata does not qualify actual compiler artifacts,
+requested Layout or P/C/W. Source/cohort/artifact, full automated and fresh
+paired native gates remain required. The adapter still reads selected JSON
+only; no manifest/data/delete, Preview/SQL, remote or default-product authority
+is granted by dependency selection.
 
 ## Commands
 

@@ -2094,3 +2094,23 @@ or mark this goal complete while a required native gate remains outstanding.
 - Full Query P/W, nine logical Required families, global Scalar refusal,
   production None/metadata-only and Rows remain separate.
   [Call tree, capacities and first-error ledger](research/delta-direct-constructor-c-source-ledger-20261025.md).
+
+### Iceberg I1/I2 dependency selection — owner policy accepted, verification in progress
+
+- On 2026-10-25 the owner accepted [ADR-0212](decisions/0212-adopt-inventoried-iceberg-core-and-provider.md)
+  and parallel implementation. Exact core 0.10.1/property-macro and provider
+  0.12.0 inventories are now selected by root immutable Git declarations/path
+  patches; original manifests, source inventories, licenses and checked patches
+  remain. Dependency work is independent of the Delta constructor slice.
+- The actual reviewed root lock is 810 records, SHA604bf152…: all 718 old
+  external identities/checksums remain, with 56 registry and three inventorypath
+  additions. DF55.1/Arrow-Parquet59.3/object_store0.13.2, Rust1.95 minimum/tested
+  1.98.1, allocator0.2.2/0.3.0 and prior source pins are unchanged. I1 and I2 TMP
+  metadata pass separately; I2 adds only the provider plus core's empty default
+  marker. Unfiltered offline I1's missing-Wasm-cache failure remains a non-pass.
+- Application compiled artifacts/Complete/backend/Layout/P-C/W, complete checks
+  and fresh paired native compatibility are still required. Production remains
+  JSON-only/None: no manifest/list capture, active data/deletes, Preview/SQL,
+  remote/catalog/Generate or default-product promotion. Full P5/P6/P7/P8 and
+  remaining Delta work are not completed by selecting dependencies.
+  [Exact graph, feature and verification record](research/iceberg-application-dependency-selection-20261025.md).

@@ -35,6 +35,14 @@ interfaces are still experimental.
   status are recorded in the [range proof](docs/research/delta-held-range-reader-proof-20261025.md);
   production remains None/metadata-only without complete P/W or Rows admission.
 
+- Select the owner-approved inventoried official Iceberg core/provider through
+  exact root Git identities and source patches (ADR-0212), retaining all previous
+  external identities and adding 56 registry plus three path packages. Current
+  Rust/engine/source pins stay unchanged. Dependency metadata is verified;
+  application compile/Layout/P-C/W, complete checks and native acceptance remain
+  pending. Iceberg still reads selected JSON only; no row/source/default-product
+  capability is added. [Selection record](docs/research/iceberg-application-dependency-selection-20261025.md).
+
 - Preserve bounded native sandbox tokens containing spaces or Unicode path
   bytes. The private validator keeps its nonempty/2,048-byte/NUL limits and
   passes the issued token unchanged to native consumption; source/output

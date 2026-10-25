@@ -44,6 +44,9 @@ debug = 1
 datafusion = "55.1.0"
 # ADR-0209/0211: exact inventoried provider selection; metadata capabilities remain unchanged.
 deltalake-core = { version = "=1.1.2", default-features = false, features = ["datafusion", "rustls"] }
+# ADR-0212: exact official Iceberg source identities and inventoried patches.
+iceberg = { git = "https://github.com/apache/iceberg-rust", rev = "5b82ab99aeaf50bf4f5b3b776ac9cd6380a5f3e3", default-features = false }
+iceberg-datafusion = { git = "https://github.com/apache/datafusion-iceberg", rev = "b641e5ebe9e92967499ae7e440ba10d7797712df", default-features = false }
 # The S3 transport is a feature of the crate that reads remote sources
 # (`prisena-plugin-sdk/remote` enables `aws`), not of every user.
 object_store = { version = "=0.13.2", default-features = false }
@@ -73,3 +76,10 @@ arrow-avro = { path = "third_party/arrow-avro" }
 
 # ADR-0209: complete published snapshot and exact inventoried patch; no row admission.
 deltalake-core = { path = "third_party/deltalake-core" }
+
+# ADR-0212 preserves original manifests/macros/licenses and complete source inventories.
+[patch."https://github.com/apache/iceberg-rust"]
+iceberg = { path = "third_party/iceberg-rust/crates/iceberg" }
+
+[patch."https://github.com/apache/datafusion-iceberg"]
+iceberg-datafusion = { path = "third_party/datafusion-iceberg/crates/datafusion" }

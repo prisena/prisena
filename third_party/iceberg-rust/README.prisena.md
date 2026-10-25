@@ -5,16 +5,34 @@ This is a complete source snapshot of official `apache/iceberg-rust` at
 [the inventoried official provider](../datafusion-iceberg/README.prisena.md)
 0.12.0 at `b641e5ebe9e92967499ae7e440ba10d7797712df`.
 
-**Independent source verification, 2026-10-24.** The expanded locked/offline
+## Current application dependency selection
+
+[ADR-0212](../../docs/decisions/0212-adopt-inventoried-iceberg-core-and-provider.md)
+was accepted by the owner on 2026-10-25. Root exact Git dependencies now select
+these same complete inventories through matching Git-source path patches.
+Core retains its original property macro; original upstream manifests, archives,
+licenses, modes, symlinks and checked patches remain unchanged. The root lock
+adds 56 registry and three inventorypath identities while retaining every prior
+external identity; [BUILD](../../docs/BUILD.md) owns the exact graph and gates.
+
+This is dependency selection in progress, not compiled application admission.
+The independent checks keep their own original lock/feature/artifact results.
+New application source/cohort/Complete/Layout/P-C/W and native acceptance remain
+required; actual production Iceberg still reads selected JSON only. The source
+mechanism and finite fixture boundaries below remain unchanged. The
+[selection record](../../docs/research/iceberg-application-dependency-selection-20261025.md)
+keeps actual dependency metadata and later validation separate.
+
+**Historical independent source verification, 2026-10-24.** The expanded locked/offline
 `checks/` library suite passes 40 null-mode tests and 41 native-deflate tests
 (zero ignored), including the original 22 unchanged tests. Both modes pass
 all-target Clippy with `-D warnings` on Rust 1.98.1. Actual host-filtered Cargo
 metadata and same-round compiler artifacts select the exact inventoried local
 sources and the 46 unchanged application engine units. The Complete gate
 accepts 54 actual null-mode dependency artifacts and 60 native-mode artifacts.
-This is selected only by the independent `checks/` workspace. The application's
-manifest, lock, Rust floor, Worker selection, capabilities and default Parquet
-product are unchanged. These finite fixture proofs grant no native admission.
+That excluded verification selected only the independent `checks/` workspace
+and left the application graph unchanged. Its finite fixture proofs grant no
+native admission; current dependency selection is recorded above.
 
 The upstream workspace is retained in full: the core inherits its workspace
 manifest and depends on the sibling property macro. Every original manifest,
@@ -221,8 +239,8 @@ checks the exact direct paths/features/reader patch, and preserves all 46
 application engine identities. Actual Cargo metadata/compiler events also
 prove their compiled unit features match the previously verified 22-test
 source slice. Upstream manifests/locks and the application graph remain
-original. The source floor stays Rust 1.95; root adoption still requires its
-own dependency-policy decision.
+original. The source floor stays Rust 1.95. ADR-0212 now owns root dependency
+selection; actual application constructor/artifact/native gates remain separate.
 
 The Complete source/artifact gate admits this one exact accepting manifest;
 its direct Header preflight JSON and OCF dependency must select the same exact
