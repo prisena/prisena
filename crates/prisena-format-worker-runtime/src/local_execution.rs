@@ -4,8 +4,9 @@
 //! opt in explicitly with a compiled profile; the default is no local account.
 
 use crate::reservation_book::{ReservationBook, ReservationError};
+use std::any::Any;
 use std::num::{NonZeroU32, NonZeroU64};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -154,6 +155,7 @@ impl LocalExecutionOwner {
         })?;
         Ok(LocalExecutionHandle {
             account: Arc::clone(&self.account),
+            unwind_escrow: Weak::new(),
         })
     }
 
@@ -200,9 +202,96 @@ impl Drop for LocalExecutionOwner {
 #[derive(Clone)]
 pub struct LocalExecutionHandle {
     account: Arc<Account>,
+    // Weak is essential: payment -> pool -> handle must not retain its escrow.
+    unwind_escrow: Weak<UnwindEscrow>,
+}
+
+struct UnwindEscrowState {
+    closed: bool,
+    owner: Option<Arc<dyn Any + Send + Sync>>,
+}
+
+/// Owned only by the actual blocking execution outcome, never by Account.
+/// Its control allocation is framework setup, not a proved native P/W total.
+pub(crate) struct UnwindEscrow {
+    state: Mutex<UnwindEscrowState>,
+    account: Weak<Account>,
+}
+
+impl UnwindEscrow {
+    /// Called after the outcome/panic payload is dropped, outside runtime locks.
+    pub(crate) fn close(&self) {
+        let (owner, poisoned) = {
+            let (mut state, poisoned) = match self.state.lock() {
+                Ok(state) => (state, false),
+                Err(poisoned) => (poisoned.into_inner(), true),
+            };
+            state.closed = true;
+            (state.owner.take(), poisoned)
+        };
+        if poisoned && let Some(account) = self.account.upgrade() {
+            let _ = account.update::<()>(|_| Err(LocalExecutionError::Invariant));
+        }
+        // A payment can drop its pool/handle; no escrow/account/state lock here.
+        drop(owner);
+    }
 }
 
 impl LocalExecutionHandle {
+    /// Runtime-only installation before this handle enters AdapterJob.
+    pub(crate) fn prepare_unwind_escrow(&mut self) -> Arc<UnwindEscrow> {
+        let escrow = Arc::new(UnwindEscrow {
+            state: Mutex::new(UnwindEscrowState {
+                closed: false,
+                owner: None,
+            }),
+            account: Arc::downgrade(&self.account),
+        });
+        self.unwind_escrow = Arc::downgrade(&escrow);
+        escrow
+    }
+
+    /// Retain one ALREADY funded original payment before fallible source work.
+    /// Installation clones no payload, creates no credit and allocates no Arc.
+    /// Pass the same original payment, never Scope/control/Job or this escrow.
+    /// Raw schema/buffer aliases still need the producing caller's ownership.
+    pub fn retain_unwind_payment<T: Any + Send + Sync>(
+        &self,
+        owner: Arc<T>,
+    ) -> Result<(), LocalExecutionError> {
+        self.account.update(|state| {
+            if state.phase == Phase::Open {
+                Ok(())
+            } else {
+                Err(LocalExecutionError::Invariant)
+            }
+        })?;
+        let Some(escrow) = self.unwind_escrow.upgrade() else {
+            self.poison();
+            return Err(LocalExecutionError::Invariant);
+        };
+        let mut state = match escrow.state.lock() {
+            Ok(state) => state,
+            Err(poisoned) => {
+                drop(poisoned);
+                self.poison();
+                return Err(LocalExecutionError::Invariant);
+            }
+        };
+        if state.closed {
+            drop(state);
+            self.poison();
+            return Err(LocalExecutionError::Invariant);
+        }
+        if state.owner.is_some() {
+            // Keep the first original owner. Drop this argument after the lock.
+            drop(state);
+            return Err(LocalExecutionError::Capacity);
+        }
+        state.owner = Some(owner);
+        Ok(())
+    }
+
     pub fn profile(&self) -> LocalExecutionResourceProfile {
         self.account.profile
     }

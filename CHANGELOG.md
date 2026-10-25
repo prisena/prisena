@@ -5,6 +5,19 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Retain one already-funded original local payment through original panic or
+  discarded-outcome cleanup, releasing payload before payment outside runtime
+  locks. Weak links avoid a payment/pool/account cycle. Actual runtime 3 and
+  Host 3 tests/five Jobs plus parent 36/selected strict pass; ordinary moved
+  result aliases still need their own owner. All ten application gates pass;
+  both disk-guard interruptions are retained. The clean 122ef pair passes
+  confined 7/1/2 and separate in-process conformance 1, scoped five-format Query/
+  metadata and Parquet Generate/cancel compatibility, retained Runs, five live
+  Worker source-FD0 and normal Quit. Host retains one generation-parent DIR until
+  Quit. New control/handle/backend Layout remains unqualified;
+  production stays None without complete P/W or Rows authority.
+  [Proof](docs/research/local-unwind-payment-proof-20261025.md).
+
 - Add a test-support bridge from a real strict Delta Open to a genuine reconciled
   NoDV/NoStats provider in the original central logical pipeline. Keep the
   legitimate File live for positive work and independently verify real

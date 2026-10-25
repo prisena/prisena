@@ -3170,6 +3170,29 @@ returns. Leaks, faults or stale mutation fence the epoch with truthful counts;
 an empty unlaunched credential exit can close directly. Timeout/background
 shutdown does not substitute for actual queued/running work cleanup.
 
+The actual blocking outcome owns one optional unwind-payment slot. A local
+callback may call `LocalExecutionHandle::retain_unwind_payment(original_arc)`
+with its already-funded original payment before fallible source work; this
+creates no credit and copies no payload. The outcome holds the slot strongly,
+the handle references it weakly, and the slot references Account weakly, avoiding
+a strong payment→pool→handle→slot→payment cycle. Duplicate installation returns
+Capacity and preserves the first owner; closed/late installation is an invariant
+fault that fences the epoch. Payload/payment release happens outside slot,
+account and runtime-state locks; pass no Job/control/Scope back-reference.
+
+For local unwind, the outcome retains the exact original `Any` panic payload,
+drops it first, then closes the slot and releases the same original payment.
+Discarded/abandoned outcomes also drop their contained payload/result before that
+payment. An ordinary `AdapterResult` or failure moved out of the outcome closes
+the slot immediately: escaped schema/buffer/error aliases still need their own
+original payment owner. This mechanism does not automatically fund arbitrary
+ordinary results or arbitrary panic destructors. Open/LiveRead have no execution
+timeout; the real Tokio timeout/discard unit probe is framework evidence only.
+The new slot/control/handle/backend Layout remains unqualified for native P/W
+admission. The clean 122ef scoped native run checks existing Query/metadata/
+Parquet Generate callers, retained Runs and normal Quit; production None hooks
+do not exercise the new installer. [Source and actual probes](research/local-unwind-payment-proof-20261025.md).
+
 The producer still owns nonblocking stop-on-Drop before source activity, stop on
 failure/cancel/unwind, actual producer drain and final Required source validation
 before success. Original covered Session, P/W/control/Arrow/error credit must

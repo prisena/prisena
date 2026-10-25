@@ -14,7 +14,9 @@ use deltalake_core::kernel::{
     Snapshot,
 };
 use deltalake_core::{DeltaResult, DeltaTableError};
-use prisena_format_worker_runtime::{AdapterFailure, JobExecutionContext};
+use prisena_format_worker_runtime::{
+    AdapterFailure, AdapterJob, JobExecutionContext, LocalExecutionError, LocalExecutionHandle,
+};
 use prisena_plugin_sdk::adapter::{DefaultFormatAdapter, LocalLiveReadContext};
 use prisena_plugin_sdk::local_table::query_reads::{QueryReadLimits, QueryTableReads};
 use prisena_plugin_sdk::query_funding::{FundingError, PlanningLease, QueryPlanningOwner};
@@ -106,6 +108,7 @@ impl fmt::Debug for FixturePayment {
 pub enum FixtureError {
     Profile(&'static str),
     Funding(FundingError),
+    Escrow(LocalExecutionError),
     Paid {
         cause: DeltaTableError,
         payment: Arc<FixturePayment>,
@@ -116,6 +119,7 @@ impl fmt::Display for FixtureError {
         match self {
             Self::Profile(s) => write!(f, "fixture profile: {s}"),
             Self::Funding(e) => fmt::Display::fmt(e, f),
+            Self::Escrow(e) => write!(f, "fixture escrow: {e:?}"),
             Self::Paid { cause, .. } => fmt::Display::fmt(cause, f),
         }
     }
@@ -271,6 +275,38 @@ impl HeldFixtureOpen {
         planning: QueryPlanningOwner,
         job: JobExecutionContext,
     ) -> Result<HeldFixtureProvider, FixtureError> {
+        self.reconciled_no_stats_impl(actual, planning, job, None)
+    }
+    /// Explicit mechanism probe: keep the SAME original payment through the
+    /// actual Job's outcome/panic cleanup. The old fixture entry remains unchanged.
+    /// Caller supplies the current callback's AdapterJob, never another account.
+    pub fn reconciled_no_stats_with_unwind_payment(
+        &self,
+        actual: &LocalLiveReadContext<'_>,
+        planning: QueryPlanningOwner,
+        job: JobExecutionContext,
+        current: &AdapterJob,
+    ) -> Result<HeldFixtureProvider, FixtureError> {
+        let account = current
+            .local_execution
+            .as_ref()
+            .ok_or(FixtureError::Profile("current local Job account required"))?;
+        if !account.belongs_to(
+            &current.job_id,
+            &current.worker_group_id,
+            &current.process_epoch,
+        ) {
+            return Err(FixtureError::Profile("different local Job account"));
+        }
+        self.reconciled_no_stats_impl(actual, planning, job, Some(account))
+    }
+    fn reconciled_no_stats_impl(
+        &self,
+        actual: &LocalLiveReadContext<'_>,
+        planning: QueryPlanningOwner,
+        job: JobExecutionContext,
+        unwind_payment: Option<&LocalExecutionHandle>,
+    ) -> Result<HeldFixtureProvider, FixtureError> {
         planning
             .validate_resource_context(actual.task_context)
             .map_err(FixtureError::Funding)?;
@@ -303,6 +339,12 @@ impl HeldFixtureOpen {
             _constructor: constructor,
             _planning: planning.clone(),
         });
+        if let Some(account) = unwind_payment {
+            // C and this exact Arc precede QueryTableReads and every typed copy.
+            account
+                .retain_unwind_payment(payment.clone())
+                .map_err(FixtureError::Escrow)?;
+        }
         let reads = QueryTableReads::new(
             &self.session.source,
             planning,
