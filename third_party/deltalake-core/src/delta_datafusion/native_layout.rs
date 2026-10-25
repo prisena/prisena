@@ -1114,3 +1114,231 @@ impl ReconciledInputLayout {
 pub fn preview_sibling_control_components() -> R<[usize; 2]> {
     datafusion_layout::preview_sibling_controls()
 }
+
+/// Logical Scalar payload extents and the selected constants-Vec allocation
+/// capacities. Pure type reflection does not qualify allocator/backend behavior
+/// or relax the older global <=8 profile.
+#[derive(Clone, Copy, Debug)]
+pub struct DirectConstructorScalarLayouts {
+    /// Logical Metadata/Format/row/constants/partition element extents. In
+    /// particular logical constants=5 is NOT an allocation-capacity witness.
+    pub vectors: [Layout; 5],
+    /// Result/GenericShunt collect has lower hint0: constants grow cap4->cap8.
+    /// Both requested bodies can coexist during reallocation.
+    pub constants_vec_requests: [Layout; 2],
+    /// Canonical map entries, which also contain alignment16 Scalars.
+    pub pairs: Layout,
+}
+/// Pure type reflection, not allocator/backend/source admission.
+pub fn direct_constructor_scalar_layouts(map_entries: usize) -> R<DirectConstructorScalarLayouts> {
+    if map_entries > 1024 {
+        return Err(NativeLayoutError::Profile);
+    }
+    // Selected RawVec MIN_NON_ZERO_CAP is4 for these nonzero <=1024B elements.
+    if size_of::<Scalar>() == 0 || size_of::<Scalar>() > 1024 {
+        return Err(NativeLayoutError::Platform);
+    }
+    let array = |n| Layout::array::<Scalar>(n).map_err(|_| NativeLayoutError::Arithmetic);
+    Ok(DirectConstructorScalarLayouts {
+        vectors: [array(8)?, array(2)?, array(6)?, array(5)?, array(1)?],
+        constants_vec_requests: [array(4)?, array(8)?],
+        pairs: Layout::array::<(Scalar, Scalar)>(map_entries)
+            .map_err(|_| NativeLayoutError::Arithmetic)?,
+    })
+}
+/// Exact selected Worker diagnostics precondition. No dispatcher is installed,
+/// no logger/filter is changed and no current-dispatcher TLS cache is created.
+/// The source-bound Worker call graph separately excludes setters during C.
+pub fn direct_constructor_diagnostics_off() -> bool {
+    !tracing::dispatcher::has_been_set()
+        && tracing::level_filters::LevelFilter::current()
+            == tracing::level_filters::LevelFilter::OFF
+        && tracing::log::max_level() == tracing::log::LevelFilter::Off
+}
+/// The direct legacy constructor additions, under the private caller's original
+/// one V0 commit, one Add, flat5/empty-field-metadata/empty-configuration profile.
+/// These are candidate source parts: actual allocator/target qualification is
+/// independent and must precede use outside the test-support fixture.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DirectConstructorAdditions {
+    /// Independent fileConstantValues Vec<Scalar>: cap4 and cap8 requested bodies.
+    pub constants_scalar_vector: usize,
+    /// create_many separately collects all six borrowed canonical StructFields.
+    pub seed_field_references: usize,
+    /// Two nested StructBuilder::finish Vec<ArrayRef>, each exactly five children.
+    pub nested_array_references: usize,
+    /// Two MapBuilder::finish_helper calls allocate fresh entry Arc<Field>.
+    pub map_finish_field_arcs: usize,
+    /// Per map: cloned key/value/entry names, then a separate entry Field name.
+    pub map_finish_name_strings: usize,
+    /// Each map's StructArray::from creates a fresh two-FieldRef Arc slice.
+    pub map_finish_fields_slices: usize,
+    /// Each map's tuple Vec plus unzip FieldRef/ArrayRef Vec bodies.
+    pub map_finish_vectors: usize,
+    /// Borrowed row-slice Vec alive with scalar rows and Arrow builders.
+    pub row_value_references: usize,
+    /// Metadata partition-name Vec copies outside the existing Scalar term.
+    pub metadata_partition_vectors: usize,
+    /// All original/cloned recipe Vec, ParsedLogPath string and URL work.
+    /// Replaces, rather than supplements, the old partial `recipe` component.
+    pub recipe_and_url: usize,
+    /// One serde stream scratch shared by shallow ignored-value/identifier work.
+    pub tags_presence_scratch: usize,
+    /// User logical Arrow conversion and the second physical schema.
+    pub provider_schema: usize,
+    /// Actual official provider ArcInner; excludes all scan/plan/stream controls.
+    pub provider_arc: usize,
+}
+impl ReconciledInputLayout {
+    /// No Snapshot, provider, engine, source read or subscriber is constructed.
+    /// Fixed schema caches used by constructor_components must be inventoried
+    /// separately under ADR-0209; fresh user-derived work remains payable.
+    pub fn direct_constructor_additions(
+        self,
+        canonical_root_bytes: usize,
+        log_bytes: usize,
+    ) -> R<DirectConstructorAdditions> {
+        self.validate()?;
+        if self.active_adds != 1
+            || self.recipe_members != 1
+            || self.partition_columns > 1
+            || canonical_root_bytes > 4096
+            || canonical_root_bytes == 0
+            || log_bytes > 32768
+            || self.field_name_bytes > mul(64, self.fields)?
+        {
+            return Err(NativeLayoutError::Profile);
+        }
+        // These selected types are independent of Scalar's wider alignment.
+        // Existing IndexMap<String,StructField> arithmetic still requires <=8.
+        if align_of::<StructField>() > 8
+            || align_of::<ArrayData>() > 8
+            || align_of::<Scalar>() != 16
+            || align_of::<(Scalar, Scalar)>() != 16
+        {
+            return Err(NativeLayoutError::Platform);
+        }
+        let scalar_layouts = direct_constructor_scalar_layouts(self.map_entries)?;
+        // reconciled::scan_value collects five Result<Scalar>s. GenericShunt
+        // exposes lower hint0; selected Vec grows4->8 at the fifth value.
+        // Sum old+new requests explicitly, never borrow map-pair or other slack.
+        let constants_scalar_vector = sum([
+            scalar_layouts.constants_vec_requests[0].size(),
+            scalar_layouts.constants_vec_requests[1].size(),
+        ])?;
+        // ArrowHandler::create_many schema.fields().collect(): six canonical
+        // fields, separate from the one Vec<&[Scalar]> over admitted rows.
+        let seed_field_references = Layout::array::<&StructField>(6)
+            .map_err(|_| NativeLayoutError::Arithmetic)?
+            .size();
+        // Arrow59.3 StructBuilder::finish (struct_builder.rs:245) separately
+        // collects both five-child nested structs: deletionVector and
+        // fileConstantValues. slice::IterMut + Map is TrustedLen; selected
+        // Vec::from_iter uses with_capacity(5), one exact body per struct.
+        // These ArrayRef Vecs are not builder-pointer Vecs or ArrayData Vecs.
+        // Old11*16 remains the 9String+2Map offsets take()/push(0) reset bodies.
+        let nested_array_references = mul(
+            2,
+            Layout::array::<ArrayRef>(5)
+                .map_err(|_| NativeLayoutError::Arithmetic)?
+                .size(),
+        )?;
+        // The fixed canonical seed has exactly two maps (partitionValues/tags).
+        // make_builder clones key/value/key_value; finish_helper separately
+        // clones key_value into its new Field and creates a new Fields slice.
+        // Initial canonical Arrow conversion remains paid by old seed_controls;
+        // these are its additional two Field Arcs (22+2 total), not Array Arcs.
+        let map_finish_field_arcs = mul(2, arc_bytes::<arrow::datatypes::Field>()?)?;
+        let map_finish_name_strings = mul(2, "key".len() + "value".len() + 2 * "key_value".len())?;
+        let map_finish_fields_slices = mul(2, slice_arc_bytes::<arrow::datatypes::FieldRef>(2)?)?;
+        // finish_helper vec![(FieldRef,ArrayRef);2] is exact. Tuple unzip
+        // builds independent Vecs; use selected geometric request envelopes,
+        // including old/new coexistence, not unexplained old11*16 storage.
+        let map_finish_vectors = mul(
+            2,
+            sum([
+                Layout::array::<(arrow::datatypes::FieldRef, ArrayRef)>(2)
+                    .map_err(|_| NativeLayoutError::Arithmetic)?
+                    .size(),
+                vec_peak::<arrow::datatypes::FieldRef>(0, 2)?,
+                vec_peak::<ArrayRef>(0, 2)?,
+            ])?,
+        )?;
+        let row_value_references = Layout::array::<&[Scalar]>(1)
+            .map_err(|_| NativeLayoutError::Arithmetic)?
+            .size();
+        let metadata_partition_vectors = mul(
+            4,
+            Layout::array::<String>(self.partition_columns)
+                .map_err(|_| NativeLayoutError::Arithmetic)?
+                .size(),
+        )?;
+        // Each input byte expands to at most three percent-encoded bytes.
+        // file:/// plus a possible trailing slash gives an eight-byte envelope.
+        let root = add(mul(3, canonical_root_bytes)?, 8)?;
+        let log_root = add(root, "_delta_log/".len())?;
+        let member = add(root, "_delta_log/00000000000000000000.json".len())?;
+        let urls = sum([
+            // Literal file:/// parse, one cloned/root-mutated URL; one decode
+            // scratch and stripped object_store Path owned String. No FS calls.
+            "file:///".len(),
+            vec_peak::<u8>("file:///".len(), root)?,
+            vec_peak::<u8>(0, root)?,
+            canonical_root_bytes,
+            // Three Url::join parser serializations: original member, original
+            // log root, and core root/recipe comparison. Their source growth
+            // upper includes every requested realloc and old/new coexistence.
+            vec_peak::<u8>("_delta_log/00000000000000000000.json".len(), member)?,
+            mul(2, vec_peak::<u8>("_delta_log/".len(), log_root)?)?,
+            // Five member URL clones: original latest duplicate, two listed
+            // clones and two per-member reparse FileMeta clones.
+            mul(5, member)?,
+            log_root,
+            // TableConfiguration plus MaterializedFiles::identity root clones.
+            mul(2, root)?,
+        ])?;
+        let recipe = sum([
+            // Original and core-cloned one-member Vec; latest is inline in the
+            // already-quoted LogSegment/Snapshot controls, not another Vec.
+            mul(
+                2,
+                Layout::array::<delta_kernel::path::ParsedLogPath>(1)
+                    .map_err(|_| NativeLayoutError::Arithmetic)?
+                    .size(),
+            )?,
+            // Six owned filename+extension sets across the initial parse,
+            // original duplicate, two listed clones and two reparse results.
+            mul(6, "00000000000000000000.json".len() + "json".len())?,
+            // Each of the three actual parses collects one suffix &str.
+            mul(3, vec_peak::<&str>(0, 1)?)?,
+            urls,
+        ])?;
+        let f = self.fields;
+        let provider_schema = sum([
+            // Kernel try_collect<Vec<Field>>, Fields conversion pointer work,
+            // and physical_arrow_schema's separate collect_vec<FieldRef>.
+            vec_peak::<arrow::datatypes::Field>(0, f)?,
+            mul(2, vec_peak::<arrow::datatypes::FieldRef>(0, f)?)?,
+            mul(f, arc_bytes::<arrow::datatypes::Field>()?)?,
+            mul(2, slice_arc_bytes::<arrow::datatypes::FieldRef>(f)?)?,
+            self.field_name_bytes,
+            arc_bytes::<arrow::datatypes::Schema>()?,
+        ])?;
+        let next = crate::delta_datafusion::table_provider::next::native_control_layouts();
+        Ok(DirectConstructorAdditions {
+            constants_scalar_vector,
+            seed_field_references,
+            nested_array_references,
+            map_finish_field_arcs,
+            map_finish_name_strings,
+            map_finish_fields_slices,
+            map_finish_vectors,
+            row_value_references,
+            metadata_partition_vectors,
+            recipe_and_url: recipe,
+            tags_presence_scratch: vec_peak::<u8>(0, log_bytes)?,
+            provider_schema,
+            provider_arc: arc_layout(next[0])?,
+        })
+    }
+}

@@ -54,6 +54,7 @@ fn note(pointer: *mut u8, layout: Layout) {
     if pointer.is_null() {
         return;
     }
+    note_family(layout);
     let _ = ENABLED.try_with(|enabled| {
         if enabled.get() {
             let _ = LOG.try_with(|log| {
@@ -144,4 +145,118 @@ pub(super) fn watched_freed() -> [bool; 2] {
 }
 pub(super) fn clear_watch() {
     WATCH.with(|v| v.set([0; 2]));
+}
+
+// Fixed observer storage for high-cardinality real source tests. This is the
+// SAME existing allocator, not another allocator/pool or native authority.
+const MAX_LAYOUT_FAMILIES: usize = 512;
+#[derive(Clone, Copy, Debug)]
+pub(super) struct LayoutFamily {
+    pub size: usize,
+    pub align: usize,
+    pub count: usize,
+}
+#[derive(Clone, Debug)]
+pub(super) struct FamilyTrace {
+    pub families: [LayoutFamily; MAX_LAYOUT_FAMILIES],
+    pub family_count: usize,
+    pub requests: usize,
+    pub requested_bytes: usize,
+    pub overflow: bool,
+}
+impl FamilyTrace {
+    const fn empty() -> Self {
+        Self {
+            families: [LayoutFamily {
+                size: 0,
+                align: 0,
+                count: 0,
+            }; MAX_LAYOUT_FAMILIES],
+            family_count: 0,
+            requests: 0,
+            requested_bytes: 0,
+            overflow: false,
+        }
+    }
+    fn note(&mut self, layout: Layout) {
+        let Some(requests) = self.requests.checked_add(1) else {
+            self.overflow = true;
+            return;
+        };
+        let Some(bytes) = self.requested_bytes.checked_add(layout.size()) else {
+            self.overflow = true;
+            return;
+        };
+        self.requests = requests;
+        self.requested_bytes = bytes;
+        if let Some(f) = self.families[..self.family_count]
+            .iter_mut()
+            .find(|f| f.size == layout.size() && f.align == layout.align())
+        {
+            if let Some(n) = f.count.checked_add(1) {
+                f.count = n
+            } else {
+                self.overflow = true
+            }
+        } else if self.family_count < MAX_LAYOUT_FAMILIES {
+            self.families[self.family_count] = LayoutFamily {
+                size: layout.size(),
+                align: layout.align(),
+                count: 1,
+            };
+            self.family_count += 1;
+        } else {
+            self.overflow = true;
+        }
+    }
+    pub(super) fn matching(&self, layout: Layout) -> usize {
+        self.families[..self.family_count]
+            .iter()
+            .find(|f| f.size == layout.size() && f.align == layout.align())
+            .map_or(0, |f| f.count)
+    }
+}
+thread_local! {
+    static FAMILY_ENABLED:Cell<bool>=const { Cell::new(false) };
+    static FAMILY_LOG:RefCell<FamilyTrace>=const { RefCell::new(FamilyTrace::empty()) };
+    static FAMILY_FAULT:Cell<bool>=const { Cell::new(false) };
+}
+fn note_family(layout: Layout) {
+    let _ = FAMILY_ENABLED.try_with(|enabled| {
+        if !enabled.get() {
+            return;
+        }
+        let logged = FAMILY_LOG.try_with(|log| {
+            if let Ok(mut log) = log.try_borrow_mut() {
+                log.note(layout)
+            } else {
+                let _ = FAMILY_FAULT.try_with(|fault| fault.set(true));
+            }
+        });
+        if logged.is_err() {
+            let _ = FAMILY_FAULT.try_with(|fault| fault.set(true));
+        }
+    });
+}
+pub(super) fn capture_families<R>(run: impl FnOnce() -> R) -> (R, FamilyTrace) {
+    struct Reset(bool);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            FAMILY_ENABLED.with(|enabled| enabled.set(self.0));
+        }
+    }
+    // Do not nest this observer; no silent per-request truncation is allowed.
+    FAMILY_ENABLED.with(|v| assert!(!v.get(), "nested Layout-family capture"));
+    FAMILY_LOG.with(|log| *log.borrow_mut() = FamilyTrace::empty());
+    FAMILY_FAULT.with(|fault| fault.set(false));
+    let old = FAMILY_ENABLED.with(|enabled| enabled.replace(true));
+    let reset = Reset(old);
+    let value = run();
+    drop(reset);
+    let log = FAMILY_LOG.with(|log| log.borrow().clone());
+    assert!(
+        !log.overflow && !FAMILY_FAULT.with(Cell::get),
+        "Layout-family observer overflow/reentrance; proof unavailable"
+    );
+    (value, log)
 }
