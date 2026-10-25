@@ -1,12 +1,12 @@
 //! Real submitted TableRootWithMetadata Jobs. Explicit probe assembly only;
 //! no product factory, Rows, native GUI or cold/bootstrap qualification.
 use super::*;
-use prisena_capture::{CaptureReservation, ResourceDelta};
 use prisena_plugin_iceberg::capture_probe::{CaptureProbe, create, write_fixture};
 use prisena_plugin_iceberg::snapshot_capture::{
     PublicationObserver, PublicationPoint, SnapshotPublicationFailure,
 };
 use prisena_plugin_sdk::session_admission::SessionAdmission;
+use prisena_plugin_sdk::table_source_test_support::ResourceDelta;
 use std::sync::Mutex;
 
 struct CompleteSource {
@@ -174,7 +174,7 @@ fn complete_capture_success_keeps_same_physical_member_distinct_parents_and_orig
 #[test]
 fn complete_capture_early_carrier_one_less_drops_payload_before_returning_independent_error() {
     let source = CompleteSource::new();
-    let blocker: Arc<Mutex<Option<CaptureReservation>>> = Arc::new(Mutex::new(None));
+    let blocker = Arc::new(Mutex::new(None));
     drop(blocker.lock().unwrap());
     let held = blocker.clone();
     let observer: Arc<PublicationObserver> = Arc::new(move |point, runtime| {
