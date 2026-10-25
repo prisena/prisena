@@ -10,8 +10,11 @@ interfaces are still experimental.
   locks. Weak links avoid a payment/pool/account cycle. Actual runtime 3 and
   Host 3 tests/five Jobs plus parent 36/selected strict pass; ordinary moved
   result aliases still need their own owner. All ten application gates pass;
-  both disk-guard interruptions are retained. Fresh native compatibility remains
-  to be executed and new control/handle/backend Layout remains unqualified;
+  both disk-guard interruptions are retained. The clean 122ef pair passes
+  confined 7/1/2 and separate in-process conformance 1, scoped five-format Query/
+  metadata and Parquet Generate/cancel compatibility, retained Runs, five live
+  Worker source-FD0 and normal Quit. Host retains one generation-parent DIR until
+  Quit. New control/handle/backend Layout remains unqualified;
   production stays None without complete P/W or Rows authority.
   [Proof](docs/research/local-unwind-payment-proof-20261025.md).
 

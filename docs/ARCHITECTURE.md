@@ -580,7 +580,10 @@ their own payment. This is not automatic result funding, a new allowance or an
 arbitrary-destructor guarantee. Open/LiveRead have no execution timeout; the
 Tokio timeout/discard probe tests only the framework outcome. New control/handle
 and selected backend Layout qualification remains separate from lifecycle
-mechanism evidence. [Proof](research/local-unwind-payment-proof-20261025.md).
+mechanism evidence. The clean 122ef existing-caller native record observes five
+live Workers at source-FD0 after all tabs close while the Host retains one
+Generate-parent DIR until normal Quit; it proves no native local-account zero
+or installer invocation. [Proof](research/local-unwind-payment-proof-20261025.md).
 
 The caller drops context owners and joins actual queued/running runtime work on
 every outcome before Job-owned sealing/retirement. Producer stop/drain/final

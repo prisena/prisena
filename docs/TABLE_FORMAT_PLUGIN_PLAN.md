@@ -1852,7 +1852,17 @@ or mark this goal complete while a required native gate remains outstanding.
   using the initial two commands plus the final eight-command retry. Two earlier
   Worker matrix disk-guard interruptions (390.329/98.565 s) remain non-passes;
   source-preserving idle incremental cleanup permits the complete 330.945 s
-  matrix/strict retry. Fresh build/paired/native regression remains to be executed.
+  matrix/strict retry. The clean 122ef source-bound build, actual confined
+  7/1/2 plus separate in-process conformance 1 and scoped native regression pass.
+- Native compatibility covers Avro/ORC/Parquet Preview/SQL, failure/revision/held-
+  cancel recovery, Delta/Iceberg metadata and sampled Bytes/Raw, and Parquet
+  Generate/readback. Keep Preparing cancel, normal 6,001,215-row completion and
+  actual Generating cancel at 614,400 processed rows distinct; the final same-
+  Worker recovery returns 25/300. Seven Files close with Runs retained; actual
+  retained Results/Plan/Profile remain, then all 12 Runs/four generation tabs
+  close and the same five Workers have source FD0. Host keeps one generated-
+  parent DIR until normal Quit; all six recorded PIDs then disappear. The ninth
+  complete pair is preserved. Bun adds 2,398 passes/0 failures on the same head.
 - Open/LiveRead have no execution timeout; the real Tokio timeout/abandoned-output
   probe is framework mechanism evidence. Moved ordinary result/failure aliases
   need their own payment. New control/handle/backend requested-Layout remains
@@ -1860,4 +1870,4 @@ or mark this goal complete while a required native gate remains outstanding.
   Production stays None/metadata-only, all logical Required/complete Err remain,
   and no Some, physical rows or complete budget is admitted.
 - [Source/result proof](research/local-unwind-payment-proof-20261025.md) keeps
-  actual source inventories, future native compatibility and PR review separate.
+  actual source inventories, scoped native compatibility and PR review separate.

@@ -3189,7 +3189,9 @@ original payment owner. This mechanism does not automatically fund arbitrary
 ordinary results or arbitrary panic destructors. Open/LiveRead have no execution
 timeout; the real Tokio timeout/discard unit probe is framework evidence only.
 The new slot/control/handle/backend Layout remains unqualified for native P/W
-admission. [Source and actual probes](research/local-unwind-payment-proof-20261025.md).
+admission. The clean 122ef scoped native run checks existing Query/metadata/
+Parquet Generate callers, retained Runs and normal Quit; production None hooks
+do not exercise the new installer. [Source and actual probes](research/local-unwind-payment-proof-20261025.md).
 
 The producer still owns nonblocking stop-on-Drop before source activity, stop on
 failure/cancel/unwind, actual producer drain and final Required source validation

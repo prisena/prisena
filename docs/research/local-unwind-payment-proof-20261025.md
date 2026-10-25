@@ -1,9 +1,9 @@
 # Original local unwind payment — 2026-10-25
 
-Pre-native execution record: runtime/Host/parent/selected strict and all ten
-application gates passed on their recorded source. Fresh build, paired checks
-and native GUI compatibility have not yet run. Final fixed-head reviews and
-publication belong to the stage's pull-request record.
+Scoped verification recorded: runtime/Host/parent/selected strict, all ten
+application gates, Bun regression and a fresh build/paired/native compatibility
+run passed on their recorded sources. Final fixed-head review, documentation/
+source projection and publication are recorded in [#728](https://github.com/prisena/prisena/pull/728).
 Production profiles remain None; Delta remains Open+MetadataPreview.
 
 ## Mechanism and limits
@@ -86,7 +86,10 @@ parquet/orc/avro/delta/iceberg plus query/generate/query-test-controls.
 | standard-01 | workspace 1,572/0/24 existing ignored, 179.086 s; workspace strict pass, 35.246 s; only first two commands |
 | standard-02/03 matrix attempts | 8 GiB disk-guard interruptions, exit -2; 390.329/98.565 s; not passes |
 | standard-04 remaining eight gates | all pass: Worker matrix/strict 330.945 s, Host 2.023 s, registration 1.016 s, wire 2.018 s, imports 2.017 s, frontend selection 34.227 s, format 2.015 s, diff 1.015 s |
-| Fresh build/paired/native | not yet recorded; historical pairs do not substitute |
+| Bun at clean 122ef | 2,398 passed/0 failed; 37,544 expectations, 208 files; 43.3 s |
+| Fresh clean 122ef build | ordinary debug Host/release Worker, 238.413 s; exit 0 |
+| paired-01 | actual confined Parquet 7/Delta 1/Iceberg 2, separate in-process conformance 1; zero failed/ignored |
+| Native compatibility | bounded existing-caller/metadata/Parquet Generate, retained Runs, Worker FD cleanup and normal Quit below |
 
 Every completed command preserves source/head/status, all 17 prior native inputs,
 eight preserved pairs and the named 219th mechanism binary. Combined standard
@@ -105,9 +108,72 @@ and Worker (551,429,048 bytes; SHA256
 mechanism test executables are separately preserved, bringing named proofs to
 221. Original executable mtimes precede execution-log end. These are the actual
 unit/Host test artifacts, not a new native app or allocator Layout qualification.
-Prior runtime/Host passes retain their earlier identities. A documentation/source
-projection must bind a later clean build head before fresh native results are
-added; no fresh native acceptance is asserted here.
+Prior runtime/Host passes retain their earlier identities. The initial build-
+head projection binds the executed 382fa72a inventory to clean
+`122ef839c481aaa9cc7c1f76a5e13d15a9b816a7`, changing only the six owning Markdown
+files while all other modes/links/bytes remain equal. Fresh build and native
+results below retain that exact clean source identity; a later documentation-
+only closeout does not relabel execution as occurring on its new commit.
+
+## Fresh scoped native compatibility at 122ef
+
+The ordinary five-format selection also enables Query, Parquet Generate and
+Query test controls. Build uses pinned 1.98.1 without profile/flag changes.
+The actual Host is 101,525,608 bytes, SHA256
+`e1bb30a662dd866906be0f28abd338872bbb2eb7e4491557f50e23254d5e231b`;
+the bundled release Worker is 169,840,576 bytes, SHA256
+`4594ac58909194cdd056590a0ff29f024c312ca18b74c6603686d188669bfbf5`.
+Paired filters bind that bundled Worker; conformance 1 is separately in-process.
+The immutable build-time record still says GUI had not run at build time; later
+facts supply the subsequent acceptance without rewriting that historical snapshot.
+
+- Avro Preview labels 0–2/3 with 15 columns; Run 1 COUNT/SUM returns 3/6.
+  ORC Preview IDs 1–4 and Run 2 return 4/10. Both Plans have four phases and
+  actually opened Profiles show 214 observations on six operators. DELETE fails
+  with generic queryPlanningFailed(sql), followed by normal recovery. ORC real
+  append-NUL mutation refuses sourceChanged; exact byte/inode restore with new
+  mtime leaves the old Session stale, and Open Latest creates a new revision
+  that recovers 4/10. Held Query cancellation recovers with SELECT 7; this is a
+  framework hold, not a CPU-operator cancellation bound. An ORC selection once
+  used the Parquet entry and was correctly refused; the mistaken tab was closed,
+  and the proper ORC entry succeeds. This is an operator routing deviation.
+- Parquet labels Preview 0–49/6,000 with 13 retained data columns plus auxiliary
+  Row Group; it does not show every labelled row simultaneously. Run 10 COUNT
+  returns 6,000, Plan has four phases and the actually on Profile shows 255
+  observations on six operators. Delta displays version 9/base 8/actions 8 and two
+  active files/two members. Sidecar Bytes labels 16 KiB loaded of 27,102 bytes;
+  its 672 visible AX byte cells [0,672) match original bytes and start 50415231.
+  Iceberg explicitly selects 00003.controls, preserves Snapshot 9007199254740993,
+  and labels original UTF-8[0,8192)/hex[8192,16384). UTF-8 is a visible text
+  sample; the 256 hex-prefix bytes [8192,8448) match source. No full-window or
+  whole-file comparison is claimed.
+- Parquet Generate publishes nation 25; its readback COUNT/SUM is 25/300. A separate
+  Preparing attempt is canceled without publication. Another attempt reaches
+  Generating and completes 6,001,215 rows before any Cancel; it is a normal success,
+  not cancellation evidence. A third attempt is actually canceled while Generating
+  at 614,400 processed rows: Canceled, no published output. Run 12 subsequently
+  recovers 25/300 on the same Worker. Final guards retain the two legitimate
+  completed outputs, both absent canceled destinations and no hidden staging.
+- Seven Files close individually with Runs retained; actual retained Run 1/2/10
+  Results/Plan/Profile are revisited (214/214/255 observations, six operators).
+  All 12 Runs and four generation tabs then close. The same five live Workers
+  have source FD0 (Worker vectors 1/2/2/4/2→1/2/2/0/0→all0); Host 56351 retains
+  one DIR for the generation parent until Quit, with no source REG descriptor.
+  This does not assert Host pre-Quit FD0 or native Job account-zero. Normal Cmd-Q
+  first leaves an immediate transitional running inventory; settled app/process
+  inventories are empty and all six recorded old PIDs are absent. The ninth
+  complete native pair is preserved beside eight historical pairs.
+
+Final guards verify unchanged source/head/status, selection, all 17 exact-restored
+inputs, eight old pairs, original named mechanism and current pair. Independent
+streaming material verification covers 221 named proofs, four RED executables,
+eight old pairs, 17 inputs, current/preserved ninth pair and 7,495 listed source
+paths' bytes/modes. All eight native-plan items are complete within these bounds;
+this is no fixed-head merge approval. Bun runs on
+clean122ef with unchanged source/status. These are existing-caller observations,
+not native opt-in escrow installer invocation or new Some acceptance. No new
+appearance/minimum-window, RSS, local-Host execution-timeout or complete-budget
+acceptance is claimed.
 
 Final record SHA256 bindings currently available:
 
@@ -120,9 +186,20 @@ Final record SHA256 bindings currently available:
 - `preserved-current-mechanism-executables.json`: `cc5ea782cd4bcdb3fbfa796cc315e87625f08b6e3550cc17ec9fc61441b4eca1`.
 - `idle-other-incremental-cleanup.json`: `7d0a6357f0e9454e0d2e34886882e39d011b9549f1a950634f6bba89facd7688`.
 
+- `initial-build-head-source-projection.json`: `1c97c1653a28a88177b5d25a4d178c117d17b83aa1b2a62cadb34baac0d904e2`.
+- `bun-tests-122ef.json`: `68a8baec7af50e2372ffd85116bac2635a76401377b4e7fff686561d6e8b0743`.
+- `native/build.json`: `ee91bbdc5b7242c7607bf1ebf1ea24d0736b2a7e88ff23aac5b478a63f70ebd5`.
+- `paired-01/RESULTS.json`: `0a695307d885c83343f48f9696caa45ebbd3e377f8f0f13c3a28832830942bd4`.
+- `native/final-guards.json`: `58598adb71d8439cce4cfa6ad146f0158fdb2dc29eee0bce97d3eb316e480a55`.
+- `preserved-122ef-pair.json`: `5025a533d763ad6977987ff1e13dff2a6a32585d5978febdc75bffb8ff475ddb`.
+
+- `final-native-facts.md`: `d899b8b8a89e7e0cc1b99a90d34f81285806c0f19423e5692d5a0b6433f76354`.
+- `final-native-facts.json`: `89438311d8767d54453f6dabf4b0eedc129d117430f92ba18ded3a8cb746fbbd`.
+- `independent-native-material-verification.json`: `ad0176fb20d8d325245384bff05b47c5e1590333e0de4ecccc7d25cf0bec8083`.
+
 The new control/handle/backend requested-Layout/source-artifact qualification
-remains open independently of later native compatibility. All production hooks
+remains open independently of this scoped native compatibility. All production hooks
 remain None, logical Required and complete Err remain, and complete P/W, Some,
 physical rows and the wider local read-only migration remain unfinished. Native
-compatibility will exercise existing callers; it cannot prove invocation of the
+compatibility exercises existing callers; it does not prove invocation of the
 new opt-in payment installer or close those budgets.

@@ -73,6 +73,11 @@ cohort and requested-Layout evidence before native P/W admission; test-profile
 lifecycle success and fresh existing-caller compatibility do not substitute for
 that proof. Current production profiles stay None. The
 [execution record](research/local-unwind-payment-proof-20261025.md) separates these gates.
+The clean 122ef ordinary debug-Host/release-Worker build completes in 238.413 s;
+its actual bundled Worker passes confined 7/1/2, with conformance 1 separately
+in-process, followed by scoped existing-caller native compatibility. That build
+and GUI evidence does not qualify the new optional controls or their allocator
+backend for P/W admission.
 
 ### Optional local context Snapshot component
 
