@@ -9,7 +9,7 @@ publish = false
 
 [features]
 # Explicit real-Job source-closure probes; never selected by the product build.
-test-support = ["dep:delta_kernel"]
+test-support = ["dep:delta_kernel", "prisena-plugin-sdk/test-support"]
 
 [dependencies]
 # Test-only typed recipe construction uses the already selected core kernel.

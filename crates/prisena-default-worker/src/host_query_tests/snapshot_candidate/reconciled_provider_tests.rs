@@ -273,3 +273,6 @@ mod unwind_payment_tests;
 
 #[path = "reconciled_constructor_tests.rs"]
 mod constructor_prerequisite_tests;
+
+#[path = "held_range_tests.rs"]
+mod held_range_tests;

@@ -16,6 +16,14 @@ interfaces are still experimental.
   records final fixed-head review/publication. No Some/Rows or whole P/W;
   [proof](docs/research/delta-direct-constructor-c-candidate-proof-20261025.md).
 
+- Add an explicit test-support held Delta Add range-reader bridge. Its private
+  source and concrete controls join the original covered Session, actual local
+  Job/task, planning P and factory-minted execution W; footer/framing and column
+  reads retain their separate original charges. Physical batches keep global row
+  positions and their original range lease. Implementation and verification
+  status are recorded in the [range proof](docs/research/delta-held-range-reader-proof-20261025.md);
+  production remains None/metadata-only without complete P/W or Rows admission.
+
 - Preserve bounded native sandbox tokens containing spaces or Unicode path
   bytes. The private validator keeps its nonempty/2,048-byte/NUL limits and
   passes the issued token unchanged to native consumption; source/output

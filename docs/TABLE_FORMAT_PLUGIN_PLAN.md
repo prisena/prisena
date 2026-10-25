@@ -2032,3 +2032,25 @@ or mark this goal complete while a required native gate remains outstanding.
   no Some/Rows/whole P/W or migration completion. No new native GUI acceptance
   is asserted; [Iceberg dependency PR #731](https://github.com/prisena/prisena/pull/731)
   progresses independently. [Source/result limits](research/delta-direct-constructor-c-candidate-proof-20261025.md).
+
+### P4 prerequisite — held Add range-reader bridge
+
+- Starting from verified #730 main `4b01f4ba`, the explicit test-support bridge
+  joins a strict original `CoveredSession<DeltaSession>`/`BoundAdd` with the
+  actual local Job/task and original Query P. Only the real funded-table factory
+  supplies W, and SDK execution binding checks its exact original P. Private
+  source/control types prevent substituting another generic physical control.
+- The existing checked helper labels framing/footer as planning Metadata/P and
+  column chunks as execution Data/W. SDK Bytes are returned without a second
+  body copy. The opaque physical result preserves `first_physical_row` and its
+  original `RangeBatchLease`; any cloned Arrow alias still requires that owner.
+- A finite two-Row-Group fixture exercises actual submitted Jobs, callback
+  geometry/64-KiB/storage boundaries, unknown Add refusal, active-production
+  cancellation/source change, consumer Drop and separate last-lease/pool/account/FD cleanup. These checks are
+  implemented; execution results are not yet recorded. No native acceptance is
+  claimed by source preparation.
+- Bridge/setup allowances remain explicit trusted fixture payments. Decoder
+  limits are unchanged, new bridge/control/artifact Layout remains unqualified,
+  and this is not the official provider physical handoff or a whole P/W bound.
+  Production stays None/metadata-only; no Some/Rows or migration closeout.
+  [Source and verification record](research/delta-held-range-reader-proof-20261025.md).
