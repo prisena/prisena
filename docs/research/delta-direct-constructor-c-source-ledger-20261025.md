@@ -127,10 +127,14 @@ whole totals nor compares total observed bytes to q. Overflow, reentrance and
 unbalanced scopes refuse proof. Fresh maximum-domain children require the first
 real handler request and subsequent zero-request warm accesses; typed-family
 and live-owner witnesses validate the source-derived Layout/history arguments.
-The combined source maximum also uses a real data filename of160 literal
-percent signs plus space/Unicode/#/?, below the macOS component bound. Its log
-contains the independently specified percent encoding; leaf relative_path and
-the typed Add retain the once-decoded original filename. The real canonical
+The combined source maximum uses a real data filename of160 spaces plus
+Unicode, below the macOS component bound. Its log contains the independently
+specified long percent encoding; leaf relative_path and the typed Add retain
+the once-decoded original filename. A separate actual-file/native Open negative
+retains the original160-literal-percent/#/? filename: the existing leaf rejects
+those characters after one decode, before granting strict source/constructor
+publication. The long literal-percent absolute root remains a distinct valid
+native root spelling; no source/path validator or limit is widened. The real canonical
 seed's borrowed path must equal that original wire encoding after one encode.
 No reconstructed URI/stock Snapshot replaces this source relationship.
 
