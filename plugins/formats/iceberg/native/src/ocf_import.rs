@@ -85,6 +85,7 @@ pub(super) enum Semantic<E> {
     Iceberg(iceberg::Error),
     Json(prisena_json::JsonError<E>),
     Cache(super::schema_cache::CacheFailure<E>),
+    Bootstrap(super::official_quote::bootstrap::BootstrapError),
 }
 impl<E: fmt::Display> fmt::Display for Semantic<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -95,6 +96,7 @@ impl<E: fmt::Display> fmt::Display for Semantic<E> {
             Self::Iceberg(e) => fmt::Display::fmt(e, f),
             Self::Json(e) => fmt::Display::fmt(e, f),
             Self::Cache(e) => fmt::Display::fmt(e, f),
+            Self::Bootstrap(e) => fmt::Display::fmt(e, f),
         }
     }
 }
@@ -107,6 +109,7 @@ impl<E: std::error::Error + 'static> std::error::Error for Semantic<E> {
             Self::Iceberg(e) => Some(e),
             Self::Json(e) => Some(e),
             Self::Cache(e) => Some(e),
+            Self::Bootstrap(e) => Some(e),
         }
     }
 }
@@ -403,8 +406,14 @@ fn header<C: Control>(
     // preflight. Repeat no OCF parser; the following is the official Schema ctor.
     control.constructor(Constructor::WriterSchema);
     check(control, alive)?;
-    let writer = Schema::parse_str(&inspection.writer_schema)
-        .map_err(|e| semantic(state, Semantic::Apache(e)))?;
+    let writer = {
+        let _constructor = super::official_quote::bootstrap::enter_constructor()
+            .map_err(|error| semantic(state, Semantic::Bootstrap(error)))?;
+        // Recheck this original input after waiting; the gate admits no read.
+        check(control, alive)?;
+        Schema::parse_str(&inspection.writer_schema)
+            .map_err(|e| semantic(state, Semantic::Apache(e)))?
+    };
     checked_records::validate_writer_profile(&writer)
         .map_err(|e| semantic(state, Semantic::Iceberg(e)))?;
     if !matches!(writer, Schema::Record(_)) {

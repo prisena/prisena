@@ -1,6 +1,7 @@
-//! Positive input-owned Apache writer Schema quote. Fixed validator/NFA pools
-//! are separately qualified source-only process bootstrap; this
-//! does not pay a static with an input Job or fabricate a bootstrap witness.
+//! Positive input-owned Apache writer Schema quote. Two fixed validator/NFA
+//! pools have a separate permanent source bill and constructor-only gate in
+//! bootstrap; this never pays immortal state from an input Job. Exact source/
+//! artifact/cold-process qualification is still required before activation.
 use super::layout_math as m;
 use apache_avro::{
     Schema,
@@ -246,7 +247,7 @@ pub fn quote(header: &OcfInspection) -> Result<Quote, Error> {
     // Default name validator has <=the pattern's '(' count+1 groups; exact
     // fixed pattern below has five explicit groups, plus implicit overall group. Each
     // Name validation returns a fresh captures Vec of two pointer-size slots per
-    // group. Per-thread fixed NFA/cache/stack stays bootstrap, never input-owned.
+    // group. The original global fixed NFA/cache/stack remains process-owned.
     const NAME_PATTERN: &str = r"^((?P<namespace>([A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*)?)\.)?(?P<name>[A-Za-z_][A-Za-z0-9_]*)$";
     let groups = NAME_PATTERN.bytes().filter(|&b| b == b'(').count() + 1;
     let name_capture_results = m::mul(
