@@ -1913,7 +1913,7 @@ async fn actual_metadata_consumer_checkpoint_sites(select_exact_file: bool) -> T
         }
         assert!(
             found,
-            "metadata checkpoint {at} erased the original typed source: {error:?}"
+            "metadata checkpoint {at} (select_exact_file={select_exact_file}) erased the original typed source: {error:?}"
         );
         opened.scope.drain().await?;
         drop(failure);
