@@ -99,10 +99,32 @@ pub fn arc(t: Layout) -> Result<usize, Overflow> {
 /// sequences overbound all index/entry requests and old+new overlap. Keeping
 /// this per RAW entry also covers many distinct minimum-capacity objects.
 pub fn json_map_entries(n: usize, value: Layout) -> Result<usize, Overflow> {
-    if value.size() != 80 || value.align() != 8 {
+    // The existing locked OCF JSON policy admits this actual Value layout up
+    // to80 bytes;80 is its source upper, not an equality for every compiled
+    // niche/feature cohort. Bucket storage uses the ACTUAL typed layout below.
+    // Caller/artifact proof still fixes serde_json151 + IndexMap2.14; this
+    // size guard does not establish that source/feature cohort by itself.
+    if value.size() == 0 || value.size() > 80 || value.align() != 8 {
         return Err(Overflow);
     }
     let bucket = align(add(32, value.size())?, 8)?;
     let first = add(hash(1, Layout::new::<usize>())?, mul(3, bucket)?)?;
     mul(n, mul(4, first)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn json_map_source_term_uses_the_actual_typed_value_layout_under_the_existing_ceiling() {
+        let value = Layout::new::<serde_json::Value>();
+        let actual = json_map_entries(1, value);
+        eprintln!(
+            "I1 actual JSON map source term: Value={:?}, quote={:?}",
+            value, actual
+        );
+        assert!(value.size() <= 80);
+        assert!(actual.unwrap() > 0);
+        assert!(json_map_entries(1, Layout::from_size_align(88, 8).unwrap()).is_err());
+    }
 }

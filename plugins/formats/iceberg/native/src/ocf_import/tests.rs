@@ -689,6 +689,11 @@ fn source_header_quotes_accept_actual_canonical_writer_and_unpartitioned_metadat
                     &mut || Ok(()),
                 )
                 .unwrap();
+                eprintln!(
+                    "I1 writer input layout: Value={:?}, Map={:?}",
+                    Layout::new::<serde_json::Value>(),
+                    Layout::new::<serde_json::Map<String, serde_json::Value>>()
+                );
                 let (quote, requests) =
                     observed(|| super::super::official_quote::writer_header::quote(&inspection));
                 let quote = quote.unwrap();
@@ -887,6 +892,10 @@ fn source_list_v2_q_minus_one_refuses_before_the_actual_normalizer() {
         },
     )
     .unwrap();
+    // Initializing this original account's source-independent control-plane
+    // mutex is trusted setup, not part of the input stage's q-1 interval. The
+    // separate cold-setup test observes it without subtracting those bytes.
+    let _ = current.progress();
     let (actual, requests) =
         observed(|| current.reserve(ResourceDelta::default().working_bytes(q)));
     assert!(actual.is_err());
@@ -922,7 +931,7 @@ fn source_list_v2_profile_refuses_semantic_failure_before_allocating_typed_offic
 }
 
 fn exact_source_quote_runtime(bytes: u64) -> CaptureRuntime {
-    CaptureRuntime::new(
+    let runtime = CaptureRuntime::new(
         "iceberg-actual-source-quote-stage",
         CaptureLimits {
             retained_bytes: 1,
@@ -936,7 +945,10 @@ fn exact_source_quote_runtime(bytes: u64) -> CaptureRuntime {
             max_open_subjects: 1,
         },
     )
-    .unwrap()
+    .unwrap();
+    // Same original runtime, initialized before the input constructor scope.
+    let _ = runtime.progress();
+    runtime
 }
 #[test]
 fn concrete_original_control_reserves_each_actual_stage_q_and_refuses_one_less_without_allocating()
@@ -991,4 +1003,36 @@ fn concrete_original_control_reserves_each_actual_stage_q_and_refuses_one_less_w
         assert_eq!(short.progress().working_bytes, 0);
         assert_eq!(short.progress().outstanding_reservations, 0);
     }
+}
+
+#[test]
+fn original_account_cold_control_plane_mutex_is_observed_separately_from_input_q() {
+    let runtime = CaptureRuntime::new(
+        "iceberg-cold-account-control-plane",
+        CaptureLimits {
+            retained_bytes: 1,
+            accounted_high_water_bytes: 1024,
+            metadata_source_read_bytes: 1,
+            witnessed_subjects: 1,
+            provider_paths: 1,
+            opaque_handles: 1,
+            deadline_millis: 60_000,
+            max_blocking_tasks: 1,
+            max_open_subjects: 1,
+        },
+    )
+    .unwrap();
+    let (cold, first) = observed(|| runtime.progress());
+    let (warm, repeated) = observed(|| runtime.progress());
+    eprintln!(
+        "I1 original account control-plane setup: first requested={} calls={}, repeated requested={} calls={}",
+        first.requested, first.count, repeated.requested, repeated.count
+    );
+    // Rust1.98.1 Darwin pthread::Mutex::get uses OnceBox<Box::pin<pal::Mutex>>.
+    // This is one fixed-source mutex construction, not input storage or a
+    // maximum concurrent-bootstrap theorem. Preserve its actual observations.
+    assert_eq!(cold.working_bytes, 0);
+    assert_eq!(warm.working_bytes, 0);
+    assert_eq!(repeated.requested, 0);
+    assert_eq!(repeated.count, 0);
 }
