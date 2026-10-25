@@ -64,6 +64,15 @@ this getter or native row admission. Final-head review/publication remain pendin
 
 ## Direct constructor candidate — scoped verification
 
+The next [source qualification ledger](../../docs/research/delta-direct-constructor-c-source-ledger-20261025.md)
+connects the complete finite call tree to the original payment and independent
+request families, including configuration membership, physical/default visitor
+scratch and encoded Scalar path history. Minimal observation marks actual SDK-P
+work and only the real source-free handler LazyLock access; input-dependent
+create_many stays C. It does not subtract SDK totals or grant qualification from
+observations. Current execution/review of that follow-on source remains required;
+all historical scoped results and the false global Scalar guard below remain.
+
 The [direct-constructor record](../../docs/research/delta-direct-constructor-c-candidate-proof-20261025.md)
 separates source arithmetic from backend qualification. Native test-support
 borrows the original covered V0/one-Add input under a legacy/empty-config profile,

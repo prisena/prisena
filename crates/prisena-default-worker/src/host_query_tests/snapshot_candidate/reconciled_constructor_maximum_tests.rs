@@ -28,10 +28,29 @@ struct MaximumSource {
     escaped_names: bool,
     percent_root: bool,
 }
+fn maximum_data_name(special: bool) -> String {
+    if special {
+        "%".repeat(160) + " 列 %?#.parquet"
+    } else {
+        "part.parquet".into()
+    }
+}
+fn maximum_encoded_data_name(special: bool) -> String {
+    if special {
+        "%25".repeat(160) + "%20%E5%88%97%20%25%3F%23.parquet"
+    } else {
+        "part.parquet".into()
+    }
+}
 fn maximum_source(source: &Source, spec: MaximumSource) -> PathBuf {
     let partition = !matches!(spec.partition, MaximumPartition::None);
     let old = table(source, spec.fields, partition, false, false);
     let commit = old.join("_delta_log/00000000000000000000.json");
+    if spec.percent_root {
+        let decoded = maximum_data_name(true);
+        assert!(decoded.len() < 255);
+        std::fs::rename(old.join("part.parquet"), old.join(&decoded)).unwrap();
+    }
     let mut actions = std::fs::read_to_string(&commit)
         .unwrap()
         .lines()
@@ -81,6 +100,10 @@ fn maximum_source(source: &Source, spec: MaximumSource) -> PathBuf {
         actions[2]["add"]["partitionValues"][&names[spec.fields - 1]] = value;
     }
     let add = actions[2]["add"].as_object_mut().unwrap();
+    add.insert(
+        "path".into(),
+        serde_json::Value::String(maximum_encoded_data_name(spec.percent_root)),
+    );
     let tag_entries = match spec.tags {
         MaximumTags::Missing => {
             add.remove("tags");
@@ -146,8 +169,15 @@ fn maximum_source(source: &Source, spec: MaximumSource) -> PathBuf {
         // This is an executable long percent-expansion path, not a claim that
         // macOS can materialize the bridge's4096-byte theoretical root limit.
         let suffix = "table space 列 %2F#?";
+        // Preserve a genuine Darwin absolute path for both metadata and the
+        // longer special data component; the theoretical C root bound is not
+        // permission to exceed the filesystem's executable fixture geometry.
+        let member_bytes = maximum_data_name(true)
+            .len()
+            .max("_delta_log/00000000000000000000.json".len());
+        let root_limit = 900.min(1023 - 1 - member_bytes);
         let mut parent = source.root.clone();
-        while parent.as_os_str().len() + 1 + 240 + 1 + suffix.len() <= 900 {
+        while parent.as_os_str().len() + 1 + 240 + 1 + suffix.len() <= root_limit {
             parent = parent.join("%".repeat(240));
         }
         std::fs::create_dir_all(&parent).unwrap();
@@ -158,6 +188,12 @@ fn maximum_source(source: &Source, spec: MaximumSource) -> PathBuf {
         old
     };
     assert!(root.to_str().unwrap().len() <= 1023);
+    assert!(
+        root.join(maximum_data_name(spec.percent_root))
+            .as_os_str()
+            .len()
+            <= 1023
+    );
     eprintln!(
         "source maximum {}: fields={} nameBytes=64 partition={} tags={} schemaBytes={} logBytes={} rootBytes={} percentBytes={}",
         spec.label,
@@ -187,7 +223,7 @@ fn maximum_held(
     let hosted = HostedPlugin::start_with_adapter("delta", move |_| adapter);
     let (session, _) = open_table(&hosted, &root, spec.label, b"{}").unwrap();
     let held = inbox.take().unwrap();
-    let data = root.join("part.parquet");
+    let data = root.join(maximum_data_name(spec.percent_root));
     assert_eq!(source_descriptor_count::<8>(&data), 1);
     (hosted, session, held, data)
 }
@@ -207,7 +243,11 @@ fn maximum_release(
     wait_source_closed(data);
     assert!(hosted.connection.is_live());
 }
-fn maximum_q_jobs(held: &HeldFixtureOpen) {
+fn maximum_q_jobs(
+    held: &HeldFixtureOpen,
+    expected_fixed_arrow_requests: usize,
+    special_data_name: bool,
+) {
     let q = held.constructor_candidate_c().unwrap().constructor_bytes;
     for one_less in [true, false] {
         let probe = native_probe(Mode::Rows, 256 * 1024 * 1024, 1, false);
@@ -216,6 +256,10 @@ fn maximum_q_jobs(held: &HeldFixtureOpen) {
             held: held.clone(),
             one_less,
             trace_seed_owners: false,
+            trace_mode: ConstructorTraceMode::SourceSeparated {
+                expected_fixed_arrow_requests,
+            },
+            expected_seed_path: Some(maximum_encoded_data_name(special_data_name)),
             completed: AtomicBool::new(false),
             quoted: AtomicUsize::new(0),
             payment: Mutex::new(None),
@@ -315,14 +359,16 @@ fn source_maxima_q_and_q_minus_one_use_original_actual_job() {
             false,
         ),
         (
-            "combined1024-percent-root",
+            "combined1024-percent-root-and-data",
             MaximumTags::Combined(1024),
             MaximumPartition::Value,
             true,
             true,
         ),
     ];
-    for (label, tags, partition, escaped_names, percent_root) in variants {
+    for (ordinal, (label, tags, partition, escaped_names, percent_root)) in
+        variants.into_iter().enumerate()
+    {
         let source = Source::new();
         let spec = MaximumSource {
             label,
@@ -335,7 +381,7 @@ fn source_maxima_q_and_q_minus_one_use_original_actual_job() {
             percent_root,
         };
         let (hosted, session, held, data) = maximum_held(&source, spec);
-        maximum_q_jobs(&held);
+        maximum_q_jobs(&held, usize::from(ordinal == 0), spec.percent_root);
         maximum_release(&hosted, &session, held, &data);
     }
 }

@@ -2063,3 +2063,23 @@ or mark this goal complete while a required native gate remains outstanding.
   and this is not the official provider physical handoff or a whole P/W bound.
   Production stays None/metadata-only; no Some/Rows or migration closeout.
   [Source and verification record](research/delta-held-range-reader-proof-20261025.md).
+
+
+### P4 prerequisite — finite direct constructor C qualification
+
+- On #733 source `421c69ff`, the original held-input C caller receives a complete
+  finite source ledger and separate terms for both partition-reference sets,
+  physical/default visitor scratch, canonical StructData field vectors, validation
+  MapType owners and the independent percent-encoded Scalar String request history. Typed Metadata/Add
+  text and explicit recipe URL storage have separate source dimensions.
+- Existing genuine maximum q/q-minus-one Jobs now directly observe constructor C,
+  SDK original P and the real fixed Arrow-handler first access. The source-free
+  region ends before user-dependent create_many; no total<=q or SDK subtraction
+  supplies the source proof. The combined real data filename checks raw Delta
+  log encoding, leaf/typed Add decoding and genuine seed re-encoding. Actual
+  Required-prefix probes preserve the original typed error/C through last alias
+  Drop and real Job cleanup, with no source gate or retry bypass.
+- This implementation awaits source-bound execution and independent review as
+  one qualification outcome. Full Query P/W, nine logical Required families,
+  global Scalar refusal, production None/metadata-only and Rows remain separate.
+  [Call tree, capacities and first-error ledger](research/delta-direct-constructor-c-source-ledger-20261025.md).

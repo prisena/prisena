@@ -8,6 +8,8 @@ pub(super) struct Request {
     pub address: usize,
     pub size: usize,
     pub align: usize,
+    /// 0=C,1=SDK-P,2=fixed cache; 3=outside a constructor capture.
+    pub constructor_domain: u8,
 }
 #[derive(Clone, Debug)]
 pub(super) struct Trace {
@@ -23,6 +25,7 @@ impl Trace {
                 address: 0,
                 size: 0,
                 align: 0,
+                constructor_domain: 3,
             }; MAX_REQUESTS],
             count: 0,
             bytes: 0,
@@ -68,6 +71,7 @@ fn note(pointer: *mut u8, layout: Layout) {
                         address: pointer as usize,
                         size: layout.size(),
                         align: layout.align(),
+                        constructor_domain: request_constructor_domain(),
                     };
                     log.count += 1;
                     match log.bytes.checked_add(layout.size()) {
@@ -78,6 +82,13 @@ fn note(pointer: *mut u8, layout: Layout) {
             });
         }
     });
+}
+fn request_constructor_domain() -> u8 {
+    #[cfg(feature = "plugin-delta")]
+    if CONSTRUCTOR_ACTIVE.try_with(Cell::get).unwrap_or(false) {
+        return CONSTRUCTOR_DOMAIN.try_with(Cell::get).unwrap_or(3);
+    }
+    3
 }
 unsafe impl GlobalAlloc for Allocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
@@ -222,6 +233,8 @@ thread_local! {
     static FAMILY_FAULT:Cell<bool>=const { Cell::new(false) };
 }
 fn note_family(layout: Layout) {
+    #[cfg(feature = "plugin-delta")]
+    note_constructor(layout);
     let _ = FAMILY_ENABLED.try_with(|enabled| {
         if !enabled.get() {
             return;
@@ -259,4 +272,109 @@ pub(super) fn capture_families<R>(run: impl FnOnce() -> R) -> (R, FamilyTrace) {
         "Layout-family observer overflow/reentrance; proof unavailable"
     );
     (value, log)
+}
+
+// Only the direct-constructor source qualification uses these three fixed
+// domains. This is the SAME allocator, with no allocation/backtrace in callbacks.
+// Domains are selected at the real native/core call boundaries, not by a
+// whole-entry total minus SDK measurements.
+#[cfg(feature = "plugin-delta")]
+#[derive(Clone)]
+pub(super) struct ConstructorTrace {
+    pub constructor: FamilyTrace,
+    pub sdk_original_p: FamilyTrace,
+    pub fixed_arrow_handler: FamilyTrace,
+}
+#[cfg(feature = "plugin-delta")]
+impl ConstructorTrace {
+    const fn empty() -> Self {
+        Self {
+            constructor: FamilyTrace::empty(),
+            sdk_original_p: FamilyTrace::empty(),
+            fixed_arrow_handler: FamilyTrace::empty(),
+        }
+    }
+}
+#[cfg(feature = "plugin-delta")]
+thread_local! {
+    static CONSTRUCTOR_ACTIVE: Cell<bool> = const { Cell::new(false) };
+    static CONSTRUCTOR_DOMAIN: Cell<u8> = const { Cell::new(0) };
+    static CONSTRUCTOR_LOG: RefCell<ConstructorTrace> = const { RefCell::new(ConstructorTrace::empty()) };
+    static CONSTRUCTOR_FAULT: Cell<bool> = const { Cell::new(false) };
+}
+#[cfg(feature = "plugin-delta")]
+fn note_constructor(layout: Layout) {
+    let _ = CONSTRUCTOR_ACTIVE.try_with(|active| {
+        if !active.get() {
+            return;
+        }
+        let recorded = CONSTRUCTOR_DOMAIN.try_with(|domain| {
+            CONSTRUCTOR_LOG.try_with(|log| {
+                if let Ok(mut log) = log.try_borrow_mut() {
+                    match domain.get() {
+                        0 => log.constructor.note(layout),
+                        1 => log.sdk_original_p.note(layout),
+                        2 => log.fixed_arrow_handler.note(layout),
+                        _ => {
+                            let _ = CONSTRUCTOR_FAULT.try_with(|v| v.set(true));
+                        }
+                    }
+                } else {
+                    let _ = CONSTRUCTOR_FAULT.try_with(|v| v.set(true));
+                }
+            })
+        });
+        if !matches!(recorded, Ok(Ok(()))) {
+            let _ = CONSTRUCTOR_FAULT.try_with(|v| v.set(true));
+        }
+    });
+}
+#[cfg(feature = "plugin-delta")]
+pub(super) fn constructor_domain(
+    event: prisena_plugin_delta::logical_component_fixture::ConstructorAllocationEvent,
+) {
+    use prisena_plugin_delta::logical_component_fixture::ConstructorAllocationEvent as Event;
+    if !CONSTRUCTOR_ACTIVE.with(Cell::get) {
+        return;
+    }
+    let (expected, next) = match event {
+        Event::EnterSdkOriginalP => (0, 1),
+        Event::LeaveSdkOriginalP => (1, 0),
+        Event::EnterFixedArrowHandler => (0, 2),
+        Event::LeaveFixedArrowHandler => (2, 0),
+    };
+    CONSTRUCTOR_DOMAIN.with(|domain| {
+        if domain.get() != expected {
+            CONSTRUCTOR_FAULT.with(|v| v.set(true));
+        }
+        domain.set(next);
+    });
+}
+#[cfg(feature = "plugin-delta")]
+pub(super) fn capture_constructor<R>(run: impl FnOnce() -> R) -> (R, ConstructorTrace) {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            CONSTRUCTOR_ACTIVE.with(|v| v.set(false));
+        }
+    }
+    CONSTRUCTOR_ACTIVE.with(|v| assert!(!v.get(), "nested direct-constructor observation"));
+    FAMILY_ENABLED.with(|v| assert!(!v.get(), "whole-entry family trace cannot attribute C"));
+    CONSTRUCTOR_LOG.with(|v| *v.borrow_mut() = ConstructorTrace::empty());
+    CONSTRUCTOR_FAULT.with(|v| v.set(false));
+    CONSTRUCTOR_DOMAIN.with(|v| v.set(0));
+    CONSTRUCTOR_ACTIVE.with(|v| v.set(true));
+    let reset = Reset;
+    let result = run();
+    drop(reset);
+    let recorded = CONSTRUCTOR_LOG.with(|v| v.borrow().clone());
+    assert!(
+        !CONSTRUCTOR_FAULT.with(Cell::get)
+            && CONSTRUCTOR_DOMAIN.with(Cell::get) == 0
+            && !recorded.constructor.overflow
+            && !recorded.sdk_original_p.overflow
+            && !recorded.fixed_arrow_handler.overflow,
+        "source allocation attribution overflow/reentrance/unbalanced scope; proof unavailable"
+    );
+    (result, recorded)
 }

@@ -105,6 +105,28 @@ fn real_borrowed_constructor_keeps_source_for_encoded_root_and_schema_8192() {
 
 // Candidate-only actual Host/central Job test. Source setup/headroom is trusted
 // original P; the direct C amount is always the source-derived private quote.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ConstructorTraceMode {
+    WholeEntry,
+    SourceSeparated {
+        expected_fixed_arrow_requests: usize,
+    },
+}
+struct SourceConstructorObserver;
+impl prisena_plugin_delta::logical_component_fixture::ConstructorAllocationObserver
+    for SourceConstructorObserver
+{
+    fn allocation_scope(
+        &self,
+        event: prisena_plugin_delta::logical_component_fixture::ConstructorAllocationEvent,
+    ) {
+        trace::constructor_domain(event);
+    }
+}
+struct PaidConstructorObserver {
+    _observer: Arc<SourceConstructorObserver>,
+    _lease: prisena_plugin_sdk::query_funding::PlanningLease,
+}
 struct ConstructorQuoteAdapter {
     delegate: LocalAdapter,
     held: HeldFixtureOpen,
@@ -112,6 +134,8 @@ struct ConstructorQuoteAdapter {
     // Observation only: three small-source cases use the existing exact Trace.
     // High-cardinality maxima retain FamilyTrace's nontruncating observer.
     trace_seed_owners: bool,
+    trace_mode: ConstructorTraceMode,
+    expected_seed_path: Option<String>,
     completed: AtomicBool,
     quoted: AtomicUsize,
     payment: Mutex<
@@ -168,15 +192,27 @@ impl DefaultFormatAdapter for ConstructorQuoteAdapter {
         // This remains an explicitly trusted SDK/source P fixture allowance,
         // not a proof of complete original P or an unexplained C multiplier.
         let source_headroom = 128 * 1024 * 1024;
+        let observer_bytes = if !self.one_less
+            && matches!(
+                self.trace_mode,
+                ConstructorTraceMode::SourceSeparated { .. }
+            ) {
+            arc_bytes::<SourceConstructorObserver>()
+        } else {
+            0
+        };
         let total_p = QueryPlanningOwner::control_bytes()
             .unwrap()
             .checked_add(source_headroom)
             .unwrap()
             .checked_add(quoted.constructor_bytes)
             .unwrap()
+            .checked_add(observer_bytes)
+            .unwrap()
             .checked_sub(usize::from(self.one_less))
             .unwrap();
         let p = QueryPlanningOwner::admit(actual.task_context, total_p).unwrap();
+        let mut observation_setup = None;
         if self.one_less {
             let (result, refused) = trace::capture(|| {
                 self.held.reconciled_no_stats_with_constructor_candidate(
@@ -200,25 +236,65 @@ impl DefaultFormatAdapter for ConstructorQuoteAdapter {
                 "q-1 must refuse before original typed/URL/core/Arrow copies"
             );
         } else {
-            let run = || {
-                self.held.reconciled_no_stats_with_constructor_candidate(
-                    &actual,
-                    p.clone(),
-                    context,
-                    &job,
-                    source_headroom,
-                )
-            };
-            let (result, families, owner_requests) = if self.trace_seed_owners {
-                let ((result, requests), families) =
-                    trace::capture_families(|| trace::capture(run));
-                (result, families, Some(requests))
-            } else {
-                let (result, families) = trace::capture_families(run);
-                (result, families, None)
-            };
+            let (result, families, owner_requests) =
+                if let ConstructorTraceMode::SourceSeparated {
+                    expected_fixed_arrow_requests,
+                } = self.trace_mode
+                {
+                    let lease = p.reserve(observer_bytes).unwrap();
+                    let observer = Arc::new(SourceConstructorObserver);
+                    let witness = self.held.constructor_source_layout_witness().unwrap();
+                    verify_partition_set_backend(&p, &witness);
+                    let (result, recorded) = trace::capture_constructor(|| {
+                        self.held.reconciled_no_stats_with_constructor_observer(
+                            &actual,
+                            p.clone(),
+                            context,
+                            &job,
+                            source_headroom,
+                            observer.clone(),
+                        )
+                    });
+                    verify_constructor_source_domains(
+                        &recorded,
+                        &witness,
+                        expected_fixed_arrow_requests,
+                    );
+                    observation_setup = Some(PaidConstructorObserver {
+                        _observer: observer,
+                        _lease: lease,
+                    });
+                    (result, recorded.constructor, None)
+                } else {
+                    let run = || {
+                        self.held.reconciled_no_stats_with_constructor_candidate(
+                            &actual,
+                            p.clone(),
+                            context,
+                            &job,
+                            source_headroom,
+                        )
+                    };
+                    if self.trace_seed_owners {
+                        let ((result, requests), families) =
+                            trace::capture_families(|| trace::capture(run));
+                        (result, families, Some(requests))
+                    } else {
+                        let (result, families) = trace::capture_families(run);
+                        (result, families, None)
+                    }
+                };
             let fixture = result.unwrap();
-            observe_genuine_constructor_layout_families(&families, quoted.constructor_bytes);
+            if let Some(expected) = &self.expected_seed_path {
+                assert_eq!(
+                    fixture.constructor_seed_path(),
+                    Some(expected.as_str()),
+                    "real canonical seed re-encodes the once-decoded original Add path exactly once"
+                );
+            }
+            if self.trace_mode == ConstructorTraceMode::WholeEntry {
+                observe_genuine_constructor_layout_families(&families, quoted.constructor_bytes);
+            }
             if let Some(requests) = owner_requests {
                 let owners = fixture
                     .constructor_nested_array_reference_witness()
@@ -264,6 +340,7 @@ impl DefaultFormatAdapter for ConstructorQuoteAdapter {
                 "actual Job escrow retains the original q through callback outcome"
             );
         }
+        drop(observation_setup);
         drop(p);
         self.completed.store(true, Ordering::Release);
         Err(AdapterFailure::new(
@@ -329,6 +406,8 @@ fn direct_constructor_candidate_q_and_q_minus_one_use_original_actual_job() {
                 held: held.clone(),
                 one_less,
                 trace_seed_owners: true,
+                trace_mode: ConstructorTraceMode::WholeEntry,
+                expected_seed_path: None,
                 completed: AtomicBool::new(false),
                 quoted: AtomicUsize::new(0),
                 payment: Mutex::new(None),
@@ -820,6 +899,9 @@ fn direct_constructor_nested_root_first_error_keeps_original_payment_through_las
 #[path = "reconciled_constructor_maximum_tests.rs"]
 mod maximum_tests;
 
+#[path = "reconciled_constructor_required_tests.rs"]
+mod required_prefix_tests;
+
 fn observe_genuine_constructor_layout_families(families: &trace::FamilyTrace, q: usize) {
     use std::alloc::Layout;
     let witness =
@@ -874,4 +956,105 @@ fn observe_genuine_constructor_layout_families(families: &trace::FamilyTrace, q:
         "actual request families(size,align,count)={:?}",
         &families.families[..families.family_count]
     );
+}
+
+// Source call-tree coverage is the proof. These observations validate its
+// requested families/cohort; equal Layouts can still have multiple C producers.
+// No observed constructor total is compared to q or formed by subtracting SDK.
+fn verify_constructor_source_domains(
+    recorded: &trace::ConstructorTrace,
+    witness: &prisena_plugin_delta::logical_component_fixture::ConstructorSourceLayoutWitness,
+    expected_fixed_arrow_requests: usize,
+) {
+    let c = &recorded.constructor;
+    assert!(c.requests > 0);
+    assert!(
+        recorded.sdk_original_p.requests > 0,
+        "real SDK work has its own directly marked original-P region"
+    );
+    assert_eq!(
+        recorded.fixed_arrow_handler.requests,
+        expected_fixed_arrow_requests
+    );
+    assert_eq!(
+        recorded
+            .fixed_arrow_handler
+            .matching(witness.fixed_arrow_handler),
+        expected_fixed_arrow_requests
+    );
+    if witness.partition_columns == 1 {
+        for layout in witness.partition_sets {
+            assert!(
+                c.matching(layout) > 0,
+                "missing distinct TC partition set family {layout:?}"
+            );
+        }
+    }
+    for layout in witness.physical_path {
+        assert!(
+            c.matching(layout) > 0,
+            "missing physical rewrite path/stack family {layout:?}"
+        );
+    }
+    assert!(c.matching(witness.physical_cow_fields) > 0);
+    assert!(c.matching(witness.default_path) > 0);
+    assert!(c.matching(witness.canonical_fields[0]) > 0);
+    assert!(c.matching(witness.canonical_fields[1]) >= 2);
+    eprintln!(
+        "direct constructor source domains: fields={} partitions={} Crequests={} Cfamilies={} SDKrequests={} fixedArrowRequests={} sourceAttribution=direct-regions totalComparedToQ=false",
+        witness.fields,
+        witness.partition_columns,
+        c.requests,
+        c.family_count,
+        recorded.sdk_original_p.requests,
+        recorded.fixed_arrow_handler.requests
+    );
+    eprintln!(
+        "direct constructor C(size,align,count)={:?}",
+        &c.families[..c.family_count]
+    );
+}
+
+fn verify_partition_set_backend(
+    planning: &QueryPlanningOwner,
+    witness: &prisena_plugin_delta::logical_component_fixture::ConstructorSourceLayoutWitness,
+) {
+    use std::collections::HashSet;
+    if witness.partition_columns == 0 {
+        return;
+    }
+    const NAME: &str = "partition-source-layout";
+    // Separate caller-paid backend fixture, released before original C. It is
+    // neither an uncharged constructor call nor a subtraction from its trace.
+    let bytes = witness
+        .partition_sets
+        .iter()
+        .map(std::alloc::Layout::size)
+        .sum::<usize>()
+        + NAME.len();
+    let setup = planning.reserve(bytes).unwrap();
+    let name = NAME.to_owned();
+    let (membership, first) =
+        trace::capture(|| [name.as_str()].into_iter().collect::<HashSet<&str>>());
+    assert_eq!(first.count, 1);
+    assert_eq!(
+        first.matching(witness.partition_sets[0]),
+        1,
+        "selected std/hashbrown borrowed-str set Layout"
+    );
+    let (validation, second) = trace::capture(|| {
+        let mut seen = HashSet::<&String>::new();
+        seen.insert(&name);
+        seen
+    });
+    assert_eq!(second.count, 1);
+    assert_eq!(
+        second.matching(witness.partition_sets[1]),
+        1,
+        "distinct selected borrowed-String validation set Layout"
+    );
+    drop(membership);
+    drop(validation);
+    drop(name);
+    drop(setup);
 }

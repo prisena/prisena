@@ -10,6 +10,8 @@
 use std::fmt::Debug;
 use std::sync::Arc;
 
+use arrow_array::Array as _;
+
 use delta_kernel::actions::{Metadata, Protocol};
 use delta_kernel::engine::arrow_data::ArrowEngineData;
 use delta_kernel::expressions::{MapData, Scalar, StructData};
@@ -53,6 +55,11 @@ impl<T: Debug + Send + Sync + 'static> ReconciledSnapshotReservation for T {}
 pub trait ReconciledSnapshotControl: Debug + Send + Sync + 'static {
     /// Preserve this caller's original cancellation/deadline/source failure.
     fn checkpoint(&self) -> DeltaResult<()>;
+    /// Optional allocation observation around only the fixed, source-free
+    /// Arrow handler LazyLock access. The input-dependent create_many remains
+    /// outside this scope. These callbacks grant no reservation or authority.
+    fn enter_source_free_arrow_handler(&self) {}
+    fn leave_source_free_arrow_handler(&self) {}
     /// Confirm prior complete constructor admission and retain its original
     /// payment. This callback must not retroactively fund already built inputs.
     fn reserve(
@@ -376,7 +383,10 @@ impl Snapshot {
             vec![]
         } else {
             let values: Vec<_> = rows.iter().map(|row| row.values()).collect();
-            let data = ARROW_HANDLER.create_many(scan_schema, &values)?;
+            control.enter_source_free_arrow_handler();
+            let handler = std::sync::LazyLock::force(&ARROW_HANDLER);
+            control.leave_source_free_arrow_handler();
+            let data = handler.create_many(scan_schema, &values)?;
             vec![ArrowEngineData::try_from_engine_data(data)?.into()]
         };
         snapshot.materialized_files = Some(Arc::new(MaterializedFiles::full(&snapshot, batch)));
@@ -418,6 +428,20 @@ impl Snapshot {
                 constants.columns().len(),
             ),
         ])
+    }
+
+    /// Borrow the actual canonical path in the original paid seed. This does
+    /// not clone/decode/rebuild input or perform a scan/source operation.
+    #[doc(hidden)]
+    pub fn reconciled_seed_path(&self) -> Option<&str> {
+        self.reconciled.as_ref()?;
+        let files = self.materialized_files()?;
+        let batch = files.batches.first()?;
+        let paths = batch
+            .column_by_name("path")?
+            .as_any()
+            .downcast_ref::<arrow_array::StringArray>()?;
+        (paths.len() == 1).then(|| paths.value(0))
     }
 
     pub(crate) fn reconciled_no_stats(&self) -> bool {
