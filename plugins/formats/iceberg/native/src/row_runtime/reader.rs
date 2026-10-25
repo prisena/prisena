@@ -95,7 +95,7 @@ impl fmt::Display for OpenFailure {
 }
 impl std::error::Error for OpenFailure {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(&self.cause)
+        Some(super::ranges::physical_cause(&self.cause))
     }
 }
 

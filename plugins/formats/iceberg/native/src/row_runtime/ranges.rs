@@ -98,6 +98,21 @@ fn checkpoint_failure(cause: DataFusionError, checkpoint: &WeakCheckpoint) -> Ra
         cause => RangeError::Checkpoint(cause),
     }
 }
+/// Preserve the original native stop through both checked-helper interruption
+/// forms. PhysicalError's generic Error implementation has no source bound;
+/// these concrete native wrappers can expose their already-owned RangeError.
+/// Other helper refusals retain the exact physical cause and are not stops.
+pub(super) fn physical_cause(
+    error: &PhysicalError<RangeError>,
+) -> &(dyn std::error::Error + 'static) {
+    match error {
+        PhysicalError::Interrupted(cause)
+        | PhysicalError::Footer(prisena_parquet_admission::FooterError::Interrupted(cause)) => {
+            cause
+        }
+        _ => error,
+    }
+}
 /// Borrowed bounded traversal; no message matching, allocation or formatting.
 /// Cyclic/arbitrarily deep foreign error chains fail closed.
 fn original_checkpoint_stop(
@@ -951,6 +966,22 @@ mod checkpoint_identity_tests {
         };
         assert!(Arc::ptr_eq(&cause, &forwarded));
         assert!(original_checkpoint_stop(&error, &foreign).is_none());
+        for wrapped in [
+            PhysicalError::Interrupted(check_checkpoint(&weak).unwrap_err()),
+            PhysicalError::Footer(prisena_parquet_admission::FooterError::Interrupted(
+                check_checkpoint(&weak).unwrap_err(),
+            )),
+        ] {
+            let Some(DataFusionError::Shared(forwarded)) =
+                original_checkpoint_stop(physical_cause(&wrapped), &weak)
+            else {
+                panic!("native checked wrapper must preserve the original stop");
+            };
+            assert!(Arc::ptr_eq(&cause, &forwarded));
+            assert!(original_checkpoint_stop(physical_cause(&wrapped), &foreign).is_none());
+        }
+        let refused = PhysicalError::Limit("fixture");
+        assert!(original_checkpoint_stop(physical_cause(&refused), &weak).is_none());
         let unmarked = RangeError::Checkpoint(DataFusionError::Shared(cause));
         assert!(
             original_checkpoint_stop(&unmarked, &weak).is_none(),

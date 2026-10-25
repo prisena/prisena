@@ -214,8 +214,8 @@ impl LocalLiveReadContext<'_> {
 #[cfg(test)]
 mod task_identifier_tests {
     use super::*;
-    use datafusion::execution::session_state::SessionStateBuilder;
     use datafusion::execution::memory_pool::GreedyMemoryPool;
+    use datafusion::execution::session_state::SessionStateBuilder;
 
     #[test]
     fn original_task_identifier_size_is_pure_and_survives_raw_session_replacement() {

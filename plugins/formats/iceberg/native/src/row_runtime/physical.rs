@@ -130,7 +130,7 @@ impl std::fmt::Display for FileFailure {
 }
 impl std::error::Error for FileFailure {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(&self.cause)
+        Some(super::ranges::physical_cause(&self.cause))
     }
 }
 fn arc_bytes<T>() -> Result<usize, PhysicalError<RangeError>> {
