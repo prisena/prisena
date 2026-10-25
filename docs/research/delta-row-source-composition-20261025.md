@@ -67,9 +67,13 @@ native preparation at 8 MiB, and gives each producer 96 MiB W. The latest
 source below reserves the derived native preparation subtotal rather than
 treating that entire ceiling as unexplained credit; historical executions
 retain their original reservation behavior. The
-standalone buffer probe uses 64 MiB W. These are trusted fixture payments, not
-source-derived complete P/W bills. Observed totals, unused constructor slack and
-whole-minus-SDK subtraction do not qualify them. The remaining format-owned metadata/schema/decoder, concurrent-source,
+standalone buffer probe uses 64 MiB W. These are fixed mechanism policy ceilings, not permission to cover unknown
+requests with their unused headroom. Qualification does not require replacing
+48/96 MiB with a mathematical minimum for arbitrary SQL. Every actual
+format-owned request must instead reserve its original ledger before allocation,
+retain that payment through its actual last alias/error, and refuse at the cap.
+Observed totals, unused constructor slack and whole-minus-SDK subtraction do
+not establish those properties. Production acceptance remains separate. The remaining format-owned metadata/schema/decoder, concurrent-source,
 error, projected-row and queued-Arrow families still need their own
 source/capacity/first-error proofs. ADR-0198 leaves ordinary SQL parsing,
 optimizer work and generic runtime/task streams with the framework; those
@@ -517,3 +521,49 @@ These later changes have narrow format/source/diff checks only and have not
 compiled or executed. The full format P/W, current allocator cohort and default
 parallel ordinary Query remain qualification work; this derived subtotal does
 not activate production rows or reuse a historical passing source identity.
+
+
+## Metadata activity first-error payment
+
+The next native source prepays each actual metadata activity's complete native
+registration prefix: its activity Box, one source-free payment Arc and its first
+failure Box. The selected core producer in `kernel/snapshot/scan.rs` moves that
+one activity into the real queued/running replay closure; both initial and
+per-item checkpoint errors return with `?`. Thus the actual producer emits at
+most one such first error, then drops the activity. SDK TableActivity/check
+causes retain their independently funded deep source owners. The native error
+owns only its source-free payment, so keeping the error does not pretend the
+producer still runs or delay its source-quiescence boundary.
+
+No fresh native P reservation is attempted inside that activity's error-reporting
+checkpoint. If native activity admission or a native planning debit exhausts P,
+the already-prepaid first-error slot stores the original FundingError inline in
+its native Failure, allocating its one paid Box/Arc only in the winning OnceLock
+initializer. It neither drops the typed cause nor fabricates a generic success
+or cooperative stop. The same method is used by the source owner's unit with
+zero P available; two calls must expose the same original Shared Arc and the
+original typed cause, and keep all native/metadata payment until the final
+error alias drops. This test source has not run. Actual SDK Shared stop routing
+is unchanged.
+
+The current five-flat-type/no-mapping input also has a specific schema-adaptation
+condition proof. Native forwarding first stamps the original FileSource schema
+and validates type/null values. Without a partition transform, removing file ID
+and applying the official projection produces the matching contract fields.
+With the admitted one flat partition, kernel `apply_schema` rebuilds names,
+primitive types, nullability and empty field metadata from the same original
+logical StructFields; the final projection has the same contract schema.
+Consequently `finalize_transformed_batch`'s schema-equal branch returns directly
+in this finite domain. Both factory Arc constructors still run and are separately
+paid by the execution prefix. This is a source/call-tree statement, not an
+inference from a small observed total, and it grants no unseen nested/evolution/
+mapping cast branch. The approved broader semantic goal still requires those
+actual formats, inputs and their source requests to be wired correctly.
+
+Remaining concrete source checks include independently escaping typed error
+routes outside these owners, native physical/derived Arrow controls under the
+retained ledger, and caller publication/drain/alias qualification on the combined
+cohort. Generic SQL/optimizer/runtime requests belong to the framework under
+ADR-0198. The fixed policy cap is not itself an unbounded-SQL proof obligation.
+The later source has only format/source/diff verification; no new passing Cargo,
+allocator, default-parallel or native result is inferred.
