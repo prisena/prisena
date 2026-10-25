@@ -100,5 +100,7 @@ and [ADR-0211](../decisions/0211-permit-upstream-delta-allocator-pin-exception.m
 on 2026-10-24 for dependency/SDK/floor policy and its single allocator exception.
 Their bodies stay verbatim; implemented selection, verified application adoption
 and native row admission remain distinct.
-ADR-0207 and ADR-0208 are accepted finite excluded source contracts; the next
-unreserved ID is ADR-0210. These statuses add no current row capability.
+ADR-0207 and ADR-0208 remain accepted finite excluded source contracts.
+ADR-0212 records the owner-approved Iceberg application dependency policy on
+2026-10-25; implementation/verification and native row admission remain separate.
+The next unreserved ID remains ADR-0210. These statuses add no row capability.

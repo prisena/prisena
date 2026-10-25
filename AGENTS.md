@@ -138,15 +138,15 @@ build contracts; consult the ledger when reviewing that migration.
   The [table plan](docs/TABLE_FORMAT_PLUGIN_PLAN.md) separates dependency/SDK
   adoption from row admission. Delta remains Open+MetadataPreview only and all
   six production local profiles remain None; fixture hooks grant no row authority.
-- **Iceberg source proof (ADR-0208):** complete official core/provider workspaces
-  are inventoried under `third_party/iceberg-rust` and
-  `third_party/datafusion-iceberg`, selected only by the independent core
-  `checks/` workspace. Read the [source guide](third_party/iceberg-rust/README.prisena.md)
-  before changing checked-record normalization, inheritance or actual reader
-  injection. Preserve exact Git archives, full source/mode inventories, original
-  manifests/licenses and exact patches; run source/cohort/locked test/strict
-  gates. Checked Value input is not Complete OCF provenance or native admission.
-  The application graph, Rust floor and capabilities remain unchanged.
+- **Iceberg source/dependency policy (ADR-0208/0212):** root Git-source patches
+  select the complete official core/provider inventories under
+  `third_party/iceberg-rust` and `third_party/datafusion-iceberg`. Read their
+  [source guide](third_party/iceberg-rust/README.prisena.md) before changing
+  selection, checked-record normalization, inheritance or reader injection.
+  Preserve exact Git archives, full source/mode inventories, original manifests/
+  licenses and exact patches; run source/cohort/locked test/strict gates.
+  Independent fixture results do not qualify the application feature/artifact
+  cohort, Complete provenance, P/W or rows. Native Iceberg stays JSON-only.
 - **Query-funded table sources (ADR-0200–0203):** read the Query funding/source
   section of `docs/PLUGINS.md` before changing Required verification, original
   P/W ownership, covered Session publication, input-wide temporary FD limits

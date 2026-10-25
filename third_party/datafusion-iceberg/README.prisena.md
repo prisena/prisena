@@ -6,7 +6,18 @@ paired only with inventoried official core 0.10.1 at
 `5b82ab99aeaf50bf4f5b3b776ac9cd6380a5f3e3` in the separate checked-source
 harness. All original upstream manifests, licenses, tests and fixtures remain.
 
-**Independent source verification, 2026-10-24.** The paired locked/offline
+## Current application dependency selection
+
+Owner-accepted [ADR-0212](../../docs/decisions/0212-adopt-inventoried-iceberg-core-and-provider.md)
+selects this exact provider and its paired core through root immutable Git
+identities and inventory path patches. Original manifests and checked-source
+patches stay intact. Root graph selection is implemented; application compiled
+cohort/Layout/P-C/W, full automated and native acceptance remain required.
+The JSON-only production adapter invokes neither provider nor manifest reader.
+The [core guide](../iceberg-rust/README.prisena.md#current-application-dependency-selection)
+links current dependency results and the unchanged source/authority boundaries.
+
+**Historical independent source verification, 2026-10-24.** The paired locked/offline
 harness passes 40 null-mode and 41 native-deflate library tests (zero ignored),
 including its original 22 unchanged source tests, and both all-target Clippy
 modes with warnings denied. Actual macOS Cargo metadata/compiler artifacts
@@ -34,7 +45,7 @@ original owning typed causes through DataFusion External; the existing default
 route retains its previous error encoding and raw readers. Catalog/write/data
 physical-reader behavior is unchanged. A native caller must still bind and
 prepay its original Query/Preview resources and source/alias/drain lifetime.
-There is no new upstream/core/SDK dependency, root patch, capability or product
-selection. The [core guide](../iceberg-rust/README.prisena.md) records exact
+That excluded source slice added no application dependency or capability.
+ADR-0212 now governs root dependency selection only. The [core guide](../iceberg-rust/README.prisena.md) records exact
 commands, actual feature/source proof, retained failed attempts and remaining
 constructor/ownership/native gates.
