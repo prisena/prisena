@@ -1119,13 +1119,13 @@ impl FileOpener for Opener {
             _ => return Err(scope.error("unexpected compact file identity type")),
         };
         let _ = id;
+        type OpenStream = futures::stream::BoxStream<
+            'static,
+            Result<deltalake_core::arrow::record_batch::RecordBatch>,
+        >;
         scope.retain_planning_request(
             PlanningKind::OpenFuture,
-            std::mem::size_of::<
-                std::future::Ready<
-                    Result<deltalake_core::datafusion::physical_plan::SendableRecordBatchStream>,
-                >,
-            >(),
+            std::mem::size_of::<std::future::Ready<Result<OpenStream>>>(),
         )?;
         let factory = FileFactory {
             source: self.source.clone(),
@@ -1148,7 +1148,7 @@ impl FileOpener for Opener {
             .actual
             .upgrade()
             .ok_or_else(|| scope.error("original execution Task ended"))?;
-        let stream = batches.execute(actual);
+        let stream: OpenStream = batches.execute(actual);
         Ok(Box::pin(std::future::ready(Ok(stream))))
     }
 }
