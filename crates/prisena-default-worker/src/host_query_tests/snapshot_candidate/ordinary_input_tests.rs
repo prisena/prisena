@@ -1,7 +1,7 @@
 //! Real ordinary Query over empty files and a changed held source.
 //! Caller-paid fixture generation is separate from original format P/C/W.
 use super::*;
-use datafusion::arrow::array::{Array as _, Int64Array};
+use datafusion::arrow::array::Int64Array;
 use std::{fs::OpenOptions, io::Write, path::Path};
 
 fn ordinary_host(root: &Path) -> HostedPlugin {
@@ -341,4 +341,133 @@ fn actual_delta_ordinary_changed_source_refuses_and_new_open_recovers() {
     drop(claimed);
     assert_eq!(source_descriptor_count::<8>(&path), 1);
     release_file(&hosted, &recovered, &path);
+}
+
+#[test]
+fn actual_delta_ordinary_evolved_nullable_fields_use_real_rows_and_required_fields_refuse() {
+    if !exact_child(
+        concat!(
+            module_path!(),
+            "::actual_delta_ordinary_evolved_nullable_fields_use_real_rows_and_required_fields_refuse"
+        ),
+        "PRISENA_ORDINARY_DELTA_EVOLVED_CHILD",
+    ) {
+        return;
+    }
+    {
+        let source = Source::new();
+        let root = range_fixture(&source);
+        add_evolved_fields(&root, true);
+        let path = root.join("part.parquet");
+        let hosted = ordinary_host(&root);
+        let (session, _) = open_table(&hosted, &root, "ordinary-evolved-open", b"{}").unwrap();
+        let claimed = claim_ordinary_query_with_settings(
+            &hosted,
+            ordinary_query_probe::FUNCTION,
+            &session,
+            "SELECT value, flag, small, added, label, payload FROM data ORDER BY value LIMIT 7 OFFSET 5",
+            OrdinarySettings::Defaults,
+        );
+        let (_, _, batches) = decode_frame(&claimed.frame);
+        assert_eq!(rows(&batches), 7);
+        let mut next = 5i64;
+        for batch in &batches {
+            assert_eq!(batch.num_columns(), 6);
+            let values = batch
+                .column(0)
+                .as_any()
+                .downcast_ref::<Int64Array>()
+                .unwrap();
+            for row in 0..batch.num_rows() {
+                assert_eq!(values.value(row), next);
+                next += 1;
+            }
+            for (array, kind) in batch.columns()[1..].iter().zip([
+                DataType::Boolean,
+                DataType::Int32,
+                DataType::Int64,
+                DataType::Utf8,
+                DataType::Binary,
+            ]) {
+                assert_eq!(array.data_type(), &kind);
+                assert_eq!(array.null_count(), batch.num_rows());
+            }
+        }
+        assert_eq!(next, 12);
+        drop(batches);
+        drop(claimed);
+        // Every requested data column is missing here. A genuine physical
+        // value column remains the row carrier through the checked helper.
+        let claimed = claim_ordinary_query_with_settings(
+            &hosted,
+            ordinary_query_probe::FUNCTION,
+            &session,
+            "SELECT label, payload FROM data LIMIT 3",
+            OrdinarySettings::Defaults,
+        );
+        let (_, _, batches) = decode_frame(&claimed.frame);
+        assert_eq!(rows(&batches), 3);
+        for batch in &batches {
+            for array in batch.columns() {
+                assert_eq!(array.null_count(), batch.num_rows());
+            }
+        }
+        drop(batches);
+        drop(claimed);
+        let claimed = claim_ordinary_query_with_settings(
+            &hosted,
+            ordinary_query_probe::FUNCTION,
+            &session,
+            "SELECT COUNT(*) AS n, COUNT(added) AS non_null_added FROM data",
+            OrdinarySettings::Defaults,
+        );
+        let (_, _, batches) = decode_frame(&claimed.frame);
+        assert_eq!(rows(&batches), 1);
+        assert_eq!(
+            batches[0]
+                .column(0)
+                .as_any()
+                .downcast_ref::<Int64Array>()
+                .unwrap()
+                .value(0),
+            16_384
+        );
+        assert_eq!(
+            batches[0]
+                .column(1)
+                .as_any()
+                .downcast_ref::<Int64Array>()
+                .unwrap()
+                .value(0),
+            0
+        );
+        drop(batches);
+        drop(claimed);
+        release_file(&hosted, &session, &path);
+    }
+    {
+        let source = Source::new();
+        let root = range_fixture(&source);
+        add_evolved_fields(&root, false);
+        let path = root.join("part.parquet");
+        let hosted = ordinary_host(&root);
+        let (session, _) =
+            open_table(&hosted, &root, "ordinary-required-field-open", b"{}").unwrap();
+        let failed = submit_ordinary_query_with_settings(
+            &hosted,
+            ordinary_query_probe::FUNCTION,
+            &session,
+            "SELECT added FROM data LIMIT 1",
+            OrdinarySettings::Defaults,
+        );
+        let terminal = hosted.wait_terminal(&failed);
+        assert_eq!(state(&terminal), JobState::Failed, "{terminal:?}");
+        assert_eq!(
+            failure_code(&terminal).as_deref(),
+            Some("queryExecutionFailed")
+        );
+        assert!(terminal.result.is_none());
+        assert!(hosted.connection.is_live());
+        release_file(&hosted, &session, &path);
+    }
 }

@@ -734,3 +734,50 @@ before allocation. Source-free schema/result ownership remains separate from
 readable source quiescence. This refactoring is unexecuted source until Root's
 combined checks. The private module is still behind test-support; normal factory,
 generated declarations and all production None/Open/MetadataPreview are unchanged.
+
+
+## Nullable fields absent in a genuine older file
+
+The same bounded unmapped-flat constructor domain now lets an actual older
+Parquet file omit a newly introduced nullable field. A missing-field decision
+borrows the genuine held Delta metadata name/type/nullable declaration; relaxed
+Arrow nullability is insufficient. Missing required fields and same-name physical
+type mismatches still refuse. COUNT and all-missing projections decode an actual
+checked source column as row carrier; no statistics or synthetic empty batch
+supplies cardinality.
+
+After that helper yields real rows, a private concrete five-type constructor
+prepays each actual NULL payload from original W: zero Vec byte/bitmaps, typed
+value or offset Vecs, exact Arrow buffer-owner headers and the actual array Arc.
+It uses concrete Boolean/Int32/Int64/Utf8/Binary constructors rather than a
+generic ArrayData walk. Zero-length Utf8/Binary value buffers still have their
+explicit header term. Output and added-array Vecs use their exact capacities;
+the forwarded typed array/buffer controls are separately prepaid.
+
+BatchOwner keeps the unwrapped original helper batch/lease and unwrapped new
+NULL arrays. Every escaped buffer points to that owner without an owner cycle.
+A generated-only Binary alias must retain original W after real source join,
+final Required and plan/provider drop; its last Drop refunds W before the Job's
+original C/P escrow closes. The actual Host source also covers default8192/auto
+value windows and generated-only projections across all five NULL types, real
+COUNT16384/COUNT(added)0, plus required-field refusal. These new tests have not
+run. With the preceding two input cases, the selected group has fourteen parents
+and fourteen exact one-test child summaries. Policy caps, helper implementation,
+source authority and production declarations are unchanged.
+
+
+The actual twelve-case caller run compiles the native input policy but reports
+five real LimitPushdown failures at the source topology guard. Its genuine empty
+file/false-statistics and source-change/new-Open cases pass at that fixed source.
+The initial whitelist omitted GlobalLimit: DF55.1 add_limit selects that concrete
+node for a single-partition input or a positive skip. Both official Global/Local
+Limit nodes return original RecordBatches or zero-copy slices, and GlobalLimit
+requires its actual child to have one input partition. Its temporary skipped
+empty batches are consumed inside LimitStream and are not handed to Delta.
+The whitelist now admits exactly those two slicing nodes before the same actual
+DataSourceExec/FSC/Scope/partition/schema checks. No Repartition, coalescer or
+unknown node is admitted, and all per-batch pointer/owner/row checks remain.
+This correction still needs actual caller execution; the first RED is retained.
+The new NULL source uses the fixed caller cohort's arrow_buffer features=[];
+DataFusion's QueryMemoryPool is unrelated to Arrow's optional pool feature.
+No uncompiled temporary pool-Mutex request or new pool-feature gate is invented.
