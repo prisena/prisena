@@ -370,6 +370,8 @@ impl FundedQueryInput {
         // native scope/string/registry/first-error bound still being derived.
         // The admitted caller must supply its explicit fixture subdivision.
         let wrapper = native_layout::arc_bytes::<PlanningPayment>()?;
+        let provider_control_bytes = native_layout::arc_bytes::<CheckedProvider>()?;
+        let result_control_bytes = native_layout::arc_bytes::<SchemaResultOwner>()?;
         if planning_storage < wrapper {
             return Err(QueryPreparationFailure::profile(
                 "native preparation payment wrapper is not prepaid",
@@ -448,9 +450,13 @@ impl FundedQueryInput {
                 first_error: std::sync::OnceLock::new(),
                 payment,
             });
-            let wrapper_control = scope
-                .planning
-                .reserve(native_layout::arc_bytes::<CheckedProvider>()?)?;
+            let wrapper_control =
+                scope
+                    .planning
+                    .reserve(provider_control_bytes)
+                    .map_err(|error| {
+                        DataFusionError::External(Box::new(super::FixtureError::Funding(error)))
+                    })?;
             let provider: Arc<dyn TableProvider> = Arc::new(CheckedProvider {
                 inner: Arc::new(provider.with_read_context(scope.clone())),
                 scope: scope.clone(),
@@ -462,7 +468,10 @@ impl FundedQueryInput {
                 .push(wrapper_control);
             let token_control = scope
                 .planning
-                .reserve(native_layout::arc_bytes::<SchemaResultOwner>()?)?;
+                .reserve(result_control_bytes)
+                .map_err(|error| {
+                    DataFusionError::External(Box::new(super::FixtureError::Funding(error)))
+                })?;
             let result_owner = Arc::new(SchemaResultOwner {
                 _schema: provider.schema(),
                 _payment: scope.payment.clone(),
