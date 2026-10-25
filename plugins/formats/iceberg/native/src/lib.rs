@@ -31,6 +31,7 @@ mod declaration;
 mod document;
 pub mod local_reference;
 pub mod ocf_import;
+mod schema_cache;
 pub mod snapshot_capture;
 pub use declaration::{MANIFEST, create};
 

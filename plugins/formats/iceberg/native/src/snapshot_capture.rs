@@ -123,6 +123,7 @@ enum Cause<E, P, O> {
     Source(AdapterFailure),
     Json(IcebergError<E>),
     OfficialMetadata(serde_json::Error),
+    Cache(super::schema_cache::CacheFailure<E>),
     Recipe(SnapshotRecipeError<E>),
     Reference(ReferenceError<E>),
     Import(ocf_import::Failure<E, P, O>),
@@ -187,6 +188,7 @@ impl<E: fmt::Display, P, O> fmt::Display for SnapshotCaptureFailure<E, P, O> {
             Cause::Source(e) => write!(f, "{}: {}", e.code, e.subject),
             Cause::Json(e) => e.fmt(f),
             Cause::OfficialMetadata(e) => e.fmt(f),
+            Cause::Cache(e) => e.fmt(f),
             Cause::Recipe(e) => e.fmt(f),
             Cause::Reference(e) => e.fmt(f),
             Cause::Import(e) => e.fmt(f),
@@ -206,6 +208,7 @@ impl<E: std::error::Error + 'static, P: 'static, O: 'static> std::error::Error
             Cause::Current(e) => Some(e),
             Cause::Json(e) => Some(e),
             Cause::OfficialMetadata(e) => Some(e),
+            Cause::Cache(e) => Some(e),
             Cause::Recipe(e) => Some(e),
             Cause::Reference(e) => Some(e),
             Cause::Import(e) => Some(e),
@@ -359,6 +362,7 @@ pub fn capture_table_snapshot<C: Control, O: Clone>(
             .table_metadata
             .as_ref()
             .ok_or(Cause::Refused("Official metadata was not retained"))?;
+        super::schema_cache::table(table, control, &alive).map_err(Cause::Cache)?;
         let recipe = select_snapshot_recipe(inspection, request.snapshot, || control.checkpoint())
             .map_err(Cause::Recipe)?;
         let mut hash = Sha256::new();

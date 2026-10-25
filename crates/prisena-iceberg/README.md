@@ -17,7 +17,10 @@ None of these establishes an empty table or a row count. Exact i64 IDs remain i6
 until presentation converts them to decimal text.
 
 Every location, manifest-list/manifests reference, snapshot summary and
-metadata-log reference remains declared evidence. Nothing follows them. Unknown
+metadata-log reference remains declared evidence. Nothing follows them in this
+leaf. Its `snapshot_recipe` API borrows the exact current or explicit historical
+reference, retaining absent/null/-1 current declarations and legacy v1 manifests
+arrays distinctly; it performs no source read or official normalization. Unknown
 metadata fields remain in the tree and original captured bytes. V3 and unknown
 structured type shapes are refused with a reason. No Preview, Query, Generate,
 active-file count, delete count or complete Snapshot interpretation is admitted.

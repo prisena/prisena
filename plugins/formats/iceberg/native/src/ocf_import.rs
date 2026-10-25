@@ -5,6 +5,8 @@
 //! a source-derived official constructor allowance before header construction.
 //! This module supplies no production quota/profile or source authority.
 #[cfg(test)]
+mod fixtures;
+#[cfg(test)]
 mod tests;
 mod values;
 use std::cell::RefCell;
@@ -29,22 +31,31 @@ use prisena_ocf::complete::{
 /// physical ceiling and the SDK's total source/member budgets.
 pub const MAX_MANIFEST_LIST_ROWS: usize = 128;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ImportKind {
-    ManifestList,
-    Manifest,
-}
-
-/// Borrowed actual source, not caller-supplied dimensions or a quota.
+/// Borrowed original input at its actual official constructor. Header parsing
+/// is paid from captured Header bytes; normalization is paid from the complete
+/// already-funded Value forest after real EOF, not stored/compressed bytes.
 #[derive(Clone, Copy, Debug)]
 pub enum OfficialInput<'a> {
     TableMetadata {
         source: &'a [u8],
         stats: prisena_json::JsonStats,
     },
-    Ocf {
-        kind: ImportKind,
+    WriterSchema {
         header: &'a OcfInspection,
+    },
+    ManifestMetadata {
+        header: &'a OcfInspection,
+    },
+    ManifestList {
+        writer: &'a Schema,
+        values: &'a [Value],
+        version: FormatVersion,
+    },
+    Manifest {
+        writer: &'a Schema,
+        metadata: &'a ManifestMetadata,
+        values: &'a [Value],
+        parent: &'a ManifestFile,
     },
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -52,6 +63,7 @@ pub enum Constructor {
     TableMetadata,
     WriterSchema,
     ManifestMetadata,
+    SchemaCache,
     ValueRoot { rows: usize, bytes: usize },
     ValueBatch(ValueCost),
     Normalize,
@@ -72,6 +84,7 @@ pub(super) enum Semantic<E> {
     Apache(apache_avro::Error),
     Iceberg(iceberg::Error),
     Json(prisena_json::JsonError<E>),
+    Cache(super::schema_cache::CacheFailure<E>),
 }
 impl<E: fmt::Display> fmt::Display for Semantic<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -81,6 +94,7 @@ impl<E: fmt::Display> fmt::Display for Semantic<E> {
             Self::Apache(e) => fmt::Display::fmt(e, f),
             Self::Iceberg(e) => fmt::Display::fmt(e, f),
             Self::Json(e) => fmt::Display::fmt(e, f),
+            Self::Cache(e) => fmt::Display::fmt(e, f),
         }
     }
 }
@@ -92,6 +106,7 @@ impl<E: std::error::Error + 'static> std::error::Error for Semantic<E> {
             Self::Apache(e) => Some(e),
             Self::Iceberg(e) => Some(e),
             Self::Json(e) => Some(e),
+            Self::Cache(e) => Some(e),
         }
     }
 }
@@ -348,8 +363,11 @@ fn header<C: Control>(
         n.checked_add(rows.div_ceil(64))
             .ok_or_else(|| shape(state, ShapeError::Arithmetic))
     })?;
+    // Per-batch Value payments, the Value root, each actual Header constructor
+    // and the later EOF normalization payment coexist in this one owner.
+    let official_slots = if matches!(kind, Kind::List) { 3 } else { 4 };
     let count = batches
-        .checked_add(2)
+        .checked_add(official_slots)
         .ok_or_else(|| shape(state, ShapeError::Arithmetic))?;
     let bytes = values::array_layout::<C::Permit>(count).map_err(|e| shape(state, e))?;
     let container = control
@@ -359,14 +377,7 @@ fn header<C: Control>(
     state.permits.items = Vec::with_capacity(count);
     state.permits.slots = Some(container);
     let original = control
-        .reserve_official(OfficialInput::Ocf {
-            kind: if matches!(kind, Kind::List) {
-                ImportKind::ManifestList
-            } else {
-                ImportKind::Manifest
-            },
-            header: inspection,
-        })
+        .reserve_official(OfficialInput::WriterSchema { header: inspection })
         .map_err(CompleteCause::Resource)?;
     state.permits.push(original).map_err(|e| shape(state, e))?;
     check(control, alive)?;
@@ -383,6 +394,13 @@ fn header<C: Control>(
     }
     state.writer = Some(writer);
     if matches!(kind, Kind::Manifest) {
+        // Covers domain JSON checks/errors and the official Header metadata
+        // copies/constructor before any of them run on this original account.
+        let original = control
+            .reserve_official(OfficialInput::ManifestMetadata { header: inspection })
+            .map_err(CompleteCause::Resource)?;
+        state.permits.push(original).map_err(|e| shape(state, e))?;
+        check(control, alive)?;
         for key in ["schema", "partition-spec"] {
             let entry = inspection
                 .metadata
@@ -409,6 +427,17 @@ fn header<C: Control>(
             ManifestMetadata::parse(&metadata)
                 .map_err(|e| semantic(state, Semantic::Iceberg(e)))?,
         );
+        if let Err(error) = super::schema_cache::schema(
+            &state
+                .metadata
+                .as_ref()
+                .expect("private parsed metadata")
+                .schema,
+            control,
+            alive,
+        ) {
+            return Err(semantic(state, Semantic::Cache(error)));
+        }
     }
     let slots = values::array_layout::<Value>(declared).map_err(|e| shape(state, e))?;
     let permit = control
@@ -548,6 +577,35 @@ pub fn manifest_list<C: Control, O>(
         // vocabulary without constructing another source reader.
         return Err(current_failure(state, cause, wrapper));
     }
+    // These are the actual complete writer Values copied under prior exact
+    // payments. Deflate stored length is not a bound for this constructor tree.
+    let prior = match control.reserve_official(OfficialInput::ManifestList {
+        writer: state.writer.as_ref().expect("private checked writer"),
+        values: &state.values,
+        version,
+    }) {
+        Ok(prior) => prior,
+        Err(error) => {
+            return Err(current_failure(
+                state,
+                CompleteCause::Resource(error),
+                wrapper,
+            ));
+        }
+    };
+    if let Err(error) = state.permits.push(prior) {
+        return Err(Failure::captured(
+            FailureContents {
+                semantic: Some(Semantic::Shape(error)),
+                complete: None,
+                _partial: state,
+            },
+            wrapper,
+        ));
+    }
+    if let Err(cause) = check(control, &alive) {
+        return Err(current_failure(state, cause, wrapper));
+    }
     control.constructor(Constructor::Normalize);
     if let Err(cause) = check(control, &alive) {
         return Err(current_failure(state, cause, wrapper));
@@ -594,6 +652,37 @@ pub fn manifest<C: Control, O>(
         observation,
         wrapper,
     } = checked;
+    if let Err(cause) = check(control, &alive) {
+        return Err(current_failure(state, cause, wrapper));
+    }
+    let prior = match control.reserve_official(OfficialInput::Manifest {
+        writer: state.writer.as_ref().expect("private checked writer"),
+        metadata: state
+            .metadata
+            .as_ref()
+            .expect("private checked manifest metadata"),
+        values: &state.values,
+        parent,
+    }) {
+        Ok(prior) => prior,
+        Err(error) => {
+            return Err(current_failure(
+                state,
+                CompleteCause::Resource(error),
+                wrapper,
+            ));
+        }
+    };
+    if let Err(error) = state.permits.push(prior) {
+        return Err(Failure::captured(
+            FailureContents {
+                semantic: Some(Semantic::Shape(error)),
+                complete: None,
+                _partial: state,
+            },
+            wrapper,
+        ));
+    }
     if let Err(cause) = check(control, &alive) {
         return Err(current_failure(state, cause, wrapper));
     }

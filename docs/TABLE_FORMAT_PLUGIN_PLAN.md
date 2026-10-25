@@ -2083,3 +2083,34 @@ or mark this goal complete while a required native gate remains outstanding.
   remote/catalog/Generate or default-product promotion. Full P5/P6/P7/P8 and
   remaining Delta work are not completed by selecting dependencies.
   [Exact graph, feature and verification record](research/iceberg-application-dependency-selection-20261025.md).
+
+
+### Iceberg I1 capture implementation — unqualified, product remains JSON-only
+
+- The native owning crate now has a direct, bounded selected-JSON → official
+  TableMetadata → Complete manifest-list → actual Manifest-occurrence pipeline.
+  It binds actual Job root/explicit-member authority, frozen bytes, parent
+  length/spec/content and the SDK final source fence. Repeated physical members
+  retain distinct actual parent normalization; no FileIO/cache/source fallback
+  or data/delete-file read exists. Local references use bounded lexical mapping
+  before descriptor-relative SDK capture. Legacy v1 manifests-array remains an
+  explicit refusal in this intermediate official-reader path and still needs
+  final feature reconciliation.
+- Official writer/Header-metadata construction and EOF normalization request
+  separate prior payments from the same caller. Normalization quotes can inspect
+  the actual already-funded Value forest; compressed file length is not used as
+  its expansion bound. Official nested StructType indexes are eagerly initialized
+  while original metadata-construction payments remain alive, including the
+  root's independently stored default partition type. Later clones/new types
+  remain their own Job's funding obligation.
+- At `e873fce3`, real Darwin native all-target `cargo check` passed in4.121s
+  (477 artifacts, fixed source/lock), and shell-free leaf tests passed28/0 before
+  that commit. Subsequent staged-payment/cache/test changes are not yet compiled
+  or executed. New positive V2 list/manifest and negative EOF/current/128+1/small
+  block tests are source only until their actual run. Their explicit finite
+  trusted-fixture payments and System observations are not production bounds.
+- Production factory/declaration, Document and capabilities stay selected-JSON
+  only. Complete source-derived official constructor/error/cold-bootstrap
+  qualification, independent actual retained-capacity audit and original covered
+  Session transition, real Host capture and native acceptance remain required.
+  P5–P8, Rows/Preview/SQL and full local read-only migration are unfinished.
