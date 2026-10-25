@@ -1640,3 +1640,38 @@ mod tests {
         );
     }
 }
+
+pub(crate) fn requested_constructor_layouts()
+-> [crate::spec::checked_records::requested_layouts::NamedLayout; 2] {
+    use crate::spec::checked_records::requested_layouts::NamedLayout as N;
+    [
+        N::of::<SerdeNestedField>("SerdeNestedField"),
+        N::of::<_serde::SerdeType<'static>>("SerdeType"),
+    ]
+}
+
+impl StructType {
+    pub(crate) fn checked_retained_storage(
+        &self,
+        a: &mut crate::spec::checked_records::retained_storage::Audit,
+        d: usize,
+    ) -> Result<(), crate::spec::checked_records::retained_storage::Refusal> {
+        use crate::spec::checked_records::retained_storage::{Refusal, field};
+        if d > 64 {
+            return Err(Refusal::Depth);
+        }
+        a.vec(&self.fields)?;
+        // Never call a getter that initializes a cache during the audit.
+        let ids = self.id_lookup.get().ok_or(Refusal::CacheNotWarm)?;
+        let names = self.name_lookup.get().ok_or(Refusal::CacheNotWarm)?;
+        a.map(ids)?;
+        a.map(names)?;
+        for name in names.keys() {
+            a.string(name)?;
+        }
+        for value in &self.fields {
+            field(value, a, d + 1)?;
+        }
+        Ok(())
+    }
+}

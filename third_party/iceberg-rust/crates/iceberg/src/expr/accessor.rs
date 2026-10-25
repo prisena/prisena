@@ -151,3 +151,21 @@ mod tests {
         assert_eq!(accessor.get(&test_struct).unwrap(), None);
     }
 }
+
+
+impl StructAccessor {
+    pub(crate) fn checked_retained_inner(
+        &self,
+        a: &mut crate::spec::checked_records::retained_storage::Audit,
+        d: usize,
+    ) -> Result<(), crate::spec::checked_records::retained_storage::Refusal> {
+        if d > 64 {
+            return Err(crate::spec::checked_records::retained_storage::Refusal::Depth);
+        }
+        if let Some(value) = &self.inner {
+            a.boxed::<Self>()?;
+            value.checked_retained_inner(a, d + 1)?;
+        }
+        Ok(())
+    }
+}

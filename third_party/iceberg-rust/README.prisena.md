@@ -11,7 +11,8 @@ This is a complete source snapshot of official `apache/iceberg-rust` at
 was accepted by the owner on 2026-10-25. Root exact Git dependencies now select
 these same complete inventories through matching Git-source path patches.
 Core retains its original property macro; original upstream manifests, archives,
-licenses, modes, symlinks and checked patches remain unchanged. The root lock
+licenses, modes and symlinks remain unchanged. The current checked patch also
+contains the pure reflection/capacity helpers described below. The root lock
 adds 56 registry and three inventorypath identities while retaining every prior
 external identity; [BUILD](../../docs/BUILD.md) owns the exact graph and gates.
 
@@ -86,6 +87,36 @@ bounds use the existing official typed Datum conversion. Unknown schema IDs
 remain legal evolution: their raw byte shape is validated and the upstream
 converter may ignore them. Do not reinterpret this as blanket corrupt-file
 rejection for evolved IDs.
+
+## Pure Layout and immutable resident-capacity helpers
+
+`checked_records::requested_layouts` reads actual compiled private DTO/accessor
+Layouts. `checked_records::retained_storage` borrows actual surviving capacities
+for original serde TableMetadata/Schema and checked-record Manifest/List objects,
+including their private indexes and prewarmed StructType caches. Both return
+facts or inline typed refusals; neither parses, clones, initializes a lazy/cache,
+reads a source, formats an error, creates a payment or authorizes Rows. The new
+source is implemented but its refreshed compiled/allocator/independent/native
+qualification is pending; earlier40/41 results below retain their old source.
+
+All callers must prove the exact direct-serde/checked-record insert-only map
+history, no removals/shrinks/mutations, Schema id-map aliases into its original
+field tree, and already completed original-account cache prewarming. The
+TableMetadataBuilder path is not that history. Public HashMap capacity alone
+does not prove its buckets with tombstones. Existing locked aarch64 collection
+layout policy and actual compiler/allocator/artifact gates are required; target
+cfg merely refuses other platforms and does not prove the cohort. Custom Schema
+alias BiHashMaps refuse because the public API cannot measure both private
+capacities. Shared Arc pointees across roots may be conservatively counted per
+owner; actual map storage and private String/Vec capacities remain separate.
+
+A final native audit must combine these independently measured facts with the
+SDK input and JSON audit, prepay retained storage on the original Open account,
+retain original owners through covered preparation/final source verification,
+then release working owners before seal. Reusing a constructor quote, dropping
+working credit first, or keeping the Open runtime/deadline in the final Session
+is not an admitted transition. Pure helper availability completes none of these
+gates; production remains selected-JSON only.
 
 ## Private Complete OCF consumer: independent finite proof
 

@@ -18,6 +18,30 @@ struct Requests {
 thread_local! {
     static REQUESTS: Cell<Requests> = const { Cell::new(Requests { active: false, requested: 0, count: 0 }) };
 }
+#[derive(Clone, Copy, Default)]
+struct LiveRequests {
+    active: bool,
+    live: usize,
+    requested: usize,
+    invalid_subtraction: bool,
+}
+thread_local! {
+    static LIVE_REQUESTS: Cell<LiveRequests> = const { Cell::new(LiveRequests { active: false, live: 0, requested: 0, invalid_subtraction: false }) };
+}
+fn live_change(removed: usize, added: usize) {
+    let _ = LIVE_REQUESTS.try_with(|slot| {
+        let mut value = slot.get();
+        if value.active {
+            if let Some(old) = value.live.checked_sub(removed) {
+                value.live = old.saturating_add(added);
+            } else {
+                value.invalid_subtraction = true;
+            }
+            value.requested = value.requested.saturating_add(added);
+            slot.set(value);
+        }
+    });
+}
 struct RequestedSystem;
 fn record_request(bytes: usize) {
     let _ = REQUESTS.try_with(|slot| {
@@ -34,20 +58,24 @@ fn record_request(bytes: usize) {
 unsafe impl GlobalAlloc for RequestedSystem {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         record_request(layout.size());
+        live_change(0, layout.size());
         // SAFETY: original caller contract is delegated unchanged.
         unsafe { System.alloc(layout) }
     }
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         record_request(layout.size());
+        live_change(0, layout.size());
         // SAFETY: original caller contract is delegated unchanged.
         unsafe { System.alloc_zeroed(layout) }
     }
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         record_request(new_size);
+        live_change(layout.size(), new_size);
         // SAFETY: original caller pointer/layout/size contract is unchanged.
         unsafe { System.realloc(ptr, layout, new_size) }
     }
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        live_change(layout.size(), 0);
         // SAFETY: original caller pointer/layout contract is unchanged.
         unsafe { System.dealloc(ptr, layout) }
     }
@@ -73,6 +101,26 @@ fn observed<T>(action: impl FnOnce() -> T) -> (T, Requests) {
     let requests = REQUESTS.with(|slot| slot.replace(Requests::default()));
     drop(guard);
     (value, requests)
+}
+fn live_observed<T>(action: impl FnOnce() -> T) -> (T, LiveRequests) {
+    LIVE_REQUESTS.with(|slot| {
+        assert!(!slot.get().active);
+        slot.set(LiveRequests {
+            active: true,
+            ..LiveRequests::default()
+        });
+    });
+    struct StopLiveObservation;
+    impl Drop for StopLiveObservation {
+        fn drop(&mut self) {
+            let _ = LIVE_REQUESTS.try_with(|slot| slot.set(LiveRequests::default()));
+        }
+    }
+    let guard = StopLiveObservation;
+    let value = action();
+    let sample = LIVE_REQUESTS.with(|slot| slot.replace(LiveRequests::default()));
+    drop(guard);
+    (value, sample)
 }
 fn finite_fixture_observation(sample: Requests) {
     assert!(sample.active && sample.count > 0);
@@ -546,4 +594,82 @@ fn actual_official_entry_alias_keeps_its_explicit_original_owner_through_last_dr
     assert_eq!(original.progress().working_bytes, 0);
     assert_eq!(original.progress().outstanding_reservations, 0);
     // A bare stock entry Arc does not carry this funding owner automatically.
+}
+
+#[test]
+fn actual_readonly_layout_reflection_is_zero_allocation_on_first_and_second_calls() {
+    let (layouts, sample) = observed(|| {
+        let first = iceberg::spec::checked_records::requested_layouts::constructor_layouts();
+        let second = iceberg::spec::checked_records::requested_layouts::constructor_layouts();
+        (first, second)
+    });
+    assert_eq!(sample.count, 0);
+    assert_eq!(sample.requested, 0);
+    assert_eq!(layouts.0, layouts.1);
+    assert!(
+        layouts
+            .0
+            .schema
+            .iter()
+            .any(|value| value.name == "StructAccessor")
+    );
+}
+#[test]
+fn actual_cold_and_alias_audit_refusals_are_zero_allocation_and_warmed_capacities_cover_storage() {
+    use iceberg::spec::checked_records::retained_storage as storage;
+    // Fixed original serde input, not a TableMetadataBuilder/mutated map route.
+    // Caller/Runtime/observer setup occurs outside the constructor observation.
+    const INPUT: &str = r#"{"type":"struct","schema-id":0,"fields":[
+        {"id":1,"name":"one","required":false,"type":"string"},
+        {"id":2,"name":"two","required":false,"type":"long"},
+        {"id":3,"name":"three","required":false,"type":"long"}
+    ]}"#;
+    let cold: iceberg::spec::Schema = serde_json::from_str(INPUT).unwrap();
+    let (refusal, cold_sample) = observed(|| storage::schema(&cold));
+    assert_eq!(refusal, Err(storage::Refusal::CacheNotWarm));
+    assert_eq!(cold_sample.requested, 0);
+    assert_eq!(cold_sample.count, 0);
+    drop(cold);
+    let aliases = iceberg::spec::Schema::builder()
+        .with_fields([Arc::new(iceberg::spec::NestedField::optional(
+            1,
+            "id",
+            iceberg::spec::Type::Primitive(iceberg::spec::PrimitiveType::Long),
+        ))])
+        .with_alias([("opaque-alias".to_owned(), 1)].into_iter().collect())
+        .build()
+        .unwrap();
+    let (refusal, alias_sample) = observed(|| storage::schema(&aliases));
+    assert_eq!(refusal, Err(storage::Refusal::AliasMap));
+    assert_eq!(alias_sample.requested, 0);
+    assert_eq!(alias_sample.count, 0);
+    drop(aliases);
+    let mut current = Current::new();
+    current.trace_constructors = false;
+    let payment = current
+        .runtime
+        .reserve(ResourceDelta::default().working_bytes(FIXTURE_OFFICIAL))
+        .unwrap();
+    let alive = current.alive();
+    let (warm, created) = live_observed(|| {
+        let value: iceberg::spec::Schema = serde_json::from_str(INPUT).unwrap();
+        super::super::schema_cache::schema(&value, &mut current, &alive).unwrap();
+        value
+    });
+    assert!(!created.invalid_subtraction);
+    assert!(created.live > 0);
+    assert!(created.requested <= FIXTURE_OFFICIAL as usize);
+    let ((first, second), audit_sample) =
+        observed(|| (storage::schema(&warm), storage::schema(&warm)));
+    let first = first.unwrap();
+    assert_eq!(Ok(first), second);
+    assert_eq!(audit_sample.requested, 0);
+    assert_eq!(audit_sample.count, 0);
+    // This exact synchronous fixed-input window contains no external object
+    // Drop. Its live requested Layout sum conservatively includes all work in
+    // the window; it is neither RSS nor a general production constructor bound.
+    assert!(first >= std::mem::size_of::<iceberg::spec::Schema>() + created.live);
+    drop(warm);
+    drop(payment);
+    assert_eq!(current.runtime.progress().working_bytes, 0);
 }

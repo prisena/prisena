@@ -2106,11 +2106,21 @@ or mark this goal complete while a required native gate remains outstanding.
 - At `e873fce3`, real Darwin native all-target `cargo check` passed in4.121s
   (477 artifacts, fixed source/lock), and shell-free leaf tests passed28/0 before
   that commit. Staged-payment/cache/V2 fixture code at `265fcc14` also passed
-  the same real477-artifact all-target check in2.091s, with fixed source/lock;
-  its runtime tests have not run. The following nested-cache/last-Drop additions
-  remain uncompiled. Positive V2 list/manifest and negative EOF/current/128+1/
-  small-block tests are source only until their actual run. Their explicit finite
-  trusted-fixture payments and System observations are not production bounds.
+  the same real477-artifact all-target check in2.091s, with fixed source/lock.
+  Real native-crate runtime tests at `47d9fe98` passed25/0/0 in390.143s (460
+  artifacts, minimumfree9.838GB), including V2 list/manifest actual-parent
+  behavior, EOF/current refusals, small blocks, nested-cache repeat lookup and
+  explicit official-entry owner last-Drop. These remain finite trusted-fixture
+  tests; their payments/System observations are not production bounds.
+- The subsequent checked-source helpers read27 compiled private Layouts and
+  independently audit immutable official capacities, including private maps,
+  Vecs/accessors/caches. Their exact core patch now covers19 source files;
+  original456 archive entries, manifests, licenses and modes remain. Archive
+  and locked cohort scripts pass. New cold/warmed/alias zero-allocation and
+  actual live requested-Layout retention tests are implemented but not yet
+  compiled/executed;47d9 results do not verify this changed source. The source
+  guide records required direct-serde/no-removal history and external compiler/
+  allocator/cohort proof; target cfg is insufficient.
 - Production factory/declaration, Document and capabilities stay selected-JSON
   only. Complete source-derived official constructor/error/cold-bootstrap
   qualification, independent actual retained-capacity audit and original covered

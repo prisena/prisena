@@ -13,3 +13,6 @@ third_party/orc-rust/checked-reader.patch whitespace=-blank-at-eol
 # Preserve the inventoried core archive transcript and unified-diff context.
 third_party/deltalake-core/typescript whitespace=-blank-at-eol
 third_party/deltalake-core/read-context.patch whitespace=-blank-at-eol
+
+# Preserve exact unified-diff blank context for the inventoried Iceberg core.
+third_party/iceberg-rust/checked-records.patch whitespace=-blank-at-eol

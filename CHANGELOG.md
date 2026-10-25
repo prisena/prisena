@@ -24,7 +24,7 @@ interfaces are still experimental.
   status are recorded in the [range proof](docs/research/delta-held-range-reader-proof-20261025.md);
   production remains None/metadata-only without complete P/W or Rows admission.
 
-- Iceberg: prepare the bounded selected-metadata/Complete OCF capture pipeline with actual parent occurrences, staged original-account constructor payments and eager official schema indexes. The generated development plugin remains JSON-only; production constructor/retained qualification and manifest native acceptance are still required.
+- Iceberg: prepare the bounded selected-metadata/Complete OCF capture pipeline with actual parent occurrences, staged original-account constructor payments, eager official schema indexes and pure inventoried Layout/retained-capacity helpers. The generated development plugin remains JSON-only; production constructor/retained qualification and manifest native acceptance are still required.
 
 - Select the owner-approved inventoried official Iceberg core/provider through
   exact root Git identities and source patches (ADR-0212), retaining all previous

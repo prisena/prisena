@@ -30,6 +30,12 @@
 //! Keep an independent covering owner through every final derived alias and
 //! error. This seam supplies neither that proof nor native source/row authority.
 
+/// Pure compiled-Layout reflection; no constructor budget or source authority.
+pub mod requested_layouts;
+
+/// Pure read-only capacity audit for separately qualified immutable constructors.
+pub mod retained_storage;
+
 use apache_avro::from_value;
 use apache_avro::schema::Schema as AvroSchema;
 use apache_avro::types::Value;

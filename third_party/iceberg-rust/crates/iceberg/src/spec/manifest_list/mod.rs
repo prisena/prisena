@@ -373,3 +373,13 @@ mod test {
         assert_eq!(manifest_list, parsed_manifest_list);
     }
 }
+
+
+impl ManifestList {
+    pub(crate) fn checked_retained_storage(
+        &self,
+        a: &mut crate::spec::checked_records::retained_storage::Audit,
+    ) -> Result<(), crate::spec::checked_records::retained_storage::Refusal> {
+        crate::spec::checked_records::retained_storage::list_deep(&self.entries, a)
+    }
+}

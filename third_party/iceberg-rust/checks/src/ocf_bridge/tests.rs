@@ -952,3 +952,97 @@ fn supported_native_deflate_reuses_the_same_bridge_and_keeps_original_values() {
 }
 
 mod matrix;
+
+#[test]
+fn constructor_layout_reflection_allocates_nothing_and_initializes_no_lazy() {
+    allocation_start();
+    let first = iceberg::spec::checked_records::requested_layouts::constructor_layouts();
+    let second = iceberg::spec::checked_records::requested_layouts::constructor_layouts();
+    let observed = allocation_stop().expect("armed current-thread observation");
+    assert_eq!(observed.requested, 0);
+    assert_eq!(observed.allocations, 0);
+    assert_eq!(observed.reallocations, 0);
+    assert_eq!(first, second);
+    assert!(first.schema.iter().any(|v| v.name == "StructAccessor"));
+    assert!(first.manifest_dtos.iter().any(|v| v.name == "BytesEntry"));
+    assert!(
+        first
+            .raw_literal
+            .iter()
+            .any(|v| v.name == "RawRequiredEntry")
+    );
+}
+
+#[test]
+fn resident_capacity_reflection_refuses_cold_and_alias_objects_without_allocating() {
+    use iceberg::spec::checked_records::retained_storage as storage;
+    use iceberg::spec::{NestedField, PrimitiveType, Schema as IcebergSchema, StructType, Type};
+    fn warm(value: &StructType) {
+        let _ = value.field_by_id(i32::MIN);
+        let _ = value.field_by_name("");
+        fn kind(value: &Type) {
+            match value {
+                Type::Struct(value) => warm(value),
+                Type::List(value) => kind(&value.element_field.field_type),
+                Type::Map(value) => {
+                    kind(&value.key_field.field_type);
+                    kind(&value.value_field.field_type);
+                }
+                Type::Primitive(_) | Type::Variant(_) => {}
+            }
+        }
+        for field in value.fields() {
+            kind(&field.field_type);
+        }
+    }
+    let schema: IcebergSchema = serde_json::from_str(
+        r#"{"type":"struct","schema-id":0,"fields":[
+        {"id":1,"name":"id","required":true,"type":"long"},
+        {"id":2,"name":"nested","required":false,"type":{"type":"struct","fields":[
+            {"id":3,"name":"label","required":false,"type":"string"}
+        ]}}
+    ]}"#,
+    )
+    .unwrap();
+    allocation_start();
+    let cold = storage::schema(&schema);
+    let observed = allocation_stop().unwrap();
+    assert_eq!(cold, Err(storage::Refusal::CacheNotWarm));
+    assert_eq!(observed.requested, 0);
+    assert_eq!(observed.allocations, 0);
+    assert_eq!(observed.reallocations, 0);
+    let (current, pool) = Current::new();
+    // Same original finite trusted-fixture payment, not a production quote.
+    let payment = current.lease(OFFICIAL).unwrap();
+    warm(schema.as_struct());
+    allocation_start();
+    let first = storage::schema(&schema);
+    let second = storage::schema(&schema);
+    let observed = allocation_stop().unwrap();
+    assert_eq!(first, second);
+    assert!(first.unwrap() > std::mem::size_of::<IcebergSchema>());
+    assert_eq!(observed.requested, 0);
+    assert_eq!(observed.allocations, 0);
+    assert_eq!(observed.reallocations, 0);
+    let aliases = IcebergSchema::builder()
+        .with_fields([Arc::new(NestedField::optional(
+            1,
+            "id",
+            Type::Primitive(PrimitiveType::Long),
+        ))])
+        .with_alias([("alias".to_owned(), 1)].into_iter().collect())
+        .build()
+        .unwrap();
+    allocation_start();
+    let refused = storage::schema(&aliases);
+    let observed = allocation_stop().unwrap();
+    assert_eq!(refused, Err(storage::Refusal::AliasMap));
+    assert_eq!(observed.requested, 0);
+    assert_eq!(observed.allocations, 0);
+    assert_eq!(observed.reallocations, 0);
+    drop(aliases);
+    drop(schema);
+    drop(payment);
+    drop(current);
+    assert_eq!(pool.reserved(), 0);
+}
