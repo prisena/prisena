@@ -580,7 +580,65 @@ impl NativePreparationControls {
         Ok(parts)
     }
 }
+/// Original-Task native prefix paid before the evaluator is constructed.
+/// This is one source subtotal, not C, SDK/scan/working or row authority.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CheckedQueryPreparationParts {
+    /// Typed Scope/payment/container/lock and first preparation failure requests.
+    pub native_controls: usize,
+    /// Actual original immutable Task identifier String clone.
+    pub task_identifier: usize,
+    /// Native once-only first-error Box/Arc payloads.
+    pub first_error: usize,
+    /// Checked prefix sum, before the separate evaluator-control reservation.
+    pub total: usize,
+}
 impl FundedQueryInput {
+    /// Pure quote from this same original funded input and actual Task. A
+    /// caller can withhold later source credit without an unexplained fixture
+    /// amount masking the actual evaluator's next reservation failure.
+    pub fn checked_query_preparation_parts(
+        &self,
+        actual: &LocalLiveReadContext<'_>,
+    ) -> std::result::Result<CheckedQueryPreparationParts, QueryPreparationFailure> {
+        self.preparation_parts_for_task(actual.task_context)
+            .map(|(_, parts)| parts)
+    }
+    fn preparation_parts_for_task(
+        &self,
+        actual: &Arc<TaskContext>,
+    ) -> std::result::Result<
+        (NativePreparationControls, CheckedQueryPreparationParts),
+        QueryPreparationFailure,
+    > {
+        if !Weak::ptr_eq(&self.task, &Arc::downgrade(actual)) {
+            return Err(QueryPreparationFailure::profile(
+                "different original Delta constructor Task",
+            ));
+        }
+        if self.fixture.snapshot.reconciled_seed_path().is_none() {
+            return Err(QueryPreparationFailure::profile(
+                "original one-file seed path is missing",
+            ));
+        }
+        self.fixture
+            ._payment
+            ._planning
+            .validate_resource_context(actual)?;
+        let controls = NativePreparationControls::for_task(actual)?;
+        let mut parts = CheckedQueryPreparationParts {
+            native_controls: controls.total,
+            task_identifier: self.task_session_id_bytes,
+            first_error: first_error_control_bytes()?,
+            total: 0,
+        };
+        parts.total = parts
+            .native_controls
+            .checked_add(parts.task_identifier)
+            .and_then(|n| n.checked_add(parts.first_error))
+            .ok_or(native_layout::NativeLayoutError::Arithmetic)?;
+        Ok((controls, parts))
+    }
     /// Caller-paid mechanism composition. This makes an actual executable
     /// official provider; it is not the eventual qualified whole-Query bill.
     /// `planning_storage` caps the independently derived native preparation
@@ -600,19 +658,8 @@ impl FundedQueryInput {
         planning_storage: usize,
         after_checked_batch: Option<Arc<dyn Fn() + Send + Sync>>,
     ) -> std::result::Result<CheckedQuery, QueryPreparationFailure> {
-        if !Weak::ptr_eq(&self.task, &Arc::downgrade(actual)) {
-            return Err(QueryPreparationFailure::profile(
-                "different original Delta constructor Task",
-            ));
-        }
-        if self.fixture.snapshot.reconciled_seed_path().is_none() {
-            return Err(QueryPreparationFailure::profile(
-                "original one-file seed path is missing",
-            ));
-        }
+        let (controls, prefix) = self.preparation_parts_for_task(actual)?;
         let planning = self.fixture._payment._planning.clone();
-        planning.validate_resource_context(actual)?;
-        let controls = NativePreparationControls::for_task(actual)?;
         let provider_control_bytes = native_layout::arc_bytes::<CheckedProvider>()?
             .checked_add(native_layout::core_controls()?.provider_arc)
             .ok_or(native_layout::NativeLayoutError::Arithmetic)?;
@@ -624,8 +671,8 @@ impl FundedQueryInput {
         }
         // The witness was captured from the same immutable actual Task's
         // constructor state before adapter entry, without cloning its String.
-        let session_id_fee = planning.reserve(self.task_session_id_bytes)?;
-        let first_error_fee = planning.reserve(first_error_control_bytes()?)?;
+        let session_id_fee = planning.reserve(prefix.task_identifier)?;
+        let first_error_fee = planning.reserve(prefix.first_error)?;
         let lease = planning.reserve(controls.total)?;
         let payment = Arc::new(PlanningPayment {
             requests: Mutex::new(PlanningRequests {

@@ -38,10 +38,18 @@ impl JoinedInputAdapter {
             )
             .unwrap();
         let original_c = input.payment_weak();
+        let prefix = input.checked_query_preparation_parts(&actual).unwrap();
+        assert_eq!(
+            prefix.total,
+            prefix.native_controls + prefix.task_identifier + prefix.first_error
+        );
+        assert!(prefix.total < fixture_native);
         // Constructor's successful temporary Required listing has refunded.
-        // Withhold that exact source term so unused future capacity cannot hide
-        // an evaluator-control failure after the genuine native URI prefix.
+        // Withhold that exact term and the unused native policy ceiling. Only
+        // the actual input-bound prefix remains available; the evaluator's
+        // separate next reservation must fail without borrowing either term.
         let future_required = planning.reserve(quote.source.required_attempt).unwrap();
+        let unused_native = planning.reserve(fixture_native - prefix.total).unwrap();
         let error = match input.checked_query(&actual, fixture_native) {
             Ok(_) => panic!("evaluator controls must not borrow future Required capacity"),
             Err(error) => error,
@@ -60,7 +68,7 @@ impl JoinedInputAdapter {
         );
         assert!(native_payment.is_live());
         assert!(matches!(
-            planning.reserve(fixture_native),
+            planning.reserve(prefix.total),
             Err(FundingError::Capacity)
         ));
         let error = Arc::new(error);
@@ -69,8 +77,9 @@ impl JoinedInputAdapter {
         assert!(native_payment.is_live());
         drop(retained);
         assert!(!native_payment.is_live());
-        let returned = planning.reserve(fixture_native).unwrap();
+        let returned = planning.reserve(prefix.total).unwrap();
         drop(returned);
+        drop(unused_native);
         drop(future_required);
         drop(planning);
         drop(held);

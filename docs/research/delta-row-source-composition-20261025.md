@@ -595,3 +595,23 @@ caller cohort remains required. This later source has not compiled or run;
 earlier passing native/SDK units retain their earlier source identities. The
 public SessionStateBuilder import correction from the actual SDK unit compile
 is copied exactly; no SDK constructor or production behavior changes with it.
+
+
+## Exact preparation-error regression after the source subtotal
+
+The actual combined caller run retained all nine successful exact children but
+reported the old native preparation-error parent RED: it still budgeted a whole
+8-MiB debit after construction changed to the actual subtotal. That left enough
+unused ceiling credit for the evaluator to succeed, invalidating the intended
+error setup. The implementation is not changed to consume unused credit.
+
+A pure original-input/Task preparation-prefix getter now returns the exact
+native controls, Task identifier and first-error subtotal, and the real
+constructor consumes the same implementation. The regression withholds both
+the original refunded Required-attempt term and `8MiB - actual_prefix`. The
+next real evaluator-control reserve must therefore fail for Capacity. It retains
+the same typed evaluator cause, actual post-payment witness, original C/P,
+error-alias last-Drop, escrow/account and source-FD assertions. The observed RED
+keeps its original source/logs; the repaired fixture and new getter are source
+only until Root reruns the actual Host. No policy cap is increased or lifetime
+assertion weakened.
