@@ -708,7 +708,7 @@ impl HeldFixtureOpen {
             // Recipe URL bodies have their own explicit recipe_and_url term;
             // they are not input String payloads for typed/canonical copies.
         ])?;
-        let d = layout::ReconciledInputLayout {
+        let d = deltalake_core::delta_datafusion::native_layout::ReconciledInputLayout {
             fields: i.metadata.schema.nodes.len() - 1,
             field_name_bytes: names,
             active_adds: 1,
