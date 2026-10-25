@@ -256,6 +256,7 @@ pub(crate) fn execute_query_job(
                 &job,
                 &context,
                 &prepared.task_context,
+                &prepared.context.state_ref().read(),
             )
         })
         .transpose()?;

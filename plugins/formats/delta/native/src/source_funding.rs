@@ -48,6 +48,7 @@ pub struct FundedQueryInput {
     pub(super) fixture: super::HeldFixtureProvider,
     pub(super) ranges: super::range_reader::HeldRangeScope,
     pub(super) task: std::sync::Weak<deltalake_core::datafusion::execution::TaskContext>,
+    pub(super) task_session_id_bytes: usize,
     // Captured from this held original input before C; later metadata producer
     // dispatch may set tracing's process-wide ever flag even for NoSubscriber.
     // This value is not caller-supplied and grants no later diagnostic budget.
@@ -147,6 +148,9 @@ impl HeldFixtureOpen {
         planning
             .validate_resource_context(actual.task_context)
             .map_err(|cause| QueryInputFailure::Constructor(FixtureError::Funding(cause)))?;
+        let task_session_id_bytes = actual
+            .task_session_id_bytes()
+            .map_err(|_| error("different original Task identifier origin"))?;
         let layout = self
             .constructor_layout_input_for(diagnostics)
             .map_err(QueryInputFailure::Constructor)?
@@ -177,6 +181,7 @@ impl HeldFixtureOpen {
             fixture,
             ranges,
             task: std::sync::Arc::downgrade(actual.task_context),
+            task_session_id_bytes,
             layout,
         })
     }
@@ -351,6 +356,7 @@ impl HeldFixtureOpen {
             fixture,
             ranges,
             task: std::sync::Arc::downgrade(request.task_context),
+            task_session_id_bytes: current.task_session_id_bytes(),
             layout,
         })
     }

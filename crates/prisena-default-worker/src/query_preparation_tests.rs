@@ -245,6 +245,10 @@ impl DefaultFormatAdapter for PreparationAdapter {
             .query_job
             .as_ref()
             .expect("actual ordinary Query Job");
+        assert_eq!(
+            job.task_session_id_bytes(),
+            request.task_context.session_id().len()
+        );
         let task_owners = Arc::strong_count(request.task_context);
         job.validate(request.task_context, &request.context)
             .unwrap();

@@ -449,3 +449,26 @@ actual compilation, both independent harness modes and caller checks remain
 owned by the new fixed-source execution record. Production remains None and
 Open/MetadataPreview; trusted fixture subdivisions do not become full P/W or
 row authority.
+
+## Original Task identifier copy
+
+The next source pays the native Scope's Task identifier String separately from
+its still-explicit preparation fixture. TaskContext exposes only a cloning
+String getter. The actual Worker therefore lends its same Prepared SessionState
+briefly when minting OrdinaryQueryJob; the private witness saves only its UTF-8
+length and checks the original Task's runtime/options. It adds no String,
+credential, account, Task or raw mutable Session access to QueryTableRequest.
+For LocalLiveRead, the SDK captures that dimension immediately beside the one
+Task construction, before invoking the adapter. Later raw Session mutation
+cannot change the quote for the original immutable Task. A borrowed getter
+rejects replacement Session/Task/runtime references.
+
+FundedQueryInput carries this original dimension alongside its Weak Task
+identity. Before calling TaskContext::session_id, original P reserves the exact
+length. The returned length is verified and its lease moves to the source-free
+PlanningPayment, so an escaping value/result token never refunds it early.
+The existing central-context unit source checks allocation-free dimension
+borrowing, later raw Session ID replacement and a foreign Task; actual Worker
+preparation coverage compares the witness to the original immutable Task.
+These additions have not run. They do not establish current-rule history,
+source authority, the remaining native preparation/error bill or row admission.

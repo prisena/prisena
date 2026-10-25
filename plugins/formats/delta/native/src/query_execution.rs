@@ -80,6 +80,7 @@ pub(super) struct PlanningPayment {
     // result token; Scope is not an owner for their last-alias lifetime.
     requests: Mutex<PlanningRequests>,
     _original_c: Arc<super::ConstructorValuePayment>,
+    _session_id: PlanningLease,
     _lease: PlanningLease,
 }
 pub(super) struct Scope {
@@ -427,6 +428,9 @@ impl FundedQueryInput {
                 "native preparation payment wrapper is not prepaid",
             ));
         }
+        // The witness was captured from the same immutable actual Task's
+        // constructor state before adapter entry, without cloning its String.
+        let session_id_fee = planning.reserve(self.task_session_id_bytes)?;
         let lease = planning.reserve(planning_storage)?;
         let payment = Arc::new(PlanningPayment {
             requests: Mutex::new(PlanningRequests {
@@ -434,6 +438,7 @@ impl FundedQueryInput {
                 values: Vec::with_capacity(PlanningKind::CAPACITY),
             }),
             _original_c: self.fixture._payment._constructor.clone(),
+            _session_id: session_id_fee,
             _lease: lease,
         });
         let original_payment = payment.clone();
@@ -470,10 +475,16 @@ impl FundedQueryInput {
                     "batch registry exceeds prepaid planning storage".into(),
                 ));
             }
+            let session_id = actual.session_id();
+            if session_id.len() != self.task_session_id_bytes {
+                return Err(DataFusionError::Execution(
+                    "original Task identifier size changed".into(),
+                ));
+            }
             let scope = Arc::new_cyclic(|weak| Scope {
                 self_weak: weak.clone(),
                 actual: self.task.clone(),
-                session_id: actual.session_id(),
+                session_id,
                 input: self,
                 planning,
                 size,
@@ -1434,6 +1445,7 @@ mod value_payment_tests {
                 values: Vec::with_capacity(PlanningKind::CAPACITY),
             }),
             _original_c: constructor,
+            _session_id: planning.reserve(0).unwrap(),
             _lease: native,
         });
         let metadata = planning.reserve(metadata_bytes).unwrap();
