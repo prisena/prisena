@@ -1150,8 +1150,8 @@ impl FileOpener for Opener {
             .actual
             .upgrade()
             .ok_or_else(|| scope.error("original execution Task ended"))?;
-        let stream: OpenStream = batches.execute(actual);
-        Ok(Box::pin(std::future::ready(Ok(stream))))
+        let output: <FileOpenFuture as Future>::Output = Ok(batches.execute(actual));
+        Ok(Box::pin(std::future::ready(output)))
     }
 }
 struct FileFactory {
