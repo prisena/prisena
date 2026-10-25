@@ -155,10 +155,10 @@ impl DefaultFormatAdapter for OrdinaryQueryProbe {
         let source_revision = held.session.source_revision.clone();
         let input = held
             .funded_ordinary_query_input(&request, planning, self.budget.source_reads)
-            .map_err(|_| AdapterFailure::new("deltaCheckedQueryRefused", "original-input"))?;
+            .map_err(|error| binding_failure(&error, "original-input"))?;
         let query = input
             .checked_query_for_task(request.task_context, self.budget.native_preparation_bytes)
-            .map_err(|_| AdapterFailure::new("deltaCheckedQueryRefused", "native-preparation"))?;
+            .map_err(|error| binding_failure(&error, "native-preparation"))?;
         let provider = query.provider();
         let guard = Arc::new(Guard {
             query,
@@ -207,4 +207,35 @@ impl Drop for Guard {
     fn drop(&mut self) {
         self.query.request_stop();
     }
+}
+
+// Preserve the original bounded source/Job category while converting to the
+// runtime DTO. This walk borrows paid causes; it never renders a path or SQL.
+fn binding_failure(
+    error: &(dyn std::error::Error + 'static),
+    subject: &'static str,
+) -> AdapterFailure {
+    let mut cause = error;
+    loop {
+        if let Some(original) = cause.downcast_ref::<super::FixtureSourceFailure>() {
+            return original.0.clone();
+        }
+        if let Some(read) =
+            cause.downcast_ref::<prisena_plugin_sdk::local_table::query_reads::TableReadError>()
+        {
+            if let Some(original) = read.adapter_failure() {
+                return original.clone();
+            }
+            if read.refusal()
+                == Some(
+                    prisena_plugin_sdk::local_table::query_reads::TableReadRefusal::SourceChanged,
+                )
+            {
+                return AdapterFailure::new("sourceChanged", "delta-query");
+            }
+        }
+        let Some(next) = cause.source() else { break };
+        cause = next;
+    }
+    AdapterFailure::new("deltaCheckedQueryRefused", subject)
 }

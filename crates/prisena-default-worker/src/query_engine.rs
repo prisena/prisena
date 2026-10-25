@@ -3055,9 +3055,9 @@ mod tests {
         if zero_columns {
             // Real Arrow/retainer empty-schema shape, not a fabricated native
             // SQL/plan result. This branch tests transport Drop order only.
-            let retainer = prisena_query::retention::RowRetainer::new(
+            let retainer = prisena_query::RowRetainer::new(
                 Arc::new(datafusion::arrow::datatypes::Schema::empty()),
-                prisena_query::retention::TabularRetention {
+                prisena_query::TabularRetention {
                     rows: 1,
                     cell_characters: 1,
                     bytes: 4096,
