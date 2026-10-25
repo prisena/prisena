@@ -664,6 +664,15 @@ runtime/pool/exact immutable options, explicitly distinct from full Session or
 source authority. Opaque DF/Tokio task/engine wrappers and scheduler/tracing
 remain owned/drained by the existing runtime, outside this source/RSS account.
 The single source producer/drain and existing legacy paths are shared.
+An additive Fn4 funded-table entrance also borrows the exact executing
+TaskContext Arc alongside the same original W. The queued/running producer
+holds that Arc only through its actual cleanup, before dropping W/P and source
+registrations; factory/declaration and driver quotes use their actual concrete
+Layouts. It adds no second executor or owner and leaves Fn3 interfaces intact.
+Exact task forwarding does not replace native Session/Job/source checks, and
+no current task, runtime or deadline may enter an Inspection Session. Source
+implementation and focused exact/one-less/queue tests are not yet compiled or
+qualified for either selected Tokio profile.
 [ADR-0198](decisions/0198-fund-current-query-source-planning-and-execution.md)
 owns the boundary; native held-member integration, complete planning/DV admission, alias and
 source fences and native Delta/Iceberg adoption remain later integration.
