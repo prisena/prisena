@@ -118,17 +118,39 @@ fn metadata_history_schema_maps_and_both_real_default_insertions_have_positive_q
 }
 #[test]
 fn unsupported_metadata_semantics_refuse_before_any_official_error_or_allocation() {
-    for (key, replacement) in [
-        ("table-uuid", serde_json::json!("invalid uuid")),
-        ("last-sequence-number", serde_json::json!(0)),
-        ("last-updated-ms", serde_json::json!(i64::MIN)),
-        ("statistics", serde_json::Value::Null),
-        ("default-sort-order-id", serde_json::json!(1)),
+    for (key, replacement, earlier) in [
+        ("table-uuid", serde_json::json!("invalid uuid"), None),
+        (
+            "last-sequence-number",
+            serde_json::json!(0),
+            Some("snapshot sequence exceeds last-sequence-number"),
+        ),
+        (
+            "last-updated-ms",
+            serde_json::json!(i64::MIN),
+            Some("metadata counters must be nonnegative integers"),
+        ),
+        ("statistics", serde_json::Value::Null, None),
+        (
+            "default-sort-order-id",
+            serde_json::json!(1),
+            Some("default spec/order ID is absent from its declarations"),
+        ),
     ] {
         let mut v = declaration();
         v[key] = replacement;
         let source = serde_json::to_vec(&v).unwrap();
-        let inspection = inspect(&source);
+        let admitted = prisena_iceberg::inspect(&source, || Ok::<(), ()>(()));
+        if let Some(expected) = earlier {
+            assert!(
+                matches!(&admitted, Err(prisena_iceberg::IcebergError::Invalid(reason)) if *reason == expected),
+                "{key}: {admitted:?}"
+            );
+            // This is the actual earlier refusal; no unrelated inspection or
+            // official constructor is supplied to force a later quote call.
+            continue;
+        }
+        let inspection = admitted.unwrap();
         let (result, requests) = observed(|| table_q::quote(&source, &inspection));
         assert!(result.is_err(), "{key}");
         assert_eq!(requests.requested, 0);

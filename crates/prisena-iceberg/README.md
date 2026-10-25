@@ -9,7 +9,14 @@ The intermediate profile accepts format-version 1 and 2, retaining one private,
 immutable `serde_json::Value` tree. It checks schema/field identity, declared
 current schema and snapshot references, snapshot schema references, duplicate
 snapshot/schema/spec/order IDs, main-branch coherence, default spec/order IDs,
-ordered logs and the supported nested type shapes. An expired snapshot parent
+ordered logs and the supported nested type shapes. As in the official core,
+order0 absent from its declared array is an implicit unsorted default in
+V1/V2; spec0 absent from its declared array can be an implicit unpartitioned
+default in V2. Required V2 arrays are not synthesized; V1's optional sort array
+may be absent. The leaf preserves the exact declared arrays and counts,
+inserting neither item into its immutable JSON evidence.
+Absent nonzero defaults still refuse; V1's explicit empty partition-specs
+vector does not gain V2's fallback. An expired snapshot parent
 or snapshot-log target need not remain in `snapshots`. Missing v1 schema IDs
 remain unknown. An absent current snapshot is unknown; explicit `null` and `-1`
 declare no current snapshot and retain their distinct source representations.
