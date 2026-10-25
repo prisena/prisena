@@ -21,6 +21,21 @@ const FUNCTIONS: &[DeclaredFunction] = &[DeclaredFunction {
     id: "delta.funded_input_probe",
     class: OperationClassV1::LiveRead,
 }];
+// This test-only manifest is complete: retain_compiled and normal catalog
+// validation still run against every ordinary function plus this real LiveRead.
+const ALL_FUNCTIONS: [DeclaredFunction; declaration::MANIFEST.functions.len() + 1] = {
+    let mut functions = [FUNCTIONS[0]; declaration::MANIFEST.functions.len() + 1];
+    let mut index = 0;
+    while index < declaration::MANIFEST.functions.len() {
+        functions[index] = declaration::MANIFEST.functions[index];
+        index += 1;
+    }
+    functions
+};
+pub const MANIFEST: PluginManifest = PluginManifest {
+    functions: &ALL_FUNCTIONS,
+    ..declaration::MANIFEST
+};
 pub type SameSessionInputProbe = Arc<
     dyn for<'a> Fn(
             AdapterJob,

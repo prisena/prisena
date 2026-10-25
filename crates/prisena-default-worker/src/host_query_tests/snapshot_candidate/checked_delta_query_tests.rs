@@ -170,7 +170,29 @@ fn actual_same_delta_session_preview_and_sql_execute_official_provider_over_fund
         probe.profile,
         callback,
     );
-    let hosted = HostedPlugin::start_with_adapter("delta", move |_| adapter);
+    let assembly = crate::adapter::assemble_worker(
+        &native_platform(),
+        adapter,
+        Some(&same_session_probe::MANIFEST),
+    )
+    .unwrap();
+    let declared = assembly
+        .catalog()
+        .operation_catalog()
+        .operations
+        .iter()
+        .find(|operation| operation.operation_key == same_session_probe::OPERATION)
+        .unwrap();
+    assert_eq!(
+        declared.class,
+        prisena_format_plugin_contract::OperationClassV1::LiveRead
+    );
+    let hosted = HostedPlugin::serve(
+        "delta",
+        same_session_probe::MANIFEST.provider_id(),
+        assembly,
+        None,
+    );
     let (session, _) = open_table(&hosted, &root, "original-preview-query-open", b"{}").unwrap();
     let job = hosted
         .workbench
