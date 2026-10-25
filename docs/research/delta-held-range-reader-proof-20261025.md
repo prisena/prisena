@@ -1,8 +1,10 @@
 # Held Delta Add range-reader mechanism
 
 Status: test-support candidate. Source `40d080dc`, rebased over merged #732
-main `41c7ac40`, passes its 40 native-crate units; actual Host tests record
-3 passes/1 failure. The bounded-consumption repair below awaits execution.
+main `41c7ac40`, passes its 40 native-crate units; its first Host run records
+3 passes/1 failure. The bounded-consumption repair at `345c8cc8` passes all
+four actual Host cases and selected all-target strict Clippy. Broader
+application verification and final review remain pending.
 The original base is merged #730 main `4b01f4ba58137103c069570cee36f23b8c90bd0e`.
 
 The native logical fixture declares one small child module, `range_reader.rs`.
@@ -71,9 +73,14 @@ admitted by this mechanism.
   and executable (547,436,328 bytes, SHA256
   `a5f4df863de66fb0fd7a6a80d3e9c82b9d5d896fda0ccc79e3a795a834d5fe0a`)
   are preserved under `/tmp/prisena-delta-held-range-main730/host-01/`.
-- Repaired Host execution, strict and broader application gates await the global
-  compiler/resource queue. No target/profile/flag or shared-cache override was
-  introduced, and these unit/Host results are not native GUI acceptance.
+- At clean `345c8cc8`/source inventory `7535ff2b…`, `host-02` passes
+  all four actual Host cases (4/0/0, 10.087 s). Its result SHA256 is
+  `2190b080bc7a9c5589f14b522ce958df5371892e26564e594b30f6448818b21d`. At the same source, selected all-target
+  strict Clippy passes in 18.145 s with result SHA256
+  `af1b2ec7394961cef0298136c237a8c05405eb19a64a1fba2a07b31f30582b36`. Source, inputs and preserved-pair
+  guards pass. Broader application gates and final exact-head review remain
+  pending. No target/profile/flag or shared-cache override was introduced;
+  these unit/Host results are not native GUI acceptance.
 - The pull-request record owns final exact-head review/publication.
 
 Independent draft review found the original20,000-row fixture exceeded the
@@ -115,4 +122,6 @@ observed alias/owner survives through EOF/producer drain/final source fence.
 The repaired tests assert 16,384 values and all 64 batches, real physical EOF,
 empty pending storage after drain, and original last-alias/error payment. They
 record the actual pending peak. The writer uses the supported
-`set_max_row_group_row_count(Some(8_192))` API. This repair is not yet GREEN.
+`set_max_row_group_row_count(Some(8_192))` API. All four repaired Host cases
+pass at `345c8cc8`; this qualifies the finite mechanism tests, not full budgets
+or production row admission.

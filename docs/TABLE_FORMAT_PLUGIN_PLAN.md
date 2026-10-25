@@ -2048,10 +2048,12 @@ or mark this goal complete while a required native gate remains outstanding.
   geometry/64-KiB/storage boundaries, unknown Add refusal, active-production
   cancellation/source change, consumer Drop and separate last-lease/pool/account/FD
   cleanup. At `40d080dc`, 40 native-crate units and three Host cases pass; the
-  complete positive refuses `joint-working-bytes` because the test retains all
-  output batches/leases. The bounded stream-consumption repair awaits execution;
-  the first real RED and executable remain preserved. No native GUI acceptance
-  is claimed by these mechanism checks.
+  first complete positive refuses `joint-working-bytes` because the test retains
+  all output batches/leases. At `345c8cc8`, the bounded stream-consumption repair
+  passes all four actual Host cases (4/0/0, 10.087 s) and selected all-target
+  strict Clippy (18.145 s), without increasing helper or P/W limits. The first
+  real RED and executable remain preserved. Broader gates/final review remain
+  pending; these mechanism checks claim no native GUI acceptance.
 - Bridge/setup allowances remain explicit trusted fixture payments. Decoder
   limits are unchanged, new bridge/control/artifact Layout remains unqualified,
   and this is not the official provider physical handoff or a whole P/W bound.
