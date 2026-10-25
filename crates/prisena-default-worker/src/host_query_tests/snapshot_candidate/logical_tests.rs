@@ -362,18 +362,32 @@ impl DefaultFormatAdapter for LogicalAdapter {
             .expect("actual central default construction/rule identities");
         context.check_cancelled()?;
         #[cfg(feature = "plugin-delta")]
+        if self.fixture.is_some() {
+            prisena_plugin_delta::logical_component_fixture::prepare_fixed_constructor_bootstrap();
+        }
+        #[cfg(feature = "plugin-delta")]
         let fixture_p = self
             .fixture
             .as_ref()
             .map(|_| QueryPlanningOwner::admit(actual.task_context, 128 * 1024 * 1024).unwrap());
         #[cfg(feature = "plugin-delta")]
         let fixture = self.fixture.as_ref().map(|held| {
-            held.reconciled_no_stats(
-                &actual,
-                fixture_p.as_ref().unwrap().clone(),
-                context.clone(),
-            )
-            .unwrap()
+            let (created, sample) = trace::capture(|| {
+                held.reconciled_no_stats(
+                    &actual,
+                    fixture_p.as_ref().unwrap().clone(),
+                    context.clone(),
+                )
+            });
+            // Complete constructor observations only; no quote or automatic
+            // cold-minus-warm subtraction follows from these raw requests.
+            eprintln!(
+                "genuine borrowed constructor: {} requests/{} bytes; requests={:?}",
+                sample.count,
+                sample.bytes,
+                &sample.requests[..sample.count]
+            );
+            created.unwrap()
         });
         #[cfg(feature = "plugin-delta")]
         let base_provider: Arc<dyn TableProvider> =
