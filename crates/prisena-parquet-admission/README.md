@@ -296,11 +296,14 @@ support remain later admission/integration gates in [the migration ledger](../..
 
 `RangePreparedParquet::reader_flat_owned` selects an additional owned-output
 mode; `reader` and captured/borrowed defaults keep their prior behavior. It
-admits only selected root Boolean, Int32, Int64, Utf8 and Binary fields on
+admits only selected root Boolean, Int32, Int64, Float64, Utf8 and Binary fields on
 64-bit macOS; other platforms explicitly refuse this additional mode. Nested
 shapes refuse before Arrow construction. The source, framing, selected Pages,
 levels, codecs, metadata, batch-row, work and 64 MiB joint ceilings are unchanged.
-No virtual/empty projection is manufactured.
+Plain unannotated Parquet DOUBLE is admitted only through this explicitly
+selected profile. It shares the existing exact eight-byte PLAIN preflight and
+dictionary/level/codec checks and the same published Parquet Float64 decoder;
+all Float64 bit patterns remain source values. No virtual/empty projection is manufactured.
 
 The decoder keeps its existing full working reservations. Before the first
 Arrow batch `next` in a real Row Group, another original reservation covers one
@@ -311,7 +314,7 @@ shared by the reader and all emitted batch leases. Outstanding group owners
 count toward the same joint ceiling when later groups open. EOF, cancel, errors
 or producer drain do not refund an owner while any output lease remains.
 
-Only the five checked flat scalar types are copied, without changing any visible
+Only these six checked flat scalar types are copied, without changing any visible
 value, null, type or source-order position. An accepted batch must have exactly
 `min(requested_batch_rows, group_rows_remaining)` rows; unexpected short units
 refuse before a copy, so the admitted number of copies is `ceil(group_rows /
@@ -424,9 +427,23 @@ member mismatch, consumer/Field-alias lifetime, hint/nested refusals and the
 joint fence. This changed source has not compiled/run and grants no native table
 rows, whole P/W quote or factory activation.
 
+The explicit peers `schema_only_flat_owned_bytes`, `schema_only_flat_owned`
+and `reader_with_schema_flat_owned` select the same flat copied-output profile,
+including unannotated DOUBLE, before any Arrow schema constructor. Generic
+`schema_only`, `schema_only_bytes` and `reader_with_schema` preserve their
+previous scalar profile. Each schema product privately records its selected
+profile; both schema-reader entry points reject a token from the other profile
+in addition to requiring the original prepared-member Arc. Equal schema values
+do not establish either identity. The extra private marker is included in the
+existing concrete `Owner` Layout quote. New Float64 source tests cover source/
+profile mismatch, nulls, exact NaN payloads, infinities and signed zero across
+real Pages, dictionary/Snappy and PLAIN/uncompressed groups, multiple batches,
+copy-only allocation requests, q/q−1 and final aliases. These additions are
+written source tests, not executed or native acceptance.
+
 ### Neutral flat buffer forwarding (unqualified implementation)
 
-`RangePhysicalBatch::forward` reuses the five scalar reconstruction functions
+`RangePhysicalBatch::forward` uses the six scalar reconstruction functions
 from the fixed Delta source candidate, without Delta file-ID/schema/provider
 policy. The supplied current control pays typed new buffer/array/Bytes/Arc/Vec
 headers before construction. Original payload bytes are not copied; each data,
@@ -440,7 +457,7 @@ The optional physical graph adds only the already-locked exact
 `arrow-buffer =59.3.0` direct edge with default features disabled; no pool feature
 is requested. The internal Arrow Bytes source upper covers the selected feature
 union and native mutex term, without invoking a user pool. Only the selected
-64-bit macOS source profile is admitted. New tests cover all five types,
+64-bit macOS source profile is admitted. New tests cover all six types,
 zero-copy pointers/offsets/nulls/sliced aliases, q−1 zero new allocations and
 positive new-header requests. These additions have not compiled/run. Actual
 locked resolution and both feature-mode/native/combined gates remain required.

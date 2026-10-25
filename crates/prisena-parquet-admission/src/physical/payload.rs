@@ -211,7 +211,7 @@ pub(super) fn plain<C: PhysicalControl>(
     let width = match kind {
         Type::BOOLEAN => Some(0),
         Type::INT32 => Some(4),
-        Type::INT64 => Some(8),
+        Type::INT64 | Type::DOUBLE => Some(8),
         Type::BYTE_ARRAY => None,
         _ => return Err(PhysicalError::Unsupported("physical-scalar")),
     };

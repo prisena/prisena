@@ -19,7 +19,7 @@ queue retention; no CoalesceBatchesExec was in the actual failing plan.
 
 The new strategy keeps checked scanning, Page/level/codec admission and the
 complete generic decoder working reservation. It does not reduce an upstream
-allowance. Instead it copies each emitted batch's admitted five flat scalar
+allowance. Instead it copies each emitted batch's admitted six flat scalar
 kinds into helper-controlled Arrow builders. Every copy is covered by one
 additional whole-group reservation established before the first Arrow batch
 `next`, and shared by the cursor and all emitted leases. This avoids inferring
@@ -41,7 +41,7 @@ comes from Delta statistics or an assumed file ordinal.
 - per field, `R + 64*K` for validity bitmaps (an upper for bit-packing plus
   the published MutableBuffer rounding to a multiple of64 bytes);
 - Boolean values: another `R + 64*K`;
-- Int32 values: `4*R`; Int64 values: `8*R`;
+- Int32 values: `4*R`; Int64 and Float64 values: `8*R`;
 - Utf8/Binary offsets: `4*(R+K)`, one extra i32 offset for each batch.
 
 The cursor adds `S + A + arc_bytes::<GroupOutput<Permit>>()`. S+A retains one
@@ -62,7 +62,7 @@ Sources are published Arrow/Parquet59.3.0 and pinned Rust1.98.1 on64-bit macOS.
 No dependency, inventory or upstream source is changed.
 
 - `arrow-array/src/builder/primitive_builder.rs::with_capacity` requests exactly
-  R_batch Int32/Int64 value slots and a lazy NullBufferBuilder. All append calls
+  R_batch Int32/Int64/Float64 value slots and a lazy NullBufferBuilder. All append calls
   fit the prior exact capacities; no collector or Vec growth is used.
 - `boolean_builder.rs::with_capacity` creates a BooleanBufferBuilder and lazy
   validity builder. `arrow-buffer/src/builder/boolean.rs::new` converts bits to
@@ -117,9 +117,56 @@ Caller containers/adaptations need their own payment.
 New source tests cover64 simultaneously retained batches across two actual
 8192-row groups with duplicate declared ordinals; last raw Buffer+lease after
 reader/prepared Drop; the exact real group reservation and q−1 refusal before
-Arrow next; all five nullable scalar types including empty values and64KiB
+Arrow next; the five original nullable scalar types including empty values and64KiB
 binary/65535-byte UTF8; failure/cancellation after an output; every observed
 copy checkpoint; explicit nested refusal; and independent allocation-request
 peaks for the large primitive and all-scalar cases. They are **not yet run**.
 Both feature modes, strict warnings, all existing caller gates and actual
 ordinary/native/default-settings integration must pass before qualification.
+
+
+## Explicit Float64 profile extension (unexecuted source)
+
+The named flat-owned APIs additionally admit plain unannotated Parquet DOUBLE;
+legacy `reader`, `reader_with_schema`, schema-only, captured-owned and borrowed
+entry points retain their original scalar admission. Private profile selection
+reaches both zero-allocation schema/projection walks and `ColumnScan` before
+Arrow construction or selected Page I/O. The schema product carries a private
+profile bit as part of its concrete quoted owner, and schema readers check it
+as well as exact prepared-member Arc identity. No equal-schema substitution or
+caller-supplied public flag can select another profile.
+
+The only payload change is DOUBLE in the existing eight-byte fixed-width
+PLAIN walk. Exact `count*8` length checks apply to dictionary and data values,
+with unchanged overflow/work/checkpoint, CRC, header, dictionary index, codec,
+level and row-count checks. Every bit pattern is a valid f64 source value;
+there is no finite-only filter, NaN normalization, cast or new scalar decoder.
+The published Parquet59.3 primitive array reader already constructs Float64Array
+for physical DOUBLE. The ordinary reader's closed scalar guard still refuses
+DOUBLE before reaching that payload or Arrow reader.
+
+`Float64Builder` is the published `PrimitiveBuilder<Float64Type>` specialization:
+`with_capacity(R_batch)` requests exactly `R_batch` f64 slots with a lazy validity
+builder; `append_option` appends at most that row count; `finish` moves its Vec
+into `ArrayData` and then the concrete Float64Array. Thus `8*R` pays the group
+value payload; the existing bitmap, typed `arc_bytes::<Float64Array>`, buffer
+headers, transient four-slot Buffer Vec and group-owner terms pay its actual
+control requests. No private layout getter or arbitrary extra margin is added.
+Neutral forwarding prices the concrete Float64Array and one value plus any
+validity Buffer, wrapping both in the same existing original batch/lease and
+original forwarding permit. Payload bits/pointers are unchanged; caller schema
+ownership remains a separate original-P obligation.
+
+New written tests use trusted ArrowWriter output with 1025 nullable doubles in
+two real Row Groups and nine 128-row-or-smaller output batches. Plain/uncompressed
+and dictionary/Snappy sources include a payload-bearing NaN, positive/negative
+infinity, signed zero, smallest positive normal/subnormal, finite values and nulls. Values
+are compared by `to_bits` outside null positions, never float equality. Tests
+also cover sliced input copies, isolated copy allocation-request components,
+last raw Buffer plus explicit lease, private profile/source mismatch, exact schema reserve and q−1 before any
+constructor allocation, exact prior group reserve and q−1 refusal before Arrow `next`, independently encoded
+PLAIN payloads of `8*N-1`, `8*N`, `8*N+1` bytes, zero-copy native-neutral
+forwarding and last value/validity aliases. All are unexecuted at this handoff.
+No production table Row/Preview/SQL capability or complete native P/W bound is
+claimed. Both feature modes, strict checks and actual native callers still need
+verification on the integrated source.

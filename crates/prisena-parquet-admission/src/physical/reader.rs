@@ -370,12 +370,34 @@ impl<P> ReadState<P> {
         batch_rows: usize,
         control: &mut C,
     ) -> Result<Self, C> {
+        Self::new_profile(prepared, selected_leaves, batch_rows, control, false)
+    }
+    pub(super) fn new_flat_owned<C: PhysicalControl<Permit = P>>(
+        prepared: &PreparedView<'_>,
+        selected_leaves: &[usize],
+        batch_rows: usize,
+        control: &mut C,
+    ) -> Result<Self, C> {
+        Self::new_profile(prepared, selected_leaves, batch_rows, control, true)
+    }
+    fn new_profile<C: PhysicalControl<Permit = P>>(
+        prepared: &PreparedView<'_>,
+        selected_leaves: &[usize],
+        batch_rows: usize,
+        control: &mut C,
+        flat_owned: bool,
+    ) -> Result<Self, C> {
         control.checkpoint().map_err(PhysicalError::Interrupted)?;
         if batch_rows == 0 || batch_rows > prepared.limits.max_batch_rows {
             return Err(PhysicalError::Limit("batch-rows"));
         }
         let mut work = Work::new(prepared.limits.max_work_steps);
-        let shape = levels::estimate(
+        let estimate = if flat_owned {
+            levels::estimate_flat_owned
+        } else {
+            levels::estimate
+        };
+        let shape = estimate(
             prepared.schema(),
             selected_leaves,
             &prepared.limits,
@@ -392,7 +414,12 @@ impl<P> ReadState<P> {
         let scan_permit = control
             .reserve(scan.allowance)
             .map_err(PhysicalError::Interrupted)?;
-        let projection = levels::build(
+        let build = if flat_owned {
+            levels::build_flat_owned
+        } else {
+            levels::build
+        };
+        let projection = build(
             prepared.schema(),
             selected_leaves,
             shape,

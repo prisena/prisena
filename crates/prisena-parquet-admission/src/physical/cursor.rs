@@ -60,6 +60,16 @@ pub(super) trait ColumnLoader<S, C: PhysicalControl> {
         limits: &PhysicalLimits,
         control: &mut C,
     ) -> Result<CheckedColumn, C>;
+    fn load_flat_owned(
+        &mut self,
+        source: &S,
+        chunk: &ColumnChunkMetaData,
+        text: bool,
+        limits: &PhysicalLimits,
+        control: &mut C,
+    ) -> Result<CheckedColumn, C> {
+        self.load(source, chunk, text, limits, control)
+    }
 }
 pub(super) struct MemoryLoader;
 impl<C: PhysicalControl> ColumnLoader<Arc<[u8]>, C> for MemoryLoader {
@@ -152,15 +162,29 @@ impl<S, C: PhysicalControl, P, O, L: ColumnLoader<S, C>> Cursor<S, C, P, O, L> {
         prepared: Arc<PreparedOwner<S, P, O>>,
         selected: &[usize],
         batch_rows: usize,
+        control: C,
+        loader: L,
+    ) -> Result<Self, C> {
+        Self::new_profile(prepared, selected, batch_rows, control, loader, false)
+    }
+    fn new_profile(
+        prepared: Arc<PreparedOwner<S, P, O>>,
+        selected: &[usize],
+        batch_rows: usize,
         mut control: C,
         loader: L,
+        flat_owned: bool,
     ) -> Result<Self, C> {
         if selected.is_empty() {
             return Err(PhysicalError::Unsupported("owned-empty-projection"));
         }
         let mut view = prepared.view();
         view.metadata_allowance = add(view.metadata_allowance, loader.metadata_allowance())?;
-        let mut state = ReadState::new(&view, selected, batch_rows, &mut control)?;
+        let mut state = if flat_owned {
+            ReadState::new_flat_owned(&view, selected, batch_rows, &mut control)?
+        } else {
+            ReadState::new(&view, selected, batch_rows, &mut control)?
+        };
         let ledger_bytes = arc_bytes::<LeaseAccount<C::Permit>, C::Error>()?;
         state.admit_retention::<C>(&view, 0, ledger_bytes)?;
         let permit = control
@@ -176,7 +200,7 @@ impl<S, C: PhysicalControl, P, O, L: ColumnLoader<S, C>> Cursor<S, C, P, O, L> {
         Ok(Self {
             group: None,
             group_output: None,
-            flat_owned: false,
+            flat_owned,
             state: Some(state),
             leases,
             prepared,
@@ -197,13 +221,12 @@ impl<S, C: PhysicalControl, P, O, L: ColumnLoader<S, C>> Cursor<S, C, P, O, L> {
         control: C,
         loader: L,
     ) -> Result<Self, C> {
-        let mut cursor = Self::new(prepared, selected, batch_rows, control, loader)?;
+        let mut cursor = Self::new_profile(prepared, selected, batch_rows, control, loader, true)?;
         cursor
             .state
             .as_mut()
             .ok_or(PhysicalError::Invalid("owned-reader-state"))?
             .require_flat(&cursor.prepared.view(), &mut cursor.control)?;
-        cursor.flat_owned = true;
         Ok(cursor)
     }
     pub(super) fn source(&self) -> &S {
@@ -261,8 +284,18 @@ impl<S, C: PhysicalControl, P, O, L: ColumnLoader<S, C>> Cursor<S, C, P, O, L> {
                     retained,
                     &mut self.control,
                     |chunk, text, limits, control| {
-                        self.loader
-                            .load(&prepared.source, chunk, text, limits, control)
+                        if self.flat_owned {
+                            self.loader.load_flat_owned(
+                                &prepared.source,
+                                chunk,
+                                text,
+                                limits,
+                                control,
+                            )
+                        } else {
+                            self.loader
+                                .load(&prepared.source, chunk, text, limits, control)
+                        }
                     },
                 )?);
             }

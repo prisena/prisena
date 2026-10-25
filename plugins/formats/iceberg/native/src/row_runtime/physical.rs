@@ -25,7 +25,7 @@ impl Prepared {
     pub fn with_schema(self) -> Result<PreparedSchema, PhysicalError<RangeError>> {
         let schema = self
             .inner
-            .schema_only(&mut Control::planning(self.execution.clone()))?;
+            .schema_only_flat_owned(&mut Control::planning(self.execution.clone()))?;
         Ok(PreparedSchema {
             prepared: self,
             schema,
@@ -60,7 +60,7 @@ impl PreparedSchema {
             *value = i;
         }
         let (descriptor, schema, owner) = self.schema.clone().into_shared_parts();
-        let batches = self.prepared.inner.reader_with_schema(
+        let batches = self.prepared.inner.reader_with_schema_flat_owned(
             self.schema,
             &selected[..n],
             batch_rows,

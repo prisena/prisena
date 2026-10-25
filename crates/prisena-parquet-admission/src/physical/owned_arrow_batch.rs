@@ -5,7 +5,8 @@ use std::alloc::Layout;
 use std::sync::{Arc, atomic::AtomicUsize};
 
 use arrow_array::{
-    Array, ArrayRef, BinaryArray, BooleanArray, Int32Array, Int64Array, RecordBatch, StringArray,
+    Array, ArrayRef, BinaryArray, BooleanArray, Float64Array, Int32Array, Int64Array, RecordBatch,
+    StringArray,
 };
 use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer, OffsetBuffer, ScalarBuffer};
 use arrow_schema::{DataType, SchemaRef};
@@ -63,6 +64,7 @@ fn array_bytes<E>(array: &dyn Array) -> Result<(u64, usize), E> {
         DataType::Boolean => (cursor::arc_bytes::<BooleanArray, E>()?, 1usize),
         DataType::Int32 => (cursor::arc_bytes::<Int32Array, E>()?, 1),
         DataType::Int64 => (cursor::arc_bytes::<Int64Array, E>()?, 1),
+        DataType::Float64 => (cursor::arc_bytes::<Float64Array, E>()?, 1),
         DataType::Utf8 => (cursor::arc_bytes::<StringArray, E>()?, 2),
         DataType::Binary => (cursor::arc_bytes::<BinaryArray, E>()?, 2),
         _ => {
@@ -257,6 +259,18 @@ where
                 .clone()
                 .into_parts();
             Arc::new(Int64Array::new(
+                ScalarBuffer::from(buffer(values.into_inner(), owner)),
+                nulls(valid, owner),
+            ))
+        }
+        DataType::Float64 => {
+            let (_, values, valid) = array
+                .as_any()
+                .downcast_ref::<Float64Array>()
+                .expect("checked Float64Array")
+                .clone()
+                .into_parts();
+            Arc::new(Float64Array::new(
                 ScalarBuffer::from(buffer(values.into_inner(), owner)),
                 nulls(valid, owner),
             ))

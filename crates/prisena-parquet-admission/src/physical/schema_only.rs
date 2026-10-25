@@ -27,6 +27,7 @@ struct Owner<P, O> {
     _source: O,
     _permit: P,
     bytes: u64,
+    flat_owned: bool,
 }
 /// An admitted schema construction, with no row/batch/completeness claim.
 ///
@@ -62,6 +63,9 @@ impl<P, O> Clone for PhysicalSchemaLease<P, O> {
 impl<P, O> PhysicalSchema<P, O> {
     pub(super) fn source(&self) -> &O {
         &self.owner._source
+    }
+    pub(super) fn is_flat_owned(&self) -> bool {
+        self.owner.flat_owned
     }
     pub(super) fn bytes(&self) -> u64 {
         self.owner.bytes
@@ -118,6 +122,19 @@ pub(super) fn quote<P, O, C: PhysicalControl>(
     view: &PreparedView<'_>,
     control: &mut C,
 ) -> Result<u64, C::Error> {
+    quote_profile::<P, O, C>(view, control, false)
+}
+pub(super) fn quote_flat_owned<P, O, C: PhysicalControl>(
+    view: &PreparedView<'_>,
+    control: &mut C,
+) -> Result<u64, C::Error> {
+    quote_profile::<P, O, C>(view, control, true)
+}
+fn quote_profile<P, O, C: PhysicalControl>(
+    view: &PreparedView<'_>,
+    control: &mut C,
+    flat_owned: bool,
+) -> Result<u64, C::Error> {
     control.checkpoint().map_err(PhysicalError::Interrupted)?;
     let schema = view.schema();
     let fields = schema.root_schema().get_fields();
@@ -151,7 +168,12 @@ pub(super) fn quote<P, O, C: PhysicalControl>(
     let mut work = Work::new(view.limits.max_work_steps);
     // Existing admission checks exact scalar/logical/repetition/profile before
     // calling any published Arrow schema constructor; this pass allocates zero.
-    levels::estimate(
+    let estimate = if flat_owned {
+        levels::estimate_flat_owned
+    } else {
+        levels::estimate
+    };
+    estimate(
         schema,
         &selected[..fields.len()],
         &view.limits,
@@ -202,6 +224,23 @@ pub(super) fn prepare<C: PhysicalControl, O>(
     control: &mut C,
 ) -> Result<PhysicalSchema<C::Permit, O>, C::Error> {
     let bytes = quote::<C::Permit, O, C>(&view, control)?;
+    prepare_quoted(view, source, control, bytes, false)
+}
+pub(super) fn prepare_flat_owned<C: PhysicalControl, O>(
+    view: PreparedView<'_>,
+    source: O,
+    control: &mut C,
+) -> Result<PhysicalSchema<C::Permit, O>, C::Error> {
+    let bytes = quote_flat_owned::<C::Permit, O, C>(&view, control)?;
+    prepare_quoted(view, source, control, bytes, true)
+}
+fn prepare_quoted<C: PhysicalControl, O>(
+    view: PreparedView<'_>,
+    source: O,
+    control: &mut C,
+    bytes: u64,
+    flat_owned: bool,
+) -> Result<PhysicalSchema<C::Permit, O>, C::Error> {
     let permit = control.reserve(bytes).map_err(PhysicalError::Interrupted)?;
     control.checkpoint().map_err(PhysicalError::Interrupted)?;
     // None is deliberate. Embedded Arrow metadata never selects a constructor,
@@ -217,6 +256,7 @@ pub(super) fn prepare<C: PhysicalControl, O>(
         _source: source,
         _permit: permit,
         bytes,
+        flat_owned,
     });
     control.checkpoint().map_err(PhysicalError::Interrupted)?;
     Ok(PhysicalSchema { owner })

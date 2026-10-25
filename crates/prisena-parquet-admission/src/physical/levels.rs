@@ -75,13 +75,14 @@ fn definition<E>(parent: i16, optional: bool) -> std::result::Result<i16, Physic
         .checked_add(i16::from(optional))
         .ok_or(PhysicalError::Invalid("definition-depth"))
 }
-fn scalar<E>(node: &Type) -> std::result::Result<bool, PhysicalError<E>> {
+fn scalar<E>(node: &Type, flat_owned: bool) -> std::result::Result<bool, PhysicalError<E>> {
     let info = node.get_basic_info();
     let converted = info.converted_type();
     let logical = info.logical_type_ref();
     let plain = logical.is_none() && converted == ConvertedType::NONE;
     match node.get_physical_type() {
         PhysicalType::BOOLEAN if plain => Ok(false),
+        PhysicalType::DOUBLE if flat_owned && plain => Ok(false),
         PhysicalType::INT32
             if plain
                 || (logical.is_none() && converted == ConvertedType::INT_32)
@@ -125,6 +126,7 @@ fn count_leaves<C: PhysicalControl>(
 }
 struct Walk<'a, 'b, C: PhysicalControl> {
     schema: &'a SchemaDescriptor,
+    flat_owned: bool,
     selected: &'a [usize],
     plan: Option<&'b mut Projection>,
     size: ShapeSize,
@@ -158,7 +160,7 @@ impl<C: PhysicalControl> Walk<'_, '_, C> {
             return Err(PhysicalError::Unsupported("repeated-scalar"));
         }
         let def = definition(parent_def, repeat == Repetition::OPTIONAL)?;
-        let text = scalar(node)?;
+        let text = scalar(node, self.flat_owned)?;
         let descriptor = self
             .schema
             .columns()
@@ -233,8 +235,8 @@ impl<C: PhysicalControl> Walk<'_, '_, C> {
                     || items[0].name() != "key"
                     || items[1].name() != "value"
                     || repetition(&items[0])? != Repetition::REQUIRED
-                    || !scalar(&items[0])?
-                    || !scalar(&items[1])?
+                    || !scalar(&items[0], self.flat_owned)?
+                    || !scalar(&items[1], self.flat_owned)?
                 {
                     return Err(PhysicalError::Unsupported("canonical-string-map"));
                 }
@@ -294,6 +296,26 @@ pub(super) fn estimate<C: PhysicalControl>(
     work: &mut Work,
     control: &mut C,
 ) -> Result<ShapeSize, C> {
+    estimate_profile(schema, selected, limits, work, control, false)
+}
+pub(super) fn estimate_flat_owned<C: PhysicalControl>(
+    schema: &SchemaDescriptor,
+    selected: &[usize],
+    limits: &PhysicalLimits,
+    work: &mut Work,
+    control: &mut C,
+) -> Result<ShapeSize, C> {
+    // The explicit caller additionally admits only direct flat root fields.
+    estimate_profile(schema, selected, limits, work, control, true)
+}
+fn estimate_profile<C: PhysicalControl>(
+    schema: &SchemaDescriptor,
+    selected: &[usize],
+    limits: &PhysicalLimits,
+    work: &mut Work,
+    control: &mut C,
+    flat_owned: bool,
+) -> Result<ShapeSize, C> {
     control.checkpoint().map_err(PhysicalError::Interrupted)?;
     if selected.is_empty() || selected.len() > limits.max_leaves {
         return Err(PhysicalError::Unsupported("nonempty-leaf-projection"));
@@ -306,6 +328,7 @@ pub(super) fn estimate<C: PhysicalControl>(
     }
     let mut walk = Walk {
         schema,
+        flat_owned,
         selected,
         plan: None,
         size: ShapeSize::default(),
@@ -324,6 +347,26 @@ pub(super) fn build<C: PhysicalControl>(
     work: &mut Work,
     control: &mut C,
 ) -> Result<Projection, C> {
+    build_profile(schema, selected, size, work, control, false)
+}
+pub(super) fn build_flat_owned<C: PhysicalControl>(
+    schema: &SchemaDescriptor,
+    selected: &[usize],
+    size: ShapeSize,
+    work: &mut Work,
+    control: &mut C,
+) -> Result<Projection, C> {
+    // The explicit caller additionally admits only direct flat root fields.
+    build_profile(schema, selected, size, work, control, true)
+}
+fn build_profile<C: PhysicalControl>(
+    schema: &SchemaDescriptor,
+    selected: &[usize],
+    size: ShapeSize,
+    work: &mut Work,
+    control: &mut C,
+    flat_owned: bool,
+) -> Result<Projection, C> {
     let mut plan = Projection {
         leaves: Vec::new(),
         structs: Vec::new(),
@@ -340,6 +383,7 @@ pub(super) fn build<C: PhysicalControl>(
         .map_err(|_| PhysicalError::Allocation)?;
     let mut walk = Walk {
         schema,
+        flat_owned,
         selected,
         plan: Some(&mut plan),
         size: ShapeSize::default(),

@@ -4,10 +4,11 @@ use super::cursor::{add, arc_bytes};
 use super::levels::Leaf;
 use super::{PhysicalControl, PhysicalError};
 use arrow_array::builder::{
-    BinaryBuilder, BooleanBuilder, Int32Builder, Int64Builder, StringBuilder,
+    BinaryBuilder, BooleanBuilder, Float64Builder, Int32Builder, Int64Builder, StringBuilder,
 };
 use arrow_array::{
-    Array, ArrayRef, BinaryArray, BooleanArray, Int32Array, Int64Array, RecordBatch, StringArray,
+    Array, ArrayRef, BinaryArray, BooleanArray, Float64Array, Int32Array, Int64Array, RecordBatch,
+    StringArray,
 };
 use arrow_schema::DataType;
 use parquet::basic::Type;
@@ -52,12 +53,13 @@ fn array_control<E>(kind: Type) -> Result<u64, E> {
         Type::BOOLEAN => arc_bytes::<BooleanArray, E>()?,
         Type::INT32 => arc_bytes::<Int32Array, E>()?,
         Type::INT64 => arc_bytes::<Int64Array, E>()?,
+        Type::DOUBLE => arc_bytes::<Float64Array, E>()?,
         // Both actual concrete byte-array bodies have the same field Layout.
         Type::BYTE_ARRAY => arc_bytes::<StringArray, E>()?.max(arc_bytes::<BinaryArray, E>()?),
         _ => return Err(PhysicalError::Unsupported("flat-owned-scalar")),
     };
     // Value/offset/validity headers: three is a deliberate field count upper
-    // for these five concrete types. ArrayDataBuilder.add_buffer's Vec starts
+    // for these six concrete types. ArrayDataBuilder.add_buffer's Vec starts
     // at std's four slots; it drains during finish, before the next array.
     let controls = add(array, mul(3, buffer_control()?)?)?;
     let controls = add(controls, (4 * size_of::<BufferViewUpper>()) as u64)?;
@@ -83,7 +85,7 @@ pub(super) fn require_flat<E>(schema: &SchemaDescriptor, selected: &[Leaf]) -> R
         }
         if !matches!(
             column.physical_type(),
-            Type::BOOLEAN | Type::INT32 | Type::INT64 | Type::BYTE_ARRAY
+            Type::BOOLEAN | Type::INT32 | Type::INT64 | Type::DOUBLE | Type::BYTE_ARRAY
         ) {
             return Err(PhysicalError::Unsupported("flat-owned-scalar"));
         }
@@ -130,7 +132,7 @@ pub(super) fn group_copy_bytes<E>(
             match kind {
                 Type::BOOLEAN => bitmap,
                 Type::INT32 => mul(rows, 4)?,
-                Type::INT64 => mul(rows, 8)?,
+                Type::INT64 | Type::DOUBLE => mul(rows, 8)?,
                 Type::BYTE_ARRAY => mul(add(rows, batches)?, 4)?,
                 _ => return Err(PhysicalError::Unsupported("flat-owned-scalar")),
             },
@@ -148,7 +150,7 @@ pub(super) fn copy_work<E>(batch: &RecordBatch) -> Result<usize, E> {
         .ok_or(PhysicalError::Limit("flat-output-work"))?;
     for column in batch.columns() {
         let bytes = match column.data_type() {
-            DataType::Boolean | DataType::Int32 | DataType::Int64 => 0,
+            DataType::Boolean | DataType::Int32 | DataType::Int64 | DataType::Float64 => 0,
             DataType::Utf8 => {
                 let array = column
                     .as_any()
@@ -209,6 +211,7 @@ pub(super) fn copy_batch<C: PhysicalControl>(
             DataType::Boolean => copy!(column, BooleanArray, BooleanBuilder::with_capacity(rows)),
             DataType::Int32 => copy!(column, Int32Array, Int32Builder::with_capacity(rows)),
             DataType::Int64 => copy!(column, Int64Array, Int64Builder::with_capacity(rows)),
+            DataType::Float64 => copy!(column, Float64Array, Float64Builder::with_capacity(rows)),
             DataType::Utf8 => {
                 let input = column
                     .as_any()

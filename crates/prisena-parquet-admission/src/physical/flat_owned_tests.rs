@@ -1,6 +1,6 @@
 //! Unit tests of the explicit range mode with the existing real checked reader.
 use super::*;
-use arrow_array::{Array, BinaryArray, BooleanArray, Int32Array, StringArray};
+use arrow_array::{Array, BinaryArray, BooleanArray, Float64Array, Int32Array, StringArray};
 use arrow_schema::{DataType, Field, Schema};
 use parquet::arrow::ArrowWriter;
 
@@ -608,15 +608,8 @@ fn independent_copy_only_bytes(inputs: &[RecordBatch]) -> usize {
     // alloc/mod.rs::test_size_of_deallocation independently fixes that enum.
     // This diagnostic deliberately expects the selected no-pool cohort.
     let buffer_header = arc(Layout::new::<[usize; 5]>());
-    let public_buffer_size = size_of_val(
-        inputs[0]
-            .column(2)
-            .as_any()
-            .downcast_ref::<Int64Array>()
-            .unwrap()
-            .values()
-            .inner(),
-    );
+    let first_data = inputs[0].column(0).to_data();
+    let public_buffer_size = size_of_val(&first_data.buffers()[0]);
     let rounded_bitmap = |rows: usize| rows.div_ceil(8).div_ceil(64) * 64;
     let mut bytes = 0usize;
     for batch in inputs {
@@ -645,6 +638,12 @@ fn independent_copy_only_bytes(inputs: &[RecordBatch]) -> usize {
                     column.len() * size_of::<i64>(),
                     0,
                 ),
+                DataType::Float64 => (
+                    Layout::new::<Float64Array>(),
+                    1,
+                    column.len() * size_of::<f64>(),
+                    0,
+                ),
                 DataType::Utf8 => {
                     let array = column.as_any().downcast_ref::<StringArray>().unwrap();
                     (
@@ -665,7 +664,7 @@ fn independent_copy_only_bytes(inputs: &[RecordBatch]) -> usize {
                         4 * size_of::<i32>(),
                     )
                 }
-                _ => panic!("only the independently constructed five scalar kinds"),
+                _ => panic!("only the independently constructed admitted scalar kinds"),
             };
             // All transient ArrayData buffer Vecs use the published std
             // minimum four slots. Count them per constructor, including the
@@ -729,4 +728,282 @@ fn isolated_copy_batch_requests_fit_independent_copy_only_components_without_dec
     }
     drop(permit);
     assert_eq!(control.held(), 0);
+}
+
+fn double_value(row: usize) -> Option<f64> {
+    match row % 10 {
+        0 => Some(f64::from_bits(0x7ff8_1234_5678_9abc)),
+        1 => Some(f64::INFINITY),
+        2 => Some(f64::NEG_INFINITY),
+        3 => Some(-0.0),
+        4 => Some(0.0),
+        5 => None,
+        6 => Some(f64::MIN_POSITIVE),
+        7 => Some(f64::from_bits(1)),
+        8 => Some(-123.125),
+        _ => Some(row as f64 / 8.0),
+    }
+}
+fn double_source(dictionary: bool) -> (Source, RecordBatch) {
+    use parquet::arrow::arrow_writer::ArrowWriterOptions;
+    let schema = Arc::new(Schema::new(vec![Field::new(
+        "double",
+        DataType::Float64,
+        true,
+    )]));
+    let batch = RecordBatch::try_new(
+        schema.clone(),
+        vec![Arc::new(Float64Array::from_iter(
+            (0..1025).map(double_value),
+        ))],
+    )
+    .unwrap();
+    let properties = WriterProperties::builder()
+        .set_compression(if dictionary {
+            Compression::SNAPPY
+        } else {
+            Compression::UNCOMPRESSED
+        })
+        .set_dictionary_enabled(dictionary)
+        .set_encoding(Encoding::PLAIN)
+        .set_statistics_enabled(EnabledStatistics::None)
+        .build();
+    let options = ArrowWriterOptions::new()
+        .with_properties(properties)
+        .with_skip_arrow_metadata(true);
+    let mut bytes = Vec::new();
+    let mut writer = ArrowWriter::try_new_with_options(&mut bytes, schema, options).unwrap();
+    for (start, length) in [(0, 513), (513, 512)] {
+        writer.write(&batch.slice(start, length)).unwrap();
+        writer.flush().unwrap();
+    }
+    writer.close().unwrap();
+    (Source::whole(bytes.into()), batch)
+}
+fn assert_double_bits(batch: &RecordBatch, expected: &RecordBatch, at: usize) {
+    let actual = batch
+        .column(0)
+        .as_any()
+        .downcast_ref::<Float64Array>()
+        .unwrap();
+    let expected = expected
+        .column(0)
+        .as_any()
+        .downcast_ref::<Float64Array>()
+        .unwrap();
+    for row in 0..actual.len() {
+        assert_eq!(actual.is_null(row), expected.is_null(at + row));
+        if !actual.is_null(row) {
+            assert_eq!(
+                actual.value(row).to_bits(),
+                expected.value(at + row).to_bits()
+            );
+        }
+    }
+}
+#[test]
+fn explicit_double_real_pages_preserve_bits_nulls_groups_and_multiple_batches() {
+    for dictionary in [false, true] {
+        let (source, expected) = double_source(dictionary);
+        let mut control = Control::default();
+        let (range, dropped) = prepared(source, RangeLimits::bounded_columns(), &mut control);
+        // Old generic paths refuse DOUBLE before Arrow or row iteration.
+        let before = arrow_batch_handoffs();
+        assert!(matches!(
+            range.reader(&[0], 128, control.clone()),
+            Err(PhysicalError::Unsupported("selected-scalar-type"))
+        ));
+        assert!(matches!(
+            range.schema_only(&mut control),
+            Err(PhysicalError::Unsupported("selected-scalar-type"))
+        ));
+        assert_eq!(arrow_batch_handoffs(), before);
+        let mut reader = range.reader_flat_owned(&[0], 128, control.clone()).unwrap();
+        let mut at = 0;
+        let mut batches = 0;
+        let mut last = None;
+        for item in reader.by_ref() {
+            let item = item.unwrap();
+            assert_eq!(item.first_physical_row(), at as u64);
+            assert_double_bits(item.batch(), &expected, at);
+            at += item.batch().num_rows();
+            batches += 1;
+            last = Some(item);
+        }
+        assert_eq!((at, batches), (1025, 9));
+        assert_eq!(reader.stats().row_groups, 2);
+        assert!(reader.is_complete());
+        let (batch, _, lease) = last.unwrap().into_parts();
+        let sliced = batch.column(0).slice(0, 1);
+        let alias = sliced
+            .as_any()
+            .downcast_ref::<Float64Array>()
+            .unwrap()
+            .values()
+            .inner()
+            .clone();
+        drop(sliced);
+        drop(batch);
+        drop(reader);
+        drop(range);
+        assert!(!dropped.load(Ordering::Acquire));
+        assert!(control.held() > 0);
+        drop((alias, lease));
+        assert!(dropped.load(Ordering::Acquire));
+        assert_eq!(control.held(), 0);
+    }
+}
+#[test]
+fn explicit_double_schema_profile_is_private_and_source_bound() {
+    let (source, _) = double_source(false);
+    let mut control = Control::default();
+    let (range, _) = prepared(source, RangeLimits::bounded_columns(), &mut control);
+    let schema = range.schema_only_flat_owned(&mut control).unwrap();
+    assert!(matches!(
+        range.reader_with_schema(schema.clone(), &[0], 128, control.clone()),
+        Err(PhysicalError::Invalid("schema-only scalar profile"))
+    ));
+    let (other_source, _) = double_source(false);
+    let (other, _) = prepared(other_source, RangeLimits::bounded_columns(), &mut control);
+    assert!(matches!(
+        other.reader_with_schema_flat_owned(schema.clone(), &[0], 128, control.clone()),
+        Err(PhysicalError::Invalid("schema-only prepared identity"))
+    ));
+    let mut reader = range
+        .reader_with_schema_flat_owned(schema.clone(), &[0], 128, control.clone())
+        .unwrap();
+    assert!(reader.next().unwrap().is_ok());
+    drop(reader);
+    drop(other);
+    drop(schema);
+    drop(range);
+    assert_eq!(control.held(), 0);
+    // A legacy schema for otherwise-compatible types is not an explicit token.
+    let mut control = Control::default();
+    let (range, _) = prepared(many_source(), RangeLimits::bounded_columns(), &mut control);
+    let schema = range.schema_only(&mut control).unwrap();
+    assert!(matches!(
+        range.reader_with_schema_flat_owned(schema, &[0], 128, control.clone()),
+        Err(PhysicalError::Invalid("schema-only scalar profile"))
+    ));
+    drop(range);
+    assert_eq!(control.held(), 0);
+}
+#[test]
+fn explicit_double_copy_components_cover_actual_requests_for_nonzero_offset_slices() {
+    let (_, expected) = double_source(false);
+    let inputs = [
+        expected.slice(1, 127),
+        expected.slice(128, 256),
+        expected.slice(1020, 5),
+    ];
+    let independent = independent_copy_only_bytes(&inputs);
+    let mut control = Control::default();
+    let permit = control.reserve(independent as u64).unwrap();
+    let mut outputs = Vec::with_capacity(inputs.len());
+    let ((), allocations) = crate::adversarial::count_allocations(|| {
+        for input in &inputs {
+            outputs.push(crate::physical::flat_owned::copy_batch(input, &mut control).unwrap());
+        }
+        outputs.clear();
+    });
+    assert!(allocations.calls > 0);
+    assert!(
+        allocations.peak_requested_bytes <= independent,
+        "{allocations:?}; {independent}"
+    );
+    assert_eq!(allocations.live_requested_bytes, 0, "{allocations:?}");
+    assert_eq!(
+        allocations.unmatched_deallocation_bytes, 0,
+        "{allocations:?}"
+    );
+    for input in &inputs {
+        let output = crate::physical::flat_owned::copy_batch(input, &mut control).unwrap();
+        assert_double_bits(&output, input, 0);
+    }
+    drop(permit);
+    assert_eq!(control.held(), 0);
+}
+#[test]
+fn explicit_double_exact_group_quote_and_one_less_refuse_before_arrow_next() {
+    fn first(cutoff: Option<(usize, u64)>) -> (Trace, bool, usize) {
+        let (source, _) = double_source(true);
+        let inner = Control::default();
+        let trace = Arc::new(Mutex::new(Vec::with_capacity(4096)));
+        let mut control = Traced {
+            inner: inner.clone(),
+            trace: trace.clone(),
+            cutoff,
+        };
+        let owner = control.reserve(source.stored_bytes() as u64).unwrap();
+        let range =
+            prepare_ranges(source, owner, RangeLimits::bounded_columns(), &mut control).unwrap();
+        let mut reader = range.reader_flat_owned(&[0], 128, control).unwrap();
+        let before = arrow_batch_handoffs();
+        let success = match reader.next().unwrap() {
+            Ok(batch) => {
+                drop(batch);
+                true
+            }
+            Err(PhysicalError::Interrupted("original exact output allowance")) => false,
+            Err(error) => panic!("unexpected DOUBLE output failure: {error:?}"),
+        };
+        let handoffs = arrow_batch_handoffs() - before;
+        drop(reader);
+        drop(range);
+        assert_eq!(inner.held(), 0);
+        (trace, success, handoffs)
+    }
+    let (trace, success, handoffs) = first(None);
+    assert!(success);
+    assert_eq!(handoffs, 1);
+    let trace = trace.lock().unwrap();
+    let ordinal = trace.len() - 1;
+    let quote = trace[ordinal];
+    drop(trace);
+    assert!(quote > 0);
+    let (_, success, handoffs) = first(Some((ordinal, quote)));
+    assert!(success);
+    assert_eq!(handoffs, 1);
+    let (_, success, handoffs) = first(Some((ordinal, quote - 1)));
+    assert!(!success);
+    assert_eq!(handoffs, 0);
+}
+
+#[test]
+fn explicit_double_schema_quote_covers_constructor_and_one_less_refuses_without_allocation() {
+    for short in [false, true] {
+        let (source, _) = double_source(false);
+        let mut control = Control::default();
+        let (range, _) = prepared(source, RangeLimits::bounded_columns(), &mut control);
+        let base = control.held();
+        let quote = range.schema_only_flat_owned_bytes(&mut control).unwrap();
+        control.0.lock().unwrap().limit = Some(base + quote - u64::from(short));
+        let (result, allocations) =
+            crate::adversarial::count_allocations(|| range.schema_only_flat_owned(&mut control));
+        if short {
+            assert!(matches!(
+                result,
+                Err(PhysicalError::Interrupted("range shared limit"))
+            ));
+            assert_eq!(
+                (allocations.calls, allocations.requested_bytes),
+                (0, 0),
+                "{allocations:?}"
+            );
+            assert_eq!(control.held(), base);
+        } else {
+            let schema = result.unwrap();
+            assert!(allocations.calls > 0);
+            assert!(
+                allocations.peak_requested_bytes as u64 <= quote,
+                "{allocations:?}; {quote}"
+            );
+            assert_eq!(control.held(), base + quote);
+            drop(schema);
+            assert_eq!(control.held(), base);
+        }
+        drop(range);
+        assert_eq!(control.held(), 0);
+    }
 }
