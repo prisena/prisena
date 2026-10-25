@@ -210,7 +210,13 @@ impl HostedPlugin {
         )
         .unwrap()
         .with_descriptor_lane(worker_descriptors);
-        let runtime = std::thread::spawn(move || runtime.run());
+        let runtime = std::thread::spawn(move || {
+            let result = runtime.run();
+            if let Err(error) = &result {
+                eprintln!("actual test Worker runtime failed: {error:?}");
+            }
+            result
+        });
         let catalog = host_catalog.unwrap_or(catalog);
         let connection = Arc::new(
             WorkerConnection::connect(

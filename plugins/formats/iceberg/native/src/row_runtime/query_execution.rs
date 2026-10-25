@@ -20,7 +20,6 @@ use datafusion::error::{DataFusionError, Result};
 use datafusion::execution::runtime_env::RuntimeEnv;
 use datafusion::execution::{SendableRecordBatchStream, TaskContext};
 use datafusion::logical_expr::{Expr, TableProviderFilterPushDown};
-use datafusion::physical_plan::ExecutionPlan;
 use datafusion::physical_plan::metrics::{ExecutionPlanMetricsSet, MetricsSet};
 use iceberg::scan::ScanMetadataReader;
 use iceberg_datafusion::read::{IcebergDataSource, QueryScanStream, QueryScanStreamFactory};

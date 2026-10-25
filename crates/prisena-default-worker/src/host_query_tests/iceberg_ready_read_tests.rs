@@ -944,6 +944,7 @@ fn ordinary_sql_uses_original_datasource_fn4_count_and_result_schema_owner_throu
         ("SELECT * FROM data WHERE id >= 250 LIMIT 3", 3),
         ("SELECT * FROM data LIMIT 0", 0),
     ] {
+        eprintln!("actual Iceberg ordinary SQL: {sql}");
         let result = hosted.claim_function_query(ready_read::QUERY, &session, sql);
         let (header, schema, batches) = decode_frame(&result.frame);
         assert_eq!(header["sql"], sql);
@@ -952,6 +953,7 @@ fn ordinary_sql_uses_original_datasource_fn4_count_and_result_schema_owner_throu
         assert_eq!(result.plan_phases().len(), 4);
         assert_eq!(header["coverage"]["retainedRows"], expected_rows);
     }
+    eprintln!("actual Iceberg ordinary SQL: SELECT COUNT(*) AS n FROM data");
     let result = hosted.claim_function_query(
         ready_read::QUERY,
         &session,
