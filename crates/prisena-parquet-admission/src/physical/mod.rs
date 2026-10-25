@@ -6,6 +6,7 @@
 mod cursor;
 mod levels;
 mod owned;
+mod owned_arrow_batch;
 mod pages;
 mod payload;
 mod prepared;
@@ -16,6 +17,7 @@ mod schema_only;
 pub use owned::{
     OwnedBatches, OwnedPhysicalBatch, OwnedPreparedParquet, PhysicalBatchLease, prepare_owned,
 };
+pub use owned_arrow_batch::ForwardedRangeBatch;
 pub use prepared::{PreparedParquet, prepare};
 pub use ranges::{
     ExactRangeSource, RangeBatchLease, RangeBatches, RangeIoStats, RangeLimits, RangePhysicalBatch,

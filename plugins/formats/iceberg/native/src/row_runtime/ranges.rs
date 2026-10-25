@@ -305,6 +305,47 @@ impl ExecutionSource {
         })
     }
 
+    /// The official reader supplies its actual role/path/extent declaration.
+    /// Resolve it only among the original captured occurrence IDs, with no
+    /// canonicalization, filesystem reopen or unknown-member fallback.
+    pub fn open_declared(
+        &self,
+        path: &str,
+        extent: u64,
+        role: MemberRole,
+        batch_rows: usize,
+    ) -> Result<iceberg::arrow::CheckedParquetFile, PhysicalError<RangeError>> {
+        let snapshot = &self.source.0.session;
+        let members =
+            snapshot
+                .row_members()
+                .ok_or(PhysicalError::Interrupted(RangeError::Refused(
+                    "Held row closure missing",
+                )))?;
+        for member in members {
+            (self.checkpoint)()
+                .map_err(RangeError::Checkpoint)
+                .map_err(PhysicalError::Interrupted)?;
+            let entry = snapshot
+                .occurrences()
+                .get(member.occurrence)
+                .and_then(|v| v.manifest().entries().get(member.entry))
+                .ok_or(PhysicalError::Interrupted(RangeError::Refused(
+                    "Invalid captured row reference",
+                )))?;
+            if entry.file_path() == path && member.role == role && member.length == extent {
+                return self
+                    .prepare(member.occurrence, member.entry, role)?
+                    .with_schema()?
+                    .into_closed_file(batch_rows)?
+                    .into_core();
+            }
+        }
+        Err(PhysicalError::Interrupted(RangeError::Refused(
+            "Unknown held role/path/extent declaration",
+        )))
+    }
+
     /// Resolve only the exact captured occurrence/entry/role. Paths are never
     /// reopened, canonicalized or accepted as alternate data authority.
     pub fn prepare(

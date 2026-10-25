@@ -77,6 +77,33 @@ pub struct CheckedParquetFile {
     /// internal file Schema/Field alias before this owner; it is not emitted.
     pub schema_owner: Arc<dyn Any + Send + Sync>,
 }
+impl CheckedParquetFile {
+    /// Actual Box request for this concrete iterator stream, plus the closed
+    /// schema stream's Box. Callers acquire the original P before either one.
+    /// Decoder, parser, predicate, transformation and alias storage are extra.
+    pub fn iterator_control_bytes<I>() -> usize {
+        std::mem::size_of::<futures::stream::Iter<I>>() + std::mem::size_of::<SchemaOwnedStream>()
+    }
+    /// Consume already-paid immutable schema/owner and a synchronous checked
+    /// iterator; no new executor/runtime or physical plan is created.
+    pub fn from_iterator<I>(
+        parquet_schema: Arc<SchemaDescriptor>,
+        arrow_schema: SchemaRef,
+        schema_owner: Arc<dyn Any + Send + Sync>,
+        batches: I,
+    ) -> Self
+    where
+        I: Iterator<Item = Result<CheckedPhysicalBatch>> + Send + 'static,
+    {
+        Self {
+            parquet_schema,
+            arrow_schema,
+            schema_owner,
+            batches: Box::pin(futures::stream::iter(batches)),
+        }
+    }
+}
+
 /// One actual execution's checked data/delete reader, with no FileIO fallback.
 ///
 /// Implementations bind the original held member/role/extent, same P and actual

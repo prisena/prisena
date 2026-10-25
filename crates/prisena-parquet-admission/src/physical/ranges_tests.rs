@@ -1392,3 +1392,6 @@ fn captured_actual_eight_mib_boundary_reads_rows_and_one_larger_refuses_before_a
 
 #[path = "schema_only_tests.rs"]
 mod schema_only_tests;
+
+#[path = "owned_arrow_batch_tests.rs"]
+mod owned_arrow_batch_tests;

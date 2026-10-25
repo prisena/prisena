@@ -559,3 +559,14 @@ zero-Row-Group files construct/charge schema and still emit zero batches.
 Schema/payload alias, processing P/W, controlled-reader and native qualification
 remain required; the ordinary factory stays unchanged. These additions are
 uncompiled; the earlier fixed-source results do not qualify them.
+
+The native `ExecutionSource::open_declared` now resolves the official caller's
+role/path/extent only among original captured occurrence IDs. It uses no path
+canonicalization, reopen or unknown-member fallback. The same checked decoder
+then transfers its real original lease through the neutral flat zero-copy
+buffer owners to the official iterator stream. Concrete iterator/stream/error
+controls are reserved on the original P first; the first typed failure retains
+that same payment/schema owner. This is uncompiled source and does not pay the
+remaining official planner/delete/predicate/transform allocation families or
+activate an actual Fn4 factory. Expected-schema P ownership and transformed
+output alias closure remain required.

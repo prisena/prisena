@@ -389,6 +389,27 @@ member mismatch, consumer/Field-alias lifetime, hint/nested refusals and the
 joint fence. This changed source has not compiled/run and grants no native table
 rows, whole P/W quote or factory activation.
 
+### Neutral flat buffer forwarding (unqualified implementation)
+
+`RangePhysicalBatch::forward` reuses the five scalar reconstruction functions
+from the fixed Delta source candidate, without Delta file-ID/schema/provider
+policy. The supplied current control pays typed new buffer/array/Bytes/Arc/Vec
+headers before construction. Original payload bytes are not copied; each data,
+offset and validity buffer independently owns the actual original batch/lease
+and this forwarding permit. Arrays, ArrayData, Buffers and slices can therefore
+outlive the reader without losing those same charges. Schema ownership remains
+the closed consumer's separate original-P obligation. This utility is a caller
+adaptation on the same ledger, not a broader decoder profile or whole W bound.
+
+The optional physical graph adds only the already-locked exact
+`arrow-buffer =59.3.0` direct edge with default features disabled; no pool feature
+is requested. The internal Arrow Bytes source upper covers the selected feature
+union and native mutex term, without invoking a user pool. Only the selected
+64-bit macOS source profile is admitted. New tests cover all five types,
+zero-copy pointers/offsets/nulls/sliced aliases, q−1 zero new allocations and
+positive new-header requests. These additions have not compiled/run. Actual
+locked resolution and both feature-mode/native/combined gates remain required.
+
 ### Physical verification
 
 Independent hostile payloads and trusted V1/V2 writer fixtures exercise plain/
