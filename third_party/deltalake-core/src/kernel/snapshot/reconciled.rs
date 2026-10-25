@@ -59,6 +59,8 @@ pub trait ReconciledSnapshotControl: Debug + Send + Sync + 'static {
     /// Arrow handler LazyLock access. The input-dependent create_many remains
     /// outside this scope. These callbacks grant no reservation or authority.
     fn enter_source_free_arrow_handler(&self) {}
+    /// End the fixed Arrow handler observation before input-dependent creation.
+    /// This callback grants no reservation or source authority.
     fn leave_source_free_arrow_handler(&self) {}
     /// Confirm prior complete constructor admission and retain its original
     /// payment. This callback must not retroactively fund already built inputs.

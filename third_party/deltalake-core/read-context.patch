@@ -4749,7 +4749,7 @@
              ))
 --- a/src/kernel/snapshot/reconciled.rs
 +++ b/src/kernel/snapshot/reconciled.rs
-@@ -0,0 +1,519 @@
+@@ -0,0 +1,521 @@
 +//! Process-local import of a complete, already reconciled fixed-Version state.
 +//!
 +//! This is a trusted typed handoff, not log authentication/replay. Callers pay
@@ -4811,6 +4811,8 @@
 +    /// Arrow handler LazyLock access. The input-dependent create_many remains
 +    /// outside this scope. These callbacks grant no reservation or authority.
 +    fn enter_source_free_arrow_handler(&self) {}
++    /// End the fixed Arrow handler observation before input-dependent creation.
++    /// This callback grants no reservation or source authority.
 +    fn leave_source_free_arrow_handler(&self) {}
 +    /// Confirm prior complete constructor admission and retain its original
 +    /// payment. This callback must not retroactively fund already built inputs.
