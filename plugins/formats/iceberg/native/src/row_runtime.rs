@@ -29,3 +29,5 @@ pub mod funded_reader;
 pub mod scan_future;
 
 pub mod query_execution;
+
+mod projection_source;

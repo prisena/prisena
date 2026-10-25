@@ -617,3 +617,55 @@ async fn empty_expected_cannot_be_admitted_by_generic_h_or_a_naked_schema() {
     // Positive COUNT requires parent's real QuerySchemas.expected registration
     // and actual held-file/Row-only Fn4/Worker tests; this test cannot forge it.
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn flat_projection_source_quote_borrows_real_schema_and_debits_original_w_without_allocating_or_admitting_foreign_fields()
+ {
+    let (task, file, _) = identity_fixture();
+    let expected = Arc::new(file.arrow_schema.project(&[4, 1]).unwrap());
+    let projected = iceberg::scan::FileScanTask::builder()
+        .with_file_size_in_bytes(100)
+        .with_start(0)
+        .with_length(100)
+        .with_data_file_path("data/identity.parquet".to_owned())
+        .with_data_file_format(iceberg::spec::DataFileFormat::Parquet)
+        .with_schema(task.schema_ref())
+        .with_project_field_ids(vec![5, 2])
+        .with_case_sensitive(true)
+        .build()
+        .unwrap();
+    let (quote, sample) = observed(|| {
+        crate::row_runtime::projection_source::task_bytes(&projected, &file, &expected)
+    });
+    let quote = quote.unwrap();
+    assert_eq!((sample.count, sample.requested), (0, 0));
+    assert!(quote > input_clone_bytes(&RecordBatch::new_empty(file.arrow_schema.clone())).unwrap());
+    // A foreign target Field cannot turn a source-q number into authority.
+    let foreign = Schema::new(vec![
+        expected.field(0).clone().with_name("foreign"),
+        expected.field(1).clone(),
+    ]);
+    let (refused, sample) =
+        observed(|| crate::row_runtime::projection_source::task_bytes(&projected, &file, &foreign));
+    assert_eq!(refused, Err(Refusal::ScalarProfile));
+    assert_eq!((sample.count, sample.requested), (0, 0));
+    for short in [true, false] {
+        let ((payment, sample), pool, total) =
+            in_original_w(quote - usize::from(short), move |original| {
+                observed(|| original.reserve(quote))
+            })
+            .await;
+        assert_eq!((sample.count, sample.requested), (0, 0));
+        if short {
+            assert!(matches!(payment, Err(FundingError::Capacity)));
+            assert_eq!(pool.reserved(), 0);
+        } else {
+            let payment = payment.unwrap();
+            assert_eq!(pool.reserved(), total);
+            drop(payment);
+            assert_eq!(pool.reserved(), 0);
+        }
+    }
+    // No official mask/transform was constructed by this pure-quote unit.
+    // The genuine ordinary Host projection jobs separately exercise that path.
+}

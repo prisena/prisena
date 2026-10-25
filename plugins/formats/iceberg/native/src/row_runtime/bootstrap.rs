@@ -199,6 +199,46 @@ fn quote_schema(
         b"prisena".len(),
         b"data".len(),
     ])?;
+    let expected_schema = flat_arrow_schema_bytes(schema.as_ref())?;
+    let controls = m::sum(&[
+        m::arc(Layout::new::<BootstrapPayment>())?,
+        m::arc(Layout::new::<BootstrapSchemaOwner>())?,
+        m::arc(Layout::new::<BootstrapFailure>())?,
+        // Only the unexpected existing official cause conversion. All ordinary
+        // Error::new branches are excluded by the concrete guards above and
+        // by the fully populated readonly V1/V2 disabled-cache builder below.
+        Layout::new::<iceberg::Error>().size(),
+    ])?;
+    Ok(BootstrapQuote {
+        total: m::sum(&[metadata, table_controls, expected_schema, controls])?,
+        metadata,
+        table: table_controls,
+        expected_schema,
+        controls,
+    })
+}
+
+/// Same official scalar schema conversion bill used by the bootstrap and
+/// the transformer's lazy mapped schema. This is a borrowed source quote only;
+/// each real invocation obtains its OWN original P or W before construction.
+pub(super) fn flat_arrow_schema_bytes(schema: &iceberg::spec::Schema) -> Result<usize, Required> {
+    let fields = schema.as_struct().fields();
+    if fields.len() > 16
+        || fields.iter().any(|field| {
+            !matches!(
+                field.field_type.as_ref(),
+                Type::Primitive(
+                    PrimitiveType::Boolean
+                        | PrimitiveType::Int
+                        | PrimitiveType::Long
+                        | PrimitiveType::Double
+                        | PrimitiveType::String
+                )
+            )
+        })
+    {
+        return Err(Required::ScalarSchema);
+    }
     let n = fields.len();
     // visit_struct first owns Vec<the complete source-bounded result enum>. Converting
     // that vector to Fields creates n Arc<Field>s and an Arc slice, with a
@@ -226,22 +266,7 @@ fn quote_schema(
             ])?,
         )?;
     }
-    let controls = m::sum(&[
-        m::arc(Layout::new::<BootstrapPayment>())?,
-        m::arc(Layout::new::<BootstrapSchemaOwner>())?,
-        m::arc(Layout::new::<BootstrapFailure>())?,
-        // Only the unexpected existing official cause conversion. All ordinary
-        // Error::new branches are excluded by the concrete guards above and
-        // by the fully populated readonly V1/V2 disabled-cache builder below.
-        Layout::new::<iceberg::Error>().size(),
-    ])?;
-    Ok(BootstrapQuote {
-        total: m::sum(&[metadata, table_controls, expected_schema, controls])?,
-        metadata,
-        table: table_controls,
-        expected_schema,
-        controls,
-    })
+    Ok(expected_schema)
 }
 
 /// Result-safe schema/P payload only: no current Job, source/read control,

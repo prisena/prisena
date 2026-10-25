@@ -111,6 +111,9 @@ impl CheckedParquetFile {
 pub struct CheckedReaderLayouts {
     filter_state: Layout,
     counter: Layout,
+    column_source: Layout,
+    accessor: Layout,
+    accessor_entry: Layout,
 }
 impl CheckedReaderLayouts {
     /// One real Arc payload, including its actual private optional index field.
@@ -121,12 +124,27 @@ impl CheckedReaderLayouts {
     pub fn counter(self) -> Layout {
         self.counter
     }
+    /// Actual official transformer operation element; no private enum mirror.
+    pub fn column_source(self) -> Layout {
+        self.column_source
+    }
+    /// Actual flat schema builder accessor Arc payload. Deep storage is extra.
+    pub fn accessor(self) -> Layout {
+        self.accessor
+    }
+    /// Actual schema id-to-accessor HashMap element from the official type.
+    pub fn accessor_entry(self) -> Layout {
+        self.accessor_entry
+    }
 }
 /// Pure typed reflection; no constructor, cache lookup or allocation occurs.
 pub fn checked_reader_layouts() -> CheckedReaderLayouts {
     CheckedReaderLayouts {
         filter_state: crate::arrow::delete_filter::DeleteFilter::checked_state_layout(),
         counter: Layout::new::<std::sync::atomic::AtomicU64>(),
+        column_source: Layout::new::<crate::arrow::record_batch_transformer::ColumnSource>(),
+        accessor: Layout::new::<crate::expr::accessor::StructAccessor>(),
+        accessor_entry: Layout::new::<(i32, Arc<crate::expr::accessor::StructAccessor>)>(),
     }
 }
 /// Exact intermediate positive family. This is allocation-free qualification,
@@ -216,6 +234,13 @@ pub trait CheckedProcessingControl: Send + Sync {
     /// Current native intermediate slice may select only the exact identity
     /// profile. Other source-only callers retain the general official route.
     fn identity_only(&self) -> bool {
+        false
+    }
+    /// Separate opt-in to the ORIGINAL official projection/transform path
+    /// when the exact identity witness does not hold. The before_task callback
+    /// must reject until it has validated and paid every actual source stage;
+    /// this flag itself supplies no native P/W/source or semantic authority.
+    fn flat_projection_only(&self) -> bool {
         false
     }
     /// Before builder/build/read create their state and two counter Arcs.
@@ -334,16 +359,23 @@ pub(super) async fn process(
         task.key_metadata(),
         &metrics,
     )?;
-    let identity = processing_control
+    let requested_identity = processing_control
         .as_ref()
         .is_some_and(|control| control.identity_only());
+    let identity =
+        requested_identity && checked_identity_profile(&task, &file, reader.expected_schema());
     // This is only a semantic witness. Native after_batch additionally requires
     // its sealed current-Query RegisteredExpected proof before a zero-column
     // value may leave without an impossible buffer-attached working owner.
     let row_only = identity
         && task.project_field_ids().is_empty()
         && reader.expected_schema().fields().is_empty();
-    if identity && !checked_identity_profile(&task, &file, reader.expected_schema()) {
+    if requested_identity
+        && !identity
+        && !processing_control
+            .as_ref()
+            .is_some_and(|control| control.flat_projection_only())
+    {
         return Err(reader.refusal(CheckedReadRefusal::TaskProfile));
     }
     let task_owner = match &processing_control {

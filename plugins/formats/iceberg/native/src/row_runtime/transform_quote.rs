@@ -821,6 +821,7 @@ pub struct IdentityControl<H, R> {
 struct IdentityReceipt<H> {
     _input: Option<RecordBatch>,
     input_schema: Option<datafusion::arrow::datatypes::SchemaRef>,
+    projection_columns: usize,
     _schema: Option<CheckedWorkOwner>,
     _parent: Option<CheckedWorkOwner>,
     origin: Option<Arc<IdentityReceipt<H>>>,
@@ -938,6 +939,7 @@ where
         parent: Option<CheckedWorkOwner>,
         schema: Option<CheckedWorkOwner>,
         input_schema: Option<datafusion::arrow::datatypes::SchemaRef>,
+        projection_columns: usize,
         input: Option<&RecordBatch>,
     ) -> iceberg::Result<Arc<IdentityReceipt<H>>> {
         let q = add(
@@ -956,6 +958,7 @@ where
         Ok(Arc::new(IdentityReceipt {
             _input: input,
             input_schema,
+            projection_columns,
             _schema: schema,
             _parent: parent,
             origin: self.initial.get().cloned(),
@@ -1004,6 +1007,9 @@ where
     fn identity_only(&self) -> bool {
         true
     }
+    fn flat_projection_only(&self) -> bool {
+        self.registered.is_some()
+    }
     fn before_reader(
         &self,
         layouts: iceberg::arrow::CheckedReaderLayouts,
@@ -1022,7 +1028,7 @@ where
         }
         let q = reader_startup_bytes(layouts)
             .map_err(|_| (self.refuse)(IdentityRefusal::Funding(FundingError::Arithmetic)))?;
-        let initial = self.scope(q, None, None, None, None)?;
+        let initial = self.scope(q, None, None, None, 0, None)?;
         if self.initial.set(initial.clone()).is_err() {
             return Err((self.refuse)(IdentityRefusal::Repeated));
         }
@@ -1039,24 +1045,34 @@ where
         }
         let source = stream_boxes_bytes(inner, wrapper)
             .map_err(|_| (self.refuse)(IdentityRefusal::Funding(FundingError::Arithmetic)))?;
-        Ok(self.scope(source, Some(owner.clone()), None, None, None)?)
+        Ok(self.scope(source, Some(owner.clone()), None, None, 0, None)?)
     }
     fn before_task(
         &self,
         task: &iceberg::scan::FileScanTask,
         file: &iceberg::arrow::CheckedParquetFile,
     ) -> iceberg::Result<CheckedWorkOwner> {
-        if identity_task_source_bytes(task, file, &self.expected).is_err() {
-            return Err((self.refuse)(IdentityRefusal::Profile));
-        }
+        let (source, projection_columns) =
+            if identity_task_source_bytes(task, file, &self.expected).is_ok() {
+                (0, 0)
+            } else if self.registered.is_some() {
+                (
+                    super::projection_source::task_bytes(task, file, &self.expected)
+                        .map_err(|_| (self.refuse)(IdentityRefusal::Profile))?,
+                    self.expected.fields().len(),
+                )
+            } else {
+                return Err((self.refuse)(IdentityRefusal::Profile));
+            };
         let Some(initial) = self.initial.get() else {
             return Err((self.refuse)(IdentityRefusal::Owner));
         };
         Ok(self.scope(
-            0,
+            source,
             Some(initial.clone()),
             Some(file.schema_owner.clone()),
             Some(file.arrow_schema.clone()),
+            projection_columns,
             None,
         )?)
     }
@@ -1069,18 +1085,29 @@ where
         if !self.belongs(task) {
             return Err((self.refuse)(IdentityRefusal::Owner));
         }
-        let Some(input_schema) = task
-            .downcast_ref::<IdentityReceipt<H>>()
-            .and_then(|receipt| receipt.input_schema.as_ref())
-        else {
+        let Some(receipt) = task.downcast_ref::<IdentityReceipt<H>>() else {
+            return Err((self.refuse)(IdentityRefusal::Owner));
+        };
+        let Some(input_schema) = receipt.input_schema.as_ref() else {
             return Err((self.refuse)(IdentityRefusal::Owner));
         };
         if input.schema_ref() != input_schema {
             return Err((self.refuse)(IdentityRefusal::Profile));
         }
-        let source = input_clone_bytes(input)
+        let clone = input_clone_bytes(input)
             .map_err(|_| (self.refuse)(IdentityRefusal::Funding(FundingError::Arithmetic)))?;
-        Ok(self.scope(source, Some(task.clone()), None, None, Some(input))?)
+        let transform = super::projection_source::batch_bytes(receipt.projection_columns)
+            .map_err(|_| (self.refuse)(IdentityRefusal::Funding(FundingError::Arithmetic)))?;
+        let source = add(clone, transform)
+            .map_err(|_| (self.refuse)(IdentityRefusal::Funding(FundingError::Arithmetic)))?;
+        Ok(self.scope(
+            source,
+            Some(task.clone()),
+            None,
+            None,
+            receipt.projection_columns,
+            Some(input),
+        )?)
     }
     fn after_batch(
         &self,

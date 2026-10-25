@@ -977,15 +977,26 @@ fn ordinary_sql_uses_original_datasource_fn4_count_and_result_schema_owner_throu
         .downcast_ref::<Int64Array>()
         .unwrap();
     assert_eq!(count.value(0), 514);
-    // The current native stage still rejects nonempty subset projections.
-    // This explicit failure is required pending paid official transforms; it
-    // cannot make the complete local read-only migration finished.
-    let unsupported =
-        hosted.submit_function_query(ready_read::QUERY, &session, "SELECT region FROM data");
-    let terminal = hosted.wait_terminal(&unsupported);
-    assert_eq!(state(&terminal), JobState::Failed, "{terminal:?}");
+    // Same original official transform path, now with a source-derived W
+    // task/first-batch subtotal. No duplicate projection kernel/hidden plan.
+    for sql in [
+        "SELECT region FROM data LIMIT 3",
+        "SELECT region, id FROM data LIMIT 3",
+    ] {
+        let projected = hosted.claim_function_query(ready_read::QUERY, &session, sql);
+        let (_, _, batches) = decode_frame(&projected.frame);
+        assert_eq!(rows(&batches), 3);
+        for batch in &batches {
+            let values = batch
+                .column(0)
+                .as_any()
+                .downcast_ref::<StringArray>()
+                .unwrap();
+            assert!(values.iter().all(|value| value == Some("east")));
+        }
+    }
     let observations = observed.lock().unwrap();
-    assert_eq!(observations.len(), 5);
+    assert_eq!(observations.len(), 6);
     for (account, job, owner, task) in observations.iter() {
         assert_eq!(
             account.reserved(),

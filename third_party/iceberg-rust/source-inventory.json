@@ -973,8 +973,8 @@
     "upstream": "2043a84acdbaf061530c7a41da63f814e3e21bcf62360023efc2ba92189734b4"
   },
   "crates/iceberg/src/arrow/reader/checked.rs": {
-    "bytes": 35346,
-    "checked": "72b93d19f4757076f6f50fe26f2da53b11f1b5f241e71c48ccc4b9055dbc7f62",
+    "bytes": 36727,
+    "checked": "1bbf4a8eec437ba97d47464b6717c89ab9a2a1e6ca6b39a3da9bfde2812dfa81",
     "kind": "file",
     "mode": "100644",
     "upstream": null
