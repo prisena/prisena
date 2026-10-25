@@ -47,6 +47,7 @@ pub trait DeleteFileLoader {
 pub(crate) struct BasicDeleteFileLoader {
     file_io: FileIO,
     scan_metrics: ScanMetrics,
+    checked_reader: Option<Arc<dyn crate::arrow::CheckedParquetReader>>,
 }
 
 #[allow(unused_variables)]
@@ -55,7 +56,45 @@ impl BasicDeleteFileLoader {
         BasicDeleteFileLoader {
             file_io,
             scan_metrics,
+            checked_reader: None,
         }
+    }
+
+    pub(crate) fn with_checked_reader(
+        mut self,
+        reader: Option<Arc<dyn crate::arrow::CheckedParquetReader>>,
+    ) -> Self {
+        self.checked_reader = reader;
+        self
+    }
+    pub(crate) fn checked_reader(&self) -> Option<Arc<dyn crate::arrow::CheckedParquetReader>> {
+        self.checked_reader.clone()
+    }
+    pub(crate) async fn read_task(
+        &self,
+        task: &FileScanTaskDeleteFile,
+    ) -> Result<ArrowRecordBatchStream> {
+        if let Some(reader) = &self.checked_reader {
+            if task.file_format() != crate::spec::DataFileFormat::Parquet
+                || task.key_metadata().is_some()
+            {
+                return Err(reader.refusal(crate::arrow::CheckedReadRefusal::DeleteProfile));
+            }
+            let file = reader.open(
+                task.file_path(),
+                task.file_size_in_bytes(),
+                task.file_type(),
+                task.key_metadata(),
+                &self.scan_metrics,
+            )?;
+            return Ok(Box::pin(file.batches.map_ok(|physical| physical.batch)));
+        }
+        self.parquet_to_batch_stream(
+            task.file_path(),
+            task.file_size_in_bytes(),
+            task.key_metadata(),
+        )
+        .await
     }
 
     pub(crate) fn file_io(&self) -> &FileIO {
@@ -122,13 +161,7 @@ impl DeleteFileLoader for BasicDeleteFileLoader {
         task: &FileScanTaskDeleteFile,
         schema: SchemaRef,
     ) -> Result<ArrowRecordBatchStream> {
-        let raw_batch_stream = self
-            .parquet_to_batch_stream(
-                task.file_path(),
-                task.file_size_in_bytes(),
-                task.key_metadata(),
-            )
-            .await?;
+        let raw_batch_stream = self.read_task(task).await?;
 
         // For equality deletes, only evolve the equality_ids columns.
         // For positional deletes (equality_ids is None), use all field IDs.
@@ -194,10 +227,10 @@ mod tests {
         let positional_delete_schema = create_pos_del_schema();
         let file_path_col = Arc::new(StringArray::from_iter_values(vec!["data.parquet"; 4]));
         let pos_col = Arc::new(Int64Array::from(vec![0i64, 1, 5, 10]));
-        let batch = RecordBatch::try_new(positional_delete_schema.clone(), vec![
-            file_path_col,
-            pos_col,
-        ])
+        let batch = RecordBatch::try_new(
+            positional_delete_schema.clone(),
+            vec![file_path_col, pos_col],
+        )
         .unwrap();
 
         let del_path = format!("{table_location}/encrypted-pos-del.parquet");

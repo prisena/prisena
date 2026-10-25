@@ -47,4 +47,4 @@ mod classified_file_reads;
 mod scan_stream_hook;
 
 #[cfg(test)]
-mod runtime_scope_tests;
+mod inline_planning;

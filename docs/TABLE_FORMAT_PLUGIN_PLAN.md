@@ -2227,14 +2227,27 @@ or mark this goal complete while a required native gate remains outstanding.
   These do not complete full C/P/W, official metadata/error/task ownership,
   physical/delete semantics, stop/drain, P7/P8 or native acceptance.
 
-- A further unqualified source slice adds allocation-free shared typed-error
-  conversion and before-scheduling IO/CPU task guards. The default source/error
-  routes remain unchanged; private TaskCell/header/boxing/output/JoinHandle
-  lifetime and native stop/drain ownership remain unproved. Actual payload,
-  terminal-result and blocking-closure layouts alone are not a task budget.
+- Shared typed-error conversion retains the original already-paid cause.
+  The subsequent uncompiled inline route removes the experimental extra-core-
+  task API and restores the official runtime. It reuses the existing SDK Fn4
+  producer and the official manifest/entry predicates, delete-index/task
+  construction, delete parsers/equality predicates, field-ID projection and
+  transformation. The private captured binding has one inline claim; another
+  binding must acquire another original-P payment. Checked errors retain their
+  original cause without a late default error constructor.
   Native scan-local metadata binding now prepays original captured-product
   clones and concrete ReadyRead future/error containers on the same P before
   construction. Its exact one-scan callback-count lemma and q/q−1/alias/error
   qualification remain required. The execution retains that metadata owner in
   all checked range leases. None of this changed source has compiled/run, and
   it does not activate Rows/Preview/SQL or complete C/P/W/P6.
+
+- New trusted-fixture source tests compare V1/V2 plans and execute delete/filter/
+  projection pipelines over single-row physical batches, an empty FileIO
+  inventory and an undriven runtime. They pre-decode trusted writer bytes outside
+  execution and grant no native source/decoder authority. This source has not
+  compiled/run. Final planning/delete/transformation P/W, empty-file schema-only
+  preparation and every raw Schema/buffer alias, actual Fn4 factory, producer
+  stop/drain/final Required, P7/P8 and native acceptance remain required. The
+  existing SDK producer runtime/transport ownership remains its documented
+  engine boundary. Rows/Preview/SQL remain disabled in the ordinary factory.

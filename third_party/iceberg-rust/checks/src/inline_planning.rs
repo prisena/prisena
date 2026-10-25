@@ -1,0 +1,276 @@
+//! Trusted-fixture differential test of same-task official planning only.
+//! Original P/W/alias/native grants are separate; no product capability is made.
+use super::checked_metadata_reader::CheckedCatalog;
+use super::exact_snapshot_query::{
+    SNAPSHOT_ID, build_fixture, build_v1_fixture, cache_disabled_static_table, freeze_fixture,
+};
+use futures::TryStreamExt;
+
+use iceberg::table::Table;
+use iceberg::{Runtime, TableIdent};
+use std::sync::Arc;
+
+#[test]
+fn inline_official_v1_v2_plans_match_async_deletes_rename_and_use_no_core_task() {
+    let fixtures = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    for v1 in [false, true] {
+        let fixture = if v1 {
+            fixtures.block_on(build_v1_fixture())
+        } else {
+            fixtures.block_on(build_fixture())
+        };
+        let inventory = freeze_fixture(fixture._temp.path());
+        let reader = Arc::new(CheckedCatalog::trusted_fixture(&inventory));
+        let data_only = inventory.data_only();
+        let entered = fixtures.enter();
+        let oracle = cache_disabled_static_table(
+            fixture.metadata.clone(),
+            TableIdent::from_strs(["probe", "oracle"]).unwrap(),
+            data_only.file_io(),
+        );
+        let mut expected = fixtures.block_on(async {
+            oracle
+                .scan()
+                .snapshot_id(SNAPSHOT_ID)
+                .select(["id", "region"])
+                .with_metadata_reader(reader.clone())
+                .build()
+                .unwrap()
+                .plan_files()
+                .await
+                .unwrap()
+                .try_collect::<Vec<_>>()
+                .await
+                .unwrap()
+        });
+        drop(entered);
+        // This runtime is never driven during the inline call. Any queued
+        // planner task would remain observable and could not supply a result.
+        let undriven = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let table = Table::builder()
+            .metadata(fixture.metadata)
+            .identifier(TableIdent::from_strs(["probe", "inline"]).unwrap())
+            .file_io(data_only.file_io())
+            .runtime(Runtime::new(&undriven))
+            .readonly(true)
+            .disable_cache()
+            .build()
+            .unwrap();
+        let scan = table
+            .scan()
+            .snapshot_id(SNAPSHOT_ID)
+            .select(["id", "region"])
+            .build()
+            .unwrap();
+        let before = reader.counts();
+        let mut actual = scan.plan_files_inline(reader.as_ref()).unwrap();
+        let after = reader.counts();
+        assert_eq!(after.0 - before.0, 1);
+        assert!(after.1 > before.1);
+        expected.sort_by(|a, b| a.data_file_path().cmp(b.data_file_path()));
+        actual.sort_by(|a, b| a.data_file_path().cmp(b.data_file_path()));
+        assert_eq!(actual, expected);
+        assert_eq!(undriven.metrics().num_alive_tasks(), 0);
+        assert_eq!(data_only.reads(), 0);
+        assert_eq!(data_only.denied_reads(), 0, "no raw metadata fallback");
+    }
+}
+
+// Trusted writer bytes are fully decoded before the tested route runs. This
+// oracle verifies official transformations/routing only: it grants no native
+// decoder, allocation, source, or alias-retention admission.
+#[derive(Clone, Debug)]
+struct TrustedPhysicalFile {
+    extent: u64,
+    parquet_schema: Arc<parquet::schema::types::SchemaDescriptor>,
+    arrow_schema: arrow_schema::SchemaRef,
+    batches: Vec<(arrow_array::RecordBatch, u64)>,
+}
+#[derive(Debug)]
+struct TrustedPhysical {
+    files: std::collections::BTreeMap<String, TrustedPhysicalFile>,
+    calls: std::sync::Mutex<Vec<(String, iceberg::spec::DataContentType)>>,
+}
+impl TrustedPhysical {
+    fn from_fixture(inventory: &crate::frozen_storage::FrozenInventory) -> Self {
+        use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+        let files = inventory
+            .fixture_entries()
+            .iter()
+            .filter(|(path, _)| path.ends_with(".parquet"))
+            .map(|(path, bytes)| {
+                let builder = ParquetRecordBatchReaderBuilder::try_new(bytes.clone()).unwrap();
+                let parquet_schema = builder.metadata().file_metadata().schema_descr_ptr();
+                let arrow_schema = builder.schema().clone();
+                let mut row_base = 0;
+                let batches = builder
+                    .with_batch_size(1)
+                    .build()
+                    .unwrap()
+                    .map(|batch| {
+                        let batch = batch.unwrap();
+                        let base = row_base;
+                        row_base += batch.num_rows() as u64;
+                        (batch, base)
+                    })
+                    .collect();
+                (
+                    path.clone(),
+                    TrustedPhysicalFile {
+                        extent: bytes.len() as u64,
+                        parquet_schema,
+                        arrow_schema,
+                        batches,
+                    },
+                )
+            })
+            .collect();
+        Self {
+            files,
+            calls: Default::default(),
+        }
+    }
+}
+impl iceberg::arrow::CheckedParquetReader for TrustedPhysical {
+    fn open(
+        &self,
+        path: &str,
+        extent: u64,
+        role: iceberg::spec::DataContentType,
+        key_metadata: Option<&[u8]>,
+        _: &iceberg::arrow::ScanMetrics,
+    ) -> iceberg::Result<iceberg::arrow::CheckedParquetFile> {
+        assert!(key_metadata.is_none());
+        let file = self.files.get(path).ok_or_else(|| {
+            iceberg::Error::new(
+                iceberg::ErrorKind::DataInvalid,
+                "trusted physical fixture missing",
+            )
+        })?;
+        assert_eq!(extent, file.extent);
+        self.calls.lock().unwrap().push((path.to_owned(), role));
+        Ok(iceberg::arrow::CheckedParquetFile {
+            parquet_schema: file.parquet_schema.clone(),
+            arrow_schema: file.arrow_schema.clone(),
+            batches: Box::pin(futures::stream::iter(file.batches.clone().into_iter().map(
+                |(batch, first_physical_row)| {
+                    Ok(iceberg::arrow::CheckedPhysicalBatch {
+                        batch,
+                        first_physical_row,
+                    })
+                },
+            ))),
+        })
+    }
+    fn refusal(&self, _: iceberg::arrow::CheckedReadRefusal) -> iceberg::Error {
+        iceberg::Error::new(
+            iceberg::ErrorKind::FeatureUnsupported,
+            "checked fixture profile refused",
+        )
+    }
+}
+fn ids(batches: &[arrow_array::RecordBatch]) -> Vec<i64> {
+    let mut ids = batches
+        .iter()
+        .flat_map(|batch| {
+            batch
+                .column(0)
+                .as_any()
+                .downcast_ref::<arrow_array::Int64Array>()
+                .unwrap()
+                .values()
+                .to_vec()
+        })
+        .collect::<Vec<_>>();
+    ids.sort_unstable();
+    ids
+}
+#[test]
+fn inline_checked_pipeline_uses_official_deletes_projection_and_physical_positions_without_tasks() {
+    use iceberg::expr::Reference;
+    use iceberg::spec::{DataContentType, Datum};
+    use std::future::Future;
+    use std::task::{Context, Poll, Waker};
+    let fixtures = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    for v1 in [false, true] {
+        let fixture = if v1 {
+            fixtures.block_on(build_v1_fixture())
+        } else {
+            fixtures.block_on(build_fixture())
+        };
+        let inventory = freeze_fixture(fixture._temp.path());
+        let metadata = Arc::new(CheckedCatalog::trusted_fixture(&inventory));
+        let physical = Arc::new(TrustedPhysical::from_fixture(&inventory));
+        // No FileIO entry is available during the selected route. The injected
+        // callbacks contain pre-decoded fixture products only.
+        let denied = crate::frozen_storage::FrozenInventory::new(Default::default());
+        let undriven = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let table = Table::builder()
+            .metadata(fixture.metadata)
+            .identifier(TableIdent::from_strs(["probe", "checked_inline"]).unwrap())
+            .file_io(denied.file_io())
+            .runtime(Runtime::new(&undriven))
+            .readonly(true)
+            .disable_cache()
+            .build()
+            .unwrap();
+        for filtered in [false, true] {
+            let builder = table.scan().snapshot_id(SNAPSHOT_ID).select(["id"]);
+            let builder = if filtered {
+                builder.with_filter(Reference::new("id").greater_than_or_equal_to(Datum::long(2)))
+            } else {
+                builder
+            };
+            let scan = builder.build().unwrap();
+            let result = scan
+                .to_arrow_checked_inline(metadata.as_ref(), physical.clone())
+                .unwrap();
+            let mut future = std::pin::pin!(result.stream().try_collect::<Vec<_>>());
+            let batches = match future
+                .as_mut()
+                .poll(&mut Context::from_waker(Waker::noop()))
+            {
+                Poll::Ready(value) => value.unwrap(),
+                Poll::Pending => panic!("checked inline execution tried to await external work"),
+            };
+            assert_eq!(
+                ids(&batches),
+                match (v1, filtered) {
+                    (false, false) => vec![1, 4],
+                    (false, true) => vec![4],
+                    (true, false) => vec![1, 2, 3, 4],
+                    (true, true) => vec![2, 3, 4],
+                }
+            );
+            assert_eq!(undriven.metrics().num_alive_tasks(), 0);
+        }
+        let calls = physical.calls.lock().unwrap();
+        assert!(calls.iter().any(|(_, role)| *role == DataContentType::Data));
+        assert_eq!(
+            calls
+                .iter()
+                .any(|(_, role)| *role == DataContentType::PositionDeletes),
+            !v1
+        );
+        assert_eq!(
+            calls
+                .iter()
+                .any(|(_, role)| *role == DataContentType::EqualityDeletes),
+            !v1
+        );
+        assert_eq!(denied.reads(), 0);
+        assert_eq!(denied.denied_reads(), 0, "no raw data/delete fallback");
+    }
+}

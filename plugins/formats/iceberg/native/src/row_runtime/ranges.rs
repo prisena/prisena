@@ -68,6 +68,68 @@ impl From<TableReadError> for RangeError {
         Self::Source(e)
     }
 }
+#[derive(Debug)]
+pub enum PlanningError {
+    Unbound,
+    Repeated,
+    Official(Arc<PlanningFailure>),
+}
+/// Original typed official cause and the same pre-paid captured source owner.
+/// Its shell is prepaid in the metadata quote; official planning allocations
+/// still need separate source-derived P qualification before factory activation.
+pub struct PlanningFailure {
+    cause: iceberg::Error,
+    _reader: Arc<super::metadata::MetadataReader>,
+}
+impl fmt::Debug for PlanningFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.cause.fmt(f)
+    }
+}
+impl fmt::Display for PlanningFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.cause.fmt(f)
+    }
+}
+impl std::error::Error for PlanningFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.cause)
+    }
+}
+impl fmt::Display for PlanningError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unbound => f.write_str("Captured metadata must be bound before inline planning"),
+            Self::Repeated => {
+                f.write_str("Captured metadata reader already consumed by one inline scan")
+            }
+            Self::Official(error) => error.fmt(f),
+        }
+    }
+}
+impl std::error::Error for PlanningError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Official(error) => Some(error.as_ref()),
+            _ => None,
+        }
+    }
+}
+/// The original execution/metadata owner outlives all queued plan payloads.
+/// A caller retaining a bare task/Schema alias must keep this same owner too.
+pub struct PlannedExecution {
+    tasks: Vec<iceberg::scan::FileScanTask>,
+    execution: ExecutionSource,
+}
+impl PlannedExecution {
+    pub fn tasks(&self) -> &[iceberg::scan::FileScanTask] {
+        &self.tasks
+    }
+    pub fn execution(&self) -> &ExecutionSource {
+        &self.execution
+    }
+}
+
 struct State {
     session: Arc<CoveredSession<RetainedSnapshot>>,
     planning: QueryPlanningOwner,
@@ -209,15 +271,38 @@ impl ExecutionSource {
     /// returned execution retains that metadata owner through every checked
     /// physical batch lease; actual task guards must retain this execution too.
     /// No stock FileIO route or other Snapshot can satisfy a refused callback.
-    pub fn bind_metadata(
-        mut self,
-    ) -> Result<(Self, Arc<dyn iceberg::scan::ScanMetadataReader>), RangeError> {
+    pub fn bind_metadata(mut self) -> Result<Self, RangeError> {
         let reader = super::metadata::MetadataReader::new(&self)?;
         if !reader.matches(&self.source) {
             return Err(RangeError::Refused("Different captured metadata owner"));
         }
-        self.metadata = Some(reader.clone());
-        Ok((self, reader))
+        self.metadata = Some(reader);
+        Ok(self)
+    }
+
+    /// Plan one selected scan without core background tasks or async metadata
+    /// future allocation. Official planning payloads still require their own
+    /// original P qualification; this does not complete the P/W source bill.
+    pub fn plan_files_inline(
+        self,
+        scan: &iceberg::scan::TableScan,
+    ) -> Result<PlannedExecution, PlanningError> {
+        let reader = self
+            .metadata
+            .as_ref()
+            .ok_or(PlanningError::Unbound)?
+            .clone();
+        reader.claim_inline().map_err(|_| PlanningError::Repeated)?;
+        let tasks = scan.plan_files_inline(reader.as_ref()).map_err(|cause| {
+            PlanningError::Official(Arc::new(PlanningFailure {
+                cause,
+                _reader: reader.clone(),
+            }))
+        })?;
+        Ok(PlannedExecution {
+            tasks,
+            execution: self,
+        })
     }
 
     /// Resolve only the exact captured occurrence/entry/role. Paths are never

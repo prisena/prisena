@@ -5,7 +5,7 @@ use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::task::{Context, Poll};
 
 use iceberg::scan::ScanMetadataReader;
@@ -26,6 +26,7 @@ struct PaidMetadata {
     list: Option<Arc<ManifestList>>,
     products: Vec<Product>,
     checkpoint: ScanCheckpoint,
+    inline_claimed: AtomicBool,
     // Captured aliases above drop before the original covered source owner.
     source: QuerySource,
     _payment: PlanningLease,
@@ -110,6 +111,7 @@ fn arc<T>() -> Result<usize, RangeError> {
 fn clone_quote(snapshot: &RetainedSnapshot) -> Result<usize, RangeError> {
     let n = snapshot.occurrences().len();
     let mut bytes = plus(arc::<PaidMetadata>()?, arc::<MetadataReader>()?)?;
+    bytes = plus(bytes, arc::<super::ranges::PlanningFailure>()?)?;
     bytes = plus(bytes, times(n, std::mem::size_of::<Product>())?)?;
     if let Some(list) = snapshot.manifest_list() {
         bytes = plus(bytes, arc::<ManifestList>()?)?;
@@ -177,10 +179,18 @@ impl MetadataReader {
                 list,
                 products,
                 checkpoint,
+                inline_claimed: AtomicBool::new(false),
                 source,
                 _payment: payment,
             }),
         }))
+    }
+    pub(super) fn claim_inline(&self) -> Result<(), RangeError> {
+        self.state
+            .inline_claimed
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map(|_| ())
+            .map_err(|_| RangeError::Refused("Captured reader already consumed by one inline scan"))
     }
     pub(super) fn matches(&self, source: &QuerySource) -> bool {
         self.state.source.same_owner(source)
@@ -269,5 +279,21 @@ impl ScanMetadataReader for MetadataReader {
             output: Some(MetadataReader::manifest(self, parent)),
             _owner: self.state.clone(),
         })
+    }
+}
+
+impl iceberg::scan::InlineScanMetadataReader for MetadataReader {
+    fn check_live(&self) -> iceberg::Result<()> {
+        self.current()
+    }
+    fn manifest_list_now(
+        &self,
+        snapshot: &SnapshotRef,
+        metadata: &TableMetadataRef,
+    ) -> iceberg::Result<Arc<ManifestList>> {
+        self.list(snapshot, metadata)
+    }
+    fn manifest_now(&self, parent: &ManifestFile) -> iceberg::Result<Arc<Manifest>> {
+        MetadataReader::manifest(self, parent)
     }
 }

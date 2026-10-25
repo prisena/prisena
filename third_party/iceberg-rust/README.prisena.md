@@ -503,17 +503,17 @@ observations do not qualify it. New source-only tests use the existing native
 System observer for zero-allocation conversion, original typed cause/last-Drop
 ownership and default error compatibility. They have not compiled/run.
 
-`Runtime::with_task_scope` registers a move-only guard synchronously before
-actual IO/CPU scheduling. The actual queued/running future or blocking closure
-keeps it until payload cleanup; dropping or ignoring its JoinHandle does not
-retire it. Refusal moves the original error through a small handle enum and
-schedules no replacement/error task. Default runtime handles retain their raw
-spawn route. TaskLayout currently describes the actual source payload/output
-contribution only. Full selected Tokio TaskCell/header, output and retained
-JoinHandle storage, automatic boxing, blocking wrappers and bootstrap remain
-unqualified. Native original-P first-error ownership, close/wake and actual
-stop/drain/final Required still need connection; this is not a paid whole-task
-or native row claim. The exact core patch now covers24 paths.
+The selected inline path reuses the existing SDK funded Fn4 producer instead
+of scheduling extra core planner/index/delete tasks. The experimental task-scope
+API and its tests have been removed; the official runtime source is restored.
+`TableScan::plan_files_inline` calls the captured reader once for its selected
+list and at most once per actual selected ManifestFile occurrence, using the
+same official manifest/entry predicates, populated delete-index rules and task
+builder as the default asynchronous route. A private native paid binding has a
+one-use claim; another binding must acquire another original-P payment.
+Planned tasks retain their execution/metadata owner. Bare task/Schema aliases
+still require that same owner; the factory must not publish unowned metadata.
+The exact core patch now covers31 paths.
 
 The native `ExecutionSource::bind_metadata` now makes one actual scan-local
 reader from complete captured products. Its same original P is reserved before
@@ -527,8 +527,24 @@ uncompiled/unexecuted; its mandatory one-plan-files / at-most-one-list-and-N-rea
 occurrences source lemma, original q/q−1 and allocation/alias/error tests remain
 unqualified. It supplies no full P/W budget or production provider activation.
 
-TaskLayout now also reflects the actual terminal Tokio Result and actual
-Option<blocking-closure>. A generic closure factory obtains these types before
-activity/closure construction. Their reflection does not establish the private
-TaskCell/header/deallocation/bootstrap bound. Source-quiescence activity Drop
-remains separate from the actual last Drop of task/output/error storage.
+`read_planned_checked_inline` consumes that plan without re-planning. Its
+explicit physical callback is selected before any stock Parquet metadata or
+reader builder. Position/equality delete bodies use that same callback and the
+official parsers, schema evolution, delete selection and predicates. Filtering
+uses verified physical file ordinals before row predicates, then the existing
+official field-ID projection/type promotion/partition transform. Unsupported
+splits, encrypted/Puffin/v3 virtual-column requests and the initial nested
+predicate profile refuse explicitly. The default runtime/read route remains.
+Original checked errors bypass late default error wrapping.
+
+New trusted-fixture source tests compare inline V1/V2 plans with the async
+oracle, and exercise actual data/delete projection and filtering with one-row
+physical batches, an empty FileIO inventory and an undriven runtime. Their
+single poll must be Ready; pending work is a test failure, not an invented
+empty result. Pre-decoding these trusted fixtures is not native admission.
+This new source has not compiled/run. Complete planning/delete/transform P/W
+quotes, schema-only empty-file construction, every buffer/Schema alias owner,
+actual Fn4 factory, stop/drain/final Required and native Preview/SQL remain
+required. No ordinary factory or Rows capability is activated. Existing SDK
+producer/runtime transport and source quiescence remain separate from format
+payload and actual task/output/error last-Drop payment.

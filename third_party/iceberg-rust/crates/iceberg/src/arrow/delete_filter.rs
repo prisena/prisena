@@ -249,6 +249,27 @@ impl DeleteFilter {
         *entry.lock().unwrap() |= delete_vector;
     }
 
+    pub(crate) fn equality_is_loaded(&self, path: &str) -> Result<bool> {
+        let state = self
+            .state
+            .read()
+            .map_err(|_| Error::new(ErrorKind::Unexpected, "equality delete state unavailable"))?;
+        Ok(matches!(
+            state.equality_deletes.get(path),
+            Some(EqDelState::Loaded(_))
+        ))
+    }
+    pub(crate) fn insert_loaded_equality(&self, path: &str, predicate: Predicate) -> Result<()> {
+        let mut state = self
+            .state
+            .write()
+            .map_err(|_| Error::new(ErrorKind::Unexpected, "equality delete state unavailable"))?;
+        state
+            .equality_deletes
+            .insert(path.to_string(), EqDelState::Loaded(predicate));
+        Ok(())
+    }
+
     pub(crate) fn insert_equality_delete(
         &self,
         delete_file_path: &str,
@@ -404,12 +425,11 @@ pub(crate) mod tests {
             let pos_vals = pos_values.get(n - 1).unwrap();
             let pos_col = Arc::new(Int64Array::from_iter_values(pos_vals.clone()));
 
-            let positional_deletes_to_write =
-                RecordBatch::try_new(positional_delete_schema.clone(), vec![
-                    file_path_col.clone(),
-                    pos_col.clone(),
-                ])
-                .unwrap();
+            let positional_deletes_to_write = RecordBatch::try_new(
+                positional_delete_schema.clone(),
+                vec![file_path_col.clone(), pos_col.clone()],
+            )
+            .unwrap();
 
             let file = File::create(format!(
                 "{}/pos-del-{}.parquet",

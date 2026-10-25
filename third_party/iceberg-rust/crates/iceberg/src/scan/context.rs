@@ -39,7 +39,7 @@ use crate::{Error, ErrorKind, Result};
 pub(crate) struct ManifestFileContext {
     manifest_file: ManifestFile,
 
-    sender: Sender<ManifestEntryContext>,
+    sender: Option<Sender<ManifestEntryContext>>,
 
     field_ids: Arc<Vec<i32>>,
     bound_predicates: Option<Arc<BoundPredicates>>,
@@ -47,7 +47,7 @@ pub(crate) struct ManifestFileContext {
     metadata_reader: Option<Arc<dyn ScanMetadataReader>>,
     snapshot_schema: SchemaRef,
     expression_evaluator_cache: Arc<ExpressionEvaluatorCache>,
-    delete_file_index: DeleteFileIndex,
+    delete_file_index: Option<DeleteFileIndex>,
     name_mapping: Option<Arc<NameMapping>>,
     case_sensitive: bool,
     partition_spec: Option<PartitionSpecRef>,
@@ -65,7 +65,7 @@ pub(crate) struct ManifestEntryContext {
     pub bound_predicates: Option<Arc<BoundPredicates>>,
     pub partition_spec_id: i32,
     pub snapshot_schema: SchemaRef,
-    pub delete_file_index: DeleteFileIndex,
+    pub delete_file_index: Option<DeleteFileIndex>,
     pub name_mapping: Option<Arc<NameMapping>>,
     pub case_sensitive: bool,
     pub partition_spec: Option<PartitionSpecRef>,
@@ -75,66 +75,55 @@ pub(crate) struct ManifestEntryContext {
 }
 
 impl ManifestFileContext {
+    pub(super) fn manifest_file(&self) -> &ManifestFile {
+        &self.manifest_file
+    }
+
+    pub(super) fn entry_context(&self, entry: &ManifestEntryRef) -> ManifestEntryContext {
+        // Carry the raw id through unresolved, resolving only sorted orders.
+        // This preserves the physically-sorted/definition-dropped distinction.
+        let sort_order_id = entry.data_file().sort_order_id();
+        let sort_order = sort_order_id
+            .and_then(|id| self.sort_orders.get(&(id as i64)))
+            .filter(|order| !order.is_unsorted())
+            .cloned();
+        ManifestEntryContext {
+            manifest_entry: entry.clone(),
+            expression_evaluator_cache: self.expression_evaluator_cache.clone(),
+            field_ids: self.field_ids.clone(),
+            partition_spec_id: self.manifest_file.partition_spec_id,
+            bound_predicates: self.bound_predicates.clone(),
+            snapshot_schema: self.snapshot_schema.clone(),
+            delete_file_index: self.delete_file_index.clone(),
+            name_mapping: self.name_mapping.clone(),
+            case_sensitive: self.case_sensitive,
+            partition_spec: self.partition_spec.clone(),
+            unified_partition_type: self.unified_partition_type.clone(),
+            sort_order_id,
+            sort_order,
+        }
+    }
+
     /// Consumes this [`ManifestFileContext`], fetching its Manifest from FileIO and then
     /// streaming its constituent [`ManifestEntries`] to the channel provided in the context
     pub(crate) async fn fetch_manifest_and_stream_manifest_entries(self) -> Result<()> {
-        let ManifestFileContext {
-            object_cache,
-            metadata_reader,
-            manifest_file,
-            bound_predicates,
-            snapshot_schema,
-            field_ids,
-            mut sender,
-            expression_evaluator_cache,
-            delete_file_index,
-            name_mapping,
-            case_sensitive,
-            partition_spec,
-            unified_partition_type,
-            sort_orders,
-        } = self;
-
-        let manifest = match metadata_reader {
-            Some(reader) => reader.manifest(&manifest_file).await?,
-            None => object_cache.get_manifest(&manifest_file).await?,
+        let mut this = self;
+        let mut sender = this.sender.take().ok_or_else(|| {
+            Error::new(
+                ErrorKind::PreconditionFailed,
+                "inline manifest context has no channel sender",
+            )
+        })?;
+        let manifest = match &this.metadata_reader {
+            Some(reader) => reader.manifest(&this.manifest_file).await?,
+            None => this.object_cache.get_manifest(&this.manifest_file).await?,
         };
-
-        for manifest_entry in manifest.entries() {
-            // Carry the raw id through unresolved, then resolve it to an order for the
-            // reader. The resolved order is `None` for the unsorted order (empty fields) so
-            // that `Some` always means genuinely sorted, matching Java's `isSorted()` gate;
-            // the raw id above keeps the "physically sorted but definition dropped" case
-            // recoverable.
-            let sort_order_id = manifest_entry.data_file().sort_order_id();
-            let sort_order = sort_order_id
-                .and_then(|id| sort_orders.get(&(id as i64)))
-                .filter(|order| !order.is_unsorted())
-                .cloned();
-
-            let manifest_entry_context = ManifestEntryContext {
-                // TODO: refactor to avoid the expensive ManifestEntry clone
-                manifest_entry: manifest_entry.clone(),
-                expression_evaluator_cache: expression_evaluator_cache.clone(),
-                field_ids: field_ids.clone(),
-                partition_spec_id: manifest_file.partition_spec_id,
-                bound_predicates: bound_predicates.clone(),
-                snapshot_schema: snapshot_schema.clone(),
-                delete_file_index: delete_file_index.clone(),
-                name_mapping: name_mapping.clone(),
-                case_sensitive,
-                partition_spec: partition_spec.clone(),
-                unified_partition_type: unified_partition_type.clone(),
-                sort_order_id,
-                sort_order,
-            };
-
+        for entry in manifest.entries() {
             sender
-                .send(manifest_entry_context)
+                .send(this.entry_context(entry))
                 .map_err(|_| Error::new(ErrorKind::Unexpected, "mpsc channel SendError"))
                 .await?;
         }
-
         Ok(())
     }
 }
@@ -145,12 +134,42 @@ impl ManifestEntryContext {
     pub(crate) async fn into_file_scan_task(self) -> Result<FileScanTask> {
         let deletes = self
             .delete_file_index
+            .as_ref()
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorKind::PreconditionFailed,
+                    "data entry has no delete index",
+                )
+            })?
             .get_deletes_for_data_file(
                 self.manifest_entry.data_file(),
                 self.manifest_entry.sequence_number(),
             )
             .await?;
+        self.build_file_scan_task(deletes)
+    }
 
+    pub(crate) fn into_file_scan_task_now(self) -> Result<FileScanTask> {
+        let deletes = self
+            .delete_file_index
+            .as_ref()
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorKind::PreconditionFailed,
+                    "data entry has no delete index",
+                )
+            })?
+            .get_deletes_for_data_file_now(
+                self.manifest_entry.data_file(),
+                self.manifest_entry.sequence_number(),
+            )?;
+        self.build_file_scan_task(deletes)
+    }
+
+    fn build_file_scan_task(
+        self,
+        deletes: Vec<crate::scan::FileScanTaskDeleteFile>,
+    ) -> Result<FileScanTask> {
         FileScanTask::builder()
             .with_file_size_in_bytes(self.manifest_entry.file_size_in_bytes())
             .with_start(0)
@@ -224,6 +243,11 @@ pub(crate) struct PlanContext {
     pub sort_orders: Arc<HashMap<i64, SortOrderRef>>,
 }
 
+pub(super) enum ManifestSelection {
+    Skip,
+    Keep(Option<Arc<BoundPredicate>>),
+}
+
 impl PlanContext {
     pub(crate) async fn get_manifest_list(&self) -> Result<Arc<ManifestList>> {
         match &self.metadata_reader {
@@ -253,10 +277,12 @@ impl PlanContext {
             self.case_sensitive,
             self.predicate
                 .as_ref()
-                .ok_or(Error::new(
-                    ErrorKind::Unexpected,
-                    "Expected a predicate but none present",
-                ))?
+                .ok_or_else(|| {
+                    Error::new(
+                        ErrorKind::Unexpected,
+                        "Expected a predicate but none present",
+                    )
+                })?
                 .as_ref()
                 .bind(self.snapshot_schema.clone(), self.case_sensitive)?,
         )?;
@@ -292,32 +318,17 @@ impl PlanContext {
                 tx_data.clone()
             };
 
-            let partition_bound_predicate = if self.predicate.is_some() {
-                let partition_bound_predicate = self.get_partition_filter(manifest_file)?;
-
-                // evaluate the ManifestFile against the partition filter. Skip
-                // if it cannot contain any matching rows
-                if !self
-                    .manifest_evaluator_cache
-                    .get(
-                        manifest_file.partition_spec_id,
-                        partition_bound_predicate.clone(),
-                    )
-                    .eval(manifest_file)?
-                {
-                    continue;
-                }
-
-                Some(partition_bound_predicate)
-            } else {
-                None
+            let ManifestSelection::Keep(partition_bound_predicate) =
+                self.select_manifest(manifest_file)?
+            else {
+                continue;
             };
 
             let mfc = self.create_manifest_file_context(
                 manifest_file,
                 partition_bound_predicate,
-                tx,
-                delete_file_idx.clone(),
+                Some(tx),
+                Some(delete_file_idx.clone()),
             );
 
             filtered_mfcs.push(Ok(mfc));
@@ -326,12 +337,30 @@ impl PlanContext {
         Ok(Box::new(filtered_mfcs.into_iter()))
     }
 
-    fn create_manifest_file_context(
+    pub(super) fn select_manifest(
+        &self,
+        manifest_file: &ManifestFile,
+    ) -> Result<ManifestSelection> {
+        if self.predicate.is_none() {
+            return Ok(ManifestSelection::Keep(None));
+        }
+        let predicate = self.get_partition_filter(manifest_file)?;
+        if !self
+            .manifest_evaluator_cache
+            .get(manifest_file.partition_spec_id, predicate.clone())
+            .eval(manifest_file)?
+        {
+            return Ok(ManifestSelection::Skip);
+        }
+        Ok(ManifestSelection::Keep(Some(predicate)))
+    }
+
+    pub(super) fn create_manifest_file_context(
         &self,
         manifest_file: &ManifestFile,
         partition_filter: Option<Arc<BoundPredicate>>,
-        sender: Sender<ManifestEntryContext>,
-        delete_file_index: DeleteFileIndex,
+        sender: Option<Sender<ManifestEntryContext>>,
+        delete_file_index: Option<DeleteFileIndex>,
     ) -> ManifestFileContext {
         let bound_predicates =
             if let (Some(ref partition_bound_predicate), Some(snapshot_bound_predicate)) =
