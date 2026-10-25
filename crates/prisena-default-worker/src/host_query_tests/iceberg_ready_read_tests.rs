@@ -20,6 +20,7 @@ use prisena_plugin_iceberg::row_runtime::{
 use prisena_plugin_sdk::adapter::{LocalExecutionOptions, LocalLiveReadProfile};
 use prisena_plugin_sdk::local_table::query_reads::QueryReadLimits;
 use prisena_plugin_sdk::query_funding::QueryPlanningOwner;
+use std::sync::atomic::AtomicUsize;
 
 fn read_limits() -> QueryReadLimits {
     QueryReadLimits {
