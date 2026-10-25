@@ -21,8 +21,45 @@ completion of this migration.
 
 ## PR sequence
 
-Start each dependent slice from verified merged `main`. Split stages further
-when a dependency, authority change or decoder warrants separate review.
+Independent workstreams start from verified `main` and progress concurrently.
+A dependent implementation may be prepared on its predecessor's branch while
+that predecessor is reviewed; record that dependency in its draft PR and rebase
+onto verified merged `main` before final acceptance. A dependency, authority
+change or decoder warrants a separate PR when it has a distinct review gate;
+individual source-budget observations do not each require a PR.
+
+### Parallel execution, approved 2026-10-25
+
+The owner requested parallel implementation after reviewing the serial pace.
+The P0–P8 table is a deliverable and acceptance map, not a global execution queue.
+Delta P4 and Iceberg P5/P6 do not depend on one another. Their common generic
+source, Session, Job, Query and Document interfaces are already merged and are
+reused by both implementations.
+
+| Workstream | Concurrent implementation | Integration dependency |
+| --- | --- | --- |
+| Delta constructor and planning | Finish the current original-P/C ownership and source-derived bounds, including real first errors and retained aliases; then complete the supported Preview/Query P/W bill | Production rows require this work plus the physical reader, actual producer drain and final Required fence |
+| Delta physical reads and semantics | Implement the held-member `ExactRangeSource` adapter and checked physical handoff in focused modules; prepare DV/mapping/checkpoint/partition/evolution cases against existing fixtures | Can be implemented and reviewed while constructor/planning work runs; activate only after their combined budgets and actual-source tests pass |
+| Iceberg dependencies | Adopt the separately approved inventoried core0.10.1/provider0.12.0 cohort, preserving existing identities and recording shared-feature changes | Independent of Delta PR completion; complete its dependency/source/layout checks before claiming application adoption |
+| Iceberg complete capture and rows | Move bounded manifest-list/Manifest capture and official normalization behind the existing table-source interface; implement the executing-TaskContext reader factory and deletes through the existing Query path | Capture can be prepared alongside dependency adoption; actual rows require both and the physical/delete/task-drain gates |
+| Semantic and presentation acceptance | Prepare historical-feature reconciliation, independent oracle fixtures and Document tests for both formats | Source implementation can run concurrently; fresh confined/native evidence binds the final integrated artifact |
+
+Keep source ownership separate: Delta and Iceberg use independent worktrees and
+branches; shared Host/SDK contracts and generated registration are coordinated
+at integration. Publish coherent draft PRs while independent checks and review
+run. Merge independent PRs when their own checks and review pass; merge dependent
+PRs after their declared prerequisites. No additional owner confirmation is
+needed for the already approved local scope and sequential validated merges.
+
+Schedule heavy builds against measured disk/memory headroom; a build queue does
+not block independent code, fixtures, documentation or review. Run focused gates
+as code changes, the full affected gates at stable PR sources, and the combined
+matrix/native workflow at integration. Preserve earlier results under their
+actual source/cohort rather than rerunning unchanged work or retagging evidence.
+In particular, Iceberg's approved shared compilation features may change Delta
+Layouts: final integrated budget qualification must use that actual combined
+cohort. Parallel work does not waive prior payment, bounded capture, source
+closure, independent review or native acceptance.
 
 | Stage | Deliverable | Completion gate | State |
 | --- | --- | --- | --- |
@@ -1949,3 +1986,43 @@ or mark this goal complete while a required native gate remains outstanding.
   This is scoped native compatibility. Production NativePipeline stays None,
   Delta/Iceberg stay metadata-only, and complete constructor C, P/W, Some/Rows
   and migration closeout remain unfinished.
+
+
+### P4 prerequisite — direct Delta constructor C candidate
+
+- On merged [#730](https://github.com/prisena/prisena/pull/730) main4b01f4ba,
+  the explicit test-support entry derives a direct-constructor candidate from
+  the same original covered replay/root. The legacy V0/one-Add/empty-config,
+  flat-schema and diagnostics-OFF guards precede construction. Original P
+  reserves exact q before payment/control/URL/typed/provider work; separately
+  paid SDK source headroom is not C. Warm q−1 refuses with zero observed
+  allocations; positive genuine provider and paid first-error/panic lanes pass.
+- Source review found a separately collected constants Vec and MapBuilder finish
+  owners missing from the named coverage. Seven explicit families now cover
+  cap4/cap8 Scalars, six field references, two five-child ArrayRef vectors and
+  both maps' Field/name/slice/vector work, preserving the old seven terms. The original kernel47-byte String/Box
+  and paid SDK cause retain their original owners through alias/Job escrow.
+- Source151915ab passes constructor6 main+4 fresh-child summaries,31.253 s;
+  leaf38/0/0,13.114 s; selected strict13.118 s. Independent core default43/checked89,
+  both strict/source/cohort/format gates pass at6fac4dcb; subsequent1519 changes
+  only three application test/fixture paths, with the entire core byte-equal.
+  These results retain those earlier sources. A later independent finding adds
+  two distinct five-child ArrayRef Vecs (160 bytes), without borrowing the old
+  offsets-reset allowance. At af1b34a4, constructor-04 passes6 main+4 fresh-child
+  summaries (89.664 s), with both live seed-owner addresses matched to their
+  actual80-byte requests; selected strict passes34.246 s. Fresh core-02 passes
+  all9 gates, including default43/checked89 and both strict modes. Full affected
+  application checks and final PR review remain pending.
+- The same allocator now records up to512 Layout families with overflow refusal.
+  Actual whole-entry observations include SDK and source-free cold access; they
+  are not source-attributed C totals and are not compared to q or reduced by
+  subtracting SDK. Real extreme filesystem mtimes were OS-clamped;12 boundary
+  and7 Generic22-byte error cases instead exercise the same private checked
+  helper, preserving multiply-first semantics. No actual filesystem/Job
+  overflow-positive is claimed.
+- Full constructor capacity/backend/family attribution and cold/private-first-
+  access qualification remain open. All production None, metadata-only behavior,
+  nine logical Required/complete Err and global Scalar-layout refusal remain;
+  no Some/Rows/whole P/W or migration completion. No new native GUI acceptance
+  is asserted; [Iceberg dependency PR #731](https://github.com/prisena/prisena/pull/731)
+  progresses independently. [Source/result limits](research/delta-direct-constructor-c-candidate-proof-20261025.md).

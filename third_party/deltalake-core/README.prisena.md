@@ -62,6 +62,30 @@ retained Runs, source-FD release and normal Quit. Current release core/Worker ar
 compiled; Worker bytes equal #724. This proves compatibility, not invocation of
 this getter or native row admission. Final-head review/publication remain pending.
 
+## Direct constructor candidate — scoped verification
+
+The [direct-constructor record](../../docs/research/delta-direct-constructor-c-candidate-proof-20261025.md)
+separates source arithmetic from backend qualification. Native test-support
+borrows the original covered V0/one-Add input under a legacy/empty-config profile,
+computes q and reserves original P before construction; SDK source headroom
+remains separately paid P. The old seven terms retain their source roles.
+Explicit additions cover constants-Vec cap4/cap8, six field references, two
+five-child ArrayRef Vecs and both maps' additional Field/name/slice/vector owners.
+The old11*16 pays9 String and2 Map offset resets, not missing vector storage.
+Source-free caches retain ADR-0209's narrow exception.
+
+At af1b34a4, constructor-04 and selected strict pass; two distinct live nested
+seed-vector addresses match their own typed80-byte requested Layouts while
+original C remains paid. The borrow-only Snapshot witness allocates/clones no
+owner and performs no scan. Fresh core-02 passes all9 gates: default43/checked89,
+both strict modes, source/cohort, harness/inventory format and diff. Earlier
+6fac/1519 results retain their sources. The512-family whole-entry census includes
+SDK/cold access and grants no source-attributed total-C or total<=q proof.
+OS-clamped mtime probes supply no filesystem-overflow positive; shared-helper
+boundary/owning-error units remain separate. Full direct-C/backend qualification,
+P/W/Some/Rows and new native acceptance remain open. The global Scalar<=8 gate
+stays false; full affected application gates and final PR review are pending.
+
 The historical sections below retain their original source-bound excluded-stage
 claims and results; their application-exclusion statements describe those stages.
 

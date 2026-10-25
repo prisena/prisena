@@ -384,6 +384,42 @@ impl Snapshot {
         Ok(snapshot)
     }
 
+    /// Borrow-only process-local witness for the two genuine nested seed
+    /// StructArray children Vecs. Requires the original Snapshot/permit alive;
+    /// creates no owner, clone, scan, source check or constructor authority.
+    /// Entries are (current columns pointer, logical children length), in
+    /// deletionVector/fileConstantValues order. No allocation occurs here.
+    #[doc(hidden)]
+    pub fn reconciled_seed_child_array_references(&self) -> Option<[(usize, usize); 2]> {
+        self.reconciled.as_ref()?;
+        let materialized = self.materialized_files()?;
+        if materialized.batches.len() != 1 {
+            return None;
+        }
+        let batch = materialized.batches.first()?;
+        let deletion = batch
+            .column_by_name("deletionVector")?
+            .as_any()
+            .downcast_ref::<arrow_array::StructArray>()?;
+        let constants = batch
+            .column_by_name("fileConstantValues")?
+            .as_any()
+            .downcast_ref::<arrow_array::StructArray>()?;
+        if deletion.columns().len() != 5 || constants.columns().len() != 5 {
+            return None;
+        }
+        Some([
+            (
+                deletion.columns().as_ptr() as usize,
+                deletion.columns().len(),
+            ),
+            (
+                constants.columns().as_ptr() as usize,
+                constants.columns().len(),
+            ),
+        ])
+    }
+
     pub(crate) fn reconciled_no_stats(&self) -> bool {
         self.reconciled.is_some()
     }

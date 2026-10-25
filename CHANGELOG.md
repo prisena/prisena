@@ -5,6 +5,16 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add an explicit test-support Delta direct-constructor C candidate from the
+  original covered replay, with prior exact-q funding and q−1 refusal, genuine
+  provider/first-error and original alias/panic escrow probes. Correct named
+  Scalar, nested-array and Map ownership families while preserving existing terms and all production
+  gates. Record whole-entry Layout-family observations and checked mtime helper
+  cases without claiming attributed/full C or real filesystem overflow. Component
+  and independent core checks pass on recorded sources; full application checks
+  and final review remain pending. No Some/Rows or whole P/W;
+  [proof](docs/research/delta-direct-constructor-c-candidate-proof-20261025.md).
+
 - Preserve bounded native sandbox tokens containing spaces or Unicode path
   bytes. The private validator keeps its nonempty/2,048-byte/NUL limits and
   passes the issued token unchanged to native consumption; source/output

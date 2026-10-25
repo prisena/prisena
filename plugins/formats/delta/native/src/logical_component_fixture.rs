@@ -168,6 +168,15 @@ fn source_failure(cause: AdapterFailure) -> DeltaTableError {
         source: Box::new(FixtureSourceFailure(cause)),
     }
 }
+// Preserve the original checked conversion and signed-nanosecond policy.
+// This pure helper grants no source authority; actual callers use the held witness.
+fn recipe_modified_millis(seconds: i64, nanoseconds: i64) -> DeltaResult<i64> {
+    seconds
+        .checked_mul(1000)
+        .and_then(|millis| millis.checked_add(nanoseconds / 1_000_000))
+        .ok_or_else(|| DeltaTableError::Generic("fixture mtime overflow".into()))
+}
+
 struct Control {
     reads: QueryTableReads,
     job: JobExecutionContext,
@@ -229,6 +238,11 @@ impl HeldFixtureProvider {
     pub fn reserve_calls(&self) -> usize {
         self.control.reserves.load(Ordering::Acquire)
     }
+    /// Fixed borrowed seed-owner pointers; the whole fixture must stay alive.
+    /// This does not clone/expose Snapshot, arrays, payment or source authority.
+    pub fn constructor_nested_array_reference_witness(&self) -> Option<[(usize, usize); 2]> {
+        self.snapshot.reconciled_seed_child_array_references()
+    }
     pub fn payment_weak(&self) -> std::sync::Weak<FixturePayment> {
         Arc::downgrade(&self._payment)
     }
@@ -284,7 +298,7 @@ impl HeldFixtureOpen {
         planning: QueryPlanningOwner,
         job: JobExecutionContext,
     ) -> Result<HeldFixtureProvider, FixtureError> {
-        self.reconciled_no_stats_impl(actual, planning, job, None)
+        self.reconciled_no_stats_impl(actual, planning, job, None, None)
     }
     /// Explicit mechanism probe: keep the SAME original payment through the
     /// actual Job's outcome/panic cleanup. The old fixture entry remains unchanged.
@@ -307,7 +321,7 @@ impl HeldFixtureOpen {
         ) {
             return Err(FixtureError::Profile("different local Job account"));
         }
-        self.reconciled_no_stats_impl(actual, planning, job, Some(account))
+        self.reconciled_no_stats_impl(actual, planning, job, Some(account), None)
     }
     fn reconciled_no_stats_impl(
         &self,
@@ -315,6 +329,7 @@ impl HeldFixtureOpen {
         planning: QueryPlanningOwner,
         job: JobExecutionContext,
         unwind_payment: Option<&LocalExecutionHandle>,
+        constructor_candidate: Option<usize>,
     ) -> Result<HeldFixtureProvider, FixtureError> {
         planning
             .validate_resource_context(actual.task_context)
@@ -324,8 +339,17 @@ impl HeldFixtureOpen {
             FixtureError::Profile("held absolute canonical root profile"),
         )?;
         original_input::borrowed_profile(inspection).map_err(FixtureError::Profile)?;
+        // Candidate mode changes only this explicit test-support entry. Normal
+        // generated factories and the old trusted fixture retain their policy.
+        let constructor_bytes = match constructor_candidate {
+            Some(_) => self.constructor_candidate_c()?.constructor_bytes,
+            None => TRUSTED_FIXTURE_C,
+        };
+        let source_headroom = constructor_candidate
+            .map(|bytes| planning.reserve(bytes).map_err(FixtureError::Funding))
+            .transpose()?;
         let constructor = planning
-            .reserve(TRUSTED_FIXTURE_C)
+            .reserve(constructor_bytes)
             .map_err(FixtureError::Funding)?;
         // C precedes root/Protocol/Metadata/Add/recipe/evaluator/provider copies.
         let payment = Arc::new(FixturePayment {
@@ -339,6 +363,9 @@ impl HeldFixtureOpen {
                 .retain_unwind_payment(payment.clone())
                 .map_err(FixtureError::Escrow)?;
         }
+        // The original P still owns all this capacity. SDK source controls,
+        // verification listings and deep errors reserve their own P leases.
+        drop(source_headroom);
         let reads = QueryTableReads::new(
             &self.session.source,
             planning,
@@ -390,11 +417,8 @@ impl HeldFixtureOpen {
                 .source
                 .member_witness(recipe.id)
                 .map_err(source_failure)?;
-            let modified = witness
-                .modified_seconds
-                .checked_mul(1000)
-                .and_then(|x| x.checked_add(witness.modified_nanoseconds / 1_000_000))
-                .ok_or_else(|| DeltaTableError::Generic("fixture mtime overflow".into()))?;
+            let modified =
+                recipe_modified_millis(witness.modified_seconds, witness.modified_nanoseconds)?;
             let part = ParsedLogPath::try_from(delta_kernel::FileMeta {
                 location: root.join(&log.relative_path).map_err(|e| {
                     DeltaTableError::GenericError {
@@ -475,5 +499,350 @@ impl HeldFixtureOpen {
             })
         };
         build().map_err(|cause| FixtureError::Paid { cause, payment })
+    }
+}
+
+/// Test-support candidate, not a production Layout/row-admission token. Exact
+/// source/cohort/native allocation qualification accompanies its fixture tests.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CandidateConstructorC {
+    /// Complete direct constructor requested extent candidate; excludes SDK P.
+    pub constructor_bytes: usize,
+    /// Named actual native payment/control Arc payloads and one std mutex.
+    pub native_controls: usize,
+    /// Single outer Box<TableReadError>; its deep owner is already original P.
+    pub required_error_box: usize,
+    /// Actual first native LogSegment kind-refusal Box<delta_kernel::Error>.
+    pub kernel_recipe_error_box: usize,
+    /// Error::generic owns this fixed 47-byte String, without Backtrace.
+    pub kernel_recipe_error_string: usize,
+    /// First fixed native Generic refusal, notably extreme filesystem mtime.
+    pub native_refusal_string: usize,
+}
+fn constructor_candidate_refusal(_: impl std::fmt::Debug) -> FixtureError {
+    FixtureError::Profile("direct constructor candidate source/Layout profile")
+}
+fn constructor_add(a: usize, b: usize) -> Result<usize, FixtureError> {
+    a.checked_add(b)
+        .ok_or(FixtureError::Profile("constructor arithmetic"))
+}
+fn constructor_sum(values: impl IntoIterator<Item = usize>) -> Result<usize, FixtureError> {
+    values.into_iter().try_fold(0, constructor_add)
+}
+fn map_strings(
+    map: &std::collections::BTreeMap<String, Option<String>>,
+) -> Result<usize, FixtureError> {
+    map.iter().try_fold(0, |n, (k, v)| {
+        constructor_add(
+            n,
+            constructor_add(k.len(), v.as_ref().map_or(0, String::len))?,
+        )
+    })
+}
+impl HeldFixtureOpen {
+    /// Reads only the private original covered replay/root. The same borrowed
+    /// checks run again in the actual current-Job constructor. Caller-provided
+    /// dimensions/booleans cannot manufacture this private source binding.
+    pub fn constructor_candidate_c(&self) -> Result<CandidateConstructorC, FixtureError> {
+        use deltalake_core::delta_datafusion::native_layout as layout;
+        original_input::borrowed_profile(&self.session.inspection)
+            .map_err(FixtureError::Profile)?;
+        let i = &self.session.inspection;
+        let root = original_input::canonical_root_text(self.root.as_path())
+            .ok_or(FixtureError::Profile("original canonical root"))?;
+        // Deliberately narrower than the existing trusted fixture: no feature
+        // vectors or TableProperties unknown-property strings are admitted.
+        if i.protocol.min_reader_version != 1
+            || i.protocol.min_writer_version != 2
+            || !i.protocol.reader_features.is_empty()
+            || !i.protocol.writer_features.is_empty()
+            || !i.metadata.configuration.is_empty()
+            || i.captured_logs[0].relative_path != "_delta_log/00000000000000000000.json"
+            || !layout::direct_constructor_diagnostics_off()
+        {
+            return Err(FixtureError::Profile(
+                "legacy empty-config V0 diagnostics-off constructor",
+            ));
+        }
+        let a = &i.active_files[0];
+        let partition_key_bytes = a
+            .partition_values
+            .keys()
+            .try_fold(0, |n, k| constructor_add(n, k.len()))?;
+        let partition_value_bytes = a
+            .partition_values
+            .values()
+            .flatten()
+            .try_fold(0, |n, v| constructor_add(n, v.len()))?;
+        let tag_key_bytes = a
+            .tags
+            .keys()
+            .try_fold(0, |n, k| constructor_add(n, k.len()))?;
+        let tag_value_bytes = a
+            .tags
+            .values()
+            .flatten()
+            .try_fold(0, |n, v| constructor_add(n, v.len()))?;
+        let names = i
+            .metadata
+            .schema
+            .nodes
+            .iter()
+            .skip(1)
+            .try_fold(0, |n, f| constructor_add(n, f.name.len()))?;
+        let encoded_root = root
+            .len()
+            .checked_mul(3)
+            .and_then(|n| n.checked_add(8))
+            .ok_or(FixtureError::Profile("root encoding arithmetic"))?;
+        let member_url = constructor_add(encoded_root, i.captured_logs[0].relative_path.len())?;
+        let source_strings = constructor_sum([
+            i.metadata.id.len(),
+            i.metadata.name.as_ref().map_or(0, String::len),
+            i.metadata.description.as_ref().map_or(0, String::len),
+            i.metadata.schema.raw.len(),
+            i.metadata
+                .partition_columns
+                .iter()
+                .try_fold(0, |n, s| constructor_add(n, s.len()))?,
+            a.relative_path.len(),
+            a.stats_raw.as_ref().map_or(0, String::len),
+            map_strings(&a.partition_values)?,
+            map_strings(&a.tags)?,
+            // Both the commit Vec and separate latest slot own the URL.
+            member_url,
+            member_url,
+        ])?;
+        let d = layout::ReconciledInputLayout {
+            fields: i.metadata.schema.nodes.len() - 1,
+            field_name_bytes: names,
+            active_adds: 1,
+            recipe_members: 1,
+            schema_json_bytes: i.metadata.schema.raw.len(),
+            source_string_bytes: source_strings,
+            map_entries: constructor_add(a.partition_values.len(), a.tags.len())?,
+            partition_entries: a.partition_values.len(),
+            tag_entries: a.tags.len(),
+            path_bytes: a.relative_path.len(),
+            stats_bytes: a.stats_raw.as_ref().map_or(0, String::len),
+            partition_key_bytes,
+            partition_value_bytes,
+            tag_key_bytes,
+            tag_value_bytes,
+            partition_columns: i.metadata.partition_columns.len(),
+            root_url_bytes: encoded_root,
+            recipe_path_bytes: i.captured_logs[0].relative_path.len(),
+        };
+        let old = d
+            .constructor_components()
+            .map_err(constructor_candidate_refusal)?;
+        let extra = d
+            .direct_constructor_additions(root.len(), i.captured_logs[0].bytes.len())
+            .map_err(constructor_candidate_refusal)?;
+        let native_controls = constructor_sum([
+            layout::arc_bytes::<FixturePayment>().map_err(constructor_candidate_refusal)?,
+            layout::arc_bytes::<Control>().map_err(constructor_candidate_refusal)?,
+            // Same exact rust1.98.1 macOS pthread OnceBox witness as SDK. First
+            // Control::reserve initializes this one lock serially before sharing.
+            64,
+        ])?;
+        let required_error_box = std::alloc::Layout::new::<
+            prisena_plugin_sdk::local_table::query_reads::TableReadError,
+        >()
+        .size();
+        // A real table root can have an ancestor component named _delta_log.
+        // Its genuine V0 FileMeta parses as Unknown, and native LogSegment
+        // validation returns this first owning kernel error before Snapshot.
+        // Preserve the original cause; do not narrow legitimate source paths.
+        let kernel_recipe_error_box = std::alloc::Layout::new::<delta_kernel::Error>().size();
+        let kernel_recipe_error_string = "ascending_commit_files contains non-commit file".len();
+        // A genuine filesystem witness may still overflow its checked mtime
+        // conversion. Keep the real first native static-string Err funded;
+        // immutable schema provenance does not exclude this branch.
+        let native_refusal_string = [
+            "opaque fixture lost strict closure",
+            "held V0 recipe missing",
+            "held recipe bytes mismatch",
+            "fixture mtime overflow",
+            "held recipe path",
+            "original held semantic inputs mismatch",
+            "original held Add binding mismatch",
+            "one original Add tags declaration required",
+            "original Add tags declaration missing",
+            "original Add tags declaration/value mismatch",
+            "fixed file URL path",
+        ]
+        .into_iter()
+        .map(str::len)
+        .fold(0, usize::max);
+        let constructor_bytes = constructor_sum([
+            old.controls,
+            old.metadata_scalar,
+            old.schema,
+            old.typed_inputs,
+            old.canonical_scalars,
+            old.seed_payload,
+            old.seed_controls,
+            extra.constants_scalar_vector,
+            extra.seed_field_references,
+            extra.nested_array_references,
+            extra.map_finish_field_arcs,
+            extra.map_finish_name_strings,
+            extra.map_finish_fields_slices,
+            extra.map_finish_vectors,
+            extra.row_value_references,
+            extra.metadata_partition_vectors,
+            extra.recipe_and_url,
+            extra.tags_presence_scratch,
+            extra.provider_schema,
+            extra.provider_arc,
+            native_controls,
+            required_error_box,
+            kernel_recipe_error_box,
+            kernel_recipe_error_string,
+            native_refusal_string,
+        ])?;
+        Ok(CandidateConstructorC {
+            constructor_bytes,
+            native_controls,
+            required_error_box,
+            kernel_recipe_error_box,
+            kernel_recipe_error_string,
+            native_refusal_string,
+        })
+    }
+    /// Actual current-Job test-support positive entry. C is computed from this
+    /// held original input and reserved before every original typed/URL copy.
+    /// source_headroom is a separate caller-funded SDK P allowance, NOT C; its
+    /// temporary lease makes q/q-1 exercise the actual original P subdivision.
+    pub fn reconciled_no_stats_with_constructor_candidate(
+        &self,
+        actual: &LocalLiveReadContext<'_>,
+        planning: QueryPlanningOwner,
+        job: JobExecutionContext,
+        current: &AdapterJob,
+        source_headroom: usize,
+    ) -> Result<HeldFixtureProvider, FixtureError> {
+        let account = current
+            .local_execution
+            .as_ref()
+            .ok_or(FixtureError::Profile("current local Job account required"))?;
+        if !account.belongs_to(
+            &current.job_id,
+            &current.worker_group_id,
+            &current.process_epoch,
+        ) {
+            return Err(FixtureError::Profile("different local Job account"));
+        }
+        self.reconciled_no_stats_impl(actual, planning, job, Some(account), Some(source_headroom))
+    }
+}
+
+/// Test-support type reflection; logical lengths are distinct from requests.
+pub struct ConstructorCandidateLayoutWitness {
+    pub logical_vectors: [std::alloc::Layout; 5],
+    pub constants_requests: [std::alloc::Layout; 2],
+    pub pairs: std::alloc::Layout,
+    pub global_supported: bool,
+}
+/// Public test-support reflection, without adding a core edge to the Worker.
+pub fn constructor_candidate_layout_witness()
+-> Result<ConstructorCandidateLayoutWitness, FixtureError> {
+    use deltalake_core::delta_datafusion::native_layout as layout;
+    let scalar =
+        layout::direct_constructor_scalar_layouts(1024).map_err(constructor_candidate_refusal)?;
+    Ok(ConstructorCandidateLayoutWitness {
+        logical_vectors: scalar.vectors,
+        constants_requests: scalar.constants_vec_requests,
+        pairs: scalar.pairs,
+        global_supported: layout::public_layout_supported(),
+    })
+}
+pub fn constructor_candidate_diagnostics_off() -> bool {
+    deltalake_core::delta_datafusion::native_layout::direct_constructor_diagnostics_off()
+}
+
+/// Test-support reflection over the SAME first owning error, without formatting,
+/// cloning its cause, serializing it or granting source/constructor authority.
+/// The enclosing module is already gated by feature=test-support.
+pub struct ConstructorRecipeErrorWitness {
+    pub error_box_layout: std::alloc::Layout,
+    pub error_box_address: usize,
+    pub string_address: usize,
+    pub string_bytes: usize,
+    pub payment: std::sync::Weak<FixturePayment>,
+}
+impl FixtureError {
+    pub fn constructor_recipe_error_witness(&self) -> Option<ConstructorRecipeErrorWitness> {
+        let Self::Paid { cause, payment } = self else {
+            return None;
+        };
+        let DeltaTableError::GenericError { source } = cause else {
+            return None;
+        };
+        let original = source.as_ref().downcast_ref::<delta_kernel::Error>()?;
+        let delta_kernel::Error::Generic(message) = original else {
+            return None;
+        };
+        if message != "ascending_commit_files contains non-commit file" {
+            return None;
+        }
+        Some(ConstructorRecipeErrorWitness {
+            error_box_layout: std::alloc::Layout::new::<delta_kernel::Error>(),
+            error_box_address: original as *const delta_kernel::Error as usize,
+            string_address: message.as_ptr() as usize,
+            string_bytes: message.len(),
+            payment: Arc::downgrade(payment),
+        })
+    }
+}
+
+#[cfg(test)]
+mod mtime_tests {
+    use super::{DeltaTableError, recipe_modified_millis};
+
+    #[test]
+    fn held_recipe_millis_preserves_legal_nanosecond_boundaries() {
+        // Literal expected results, not a second copy of the conversion.
+        for (seconds, nanos, expected) in [
+            (0, 0, 0),
+            (0, 1, 0),
+            (0, 999_999, 0),
+            (0, 1_000_000, 1),
+            (0, 999_999_999, 999),
+            (1, 0, 1000),
+            (-1, 0, -1000),
+            (-1, 999_999_999, -1),
+            (-9_223_372_036_854_775, 0, -9_223_372_036_854_775_000),
+            (9_223_372_036_854_775, 806_999_999, i64::MAX - 1),
+            (9_223_372_036_854_775, 807_000_000, i64::MAX),
+            (9_223_372_036_854_775, 807_999_999, i64::MAX),
+        ] {
+            assert_eq!(recipe_modified_millis(seconds, nanos).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn held_recipe_millis_checked_overflow_keeps_exact_native_owned_error() {
+        for (seconds, nanos) in [
+            (9_223_372_036_854_776, 0),  // checked multiplication overflows
+            (-9_223_372_036_854_776, 0), // checked multiplication underflows
+            (i64::MAX, 0),
+            (i64::MIN, 999_999_999),
+            (9_223_372_036_854_775, 808_000_000), // first addition overflow
+            (9_223_372_036_854_775, 999_999_999),
+            // Preserve the original multiply-first order: do not widen it
+            // even where a later positive nanosecond adjustment could compensate.
+            (-9_223_372_036_854_776, 192_000_000),
+        ] {
+            let error = recipe_modified_millis(seconds, nanos).unwrap_err();
+            assert!(std::error::Error::source(&error).is_none());
+            let DeltaTableError::Generic(message) = error else {
+                panic!("same native Generic mtime error required");
+            };
+            assert_eq!(message, "fixture mtime overflow");
+            assert_eq!(message.len(), 22);
+            assert_eq!(message.capacity(), 22);
+        }
     }
 }
