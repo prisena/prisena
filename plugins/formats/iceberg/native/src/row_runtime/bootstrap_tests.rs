@@ -7,6 +7,9 @@ use iceberg::spec::TableMetadata;
 use prisena_plugin_sdk::query_funding::QueryPlanningOwner;
 
 fn metadata() -> TableMetadata {
+    metadata_with_default_cache(true)
+}
+fn metadata_with_default_cache(warm_default: bool) -> TableMetadata {
     let value: TableMetadata = serde_json::from_str(
         r#"{
       "format-version":2,"table-uuid":"12345678-1234-1234-1234-123456789abc",
@@ -31,6 +34,14 @@ fn metadata() -> TableMetadata {
     for field in root.fields() {
         assert!(root.field_by_id(field.id).is_some());
         assert!(root.field_by_name(&field.name).is_some());
+    }
+    if warm_default {
+        // Production schema_cache::table warms THIS independently stored
+        // StructType too, even for a true-empty partition spec. Warming only
+        // the current Schema does not initialize either of these OnceLocks.
+        let default = value.default_partition_type();
+        let _ = default.field_by_id(i32::MIN);
+        let _ = default.field_by_name("");
     }
     value
 }
@@ -80,5 +91,29 @@ fn bootstrap_unknown_snapshot_refuses_before_official_or_error_construction() {
     let table = metadata();
     let (refused, sample) = observed(|| quote_borrowed(&table, i64::MAX));
     assert_eq!(refused, Err(Required::Snapshot));
+    assert_eq!((sample.count, sample.requested), (0, 0));
+}
+
+#[test]
+fn bootstrap_cold_default_partition_cache_is_refused_and_same_object_prewarming_restores_the_quote()
+{
+    use iceberg::spec::checked_records::retained_storage::{self, Refusal};
+    let table = metadata_with_default_cache(false);
+    let (refused, sample) = observed(|| {
+        assert_eq!(
+            retained_storage::table_metadata_clone(&table),
+            Err(Refusal::CacheNotWarm)
+        );
+        quote_borrowed(&table, 1)
+    });
+    assert_eq!(refused, Err(Required::CapturedHistory));
+    assert_eq!((sample.count, sample.requested), (0, 0));
+    // The exact same object is warmed outside quote/observation, matching the
+    // original-account production constructor sequence. No gate is removed.
+    let default = table.default_partition_type();
+    let _ = default.field_by_id(i32::MIN);
+    let _ = default.field_by_name("");
+    let (paid_shape, sample) = observed(|| quote_borrowed(&table, 1));
+    assert!(paid_shape.is_ok());
     assert_eq!((sample.count, sample.requested), (0, 0));
 }
