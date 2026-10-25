@@ -769,6 +769,24 @@ existing blocking adapter caller, outside a running Query async future. Native
 preparation uses these resources; the same Session registers tables/plans SQL
 and the exact retained TaskContext Arc drains the plan. Providers retain only
 admitted values/Weak identity, not strong context/runtime back-references.
+The request borrows `&Arc<TaskContext>` directly from that existing retained
+Arc, allowing binding to derive an allocation-specific Weak without creating
+or cloning a Task. Existing resource-only consumers borrow its Task through
+Deref; no new execution context, executor or source authority is introduced.
+`query_job` optionally borrows the current ordinary Query Job's IDs, original
+account, context and Task. The Worker verifies the concrete QueryMemoryPool
+uses that same ledger/account before lending it; native funded constructors
+refuse absence, retired/foreign accounts, changed Task/context and mismatched
+Session/window/source. It is not a LocalLiveRead handle or a credential, and
+creates no new account. Existing adapters may ignore the optional witness.
+
+A separately prepaid `QueryResultOwner` may retain immutable schema/value P
+through actual result encoding, including zero-column and zero-row payloads.
+The getter clones an existing paid Arc; it must not allocate a new token or
+retain an active source/guard, provider/plan, Job/Task or runtime. Stack result
+ownership drops Arrow payload before that token on early return and unwind.
+Ordinary guards default to None; stop, actual join and final verification
+remain separate from this value-only hold.
 
 `QueryTableGuard::request_stop` synchronously closes new work/wakes checkpoints
 on every outcome; it is idempotent, nonblocking and normally allocation-free.

@@ -1,11 +1,9 @@
 //! Actual official DeltaScanNext -> checked FileSource -> SDK Fn4 execution.
 //! This finite test-support route grants no production profile or total P/W
 //! qualification. Its caller still owes complete ordinary planner/framer proof.
-use super::{
-    FixturePayment, checked_evaluation::EvaluationOnly, original_input,
-    source_funding::FundedQueryInput,
-};
+use super::{checked_evaluation::EvaluationOnly, original_input, source_funding::FundedQueryInput};
 use delta_kernel::Engine;
+use deltalake_core::datafusion::arrow::datatypes::SchemaRef;
 use deltalake_core::datafusion::{
     catalog::{Session, TableProvider},
     common::{DataFusionError, Result, ScalarValue, tree_node::TreeNodeRecursion},
@@ -51,7 +49,7 @@ use url::Url;
 // logical/physical shape instead of treating the mechanism limits as a proof.
 const MAX_HANDOFFS: usize = 16;
 pub(super) struct PlanningPayment {
-    _original_c: Arc<FixturePayment>,
+    _original_c: Arc<super::ConstructorValuePayment>,
     _lease: PlanningLease,
 }
 pub(super) struct Scope {
@@ -77,7 +75,7 @@ impl PlanningPayment {
         &self,
         bytes: usize,
     ) -> std::result::Result<PlanningLease, prisena_plugin_sdk::query_funding::FundingError> {
-        self._original_c._planning.reserve(bytes)
+        self._original_c.planning.reserve(bytes)
     }
 }
 impl fmt::Debug for Scope {
@@ -174,10 +172,60 @@ impl Scope {
 pub struct CheckedQuery {
     provider: Arc<dyn TableProvider>,
     scope: Arc<Scope>,
+    result_owner: Arc<SchemaResultOwner>,
 }
+// The result transport may retain only immutable values and original payment.
+// In particular this does not contain Scope, input, HeldFixtureOpen, a source
+// registration, Task, provider/plan, runtime or Job context.
+struct SchemaResultOwner {
+    _schema: SchemaRef,
+    _payment: Arc<PlanningPayment>,
+    _control: PlanningLease,
+}
+impl prisena_plugin_sdk::adapter::QueryResultOwner for SchemaResultOwner {}
 impl CheckedQuery {
     pub fn provider(&self) -> Arc<dyn TableProvider> {
         self.provider.clone()
+    }
+    /// Clone the existing prepaid value-only token. It grants no source read,
+    /// success fence or account credit and retains no active source resources.
+    pub fn result_owner(&self) -> Arc<dyn prisena_plugin_sdk::adapter::QueryResultOwner> {
+        self.result_owner.clone()
+    }
+    /// Borrow the actual first SDK/native source cause before conversion to
+    /// the runtime DTO. This preserves sourceChanged/canceled categories.
+    pub fn explain_failure(
+        &self,
+        code: &str,
+        subject: &str,
+    ) -> prisena_format_worker_runtime::AdapterFailure {
+        if let Some(error) = self.scope.input.ranges().reads().first_failure() {
+            if let Some(original) = error.adapter_failure() {
+                return original.clone();
+            }
+            if error.refusal()
+                == Some(
+                    prisena_plugin_sdk::local_table::query_reads::TableReadRefusal::SourceChanged,
+                )
+            {
+                return prisena_format_worker_runtime::AdapterFailure::new(
+                    "sourceChanged",
+                    "delta-query",
+                );
+            }
+        }
+        prisena_format_worker_runtime::AdapterFailure::new(code, subject)
+    }
+    /// Nonblocking stop on every exit. Actual completion still joins each
+    /// registered producer and runs the same Required final fence separately.
+    pub fn request_stop(&self) {
+        self.scope.closing.store(true, Ordering::Release);
+        self.scope.input.ranges().request_close();
+        if let Ok(drains) = self.scope.drains.lock() {
+            for drain in drains.iter() {
+                let _ = drain.request_close();
+            }
+        }
     }
     /// Close registrations, join every real queued/running SDK producer, then
     /// run the same input's final Required fence. Values have a separate Drop.
@@ -216,6 +264,83 @@ impl CheckedQuery {
         final_source
     }
 }
+/// Before native preparation payment, refusals contain only static/typed data.
+/// Once that payment exists, every real preparation cause keeps it (and the
+/// same original C/P) until that cause's last Drop. This does not qualify the
+/// caller's still-explicit fixture subdivision as a complete planning bill.
+#[derive(Debug)]
+pub struct QueryPreparationFailure {
+    inner: PreparationFailure,
+}
+#[derive(Debug)]
+enum PreparationFailure {
+    Profile(&'static str),
+    Funding(prisena_plugin_sdk::query_funding::FundingError),
+    Layout(native_layout::NativeLayoutError),
+    Paid {
+        cause: DataFusionError,
+        _payment: Arc<PlanningPayment>,
+    },
+}
+/// Observation only; this weak witness creates no source or planning credit.
+#[derive(Clone)]
+pub struct QueryPreparationWitness(Weak<PlanningPayment>);
+impl QueryPreparationWitness {
+    /// Observe the original native payment's strong lifetime only.
+    pub fn is_live(&self) -> bool {
+        self.0.strong_count() != 0
+    }
+}
+impl QueryPreparationFailure {
+    /// Error aliases retain this same owner; a witness supplies no credit.
+    pub fn payment_witness(&self) -> Option<QueryPreparationWitness> {
+        match &self.inner {
+            PreparationFailure::Paid { _payment, .. } => {
+                Some(QueryPreparationWitness(Arc::downgrade(_payment)))
+            }
+            _ => None,
+        }
+    }
+    fn profile(message: &'static str) -> Self {
+        Self {
+            inner: PreparationFailure::Profile(message),
+        }
+    }
+}
+impl From<prisena_plugin_sdk::query_funding::FundingError> for QueryPreparationFailure {
+    fn from(cause: prisena_plugin_sdk::query_funding::FundingError) -> Self {
+        Self {
+            inner: PreparationFailure::Funding(cause),
+        }
+    }
+}
+impl From<native_layout::NativeLayoutError> for QueryPreparationFailure {
+    fn from(cause: native_layout::NativeLayoutError) -> Self {
+        Self {
+            inner: PreparationFailure::Layout(cause),
+        }
+    }
+}
+impl fmt::Display for QueryPreparationFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.inner {
+            PreparationFailure::Profile(message) => f.write_str(message),
+            PreparationFailure::Funding(cause) => cause.fmt(f),
+            PreparationFailure::Layout(cause) => cause.fmt(f),
+            PreparationFailure::Paid { cause, .. } => cause.fmt(f),
+        }
+    }
+}
+impl std::error::Error for QueryPreparationFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match &self.inner {
+            PreparationFailure::Profile(_) => None,
+            PreparationFailure::Funding(cause) => Some(cause),
+            PreparationFailure::Layout(cause) => Some(cause),
+            PreparationFailure::Paid { cause, .. } => Some(cause),
+        }
+    }
+}
 impl FundedQueryInput {
     /// Caller-paid mechanism composition. This makes an actual executable
     /// official provider; it is not the eventual qualified whole-Query bill.
@@ -225,90 +350,136 @@ impl FundedQueryInput {
         self,
         actual: &LocalLiveReadContext<'_>,
         planning_storage: usize,
-    ) -> Result<CheckedQuery> {
-        if !Weak::ptr_eq(&self.task, &Arc::downgrade(actual.task_context)) {
-            return Err(DataFusionError::Execution(
-                "different original Delta constructor Task".into(),
+    ) -> std::result::Result<CheckedQuery, QueryPreparationFailure> {
+        self.checked_query_for_task(actual.task_context, planning_storage)
+    }
+
+    pub(super) fn checked_query_for_task(
+        self,
+        actual: &Arc<TaskContext>,
+        planning_storage: usize,
+    ) -> std::result::Result<CheckedQuery, QueryPreparationFailure> {
+        if !Weak::ptr_eq(&self.task, &Arc::downgrade(actual)) {
+            return Err(QueryPreparationFailure::profile(
+                "different original Delta constructor Task",
             ));
         }
         let planning = self.fixture._payment._planning.clone();
-        planning
-            .validate_resource_context(actual.task_context)
-            .map_err(|error| DataFusionError::External(Box::new(error)))?;
-        let lease = planning
-            .reserve(planning_storage)
-            .map_err(|error| DataFusionError::External(Box::new(error)))?;
-        let payment = Arc::new(PlanningPayment {
-            _original_c: self.fixture._payment.clone(),
-            _lease: lease,
-        });
-        let held = &self.fixture._payment.held;
-        let root = held
-            .root
-            .to_str()
-            .ok_or_else(|| DataFusionError::Execution("original Delta root is not UTF-8".into()))?;
-        let root = original_input::canonical_root_url(root).map_err(DataFusionError::from)?;
-        let seed = self
-            .fixture
-            .snapshot
-            .reconciled_seed_path()
-            .ok_or_else(|| {
-                DataFusionError::Execution("original one-file seed path is missing".into())
-            })?;
-        // Resolve the real paid seed's canonical encoding. Never join a decoded
-        // leading-space path, reconstruct Add semantics, or reopen this URL.
-        let expected = root
-            .get_url()
-            .join(seed)
-            .map_err(|error| DataFusionError::External(Box::new(error)))?;
-        let key = Path::from_url_path(expected.path())
-            .map_err(|error| DataFusionError::External(Box::new(error)))?;
-        let size = held.session.inspection.active_files[0].size;
-        let engine = EvaluationOnly::new(&planning)
-            .map_err(|error| DataFusionError::External(Box::new(error)))?;
-        let provider = self.fixture.provider.as_ref().clone();
-        let batch_rows = actual.task_context.session_config().batch_size().min(256);
-        if batch_rows == 0 {
-            return Err(DataFusionError::Execution("zero actual batch size".into()));
-        }
-        let rows = usize::try_from(
-            prisena_parquet_admission::physical::PhysicalLimits::default()
-                .footer
-                .max_rows,
-        )
-        .map_err(|error| DataFusionError::External(Box::new(error)))?;
-        let slots = rows
-            .div_ceil(batch_rows)
-            .checked_mul(MAX_HANDOFFS)
-            .ok_or_else(|| DataFusionError::Execution("batch token capacity overflow".into()))?;
-        let storage = std::alloc::Layout::array::<super::range_reader::BatchToken>(slots)
-            .map_err(|error| DataFusionError::External(Box::new(error)))?
-            .size();
-        if storage > planning_storage {
-            return Err(DataFusionError::Execution(
-                "batch registry exceeds prepaid planning storage".into(),
+        planning.validate_resource_context(actual)?;
+        // This is only the necessary payment-wrapper floor, not the complete
+        // native scope/string/registry/first-error bound still being derived.
+        // The admitted caller must supply its explicit fixture subdivision.
+        let wrapper = native_layout::arc_bytes::<PlanningPayment>()?;
+        if planning_storage < wrapper {
+            return Err(QueryPreparationFailure::profile(
+                "native preparation payment wrapper is not prepaid",
             ));
         }
-        let scope = Arc::new_cyclic(|weak| Scope {
-            self_weak: weak.clone(),
-            actual: self.task.clone(),
-            session_id: actual.task_context.session_id(),
-            input: self,
-            planning,
-            expected,
-            key,
-            size,
-            engine,
-            drains: Mutex::new(Vec::with_capacity(MAX_HANDOFFS)),
-            tokens: Mutex::new(Vec::with_capacity(slots)),
-            rebuilds: Mutex::new(Vec::with_capacity(MAX_HANDOFFS)),
-            opens: AtomicUsize::new(0),
-            closing: std::sync::atomic::AtomicBool::new(false),
-            first_error: std::sync::OnceLock::new(),
-            payment,
+        let lease = planning.reserve(planning_storage)?;
+        let payment = Arc::new(PlanningPayment {
+            _original_c: self.fixture._payment._constructor.clone(),
+            _lease: lease,
         });
-        let provider = Arc::new(provider.with_read_context(scope.clone()));
-        Ok(CheckedQuery { provider, scope })
+        let original_payment = payment.clone();
+        let prepare = || -> Result<CheckedQuery> {
+            let held = &self.fixture._payment.held;
+            let root = held.root.to_str().ok_or_else(|| {
+                DataFusionError::Execution("original Delta root is not UTF-8".into())
+            })?;
+            let root = original_input::canonical_root_url(root).map_err(DataFusionError::from)?;
+            let seed = self
+                .fixture
+                .snapshot
+                .reconciled_seed_path()
+                .ok_or_else(|| {
+                    DataFusionError::Execution("original one-file seed path is missing".into())
+                })?;
+            // Resolve the real paid seed's canonical encoding. Never join a decoded
+            // leading-space path, reconstruct Add semantics, or reopen this URL.
+            let expected = root
+                .get_url()
+                .join(seed)
+                .map_err(|error| DataFusionError::External(Box::new(error)))?;
+            let key = Path::from_url_path(expected.path())
+                .map_err(|error| DataFusionError::External(Box::new(error)))?;
+            let size = held.session.inspection.active_files[0].size;
+            let engine = EvaluationOnly::new(&planning)
+                .map_err(|error| DataFusionError::External(Box::new(error)))?;
+            let provider = self.fixture.provider.as_ref().clone();
+            let batch_rows = actual.session_config().batch_size().min(256);
+            if batch_rows == 0 {
+                return Err(DataFusionError::Execution("zero actual batch size".into()));
+            }
+            let rows = usize::try_from(
+                prisena_parquet_admission::physical::PhysicalLimits::default()
+                    .footer
+                    .max_rows,
+            )
+            .map_err(|error| DataFusionError::External(Box::new(error)))?;
+            let slots = rows
+                .div_ceil(batch_rows)
+                .checked_mul(MAX_HANDOFFS)
+                .ok_or_else(|| {
+                    DataFusionError::Execution("batch token capacity overflow".into())
+                })?;
+            let storage = std::alloc::Layout::array::<super::range_reader::BatchToken>(slots)
+                .map_err(|error| DataFusionError::External(Box::new(error)))?
+                .size();
+            if storage > planning_storage {
+                return Err(DataFusionError::Execution(
+                    "batch registry exceeds prepaid planning storage".into(),
+                ));
+            }
+            let scope = Arc::new_cyclic(|weak| Scope {
+                self_weak: weak.clone(),
+                actual: self.task.clone(),
+                session_id: actual.session_id(),
+                input: self,
+                planning,
+                expected,
+                key,
+                size,
+                engine,
+                drains: Mutex::new(Vec::with_capacity(MAX_HANDOFFS)),
+                tokens: Mutex::new(Vec::with_capacity(slots)),
+                rebuilds: Mutex::new(Vec::with_capacity(MAX_HANDOFFS)),
+                opens: AtomicUsize::new(0),
+                closing: std::sync::atomic::AtomicBool::new(false),
+                first_error: std::sync::OnceLock::new(),
+                payment,
+            });
+            let wrapper_control = scope
+                .planning
+                .reserve(native_layout::arc_bytes::<CheckedProvider>()?)?;
+            let provider: Arc<dyn TableProvider> = Arc::new(CheckedProvider {
+                inner: Arc::new(provider.with_read_context(scope.clone())),
+                scope: scope.clone(),
+            });
+            scope
+                .rebuilds
+                .lock()
+                .map_err(|_| scope.error("planning registry poisoned"))?
+                .push(wrapper_control);
+            let token_control = scope
+                .planning
+                .reserve(native_layout::arc_bytes::<SchemaResultOwner>()?)?;
+            let result_owner = Arc::new(SchemaResultOwner {
+                _schema: provider.schema(),
+                _payment: scope.payment.clone(),
+                _control: token_control,
+            });
+            Ok(CheckedQuery {
+                provider,
+                scope,
+                result_owner,
+            })
+        };
+        prepare().map_err(|cause| QueryPreparationFailure {
+            inner: PreparationFailure::Paid {
+                cause,
+                _payment: original_payment,
+            },
+        })
     }
 }
 struct MetadataActivity {
@@ -344,6 +515,118 @@ impl fmt::Display for MetadataFailure {
 impl std::error::Error for MetadataFailure {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         Some(&self.cause)
+    }
+}
+impl Scope {
+    fn prepay_metadata_scan(&self) -> Result<()> {
+        self.checkpoint()?;
+        let parts = self.input.layout;
+        let kernel = parts
+            .native_metadata_kernel_components()
+            .map_err(|error| DataFusionError::External(Box::new(error)))?;
+        let arrow = parts
+            .arrow_components()
+            .map_err(|error| DataFusionError::External(Box::new(error)))?;
+        let df = parts
+            .native_metadata_datafusion_components()
+            .map_err(|error| DataFusionError::External(Box::new(error)))?;
+        let mut bytes = kernel
+            .physical_field_paths
+            .checked_add(kernel.scan_file_partition_map)
+            .ok_or_else(|| self.error("metadata planning sum overflow"))?;
+        for term in kernel.kernel.into_iter().chain(arrow).chain(df) {
+            bytes = bytes
+                .checked_add(term)
+                .ok_or_else(|| self.error("metadata planning sum overflow"))?;
+        }
+        self.retain_planning_request(bytes)
+    }
+    fn retain_planning_request(&self, bytes: usize) -> Result<()> {
+        let mut owners = self
+            .rebuilds
+            .lock()
+            .map_err(|_| self.error("planning registry poisoned"))?;
+        if owners.len() == MAX_HANDOFFS {
+            return Err(self.error("planning mechanism limit"));
+        }
+        let fee = self
+            .planning
+            .reserve(bytes)
+            .map_err(|error| DataFusionError::External(Box::new(error)))?;
+        owners.push(fee);
+        Ok(())
+    }
+}
+#[derive(Debug)]
+struct CheckedProvider {
+    inner: Arc<dyn TableProvider>,
+    scope: Arc<Scope>,
+}
+// Direct delegation preserves the exact official plan/future. Synchronous
+// admission precedes Box::pin inside that provider; no replacement plan or
+// runtime is constructed. Residual DF filters keep kernel NoPredicate closed.
+impl TableProvider for CheckedProvider {
+    fn schema(&self) -> SchemaRef {
+        self.inner.schema()
+    }
+    fn table_type(&self) -> deltalake_core::datafusion::logical_expr::TableType {
+        self.inner.table_type()
+    }
+    fn constraints(&self) -> Option<&deltalake_core::datafusion::common::Constraints> {
+        self.inner.constraints()
+    }
+    fn supports_filters_pushdown(
+        &self,
+        filters: &[&deltalake_core::datafusion::logical_expr::Expr],
+    ) -> Result<Vec<deltalake_core::datafusion::logical_expr::TableProviderFilterPushDown>> {
+        use deltalake_core::datafusion::logical_expr::TableProviderFilterPushDown;
+        if !filters.is_empty() {
+            let bytes = std::alloc::Layout::array::<TableProviderFilterPushDown>(filters.len())
+                .map_err(|_| self.scope.error("filter decision Layout overflow"))?
+                .size();
+            self.scope.retain_planning_request(bytes)?;
+        }
+        Ok(vec![
+            TableProviderFilterPushDown::Unsupported;
+            filters.len()
+        ])
+    }
+    fn scan<'a, 'b, 'c, 'd, 'async_trait>(
+        &'a self,
+        session: &'b dyn Session,
+        projection: Option<&'c Vec<usize>>,
+        filters: &'d [deltalake_core::datafusion::logical_expr::Expr],
+        limit: Option<usize>,
+    ) -> Pin<
+        Box<
+            dyn Future<
+                    Output = Result<
+                        Arc<dyn deltalake_core::datafusion::physical_plan::ExecutionPlan>,
+                    >,
+                > + Send
+                + 'async_trait,
+        >,
+    >
+    where
+        'a: 'async_trait,
+        'b: 'async_trait,
+        'c: 'async_trait,
+        'd: 'async_trait,
+        Self: 'async_trait,
+    {
+        let admission = if filters.is_empty() {
+            self.scope
+                .session(session)
+                .and_then(|_| self.scope.prepay_metadata_scan())
+        } else {
+            Err(self
+                .scope
+                .error("checked kernel metadata requires residual filters"))
+        };
+        match admission {
+            Ok(()) => self.inner.scan(session, projection, filters, limit),
+            Err(error) => Box::pin(async move { Err(error) }),
+        }
     }
 }
 impl DeltaReadContext for Scope {
@@ -602,10 +885,10 @@ impl FileSource for CheckedFileSource {
         &self.schema
     }
     fn with_batch_size(&self, batch_size: usize) -> Arc<dyn FileSource> {
-        if batch_size == self.batch_size {
-            if let Some(source) = self.self_weak.upgrade() {
-                return source;
-            }
+        if batch_size == self.batch_size
+            && let Some(source) = self.self_weak.upgrade()
+        {
+            return source;
         }
         let _ = self.scope.error("unsupported frozen file batch size");
         self.refusal.clone()

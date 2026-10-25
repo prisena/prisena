@@ -452,3 +452,9 @@ fn actual_second_delta_job_after_metadata_uses_current_no_subscriber_c_on_same_s
         2,
     );
 }
+
+#[path = "query_preparation_tests.rs"]
+mod query_preparation_tests;
+
+#[path = "ordinary_query_tests.rs"]
+mod ordinary_query_tests;

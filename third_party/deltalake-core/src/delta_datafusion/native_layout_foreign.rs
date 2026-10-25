@@ -344,10 +344,39 @@ pub(super) fn components(input: &ReconciledInputLayout) -> R<ForeignComponents> 
     }
     source_components(input)
 }
+// Native metadata values are counted from the admitted original UTF-8 bodies,
+// independently of field/partition-name bounds. The legacy64B value profile
+// above remains unchanged. Raw-map materialization and parsed String Scalar
+// already use2*(key_bytes+value_bytes) in source_components; neither assumes
+// value64. The later ScanFile visitor owns its separate raw map below.
+fn native_read_profile(input: &ReconciledInputLayout) -> R<()> {
+    input.validate()?;
+    if align_of::<ColumnName>() > 8
+        || input.partition_columns > 1
+        || input.field_name_bytes > mul(input.fields, 64)?
+        || input.partition_entries != input.partition_columns
+        || input.partition_key_bytes > mul(input.partition_entries, 64)?
+        || input.partition_value_bytes > input.source_string_bytes
+    {
+        return Err(NativeLayoutError::Profile);
+    }
+    Ok(())
+}
+// scan/state.rs:213 -> MapItem::materialize (engine_data.rs:205--213)
+// creates another HashMap/key/value copy after transform parsing. It is not
+// a row transform or the DF partition-statistics scalar family.
+pub(super) fn scan_file_partition_map(input: &ReconciledInputLayout) -> R<usize> {
+    sum([
+        h::<(String, String)>(input.partition_entries)?,
+        input.partition_key_bytes,
+        input.partition_value_bytes,
+    ])
+}
+
 /// The same source field/variant inventory on the separately qualified native
 /// Scalar16/Expression16 profile. This does not relax the older/global gate.
 pub(super) fn native_components(input: &ReconciledInputLayout) -> R<ForeignComponents> {
-    read_profile(input)?;
+    native_read_profile(input)?;
     if !cfg!(all(
         target_os = "macos",
         target_arch = "aarch64",

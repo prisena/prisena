@@ -28,6 +28,8 @@ mod constructor_diagnostics;
 use constructor_diagnostics::ConstructorDiagnostics;
 #[path = "checked_evaluation.rs"]
 mod checked_evaluation;
+#[path = "ordinary_query_probe.rs"]
+pub mod ordinary_query_probe;
 #[path = "logical_fixture_inputs.rs"]
 mod original_input;
 #[path = "query_execution.rs"]
@@ -118,8 +120,15 @@ pub fn create_strict_fixture_probe(
 /// Both original Session admission and original actual-task C survive paid errors.
 pub struct FixturePayment {
     held: HeldFixtureOpen,
-    _constructor: PlanningLease,
+    _constructor: Arc<ConstructorValuePayment>,
     _planning: QueryPlanningOwner,
+}
+// Immutable constructor values can outlive readable source activity. This
+// owner contains only the original C lease/P, never the held Session/FD,
+// provider, context, Task, runtime or source-authority object.
+struct ConstructorValuePayment {
+    _constructor: PlanningLease,
+    planning: QueryPlanningOwner,
 }
 impl fmt::Debug for FixturePayment {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -379,7 +388,7 @@ impl HeldFixtureOpen {
         planning: QueryPlanningOwner,
         job: JobExecutionContext,
     ) -> Result<HeldFixtureProvider, FixtureError> {
-        self.reconciled_no_stats_impl(actual, planning, job, None, None, None)
+        self.reconciled_no_stats_impl(actual.task_context, planning, job, None, None, None)
     }
     /// Explicit mechanism probe: keep the SAME original payment through the
     /// actual Job's outcome/panic cleanup. The old fixture entry remains unchanged.
@@ -402,11 +411,18 @@ impl HeldFixtureOpen {
         ) {
             return Err(FixtureError::Profile("different local Job account"));
         }
-        self.reconciled_no_stats_impl(actual, planning, job, Some(account), None, None)
+        self.reconciled_no_stats_impl(
+            actual.task_context,
+            planning,
+            job,
+            Some(account),
+            None,
+            None,
+        )
     }
     fn reconciled_no_stats_impl(
         &self,
-        actual: &LocalLiveReadContext<'_>,
+        actual: &Arc<deltalake_core::datafusion::execution::TaskContext>,
         planning: QueryPlanningOwner,
         job: JobExecutionContext,
         unwind_payment: Option<&LocalExecutionHandle>,
@@ -414,7 +430,7 @@ impl HeldFixtureOpen {
         observer: Option<Arc<dyn ConstructorAllocationObserver>>,
     ) -> Result<HeldFixtureProvider, FixtureError> {
         planning
-            .validate_resource_context(actual.task_context)
+            .validate_resource_context(actual)
             .map_err(FixtureError::Funding)?;
         let inspection = &self.session.inspection;
         let canonical_root = original_input::canonical_root_text(self.root.as_path()).ok_or(
@@ -443,7 +459,10 @@ impl HeldFixtureOpen {
         // C precedes root/Protocol/Metadata/Add/recipe/evaluator/provider copies.
         let payment = Arc::new(FixturePayment {
             held: self.clone(),
-            _constructor: constructor,
+            _constructor: Arc::new(ConstructorValuePayment {
+                _constructor: constructor,
+                planning: planning.clone(),
+            }),
             _planning: planning.clone(),
         });
         if let Some(account) = unwind_payment {
@@ -460,7 +479,7 @@ impl HeldFixtureOpen {
             QueryTableReads::new(
                 &self.session.source,
                 planning,
-                actual.task_context,
+                actual,
                 constructor_candidate.map_or_else(
                     || ConstructorCandidateSource::metadata(0).limits,
                     |source| source.limits,
@@ -708,7 +727,7 @@ impl HeldFixtureOpen {
             // Recipe URL bodies have their own explicit recipe_and_url term;
             // they are not input String payloads for typed/canonical copies.
         ])?;
-        let d = layout::ReconciledInputLayout {
+        let d = deltalake_core::delta_datafusion::native_layout::ReconciledInputLayout {
             fields: i.metadata.schema.nodes.len() - 1,
             field_name_bytes: names,
             active_adds: 1,
@@ -757,6 +776,10 @@ impl HeldFixtureOpen {
             .map_err(constructor_candidate_refusal)?;
         let native_controls = constructor_sum([
             layout::arc_bytes::<FixturePayment>().map_err(constructor_candidate_refusal)?,
+            // Separate original-C value owner; no source Session/FD may cross
+            // Query retirement merely to retain a schema/result payment.
+            layout::arc_bytes::<ConstructorValuePayment>()
+                .map_err(constructor_candidate_refusal)?,
             layout::arc_bytes::<Control>().map_err(constructor_candidate_refusal)?,
             // Same exact rust1.98.1 macOS pthread OnceBox witness as SDK. First
             // Control::reserve initializes this one lock serially before sharing.
@@ -857,7 +880,7 @@ impl HeldFixtureOpen {
             return Err(FixtureError::Profile("different local Job account"));
         }
         self.reconciled_no_stats_impl(
-            actual,
+            actual.task_context,
             planning,
             job,
             Some(account),
@@ -892,7 +915,7 @@ impl HeldFixtureOpen {
             return Err(FixtureError::Profile("different local Job account"));
         }
         self.reconciled_no_stats_impl(
-            actual,
+            actual.task_context,
             planning,
             job,
             Some(account),

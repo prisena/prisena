@@ -668,6 +668,9 @@ pub struct NativeMetadataKernelParts {
     /// its own cap4 Vec. It does not enter a root Struct, so sibling stack stays
     /// empty. Existing schema/string envelopes do not pay this request family.
     pub physical_field_paths: usize,
+    /// The later ScanFile visitor's independent raw partition map and its
+    /// original UTF-8 key/value copies; not borrowed from DF stats or C.
+    pub scan_file_partition_map: usize,
 }
 impl ReconciledInputLayout {
     /// Sealed native Expr/Scalar-align16 metadata families and independent
@@ -690,6 +693,7 @@ impl ReconciledInputLayout {
                 c.dedup_table,
             ],
             physical_field_paths: mul(self.fields, array::<&str>(4)?)?,
+            scan_file_partition_map: foreign::scan_file_partition_map(&self)?,
         })
     }
 }

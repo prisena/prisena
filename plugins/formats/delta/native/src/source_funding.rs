@@ -160,7 +160,7 @@ impl HeldFixtureOpen {
             .map_err(QueryInputFailure::Ranges)?;
         let fixture = self
             .reconciled_no_stats_impl(
-                actual,
+                actual.task_context,
                 planning,
                 job,
                 Some(account),
@@ -272,6 +272,81 @@ impl HeldFixtureOpen {
             datafusion: input
                 .native_metadata_datafusion_components()
                 .map_err(constructor_candidate_refusal)?,
+        })
+    }
+}
+
+impl HeldFixtureOpen {
+    pub(super) fn funded_ordinary_query_input(
+        &self,
+        request: &prisena_plugin_sdk::adapter::QueryTableRequest<'_>,
+        planning: prisena_plugin_sdk::query_funding::QueryPlanningOwner,
+        limits: prisena_plugin_sdk::local_table::query_reads::QueryReadLimits,
+    ) -> Result<FundedQueryInput, QueryInputFailure> {
+        let error = |message| QueryInputFailure::Constructor(FixtureError::Profile(message));
+        let current = request
+            .query_job
+            .as_ref()
+            .ok_or_else(|| error("ordinary Query Job account required"))?;
+        current
+            .validate(request.task_context, &request.context)
+            .map_err(|_| error("different ordinary Query Job/account/Task/context"))?;
+        if current.window_id() != request.window_id
+            || limits.total_bytes == 0
+            || limits.metadata_bytes > limits.total_bytes
+            || limits.data_bytes > limits.total_bytes
+        {
+            return Err(error("ordinary Query window or source quotas differ"));
+        }
+        let authority = request
+            .source
+            .as_ref()
+            .ok_or_else(|| error("ordinary Query source required"))?;
+        if authority.is_remote()
+            || authority.source_reference() != self.session.source_reference
+            || authority.local_table_root_path() != Some(self.root.as_path())
+        {
+            return Err(error(
+                "ordinary Query delegated source differs from held input",
+            ));
+        }
+        request
+            .context
+            .authorize_read_attempt()
+            .map_err(|_| error("ordinary Query source is not live"))?;
+        planning
+            .validate_resource_context(request.task_context)
+            .map_err(|cause| QueryInputFailure::Constructor(FixtureError::Funding(cause)))?;
+        let diagnostics = ConstructorDiagnostics::CurrentNoSubscriber;
+        let layout = self
+            .constructor_layout_input_for(diagnostics)
+            .map_err(QueryInputFailure::Constructor)?
+            .parts;
+        let source = self
+            .constructor_source_planning_for(diagnostics)
+            .map_err(QueryInputFailure::Constructor)?;
+        let range_admission = super::range_reader::admit_joined_range_controls(&planning)
+            .map_err(QueryInputFailure::Ranges)?;
+        let fixture = self
+            .reconciled_no_stats_impl(
+                request.task_context,
+                planning,
+                request.context.clone(),
+                None,
+                Some(super::ConstructorCandidateSource {
+                    diagnostics,
+                    headroom: source.total,
+                    limits,
+                }),
+                None,
+            )
+            .map_err(QueryInputFailure::Constructor)?;
+        let ranges = fixture.joined_range_scope(range_admission);
+        Ok(FundedQueryInput {
+            fixture,
+            ranges,
+            task: std::sync::Arc::downgrade(request.task_context),
+            layout,
         })
     }
 }

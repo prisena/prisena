@@ -254,3 +254,61 @@ unrelated legacy fixtures unaffected. This does not claim a fresh app smoke,
 prior Parquet/ORC/Avro execution, multiple File Sessions, allocator qualification
 or production Rows. Those end-to-end qualifications remain open. The new
 source and tests have not executed; the root lock has not been hand-edited.
+
+
+Preparation failures now distinguish typed allocation-free admission refusals
+from a post-payment engine cause retaining the original native planning payment
+and same C/P. The partial initialization closure drops its real locals before
+that owning error escapes. The payment-wrapper floor is only a necessary
+condition; it does not turn the still-trusted8MiB subdivision into a complete
+scope/string/registry/first-error quote. A new actual-Host test source withholds
+the already named future Required attempt, reaches genuine evaluator-control
+funding failure after the URI prefix, and retains/drops two aliases of that
+same error. It checks native payment liveness and reusability only after the
+last alias, followed by original Job account and source-FD cleanup. This test
+has not executed and adds no passing P qualification.
+
+
+## Ordinary Query mechanism checkpoint
+
+The author source adds a test-support `delta.funded-query` EngineExecution
+contribution, beside the complete generated metadata manifest. Its factory
+uses the actual published File Session/window, original delegated source,
+Worker-created ordinary Query account and retained Task Arc. It never creates
+or disguises a LocalLiveRead account, Task, Session, pool or runtime. The shared
+Query service remains responsible for SQL, physical planning, drain, evidence,
+encoding and terminal account checks. A six-Job test source covers a real
+window, aggregate SUM/COUNT, zero-column COUNT input, zero-row output, ordinary
+planning refusal and subsequent recovery on the same Worker/File Session.
+These new tests have not yet run at this checkpoint.
+
+The SDK request borrows an ordinary Job witness only after the Worker checks
+its concrete QueryMemoryPool and original ledger/account. Account identity,
+active Job, Task allocation and execution-context identity remain separate
+checks; the native factory additionally validates Session/window/delegated
+source and original P. Runtime tests cover foreign ledger/Job and retired
+handles, and the existing real Query preparation test rejects a new Task with
+otherwise identical resources. The borrow carries no credential and creates
+no account or strong Task clone.
+
+Before delegating each official provider `scan`, the native wrapper now reserves
+all named metadata kernel/Arrow/DataFusion parts from the same original P,
+including `physical_field_paths` and `scan_file_partition_map`. It preserves
+the exact official future/plan; unsupported kernel predicates remain ordinary
+DataFusion residual filters. This is actual prior debit of the declared
+families, not a completed full logical/physical plan formula. The explicit
+48-MiB planning, 8-MiB native-preparation and 96-MiB working subdivisions remain
+trusted mechanism fixtures.
+
+Original C is separated into a source-free value-payment Arc plus the existing
+held-source owner; its extra concrete control is in `native_controls` before
+construction. A separately prepaid schema/result token retains only immutable
+schema and original C/P debits through actual result consumption, including
+buffer-free shapes. It does not retain readable Session/FD, provider/plan,
+Task, Job or runtime. Native preparation failures retain their original typed
+cause and payment until their last alias. The shared result transport is the
+Icb-authored marker candidate (`2b62aa5b`), mechanically composed with the Task
+borrow; its own executed status belongs to the Root verification records.
+All new ordinary/native paths above remain uncompiled in this author checkpoint.
+The generated production capabilities, every production None profile, legacy
+public Scalar guard, logical Required gates and incomplete whole P/W remain.

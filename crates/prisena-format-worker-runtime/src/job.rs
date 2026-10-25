@@ -470,6 +470,13 @@ pub struct JobExecutionContext {
 }
 
 impl JobExecutionContext {
+    /// Allocation identity of this real execution and its borrowed/cloned
+    /// contexts. The runtime creates one timing owner per dispatched Job;
+    /// retaining either context prevents allocation-address reuse.
+    pub fn is_same_execution(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.timing, &other.timing)
+    }
+
     /// Optional real begin/end scope; sampler failures affect diagnostics only.
     pub fn diagnostic_scope(
         &self,
@@ -9240,6 +9247,30 @@ mod tests {
             "prisena-performance-baseline {}",
             baseline_line(series).unwrap()
         );
+    }
+
+    #[test]
+    fn borrowed_execution_identity_distinguishes_clones_from_foreign_jobs() {
+        let context = JobExecutionContext {
+            cancellation: CancellationToken::new(),
+            progress: Arc::new(|_| {}),
+            source: None,
+            credential_expiry: None,
+            unix_clock: Arc::new(|| 0),
+            publication: None,
+            timing: Arc::new(WorkerStageTiming::default()),
+            diagnostics: None,
+            diagnostic_job: 0,
+            diagnostic_generation: 0,
+            run_evidence: None,
+            capture: None,
+        };
+        let alias = context.clone();
+        assert!(context.is_same_execution(&alias));
+        let mut foreign = context.clone();
+        foreign.timing = Arc::new(WorkerStageTiming::default());
+        assert!(!context.is_same_execution(&foreign));
+        assert!(!foreign.is_same_execution(&alias));
     }
 
     #[test]

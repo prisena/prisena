@@ -267,12 +267,10 @@ impl DeltaScanExec {
         let scalar = |v: &Precision<ScalarValue>| match v {
             Precision::Absent => Ok(0),
             Precision::Exact(ScalarValue::Utf8(v)) | Precision::Inexact(ScalarValue::Utf8(v)) => {
-                let n = v.as_ref().map_or(0, String::len);
-                if n > 64 {
-                    Err(NativeLayoutError::Profile)
-                } else {
-                    Ok(n)
-                }
+                // String::clone requests its current UTF-8 length. This is
+                // the actual held statistic, counted before Self::clone, not a
+                // field-name bound or a fixed allowance for partition values.
+                Ok(v.as_ref().map_or(0, String::len))
             }
             _ => Err(NativeLayoutError::Profile),
         };
