@@ -225,10 +225,10 @@ fn entry(value: &Value) -> Result<(), Error> {
     let _ = i32_field(f, "partition_spec_id")?;
     // These three upstream V2 defaults are real; absent fields are not invented
     // into Values. Present values must be convertible to their actual DTO type.
-    if let Some(v) = field(f, "content") {
-        if !(0..=1).contains(&integer(v)?) {
-            return unsupported(Unsupported::Range);
-        }
+    if let Some(v) = field(f, "content")
+        && !(0..=1).contains(&integer(v)?)
+    {
+        return unsupported(Unsupported::Range);
     }
     for name in ["sequence_number", "min_sequence_number"] {
         if let Some(v) = field(f, name) {

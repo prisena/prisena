@@ -315,35 +315,33 @@ pub fn quote(h: &OcfInspection) -> Result<Quote, Error> {
     let bytes = get(h, "schema")?.ok_or(Error::Profile)?;
     let flat = flat_schema(bytes)?;
     empty_spec(get(h, "partition-spec")?.ok_or(Error::Profile)?)?;
-    if let Some(v) = get(h, "schema-id")? {
-        if std::str::from_utf8(v)
+    if let Some(v) = get(h, "schema-id")?
+        && std::str::from_utf8(v)
             .map_err(|_| Error::Profile)?
             .parse::<i32>()
             .map_err(|_| Error::Profile)?
             < 0
-        {
-            return Err(Error::Profile);
-        }
+    {
+        return Err(Error::Profile);
     }
-    if let Some(v) = get(h, "partition-spec-id")? {
-        if std::str::from_utf8(v)
+    if let Some(v) = get(h, "partition-spec-id")?
+        && std::str::from_utf8(v)
             .map_err(|_| Error::Profile)?
             .parse::<i32>()
             .map_err(|_| Error::Profile)?
             != 0
-        {
-            return Err(Error::Profile);
-        }
+    {
+        return Err(Error::Profile);
     }
-    if let Some(v) = get(h, "format-version")? {
-        if !matches!(exact_integer(v)?, 1 | 2) {
-            return Err(Error::Profile);
-        }
+    if let Some(v) = get(h, "format-version")?
+        && !matches!(exact_integer(v)?, 1 | 2)
+    {
+        return Err(Error::Profile);
     }
-    if let Some(v) = get(h, "content")? {
-        if !matches!(v, b"data" | b"deletes") {
-            return Err(Error::Profile);
-        }
+    if let Some(v) = get(h, "content")?
+        && !matches!(v, b"data" | b"deletes")
+    {
+        return Err(Error::Profile);
     }
     let j: Raw = raw(bytes).map_err(|_| Error::Profile)?;
     let payload = h.metadata.iter().try_fold(0usize, |n, e| {
