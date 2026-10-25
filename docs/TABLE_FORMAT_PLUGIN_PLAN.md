@@ -2121,3 +2121,14 @@ or mark this goal complete while a required native gate remains outstanding.
   remain 1/3 RED before callback (compiled-manifest filtering, then an invalid
   underscore Function ID); the record preserves both and the narrow repairs.
   No production EngineExecution/Rows or complete-budget claim follows.
+
+
+The next additive test-support source uses current concrete NoSubscriber plus
+tracing/log OFF for the same original constructor, preserving the legacy ever-
+flag refusal. It adds fail-closed foreign/reentrant controls and two actual
+Delta Jobs on one Host/File Session, and corrects derived String payload growth
+to use the original partition UTF-8 extent. These are unexecuted follow-on
+sources, not inherited constructor/native qualification. Controlled resolution
+of the existing tracing-core direct test-support edge and the applicable actual
+checks remain required. Production profiles/capabilities and complete P/W/Rows
+status are unchanged.

@@ -23,6 +23,9 @@ use prisena_plugin_sdk::session_admission::SessionAdmission;
 use prisena_plugin_sdk::session_store::CoveredSession;
 
 use super::{DeltaAdapter, DeltaSession, declaration, row_source};
+#[path = "constructor_diagnostics.rs"]
+mod constructor_diagnostics;
+use constructor_diagnostics::ConstructorDiagnostics;
 #[path = "checked_evaluation.rs"]
 mod checked_evaluation;
 #[path = "logical_fixture_inputs.rs"]
@@ -218,12 +221,14 @@ impl Drop for SdkAllocationScope<'_> {
 }
 #[derive(Clone, Copy)]
 struct ConstructorCandidateSource {
+    diagnostics: ConstructorDiagnostics,
     headroom: usize,
     limits: QueryReadLimits,
 }
 impl ConstructorCandidateSource {
     fn metadata(headroom: usize) -> Self {
         Self {
+            diagnostics: ConstructorDiagnostics::Legacy,
             headroom,
             limits: QueryReadLimits {
                 metadata_bytes: 1024 * 1024,
@@ -419,7 +424,10 @@ impl HeldFixtureOpen {
         // Candidate mode changes only this explicit test-support entry. Normal
         // generated factories and the old trusted fixture retain their policy.
         let constructor_bytes = match constructor_candidate {
-            Some(_) => self.constructor_candidate_c()?.constructor_bytes,
+            Some(source) => {
+                self.constructor_candidate_for(source.diagnostics)?
+                    .constructor_bytes
+            }
             None => TRUSTED_FIXTURE_C,
         };
         let source_headroom = constructor_candidate
@@ -632,8 +640,10 @@ impl HeldFixtureOpen {
     /// Reads only the private original covered replay/root. The same borrowed
     /// checks run again in the actual current-Job constructor. Caller-provided
     /// dimensions/booleans cannot manufacture this private source binding.
-    fn constructor_layout_input(&self) -> Result<ConstructorInputLayout, FixtureError> {
-        use deltalake_core::delta_datafusion::native_layout as layout;
+    fn constructor_layout_input_for(
+        &self,
+        diagnostics: ConstructorDiagnostics,
+    ) -> Result<ConstructorInputLayout, FixtureError> {
         original_input::borrowed_profile(&self.session.inspection)
             .map_err(FixtureError::Profile)?;
         let i = &self.session.inspection;
@@ -647,11 +657,9 @@ impl HeldFixtureOpen {
             || !i.protocol.writer_features.is_empty()
             || !i.metadata.configuration.is_empty()
             || i.captured_logs[0].relative_path != "_delta_log/00000000000000000000.json"
-            || !layout::direct_constructor_diagnostics_off()
+            || !diagnostics.admitted()
         {
-            return Err(FixtureError::Profile(
-                "legacy empty-config V0 diagnostics-off constructor",
-            ));
+            return Err(FixtureError::Profile(diagnostics.refusal()));
         }
         let a = &i.active_files[0];
         let partition_key_bytes = a
@@ -729,12 +737,18 @@ impl HeldFixtureOpen {
     /// Derive C from the private original input before every constructor copy.
     /// Source/Job/admission and actual source/backend qualification stay separate.
     pub fn constructor_candidate_c(&self) -> Result<CandidateConstructorC, FixtureError> {
+        self.constructor_candidate_for(ConstructorDiagnostics::Legacy)
+    }
+    fn constructor_candidate_for(
+        &self,
+        diagnostics: ConstructorDiagnostics,
+    ) -> Result<CandidateConstructorC, FixtureError> {
         use deltalake_core::delta_datafusion::native_layout as layout;
         let ConstructorInputLayout {
             parts: d,
             root_bytes,
             log_bytes,
-        } = self.constructor_layout_input()?;
+        } = self.constructor_layout_input_for(diagnostics)?;
         let old = d
             .constructor_components()
             .map_err(constructor_candidate_refusal)?;

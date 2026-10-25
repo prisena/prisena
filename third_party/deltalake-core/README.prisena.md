@@ -424,3 +424,13 @@ inline ScalarValue/alignment16 IndexMap Bucket family with complete hash/key/
 value Layout and source growth capacities. The older alignment<=8 IndexMap and
 global public predicates are unchanged. This pure narrow family needs its own
 actual cohort/Layout witness; success does not qualify a complete P/W caller.
+
+
+The same composition checkpoint adds a current-NoSubscriber test-support
+constructor branch without changing the legacy historical diagnostics predicate.
+The source guide's existing constructor/first-error/bootstrap obligations still
+apply. Native code uses selected tracing-core's fail-closed get_current and the
+new pure filters-off getter; a foreign/reentrant/unavailable dispatch refuses.
+Its original Session/Job/P/C path, source identity and all payment terms remain
+mandatory. The two-Job same-process regression is source-only pending actual
+execution. It is no full P/W, allocator, native smoke or production row grant.

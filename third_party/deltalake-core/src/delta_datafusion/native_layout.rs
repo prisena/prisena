@@ -1017,8 +1017,12 @@ impl ReconciledInputLayout {
                     arc_bytes::<arrow::datatypes::Schema>()?,
                     size_of::<delta_kernel::engine::arrow_data::ArrowEngineData>(),
                     // Scalar.to_array uses make_builder(String, run_rows). Initial
-                    // byte capacity is1024, growing old+new <=2048+256*rows;
-                    // offset capacity rows+1, bitmap <=64+rows. Each finished
+                    // byte Vec capacity starts1024. RawVec amortized growth
+                    // takes max(old*2, required); its request history sums to
+                    // <=2048+4*value_bytes*run_rows (no per-value64B rounding).
+                    // The one nullable partition's actual UTF-8 bytes come from
+                    // this original input; no fixed per-row string bound exists.
+                    // Offset capacity rows+1, bitmap <=64+rows. Each finished
                     // buffer owns its actual Arrow control; reset offsets use4i32.
                     size_of::<StringBuilder>(),
                     arc_bytes::<StringArray>()?,
@@ -1030,7 +1034,7 @@ impl ReconciledInputLayout {
                     16,
                 ])?,
             )?;
-            variable = 256 + 4 + 1;
+            variable = add(mul(4, self.partition_value_bytes)?, 4 + 1)?;
         }
         Ok([fixed, variable])
     }
@@ -1206,6 +1210,14 @@ pub fn direct_constructor_diagnostics_off() -> bool {
     !tracing::dispatcher::has_been_set()
         && tracing::level_filters::LevelFilter::current()
             == tracing::level_filters::LevelFilter::OFF
+        && tracing::log::max_level() == tracing::log::LevelFilter::Off
+}
+/// Current selected tracing/log filters only. This does not inspect a dispatcher
+/// or certify a constructor caller; native code must separately prove its actual
+/// NoSubscriber and stable no-setter call tree. The legacy ever-flag gate above
+/// intentionally retains its stronger historical refusal.
+pub fn direct_constructor_trace_filters_off() -> bool {
+    tracing::level_filters::LevelFilter::current() == tracing::level_filters::LevelFilter::OFF
         && tracing::log::max_level() == tracing::log::LevelFilter::Off
 }
 fn array<T>(n: usize) -> R<usize> {

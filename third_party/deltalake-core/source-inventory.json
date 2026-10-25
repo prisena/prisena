@@ -15073,7 +15073,7 @@
   },
   "src/delta_datafusion/native_layout.rs": {
     "upstream": null,
-    "checked": "90e69c074b876c8774c899346b006df0fc895a865930714c7c525d7befe00707"
+    "checked": "ac548f66255a9a09ca4bd3e60905ad3c4d864b823fc8aed4b40a341322c63bc8"
   },
   "src/delta_datafusion/native_layout_datafusion.rs": {
     "upstream": null,

@@ -8,6 +8,11 @@ enum QueryColumns {
     Physical,
     Partition(Option<&'static str>),
 }
+#[derive(Clone, Copy)]
+enum QueryConstructor {
+    Legacy,
+    CurrentNoSubscriber,
+}
 impl JoinedInputAdapter {
     fn run_checked_query(
         &self,
@@ -16,6 +21,7 @@ impl JoinedInputAdapter {
         actual: LocalLiveReadContext<'_>,
         held: HeldFixtureOpen,
         columns: QueryColumns,
+        constructor: QueryConstructor,
     ) -> Result<AdapterResult, AdapterFailure> {
         let account = job.local_execution.as_ref().unwrap();
         assert!(account.belongs_to(&job.job_id, &job.worker_group_id, &job.process_epoch));
@@ -26,28 +32,36 @@ impl JoinedInputAdapter {
             observed.task = Some(Arc::downgrade(actual.task_context));
             observed.pool = Some(Arc::downgrade(actual.task_context.memory_pool()));
         }
-        let quote = held.joined_input_planning().unwrap();
+        let quote = match constructor {
+            QueryConstructor::Legacy => held.joined_input_planning(),
+            QueryConstructor::CurrentNoSubscriber => held.native_joined_input_planning(),
+        }
+        .unwrap();
         let parts = trace::capture_inspect(
-            || held.metadata_planning_parts(),
+            || match constructor {
+                QueryConstructor::Legacy => held.metadata_planning_parts(),
+                QueryConstructor::CurrentNoSubscriber => held.native_metadata_planning_parts(),
+            },
             |_, trace, _| assert_eq!(trace.count, 0),
         )
         .unwrap();
         assert!(parts.kernel.physical_field_paths > 0);
         let total_p = QueryPlanningOwner::control_bytes().unwrap() + quote.total + 48 * 1024 * 1024;
         let p = QueryPlanningOwner::admit(actual.task_context, total_p).unwrap();
-        let input = held
-            .funded_query_input(
-                &actual,
-                &job,
-                context,
-                p.clone(),
-                QueryReadLimits {
-                    metadata_bytes: 4 * 1024 * 1024,
-                    data_bytes: 8 * 1024 * 1024,
-                    total_bytes: 12 * 1024 * 1024,
-                },
-            )
-            .unwrap();
+        let limits = QueryReadLimits {
+            metadata_bytes: 4 * 1024 * 1024,
+            data_bytes: 8 * 1024 * 1024,
+            total_bytes: 12 * 1024 * 1024,
+        };
+        let input = match constructor {
+            QueryConstructor::Legacy => {
+                held.funded_query_input(&actual, &job, context, p.clone(), limits)
+            }
+            QueryConstructor::CurrentNoSubscriber => {
+                held.funded_native_query_input(&actual, &job, context, p.clone(), limits)
+            }
+        }
+        .unwrap();
         let payment = input.payment_weak();
         let query = input.checked_query(&actual, 8 * 1024 * 1024).unwrap();
         // This uses the same centrally constructed Session. Physical collection
@@ -165,7 +179,7 @@ impl JoinedInputAdapter {
     }
 }
 
-fn run_actual_query(columns: QueryColumns) {
+fn run_actual_query(columns: QueryColumns, constructor: QueryConstructor, jobs: usize) {
     prisena_plugin_delta::logical_component_fixture::prepare_fixed_constructor_bootstrap();
     let source = Source::new();
     let root = range_fixture(&source);
@@ -212,7 +226,7 @@ fn run_actual_query(columns: QueryColumns) {
     let callback_record = recorded.clone();
     let callback: same_session_probe::SameSessionInputProbe =
         Arc::new(move |job, context, actual, held| {
-            callback_record.run_checked_query(job, context, actual, held, columns)
+            callback_record.run_checked_query(job, context, actual, held, columns, constructor)
         });
     let adapter = same_session_probe::create(
         Arc::new(prisena_plugin_sdk::session_admission::SessionAdmission::default()),
@@ -244,36 +258,43 @@ fn run_actual_query(columns: QueryColumns) {
         None,
     );
     let (session, _) = open_table(&hosted, &root, "original-preview-query-open", b"{}").unwrap();
-    let job = hosted
-        .workbench
-        .submit_job(
-            same_session_probe::OPERATION,
-            &prisena_core::FormatJobTarget::Session {
-                session_handle: session.clone(),
-            },
-            prisena_core::PrivateFormatPayload::new(b"{}".to_vec()).unwrap(),
-            HostedPlugin::policy(),
-        )
-        .unwrap();
-    let terminal = hosted.wait_terminal(&job);
-    assert_eq!(state(&terminal), JobState::Failed, "{terminal:?}");
-    assert_eq!(
-        failure_code(&terminal).as_deref(),
-        Some("checkedDeltaQueryComplete")
-    );
-    assert!(recorded.completed.load(Ordering::Acquire));
-    assert_eq!(probe.constructors.load(Ordering::Acquire), 1);
-    assert_zero(&probe);
-    assert!(
-        recorded
-            .payment
-            .lock()
-            .unwrap()
-            .as_ref()
-            .unwrap()
-            .upgrade()
-            .is_none()
-    );
+    for round in 0..jobs {
+        if round != 0 {
+            assert!(!prisena_plugin_delta::logical_component_fixture::constructor_candidate_diagnostics_off());
+        }
+        let job = hosted
+            .workbench
+            .submit_job(
+                same_session_probe::OPERATION,
+                &prisena_core::FormatJobTarget::Session {
+                    session_handle: session.clone(),
+                },
+                prisena_core::PrivateFormatPayload::new(b"{}".to_vec()).unwrap(),
+                HostedPlugin::policy(),
+            )
+            .unwrap();
+        let terminal = hosted.wait_terminal(&job);
+        assert_eq!(state(&terminal), JobState::Failed, "{terminal:?}");
+        assert_eq!(
+            failure_code(&terminal).as_deref(),
+            Some("checkedDeltaQueryComplete")
+        );
+        assert!(recorded.completed.swap(false, Ordering::AcqRel));
+        assert_eq!(probe.constructors.load(Ordering::Acquire), round + 1);
+        assert_zero(&probe);
+        assert!(
+            recorded
+                .payment
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .upgrade()
+                .is_none()
+        );
+        assert_eq!(source_descriptor_count::<8>(&path), 1);
+    }
+    assert_eq!(probe.observed.lock().unwrap().handles.len(), jobs);
     assert_eq!(source_descriptor_count::<8>(&path), 1);
     assert!(
         hosted
@@ -322,19 +343,51 @@ fn actual_same_delta_session_preview_and_sql_execute_official_provider_over_fund
     assert!(
         prisena_plugin_delta::logical_component_fixture::constructor_candidate_diagnostics_off()
     );
-    run_actual_query(QueryColumns::Physical);
+    run_actual_query(QueryColumns::Physical, QueryConstructor::Legacy, 1);
 }
 #[test]
 fn actual_partition_only_derived_arrays_keep_original_w_through_last_alias() {
     const CHILD: &str = "PRISENA_CHECKED_DELTA_PARTITION_CHILD";
-    let cases = [Some("a"), None, Some(""), Some("null")];
+    // 1024 UTF-8 bytes exceeds the old unproved256-byte row constant. The
+    // physical file still has no region field; all its output bytes are made
+    // by the ordinary Delta transformer and must retain the same original W.
+    const LONG_PARTITION: &str = concat!(
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    );
+    assert_eq!(LONG_PARTITION.len(), 1024);
+    let cases = [
+        Some("a"),
+        None,
+        Some(""),
+        Some("null"),
+        Some(LONG_PARTITION),
+    ];
     if let Ok(case) = std::env::var(CHILD) {
         let index = case.parse::<usize>().unwrap();
         assert!(
             prisena_plugin_delta::logical_component_fixture::constructor_candidate_diagnostics_off(
             )
         );
-        run_actual_query(QueryColumns::Partition(cases[index]));
+        run_actual_query(
+            QueryColumns::Partition(cases[index]),
+            QueryConstructor::Legacy,
+            1,
+        );
         return;
     }
     let full = concat!(
@@ -360,4 +413,42 @@ fn actual_partition_only_derived_arrays_keep_original_w_through_last_alias() {
             String::from_utf8_lossy(&output.stderr)
         );
     }
+}
+
+#[test]
+fn actual_second_delta_job_after_metadata_uses_current_no_subscriber_c_on_same_session() {
+    // Child isolation protects unrelated legacy C fixtures, while the actual
+    // test deliberately runs two complete Jobs in that same process/Host/File
+    // Session. Each receives its own original central Task/P/C, never a cached
+    // context/payment. The second starts after official metadata's ever flag.
+    const CHILD: &str = "PRISENA_CURRENT_NO_SUBSCRIBER_DELTA_CHILD";
+    if std::env::var(CHILD).as_deref() != Ok("v1") {
+        let full = concat!(
+            module_path!(),
+            "::actual_second_delta_job_after_metadata_uses_current_no_subscriber_c_on_same_session"
+        );
+        let exact = full.split_once("::").unwrap().1;
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([exact, "--exact", "--nocapture", "--test-threads=1"])
+            .env(CHILD, "v1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "same-process Query child failed: {}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        eprintln!(
+            "same-process Query child stdout={} stderr={}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+    run_actual_query(
+        QueryColumns::Physical,
+        QueryConstructor::CurrentNoSubscriber,
+        2,
+    );
 }

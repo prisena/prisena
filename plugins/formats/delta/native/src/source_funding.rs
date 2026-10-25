@@ -1,6 +1,9 @@
 //! Input-bound original-P subdivision for the direct reconciled constructor.
 //! No complete logical/physical/execution/framer budget or row grant lives here.
-use super::{FixtureError, HeldFixtureOpen, constructor_candidate_refusal, constructor_sum};
+use super::{
+    ConstructorDiagnostics, FixtureError, HeldFixtureOpen, constructor_candidate_refusal,
+    constructor_sum,
+};
 use prisena_plugin_sdk::local_table::query_reads::QueryTableReads;
 
 /// Source-owned SDK requests beside C, all from one original planning owner.
@@ -19,7 +22,13 @@ impl HeldFixtureOpen {
     /// error. Thus its fresh QueryTableReads has at most one active listing and
     /// one first-error owner, including the post-provider Required checkpoint.
     pub fn constructor_source_planning(&self) -> Result<ConstructorSourcePlanning, FixtureError> {
-        self.constructor_candidate_c()?;
+        self.constructor_source_planning_for(ConstructorDiagnostics::Legacy)
+    }
+    fn constructor_source_planning_for(
+        &self,
+        diagnostics: ConstructorDiagnostics,
+    ) -> Result<ConstructorSourcePlanning, FixtureError> {
+        self.constructor_candidate_for(diagnostics)?;
         let read_controls =
             QueryTableReads::control_bytes().map_err(constructor_candidate_refusal)?;
         let required_attempt =
@@ -78,6 +87,45 @@ impl HeldFixtureOpen {
         planning: prisena_plugin_sdk::query_funding::QueryPlanningOwner,
         limits: prisena_plugin_sdk::local_table::query_reads::QueryReadLimits,
     ) -> Result<FundedQueryInput, QueryInputFailure> {
+        self.funded_query_input_for(
+            actual,
+            current,
+            job,
+            planning,
+            limits,
+            ConstructorDiagnostics::Legacy,
+        )
+    }
+    /// Same original input/Job/P/C path, requiring an actual current NoSubscriber
+    /// and tracing/log OFF. It tolerates prior NoSubscriber metadata dispatch,
+    /// but rejects foreign/reentrant/unavailable current dispatch. This remains
+    /// a finite test-support profile, not complete P/W or native row authority.
+    pub fn funded_native_query_input(
+        &self,
+        actual: &prisena_plugin_sdk::adapter::LocalLiveReadContext<'_>,
+        current: &prisena_format_worker_runtime::AdapterJob,
+        job: prisena_format_worker_runtime::JobExecutionContext,
+        planning: prisena_plugin_sdk::query_funding::QueryPlanningOwner,
+        limits: prisena_plugin_sdk::local_table::query_reads::QueryReadLimits,
+    ) -> Result<FundedQueryInput, QueryInputFailure> {
+        self.funded_query_input_for(
+            actual,
+            current,
+            job,
+            planning,
+            limits,
+            ConstructorDiagnostics::CurrentNoSubscriber,
+        )
+    }
+    fn funded_query_input_for(
+        &self,
+        actual: &prisena_plugin_sdk::adapter::LocalLiveReadContext<'_>,
+        current: &prisena_format_worker_runtime::AdapterJob,
+        job: prisena_format_worker_runtime::JobExecutionContext,
+        planning: prisena_plugin_sdk::query_funding::QueryPlanningOwner,
+        limits: prisena_plugin_sdk::local_table::query_reads::QueryReadLimits,
+        diagnostics: ConstructorDiagnostics,
+    ) -> Result<FundedQueryInput, QueryInputFailure> {
         let error = |message| QueryInputFailure::Constructor(FixtureError::Profile(message));
         if limits.total_bytes == 0
             || limits.metadata_bytes > limits.total_bytes
@@ -100,11 +148,11 @@ impl HeldFixtureOpen {
             .validate_resource_context(actual.task_context)
             .map_err(|cause| QueryInputFailure::Constructor(FixtureError::Funding(cause)))?;
         let layout = self
-            .constructor_layout_input()
+            .constructor_layout_input_for(diagnostics)
             .map_err(QueryInputFailure::Constructor)?
             .parts;
         let source = self
-            .constructor_source_planning()
+            .constructor_source_planning_for(diagnostics)
             .map_err(QueryInputFailure::Constructor)?;
         // Withhold all future bridge controls before C/source construction;
         // their unused capacity cannot mask a missing original C prepayment.
@@ -117,6 +165,7 @@ impl HeldFixtureOpen {
                 job,
                 Some(account),
                 Some(super::ConstructorCandidateSource {
+                    diagnostics,
                     headroom: source.total,
                     limits,
                 }),
@@ -161,12 +210,23 @@ pub struct JoinedInputPlanning {
 }
 impl HeldFixtureOpen {
     pub fn joined_input_planning(&self) -> Result<JoinedInputPlanning, QueryInputFailure> {
+        self.joined_input_planning_for(ConstructorDiagnostics::Legacy)
+    }
+    /// Pure current-NoSubscriber companion to funded_native_query_input. The
+    /// actual constructor rechecks this same profile before any typed copy.
+    pub fn native_joined_input_planning(&self) -> Result<JoinedInputPlanning, QueryInputFailure> {
+        self.joined_input_planning_for(ConstructorDiagnostics::CurrentNoSubscriber)
+    }
+    fn joined_input_planning_for(
+        &self,
+        diagnostics: ConstructorDiagnostics,
+    ) -> Result<JoinedInputPlanning, QueryInputFailure> {
         let constructor = self
-            .constructor_candidate_c()
+            .constructor_candidate_for(diagnostics)
             .map_err(QueryInputFailure::Constructor)?
             .constructor_bytes;
         let source = self
-            .constructor_source_planning()
+            .constructor_source_planning_for(diagnostics)
             .map_err(QueryInputFailure::Constructor)?;
         let bridge =
             super::range_reader::range_scope_control_parts().map_err(QueryInputFailure::Ranges)?;
@@ -191,7 +251,17 @@ pub struct MetadataPlanningParts {
 }
 impl HeldFixtureOpen {
     pub fn metadata_planning_parts(&self) -> Result<MetadataPlanningParts, FixtureError> {
-        let input = self.constructor_layout_input()?.parts;
+        self.metadata_planning_parts_for(ConstructorDiagnostics::Legacy)
+    }
+    /// Same finite metadata families with current NoSubscriber diagnostics.
+    pub fn native_metadata_planning_parts(&self) -> Result<MetadataPlanningParts, FixtureError> {
+        self.metadata_planning_parts_for(ConstructorDiagnostics::CurrentNoSubscriber)
+    }
+    fn metadata_planning_parts_for(
+        &self,
+        diagnostics: ConstructorDiagnostics,
+    ) -> Result<MetadataPlanningParts, FixtureError> {
+        let input = self.constructor_layout_input_for(diagnostics)?.parts;
         Ok(MetadataPlanningParts {
             kernel: input
                 .native_metadata_kernel_components()

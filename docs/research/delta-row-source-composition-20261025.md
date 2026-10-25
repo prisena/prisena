@@ -169,3 +169,88 @@ Parquet/ORC/Avro work in one application. A source-proved current NoSubscriber
 or other tightly controlled native diagnostics route is still required; the
 legacy history guard is unchanged. Production None, logical Required refusals,
 and complete source/allocator/native qualification remain unchanged.
+
+
+The subsequent source audit removes an unproved fixed 256-byte partition-row
+term. The admitted original partition value has no such limit; the actual
+`partition_value_bytes` now pays the StringBuilder's 1024-byte initial Vec capacity
+and geometric growth history through an explicit per-row
+coefficient. A real 1024-byte partition-only case joins the existing NULL,
+empty/literal-null/short-string cases. This is a source correction and new test
+source, not a passing allocator result or a change to the input/source limits.
+
+
+## Concrete execution payment families
+
+| Entry / request family | Existing original owner and prior reservation | Value lifetime / remaining scope |
+| --- | --- | --- |
+| SDK queued/running producer, channel, checkpoint and first SDK error | `funded_source_execution_control_bytes()` uses the actual Fn4 producer and fixed W controls | The same executing Task/P/W is retained; full native/combined allocator qualification remains separate. |
+| Helper metadata preparation | Original P via `Control::planning` before footer/raw/metadata requests | Same held member and original Required source; the metadata object/permit remains in the helper owner. |
+| Helper scan, page, Arrow output and retained batch | Original W through concrete `PhysicalControl::reserve` | Cursor's enforced joint64MiB sum includes its original metadata, scan and retained output envelopes. It refuses before a next request that exceeds that sum. |
+| Complete-column raw copy and SDK callback | Same W; `RangeLoader` declares its exact raw-column/control/callback transient to cursor; `Meter::capture` reserves before its Vec | Each SDK returned Bytes is copied once into that paid raw Vec and dropped before the next callback. Native returns the original SDK Bytes without a second native copy; no separate whole-file cache term is inferred. |
+| Native `FileRows` iterator, selected-column Vec and compact ID String | Original W reserves the actual Box payload, exact selected slots and ID bytes before copies | Iterator fields drop before that receipt. |
+| Physical Arrow view / synthetic file identity | Original batch W prepays typed arrays, all Bytes/Arrow owner controls and the real ID buffers | Every output buffer holds the unwrapped helper batch/lease, avoiding a cycle. Original P separately covers the full Arc allocation while a registry Weak keeps it alive. |
+| Actual official row projection | That live batch's original W prepays the source transform and concrete projection controls before `batch_project_inner` | Every new derived buffer holds the same transform receipt; a first noncooperative cause also holds it. Actual partition UTF-8 extent supplies its growth term. |
+
+The helper's joint sum is a source-enforced component limit. It does not include
+native view/transform controls or the SDK driver's separate controls, and it is
+not an observed whole-minus-SDK allowance. Conversely its raw-copy/callback
+transient must not be charged a second time as an invented source cache. A
+future positive W policy must bound the one shared ledger and retain every
+actual prior reservation through its last alias; long-lived consumer retention
+may cause a typed funding refusal. It need not reserve all historic batches as
+if they were simultaneously live. The96MiB fixture policy is unchanged here.
+
+Native planning is still less complete: the checked context currently retains
+its explicit8MiB fixture subdivision for URL/Path and ID copies, scope/drain/
+Weak-token/rebuild registries and first native error owners. Metadata and actual
+rebuild requests make additional original-P reservations; ordinary logical/
+physical planning and framing retain the separate fixture subdivision. The
+legacy C historical tracing gate also prevents this finite fixture from being
+promoted directly to repeated Runs in one existing native process. These are
+specific remaining source/caller obligations, not allocator observations or
+new authority.
+
+
+## Additive current-NoSubscriber constructor source
+
+The follow-on native-only test-support entry keeps the legacy historical
+`direct_constructor_diagnostics_off` function unchanged. Its independent
+private enum branch requires both selected tracing/log filters OFF and the
+actual current concrete NoSubscriber. Selected tracing-core0.1.36
+`dispatcher::get_current` borrows its global/TLS dispatch and returns None on
+reentrant/unavailable access; unlike get_default it does not substitute a
+NoSubscriber on those failure branches. None and a different subscriber refuse.
+This installs no subscriber, changes no filter/environment and creates no
+replacement Task/runtime. An optional test-support direct edge names the
+already selected tracing-core identity solely for this fail-closed public API;
+controlled lock/identity/feature verification is required before compilation.
+
+The constructor still authenticates the same covered original input and actual
+Job/resource identity, computes the same C terms and pays before typed/URL/
+provider copies. The real constructor rechecks the private diagnostic branch;
+no caller flag chooses a budget or grants authority. The accepted source family
+remains V0/one Add/flat1..16 fields/at most one nullable String partition, with
+all old error/source/control behavior. The new guard is a source/profile
+precondition, not a generic proof of another embedding's diagnostic behavior.
+
+For the selected C call tree, the prior constructor ledger's lazy first-error
+and no-setter arguments remain required. Tracing0.1.44's event/span macros test
+current LevelFilter before evaluating their field ValueSet, and the optional
+log bridge tests log::max_level before logger access or field formatting.
+Both OFF filters therefore keep user-input formatting, subscriber events and
+summary allocation outside this admitted path even after prior metadata has
+set the historical flag. Current NoSubscriber is checked separately and no
+unknown subscriber is admitted. Engine/scheduler/TLS platform bookkeeping is
+not represented as measured RSS; an altered source/feature/subscriber/caller
+must requalify this argument rather than inherit an old constructor result.
+
+New source coverage exercises inert foreign and reentrant dispatch refusals,
+plus two complete submitted Delta Jobs in one real Host/File Session. The
+second receives its own original central Task/P/C after the first's genuine
+metadata/Preview/SQL dispatch; both retain the existing join/final verification,
+last-alias, account-zero and source-FD assertions. Child isolation only keeps
+unrelated legacy fixtures unaffected. This does not claim a fresh app smoke,
+prior Parquet/ORC/Avro execution, multiple File Sessions, allocator qualification
+or production Rows. Those end-to-end qualifications remain open. The new
+source and tests have not executed; the root lock has not been hand-edited.
