@@ -21,6 +21,10 @@ use super::ranges::{ExecutionSource, RangeError};
 use super::reader::NativeReader;
 use super::schema_escrow::RegisteredExpected;
 
+/// Trusted test stream input type; it confers no native reader authority.
+#[cfg(feature = "test-support")]
+pub type ProbeStream = ArrowRecordBatchStream;
+
 /// The stream's real physical metrics. This owner introduces no counter and
 /// refers to the same official read stream; it is not another physical plan.
 pub struct ReadBatches {
@@ -40,6 +44,12 @@ pub struct ReadFailure {
     cause: Cause,
     _execution: ExecutionSource,
     _payment: PlanningLease,
+}
+impl ReadFailure {
+    /// Typed readiness refusal; inspecting it constructs no diagnostic.
+    pub fn is_pending(&self) -> bool {
+        matches!(&self.cause, Cause::Pending)
+    }
 }
 impl fmt::Debug for ReadFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -123,6 +133,33 @@ impl PaidPlanned {
         expected: RegisteredExpected,
         batch_rows: usize,
     ) -> Result<ReadBatches, ReadyReadError> {
+        self.into_ready_batches_with(expected, batch_rows, |stream| stream)
+    }
+    /// Trusted test stream substitution only. The actual planned metadata,
+    /// source, original W and production ReadIterator/error path are retained.
+    /// The fixture stream is constructed by the caller before Open; it grants
+    /// no native source/decoder/row permission and is never a product fallback.
+    #[cfg(feature = "test-support")]
+    pub fn probe_ready_stream<F>(
+        self,
+        expected: RegisteredExpected,
+        batch_rows: usize,
+        fixture: F,
+    ) -> Result<ReadBatches, ReadyReadError>
+    where
+        F: FnOnce(ArrowRecordBatchStream) -> ArrowRecordBatchStream,
+    {
+        self.into_ready_batches_with(expected, batch_rows, fixture)
+    }
+    fn into_ready_batches_with<F>(
+        self,
+        expected: RegisteredExpected,
+        batch_rows: usize,
+        replace: F,
+    ) -> Result<ReadBatches, ReadyReadError>
+    where
+        F: FnOnce(ArrowRecordBatchStream) -> ArrowRecordBatchStream,
+    {
         let execution = self.execution().clone();
         if !expected.matches(execution.query_source()) {
             return Err(ReadyReadError::Before(RangeError::Refused(
@@ -148,14 +185,18 @@ impl PaidPlanned {
             Ok(reader) => reader,
             Err(cause) => return Err(ReadyReadError::Owned(failure.own(Cause::Source(cause)))),
         };
-        self.read_ready(reader, failure, payment)
+        self.read_ready(reader, failure, payment, replace)
     }
-    fn read_ready(
+    fn read_ready<F>(
         self,
         reader: Arc<NativeReader>,
         failure: FailurePermit,
         payment: PlanningLease,
-    ) -> Result<ReadBatches, ReadyReadError> {
+        replace: F,
+    ) -> Result<ReadBatches, ReadyReadError>
+    where
+        F: FnOnce(ArrowRecordBatchStream) -> ArrowRecordBatchStream,
+    {
         let result = match self.read_checked(reader) {
             Ok(result) => result,
             Err(cause) => return Err(ReadyReadError::Owned(failure.own(Cause::Official(cause)))),
@@ -163,7 +204,7 @@ impl PaidPlanned {
         let metrics = result.metrics().clone();
         Ok(ReadBatches {
             batches: Box::new(ReadIterator {
-                stream: Some(result.stream()),
+                stream: Some(replace(result.stream())),
                 _metrics: metrics.clone(),
                 failure: Some(failure),
                 _payment: payment,

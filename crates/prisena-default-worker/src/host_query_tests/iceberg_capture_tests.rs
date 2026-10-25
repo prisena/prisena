@@ -977,3 +977,6 @@ fn current_row_capture_does_not_open_missing_historical_lists_or_data() {
         full(&probe)
     );
 }
+
+#[path = "iceberg_ready_read_tests.rs"]
+mod ready_reads;

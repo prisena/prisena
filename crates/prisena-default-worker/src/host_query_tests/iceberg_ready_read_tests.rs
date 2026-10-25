@@ -1,0 +1,639 @@
+//! Genuine Runtime/Host descriptor and Job binding; finite mechanism budgets
+//! are fixtures, never a claimed production P/W invoice or Rows admission.
+use super::*;
+use datafusion::arrow::array::{Int64Array, StringArray};
+use datafusion::arrow::datatypes::{DataType, Field, Schema};
+use datafusion::parquet::arrow::{
+    ArrowWriter, PARQUET_FIELD_ID_META_KEY, arrow_writer::ArrowWriterOptions,
+};
+use datafusion::parquet::basic::{Compression, Encoding};
+use datafusion::parquet::file::properties::{EnabledStatistics, WriterProperties};
+use futures_util::StreamExt;
+use prisena_format_worker_runtime::{AdapterFailure, LocalExecutionResourceProfile};
+use prisena_plugin_iceberg::capture_probe::ready_read::{self, QueryCallback, ReadCallback};
+use prisena_plugin_iceberg::row_runtime::{
+    bootstrap::PaidProvider,
+    funded_reader::funded_ready_source,
+    ranges::{QuerySource, RangeError},
+    schema_escrow::QuerySchemas,
+};
+use prisena_plugin_sdk::adapter::{LocalExecutionOptions, LocalLiveReadProfile};
+use prisena_plugin_sdk::local_table::query_reads::QueryReadLimits;
+use prisena_plugin_sdk::query_funding::QueryPlanningOwner;
+
+fn read_limits() -> QueryReadLimits {
+    QueryReadLimits {
+        metadata_bytes: 4 * 1024 * 1024,
+        data_bytes: 4 * 1024 * 1024,
+        total_bytes: 8 * 1024 * 1024,
+    }
+}
+fn profile() -> LocalLiveReadProfile {
+    LocalLiveReadProfile {
+        resources: LocalExecutionResourceProfile::new(128 * 1024 * 1024, 1).unwrap(),
+        execution: LocalExecutionOptions {
+            executor_threads: 1,
+            target_partitions: 1,
+            batch_size: 256,
+            enforce_batch_size_in_joins: true,
+        },
+    }
+}
+fn fixture(rows: usize) -> CompleteSource {
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("id", DataType::Int64, true)
+            .with_metadata([(PARQUET_FIELD_ID_META_KEY.to_owned(), "1".to_owned())].into()),
+        Field::new("region", DataType::Utf8, true)
+            .with_metadata([(PARQUET_FIELD_ID_META_KEY.to_owned(), "2".to_owned())].into()),
+    ]));
+    let batch = RecordBatch::try_new(
+        schema.clone(),
+        vec![
+            Arc::new(Int64Array::from_iter_values((0..rows).map(|n| n as i64))),
+            Arc::new(StringArray::from_iter_values(std::iter::repeat_n(
+                "east", rows,
+            ))),
+        ],
+    )
+    .unwrap();
+    let options = ArrowWriterOptions::new()
+        .with_skip_arrow_metadata(true)
+        .with_properties(
+            WriterProperties::builder()
+                .set_compression(Compression::UNCOMPRESSED)
+                .set_dictionary_enabled(false)
+                .set_encoding(Encoding::PLAIN)
+                .set_statistics_enabled(EnabledStatistics::None)
+                .build(),
+        );
+    let mut bytes = Vec::new();
+    let mut writer = ArrowWriter::try_new_with_options(&mut bytes, schema, options).unwrap();
+    writer.write(&batch).unwrap();
+    writer.close().unwrap();
+    let root = std::env::temp_dir().join(format!(
+        "prisena-iceberg-ready-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir(&root).unwrap();
+    prisena_plugin_iceberg::capture_probe::write_row_fixture(&root, &bytes, rows as u64).unwrap();
+    let root = root.canonicalize().unwrap();
+    let members = [
+        "metadata/selected.json",
+        "metadata/list.avro",
+        "metadata/manifest.avro",
+        "data/part-0.parquet",
+        "data/part-1.parquet",
+    ]
+    .into_iter()
+    .map(|p| {
+        let m = std::fs::metadata(root.join(p)).unwrap();
+        (m.dev(), m.ino())
+    })
+    .collect();
+    CompleteSource { root, members }
+}
+fn start_ready(
+    read: ReadCallback,
+    query: QueryCallback,
+) -> (HostedPlugin, Arc<CaptureProbe>, Arc<SessionAdmission>) {
+    let capture = Arc::new(CaptureProbe::default());
+    let admission = Arc::new(SessionAdmission::default());
+    let adapter =
+        ready_read::create_ready_probe(admission.clone(), capture.clone(), profile(), read, query);
+    let assembly =
+        crate::adapter::assemble_worker(&native_platform(), adapter, Some(&ready_read::MANIFEST))
+            .unwrap();
+    (
+        HostedPlugin::serve(
+            "iceberg",
+            ready_read::MANIFEST.provider_id(),
+            assembly,
+            None,
+        ),
+        capture,
+        admission,
+    )
+}
+fn open_ready(hosted: &HostedPlugin, source: &CompleteSource) -> String {
+    let (id, terminal) = submit(hosted, source, "ready-read-open");
+    assert_eq!(state(&terminal), JobState::Succeeded, "{terminal:?}");
+    let _ = hosted.workbench.fetch_result(&id).unwrap().unwrap();
+    hosted
+        .workbench
+        .accept_decoded_result(&id, terminal.result.unwrap())
+        .unwrap()
+        .attachment
+        .unwrap()
+        .session_handle
+}
+#[test]
+fn actual_funded_fn4_reader_and_registered_count_decode_held_physical_rows_and_finalize_original_source()
+ {
+    for row_only in [false, true] {
+        let fixture = fixture(257);
+        let reached = Arc::new(AtomicBool::new(false));
+        let done = reached.clone();
+        let account = Arc::new(Mutex::new(None));
+        let accounts = account.clone();
+        let read: ReadCallback = Arc::new(move |job, context, actual, held| {
+            *accounts.lock().unwrap() = job.local_execution.clone();
+            let p = QueryPlanningOwner::admit(actual.task_context, 32 * 1024 * 1024).unwrap();
+            let source = QuerySource::new(
+                held,
+                &actual,
+                actual.task_context,
+                &job,
+                context,
+                p.clone(),
+                read_limits(),
+            )
+            .unwrap();
+            let provider = PaidProvider::new(&source, &actual).unwrap();
+            let schemas = QuerySchemas::new(&source).unwrap();
+            let expected = schemas
+                .expected(&provider, row_only.then_some(&[][..]))
+                .unwrap();
+            let result_owner = schemas.escrow().clone();
+            let weak = Arc::downgrade(&result_owner);
+            let funded = funded_ready_source(provider, expected, 64 * 1024 * 1024).unwrap();
+            let mut stream = funded.execute(actual.task_context.clone());
+            let batches = actual.runtime.block_on(async {
+                let mut batches = Vec::new();
+                while let Some(batch) = stream.next().await {
+                    batches.push(batch.unwrap());
+                }
+                batches
+            });
+            assert_eq!(
+                batches.iter().map(RecordBatch::num_rows).sum::<usize>(),
+                514
+            );
+            assert!(
+                batches
+                    .iter()
+                    .all(|b| b.num_columns() == if row_only { 0 } else { 2 })
+            );
+            let value = batches
+                .first()
+                .and_then(|b| b.columns().first())
+                .map(|a| a.to_data().buffers()[0].clone());
+            drop(stream);
+            actual
+                .runtime
+                .block_on(funded.drain.close_and_wait())
+                .unwrap();
+            let fence = actual.runtime.block_on(source.finish()).unwrap();
+            assert!(fence.metadata_delivered > 0);
+            assert!(fence.data_delivered > 0);
+            drop(funded);
+            drop(schemas);
+            drop(source);
+            drop(batches);
+            drop(value);
+            assert!(
+                weak.upgrade().is_some(),
+                "precreated result schema token survives active source retirement"
+            );
+            drop(result_owner);
+            assert!(weak.upgrade().is_none());
+            drop(p);
+            assert_eq!(actual.task_context.memory_pool().reserved(), 0);
+            done.store(true, Ordering::Release);
+            Err(AdapterFailure::new(
+                "icebergReadyReadComplete",
+                "mechanism-only",
+            ))
+        });
+        let query: QueryCallback =
+            Arc::new(|_, _, _| Err(AdapterFailure::new("unexpectedQuery", "probe")));
+        let (hosted, probe, admission) = start_ready(read, query);
+        let session = open_ready(&hosted, &fixture);
+        let job = hosted
+            .workbench
+            .submit_job(
+                ready_read::READ,
+                &FormatJobTarget::Session {
+                    session_handle: session.clone(),
+                },
+                PrivateFormatPayload::new(b"{}".to_vec()).unwrap(),
+                HostedPlugin::policy(),
+            )
+            .unwrap();
+        let terminal = hosted.wait_terminal(&job);
+        assert_eq!(state(&terminal), JobState::Failed, "{terminal:?}");
+        assert_eq!(
+            failure_code(&terminal).as_deref(),
+            Some("icebergReadyReadComplete")
+        );
+        assert!(reached.load(Ordering::Acquire));
+        let usage = account.lock().unwrap().as_ref().unwrap().usage();
+        assert_eq!(
+            (usage.reserved, usage.registrations, usage.fault),
+            (0, 0, false)
+        );
+        let lease = probe.take_lease().unwrap();
+        let (sent, received) = std::sync::mpsc::sync_channel(1);
+        probe.after_next_release(move || sent.send(()).unwrap());
+        hosted
+            .workbench
+            .release_session_reference(&session, SessionReferenceKind::File)
+            .unwrap();
+        received.recv_timeout(Duration::from_secs(5)).unwrap();
+        drop(lease);
+        assert_eq!(fixture.descriptors(), 0);
+        assert_eq!(
+            admission
+                .retained_headroom(probe.policy().unwrap())
+                .unwrap(),
+            full(&probe)
+        );
+    }
+}
+#[test]
+fn ordinary_query_real_job_witness_binds_current_file_session_and_rejects_missing_foreign_task_window_and_source()
+ {
+    let fixture = fixture(0);
+    let reached = Arc::new(AtomicBool::new(false));
+    let done = reached.clone();
+    let account = Arc::new(Mutex::new(None));
+    let accounts = account.clone();
+    let query: QueryCallback = Arc::new(move |sessions, id, mut request| {
+        let witness = request.query_job.as_ref().unwrap();
+        witness
+            .validate(request.task_context, &request.context)
+            .unwrap();
+        *accounts.lock().unwrap() = Some(witness.account().clone());
+        let original_task = request.task_context;
+        let foreign = Arc::new(datafusion::execution::TaskContext::new(
+            original_task.task_id(),
+            original_task.session_id(),
+            original_task.session_config().clone(),
+            original_task.scalar_functions().clone(),
+            original_task.higher_order_functions().clone(),
+            original_task.aggregate_functions().clone(),
+            original_task.window_functions().clone(),
+            original_task.runtime_env(),
+        ));
+        assert!(Arc::ptr_eq(
+            foreign.memory_pool(),
+            original_task.memory_pool()
+        ));
+        assert!(Arc::ptr_eq(
+            &foreign.runtime_env(),
+            &original_task.runtime_env()
+        ));
+        assert!(witness.validate(&foreign, &request.context).is_err());
+        let p = QueryPlanningOwner::admit(request.task_context, 32 * 1024 * 1024).unwrap();
+        p.validate_resource_context(&foreign).unwrap();
+        drop(foreign);
+        let witness = request.query_job.take();
+        assert!(matches!(
+            QuerySource::new_ordinary(sessions, id, &request, p.clone(), read_limits()),
+            Err(RangeError::Refused(_))
+        ));
+        request.query_job = witness;
+        let original = std::mem::replace(&mut request.window_id, "foreign-window".into());
+        assert!(matches!(
+            QuerySource::new_ordinary(sessions, id, &request, p.clone(), read_limits()),
+            Err(RangeError::Refused(_))
+        ));
+        request.window_id = original;
+        let original = request.source.take();
+        assert!(matches!(
+            QuerySource::new_ordinary(sessions, id, &request, p.clone(), read_limits()),
+            Err(RangeError::Refused(_))
+        ));
+        request.source = original;
+        let source =
+            QuerySource::new_ordinary(sessions, id, &request, p.clone(), read_limits()).unwrap();
+        let provider = PaidProvider::new_ordinary(&source, &request).unwrap();
+        drop(provider);
+        request.query_runtime.block_on(source.finish()).unwrap();
+        drop(source);
+        drop(p);
+        assert_eq!(request.task_context.memory_pool().reserved(), 0);
+        done.store(true, Ordering::Release);
+        Err(AdapterFailure::new(
+            "icebergOrdinaryBindingComplete",
+            "mechanism-only",
+        ))
+    });
+    let read: ReadCallback =
+        Arc::new(|_, _, _, _| Err(AdapterFailure::new("unexpectedLocalRead", "probe")));
+    let (hosted, probe, admission) = start_ready(read, query);
+    let session = open_ready(&hosted, &fixture);
+    let job =
+        hosted.submit_function_query(ready_read::QUERY, &session, "SELECT COUNT(*) FROM data");
+    let terminal = hosted.wait_terminal(&job);
+    assert_eq!(state(&terminal), JobState::Failed, "{terminal:?}");
+    assert_eq!(
+        failure_code(&terminal).as_deref(),
+        Some("icebergOrdinaryBindingComplete")
+    );
+    assert!(reached.load(Ordering::Acquire));
+    let usage = account.lock().unwrap().as_ref().unwrap().usage();
+    assert_eq!(
+        (usage.reserved, usage.registrations, usage.fault),
+        (0, 0, false)
+    );
+    let lease = probe.take_lease().unwrap();
+    let (sent, received) = std::sync::mpsc::sync_channel(1);
+    probe.after_next_release(move || sent.send(()).unwrap());
+    hosted
+        .workbench
+        .release_session_reference(&session, SessionReferenceKind::File)
+        .unwrap();
+    received.recv_timeout(Duration::from_secs(5)).unwrap();
+    drop(lease);
+    assert_eq!(fixture.descriptors(), 0);
+    assert_eq!(
+        admission
+            .retained_headroom(probe.policy().unwrap())
+            .unwrap(),
+        full(&probe)
+    );
+}
+
+#[test]
+fn real_fn4_unexpected_pending_returns_typed_prepaid_error_and_drops_stream_before_source_drain() {
+    use prisena_plugin_iceberg::row_runtime::inline_read::{ProbeStream, ReadFailure};
+    use prisena_plugin_sdk::blocking_source::funded_task_table_blocking_batch_source;
+    use prisena_plugin_sdk::query_funding::PlanningLease;
+    struct DropFlag(Arc<AtomicBool>);
+    impl Drop for DropFlag {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Release);
+        }
+    }
+    // Deliberately foreign asynchronous fixture, constructed before Open. It
+    // supplies no values and claims no original native allocation/source grant.
+    let dropped = Arc::new(AtomicBool::new(false));
+    let flag = DropFlag(dropped.clone());
+    let pending: ProbeStream = Box::pin(futures_util::stream::poll_fn(move |_| {
+        let _ = &flag;
+        std::task::Poll::Pending
+    }));
+    let pending = Arc::new(Mutex::new(Some(pending)));
+    drop(pending.lock().unwrap());
+    let reached = Arc::new(AtomicBool::new(false));
+    let done = reached.clone();
+    let stream_drop = dropped.clone();
+    let read: ReadCallback = Arc::new(move |job, context, actual, held| {
+        let p = QueryPlanningOwner::admit(actual.task_context, 32 * 1024 * 1024).unwrap();
+        let source = QuerySource::new(
+            held,
+            &actual,
+            actual.task_context,
+            &job,
+            context,
+            p.clone(),
+            read_limits(),
+        )
+        .unwrap();
+        let provider = PaidProvider::new(&source, &actual).unwrap();
+        let schemas = QuerySchemas::new(&source).unwrap();
+        let expected = schemas.expected(&provider, None).unwrap();
+        struct ProviderSlot {
+            provider: Mutex<Option<PaidProvider>>,
+            _payment: PlanningLease,
+        }
+        let shell = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
+            .extend(std::alloc::Layout::new::<ProviderSlot>())
+            .unwrap()
+            .0
+            .pad_to_align()
+            .size()
+            + 64;
+        let slot = Arc::new(ProviderSlot {
+            provider: Mutex::new(Some(provider)),
+            _payment: p.reserve(shell).unwrap(),
+        });
+        drop(slot.provider.lock().unwrap());
+        let factory_source = source.clone();
+        let pending = pending.clone();
+        let schema = expected.schema().clone();
+        let factory =
+            move |rows, checkpoint, working, task: &Arc<datafusion::execution::TaskContext>| {
+                let provider = slot.provider.lock().unwrap().take().unwrap();
+                let execution = factory_source.execution(task, working, checkpoint).unwrap();
+                let planned = provider
+                    .prepare_scan(None, std::num::NonZeroUsize::MIN)
+                    .unwrap()
+                    .plan(execution)
+                    .unwrap();
+                let stream = planned
+                    .probe_ready_stream(expected.clone(), rows, |original| {
+                        drop(original);
+                        pending.lock().unwrap().take().unwrap()
+                    })
+                    .unwrap();
+                Ok(stream.batches)
+            };
+        let funded = funded_task_table_blocking_batch_source(
+            schema,
+            64 * 1024 * 1024,
+            p.clone(),
+            source.reads(),
+            factory,
+        )
+        .unwrap();
+        let mut stream = funded.execute(actual.task_context.clone());
+        let error = actual.runtime.block_on(stream.next()).unwrap().unwrap_err();
+        let datafusion::error::DataFusionError::External(cause) = &error else {
+            panic!("original typed native first error was not preserved");
+        };
+        assert!(cause.downcast_ref::<ReadFailure>().unwrap().is_pending());
+        assert!(
+            stream_drop.load(Ordering::Acquire),
+            "real pending fixture stream dropped before error delivery"
+        );
+        assert!(actual.runtime.block_on(stream.next()).is_none());
+        drop(stream);
+        actual
+            .runtime
+            .block_on(funded.drain.close_and_wait())
+            .unwrap();
+        let fence = actual.runtime.block_on(source.finish()).unwrap();
+        assert_eq!((fence.metadata_delivered, fence.data_delivered), (0, 0));
+        drop(funded);
+        drop(schemas);
+        drop(source);
+        assert!(
+            actual.task_context.memory_pool().reserved() > 0,
+            "held original error retains its actual execution owner"
+        );
+        drop(error);
+        drop(p);
+        assert_eq!(actual.task_context.memory_pool().reserved(), 0);
+        done.store(true, Ordering::Release);
+        Err(AdapterFailure::new(
+            "icebergPendingRefusalComplete",
+            "mechanism-only",
+        ))
+    });
+    let query: QueryCallback =
+        Arc::new(|_, _, _| Err(AdapterFailure::new("unexpectedQuery", "probe")));
+    let fixture = fixture(1);
+    let (hosted, probe, admission) = start_ready(read, query);
+    let session = open_ready(&hosted, &fixture);
+    let job = hosted
+        .workbench
+        .submit_job(
+            ready_read::READ,
+            &FormatJobTarget::Session {
+                session_handle: session.clone(),
+            },
+            PrivateFormatPayload::new(b"{}".to_vec()).unwrap(),
+            HostedPlugin::policy(),
+        )
+        .unwrap();
+    let terminal = hosted.wait_terminal(&job);
+    assert_eq!(state(&terminal), JobState::Failed, "{terminal:?}");
+    assert_eq!(
+        failure_code(&terminal).as_deref(),
+        Some("icebergPendingRefusalComplete")
+    );
+    assert!(reached.load(Ordering::Acquire));
+    assert!(dropped.load(Ordering::Acquire));
+    let lease = probe.take_lease().unwrap();
+    let (sent, received) = std::sync::mpsc::sync_channel(1);
+    probe.after_next_release(move || sent.send(()).unwrap());
+    hosted
+        .workbench
+        .release_session_reference(&session, SessionReferenceKind::File)
+        .unwrap();
+    received.recv_timeout(Duration::from_secs(5)).unwrap();
+    drop(lease);
+    assert_eq!(fixture.descriptors(), 0);
+    assert_eq!(
+        admission
+            .retained_headroom(probe.policy().unwrap())
+            .unwrap(),
+        full(&probe)
+    );
+}
+
+#[test]
+fn submitted_cancel_after_first_real_native_batch_drains_producer_and_keeps_alias_payment_to_last_drop()
+ {
+    type Gate = Arc<(Mutex<bool>, std::sync::Condvar)>;
+    struct ReleaseGate(Gate);
+    impl Drop for ReleaseGate {
+        fn drop(&mut self) {
+            *self.0.0.lock().unwrap() = true;
+            self.0.1.notify_all();
+        }
+    }
+    let fixture = fixture(257);
+    let (entered, observed) = std::sync::mpsc::sync_channel(1);
+    let gate = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+    let release = gate.clone();
+    let reached = Arc::new(AtomicBool::new(false));
+    let done = reached.clone();
+    let account = Arc::new(Mutex::new(None));
+    let accounts = account.clone();
+    let read: ReadCallback = Arc::new(move |job, context, actual, held| {
+        *accounts.lock().unwrap() = job.local_execution.clone();
+        let p = QueryPlanningOwner::admit(actual.task_context, 32 * 1024 * 1024).unwrap();
+        let source = QuerySource::new(
+            held,
+            &actual,
+            actual.task_context,
+            &job,
+            context.clone(),
+            p.clone(),
+            read_limits(),
+        )
+        .unwrap();
+        let provider = PaidProvider::new(&source, &actual).unwrap();
+        let schemas = QuerySchemas::new(&source).unwrap();
+        let expected = schemas.expected(&provider, None).unwrap();
+        let funded = funded_ready_source(provider, expected, 64 * 1024 * 1024).unwrap();
+        let mut stream = funded.execute(actual.task_context.clone());
+        let first = actual.runtime.block_on(stream.next()).unwrap().unwrap();
+        assert!(first.num_rows() > 0);
+        let alias = first.column(0).to_data().buffers()[0].clone();
+        drop(first);
+        entered.send(()).unwrap();
+        let (lock, wake) = &*release;
+        let mut permitted = lock.lock().unwrap();
+        while !*permitted {
+            permitted = wake.wait(permitted).unwrap();
+        }
+        drop(permitted);
+        actual.runtime.block_on(context.cancelled());
+        assert!(
+            context.is_cancelled(),
+            "the actual Job signal, not the test gate, cancels reads"
+        );
+        drop(stream);
+        actual
+            .runtime
+            .block_on(funded.drain.close_and_wait())
+            .unwrap();
+        let error = actual.runtime.block_on(source.finish()).unwrap_err();
+        let RangeError::Source(cause) = &error else {
+            panic!("final fence lost original SDK cancellation cause: {error:?}");
+        };
+        assert_eq!(cause.adapter_failure().unwrap().code, "canceled");
+        drop(funded);
+        drop(schemas);
+        drop(source);
+        drop(error);
+        assert!(
+            actual.task_context.memory_pool().reserved() > 32 * 1024 * 1024,
+            "real buffer alias still holds original W after producer/source quiescence"
+        );
+        assert!(!alias.is_empty());
+        drop(alias);
+        drop(p);
+        assert_eq!(actual.task_context.memory_pool().reserved(), 0);
+        done.store(true, Ordering::Release);
+        Err(AdapterFailure::canceled())
+    });
+    let query: QueryCallback =
+        Arc::new(|_, _, _| Err(AdapterFailure::new("unexpectedQuery", "probe")));
+    let (hosted, probe, admission) = start_ready(read, query);
+    let _release_on_unwind = ReleaseGate(gate.clone());
+    let session = open_ready(&hosted, &fixture);
+    let job = hosted
+        .workbench
+        .submit_job(
+            ready_read::READ,
+            &FormatJobTarget::Session {
+                session_handle: session.clone(),
+            },
+            PrivateFormatPayload::new(b"{}".to_vec()).unwrap(),
+            HostedPlugin::policy(),
+        )
+        .unwrap();
+    observed.recv_timeout(Duration::from_secs(5)).unwrap();
+    hosted.workbench.cancel_job(&job).unwrap();
+    *gate.0.lock().unwrap() = true;
+    gate.1.notify_all();
+    let terminal = hosted.wait_terminal(&job);
+    assert_eq!(state(&terminal), JobState::Canceled, "{terminal:?}");
+    assert!(reached.load(Ordering::Acquire));
+    let usage = account.lock().unwrap().as_ref().unwrap().usage();
+    assert_eq!(
+        (usage.reserved, usage.registrations, usage.fault),
+        (0, 0, false)
+    );
+    let lease = probe.take_lease().unwrap();
+    let (sent, received) = std::sync::mpsc::sync_channel(1);
+    probe.after_next_release(move || sent.send(()).unwrap());
+    hosted
+        .workbench
+        .release_session_reference(&session, SessionReferenceKind::File)
+        .unwrap();
+    received.recv_timeout(Duration::from_secs(5)).unwrap();
+    drop(lease);
+    assert_eq!(fixture.descriptors(), 0);
+    assert_eq!(
+        admission
+            .retained_headroom(probe.policy().unwrap())
+            .unwrap(),
+        full(&probe)
+    );
+}

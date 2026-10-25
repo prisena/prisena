@@ -556,3 +556,6 @@ pub fn write_history_row_fixture(root: &Path, bytes: &[u8], rows: u64) -> std::i
     ]);
     std::fs::write(selected, serde_json::to_vec(&metadata)?)
 }
+
+/// Explicit genuine-Job read/binding harness only; never installed by create.
+pub mod ready_read;
