@@ -31,6 +31,7 @@ pub mod capture_probe;
 #[path = "declaration.generated.rs"]
 mod declaration;
 mod document;
+pub mod document_complete;
 pub mod local_reference;
 pub mod ocf_import;
 pub mod official_quote;
