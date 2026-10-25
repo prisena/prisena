@@ -1448,7 +1448,7 @@ fn ordinary_projected_null_empty_values_and_raw_alias_survive_final_source_fence
         &session,
         "SELECT region, id FROM data ORDER BY id",
     );
-    let (_, schema, batches) = decode_frame(&result.frame);
+    let (header, schema, batches) = decode_frame(&result.frame);
     assert_eq!(
         schema
             .fields()
@@ -1457,7 +1457,10 @@ fn ordinary_projected_null_empty_values_and_raw_alias_survive_final_source_fence
             .collect::<Vec<_>>(),
         vec![("region", &DataType::Utf8), ("id", &DataType::Int64)]
     );
-    assert_eq!(rows(&batches), 514);
+    // The original frozen Results window retains500 of514 executed rows.
+    assert_eq!(header["coverage"]["totalRows"], 514);
+    assert_eq!(header["coverage"]["retainedRows"], 500);
+    assert_eq!(rows(&batches), 500);
     let mut ordinal = 0usize;
     for batch in &batches {
         let values = batch
@@ -1482,7 +1485,7 @@ fn ordinary_projected_null_empty_values_and_raw_alias_survive_final_source_fence
             ordinal += 1;
         }
     }
-    assert_eq!(ordinal, 514);
+    assert_eq!(ordinal, 500);
     enabled.store(true, Ordering::Release);
     let count = hosted.claim_function_query(
         ready_read::QUERY,
