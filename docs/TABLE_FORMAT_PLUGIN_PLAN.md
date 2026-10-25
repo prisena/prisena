@@ -107,6 +107,43 @@ acceptance remain unfinished. Production rows stay disabled until those gates
 pass. Historical proof bodies and their original incomplete-quote results remain
 unchanged.
 
+### 2026-10-26 integration checkpoint — test-support source
+
+The parallel implementations now exercise both formats through the ordinary
+Host Query path. Production factories remain Delta metadata-only and Iceberg
+selected-JSON-only; these checks do not enable Rows or complete P4–P8.
+
+| Actual source | Focused result |
+| --- | --- |
+| `253bb6ba` | Delta native45 pass; later changes in this checkpoint only adjust test imports/oracles |
+| `dd688215` | Delta14 Host parents and14 exact fresh children pass; Iceberg native94 pass |
+| `a8d11b6e` | Iceberg9 ordinary/held Host tests and3 captured-Document Host tests pass; Delta, Iceberg and five-format Worker all-target strict Clippy pass |
+
+Delta's ordinary8192/automatic-partition configuration now passes six consecutive
+SQL Jobs, cancellation/recovery, a real empty physical file with false declared
+statistics, source-change refusal/new-Open recovery, and missing nullable fields
+from an older physical schema. Its checked input admits the actual original
+source under the official zero-copy Local/GlobalLimit nodes; copying/foreign
+children still refuse. See the
+[format-source record](research/delta-row-source-composition-20261025.md#2026-10-26-actual-combined-caller-results).
+
+Iceberg's actual projected514-row input retains the unchanged500-row Results
+window, with the exact ordered prefix and real COUNT(non-null)=384. Original
+value/offset/validity aliases retain their paid reader until the final alias is
+dropped inside the actual Job after its final source fence. The captured
+Document checks build/validate/encode before the existing publication transition;
+they do not yet implement production response transfer or retained projection
+funding. Failed Query Runs may retain real plan evidence; their tests fetch it
+once, verify zero result bytes/appropriate coverage, and acknowledge it.
+
+The first REDs remain under their original sources. The completed source/archive
+and cohort checks preserve both vendor inventories, manifests and pins. Full
+independent harnesses, stable-PR affected checks, production wiring and fresh
+paired/native acceptance remain separate. The next concurrent source packages
+are Delta genuine zero-Add tables, Iceberg canonical field-ID renames, and the
+shared owner-preserving Document response handoff. Build serialization only
+orders heavy compiler use; it does not serialize those implementations.
+
 | Stage | Deliverable | Completion gate | State |
 | --- | --- | --- | --- |
 | P0 | Scope decision, this plan and current-document routing | Facts, links, immutable ADR bodies, independent review, diff check | Merged [#693](https://github.com/prisena/prisena/pull/693) |

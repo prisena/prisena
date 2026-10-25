@@ -781,3 +781,26 @@ This correction still needs actual caller execution; the first RED is retained.
 The new NULL source uses the fixed caller cohort's arrow_buffer features=[];
 DataFusion's QueryMemoryPool is unrelated to Arrow's optional pool feature.
 No uncompiled temporary pool-Mutex request or new pool-feature gate is invented.
+
+## 2026-10-26 actual combined caller results
+
+The subsequent combined source executes the preceding source checkpoints:
+Delta native45 pass at `253bb6ba`, and all14 Host parents plus14 exact fresh
+children pass at `dd688215`. The ordinary8192/auto0 case preserves the actual
+central defaults and all six SQL Jobs. Genuine empty-file/false-statistics,
+sourceChanged after append and after restoring bytes, fresh-Open recovery,
+missing nullable five-scalar projections, COUNT and required-field refusal pass.
+The GlobalLimit addition preserves the same source/Scope/partition/schema and
+per-batch pointer/owner checks; no copying input or naked file-ID token is
+admitted. Failed Run evidence is claimed once and acknowledged rather than
+incorrectly requiring its absence; its result bytes remain zero.
+
+At `a8d11b6e`, Delta, Iceberg and the five-format Worker all-target strict Clippy
+pass. Iceberg native94 passed at `dd688215`; its nine real Host reader/ordinary
+Query cases and three captured-Document Host cases pass at `a8d11b6e`. These are
+combined source/account/behavior results, not native GUI acceptance or production
+activation. Delta's normal declaration/factory remains metadata-only; genuine
+zero-Add tables, broader files/recipes/DV/mapping/partition/evolution, production
+binding, full stable-PR checks and fresh native row acceptance remain required.
+Historical REDs and earlier source-only checkpoint statements keep their actual
+source identities.

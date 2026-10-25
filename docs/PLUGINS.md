@@ -904,8 +904,11 @@ substituted. Existing Fn3/legacy factories keep their interfaces. Native code
 may bind a Weak exact-task identity per execution, but must still validate
 Session/Job/source compatibility; neither task nor old scope enters a retained
 Session. New tests cover exact P/W and one-less refusal, real Arc forwarding and
-queued cleanup; this changed source still needs actual compiled/allocator and
-both selected Tokio artifact qualification before native adoption.
+queued cleanup. The unchanged SDK source passes 133 standalone units at
+`c387b85a` and 135 units in the actual five-format Worker graph at `a39b1b22`;
+the compiled Tokio units respectively exclude/include `parking_lot`. These are
+scoped execution-interface results. Full source/allocator/native qualification
+and each format’s complete P/W and row admission remain required.
 
 Funding validates only Weak runtime/pool/exact immutable-options identity.
 Different Session IDs sharing those resources are not distinguished; the
