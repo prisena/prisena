@@ -440,3 +440,293 @@ fn independent_allocator_peak_covers_nullable_boolean_integer_and_maximum_binary
     assert!(!outside_source.trace().is_empty());
     assert_eq!(expected.num_rows(), 3);
 }
+
+// Two real groups of seven rows force four copied batches per group at B=2.
+// Every group repeats nullable/empty/wide byte data; no footer statistic supplies
+// the independently known expected values or expanded payload total.
+fn nullable_variable_groups() -> (Source, RecordBatch) {
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("flag", DataType::Boolean, true),
+        Field::new("small", DataType::Int32, true),
+        Field::new("large", DataType::Int64, true),
+        Field::new("text", DataType::Utf8, true),
+        Field::new("bytes", DataType::Binary, true),
+    ]));
+    let wide_text = "☃".repeat(21_845);
+    let wide_binary = vec![0xa5; 65_536];
+    let text = |at: usize| match at % 7 {
+        0 | 5 => Some(""),
+        1 | 4 => None,
+        2 => Some(wide_text.as_str()),
+        3 => Some("mid"),
+        _ => Some("尾"),
+    };
+    let binary = |at: usize| match at % 7 {
+        0 | 5 => Some(&b""[..]),
+        1 | 4 => None,
+        2 => Some(wide_binary.as_slice()),
+        3 => Some(&b"\0\x7f\xff"[..]),
+        _ => Some(&b"\xff"[..]),
+    };
+    let expected = RecordBatch::try_new(
+        schema.clone(),
+        vec![
+            Arc::new(BooleanArray::from_iter(
+                (0..14).map(|at| (!matches!(at % 7, 1 | 4)).then_some(at % 2 == 0)),
+            )),
+            Arc::new(Int32Array::from_iter(
+                (0..14).map(|at| (!matches!(at % 7, 1 | 4)).then_some(i32::MAX - at)),
+            )),
+            Arc::new(Int64Array::from_iter((0..14).map(|at| {
+                (!matches!(at % 7, 1 | 4)).then_some(i64::MIN + i64::from(at))
+            }))),
+            Arc::new(StringArray::from_iter((0..14).map(text))),
+            Arc::new(BinaryArray::from_iter((0..14).map(binary))),
+        ],
+    )
+    .unwrap();
+    let mut bytes = Vec::new();
+    let properties = WriterProperties::builder()
+        .set_writer_version(WriterVersion::PARQUET_1_0)
+        .set_dictionary_enabled(true)
+        .set_statistics_enabled(EnabledStatistics::None)
+        .set_max_row_group_row_count(Some(7))
+        .build();
+    let mut writer = ArrowWriter::try_new(&mut bytes, schema, Some(properties)).unwrap();
+    writer.write(&expected).unwrap();
+    writer.close().unwrap();
+    (Source::whole(bytes.into()), expected)
+}
+
+#[test]
+fn nullable_variable_width_outputs_share_aggregate_e_across_eight_batches_and_two_real_groups() {
+    let (source, expected) = nullable_variable_groups();
+    let expected_expanded = expected
+        .column(3)
+        .as_any()
+        .downcast_ref::<StringArray>()
+        .unwrap()
+        .iter()
+        .flatten()
+        .map(str::len)
+        .sum::<usize>()
+        + expected
+            .column(4)
+            .as_any()
+            .downcast_ref::<BinaryArray>()
+            .unwrap()
+            .iter()
+            .flatten()
+            .map(<[u8]>::len)
+            .sum::<usize>();
+    assert_eq!(expected_expanded, 262_162);
+    let mut control = Control::default();
+    let (range, dropped) = prepared(source, RangeLimits::bounded_columns(), &mut control);
+    assert_eq!(range.inner.metadata.num_row_groups(), 2);
+    assert!(
+        range
+            .inner
+            .metadata
+            .row_groups()
+            .iter()
+            .all(|group| group.num_rows() == 7)
+    );
+    let mut reader = range
+        .reader_flat_owned(&[0, 1, 2, 3, 4], 2, control.clone())
+        .unwrap();
+    let caller = control
+        .reserve((8 * size_of::<RangePhysicalBatch<Source, Permit, Permit, SourceOwner>>()) as u64)
+        .unwrap();
+    let mut retained = Vec::with_capacity(8);
+    let mut row = 0;
+    for item in reader.by_ref() {
+        let item = item.unwrap();
+        assert_eq!(item.first_physical_row(), row as u64);
+        let batch = item.batch();
+        for column in 0..5 {
+            assert_eq!(
+                batch.column(column).to_data(),
+                expected
+                    .column(column)
+                    .slice(row, batch.num_rows())
+                    .to_data()
+            );
+        }
+        row += batch.num_rows();
+        retained.push(item);
+    }
+    assert_eq!(row, 14);
+    assert_eq!(retained.len(), 8);
+    assert!(reader.is_complete());
+    assert_eq!(
+        reader.stats().expanded_binary_bytes,
+        expected_expanded as u64
+    );
+    assert!(
+        reader.stats().peak_working_bytes_upper_bound
+            <= PhysicalLimits::default().max_working_bytes
+    );
+    // A middle batch retains an actual wide payload; the whole group debit
+    // survives all other batches and the original reader/prepared owner.
+    let (batch, position, lease) = retained.swap_remove(1).into_parts();
+    assert_eq!(position, 2);
+    let binary = batch
+        .column(4)
+        .as_any()
+        .downcast_ref::<BinaryArray>()
+        .unwrap();
+    let alias = binary.values().clone();
+    assert_eq!(alias.len(), 65_539);
+    drop(batch);
+    drop(retained);
+    drop(caller);
+    drop(reader);
+    drop(range);
+    assert!(!dropped.load(Ordering::Acquire));
+    assert!(control.held() > 0);
+    drop((alias, lease));
+    assert!(dropped.load(Ordering::Acquire));
+    assert_eq!(control.held(), 0);
+}
+
+// Allocation-component diagnostic over pre-existing bounded Arrow fixtures.
+// This independently counts the published no-pool59.3 constructor requests;
+// it does not call group_copy_bytes or include scan/decoder/schema envelopes.
+fn independent_copy_only_bytes(inputs: &[RecordBatch]) -> usize {
+    use std::alloc::Layout;
+    use std::mem::size_of_val;
+    use std::sync::atomic::AtomicUsize;
+    let arc = |body: Layout| {
+        Layout::new::<[AtomicUsize; 2]>()
+            .extend(body)
+            .unwrap()
+            .0
+            .pad_to_align()
+            .size()
+    };
+    // arrow-buffer59.3 bytes.rs: pointer +len +Deallocation(3words).
+    // alloc/mod.rs::test_size_of_deallocation independently fixes that enum.
+    // This diagnostic deliberately expects the selected no-pool cohort.
+    let buffer_header = arc(Layout::new::<[usize; 5]>());
+    let public_buffer_size = size_of_val(
+        inputs[0]
+            .column(2)
+            .as_any()
+            .downcast_ref::<Int64Array>()
+            .unwrap()
+            .values()
+            .inner(),
+    );
+    let rounded_bitmap = |rows: usize| rows.div_ceil(8).div_ceil(64) * 64;
+    let mut bytes = 0usize;
+    for batch in inputs {
+        bytes += batch.num_columns() * size_of::<arrow_array::ArrayRef>();
+        for column in batch.columns() {
+            let nullable = column.null_count() != 0;
+            if nullable {
+                bytes += rounded_bitmap(column.len());
+            }
+            let (body, data_buffers, payload, reset) = match column.data_type() {
+                DataType::Boolean => (
+                    Layout::new::<BooleanArray>(),
+                    1,
+                    rounded_bitmap(column.len()),
+                    0,
+                ),
+                DataType::Int32 => (
+                    Layout::new::<Int32Array>(),
+                    1,
+                    column.len() * size_of::<i32>(),
+                    0,
+                ),
+                DataType::Int64 => (
+                    Layout::new::<Int64Array>(),
+                    1,
+                    column.len() * size_of::<i64>(),
+                    0,
+                ),
+                DataType::Utf8 => {
+                    let array = column.as_any().downcast_ref::<StringArray>().unwrap();
+                    (
+                        Layout::new::<StringArray>(),
+                        2,
+                        (array.len() + 1) * size_of::<i32>()
+                            + array.iter().flatten().map(str::len).sum::<usize>(),
+                        4 * size_of::<i32>(),
+                    )
+                }
+                DataType::Binary => {
+                    let array = column.as_any().downcast_ref::<BinaryArray>().unwrap();
+                    (
+                        Layout::new::<BinaryArray>(),
+                        2,
+                        (array.len() + 1) * size_of::<i32>()
+                            + array.iter().flatten().map(<[u8]>::len).sum::<usize>(),
+                        4 * size_of::<i32>(),
+                    )
+                }
+                _ => panic!("only the independently constructed five scalar kinds"),
+            };
+            // All transient ArrayData buffer Vecs use the published std
+            // minimum four slots. Count them per constructor, including the
+            // byte-builder offset reset; no unknown allocator margin is added.
+            bytes += arc(body)
+                + (data_buffers + usize::from(nullable)) * buffer_header
+                + payload
+                + 4 * public_buffer_size
+                + reset;
+        }
+    }
+    bytes
+}
+
+#[test]
+fn isolated_copy_batch_requests_fit_independent_copy_only_components_without_decoder_slack() {
+    let (_, expected) = nullable_variable_groups();
+    let mut inputs = Vec::with_capacity(8);
+    for group in 0..2 {
+        let mut row = group * 7;
+        let end = row + 7;
+        while row < end {
+            let rows = (end - row).min(2);
+            inputs.push(expected.slice(row, rows));
+            row += rows;
+        }
+    }
+    assert_eq!(inputs.len(), 8);
+    let copy_only = independent_copy_only_bytes(&inputs);
+    // Input schema/arrays and caller containers are pre-existing and stay
+    // alive beyond the epoch. The allowance contains copies only: no S+A,
+    // original source, metadata preparation, decoder or generic group quote.
+    let mut outputs = Vec::with_capacity(inputs.len());
+    let mut control = Control::default();
+    assert_eq!(control.held(), 0);
+    let permit = control.reserve(copy_only as u64).unwrap();
+    let ((), allocations) = crate::adversarial::count_allocations(|| {
+        for input in &inputs {
+            outputs.push(crate::physical::flat_owned::copy_batch(input, &mut control).unwrap());
+        }
+        assert_eq!(outputs.len(), 8);
+        outputs.clear();
+    });
+    assert!(allocations.calls > 0);
+    assert!(
+        allocations.peak_requested_bytes <= copy_only,
+        "copy-only constructor allocation {allocations:?}; independent components {copy_only}; expected no-pool59.3 cohort"
+    );
+    assert_eq!(allocations.live_requested_bytes, 0, "{allocations:?}");
+    assert_eq!(
+        allocations.unmatched_deallocation_bytes, 0,
+        "{allocations:?}"
+    );
+    // Semantic checks keep the same original allowance while running outside
+    // the allocation epoch; no unreserved second constructor is introduced.
+    // Semantic checks are outside the allocation epoch and are not assigned
+    // to the copy component. Reconstruct once through the actual copier.
+    for input in &inputs {
+        let output = crate::physical::flat_owned::copy_batch(input, &mut control).unwrap();
+        assert_eq!(output, *input);
+    }
+    drop(permit);
+    assert_eq!(control.held(), 0);
+}
