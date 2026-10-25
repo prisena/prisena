@@ -434,3 +434,19 @@ new pure filters-off getter; a foreign/reentrant/unavailable dispatch refuses.
 Its original Session/Job/P/C path, source identity and all payment terms remain
 mandatory. The two-Job same-process regression is source-only pending actual
 execution. It is no full P/W, allocator, native smoke or production row grant.
+
+
+## Source-owned batch input policy
+
+The read-context interface now has an explicit DeltaInputBatchPolicy. Existing
+contexts keep AllowRebatching. A checked custom source may require original
+batch receipts beneath DeltaScanExec: SinglePartition plus the ordinary
+partitioning-benefit rule and no source repartition prevent a generic copying
+coalescer from replacing those private receipts before format transformation.
+The caller still validates its actual child/source/Task identities and tokens;
+the policy alone grants no source, memory or row authority. Default query batch
+and target-partition settings remain unchanged, and generic query repartition
+may run above the format handoff. The row source composition record owns the
+actual default-query first RED and later fixed-source verification. This new
+source is not a passing cohort or production Rows claim; inventory/exact patch,
+independent source/cohort/harness and actual caller checks remain required.

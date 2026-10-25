@@ -9,8 +9,8 @@
 +mod read_context;
  mod table_provider;
 +pub use read_context::{
-+    DeltaBatchProjectionPayment, DeltaFileSource, DeltaFileSourceRequest, DeltaMetadataActivity,
-+    DeltaReadContext,
++    DeltaBatchProjectionPayment, DeltaFileSource, DeltaFileSourceRequest, DeltaInputBatchPolicy,
++    DeltaMetadataActivity, DeltaReadContext,
 +};
  pub(crate) mod utils;
  
@@ -2689,7 +2689,7 @@
 +}
 --- a/src/delta_datafusion/read_context.rs
 +++ b/src/delta_datafusion/read_context.rs
-@@ -0,0 +1,418 @@
+@@ -0,0 +1,436 @@
 +//! Caller-owned checked read implementations for the Delta provider.
 +//! This seam is not itself a parser, budget, source authority or executor.
 +use crate::kernel::DeletionVectorDescriptor;
@@ -2787,6 +2787,19 @@
 +    ) -> Result<Vec<arrow::record_batch::RecordBatch>>;
 +}
 +
++/// Physical input batching required by a checked format source. This is a
++/// plan-shape constraint only: it authenticates no source, value or payment.
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub enum DeltaInputBatchPolicy {
++    /// Preserve the ordinary provider/optimizer behavior.
++    AllowRebatching,
++    /// The format transform consumes original source-owned batch receipts.
++    /// Rebatching may run above DeltaScanExec after that format handoff, but
++    /// must not copy/merge its private physical input first. The context still
++    /// validates actual child/source/Task identities and every batch token.
++    PreserveOriginalBatches,
++}
++
 +/// One operation's non-serializable source, memory and cooperative lifetime.
 +///
 +/// Methods receive the actual frozen Session for each scan. Implementations
@@ -2804,6 +2817,11 @@
 +pub trait DeltaReadContext: Debug + Send + Sync + 'static {
 +    /// Check cancellation, deadline and source revocation before a handoff.
 +    fn checkpoint(&self) -> Result<()>;
++    /// Constrain only this format node's input. Existing contexts retain the
++    /// ordinary topology; this is not caller source/row admission or a budget.
++    fn input_batch_policy(&self) -> DeltaInputBatchPolicy {
++        DeltaInputBatchPolicy::AllowRebatching
++    }
 +    /// Optional owner for the actual metadata replay closure. Existing callers
 +    /// retain their behavior. Reconciled typed seeds require Some and never
 +    /// queue work if registration fails. Implementations prepay any Box first.
@@ -3512,7 +3530,27 @@
  }
  
  impl DisplayAs for DeltaScanExec {
-@@ -184,6 +187,7 @@
+@@ -168,6 +171,19 @@
+ }
+ 
+ impl DeltaScanExec {
++    /// Borrow the exact physical input used by this node, without cloning an
++    /// Arc or children Vec. Inspection alone authenticates no source/receipt.
++    pub fn input(&self) -> &Arc<dyn ExecutionPlan> {
++        &self.input
++    }
++    fn preserves_original_batches(&self) -> bool {
++        self.read_context.as_ref().is_some_and(|context| {
++            matches!(
++                context.input_batch_policy(),
++                crate::delta_datafusion::DeltaInputBatchPolicy::PreserveOriginalBatches
++            )
++        })
++    }
+     pub(super) fn new(
+         scan_plan: Arc<KernelScanPlan>,
+         input: Arc<dyn ExecutionPlan>,
+@@ -184,6 +200,7 @@
              .then(|| scan_plan.contract.file_id_field.name().to_owned());
          let properties = plan_properties(&scan_plan, &input);
          Self {
@@ -3520,7 +3558,7 @@
              scan_plan,
              input,
              transforms,
-@@ -198,6 +202,11 @@
+@@ -198,6 +215,11 @@
          }
      }
  
@@ -3532,7 +3570,7 @@
      /// Read only the files that `pruner` keeps. The scan then executes its input when it is
      /// first polled, so that predicates set until then can skip files.
      pub(super) fn with_file_pruner(mut self, pruner: Option<Arc<RuntimeScanFilePruner>>) -> Self {
-@@ -219,6 +228,128 @@
+@@ -219,6 +241,128 @@
              input,
              ..Self::clone(self)
          }
@@ -3661,7 +3699,7 @@
      }
  
      fn has_deletion_vectors(&self) -> bool {
-@@ -275,6 +406,17 @@
+@@ -275,6 +419,17 @@
                      visit(input, expected, sources, file_filter_id, observed)?;
                  }
                  return Ok(());
@@ -3679,7 +3717,7 @@
              }
              let Some(source_exec) = plan.downcast_ref::<DataSourceExec>() else {
                  return plan_err!("DV child contains unsupported node {}", plan.name());
-@@ -402,7 +544,8 @@
+@@ -402,7 +557,8 @@
          }
  
          stats.column_statistics = new_stats;
@@ -3689,7 +3727,25 @@
              // Child statistics describe physical Parquet rows. This node reports conservative
              // bounds unless the DV index contains numRecords.
              stats = stats.to_inexact();
-@@ -486,6 +629,13 @@
+@@ -458,11 +614,14 @@
+     }
+ 
+     fn input_distribution_requirements(&self) -> InputDistributionRequirements {
+-        if self.scan_plan.contract.retained_row_index_field().is_some()
++        if self.preserves_original_batches()
++            || self.scan_plan.contract.retained_row_index_field().is_some()
+             || self.has_deletion_vectors()
+         {
+-            // DeltaScanExec requires one stream to preserve physical row order for retained row
+-            // indexes. DV scans also use one stream.
++            // Original source receipt buffers must reach the format transform
++            // without an intervening copying/merging repartition. The default
++            // benefits_from_input_partitioning derives false from SinglePartition.
++            // Retained row indexes and DV scans keep their existing constraint.
+             InputDistributionRequirements::new(vec![Distribution::SinglePartition])
+         } else {
+             InputDistributionRequirements::new(vec![Distribution::UnspecifiedDistribution])
+@@ -486,6 +645,13 @@
          if self.has_deletion_vectors() {
              self.validate_dv_child_topology(&input)?;
          }
@@ -3703,7 +3759,21 @@
          match options.children_properties {
              ChildrenPropertiesMode::Keep => {
                  Ok(Arc::new(self.with_new_input_same_properties(input)))
-@@ -517,6 +667,9 @@
+@@ -509,14 +675,20 @@
+         target_partitions: usize,
+         config: &ConfigOptions,
+     ) -> Result<Option<Arc<dyn ExecutionPlan>>> {
+-        if self.scan_plan.contract.retained_row_index_field().is_some()
++        if self.preserves_original_batches()
++            || self.scan_plan.contract.retained_row_index_field().is_some()
+             || self.has_deletion_vectors()
+         {
+-            // A DeltaScanStream stores row ordinals for one execution partition.
+-            // DataFusion can split a file across streams after repartitioning.
++            // A checked source receipt is not recreated by file splitting or
++            // rebatching. Generic query repartition may occur above this format
++            // node after its original ownership-preserving transformation.
++            // Retained row ordinal and DV callers keep their existing behavior.
              return Ok(None);
          }
  
@@ -3713,7 +3783,7 @@
          if let Some(input) = self.input.repartitioned(target_partitions, config)? {
              Ok(Some(Arc::new(self.with_new_input(input))))
          } else {
-@@ -529,6 +682,14 @@
+@@ -529,6 +701,14 @@
          partition: usize,
          context: Arc<TaskContext>,
      ) -> Result<SendableRecordBatchStream> {
@@ -3728,7 +3798,7 @@
          // Normal planning enforces this through EnforceDistribution. Keep this check for
          // callers that build DeltaScanExec directly or replace its child plan.
          let retains_row_index = self.scan_plan.contract.retained_row_index_field().is_some();
-@@ -565,6 +726,8 @@
+@@ -565,6 +745,8 @@
          };
  
          Ok(Box::pin(DeltaScanStream {
@@ -3737,7 +3807,7 @@
              scan_plan: Arc::clone(&self.scan_plan),
              kernel_type: Arc::clone(self.scan_plan.scan.logical_schema()).into(),
              input,
-@@ -611,6 +774,7 @@
+@@ -611,6 +793,7 @@
          if self.has_deletion_vectors() {
              return None;
          }
@@ -3745,7 +3815,7 @@
          let new_input = self.input.with_fetch(limit)?;
          Some(Arc::new(self.with_new_input_same_properties(new_input)))
      }
-@@ -744,10 +908,31 @@
+@@ -744,10 +927,31 @@
      pending: VecDeque<RecordBatch>,
      /// Cached schema adapter for efficient batch adaptation across batches
      schema_adapter: super::SchemaAdapter,
@@ -3777,7 +3847,7 @@
          // Clone the metric so the timer guard does not immutably borrow `self`,
          // which would conflict with the `&mut self` calls below.
          let elapsed = self.baseline_metrics.elapsed_compute().clone();
-@@ -905,6 +1090,9 @@
+@@ -905,6 +1109,9 @@
      type Item = Result<RecordBatch>;
  
      fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
@@ -3787,7 +3857,7 @@
          if let Some(batch) = self.pending.pop_front() {
              return self
                  .baseline_metrics
-@@ -1049,6 +1237,13 @@
+@@ -1049,6 +1256,13 @@
      runs.push((file_id, batch.slice(start, batch.num_rows() - start)));
  
      Ok(runs)
@@ -3801,7 +3871,7 @@
  }
  
  #[cfg(test)]
-@@ -2907,6 +3102,8 @@
+@@ -2907,6 +3121,8 @@
              )
          });
          DeltaScanStream {

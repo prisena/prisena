@@ -95,6 +95,19 @@ pub trait DeltaBatchProjectionPayment: Debug + Send + 'static {
     ) -> Result<Vec<arrow::record_batch::RecordBatch>>;
 }
 
+/// Physical input batching required by a checked format source. This is a
+/// plan-shape constraint only: it authenticates no source, value or payment.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DeltaInputBatchPolicy {
+    /// Preserve the ordinary provider/optimizer behavior.
+    AllowRebatching,
+    /// The format transform consumes original source-owned batch receipts.
+    /// Rebatching may run above DeltaScanExec after that format handoff, but
+    /// must not copy/merge its private physical input first. The context still
+    /// validates actual child/source/Task identities and every batch token.
+    PreserveOriginalBatches,
+}
+
 /// One operation's non-serializable source, memory and cooperative lifetime.
 ///
 /// Methods receive the actual frozen Session for each scan. Implementations
@@ -112,6 +125,11 @@ pub trait DeltaBatchProjectionPayment: Debug + Send + 'static {
 pub trait DeltaReadContext: Debug + Send + Sync + 'static {
     /// Check cancellation, deadline and source revocation before a handoff.
     fn checkpoint(&self) -> Result<()>;
+    /// Constrain only this format node's input. Existing contexts retain the
+    /// ordinary topology; this is not caller source/row admission or a budget.
+    fn input_batch_policy(&self) -> DeltaInputBatchPolicy {
+        DeltaInputBatchPolicy::AllowRebatching
+    }
     /// Optional owner for the actual metadata replay closure. Existing callers
     /// retain their behavior. Reconciled typed seeds require Some and never
     /// queue work if registration fails. Implementations prepay any Box first.

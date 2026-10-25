@@ -651,3 +651,43 @@ into this author branch. Final combined compilation/Host/strict checks must
 bind both actual sources. The added default child makes the full Delta Host
 group ten parent summaries plus ten exact one-test children when the existing
 nine cases are included; no previous expected count is silently lowered.
+
+
+## Default rebatching first RED and source-local input contract
+
+The actual default8192/auto case advances beyond the old joint-working limit,
+but its first ordered window is RED: `projected input has no original held
+execution token`. Its exact planned shape is GlobalLimit ->
+SortPreservingMerge -> partitioned TopK Sort -> DeltaScanExec ->
+RoundRobinBatch(12) -> original one-partition DataSourceExec. DF55.1
+RepartitionExec enables LimitedBatchCoalescer for bounded/non-preserve-order
+input even without a separate CoalesceBatchesExec. The primitive/dictionary
+coalescer can copy multiple original256-row batches, replacing their Buffer
+identities and releasing the original Weak owners. Equal compact file IDs are
+not a new original batch receipt. This real RED retains its source/logs.
+
+The new explicit DeltaInputBatchPolicy is a physical format-input constraint,
+not authority or an allocation token. Existing contexts default to ordinary
+rebatching. This native receipt-bearing source requires original batches:
+DeltaScanExec requests SinglePartition beneath its format transform, the
+unchanged default ExecutionPlan derives benefits_from_input_partitioning=false,
+and native source repartition attempts return None. Global default8192/auto
+settings stay untouched. The normal optimizer may repartition the already-paid
+format output above DeltaScanExec, where ordinary SQL/framework ownership
+applies. No DataFusion source, descriptor or query setting is patched.
+
+The native caller also validates the actual physical input at rebuild and before
+execution: only the original DataSourceExec/FileScanConfig with this same
+CheckedFileSource Scope is accepted, optionally under the official batch-slicing
+LocalLimit. It checks one input partition and unchanged schema. Unknown copying
+operators or foreign source instances refuse before child work. The original
+per-batch pointer/owner/row token checks remain intact; no naked file-ID fallback,
+new pool, fabricated receipt or inferred source grant is introduced.
+
+Existing actual Preview/SQL Host source now retains the exact executed Delta
+plan Arc through its successful join/final fence. It checks the explicit input
+requirement, false partitioning benefit and refusal to repartition, then attempts
+a foreign RR child of that same genuine source via replace_children. The native
+rebuild must reject it. All value/alias/payment/account/FD assertions remain;
+no extra parent/child count is added. This source is uncompiled until the next
+combined actual run; default parallelism success is not inferred from the fix.

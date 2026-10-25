@@ -12,15 +12,16 @@ use deltalake_core::datafusion::{
         physical_plan::{
             FileOpenFuture, FileOpener, FileScanConfig, FileSource, ParquetFileReaderFactory,
         },
+        source::DataSourceExec,
         table_schema::TableSchema,
     },
     execution::{TaskContext, object_store::ObjectStoreUrl},
     physical_expr::PhysicalExpr,
-    physical_plan::metrics::ExecutionPlanMetricsSet,
+    physical_plan::{ExecutionPlan, limit::LocalLimitExec, metrics::ExecutionPlanMetricsSet},
 };
 use deltalake_core::delta_datafusion::{
-    DeltaFileSource, DeltaFileSourceRequest, DeltaMetadataActivity, DeltaReadContext,
-    DeltaScanExec, native_layout,
+    DeltaFileSource, DeltaFileSourceRequest, DeltaInputBatchPolicy, DeltaMetadataActivity,
+    DeltaReadContext, DeltaScanExec, native_layout,
 };
 use deltalake_core::kernel::DeletionVectorDescriptor;
 use deltalake_core::parquet::file::metadata::ParquetMetaData;
@@ -822,6 +823,28 @@ impl std::error::Error for MetadataFailure {
     }
 }
 impl Scope {
+    fn original_physical_input(&self, input: &Arc<dyn ExecutionPlan>) -> Result<()> {
+        let mut child = input;
+        // The official custom-source path may add a LocalLimit. It only
+        // slices original arrays/buffers; it never concatenates or copies.
+        // Every accepted concrete node owns an immutable finite child chain.
+        while let Some(limit) = child.downcast_ref::<LocalLimitExec>() {
+            child = limit.input();
+        }
+        let source = child
+            .downcast_ref::<DataSourceExec>()
+            .and_then(|exec| exec.data_source().downcast_ref::<FileScanConfig>())
+            .and_then(|config| config.file_source.downcast_ref::<CheckedFileSource>())
+            .ok_or_else(|| {
+                self.error("Delta transform requires its actual original checked file source")
+            })?;
+        if !std::ptr::eq(source.scope.as_ref(), self)
+            || input.properties().partitioning.partition_count() != 1
+        {
+            return Err(self.error("Delta physical source Scope/partition changed"));
+        }
+        Ok(())
+    }
     fn prepay_metadata_scan(&self) -> Result<()> {
         self.checkpoint()?;
         let parts = self.input.layout;
@@ -951,6 +974,9 @@ impl TableProvider for CheckedProvider {
     }
 }
 impl DeltaReadContext for Scope {
+    fn input_batch_policy(&self) -> DeltaInputBatchPolicy {
+        DeltaInputBatchPolicy::PreserveOriginalBatches
+    }
     fn checkpoint(&self) -> Result<()> {
         if let Some(error) = self.first_error.get() {
             return Err(DataFusionError::Shared(error.clone()));
@@ -1002,6 +1028,10 @@ impl DeltaReadContext for Scope {
         recompute: bool,
     ) -> Result<()> {
         self.checkpoint()?;
+        self.original_physical_input(input)?;
+        if input.schema() != plan.input().schema() {
+            return Err(self.error("Delta physical source schema changed"));
+        }
         // This quote uses the same private input admitted before original C.
         // Ordinary metadata work installs its captured dispatcher (including
         // NoSubscriber); its ever flag is not a new constructor precondition.
@@ -1036,6 +1066,7 @@ impl DeltaReadContext for Scope {
     }
     fn before_execution(&self, plan: &DeltaScanExec, actual: &Arc<TaskContext>) -> Result<()> {
         self.bind_execution_task(actual)?;
+        self.original_physical_input(plan.input())?;
         // Before child work, pay this exact Delta stream, its actual ID String,
         // both real schema factories and all six baseline metric owners/slots.
         // The ordinal is this scope's serialized actual admission count.

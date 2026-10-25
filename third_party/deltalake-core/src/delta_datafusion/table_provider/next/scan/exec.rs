@@ -171,6 +171,19 @@ fn plan_properties(
 }
 
 impl DeltaScanExec {
+    /// Borrow the exact physical input used by this node, without cloning an
+    /// Arc or children Vec. Inspection alone authenticates no source/receipt.
+    pub fn input(&self) -> &Arc<dyn ExecutionPlan> {
+        &self.input
+    }
+    fn preserves_original_batches(&self) -> bool {
+        self.read_context.as_ref().is_some_and(|context| {
+            matches!(
+                context.input_batch_policy(),
+                crate::delta_datafusion::DeltaInputBatchPolicy::PreserveOriginalBatches
+            )
+        })
+    }
     pub(super) fn new(
         scan_plan: Arc<KernelScanPlan>,
         input: Arc<dyn ExecutionPlan>,
@@ -601,11 +614,14 @@ impl ExecutionPlan for DeltaScanExec {
     }
 
     fn input_distribution_requirements(&self) -> InputDistributionRequirements {
-        if self.scan_plan.contract.retained_row_index_field().is_some()
+        if self.preserves_original_batches()
+            || self.scan_plan.contract.retained_row_index_field().is_some()
             || self.has_deletion_vectors()
         {
-            // DeltaScanExec requires one stream to preserve physical row order for retained row
-            // indexes. DV scans also use one stream.
+            // Original source receipt buffers must reach the format transform
+            // without an intervening copying/merging repartition. The default
+            // benefits_from_input_partitioning derives false from SinglePartition.
+            // Retained row indexes and DV scans keep their existing constraint.
             InputDistributionRequirements::new(vec![Distribution::SinglePartition])
         } else {
             InputDistributionRequirements::new(vec![Distribution::UnspecifiedDistribution])
@@ -659,11 +675,14 @@ impl ExecutionPlan for DeltaScanExec {
         target_partitions: usize,
         config: &ConfigOptions,
     ) -> Result<Option<Arc<dyn ExecutionPlan>>> {
-        if self.scan_plan.contract.retained_row_index_field().is_some()
+        if self.preserves_original_batches()
+            || self.scan_plan.contract.retained_row_index_field().is_some()
             || self.has_deletion_vectors()
         {
-            // A DeltaScanStream stores row ordinals for one execution partition.
-            // DataFusion can split a file across streams after repartitioning.
+            // A checked source receipt is not recreated by file splitting or
+            // rebatching. Generic query repartition may occur above this format
+            // node after its original ownership-preserving transformation.
+            // Retained row ordinal and DV callers keep their existing behavior.
             return Ok(None);
         }
 

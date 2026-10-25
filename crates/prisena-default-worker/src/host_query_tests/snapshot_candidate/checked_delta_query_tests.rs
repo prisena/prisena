@@ -13,6 +13,20 @@ enum QueryConstructor {
     Legacy,
     CurrentNoSubscriber,
 }
+// Caller-paid inspection of the exact planned Arc, never a rebuilt metrics
+// surrogate. Used after real execution/final fence for the negative topology.
+fn original_delta_node(
+    plan: &Arc<dyn datafusion::physical_plan::ExecutionPlan>,
+) -> Option<Arc<dyn datafusion::physical_plan::ExecutionPlan>> {
+    if plan
+        .downcast_ref::<deltalake_core::delta_datafusion::DeltaScanExec>()
+        .is_some()
+    {
+        return Some(plan.clone());
+    }
+    plan.children().into_iter().find_map(original_delta_node)
+}
+
 impl JoinedInputAdapter {
     fn run_checked_query(
         &self,
@@ -77,6 +91,7 @@ impl JoinedInputAdapter {
             .runtime
             .block_on(preview.create_physical_plan())
             .unwrap();
+        let original_scan = original_delta_node(&plan).expect("actual official Delta node");
         let batches = actual
             .runtime
             .block_on(datafusion::physical_plan::collect(
@@ -157,6 +172,51 @@ impl JoinedInputAdapter {
         let fence = actual.runtime.block_on(query.finish()).unwrap();
         assert!(fence.metadata_delivered > 0);
         assert!(fence.data_delivered > 2 * 65536);
+        {
+            use datafusion::physical_expr::{Distribution, Partitioning};
+            use datafusion::physical_plan::{
+                ChildrenPropertiesMode, ExecutionPlan, ReplaceChildrenOptions,
+                repartition::RepartitionExec,
+            };
+            let native = original_scan
+                .downcast_ref::<deltalake_core::delta_datafusion::DeltaScanExec>()
+                .unwrap();
+            assert!(matches!(
+                native
+                    .input_distribution_requirements()
+                    .into_per_child()
+                    .as_slice(),
+                [Distribution::SinglePartition]
+            ));
+            assert_eq!(native.benefits_from_input_partitioning(), vec![false]);
+            assert!(
+                native
+                    .repartitioned(2, actual.task_context.session_config().options())
+                    .unwrap()
+                    .is_none()
+            );
+            // An independently constructed copying/merging child has no source
+            // receipt authority, even though it reuses the real same-source
+            // original input. Rebuild must reject before child execution.
+            let foreign: Arc<dyn ExecutionPlan> = Arc::new(
+                RepartitionExec::try_new(native.input().clone(), Partitioning::RoundRobinBatch(2))
+                    .unwrap(),
+            );
+            let error = original_scan
+                .clone()
+                .replace_children(
+                    vec![foreign],
+                    ReplaceChildrenOptions::new(ChildrenPropertiesMode::Recompute),
+                )
+                .unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains("actual original checked file source"),
+                "{error}"
+            );
+        }
+        drop(original_scan);
         drop(query);
         drop(p);
         drop(held);
