@@ -514,7 +514,7 @@ fn row_capture_freezes_real_live_data_members_without_reading_bodies_or_opening_
     });
     assert_eq!(
         runtime.progress().metadata_source_read_bytes,
-        metadata_bytes.into_iter().sum(),
+        metadata_bytes.into_iter().sum::<u64>(),
         "only metadata bodies were captured; data files were observed/held"
     );
     let (released, received) = std::sync::mpsc::sync_channel(1);
