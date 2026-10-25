@@ -602,10 +602,10 @@ impl FileSource for CheckedFileSource {
         &self.schema
     }
     fn with_batch_size(&self, batch_size: usize) -> Arc<dyn FileSource> {
-        if batch_size == self.batch_size {
-            if let Some(source) = self.self_weak.upgrade() {
-                return source;
-            }
+        if batch_size == self.batch_size
+            && let Some(source) = self.self_weak.upgrade()
+        {
+            return source;
         }
         let _ = self.scope.error("unsupported frozen file batch size");
         self.refusal.clone()
