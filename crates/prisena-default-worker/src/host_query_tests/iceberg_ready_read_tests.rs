@@ -671,3 +671,176 @@ fn submitted_cancel_after_first_real_native_batch_drains_producer_and_keeps_alia
         full(&probe)
     );
 }
+
+#[test]
+fn same_source_closed_member_forwards_original_stop_and_finishes_uncanceled_source() {
+    closed_member_source_probe(false);
+}
+
+#[test]
+fn same_source_closed_member_keeps_prior_original_source_failure_at_final_fence() {
+    closed_member_source_probe(true);
+}
+
+fn closed_member_source_probe(invalidate_first_read: bool) {
+    use prisena_plugin_sdk::blocking_source::{
+        BlockingBatches, funded_task_table_blocking_batch_source,
+    };
+    let fixture = fixture(1);
+    let fixture_root = fixture.root.clone();
+    let reached = Arc::new(AtomicBool::new(false));
+    let done = reached.clone();
+    let account = Arc::new(Mutex::new(None));
+    let accounts = account.clone();
+    let read: ReadCallback = Arc::new(move |job, context, actual, held| {
+        *accounts.lock().unwrap() = job.local_execution.clone();
+        let p = QueryPlanningOwner::admit(actual.task_context, 32 * 1024 * 1024).unwrap();
+        let source = QuerySource::new(
+            held.clone(),
+            &actual,
+            actual.task_context,
+            &job,
+            context.clone(),
+            p.clone(),
+            read_limits(),
+        )
+        .unwrap();
+        let foreign = QuerySource::new(
+            held,
+            &actual,
+            actual.task_context,
+            &job,
+            context.clone(),
+            p.clone(),
+            read_limits(),
+        )
+        .unwrap();
+        // Different private current-Query source identity, even though this
+        // fixture deliberately shares its actual task, Job, input and P.
+        actual.runtime.block_on(foreign.finish()).unwrap();
+        let provider = PaidProvider::new(&source, &actual).unwrap();
+        let schemas = QuerySchemas::new(&source).unwrap();
+        let expected = schemas.expected(&provider, None).unwrap();
+        let factory_source = source.clone();
+        let factory_foreign = foreign.clone();
+        let root = fixture_root.clone();
+        let funded = funded_task_table_blocking_batch_source(
+            expected.schema().clone(),
+            64 * 1024 * 1024,
+            p.clone(),
+            source.reads(),
+            move |_, checkpoint, working, task| -> datafusion::error::Result<BlockingBatches> {
+                let execution = factory_source.execution(task, working, checkpoint).unwrap();
+                let stop = execution
+                    .probe_closed_member_stop(&factory_foreign, |path| {
+                        if invalidate_first_read {
+                            // This disposable source is intentionally changed in
+                            // place. The held descriptor must report sourceChanged.
+                            std::fs::write(root.join(path), b"x").unwrap();
+                        }
+                    })
+                    .unwrap();
+                Err(stop)
+            },
+        )
+        .unwrap();
+        let mut stream = funded.execute(actual.task_context.clone());
+        assert!(
+            actual.runtime.block_on(stream.next()).is_none(),
+            "the closed original source publishes no further payload"
+        );
+        drop(stream);
+        actual
+            .runtime
+            .block_on(funded.drain.close_and_wait())
+            .unwrap();
+        assert!(
+            !context.is_cancelled(),
+            "cooperative close is not Job cancellation"
+        );
+        assert!(!source.snapshot().accounting_incomplete);
+        assert_eq!(source.snapshot().data_in_flight, 0);
+        let first = source.reads().first_failure();
+        let final_fence = actual.runtime.block_on(source.finish());
+        if invalidate_first_read {
+            let first = first
+                .as_ref()
+                .expect("actual held read retains its first failure");
+            let RangeError::Source(final_cause) = final_fence.unwrap_err() else {
+                panic!("final source fence lost its original SDK failure");
+            };
+            let original = first.adapter_failure().unwrap();
+            assert_eq!(original.code, "sourceChanged");
+            assert!(
+                std::ptr::eq(original, final_cause.adapter_failure().unwrap()),
+                "final fence returns the same funded original cause, not Closed or Accounting"
+            );
+            assert_eq!(source.snapshot().data_delivered, 0);
+        } else {
+            assert!(
+                first.is_none(),
+                "Closed is a stop request, not a source failure"
+            );
+            let fence = final_fence.unwrap();
+            assert_eq!(fence.data_delivered, 1);
+            assert!(!fence.accounting_incomplete);
+        }
+        drop(first);
+        drop(funded);
+        drop(expected);
+        drop(schemas);
+        drop(provider);
+        drop(foreign);
+        drop(source);
+        drop(p);
+        assert_eq!(actual.task_context.memory_pool().reserved(), 0);
+        done.store(true, Ordering::Release);
+        Err(AdapterFailure::new(
+            "icebergClosedMemberComplete",
+            "mechanism-only",
+        ))
+    });
+    let query: QueryCallback =
+        Arc::new(|_, _, _| Err(AdapterFailure::new("unexpectedQuery", "probe")));
+    let (hosted, probe, admission) = start_ready(read, query);
+    let session = open_ready(&hosted, &fixture);
+    let job = hosted
+        .workbench
+        .submit_job(
+            ready_read::READ,
+            &FormatJobTarget::Session {
+                session_handle: session.clone(),
+            },
+            PrivateFormatPayload::new(b"{}".to_vec()).unwrap(),
+            HostedPlugin::policy(),
+        )
+        .unwrap();
+    let terminal = hosted.wait_terminal(&job);
+    assert_eq!(state(&terminal), JobState::Failed, "{terminal:?}");
+    assert_eq!(
+        failure_code(&terminal).as_deref(),
+        Some("icebergClosedMemberComplete")
+    );
+    assert!(reached.load(Ordering::Acquire));
+    let usage = account.lock().unwrap().as_ref().unwrap().usage();
+    assert_eq!(
+        (usage.reserved, usage.registrations, usage.fault),
+        (0, 0, false)
+    );
+    let lease = probe.take_lease().unwrap();
+    let (sent, received) = std::sync::mpsc::sync_channel(1);
+    probe.after_next_release(move || sent.send(()).unwrap());
+    hosted
+        .workbench
+        .release_session_reference(&session, SessionReferenceKind::File)
+        .unwrap();
+    received.recv_timeout(Duration::from_secs(5)).unwrap();
+    drop(lease);
+    assert_eq!(fixture.descriptors(), 0);
+    assert_eq!(
+        admission
+            .retained_headroom(probe.policy().unwrap())
+            .unwrap(),
+        full(&probe)
+    );
+}

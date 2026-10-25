@@ -20,7 +20,7 @@ use prisena_plugin_sdk::blocking_source::ScanCheckpoint;
 use prisena_plugin_sdk::local_table::TABLE_READ_QUANTUM;
 use prisena_plugin_sdk::local_table::query_reads::{
     ExecutionTableReads, QueryReadLimits, QueryReadSnapshot, QueryTableReads, TableReadClass,
-    TableReadError,
+    TableReadError, TableReadRefusal,
 };
 use prisena_plugin_sdk::query_funding::{
     FundingError, PlanningLease, QueryPlanningOwner, QueryWorkingOwner, WorkingLease,
@@ -129,26 +129,19 @@ fn original_checkpoint_stop(
     }
     None
 }
-fn contains_source_cancel(
-    mut error: &(dyn std::error::Error + 'static),
+fn source_member_failure<'a>(
+    mut error: &'a (dyn std::error::Error + 'static),
     original: &QuerySource,
-) -> bool {
+) -> Option<&'a TableReadError> {
     for _ in 0..32 {
         if let Some(member) = error.downcast_ref::<MemberFailure>()
             && member.source.same_owner(original)
-            && member
-                .cause
-                .adapter_failure()
-                .is_some_and(|cause| cause.code == "canceled")
         {
-            return true;
+            return Some(&member.cause);
         }
-        let Some(next) = error.source() else {
-            return false;
-        };
-        error = next;
+        error = error.source()?;
     }
-    false
+    None
 }
 /// Original boundary cause with its own before-call P shell. This is not a
 /// formatted diagnostic or a replacement account. The SDK failure payload dies
@@ -419,17 +412,27 @@ impl QuerySource {
         if let Some(original) = original_checkpoint_stop(cause, checkpoint) {
             return Some(original);
         }
+        // Another owner may close this SAME scope after a native checkpoint
+        // but before the held read registers, or while a dispatched read settles.
+        // Closed is an SDK stop request, not an original source failure; it is
+        // deliberately absent from first_failure. Require the private actual
+        // member-call binding, then ask this original driver for its exact stop.
+        let member = source_member_failure(cause, self)?;
+        if member.refusal() == Some(TableReadRefusal::Closed) {
+            let stop = check_checkpoint(checkpoint).err()?;
+            return original_checkpoint_stop(&stop, checkpoint);
+        }
         // A Job may cancel inside the genuine member-read Attempt/Completion
-        // gate after an earlier checkpoint. Require the private marker from
-        // THIS actual held source call, actual current cancellation and the
-        // scope's original first cancellation. Parallel real read failures may
-        // own distinct SDK payloads; foreign/unmarked errors are not enough.
+        // gate after an earlier checkpoint. Its first original source failure
+        // remains owned by QueryTableReads and must win the final fence.
         let original = self.0.reads.first_failure()?;
         if !self.0.job.is_cancelled()
             || original
                 .adapter_failure()
                 .is_none_or(|failure| failure.code != "canceled")
-            || !contains_source_cancel(cause, self)
+            || member
+                .adapter_failure()
+                .is_none_or(|failure| failure.code != "canceled")
         {
             return None;
         }
@@ -469,6 +472,12 @@ impl QuerySource {
             checkpoint: Arc::downgrade(&checkpoint),
             metadata: None,
             working,
+        })
+    }
+    fn member_failure(&self, cause: TableReadError) -> RangeError {
+        RangeError::Member(MemberFailure {
+            cause,
+            source: self.clone(),
         })
     }
     pub fn request_close(&self) {
@@ -526,6 +535,92 @@ impl ExecutionSource {
     }
     pub(super) fn checkpoint(&self) -> Result<(), RangeError> {
         self.source.check_current_checkpoint(&self.checkpoint)
+    }
+    /// Submitted-Job test only: exercise the actual held-read close race on
+    /// this already-bound SDK producer. The callback runs after one successful
+    /// checkpoint and before a real one-byte held read. It may invalidate the
+    /// disposable fixture to establish an earlier original source failure.
+    /// No probe is installed by a production factory or mints source authority.
+    #[cfg(feature = "test-support")]
+    pub fn probe_closed_member_stop<F>(
+        &self,
+        foreign: &QuerySource,
+        before_read: F,
+    ) -> Result<DataFusionError, RangeError>
+    where
+        F: FnOnce(&std::path::Path),
+    {
+        self.checkpoint()?;
+        let source = self.query_source();
+        let state = &source.0;
+        let member = state
+            .session
+            .row_members()
+            .and_then(|members| members.first())
+            .ok_or(RangeError::Refused(
+                "Closed-read fixture needs a held member",
+            ))?;
+        if member.length == 0 {
+            return Err(RangeError::Refused("Closed-read fixture member is empty"));
+        }
+        let path = state
+            .session
+            .source()
+            .member_path(member.member)
+            .map_err(|_| RangeError::Refused("Closed-read fixture member path is invalid"))?;
+        before_read(path);
+        let scratch = QueryTableReads::read_storage_bytes(1)?;
+        // This first real read either delivers its byte or remembers its actual
+        // source failure. A later cooperative Closed must not erase that cause.
+        drop(self.execution.read_member(
+            state.session.source(),
+            member.member,
+            0..1,
+            TableReadClass::Data,
+            scratch,
+            &state.job,
+        ));
+        source.request_close();
+        let cause = self
+            .execution
+            .read_member(
+                state.session.source(),
+                member.member,
+                0..1,
+                TableReadClass::Data,
+                scratch,
+                &state.job,
+            )
+            .err()
+            .ok_or(RangeError::Refused(
+                "Closed source unexpectedly read a member",
+            ))?;
+        if cause.refusal() != Some(TableReadRefusal::Closed) {
+            return Err(source.member_failure(cause));
+        }
+        let unmarked = RangeError::Source(cause.clone());
+        if source
+            .cooperative_error(&self.checkpoint, &unmarked)
+            .is_some()
+        {
+            return Err(RangeError::Refused(
+                "Unmarked Closed acquired a cooperative stop",
+            ));
+        }
+        let marked = source.member_failure(cause);
+        if foreign
+            .cooperative_error(&self.checkpoint, &marked)
+            .is_some()
+        {
+            return Err(RangeError::Refused(
+                "Foreign source acquired a cooperative stop",
+            ));
+        }
+        source
+            .cooperative_error(&self.checkpoint, &marked)
+            .ok_or(RangeError::Refused(
+                "Same source lost its original cooperative stop",
+            ))
     }
     /// Bind exactly one core TableScan to captured metadata, reserving all
     /// clone/future/error storage on this same P before constructors. The
@@ -736,12 +831,7 @@ impl ExactRangeSource for HeldMember {
                 &state.job,
             ),
         }
-        .map_err(|cause| {
-            RangeError::Member(MemberFailure {
-                cause,
-                source: self.execution.query_source().clone(),
-            })
-        })?;
+        .map_err(|cause| self.execution.query_source().member_failure(cause))?;
         if let Some(metrics) = &self.metrics {
             metrics.record_checked_read(bytes.len());
         }
