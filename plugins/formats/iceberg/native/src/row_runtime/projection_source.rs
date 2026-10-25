@@ -178,11 +178,38 @@ fn converted_schema_bytes(file: &CheckedParquetFile, selected: usize) -> Result<
     }
     Ok(q)
 }
+/// Arrow59.3 Field::hash collects its metadata keys into Vec<&String> and
+/// stable-sorts them. These are NEW requests even though the original key and
+/// value Strings remain borrowed. For this flat profile DataType::hash has no
+/// nested Field hashes. The selected HashMap<Arc<Field>, i32> inserts and gets
+/// each physical Field once. With <=16 fields and no remove/shrink/churn,
+/// hashbrown0.17.1 can rehash it at most3 more times (buckets4->8->16->32;
+/// prior entries3/7/14). Five is therefore a SOURCE call bound per Field.
+///
+/// The two complete vector histories separately cover keys.collect and sort
+/// scratch. Rust1.98 stable sort uses4KiB stack when it fits; otherwise its
+/// requested buffer is at most n references. Counting the full n-reference
+/// history also covers both normal driftsort and optimize-for-size mergesort.
+/// No metadata-cardinality restriction or unrelated numeric margin is added.
+pub(crate) fn field_hash_bytes(file: &CheckedParquetFile) -> Result<usize, Refusal> {
+    let mut total = 0;
+    for field in file.arrow_schema.fields() {
+        let keys = field.metadata().len();
+        let collect = math(m::vector(keys, Layout::new::<&String>()))?;
+        let sort = math(m::vector(keys, Layout::new::<&String>()))?;
+        total = math(m::add(
+            total,
+            math(m::mul(5, math(m::add(collect, sort))?))?,
+        ))?;
+    }
+    Ok(total)
+}
+
 /// Complete positive task subtotal before official mask/schema/index/builder
 /// and first-batch lazy transformer initialization. Existing startup, stream
 /// Boxes, physical/helper stages, native receipts/error shells and per-batch
 /// Vec/forwarding scopes remain separate original-W payments.
-pub(super) fn task_bytes(
+pub(crate) fn task_bytes(
     task: &FileScanTask,
     file: &CheckedParquetFile,
     expected: &Schema,
@@ -198,6 +225,7 @@ pub(super) fn task_bytes(
         math(m::vector(selected, Layout::new::<i32>()))?, // leaf_field_ids push
         math(m::hash(selected, Layout::new::<i32>()))?,   // selected-ID set
         math(m::hash(all, Layout::new::<(Arc<Field>, i32)>()))?,
+        field_hash_bytes(file)?, // Field-key hash scratch at insert/get/rehash
         math(m::hash(all, Layout::new::<(i32, usize)>()))?,
         math(m::mul(2, fields_filter_bytes(all)?))?,
         converted_schema_bytes(file, selected)?,

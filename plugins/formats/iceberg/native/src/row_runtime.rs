@@ -30,4 +30,4 @@ pub mod scan_future;
 
 pub mod query_execution;
 
-mod projection_source;
+pub(crate) mod projection_source;

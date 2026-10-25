@@ -669,3 +669,104 @@ async fn flat_projection_source_quote_borrows_real_schema_and_debits_original_w_
     // No official mask/transform was constructed by this pure-quote unit.
     // The genuine ordinary Host projection jobs separately exercise that path.
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn flat_projection_field_hash_pays_real_large_metadata_key_sort_on_original_w_and_quotes_without_allocating()
+ {
+    use crate::row_runtime::projection_source::{field_hash_bytes, task_bytes};
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    let (task, mut file, _) = identity_fixture();
+    let expected = Arc::new(file.arrow_schema.project(&[4, 1]).unwrap());
+    let projected = iceberg::scan::FileScanTask::builder()
+        .with_file_size_in_bytes(100)
+        .with_start(0)
+        .with_length(100)
+        .with_data_file_path("data/identity.parquet".to_owned())
+        .with_data_file_format(iceberg::spec::DataFileFormat::Parquet)
+        .with_schema(task.schema_ref())
+        .with_project_field_ids(vec![5, 2])
+        .with_case_sensitive(true)
+        .build()
+        .unwrap();
+    let before_hash = field_hash_bytes(&file).unwrap();
+    let before_task = task_bytes(&projected, &file, &expected).unwrap();
+    // Real Arrow metadata, created before source-q/allocator observation. Its
+    // field is NOT selected, but official projected_fields still hashes every
+    // physical field on insert/get and possible growth. 2049 keys force heap
+    // scratch in BOTH Rust stable-sort source branches (>512 refs even at n/2).
+    let mut metadata = file.arrow_schema.field(0).metadata().clone();
+    for n in 0..2048 {
+        metadata.insert(
+            format!("actual-extra-key-{n:04}"),
+            "source-value".to_owned(),
+        );
+    }
+    assert_eq!(metadata.len(), 2049);
+    let mut fields = file.arrow_schema.fields().to_vec();
+    fields[0] = Arc::new(fields[0].as_ref().clone().with_metadata(metadata));
+    file.arrow_schema = Arc::new(Schema::new(fields));
+    let ((hash_quote, task_quote), quote_sample) = observed(|| {
+        (
+            field_hash_bytes(&file).unwrap(),
+            task_bytes(&projected, &file, &expected).unwrap(),
+        )
+    });
+    assert_eq!((quote_sample.count, quote_sample.requested), (0, 0));
+    assert!(hash_quote > before_hash);
+    assert_eq!(
+        task_quote - before_task,
+        hash_quote - before_hash,
+        "actual added hash request family is explicit in the task bill"
+    );
+    let hashes = Arc::new(AtomicUsize::new(0));
+    let expected_hashes = file.arrow_schema.fields().len() * 5;
+    for short in [true, false] {
+        let fields = file.arrow_schema.fields().to_vec();
+        let counted = hashes.clone();
+        let ((payment, reserve_sample, actual), pool, total) =
+            in_original_w(hash_quote - usize::from(short), move |original| {
+                let (payment, reserve_sample) = observed(|| original.reserve(hash_quote));
+                match payment {
+                    Err(cause) => (Err(cause), reserve_sample, None),
+                    Ok(payment) => {
+                        let (digest, sample) = observed(|| {
+                            let mut digest = 0;
+                            for field in &fields {
+                                for _ in 0..5 {
+                                    let mut hasher = DefaultHasher::new();
+                                    field.as_ref().hash(&mut hasher);
+                                    digest ^= hasher.finish();
+                                    counted.fetch_add(1, Ordering::AcqRel);
+                                }
+                            }
+                            digest
+                        });
+                        (Ok(payment), reserve_sample, Some((digest, sample)))
+                    }
+                }
+            })
+            .await;
+        assert_eq!((reserve_sample.count, reserve_sample.requested), (0, 0));
+        if short {
+            assert!(matches!(payment, Err(FundingError::Capacity)));
+            assert!(actual.is_none());
+            assert_eq!(hashes.load(Ordering::Acquire), 0);
+            assert_eq!(pool.reserved(), 0);
+        } else {
+            let payment = payment.unwrap();
+            let (_, sample) = actual.unwrap();
+            assert_eq!(hashes.load(Ordering::Acquire), expected_hashes);
+            assert!(
+                sample.count > expected_hashes,
+                "key collection plus real stable-sort heap scratch actually executed"
+            );
+            assert!(sample.requested <= hash_quote);
+            assert_eq!(pool.reserved(), total);
+            drop(payment);
+            assert_eq!(pool.reserved(), 0);
+        }
+    }
+    // This isolates the actual public Field::hash request family. It does not
+    // claim that this fixture itself executes/adopts the native provider.
+}
