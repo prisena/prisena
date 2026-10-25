@@ -72,6 +72,15 @@ fn claim_ordinary_query_at_minimum(
     sql: &str,
 ) -> ClaimedQuery {
     let job = submit_ordinary_query_at_minimum(hosted, function_id, session, sql);
+    let terminal = hosted.wait_terminal(&job);
+    if state(&terminal) != JobState::Succeeded {
+        let (_, segment) = run_evidence_segment(hosted, &job);
+        for record in segment_records(&segment) {
+            if record["record"] == "planPhase" {
+                eprintln!("actual failed ordinary Query plan: {record}");
+            }
+        }
+    }
     let claimed = hosted.claim_succeeded_query(&job);
     assert!(
         claimed
