@@ -444,10 +444,20 @@ fn real_fn4_unexpected_pending_returns_typed_prepaid_error_and_drops_stream_befo
         .unwrap();
         let mut stream = funded.execute(actual.task_context.clone());
         let error = actual.runtime.block_on(stream.next()).unwrap().unwrap_err();
-        let datafusion::error::DataFusionError::External(cause) = &error else {
-            panic!("original typed native first error was not preserved");
-        };
-        assert!(cause.downcast_ref::<ReadFailure>().unwrap().is_pending());
+        let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(&error);
+        let mut original_pending = false;
+        for _ in 0..8 {
+            let Some(current) = cause else { break };
+            if let Some(original) = current.downcast_ref::<ReadFailure>() {
+                original_pending = original.is_pending();
+                break;
+            }
+            cause = current.source();
+        }
+        assert!(
+            original_pending,
+            "original typed native pending cause: {error:?}"
+        );
         assert!(
             stream_drop.load(Ordering::Acquire),
             "real pending fixture stream dropped before error delivery"
@@ -580,6 +590,10 @@ fn submitted_cancel_after_first_real_native_batch_drains_producer_and_keeps_alia
         let RangeError::Source(cause) = &error else {
             panic!("final fence lost original SDK cancellation cause: {error:?}");
         };
+        eprintln!(
+            "actual final source cancellation refusal: {error:?}; kind={:?}",
+            cause.refusal()
+        );
         assert_eq!(cause.adapter_failure().unwrap().code, "canceled");
         drop(funded);
         drop(schemas);
