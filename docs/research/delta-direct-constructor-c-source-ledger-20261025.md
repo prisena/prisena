@@ -148,9 +148,35 @@ matched by its original Box address/Layout in C, not merely by a same-size
 family; two real aliases retain it until last Drop, and actual Job escrow stays
 paid through callback cleanup. The external synchronization cell is Host test
 scaffolding; the actual observer Arc and error-alias Arc are prepaid separately
-by the original P before their construction. These additions await execution.
+by the original P before their construction. These additions execute at `f83a3bd8`: eight constructor cases and four fresh
+child processes pass with the default Tokio stack. `14895d13` passes 40 native
+units; the later path/ledger repair changes no production constructor code.
 
-All new results remain pending until the Root-owned warm compiler runs them.
+## Source-bound verification
+
+- At `f83a3bd8`, full workspace tests pass 1,585/0/24 existing ignored; selected
+  strict passes. At `7bd072fd`, full workspace strict passes after an unchanged
+  test module is moved to the end and the new observer receives rustdoc.
+- Original compile errors, observer-stack abort and the genuine inadmissible
+  filename remain recorded separately. Fixed TLS borrowing removes the oversized
+  observation frame without changing capacity, stack size or assertions. The
+  supported long filename and the original real forbidden filename have distinct
+  positive/negative native Open checks.
+- The first independent checked run records 88/1: a Pending-sensitive ordinal
+  sweep misses a metadata consumer site. Adding a real selected-file path keeps
+  the original sweep and all typed-cause/payment/last-alias assertions, and
+  exposes a second actual failure: selected-file admission implicitly stringifies
+  its DataFusion error at a DF-to-Delta boundary.
+- `91547333` preserves that original error and P through the existing owning
+  metadata-failure carrier. Ordinary no-context conversion is unchanged; its
+  fixed site uses static text and the existing carrier Layout. The focused
+  failure passes, then independent default43/checked89, both strict modes,
+  harness/inventory formatting and diff pass. Source/archive/cohort checks and
+  fixed-source independent reviews retain their own recorded heads. Earlier
+  failures and executables remain preserved, with no result relabeled.
+- The selected artifact uses the pre-Iceberg application graph. Final combined
+  cohort qualification, broader application gates and integration remain
+  separate. This source-bound finite result supplies no production Rows flag.
 
 Complete Query planning/physical/working/queue/frame/error payment and nine
 logical Required families remain separate. No production Some/Rows or migration

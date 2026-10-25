@@ -2079,7 +2079,18 @@ or mark this goal complete while a required native gate remains outstanding.
   log encoding, leaf/typed Add decoding and genuine seed re-encoding. Actual
   Required-prefix probes preserve the original typed error/C through last alias
   Drop and real Job cleanup, with no source gate or retry bypass.
-- This implementation awaits source-bound execution and independent review as
-  one qualification outcome. Full Query P/W, nine logical Required families,
-  global Scalar refusal, production None/metadata-only and Rows remain separate.
+- At `f83a3bd8`, the eight direct-constructor cases and four fresh children
+  pass with default stacks, as do 1,585 workspace tests (24 existing ignored)
+  and selected strict. `7bd072fd` passes full workspace strict after rustdoc
+  and test-module placement fixes. Independent fixed-source reviews find no
+  mechanism defect; results retain their actual heads.
+- The independent checked harness first exposes nondeterministic metadata-site
+  coverage, then a genuine selected-file conversion that erased the original
+  paid error. A real selected-file path preserves every old typed/P/last-alias
+  assertion and all three consumer sites. At `91547333`, the existing owning
+  carrier fixes that conversion with no new Layout/limit; default43/checked89,
+  both strict modes and both format gates pass. Original RED logs/executables
+  remain preserved. Full application/combined-cohort gates are separate.
+- Full Query P/W, nine logical Required families, global Scalar refusal,
+  production None/metadata-only and Rows remain separate.
   [Call tree, capacities and first-error ledger](research/delta-direct-constructor-c-source-ledger-20261025.md).
