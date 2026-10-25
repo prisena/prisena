@@ -26,7 +26,7 @@ lease. A borrower cloning an Arrow array/schema/buffer must retain the whole
 owner until that alias is gone; there is no automatic lease attachment to stock
 Arrow clones. Scope/prepared source contains no output registry back-reference.
 
-The real Host tests use a deterministic 20,000-value Int64, two-Row-Group, Plain,
+The real Host tests use a deterministic 16,384-value Int64, two-Row-Group, Plain,
 uncompressed Parquet member generated before strict Open. Metadata Host File
 references stay live for source work. The same actual local Job/task creates P,
 executes the SDK source (which mints W), drains producers and performs final
@@ -58,3 +58,25 @@ admitted by this mechanism.
   compiler/resource queue. This dedicated worktree initially has no target;
   no target/profile/flag or shared-cache override was introduced.
 - The pull-request record owns final exact-head review/publication.
+
+Independent draft review found the original20,000-row fixture exceeded the
+helper's16,384-row ceiling before physical work. The fixture is corrected to
+two8,192-row groups, with generated Parquet metadata asserting both complete
+PLAIN chunks still exceed64 KiB. This is a source correction, not an executed
+positive; helper limits remain unchanged.
+
+The same independent draft review found that boxing the original SDK checkpoint
+error and unwrapping the helper result could turn a normal consumer Drop into a
+panic/fault. The bridge now carries that typed `DataFusionError` unchanged through
+both helper interruption variants and moves it back at the real iterator
+boundary. The SDK still classifies only its two exact original Shared Arc
+identities; no message or arbitrary error is treated as cooperative. Other
+physical/source errors retain their original cause and bridge payment.
+
+The consumer-Drop test arms a narrow observation hook after a real first batch,
+waits inside the next genuine `PhysicalControl::checkpoint`, then drops the
+consumer and resumes that checkpoint. It requires the original Shared return and
+a successful real final fence, and retains an extra alias of that original
+already-funded SDK error until after the last batch lease drops. Original W/P
+must remain reserved until the error alias drops. These source corrections and
+new assertions have not yet been executed; they do not qualify a budget or Rows.

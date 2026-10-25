@@ -15,10 +15,10 @@ fn range_table(source: &Source) -> (HostedPlugin, String, HeldFixtureOpen) {
         DataType::Int64,
         false,
     )]));
-    let values = datafusion::arrow::array::Int64Array::from_iter_values(0..20_000);
+    let values = datafusion::arrow::array::Int64Array::from_iter_values(0..16_384);
     let batch = RecordBatch::try_new(schema.clone(), vec![Arc::new(values)]).unwrap();
     let properties = datafusion::parquet::file::properties::WriterProperties::builder()
-        .set_max_row_group_size(10_000)
+        .set_max_row_group_size(8_192)
         .set_dictionary_enabled(false)
         .set_encoding(datafusion::parquet::basic::Encoding::PLAIN)
         .set_compression(datafusion::parquet::basic::Compression::UNCOMPRESSED)
@@ -36,6 +36,21 @@ fn range_table(source: &Source) -> (HostedPlugin, String, HeldFixtureOpen) {
     }
     assert!(payload.len() > 2 * TABLE_READ_QUANTUM);
     std::fs::write(root.join("part.parquet"), &payload).unwrap();
+    // Keep the helper's admitted row ceiling and verify the real writer
+    // geometry still exercises chunk reads across the 64-KiB callback bound.
+    {
+        use datafusion::parquet::file::reader::{FileReader as _, SerializedFileReader};
+        let generated =
+            SerializedFileReader::new(std::fs::File::open(root.join("part.parquet")).unwrap())
+                .unwrap();
+        let metadata = generated.metadata();
+        assert_eq!(metadata.file_metadata().num_rows(), 16_384);
+        assert_eq!(metadata.num_row_groups(), 2);
+        for group in metadata.row_groups() {
+            assert_eq!(group.num_rows(), 8_192);
+            assert!(group.column(0).compressed_size() > TABLE_READ_QUANTUM as i64);
+        }
+    }
     let schema = json!({"type":"struct","fields":[{"name":"value","type":"long","nullable":false,"metadata":{}}]}).to_string();
     let actions = [
         json!({"protocol":{"minReaderVersion":1,"minWriterVersion":2}}),
@@ -71,6 +86,9 @@ struct RangeSignal {
     ready: AtomicBool,
     proceed: AtomicBool,
     completed: AtomicBool,
+    helper_armed: AtomicBool,
+    helper_entered: AtomicBool,
+    original_stop_returned: AtomicBool,
 }
 struct ProceedRange(Arc<RangeSignal>);
 impl Drop for ProceedRange {
@@ -207,6 +225,8 @@ impl DefaultFormatAdapter for RangeAdapter {
         let retained: Arc<Mutex<Vec<HeldRangeBatch>>> =
             Arc::new(Mutex::new(Vec::with_capacity(160)));
         let rows = retained.clone();
+        let original_stop = Arc::new(Mutex::new(None));
+        let factory_stop = original_stop.clone();
         let factory_scope = scope.clone();
         let schema = Arc::new(Schema::new(vec![Field::new(
             "value",
@@ -223,17 +243,29 @@ impl DefaultFormatAdapter for RangeAdapter {
             move |batch, checkpoint, w| {
                 let wrong = foreign_scope.prepare_execution(0, w.clone()).err().expect("independent P must refuse original W");
                 assert!(matches!(wrong.into_interrupted(), Some(RangeError::Source(e)) if e.refusal() == Some(prisena_plugin_sdk::local_table::query_reads::TableReadRefusal::DifferentPlanningOwner)));
-                let prepared = factory_scope.prepare_execution(0, w).unwrap();
-                let mut reader = prepared.reader(&[0], batch.min(256), checkpoint).unwrap();
+                let prepared = factory_scope.prepare_execution(0, w).map_err(|e| factory_scope.execution_error(e))?;
+                let helper_signal = signal.clone();
+                let before_checkpoint = Arc::new(move || {
+                    if mode == RangeMode::DropConsumer && helper_signal.helper_armed.swap(false, Ordering::AcqRel) {
+                        // This runs in Control::checkpoint, after the outer SDK
+                        // producer checkpoint and after a real batch exists.
+                        helper_signal.helper_entered.store(true, Ordering::Release);
+                        wait_flag(&helper_signal.proceed);
+                    }
+                });
+                let mut reader = prepared.reader_with_checkpoint_hook(&[0], batch.min(256), checkpoint, before_checkpoint).map_err(|e| factory_scope.execution_error(e))?;
                 let rows = rows.clone();
                 let signal = signal.clone();
+                let stopped = factory_stop.clone();
                 let job_context = factory_scope.clone();
                 Ok(Box::new(std::iter::from_fn(move || match reader.next() {
-                    Some(result) => {
-                        let owner = result.unwrap();
+                    Some(Ok(owner)) => {
                         let batch = owner.batch().clone();
                         let first = owner.first_physical_row() == 0;
                         rows.lock().unwrap().push(owner);
+                        if mode == RangeMode::DropConsumer && first {
+                            signal.helper_armed.store(true, Ordering::Release);
+                        }
                         if mode == RangeMode::Cancel && first {
                             // A genuine checked column and batch now exist on the
                             // original W. The real Host cancels this current Job.
@@ -243,6 +275,17 @@ impl DefaultFormatAdapter for RangeAdapter {
                             return Some(Err(datafusion::error::DataFusionError::External(Box::new(error))));
                         }
                         Some(Ok(batch))
+                    }
+                    Some(Err(error)) => {
+                        let error = job_context.execution_error(error);
+                        if mode == RangeMode::DropConsumer {
+                            let datafusion::error::DataFusionError::Shared(original) = &error else { panic!("the genuine helper checkpoint must return its original SDK Shared cause"); };
+                            // This additional alias is of that exact original,
+                            // already funded SDK cause, not a reconstructed one.
+                            *stopped.lock().unwrap() = Some(datafusion::error::DataFusionError::Shared(original.clone()));
+                            signal.original_stop_returned.store(true, Ordering::Release);
+                        }
+                        Some(Err(error))
                     }
                     None => {
                         assert!(reader.is_complete(), "real checked physical EOF");
@@ -256,7 +299,12 @@ impl DefaultFormatAdapter for RangeAdapter {
         let batches = if self.mode == RangeMode::DropConsumer {
             let mut stream = source.execute(actual.task_context.clone());
             let first = actual.runtime.block_on(stream.try_next()).unwrap().unwrap();
-            drop(stream); // Consumer Drop must stop/join the real producer.
+            wait_flag(&self.signal.helper_entered);
+            drop(stream); // Drop WHILE the real helper checkpoint is waiting.
+            self.signal.proceed.store(true, Ordering::Release);
+            // Observe the original consumer-stop return before explicitly
+            // requesting drain closure, so this is the consumer-drop path.
+            wait_flag(&self.signal.original_stop_returned);
             vec![first]
         } else {
             let result = actual.runtime.block_on(
@@ -275,13 +323,17 @@ impl DefaultFormatAdapter for RangeAdapter {
         if self.mode == RangeMode::Positive {
             assert_eq!(
                 batches.iter().map(RecordBatch::num_rows).sum::<usize>(),
-                20_000
+                16_384
             );
         }
         actual
             .runtime
             .block_on(source.drain.close_and_wait())
             .unwrap();
+        if self.mode == RangeMode::DropConsumer {
+            assert!(self.signal.helper_entered.load(Ordering::Acquire));
+            assert!(self.signal.original_stop_returned.load(Ordering::Acquire));
+        }
         let final_reads = if self.mode == RangeMode::Cancel {
             assert!(
                 actual.runtime.block_on(scope.finish()).is_err(),
@@ -311,7 +363,7 @@ impl DefaultFormatAdapter for RangeAdapter {
             next += owner.batch().num_rows() as u64;
         }
         if self.mode == RangeMode::Positive {
-            assert_eq!(next, 20_000);
+            assert_eq!(next, 16_384);
         } else {
             assert!(next > 0);
         }
@@ -321,6 +373,10 @@ impl DefaultFormatAdapter for RangeAdapter {
         drop(owners);
         drop(retained);
         drop(source);
+        // Move only the already-funded SDK error out; free observer storage
+        // while its finite setup payment is still present.
+        let stopped_error = original_stop.lock().unwrap().take();
+        drop(original_stop);
         drop(scope);
         drop(setup);
         drop(p);
@@ -331,6 +387,16 @@ impl DefaultFormatAdapter for RangeAdapter {
         );
         drop(raw);
         drop(last);
+        if self.mode == RangeMode::DropConsumer {
+            assert!(
+                actual.task_context.memory_pool().reserved() >= 64 * 1024 * 1024,
+                "original SDK Shared error independently retains its original W/P after the last batch lease"
+            );
+            assert!(stopped_error.is_some());
+        } else {
+            assert!(stopped_error.is_none());
+        }
+        drop(stopped_error);
         assert_eq!(actual.task_context.memory_pool().reserved(), 0);
         self.signal.completed.store(true, Ordering::Release);
         Err(AdapterFailure::new("heldRangePositiveComplete", "fixture"))

@@ -2,7 +2,9 @@
 //! No source grant, production budget, provider, or row capability is created.
 use super::HeldFixtureOpen;
 use deltalake_core::datafusion::arrow::record_batch::RecordBatch;
+use deltalake_core::datafusion::error::DataFusionError;
 use prisena_format_worker_runtime::{AdapterJob, JobExecutionContext};
+use prisena_parquet_admission::FooterError;
 use prisena_parquet_admission::physical::{
     self, ExactRangeSource, PhysicalControl, PhysicalError, RangeBatchLease, RangeBatches,
     RangeIoStats, RangeLimits, RangePreparedParquet, RangePurpose,
@@ -33,6 +35,9 @@ pub enum RangeError {
     Invalid(&'static str),
     Funding(FundingError),
     Source(TableReadError),
+    // Move the original typed SDK cause, including its exact funded Shared Arc.
+    // Do not replace it with a Box/message before returning to the SDK producer.
+    Checkpoint(DataFusionError),
     Paid {
         cause: Box<dyn std::error::Error + Send + Sync>,
         payment: RangePayment,
@@ -52,6 +57,7 @@ impl fmt::Display for RangeError {
             Self::Invalid(s) => f.write_str(s),
             Self::Funding(e) => e.fmt(f),
             Self::Source(e) => e.fmt(f),
+            Self::Checkpoint(e) => e.fmt(f),
             Self::Paid { cause, .. } => cause.fmt(f),
         }
     }
@@ -61,6 +67,7 @@ impl std::error::Error for RangeError {
         match self {
             Self::Funding(e) => Some(e),
             Self::Source(e) => Some(e),
+            Self::Checkpoint(e) => Some(e),
             Self::Paid { cause, .. } => Some(cause.as_ref()),
             _ => None,
         }
@@ -229,11 +236,33 @@ impl HeldRangeScope {
             .verify_final(&self.payment.0.held.session.source, &self.job)?;
         Ok(fence.snapshot())
     }
+    /// Return the original supplied SDK checkpoint error at the real factory
+    /// iteration boundary. Its funded Shared cause already owns the original
+    /// W/P; moving it creates no new cause and preserves its Arc identity. The
+    /// SDK alone decides whether that exact identity is a cooperative stop.
+    /// Other physical/source errors retain this same fixture payment.
+    pub fn execution_error(&self, error: PhysicalError<RangeError>) -> DataFusionError {
+        match original_checkpoint_error(error) {
+            Ok(cause) => cause,
+            Err(cause) => DataFusionError::External(Box::new(self.paid(cause))),
+        }
+    }
     fn paid<E: std::error::Error + Send + Sync + 'static>(&self, cause: E) -> RangeError {
         RangeError::Paid {
             cause: Box::new(cause),
             payment: self.payment.clone(),
         }
+    }
+}
+fn original_checkpoint_error(
+    error: PhysicalError<RangeError>,
+) -> Result<DataFusionError, PhysicalError<RangeError>> {
+    match error {
+        PhysicalError::Interrupted(RangeError::Checkpoint(cause))
+        | PhysicalError::Footer(FooterError::Interrupted(RangeError::Checkpoint(cause))) => {
+            Ok(cause)
+        }
+        error => Err(error),
     }
 }
 // Neither type escapes this module: callers cannot substitute a generic
@@ -312,6 +341,7 @@ struct Control {
     scope: HeldRangeScope,
     working: Option<QueryWorkingOwner>,
     checkpoint: Option<ScanCheckpoint>,
+    before_checkpoint: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 impl Control {
     fn planning(scope: HeldRangeScope) -> Self {
@@ -319,6 +349,7 @@ impl Control {
             scope,
             working: None,
             checkpoint: None,
+            before_checkpoint: None,
         }
     }
 }
@@ -326,8 +357,11 @@ impl PhysicalControl for Control {
     type Error = RangeError;
     type Permit = Permit;
     fn checkpoint(&mut self) -> Result<(), RangeError> {
+        if let Some(before) = &self.before_checkpoint {
+            before();
+        }
         if let Some(check) = &self.checkpoint {
-            check().map_err(|e| self.scope.paid(e))?;
+            check().map_err(RangeError::Checkpoint)?;
         }
         // The preexisting fixture payment precedes bounded Job error creation.
         self.scope
@@ -376,6 +410,26 @@ impl HeldRangePrepared {
         batch_rows: usize,
         checkpoint: ScanCheckpoint,
     ) -> Result<HeldRangeBatches, PhysicalError<RangeError>> {
+        self.reader_inner(selected, batch_rows, checkpoint, None)
+    }
+    /// Explicit fixture observation inside the genuine helper checkpoint.
+    /// This hook cannot replace the concrete funding or the SDK checkpoint.
+    pub fn reader_with_checkpoint_hook(
+        &self,
+        selected: &[usize],
+        batch_rows: usize,
+        checkpoint: ScanCheckpoint,
+        before_checkpoint: Arc<dyn Fn() + Send + Sync>,
+    ) -> Result<HeldRangeBatches, PhysicalError<RangeError>> {
+        self.reader_inner(selected, batch_rows, checkpoint, Some(before_checkpoint))
+    }
+    fn reader_inner(
+        &self,
+        selected: &[usize],
+        batch_rows: usize,
+        checkpoint: ScanCheckpoint,
+        before_checkpoint: Option<Arc<dyn Fn() + Send + Sync>>,
+    ) -> Result<HeldRangeBatches, PhysicalError<RangeError>> {
         let working =
             self.working
                 .clone()
@@ -390,6 +444,7 @@ impl HeldRangePrepared {
                     scope: self.scope.clone(),
                     working: Some(working),
                     checkpoint: Some(checkpoint),
+                    before_checkpoint,
                 },
             )?,
         })
@@ -440,6 +495,29 @@ impl HeldRangeBatch {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn original_checkpoint_shared_identity_survives_both_interruption_wrappers() {
+        for footer in [false, true] {
+            let original = Arc::new(DataFusionError::Execution("original checkpoint".into()));
+            let cause = RangeError::Checkpoint(DataFusionError::Shared(original.clone()));
+            let error = if footer {
+                PhysicalError::Footer(FooterError::Interrupted(cause))
+            } else {
+                PhysicalError::Interrupted(cause)
+            };
+            let DataFusionError::Shared(returned) = original_checkpoint_error(error).unwrap()
+            else {
+                panic!("original typed Shared required");
+            };
+            assert!(Arc::ptr_eq(&original, &returned));
+        }
+        assert!(
+            original_checkpoint_error(PhysicalError::Interrupted(RangeError::Invalid(
+                "not a checkpoint"
+            )))
+            .is_err()
+        );
+    }
     #[test]
     fn callback_geometry_and_complete_storage_boundaries() {
         for n in [0, 1, TABLE_READ_QUANTUM] {
