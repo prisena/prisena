@@ -53,21 +53,22 @@
 +pub use scan_stream::{QueryScanStream, QueryScanStreamFactory};
 --- a/crates/datafusion/src/read/scan.rs
 +++ b/crates/datafusion/src/read/scan.rs
-@@ -28,12 +28,14 @@
+@@ -27,6 +27,7 @@
+ use datafusion::execution::{SendableRecordBatchStream, TaskContext};
  use datafusion::physical_expr::projection::ProjectionExprs;
  use datafusion::physical_expr::{EquivalenceProperties, PhysicalExpr};
- use datafusion::physical_plan::stream::RecordBatchStreamAdapter;
 +use datafusion::physical_plan::metrics::ExecutionPlanMetricsSet;
+ use datafusion::physical_plan::stream::RecordBatchStreamAdapter;
  use datafusion::physical_plan::{DisplayFormatType, Partitioning};
  use datafusion::prelude::Expr;
- use futures::{Stream, TryStreamExt};
- use iceberg::expr::Predicate;
+@@ -35,6 +36,7 @@
  use iceberg::table::Table;
  
-+use super::{QueryMetadataReaderFactory, QueryScanStream, QueryScanStreamFactory};
  use super::predicate::convert_filters_to_predicate;
++use super::{QueryMetadataReaderFactory, QueryScanStream, QueryScanStreamFactory};
  use crate::to_datafusion_error;
  
+ /// Manages the scanning process of an Iceberg [`Table`], encapsulating the
 @@ -53,6 +55,8 @@
      predicate: Option<Predicate>,
      /// Optional limit on the number of rows to return
@@ -117,18 +118,27 @@
      /// Returns only the columns of the schema at these indices, or all of them
      /// if `None` (the default). Indices are into the schema passed to
      /// [`IcebergDataSource::builder`].
-@@ -167,6 +194,10 @@
+@@ -160,6 +187,10 @@
+             .iter()
+             .map(|field| field.name().clone())
+             .collect();
++        let scan_stream = self
++            .scan_stream_factory
++            .map(|factory| factory.for_scan_schema(&schema))
++            .transpose()?;
+         Ok(IcebergDataSource {
+             table: self.table,
+             snapshot_id: self.snapshot_id,
+@@ -167,6 +198,8 @@
              projection,
              predicate: self.predicate,
              fetch: self.fetch,
 +            metadata_reader_factory: self.metadata_reader_factory,
-+            scan_stream: self.scan_stream_factory
-+                .map(|factory| factory.for_scan())
-+                .transpose()?,
++            scan_stream,
          })
      }
  }
-@@ -181,16 +212,29 @@
+@@ -181,16 +214,33 @@
  
      fn open(
          &self,
@@ -151,9 +161,13 @@
 +            .transpose()?;
 +        let stream = if let Some(factory) = &self.scan_stream {
 +            let metrics = factory.metrics();
-+            futures::future::Either::Left(
-+                factory.open(self, partition, context, &metrics, metadata_reader)?,
-+            )
++            futures::future::Either::Left(factory.open(
++                self,
++                partition,
++                context,
++                &metrics,
++                metadata_reader,
++            )?)
 +        } else {
 +            let fut = get_batch_stream(
 +                self.table.clone(),
@@ -167,21 +181,40 @@
  
          // Apply the fetch if specified.
          let limited_stream: Pin<Box<dyn Stream<Item = Result<RecordBatch>> + Send>> =
-@@ -218,6 +262,13 @@
+@@ -218,11 +268,13 @@
          )))
      }
  
+-    fn fmt_as(
+-        &self,
+-        _t: DisplayFormatType,
+-        f: &mut std::fmt::Formatter,
+-    ) -> std::fmt::Result {
 +    fn metrics(&self) -> ExecutionPlanMetricsSet {
-+        self.scan_stream.as_ref().map_or_else(
-+            ExecutionPlanMetricsSet::new,
-+            |factory| factory.metrics(),
-+        )
++        self.scan_stream
++            .as_ref()
++            .map_or_else(ExecutionPlanMetricsSet::new, |factory| factory.metrics())
 +    }
 +
-     fn fmt_as(
-         &self,
-         _t: DisplayFormatType,
-@@ -274,6 +325,7 @@
++    fn fmt_as(&self, _t: DisplayFormatType, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+         write!(f, "format=iceberg",)?;
+         write!(f, ", projection=[{}]", self.projection.join(", "))?;
+         if let Some(predicate) = &self.predicate {
+@@ -247,6 +299,13 @@
+     }
+ 
+     fn with_fetch(&self, fetch: Option<usize>) -> Option<Arc<dyn DataSource>> {
++        // Native checked streams keep source-owned clones behind their prior
++        // original-P scan/open callbacks. Returning None preserves semantics:
++        // the engine retains its Limit operator instead of an unpaid deep
++        // Table/projection clone. Default sources retain the original route.
++        if self.scan_stream.is_some() {
++            return None;
++        }
+         let mut source = self.clone();
+         source.fetch = fetch;
+         Some(Arc::new(source))
+@@ -274,6 +333,7 @@
      snapshot_id: Option<i64>,
      column_names: Option<Vec<String>>,
      predicate: Option<Predicate>,
@@ -189,7 +222,7 @@
  ) -> Result<Pin<Box<dyn Stream<Item = Result<RecordBatch>> + Send>>> {
      let scan_builder = match snapshot_id {
          Some(snapshot_id) => table.scan().snapshot_id(snapshot_id),
-@@ -287,12 +339,21 @@
+@@ -287,12 +347,21 @@
      if let Some(predicate) = predicate {
          scan_builder = scan_builder.with_filter(predicate);
      }
@@ -216,7 +249,7 @@
  }
 --- a/crates/datafusion/src/read/scan_stream.rs
 +++ b/crates/datafusion/src/read/scan_stream.rs
-@@ -0,0 +1,67 @@
+@@ -0,0 +1,78 @@
 +// Licensed to the Apache Software Foundation (ASF) under one
 +// or more contributor license agreements.  See the NOTICE file
 +// distributed with this work for additional information
@@ -260,6 +293,17 @@
 +    /// The caller reserves original P before all owner/metrics constructors.
 +    /// Repeat plans and self-join scans must not reuse another scan's metrics.
 +    fn for_scan(&self) -> Result<Arc<dyn QueryScanStream>>;
++
++    /// The actual schema built for this one source. Native owners can register
++    /// this exact Arc in a separately prepaid result-only escrow; equality to
++    /// another schema does not transfer its original payment. Default callers
++    /// preserve their former factory behavior and receive no new authority.
++    fn for_scan_schema(
++        &self,
++        _schema: &datafusion::arrow::datatypes::SchemaRef,
++    ) -> Result<Arc<dyn QueryScanStream>> {
++        self.for_scan()
++    }
 +}
 +
 +/// One physical scan's original funded stream and metrics owner.
@@ -306,24 +350,33 @@
          })
      }
  
-@@ -72,6 +78,16 @@
+@@ -71,10 +77,14 @@
+     ///
      /// Queries the specified snapshot for all operations. Useful for time-travel queries.
      /// Does not support write operations.
-     pub async fn try_new_from_table_snapshot(
-+        table: Table,
-+        snapshot_id: i64,
-+    ) -> Result<Self> {
+-    pub async fn try_new_from_table_snapshot(
+-        table: Table,
+-        snapshot_id: i64,
+-    ) -> Result<Self> {
++    pub async fn try_new_from_table_snapshot(table: Table, snapshot_id: i64) -> Result<Self> {
 +        Self::try_new_from_table_snapshot_now(table, snapshot_id)
 +    }
 +
 +    /// Synchronous form of the same snapshot constructor. It performs the same
 +    /// official schema conversion without a scheduler or opaque async-future
 +    /// allocation. Caller source, payment and alias obligations are unchanged.
-+    pub fn try_new_from_table_snapshot_now(
-         table: Table,
-         snapshot_id: i64,
-     ) -> Result<Self> {
-@@ -93,7 +109,47 @@
++    pub fn try_new_from_table_snapshot_now(table: Table, snapshot_id: i64) -> Result<Self> {
+         let snapshot = table
+             .metadata()
+             .snapshot_by_id(snapshot_id)
+@@ -87,13 +97,99 @@
+         let table_schema = snapshot
+             .schema(table.metadata())
+             .map_err(to_datafusion_error)?;
+-        let schema =
+-            Arc::new(schema_to_arrow_schema(&table_schema).map_err(to_datafusion_error)?);
++        let schema = Arc::new(schema_to_arrow_schema(&table_schema).map_err(to_datafusion_error)?);
+         Ok(IcebergStaticTableProvider {
              table,
              snapshot_id: Some(snapshot_id),
              schema,
@@ -368,27 +421,72 @@
 +    /// The embedding owner still must cover every subsequently cloned alias.
 +    pub fn schema_ref(&self) -> &ArrowSchemaRef {
 +        &self.schema
-     }
- 
-     /// The table as loaded when this provider was built.
-@@ -125,9 +181,16 @@
-         filters: &[Expr],
-         limit: Option<usize>,
-     ) -> Result<Arc<dyn ExecutionPlan>> {
++    }
++
++    /// Synchronous body of the same official read-only scan. The selected
++    /// DataSourceExec, projection/filter/fetch and scan-local metrics are
++    /// unchanged. Native callers must pay before entering it and retain all
++    /// constructor/schema owners; this is not a source or budget capability.
++    /// Keeping this body synchronous permits its caller to reserve the actual
++    /// trait-return future Box before allocating it, without a second plan.
++    pub fn scan_now(
++        &self,
++        projection: Option<&Vec<usize>>,
++        filters: &[Expr],
++        limit: Option<usize>,
++    ) -> Result<Arc<dyn ExecutionPlan>> {
++        self.scan_now_with_stream_factory(
++            projection,
++            filters,
++            limit,
++            self.scan_stream_factory.clone(),
++        )
++    }
++
++    /// Same synchronous scan with a per-call native factory. The factory is
++    /// moved into this one source; it does not mutate the provider or install
++    /// shared pending state. Defaults delegate here with their existing field.
++    pub fn scan_now_with_stream_factory(
++        &self,
++        projection: Option<&Vec<usize>>,
++        filters: &[Expr],
++        limit: Option<usize>,
++        stream_factory: Option<Arc<dyn crate::read::QueryScanStreamFactory>>,
++    ) -> Result<Arc<dyn ExecutionPlan>> {
 +        if self.residual_filters && !filters.is_empty() {
 +            return Err(datafusion::error::DataFusionError::Plan(
 +                "Residual-only Iceberg provider received pushed filters".to_owned(),
 +            ));
 +        }
-         // Use cached table (no refresh)
-         let source = IcebergDataSource::builder(self.table.clone(), self.schema.clone())
-             .with_snapshot_id(self.snapshot_id)
++        // Use cached table (no refresh)
++        let source = IcebergDataSource::builder(self.table.clone(), self.schema.clone())
++            .with_snapshot_id(self.snapshot_id)
 +            .with_metadata_reader_factory(self.metadata_reader_factory.clone())
-+            .with_scan_stream_factory(self.scan_stream_factory.clone())
-             .with_projection(projection)
-             .with_filters(filters)
-             .with_fetch(limit)
-@@ -139,8 +202,14 @@
++            .with_scan_stream_factory(stream_factory)
++            .with_projection(projection)
++            .with_filters(filters)
++            .with_fetch(limit)
++            .build()?;
++        Ok(DataSourceExec::from_data_source(source))
+     }
+ 
+     /// The table as loaded when this provider was built.
+@@ -125,22 +221,21 @@
+         filters: &[Expr],
+         limit: Option<usize>,
+     ) -> Result<Arc<dyn ExecutionPlan>> {
+-        // Use cached table (no refresh)
+-        let source = IcebergDataSource::builder(self.table.clone(), self.schema.clone())
+-            .with_snapshot_id(self.snapshot_id)
+-            .with_projection(projection)
+-            .with_filters(filters)
+-            .with_fetch(limit)
+-            .build()?;
+-        Ok(DataSourceExec::from_data_source(source))
++        self.scan_now(projection, filters, limit)
+     }
+ 
+     fn supports_filters_pushdown(
          &self,
          filters: &[&Expr],
      ) -> Result<Vec<TableProviderFilterPushDown>> {
@@ -405,3 +503,111 @@
      }
  
      async fn insert_into(
+@@ -171,10 +266,9 @@
+     #[tokio::test]
+     async fn test_static_provider_from_table() {
+         let table = get_test_table_from_metadata_file().await;
+-        let table_provider =
+-            IcebergStaticTableProvider::try_new_from_table(table.clone())
+-                .await
+-                .unwrap();
++        let table_provider = IcebergStaticTableProvider::try_new_from_table(table.clone())
++            .await
++            .unwrap();
+         let ctx = SessionContext::new();
+         ctx.register_table("mytable", Arc::new(table_provider))
+             .unwrap();
+@@ -197,12 +291,10 @@
+     async fn test_static_provider_from_snapshot() {
+         let table = get_test_table_from_metadata_file().await;
+         let snapshot_id = table.metadata().snapshots().next().unwrap().snapshot_id();
+-        let table_provider = IcebergStaticTableProvider::try_new_from_table_snapshot(
+-            table.clone(),
+-            snapshot_id,
+-        )
+-        .await
+-        .unwrap();
++        let table_provider =
++            IcebergStaticTableProvider::try_new_from_table_snapshot(table.clone(), snapshot_id)
++                .await
++                .unwrap();
+         let ctx = SessionContext::new();
+         ctx.register_table("mytable", Arc::new(table_provider))
+             .unwrap();
+@@ -224,10 +316,9 @@
+     #[tokio::test]
+     async fn test_static_provider_rejects_writes() {
+         let table = get_test_table_from_metadata_file().await;
+-        let table_provider =
+-            IcebergStaticTableProvider::try_new_from_table(table.clone())
+-                .await
+-                .unwrap();
++        let table_provider = IcebergStaticTableProvider::try_new_from_table(table.clone())
++            .await
++            .unwrap();
+         let ctx = SessionContext::new();
+         ctx.register_table("mytable", Arc::new(table_provider))
+             .unwrap();
+@@ -248,10 +339,9 @@
+     #[tokio::test]
+     async fn test_static_provider_scan() {
+         let table = get_test_table_from_metadata_file().await;
+-        let table_provider =
+-            IcebergStaticTableProvider::try_new_from_table(table.clone())
+-                .await
+-                .unwrap();
++        let table_provider = IcebergStaticTableProvider::try_new_from_table(table.clone())
++            .await
++            .unwrap();
+         let ctx = SessionContext::new();
+         ctx.register_table("mytable", Arc::new(table_provider))
+             .unwrap();
+@@ -267,10 +357,9 @@
+         use datafusion::datasource::TableProvider;
+ 
+         let table = get_test_table_from_metadata_file().await;
+-        let table_provider =
+-            IcebergStaticTableProvider::try_new_from_table(table.clone())
+-                .await
+-                .unwrap();
++        let table_provider = IcebergStaticTableProvider::try_new_from_table(table.clone())
++            .await
++            .unwrap();
+ 
+         let ctx = SessionContext::new();
+         let state = ctx.state();
+@@ -302,10 +391,9 @@
+         use datafusion::datasource::TableProvider;
+ 
+         let table = get_test_table_from_metadata_file().await;
+-        let table_provider =
+-            IcebergStaticTableProvider::try_new_from_table(table.clone())
+-                .await
+-                .unwrap();
++        let table_provider = IcebergStaticTableProvider::try_new_from_table(table.clone())
++            .await
++            .unwrap();
+ 
+         let ctx = SessionContext::new();
+         let state = ctx.state();
+@@ -337,15 +425,11 @@
+             metadata_file_name
+         );
+         let file_io = FileIO::new_with_fs();
+-        let static_identifier =
+-            TableIdent::from_strs(["static_ns", "static_table"]).unwrap();
+-        let static_table = StaticTable::from_metadata_file(
+-            &metadata_file_path,
+-            static_identifier,
+-            file_io,
+-        )
+-        .await
+-        .unwrap();
++        let static_identifier = TableIdent::from_strs(["static_ns", "static_table"]).unwrap();
++        let static_table =
++            StaticTable::from_metadata_file(&metadata_file_path, static_identifier, file_io)
++                .await
++                .unwrap();
+         static_table.into_table()
+     }
+ }

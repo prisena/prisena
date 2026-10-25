@@ -844,3 +844,167 @@ fn closed_member_source_probe(invalidate_first_read: bool) {
         full(&probe)
     );
 }
+
+#[test]
+fn ordinary_sql_uses_original_datasource_fn4_count_and_result_schema_owner_through_framing() {
+    use prisena_plugin_iceberg::row_runtime::query_execution::CheckedQuery;
+    use prisena_plugin_sdk::adapter::{GuardFuture, QueryResultOwner, QueryTable, QueryTableGuard};
+    use prisena_plugin_sdk::query_funding::PlanningLease;
+    struct ProvenanceGuard {
+        inner: Arc<dyn QueryTableGuard>,
+        // QueryTable drops its two original revision Strings before this guard.
+        _provenance: PlanningLease,
+    }
+    impl QueryTableGuard for ProvenanceGuard {
+        fn result_owner(&self) -> Option<Arc<dyn QueryResultOwner>> {
+            self.inner.result_owner()
+        }
+        fn request_stop(&self) {
+            self.inner.request_stop();
+        }
+        fn validate_after_execution(&self) -> GuardFuture<'_> {
+            self.inner.validate_after_execution()
+        }
+        fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
+            self.inner.explain_failure(code, subject)
+        }
+    }
+    type Observed = (
+        prisena_format_worker_runtime::QueryMemoryAccount,
+        String,
+        std::sync::Weak<dyn QueryResultOwner>,
+        std::sync::Weak<datafusion::execution::TaskContext>,
+    );
+    let fixture = fixture(257);
+    let observed: Arc<Mutex<Vec<Observed>>> = Arc::new(Mutex::new(Vec::new()));
+    let observations = observed.clone();
+    let query: QueryCallback = Arc::new(move |sessions, id, request| {
+        let witness = request.query_job.as_ref().unwrap();
+        witness
+            .validate(request.task_context, &request.context)
+            .unwrap();
+        let original_account = witness.account().clone();
+        let original_job = witness.job_id().to_owned();
+        // Explicit mechanism subdivision only. Every real native constructor
+        // still reserves its own source-derived request before construction;
+        // this constant is not a production whole-P/W bound or activation.
+        let p = QueryPlanningOwner::admit(request.task_context, 32 * 1024 * 1024).unwrap();
+        let source =
+            QuerySource::new_ordinary(sessions, id, &request, p.clone(), read_limits()).unwrap();
+        let provider = PaidProvider::new_ordinary(&source, &request).unwrap();
+        let query =
+            CheckedQuery::new(&source, provider, request.task_context, 64 * 1024 * 1024).unwrap();
+        let native_provider = query.provider();
+        let owner = query.result_owner();
+        observations.lock().unwrap().push((
+            original_account,
+            original_job,
+            Arc::downgrade(&owner),
+            Arc::downgrade(request.task_context),
+        ));
+        drop(owner);
+        let prefix = "iceberg-complete-sha256:";
+        let length = prefix.len() + 64;
+        let guard_layout = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
+            .extend(std::alloc::Layout::new::<ProvenanceGuard>())
+            .unwrap()
+            .0
+            .pad_to_align()
+            .size();
+        let provenance = p.reserve(2 * length + guard_layout).unwrap();
+        let held = sessions
+            .owned(id, Some(&request.window_id), "ordinary-test")
+            .unwrap();
+        let mut revision = String::with_capacity(length);
+        revision.push_str(prefix);
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        for byte in held.revision() {
+            revision.push(HEX[(byte >> 4) as usize] as char);
+            revision.push(HEX[(byte & 15) as usize] as char);
+        }
+        let source_revision = revision.clone();
+        Ok(QueryTable {
+            provider: native_provider,
+            metadata: Vec::new(),
+            source_revision,
+            revision_id: revision,
+            binding_profile_id: "target.iceberg.session.v1",
+            guard: Arc::new(ProvenanceGuard {
+                inner: query.into_guard(),
+                _provenance: provenance,
+            }),
+        })
+    });
+    let read: ReadCallback =
+        Arc::new(|_, _, _, _| Err(AdapterFailure::new("unexpectedLocalRead", "ordinary-test")));
+    let (hosted, probe, admission) = start_ready(read, query);
+    let session = open_ready(&hosted, &fixture);
+    for (sql, expected_rows) in [
+        ("SELECT * FROM data LIMIT 5", 5),
+        ("SELECT * FROM data WHERE id >= 250 LIMIT 3", 3),
+        ("SELECT * FROM data LIMIT 0", 0),
+    ] {
+        let result = hosted.claim_function_query(ready_read::QUERY, &session, sql);
+        let (header, schema, batches) = decode_frame(&result.frame);
+        assert_eq!(header["sql"], sql);
+        assert_eq!(schema.fields().len(), 2);
+        assert_eq!(rows(&batches), expected_rows);
+        assert_eq!(result.plan_phases().len(), 4);
+        assert_eq!(header["coverage"]["retainedRows"], expected_rows);
+    }
+    let result = hosted.claim_function_query(
+        ready_read::QUERY,
+        &session,
+        "SELECT COUNT(*) AS n FROM data",
+    );
+    let (_, _, batches) = decode_frame(&result.frame);
+    assert_eq!(rows(&batches), 1);
+    let count = batches[0]
+        .column(0)
+        .as_any()
+        .downcast_ref::<Int64Array>()
+        .unwrap();
+    assert_eq!(count.value(0), 514);
+    // The current native stage still rejects nonempty subset projections.
+    // This explicit failure is required pending paid official transforms; it
+    // cannot make the complete local read-only migration finished.
+    let unsupported =
+        hosted.submit_function_query(ready_read::QUERY, &session, "SELECT region FROM data");
+    let terminal = hosted.wait_terminal(&unsupported);
+    assert_eq!(state(&terminal), JobState::Failed, "{terminal:?}");
+    let observations = observed.lock().unwrap();
+    assert_eq!(observations.len(), 5);
+    for (account, job, owner, task) in observations.iter() {
+        assert_eq!(
+            account.reserved(),
+            0,
+            "native source/result charges end after real encoding"
+        );
+        assert!(!account.belongs_to(job));
+        assert!(
+            owner.upgrade().is_none(),
+            "no pure result escrow survives terminal handoff"
+        );
+        assert!(
+            task.upgrade().is_none(),
+            "result escrow does not retain the executing Task"
+        );
+    }
+    drop(observations);
+    let lease = probe.take_lease().unwrap();
+    let (sent, received) = std::sync::mpsc::sync_channel(1);
+    probe.after_next_release(move || sent.send(()).unwrap());
+    hosted
+        .workbench
+        .release_session_reference(&session, SessionReferenceKind::File)
+        .unwrap();
+    received.recv_timeout(Duration::from_secs(5)).unwrap();
+    drop(lease);
+    assert_eq!(fixture.descriptors(), 0);
+    assert_eq!(
+        admission
+            .retained_headroom(probe.policy().unwrap())
+            .unwrap(),
+        full(&probe)
+    );
+}

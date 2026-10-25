@@ -345,6 +345,9 @@ impl PaidProvider {
     > {
         super::expected_schema::ProjectedExpected::new(self.payment.clone(), projection)
     }
+    pub(super) fn official(&self) -> &IcebergStaticTableProvider {
+        &self.provider
+    }
     pub fn payment(&self) -> &Arc<BootstrapPayment> {
         &self.payment
     }

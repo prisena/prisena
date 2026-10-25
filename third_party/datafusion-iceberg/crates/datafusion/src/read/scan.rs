@@ -27,16 +27,16 @@ use datafusion::error::Result;
 use datafusion::execution::{SendableRecordBatchStream, TaskContext};
 use datafusion::physical_expr::projection::ProjectionExprs;
 use datafusion::physical_expr::{EquivalenceProperties, PhysicalExpr};
-use datafusion::physical_plan::stream::RecordBatchStreamAdapter;
 use datafusion::physical_plan::metrics::ExecutionPlanMetricsSet;
+use datafusion::physical_plan::stream::RecordBatchStreamAdapter;
 use datafusion::physical_plan::{DisplayFormatType, Partitioning};
 use datafusion::prelude::Expr;
 use futures::{Stream, TryStreamExt};
 use iceberg::expr::Predicate;
 use iceberg::table::Table;
 
-use super::{QueryMetadataReaderFactory, QueryScanStream, QueryScanStreamFactory};
 use super::predicate::convert_filters_to_predicate;
+use super::{QueryMetadataReaderFactory, QueryScanStream, QueryScanStreamFactory};
 use crate::to_datafusion_error;
 
 /// Manages the scanning process of an Iceberg [`Table`], encapsulating the
@@ -187,6 +187,10 @@ impl IcebergDataSourceBuilder {
             .iter()
             .map(|field| field.name().clone())
             .collect();
+        let scan_stream = self
+            .scan_stream_factory
+            .map(|factory| factory.for_scan_schema(&schema))
+            .transpose()?;
         Ok(IcebergDataSource {
             table: self.table,
             snapshot_id: self.snapshot_id,
@@ -195,9 +199,7 @@ impl IcebergDataSourceBuilder {
             predicate: self.predicate,
             fetch: self.fetch,
             metadata_reader_factory: self.metadata_reader_factory,
-            scan_stream: self.scan_stream_factory
-                .map(|factory| factory.for_scan())
-                .transpose()?,
+            scan_stream,
         })
     }
 }
@@ -222,9 +224,13 @@ impl DataSource for IcebergDataSource {
             .transpose()?;
         let stream = if let Some(factory) = &self.scan_stream {
             let metrics = factory.metrics();
-            futures::future::Either::Left(
-                factory.open(self, partition, context, &metrics, metadata_reader)?,
-            )
+            futures::future::Either::Left(factory.open(
+                self,
+                partition,
+                context,
+                &metrics,
+                metadata_reader,
+            )?)
         } else {
             let fut = get_batch_stream(
                 self.table.clone(),
@@ -263,17 +269,12 @@ impl DataSource for IcebergDataSource {
     }
 
     fn metrics(&self) -> ExecutionPlanMetricsSet {
-        self.scan_stream.as_ref().map_or_else(
-            ExecutionPlanMetricsSet::new,
-            |factory| factory.metrics(),
-        )
+        self.scan_stream
+            .as_ref()
+            .map_or_else(ExecutionPlanMetricsSet::new, |factory| factory.metrics())
     }
 
-    fn fmt_as(
-        &self,
-        _t: DisplayFormatType,
-        f: &mut std::fmt::Formatter,
-    ) -> std::fmt::Result {
+    fn fmt_as(&self, _t: DisplayFormatType, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         write!(f, "format=iceberg",)?;
         write!(f, ", projection=[{}]", self.projection.join(", "))?;
         if let Some(predicate) = &self.predicate {
@@ -298,6 +299,13 @@ impl DataSource for IcebergDataSource {
     }
 
     fn with_fetch(&self, fetch: Option<usize>) -> Option<Arc<dyn DataSource>> {
+        // Native checked streams keep source-owned clones behind their prior
+        // original-P scan/open callbacks. Returning None preserves semantics:
+        // the engine retains its Limit operator instead of an unpaid deep
+        // Table/projection clone. Default sources retain the original route.
+        if self.scan_stream.is_some() {
+            return None;
+        }
         let mut source = self.clone();
         source.fetch = fetch;
         Some(Arc::new(source))

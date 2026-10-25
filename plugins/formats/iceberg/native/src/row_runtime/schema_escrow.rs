@@ -143,6 +143,28 @@ impl QuerySchemas {
             _escrow: self.escrow.clone(),
         })
     }
+    /// Only the native current-Query factory passes the ACTUAL official
+    /// SourceBuilder schema and its earlier source-only construction payment.
+    pub(super) fn actual_scan(
+        &self,
+        provider: &super::bootstrap::PaidProvider,
+        schema: arrow_schema::SchemaRef,
+        payment: Arc<super::query_execution::ScanPayment>,
+    ) -> Result<RegisteredExpected, super::expected_schema::ProjectionError> {
+        if !provider.payment().matches(&self.source) {
+            return Err(super::expected_schema::ProjectionError::Source(
+                RangeError::Refused("Different actual scan schema source"),
+            ));
+        }
+        let expected = ProjectedExpected::actual_scan(provider.payment().clone(), schema, payment)?;
+        self.escrow
+            .retain(&expected)
+            .map_err(super::expected_schema::ProjectionError::Source)?;
+        Ok(RegisteredExpected {
+            expected,
+            _escrow: self.escrow.clone(),
+        })
+    }
     pub fn escrow(&self) -> &Arc<SchemaEscrow> {
         &self.escrow
     }

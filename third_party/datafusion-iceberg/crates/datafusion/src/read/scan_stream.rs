@@ -41,6 +41,17 @@ pub trait QueryScanStreamFactory: Debug + Send + Sync {
     /// The caller reserves original P before all owner/metrics constructors.
     /// Repeat plans and self-join scans must not reuse another scan's metrics.
     fn for_scan(&self) -> Result<Arc<dyn QueryScanStream>>;
+
+    /// The actual schema built for this one source. Native owners can register
+    /// this exact Arc in a separately prepaid result-only escrow; equality to
+    /// another schema does not transfer its original payment. Default callers
+    /// preserve their former factory behavior and receive no new authority.
+    fn for_scan_schema(
+        &self,
+        _schema: &datafusion::arrow::datatypes::SchemaRef,
+    ) -> Result<Arc<dyn QueryScanStream>> {
+        self.for_scan()
+    }
 }
 
 /// One physical scan's original funded stream and metrics owner.

@@ -77,6 +77,8 @@ pub fn quote_borrowed(
 pub struct ProjectedSchemaOwner {
     schema: SchemaRef,
     _base: Arc<BootstrapSchemaOwner>,
+    // Same-root actual SourceBuilder schema storage has its own prior debit.
+    _scan: Option<Arc<super::query_execution::ScanPayment>>,
     _payment: PlanningLease,
 }
 impl ProjectedSchemaOwner {
@@ -116,6 +118,44 @@ impl ProjectedExpected {
         let owner = Arc::new(ProjectedSchemaOwner {
             schema,
             _base: bootstrap.schema_owner().clone(),
+            _scan: None,
+            _payment: payment,
+        });
+        Ok(Arc::new(Self { owner, bootstrap }))
+    }
+    /// Closed official SourceBuilder handoff. Its schema/Fields constructors
+    /// have already been paid by this exact scan's source-only payment. The
+    /// native wrapper rejects metadata/history and checks every field is an
+    /// original bootstrap alias before adopting that ACTUAL Schema Arc.
+    pub(super) fn actual_scan(
+        bootstrap: Arc<BootstrapPayment>,
+        schema: SchemaRef,
+        scan: Arc<super::query_execution::ScanPayment>,
+    ) -> Result<Arc<Self>, ProjectionError> {
+        let base = bootstrap.expected_schema();
+        if schema.metadata().capacity() != 0
+            || schema.fields().len() > 16
+            || schema.fields().iter().any(|field| {
+                !base
+                    .fields()
+                    .iter()
+                    .any(|original| Arc::ptr_eq(original, field))
+            })
+        {
+            return Err(ProjectionError::Before(Required::Projection));
+        }
+        // Only native owner/error shells here. Raw SourceBuilder storage is
+        // not paid retroactively: scan was obtained before its constructors.
+        let quote = quote_borrowed(base, None).map_err(ProjectionError::Before)?;
+        let payment = bootstrap
+            .query_source()
+            .planning()
+            .reserve(quote.total)
+            .map_err(|e| ProjectionError::Source(e.into()))?;
+        let owner = Arc::new(ProjectedSchemaOwner {
+            schema,
+            _base: bootstrap.schema_owner().clone(),
+            _scan: Some(scan),
             _payment: payment,
         });
         Ok(Arc::new(Self { owner, bootstrap }))

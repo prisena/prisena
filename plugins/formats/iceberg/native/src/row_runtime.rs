@@ -25,3 +25,7 @@ pub mod transform_quote;
 pub mod inline_read;
 
 pub mod funded_reader;
+
+pub mod scan_future;
+
+pub mod query_execution;
