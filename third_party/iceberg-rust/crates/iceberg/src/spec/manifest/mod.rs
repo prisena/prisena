@@ -2291,9 +2291,9 @@ mod tests {
 impl Manifest {
     pub(crate) fn checked_retained_storage(
         &self,
-        a: &mut crate::spec::checked_records::retained_storage::Audit,
-    ) -> Result<(), crate::spec::checked_records::retained_storage::Refusal> {
-        crate::spec::checked_records::retained_storage::manifest_deep(
+        a: &mut checked_records::retained_storage::Audit,
+    ) -> std::result::Result<(), checked_records::retained_storage::Refusal> {
+        checked_records::retained_storage::manifest_deep(
             &self.metadata,
             &self.entries,
             a,

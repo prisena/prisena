@@ -11,7 +11,7 @@
 +        &self,
 +        a: &mut crate::spec::checked_records::retained_storage::Audit,
 +        d: usize,
-+    ) -> Result<(), crate::spec::checked_records::retained_storage::Refusal> {
++    ) -> std::result::Result<(), crate::spec::checked_records::retained_storage::Refusal> {
 +        if d > 64 {
 +            return Err(crate::spec::checked_records::retained_storage::Refusal::Depth);
 +        }
@@ -262,7 +262,7 @@
 +        &self,
 +        a: &mut crate::spec::checked_records::retained_storage::Audit,
 +        d: usize,
-+    ) -> Result<(), crate::spec::checked_records::retained_storage::Refusal> {
++    ) -> std::result::Result<(), crate::spec::checked_records::retained_storage::Refusal> {
 +        use crate::spec::checked_records::retained_storage::{Refusal, field};
 +        if d > 64 {
 +            return Err(Refusal::Depth);
@@ -1160,9 +1160,9 @@
 +impl Manifest {
 +    pub(crate) fn checked_retained_storage(
 +        &self,
-+        a: &mut crate::spec::checked_records::retained_storage::Audit,
-+    ) -> Result<(), crate::spec::checked_records::retained_storage::Refusal> {
-+        crate::spec::checked_records::retained_storage::manifest_deep(
++        a: &mut checked_records::retained_storage::Audit,
++    ) -> std::result::Result<(), checked_records::retained_storage::Refusal> {
++        checked_records::retained_storage::manifest_deep(
 +            &self.metadata,
 +            &self.entries,
 +            a,
@@ -1370,7 +1370,7 @@
 +    pub(crate) fn checked_retained_storage(
 +        &self,
 +        a: &mut crate::spec::checked_records::retained_storage::Audit,
-+    ) -> Result<(), crate::spec::checked_records::retained_storage::Refusal> {
++    ) -> std::result::Result<(), crate::spec::checked_records::retained_storage::Refusal> {
 +        crate::spec::checked_records::retained_storage::list_deep(&self.entries, a)
 +    }
 +}
@@ -1386,7 +1386,7 @@
 +    pub(crate) fn checked_retained_storage(
 +        &self,
 +        a: &mut crate::spec::checked_records::retained_storage::Audit,
-+    ) -> Result<(), crate::spec::checked_records::retained_storage::Refusal> {
++    ) -> std::result::Result<(), crate::spec::checked_records::retained_storage::Refusal> {
 +        a.vec(&self.fields)?;
 +        for value in &self.fields {
 +            a.string(&value.name)?;
@@ -1405,7 +1405,7 @@
 +-> [crate::spec::checked_records::requested_layouts::NamedLayout; 5] {
 +    use crate::spec::checked_records::requested_layouts::NamedLayout as N;
 +    [
-+        N::of::<_serde::SchemaEnum>("SchemaEnum"),
++        N::of::<SchemaEnum>("SchemaEnum"),
 +        N::of::<_serde::SchemaV1>("SchemaV1"),
 +        N::of::<_serde::SchemaV2>("SchemaV2"),
 +        N::of::<SchemaBuilder>("SchemaBuilder"),
@@ -1418,7 +1418,7 @@
 +        &self,
 +        a: &mut crate::spec::checked_records::retained_storage::Audit,
 +        d: usize,
-+    ) -> Result<(), crate::spec::checked_records::retained_storage::Refusal> {
++    ) -> std::result::Result<(), crate::spec::checked_records::retained_storage::Refusal> {
 +        use crate::spec::checked_records::retained_storage::Refusal;
 +        if d > 64 {
 +            return Err(Refusal::Depth);
@@ -1464,7 +1464,7 @@
 +-> [crate::spec::checked_records::requested_layouts::NamedLayout; 5] {
 +    use crate::spec::checked_records::requested_layouts::NamedLayout as N;
 +    [
-+        N::of::<_serde::TableMetadataEnum>("TableMetadataEnum"),
++        N::of::<TableMetadataEnum>("TableMetadataEnum"),
 +        N::of::<_serde::TableMetadataV1>("TableMetadataV1"),
 +        N::of::<_serde::TableMetadataV2>("TableMetadataV2"),
 +        N::of::<_serde::TableMetadataV3>("TableMetadataV3"),

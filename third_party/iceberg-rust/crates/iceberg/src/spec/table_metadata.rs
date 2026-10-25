@@ -4554,7 +4554,7 @@ pub(crate) fn requested_constructor_layouts()
 -> [crate::spec::checked_records::requested_layouts::NamedLayout; 5] {
     use crate::spec::checked_records::requested_layouts::NamedLayout as N;
     [
-        N::of::<_serde::TableMetadataEnum>("TableMetadataEnum"),
+        N::of::<TableMetadataEnum>("TableMetadataEnum"),
         N::of::<_serde::TableMetadataV1>("TableMetadataV1"),
         N::of::<_serde::TableMetadataV2>("TableMetadataV2"),
         N::of::<_serde::TableMetadataV3>("TableMetadataV3"),

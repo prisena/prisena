@@ -1655,7 +1655,7 @@ impl StructType {
         &self,
         a: &mut crate::spec::checked_records::retained_storage::Audit,
         d: usize,
-    ) -> Result<(), crate::spec::checked_records::retained_storage::Refusal> {
+    ) -> std::result::Result<(), crate::spec::checked_records::retained_storage::Refusal> {
         use crate::spec::checked_records::retained_storage::{Refusal, field};
         if d > 64 {
             return Err(Refusal::Depth);

@@ -1634,7 +1634,7 @@ pub(crate) fn requested_constructor_layouts()
 -> [crate::spec::checked_records::requested_layouts::NamedLayout; 5] {
     use crate::spec::checked_records::requested_layouts::NamedLayout as N;
     [
-        N::of::<_serde::SchemaEnum>("SchemaEnum"),
+        N::of::<SchemaEnum>("SchemaEnum"),
         N::of::<_serde::SchemaV1>("SchemaV1"),
         N::of::<_serde::SchemaV2>("SchemaV2"),
         N::of::<SchemaBuilder>("SchemaBuilder"),
@@ -1647,7 +1647,7 @@ impl Schema {
         &self,
         a: &mut crate::spec::checked_records::retained_storage::Audit,
         d: usize,
-    ) -> Result<(), crate::spec::checked_records::retained_storage::Refusal> {
+    ) -> std::result::Result<(), crate::spec::checked_records::retained_storage::Refusal> {
         use crate::spec::checked_records::retained_storage::Refusal;
         if d > 64 {
             return Err(Refusal::Depth);

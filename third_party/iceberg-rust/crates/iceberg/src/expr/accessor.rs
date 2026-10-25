@@ -158,7 +158,7 @@ impl StructAccessor {
         &self,
         a: &mut crate::spec::checked_records::retained_storage::Audit,
         d: usize,
-    ) -> Result<(), crate::spec::checked_records::retained_storage::Refusal> {
+    ) -> std::result::Result<(), crate::spec::checked_records::retained_storage::Refusal> {
         if d > 64 {
             return Err(crate::spec::checked_records::retained_storage::Refusal::Depth);
         }

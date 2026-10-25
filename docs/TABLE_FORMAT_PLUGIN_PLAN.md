@@ -2118,9 +2118,13 @@ or mark this goal complete while a required native gate remains outstanding.
   original456 archive entries, manifests, licenses and modes remain. Archive
   and locked cohort scripts pass. New cold/warmed/alias zero-allocation and
   actual live requested-Layout retention tests are implemented but not yet
-  compiled/executed;47d9 results do not verify this changed source. The source
-  guide records required direct-serde/no-removal history and external compiler/
-  allocator/cohort proof; target cfg is insufficient.
+  successfully compiled/executed;47d9 results do not verify this changed source.
+  The actual81bb runtime attempt exited101 during compilation:43 result-type/
+  qualification diagnostics, no test execution. Its isolated repair uses the
+  intended inline Refusal result directly, without upstream Error conversion;
+  repeat verification is pending. The source guide records required direct-
+  serde/no-removal history and external compiler/allocator/cohort proof; target
+  cfg is insufficient.
 - Production factory/declaration, Document and capabilities stay selected-JSON
   only. Complete source-derived official constructor/error/cold-bootstrap
   qualification, independent actual retained-capacity audit and original covered

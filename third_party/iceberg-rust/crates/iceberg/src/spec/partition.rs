@@ -2117,7 +2117,7 @@ impl PartitionSpec {
     pub(crate) fn checked_retained_storage(
         &self,
         a: &mut crate::spec::checked_records::retained_storage::Audit,
-    ) -> Result<(), crate::spec::checked_records::retained_storage::Refusal> {
+    ) -> std::result::Result<(), crate::spec::checked_records::retained_storage::Refusal> {
         a.vec(&self.fields)?;
         for value in &self.fields {
             a.string(&value.name)?;
