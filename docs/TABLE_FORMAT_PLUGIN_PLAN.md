@@ -1871,3 +1871,45 @@ or mark this goal complete while a required native gate remains outstanding.
   and no Some, physical rows or complete budget is admitted.
 - [Source/result proof](research/local-unwind-payment-proof-20261025.md) keeps
   actual source inventories, scoped native compatibility and PR review separate.
+
+
+### P4 prerequisite — original Delta constructor inputs
+
+- On merged #728 main f7b8ca81, six test-support/test paths prepare canonical
+  file-URL geometry and official borrowed Protocol/Metadata/Add inputs from the
+  same immutable covered replay. Complete log<=32,768 and schemaString<=8,192
+  remain independent prior domains; all ASCII controls refuse before C.
+- Exact tags preserve missing/null=>None, {}=>Some(empty), real values/nulls via
+  a shallow original-byte presence check after original C, without full Action/
+  CommitInfo trees. The first fixture-null RED and the later tags-fidelity defect
+  and repair remain recorded; leaf-02 green is not final fidelity evidence.
+- An actual unsupported Unicode/space Host root fails source-extension admission.
+  The five-root diagnostic retains this existing ASCII-token limit and restores
+  its temporary test exactly. Supported literal-percent/#/? ASCII root and exact
+  schema8,192 pass real submitted-Open/central constructor; pure space/Unicode URL
+  units grant no native path authority. Host source-authority/token validation
+  and Required source fences stay unchanged; private fixture guards narrow inputs.
+- Independent review requires two more genuine leaf controls: missing field
+  metadata reaches the constructor guard and refuses; legal other-name control
+  passes while region/Region and region/REGION refuse. Missing nullable is already
+  leaf-rejected. These add tests without changing producer/validator behavior.
+- Earlier54ec leaf34/Host2+child1/parent38+child1/strict and workspace/strict
+  passes retain that source. Its Worker matrix was deliberately SIGINT-stopped
+  to add the controls, not a disk stop/test failure or complete standard pass.
+  New912e leaf-04 passes36/0/0, constructor-03 passes2/0/0+fresh child1/0/0,
+  parent-02 passes38/0/0+child1/0/0 and selected strict passes. Workspace1578/0/24
+  existing ignored and strict pass, but its446.660 s Worker matrix is stopped by
+  the8 GiB disk guard; completed test summaries have no assertion failure, not a
+  full matrix pass. Only45 idle Worker incremental directories are then removed,
+  preserving26 test executables and223 named/7 RED/9 pairs/source/locks/flags.
+  The same-source remaining-eight retry passes completely (matrix156.934 s).
+  Standard-02's initial two plus standard-03's final eight bind all ten passing
+  commands to912e; prior attempts retain their non-pass status. No fresh native
+  acceptance is claimed; the pull-request record owns final exact-head review/
+  publication.
+- Accepted ADR-0209 fixed-cache policy applies: accessible SCAN_ROW_SCHEMA and
+  PROTOCOL cold64 requests/8,542 bytes,warm0 observe only those forces. Private
+  ARROW_HANDLER is not fake-forced. Full constructor C/error/Layout proof remains
+  open;96 MiB is trusted fixture funding. Keep None/metadata-only, logical
+  Required/complete Err and global Layout refusal; no Some/Rows/whole budget.
+  [Input proof](research/delta-constructor-inputs-proof-20261025.md).

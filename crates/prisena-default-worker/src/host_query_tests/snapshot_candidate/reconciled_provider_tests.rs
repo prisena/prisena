@@ -270,3 +270,6 @@ mod released_source_tests;
 
 #[path = "reconciled_unwind_tests.rs"]
 mod unwind_payment_tests;
+
+#[path = "reconciled_constructor_tests.rs"]
+mod constructor_prerequisite_tests;

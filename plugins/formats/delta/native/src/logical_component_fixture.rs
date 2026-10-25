@@ -10,8 +10,7 @@ use delta_kernel::path::ParsedLogPath;
 use deltalake_core::datafusion::catalog::TableProvider;
 use deltalake_core::delta_datafusion::{DeltaScanConfig, DeltaScanNext};
 use deltalake_core::kernel::{
-    Action, ReconciledSnapshotControl, ReconciledSnapshotLayout, ReconciledSnapshotReservation,
-    Snapshot,
+    ReconciledSnapshotControl, ReconciledSnapshotLayout, ReconciledSnapshotReservation, Snapshot,
 };
 use deltalake_core::{DeltaResult, DeltaTableError};
 use prisena_format_worker_runtime::{
@@ -24,6 +23,16 @@ use prisena_plugin_sdk::session_admission::SessionAdmission;
 use prisena_plugin_sdk::session_store::CoveredSession;
 
 use super::{DeltaAdapter, DeltaSession, declaration, row_source};
+#[path = "logical_fixture_inputs.rs"]
+mod original_input;
+
+/// ADR-0209: force only this inventoried accessible fixed schema/name set.
+/// Private ARROW_HANDLER is not forceable here; no fake Snapshot/data is built.
+/// Fresh/user-derived schemas, inputs, evaluators, batches and errors remain P.
+pub fn prepare_fixed_constructor_bootstrap() {
+    drop(delta_kernel::scan::scan_row_schema());
+    let _ = std::sync::LazyLock::force(&deltalake_core::kernel::transaction::PROTOCOL);
+}
 const MIB: usize = 1024 * 1024;
 const TRUSTED_FIXTURE_C: usize = 96 * MIB;
 
@@ -311,25 +320,10 @@ impl HeldFixtureOpen {
             .validate_resource_context(actual.task_context)
             .map_err(FixtureError::Funding)?;
         let inspection = &self.session.inspection;
-        if inspection.version != 0
-            || inspection.captured_logs.len() != 1
-            || inspection.active_files.len() != 1
-            || inspection.captured_logs[0].bytes.len() > 32 * 1024
-            || inspection.recipe.base.is_some()
-            || !(2..=17).contains(&inspection.metadata.schema.nodes.len())
-            || inspection.metadata.partition_columns.len() > 1
-            || inspection
-                .metadata
-                .schema
-                .nodes
-                .iter()
-                .skip(1)
-                .any(|f| f.name.is_empty() || f.name.len() > 64 || !f.name.is_ascii())
-        {
-            return Err(FixtureError::Profile(
-                "single bounded V0 JSON/one Add/1..16 flat named fields",
-            ));
-        }
+        let canonical_root = original_input::canonical_root_text(self.root.as_path()).ok_or(
+            FixtureError::Profile("held absolute canonical root profile"),
+        )?;
+        original_input::borrowed_profile(inspection).map_err(FixtureError::Profile)?;
         let constructor = planning
             .reserve(TRUSTED_FIXTURE_C)
             .map_err(FixtureError::Funding)?;
@@ -368,11 +362,8 @@ impl HeldFixtureOpen {
             payment: payment.clone(),
         })?;
         let build = || -> DeltaResult<HeldFixtureProvider> {
-            let root = deltalake_core::ensure_table_uri(
-                self.root
-                    .to_str()
-                    .ok_or_else(|| DeltaTableError::Generic("fixture root UTF8".into()))?,
-            )?;
+            let root_geometry = original_input::canonical_root_url(canonical_root)?;
+            let root = root_geometry.get_url();
             let row_source::RowSources::Bound(bound) = &self.session.row_sources else {
                 return Err(DeltaTableError::Generic(
                     "opaque fixture lost strict closure".into(),
@@ -434,26 +425,11 @@ impl HeldFixtureOpen {
             .map_err(|e| DeltaTableError::GenericError {
                 source: Box::new(e),
             })?;
-            let mut protocol = None;
-            let mut metadata = None;
-            let mut adds = Vec::new();
-            for action in serde_json::Deserializer::from_slice(bytes).into_iter::<Action>() {
-                match action? {
-                    Action::Protocol(value) if protocol.is_none() => protocol = Some(value),
-                    Action::Metadata(value) if metadata.is_none() => metadata = Some(value),
-                    Action::Add(value) => adds.push(value),
-                    Action::CommitInfo(_) => {}
-                    _ => {
-                        return Err(DeltaTableError::Generic(
-                            "fixture requires one P/M and Adds only".into(),
-                        ));
-                    }
-                }
-            }
-            let protocol =
-                protocol.ok_or_else(|| DeltaTableError::Generic("fixture protocol".into()))?;
-            let metadata =
-                metadata.ok_or_else(|| DeltaTableError::Generic("fixture metadata".into()))?;
+            let original_input::OriginalInputs {
+                protocol,
+                metadata,
+                adds,
+            } = original_input::original_inputs(inspection, bytes)?;
             if metadata.schema_string() != &inspection.metadata.schema.raw
                 || metadata.id() != inspection.metadata.id
                 || adds.len() != 1
@@ -479,7 +455,7 @@ impl HeldFixtureOpen {
                 ));
             }
             let snapshot = Snapshot::try_from_reconciled_no_dv(
-                &root,
+                root,
                 0,
                 &segment,
                 &protocol,
@@ -488,6 +464,9 @@ impl HeldFixtureOpen {
                 control.clone(),
             )?;
             let provider = Arc::new(DeltaScanNext::new(snapshot.clone(), config())?);
+            // Real current-Job Required verification after constructor work;
+            // repeated verification is not a producer stop/drain/final token.
+            control.checkpoint()?;
             Ok(HeldFixtureProvider {
                 provider,
                 snapshot,
