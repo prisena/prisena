@@ -103,6 +103,26 @@ pub(super) struct Scope {
     payment: Arc<PlanningPayment>,
 }
 impl PlanningPayment {
+    fn funding_error(
+        self: &Arc<Self>,
+        first_error: &std::sync::OnceLock<Arc<DataFusionError>>,
+        cause: prisena_plugin_sdk::query_funding::FundingError,
+    ) -> DataFusionError {
+        // The cause is a nonallocating enum. Only the winning initializer
+        // constructs the already-prepaid Arc/Failure Box, even at zero P left.
+        DataFusionError::Shared(
+            first_error
+                .get_or_init(|| {
+                    Arc::new(DataFusionError::External(Box::new(Failure {
+                        site: "original Delta format source funding refused",
+                        original_job: None,
+                        funding: Some(cause),
+                        _payment: self.clone(),
+                    })))
+                })
+                .clone(),
+        )
+    }
     pub(in crate::logical_component_fixture) fn reserve_header(
         &self,
         bytes: usize,
@@ -119,18 +139,27 @@ impl fmt::Debug for Scope {
 struct Failure {
     site: &'static str,
     original_job: Option<prisena_format_worker_runtime::AdapterFailure>,
+    funding: Option<prisena_plugin_sdk::query_funding::FundingError>,
     _payment: Arc<PlanningPayment>,
 }
 impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if let Some(original) = &self.original_job {
+        if let Some(cause) = &self.funding {
+            cause.fmt(f)
+        } else if let Some(original) = &self.original_job {
             write!(f, "{}: {}", original.code, original.subject)
         } else {
             f.write_str(self.site)
         }
     }
 }
-impl std::error::Error for Failure {}
+impl std::error::Error for Failure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.funding
+            .as_ref()
+            .map(|cause| cause as &(dyn std::error::Error + 'static))
+    }
+}
 // Scope's OnceLock runs exactly one initializer: either a native Failure Box
 // and an Arc<DataFusionError>, or just the Arc around an already-paid projected
 // cause. Runtime-owned AdapterFailure strings move without a native clone;
@@ -154,11 +183,18 @@ impl Scope {
                     Arc::new(DataFusionError::External(Box::new(Failure {
                         site,
                         original_job: None,
+                        funding: None,
                         _payment: self.payment.clone(),
                     })))
                 })
                 .clone(),
         )
+    }
+    fn funding_error(
+        &self,
+        cause: prisena_plugin_sdk::query_funding::FundingError,
+    ) -> DataFusionError {
+        self.payment.funding_error(&self.first_error, cause)
     }
     pub(in crate::logical_component_fixture) fn remember_projection(
         &self,
@@ -612,8 +648,27 @@ impl FundedQueryInput {
 }
 struct MetadataActivity {
     actual: TableActivity,
-    scope: Arc<PlanningPayment>,
+    payment: Arc<MetadataActivityPayment>,
+}
+// A native error can outlive the actual SDK activity. This owner retains only
+// source-free original payment and native headers, never the live activity.
+struct MetadataActivityPayment {
+    _scope: Arc<PlanningPayment>,
     _lease: PlanningLease,
+}
+impl MetadataActivityPayment {
+    fn bytes() -> std::result::Result<usize, native_layout::NativeLayoutError> {
+        [
+            native_layout::arc_bytes::<Self>()?,
+            std::mem::size_of::<MetadataActivity>(),
+            std::mem::size_of::<MetadataFailure>(),
+        ]
+        .into_iter()
+        .try_fold(0usize, |n, term| {
+            n.checked_add(term)
+                .ok_or(native_layout::NativeLayoutError::Arithmetic)
+        })
+    }
 }
 impl fmt::Debug for MetadataActivity {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -622,24 +677,22 @@ impl fmt::Debug for MetadataActivity {
 }
 impl DeltaMetadataActivity for MetadataActivity {
     fn checkpoint(&self) -> Result<()> {
-        let lease = self
-            .scope
-            .reserve_header(std::mem::size_of::<MetadataFailure>())
-            .map_err(|error| DataFusionError::External(Box::new(error)))?;
+        // This private activity is owned by one real replay producer, which
+        // exits on its first failed checkpoint. Its failure Box is prepaid at
+        // registration, before SDK checks, rather than trying a fresh P debit
+        // while reporting a stop/error at an exhausted source ledger.
         match self.actual.check() {
             Ok(()) => Ok(()),
             Err(cause) => Err(DataFusionError::External(Box::new(MetadataFailure {
                 cause,
-                _scope: self.scope.clone(),
-                _lease: lease,
+                _payment: self.payment.clone(),
             }))),
         }
     }
 }
 struct MetadataFailure {
     cause: prisena_plugin_sdk::local_table::query_reads::TableReadError,
-    _scope: Arc<PlanningPayment>,
-    _lease: PlanningLease,
+    _payment: Arc<MetadataActivityPayment>,
 }
 impl fmt::Debug for MetadataFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -708,7 +761,7 @@ impl Scope {
         let fee = self
             .planning
             .reserve(bytes)
-            .map_err(|error| DataFusionError::External(Box::new(error)))?;
+            .map_err(|cause| self.funding_error(cause))?;
         owners.counts[kind as usize] = count + 1;
         owners.values.push(fee);
         Ok(())
@@ -804,6 +857,7 @@ impl DeltaReadContext for Scope {
                             Arc::new(DataFusionError::External(Box::new(Failure {
                                 site: "original Delta Job stopped or source authority revoked",
                                 original_job: Some(original),
+                                funding: None,
                                 _payment: self.payment.clone(),
                             })))
                         })
@@ -813,22 +867,21 @@ impl DeltaReadContext for Scope {
     }
     fn metadata_activity(&self) -> Result<Option<Box<dyn DeltaMetadataActivity>>> {
         self.checkpoint()?;
+        let bytes = MetadataActivityPayment::bytes()
+            .map_err(|_| self.error("metadata activity header Layout overflow"))?;
         let lease = self
             .planning
-            .reserve(
-                std::mem::size_of::<MetadataActivity>().max(std::mem::size_of::<MetadataFailure>()),
-            )
-            .map_err(|error| DataFusionError::External(Box::new(error)))?;
+            .reserve(bytes)
+            .map_err(|cause| self.funding_error(cause))?;
+        let payment = Arc::new(MetadataActivityPayment {
+            _scope: self.payment.clone(),
+            _lease: lease,
+        });
         match self.input.ranges().reads().register_activity() {
-            Ok(actual) => Ok(Some(Box::new(MetadataActivity {
-                actual,
-                scope: self.payment.clone(),
-                _lease: lease,
-            }))),
+            Ok(actual) => Ok(Some(Box::new(MetadataActivity { actual, payment }))),
             Err(cause) => Err(DataFusionError::External(Box::new(MetadataFailure {
                 cause,
-                _scope: self.payment.clone(),
-                _lease: lease,
+                _payment: payment,
             }))),
         }
     }
@@ -862,7 +915,7 @@ impl DeltaReadContext for Scope {
         }
         self.planning
             .validate_resource_context(actual)
-            .map_err(|error| DataFusionError::External(Box::new(error)))
+            .map_err(|cause| self.funding_error(cause))
     }
     fn bind_execution_task(&self, actual: &Arc<TaskContext>) -> Result<()> {
         self.validate_execution(actual)?;
@@ -1563,16 +1616,40 @@ mod value_payment_tests {
             _control: control,
         });
         let alias = result.clone();
-        let native_error = Arc::new(DataFusionError::External(Box::new(Failure {
-            site: "caller-paid first-error owner mechanism",
-            original_job: None,
-            _payment: payment.clone(),
-        })));
-        let error_alias = native_error.clone();
+        assert!(
+            planning.reserve(1).is_err(),
+            "all original P is already subdivided"
+        );
+        let first = std::sync::OnceLock::new();
+        let native_error = payment.funding_error(
+            &first,
+            prisena_plugin_sdk::query_funding::FundingError::ControlStorage,
+        );
+        let error_alias = payment.funding_error(
+            &first,
+            prisena_plugin_sdk::query_funding::FundingError::ControlStorage,
+        );
+        match (&native_error, &error_alias) {
+            (DataFusionError::Shared(a), DataFusionError::Shared(b)) => assert!(Arc::ptr_eq(a, b)),
+            _ => panic!("same original first-error identity required"),
+        }
+        let mut cause: &(dyn std::error::Error + 'static) = &native_error;
+        loop {
+            if cause
+                .downcast_ref::<prisena_plugin_sdk::query_funding::FundingError>()
+                .is_some()
+            {
+                break;
+            }
+            cause = cause
+                .source()
+                .expect("original typed funding cause remains in chain");
+        }
         assert!(planning.reserve(metadata_bytes).is_err());
         // This local represents the source's hold. No source object is in the
         // token; only the immutable schema and original debits remain.
         drop(payment);
+        drop(first);
         assert!(planning.reserve(metadata_bytes).is_err());
         drop(result);
         assert!(planning.reserve(metadata_bytes).is_err());
