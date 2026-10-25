@@ -2,8 +2,9 @@
 
 This test-support slice derives an original-input quote and exercises its prior
 payment and owner lifetimes. It does not qualify complete C, production P/W or
-rows. Full affected application checks and final PR review remain pending;
-a coherent draft PR may be reviewed before those gates finish.
+rows. Ten affected application gates pass at7f8f349e; the final fixed-head
+review/publication is recorded in [PR #732](https://github.com/prisena/prisena/pull/732).
+A coherent draft was reviewed while independent validation continued.
 
 ## Source and ownership
 
@@ -80,7 +81,10 @@ q-minus-one allocation0 does not assert universal cold allocation0.
 |151915ab constructor-03 / leaf-02 / strict-03 |6 main+4 children31.253s;38/0/0 13.114s; strict13.118s |
 |af1b34a4 constructor-04 / strict-04 |6 main+4 children89.664s, including two real nested-owner requests; strict34.246s |
 |af1b34a4 core-02 |all9 gates pass:43/89 tests81.605/81.577s; strict23.180/25.188s; source/cohort, harness/inventory format and diff |
-|full affected application gates and final PR review |Pending; record the actual final source before readiness/merge |
+|7f8f349e standard-01 |workspace1,583/0/24 existing ignored163.166s; strict29.199s |
+|7f8f349e matrix-01 |unchanged full26-selection Worker gate passes720.279s;48 test summaries/no failure; no disk-guard stop |
+|7f8f349e standard-02 |Host2.025s, registration1.012s, wire23.182s, imports2.019s, frontend selection34.246s, format2.021s, diff1.010s pass |
+|af1b executable / selected-worker-01 |actual compiled five-format/query-controls Worker159/0/22 existing ignored+4 fresh children passes25.479s |
 
 The6fac→1519 projection changes three application test/fixture files and keeps
 the whole core byte-equal. Those core-01 results remain6fac evidence. The next
@@ -109,3 +113,25 @@ and final producer/fence gates remain required. Global Scalar<=8 refusal stays
 false at alignment16; nine logical Required families and complete-component Err
 remain. Production stays None/metadata-only; no Some/Rows, new GUI acceptance or
 migration completion is asserted.
+
+## Application verification and publication
+
+`standard-COMBINED-RESULTS.json` binds the initial two, original Worker matrix
+and final seven commands to7f8f349e/source7dcd398b. The matrix script, flags,
+profiles and ordinary target are unchanged. To fit existing disk headroom,
+25 completed unprotected single-link Worker test EXEs (10,915,539,128 bytes)
+are reclaimed only after the original sequential shell starts the next test
+and lsof confirms no mapping. No library, fingerprint, named original/archived
+proof or source is removed. Last EXE and the separately preserved actual af1b
+constructor remain. Minimum free space9,139,879,936 bytes stays above8 GiB; no
+interruption is counted as a pass. All source and archived proof guards pass.
+
+The original code head7f8f349e received independent Standards and Spec reports
+with zero findings; the earlier1519 nested-vector finding and its af1b repair
+remain recorded separately. The raw-schema duplicate-key path is independently
+closed by neutral preflight on original bytes before Value construction. Later
+status-document edits preserve all executable Rust/patch/inventory bytes.
+This test-support-only change has genuine Host/current-Job integration probes;
+no new product bridge capability or GUI flow is activated, and no new GUI
+acceptance is claimed. Complete-C/backend/P-W, production rows and combined
+Iceberg-cohort/native acceptance remain separate gates.

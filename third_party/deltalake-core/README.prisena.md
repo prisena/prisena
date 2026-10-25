@@ -84,7 +84,11 @@ SDK/cold access and grants no source-attributed total-C or total<=q proof.
 OS-clamped mtime probes supply no filesystem-overflow positive; shared-helper
 boundary/owning-error units remain separate. Full direct-C/backend qualification,
 P/W/Some/Rows and new native acceptance remain open. The global Scalar<=8 gate
-stays false; full affected application gates and final PR review are pending.
+stays false. At7f8f349e the ten application gates pass, including workspace
+1,583/0/24 existing ignored, strict and the full26-selection Worker gate. Its
+completed unprotected test EXEs alone are reclaimed to preserve disk headroom;
+all archived/named proofs and normal compiler settings remain. Final fixed-head
+review/publication is recorded in [PR #732](https://github.com/prisena/prisena/pull/732).
 
 The historical sections below retain their original source-bound excluded-stage
 claims and results; their application-exclusion statements describe those stages.

@@ -2011,8 +2011,14 @@ or mark this goal complete while a required native gate remains outstanding.
   offsets-reset allowance. At af1b34a4, constructor-04 passes6 main+4 fresh-child
   summaries (89.664 s), with both live seed-owner addresses matched to their
   actual80-byte requests; selected strict passes34.246 s. Fresh core-02 passes
-  all9 gates, including default43/checked89 and both strict modes. Full affected
-  application checks and final PR review remain pending.
+  all9 gates, including default43/checked89 and both strict modes. At7f8f349e,
+  workspace1,583/0/24 existing ignored and strict pass; the unchanged full
+  26-selection Worker gate passes720.279 s. Only25 already-completed, unused,
+  unprotected Worker EXEs are reclaimed between selections (10.915 GB), without
+  changing flags/targets/profiles or named proofs. Its8-GiB guard never fires.
+  The other seven application gates also pass; all ten source-bound commands
+  are complete. [PR #732](https://github.com/prisena/prisena/pull/732) owns final
+  fixed-head review/publication, separate from complete-C and row admission.
 - The same allocator now records up to512 Layout families with overflow refusal.
   Actual whole-entry observations include SDK and source-free cold access; they
   are not source-attributed C totals and are not compared to q or reduced by

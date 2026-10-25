@@ -11,8 +11,9 @@ interfaces are still experimental.
   Scalar, nested-array and Map ownership families while preserving existing terms and all production
   gates. Record whole-entry Layout-family observations and checked mtime helper
   cases without claiming attributed/full C or real filesystem overflow. Component
-  and independent core checks pass on recorded sources; full application checks
-  and final review remain pending. No Some/Rows or whole P/W;
+  and independent core checks pass on recorded sources. All ten application
+  gates pass at7f8f349e, including the full26-selection Worker matrix; the PR
+  records final fixed-head review/publication. No Some/Rows or whole P/W;
   [proof](docs/research/delta-direct-constructor-c-candidate-proof-20261025.md).
 
 - Preserve bounded native sandbox tokens containing spaces or Unicode path
