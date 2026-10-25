@@ -907,28 +907,42 @@ impl CooperativeStops {
             if Arc::ptr_eq(error, &self.closed) || Arc::ptr_eq(error, &self.consumer))
     }
 }
+// Stack-only cleanup. Source locals below are declared after this guard and
+// therefore unwind first. Its field order then releases the actual task before
+// every W/control alias, with source registrations last on every exit path.
+struct ProducerCleanup {
+    context: Arc<TaskContext>,
+    owner: ScanOwner,
+    cooperative: Option<CooperativeStops>,
+    _permit: ProducerPermit,
+    activity: Option<TableActivity>,
+}
 impl SourceProducer {
     fn run(self) -> Result<()> {
-        // Declare guards first so even an unexpected panic outside the decode
-        // catch drops every source/control owner before registration releases.
-        let _activity = self.activity;
-        let _permit = self.permit;
+        let cleanup = ProducerCleanup {
+            context: self.context,
+            owner: self.owner,
+            cooperative: self.cooperative,
+            _permit: self.permit,
+            activity: self.activity,
+        };
         let Self {
             factory,
-            context,
             batch_size,
             expected_schema,
             sender,
             checkpoint,
-            owner,
             drain,
-            cooperative,
             ..
         } = self;
         let outcome = catch_unwind(AssertUnwindSafe(|| -> Result<()> {
             checkpoint()?;
-            let mut batches =
-                factory.batches(batch_size, Arc::clone(&checkpoint), owner.clone(), &context)?;
+            let mut batches = factory.batches(
+                batch_size,
+                Arc::clone(&checkpoint),
+                cleanup.owner.clone(),
+                &cleanup.context,
+            )?;
             loop {
                 checkpoint()?;
                 let Some(batch) = batches.next() else {
@@ -942,7 +956,7 @@ impl SourceProducer {
                     return Err(DataFusionError::Execution(BATCH_ERROR.into()));
                 }
                 checkpoint()?;
-                if !send(&sender, Ok(batch), &drain, _activity.as_ref()) {
+                if !send(&sender, Ok(batch), &drain, cleanup.activity.as_ref()) {
                     return Ok(());
                 }
             }
@@ -953,18 +967,19 @@ impl SourceProducer {
             Err(_) => Some(DataFusionError::Execution(PANIC_ERROR.into())),
         };
         if let Some(error) = failure {
-            if let Some(activity) = &_activity
-                && !cooperative
+            if let Some(activity) = &cleanup.activity
+                && !cleanup
+                    .cooperative
                     .as_ref()
                     .is_some_and(|stops| stops.matches(&error))
             {
                 activity.record_fault();
             }
-            let error = match &owner {
+            let error = match &cleanup.owner {
                 ScanOwner::Legacy(_) => error,
                 ScanOwner::Funded(owner) => funded_error(error, owner.clone()),
             };
-            send(&sender, Err(error), &drain, _activity.as_ref());
+            send(&sender, Err(error), &drain, cleanup.activity.as_ref());
         }
         // Registration is the final local guard: drain cannot report zero
         // before the real reader, callback/channel/factory and working owner
@@ -974,11 +989,7 @@ impl SourceProducer {
         drop(factory);
         drop(expected_schema);
         drop(drain);
-        drop(context);
-        drop(owner);
-        drop(cooperative);
-        drop(_permit);
-        drop(_activity);
+        drop(cleanup);
         Ok(())
     }
 }
