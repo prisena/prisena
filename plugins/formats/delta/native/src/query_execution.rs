@@ -548,11 +548,17 @@ impl DeltaMetadataActivity for MetadataActivity {
         }
     }
 }
-#[derive(Debug)]
 struct MetadataFailure {
     cause: prisena_plugin_sdk::local_table::query_reads::TableReadError,
     _scope: Arc<PlanningPayment>,
     _lease: PlanningLease,
+}
+impl fmt::Debug for MetadataFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MetadataFailure")
+            .field("cause", &self.cause)
+            .finish_non_exhaustive()
+    }
 }
 impl fmt::Display for MetadataFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -1119,13 +1125,9 @@ impl FileOpener for Opener {
             _ => return Err(scope.error("unexpected compact file identity type")),
         };
         let _ = id;
-        type OpenStream = futures::stream::BoxStream<
-            'static,
-            Result<deltalake_core::arrow::record_batch::RecordBatch>,
-        >;
         scope.retain_planning_request(
             PlanningKind::OpenFuture,
-            std::mem::size_of::<std::future::Ready<Result<OpenStream>>>(),
+            std::mem::size_of::<std::future::Ready<<FileOpenFuture as Future>::Output>>(),
         )?;
         let factory = FileFactory {
             source: self.source.clone(),
