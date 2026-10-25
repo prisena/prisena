@@ -177,6 +177,11 @@ impl<P, E> HandoffFailure<P, E> {
     pub fn bytes(&self) -> &[u8] {
         self.encoded.bytes()
     }
+    /// Recover the same original owning encoding for a legitimate retry.
+    /// This exposes neither a naked Vec nor a separately extractable permit.
+    pub fn into_encoded(self) -> Encoded<P> {
+        self.encoded
+    }
 }
 impl<P, E: fmt::Debug> fmt::Debug for HandoffFailure<P, E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -233,6 +238,98 @@ impl<P> Encoded<P> {
             Err(cause) => Err(HandoffFailure {
                 encoded: self,
                 cause,
+            }),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum OpenHandoffCause {
+    Refused(Refusal),
+    ForeignCapture,
+    MissingOpenReceiver,
+    Current(SourceControlFailure),
+    Receiver(prisena_format_worker_runtime::PayloadMemoryError),
+}
+struct OpenResponseOwner {
+    bytes: Vec<u8>,
+    _receiver: prisena_format_worker_runtime::OpenResultPermit,
+}
+impl AsRef<[u8]> for OpenResponseOwner {
+    fn as_ref(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+impl Encoded<prisena_capture::CaptureReservation> {
+    /// Pure receiver subtotal for the EXISTING encoded Vec capacity plus the
+    /// exact new shared response owner. Original W already paid construction.
+    pub fn open_response_bytes(&self) -> Result<usize, Refusal> {
+        let shared = Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
+            .extend(Layout::new::<OpenResponseOwner>())
+            .map_err(|_| Refusal::Arithmetic)?
+            .0
+            .pad_to_align()
+            .size();
+        self.bytes
+            .capacity()
+            .checked_add(shared)
+            .ok_or(Refusal::Arithmetic)
+    }
+
+    /// Prior receiver ownership of previously paid bytes, before Open seal.
+    /// On success the actual Open receiver pays the exact old allocation and
+    /// new owner BEFORE original working credit refunds. No byte is copied.
+    /// Refusal keeps the old Encoded/payment intact. Publication's unchanged
+    /// final source fence/retained audit/drain/seal remain separately required.
+    pub fn into_open_payload(
+        self,
+        control: &mut OriginalCaptureControl,
+    ) -> Result<
+        prisena_format_worker_runtime::AdapterPayload,
+        HandoffFailure<prisena_capture::CaptureReservation, OpenHandoffCause>,
+    > {
+        let reserve = (|| {
+            if !self._payment.belongs_to(control.runtime()) {
+                return Err(OpenHandoffCause::ForeignCapture);
+            }
+            control.checkpoint().map_err(OpenHandoffCause::Current)?;
+            let receiver = control
+                .open_result_receiver()
+                .ok_or(OpenHandoffCause::MissingOpenReceiver)?
+                .clone();
+            receiver.checkpoint().map_err(OpenHandoffCause::Receiver)?;
+            let bytes = self
+                .open_response_bytes()
+                .map_err(OpenHandoffCause::Refused)?;
+            let bytes =
+                u64::try_from(bytes).map_err(|_| OpenHandoffCause::Refused(Refusal::Arithmetic))?;
+            let payment = receiver
+                .reserve(bytes)
+                .map_err(OpenHandoffCause::Receiver)?;
+            control.checkpoint().map_err(OpenHandoffCause::Current)?;
+            receiver.checkpoint().map_err(OpenHandoffCause::Receiver)?;
+            Ok(payment)
+        })();
+        match reserve {
+            Ok(receiver) => {
+                let Encoded {
+                    bytes,
+                    _payment: original,
+                } = self;
+                let payload = prisena_format_worker_runtime::AdapterPayload::from_shared_owner(
+                    std::sync::Arc::new(OpenResponseOwner {
+                        bytes,
+                        _receiver: receiver,
+                    }),
+                );
+                // The prior receiver is now inseparable from the SAME bytes.
+                // Only this point refunds their original construction W.
+                drop(original);
+                Ok(payload)
+            }
+            Err(cause) => Err(HandoffFailure {
+                cause: ProjectionFailure::Current(cause),
+                encoded: self,
             }),
         }
     }

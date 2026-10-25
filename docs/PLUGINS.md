@@ -599,15 +599,18 @@ no additional allowance; foreign operation/Worker permits fail validation.
 `RetainedProjectionControl` in the Iceberg native module adapts only this pure
 memory/checkpoint vocabulary to its CompleteControl, without source I/O.
 
-The Rust-only `JobRuntimePolicy` defaults bound this separate Worker ledger to
-64 MiB and 64 outstanding projection operations. Active callback concurrency
+The Rust-only `JobRuntimePolicy.owned_payload_memory_bytes` and
+`owned_payload_operations` defaults bound one shared pure Worker ledger to
+64 MiB and 64 outstanding operations. Actual retained projections and Open
+response receivers share that aggregate; their nominal contexts/permits remain
+distinct. Active callback concurrency
 remains 4. All outstanding original leases share the same byte total, including
 responses whose callbacks have returned but whose encoding/framing owners still
 live. Each operation keeps one outstanding slot until its callback closes and
 its last permit drops; zero-byte permits also retain that slot. Byte/slot
 exhaustion refuses without evicting or refunding existing owners. The existing
-generic resource report exposes `retained-projection-memory-bytes` and
-`retained-projection-operations`; these count requested leases, not RSS. These
+generic resource report exposes `owned-payload-memory-bytes` and
+`owned-payload-operations`; these count requested leases, not RSS. These
 bounds are operational Rust policy, not new WebView/settings/declaration fields.
 
 Returning or unwinding the actual callback closes its context before runtime
@@ -623,8 +626,41 @@ error. Existing adapters do not reserve from this context and keep their current
 projection behavior; direct legacy unit fixtures may supply `memory: None`.
 Funded native paths must refuse an absent actual context and check its stop state
 before returning success. Metadata-native C/process/backend qualification and
-normal Iceberg Complete activation remain separate. The Open encoded working
-to retained/receiver transfer before seal also remains a separate unsolved gate.
+normal Iceberg Complete activation remain separate.
+
+An actual Open dispatch alone receives `JobExecutionContext::open_result_receiver`
+(`None` for Query, LiveRead and Generate). Its distinct `OpenResultReceiver`
+uses the actual dispatch's private timing-allocation identity. It is never a
+projection or Query context. The callback's non-clone runtime owner closes new
+receiver reservations when that actual callback returns/unwinds. Response
+permits retain only the pure ledger/private operation identity/bytes, without a
+Job, source, per-call cancellation token, timing or context back-reference.
+
+Iceberg `Encoded<CaptureReservation>::into_open_payload` transfers ownership of
+already paid encoding without copying its bytes. Original Open W first covers
+construction/validation/encoding. The helper checks the original reservation's
+runtime brand, derives the receiver from that control's actual Open context,
+and reserves receiver credit for the exact existing Vec capacity plus actual
+new shared owner Layout before moving either owner. Only after the receiver is
+inseparable from the same Vec does it drop the original encoding W payment.
+Every refusal retains the original Encoded/payment, and `into_encoded()` may
+recover that same owning value for a legitimate retry. `CaptureReservation::belongs_to`
+is a pure allocation-identity comparison; it grants no source, credit, liveness
+or seal permission. The final source fence, metadata retained audit/transfer,
+drain and `CaptureRuntime::seal` are unchanged and remain required. No old Open
+runtime or Job is stored in the detached response owner or retained Session.
+
+The test-support capture probe can explicitly return an actually encoded paid
+Document through unchanged publication and the real AdapterResult/framing path;
+the normal generated Iceberg factory remains selected-JSON-only. Its source,
+C/process/backend qualification and final native acceptance gates still apply.
+Shutdown discards the runtime's own terminal results, which cannot be fetched
+after shutdown admission closes. Active transfers and escaped original aliases
+keep their original receiver payments until last Drop. It does not refund or
+evict a value still held by another owner. Existing-session internal teardown
+has separate cleanup accounting admission after shutdown begins; public Jobs,
+projections and release requests still refuse. Clean shutdown waits for the
+actual adapter release callback, including its owned FD/admission cleanup.
 
 `PluginSessions` adds the methods every plugin implements beside its Functions:
 

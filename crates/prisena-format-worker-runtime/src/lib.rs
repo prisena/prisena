@@ -61,3 +61,7 @@ pub use projection_memory::{
     ProjectionMemoryError, ProjectionMemoryUsage, RetainedProjectionContext,
     RetainedProjectionPermit,
 };
+
+pub use projection_memory::{
+    OpenResultPermit, OpenResultReceiver, PayloadMemoryError, PayloadMemoryUsage,
+};

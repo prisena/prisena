@@ -79,6 +79,17 @@ impl OriginalCaptureControl {
     pub fn runtime(&self) -> &CaptureRuntime {
         &self.runtime
     }
+    /// Borrow only the receiver issued to this control's actual Open Job.
+    /// No original Job/context is carried into the resulting payload owner.
+    pub(crate) fn open_result_receiver(
+        &self,
+    ) -> Option<&prisena_format_worker_runtime::OpenResultReceiver> {
+        match &self.current {
+            Current::Job(context) => context.open_result_receiver(),
+            #[cfg(test)]
+            Current::Fixture => None,
+        }
+    }
     #[cfg(test)]
     pub(crate) fn fixture(runtime: CaptureRuntime) -> Self {
         Self {

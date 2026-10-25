@@ -137,3 +137,47 @@ fn q_minus_one_and_current_checkpoint_stop_keep_the_original_owning_failure() {
         assert_eq!(original_live.load(Ordering::Acquire), 0);
     }
 }
+
+#[test]
+fn source_paid_encoding_cannot_borrow_a_fake_open_receiver_from_a_fixture_control() {
+    use prisena_capture::{CaptureLimits, CaptureRuntime, ResourceDelta};
+    let runtime = CaptureRuntime::new(
+        "receiver-refusal-fixture",
+        CaptureLimits {
+            retained_bytes: 128,
+            accounted_high_water_bytes: 256,
+            metadata_source_read_bytes: 128,
+            witnessed_subjects: 1,
+            provider_paths: 1,
+            opaque_handles: 1,
+            deadline_millis: 1000,
+            max_blocking_tasks: 1,
+            max_open_subjects: 1,
+        },
+    )
+    .unwrap();
+    let original = runtime
+        .reserve(ResourceDelta::default().working_bytes(8))
+        .unwrap();
+    let bytes = b"original".to_vec();
+    assert_eq!(bytes.capacity(), 8);
+    let encoded = Encoded {
+        bytes,
+        _payment: original,
+    };
+    let ptr = encoded.bytes().as_ptr();
+    let (quote, allocated, requests) =
+        crate::ocf_import::observe_test_requests(|| encoded.open_response_bytes());
+    assert!(quote.unwrap() > encoded.bytes().len());
+    assert_eq!((allocated, requests), (0, 0));
+    let mut fixture = OriginalCaptureControl::fixture(runtime.clone());
+    let failed = encoded.into_open_payload(&mut fixture).unwrap_err();
+    assert!(matches!(
+        failed.cause(),
+        ProjectionFailure::Current(OpenHandoffCause::MissingOpenReceiver)
+    ));
+    assert_eq!(failed.bytes().as_ptr(), ptr);
+    assert_eq!(runtime.progress().working_bytes, 8);
+    drop(failed);
+    assert_eq!(runtime.progress().working_bytes, 0);
+}

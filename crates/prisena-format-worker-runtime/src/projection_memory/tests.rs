@@ -305,3 +305,42 @@ async fn first_poison_observation_wakes_once_and_repeated_poisoned_reads_do_not_
     assert_eq!(ledger.usage().reserved, 0);
     assert_eq!(ledger.usage().operations, 0);
 }
+
+#[test]
+fn actual_open_receiver_is_nominally_distinct_and_shares_only_the_original_bounded_ledger() {
+    let ledger = ledger(7, 3);
+    let projection = ledger.open(CancellationToken::new()).unwrap();
+    let original_projection = projection.context().reserve(7).unwrap();
+    let origin = Arc::new(crate::timing::WorkerStageTiming::default());
+    let foreign_origin = Arc::new(crate::timing::WorkerStageTiming::default());
+    let (open_owner, receiver) = ledger
+        .open_result_receiver(CancellationToken::new(), origin.clone())
+        .unwrap();
+    assert!(receiver.same_execution(&origin));
+    assert!(!receiver.same_execution(&foreign_origin));
+    assert!(matches!(
+        receiver.reserve(1),
+        Err(PayloadMemoryError::Capacity)
+    ));
+    drop(original_projection);
+    let original_receiver = receiver.reserve(7).unwrap();
+    receiver.validate_permit(&original_receiver).unwrap();
+    let (foreign_owner, foreign_receiver) = ledger
+        .open_result_receiver(CancellationToken::new(), foreign_origin)
+        .unwrap();
+    assert_eq!(
+        foreign_receiver.validate_permit(&original_receiver),
+        Err(PayloadMemoryError::Foreign)
+    );
+    drop(open_owner);
+    assert!(matches!(
+        receiver.reserve(0),
+        Err(PayloadMemoryError::Closed)
+    ));
+    assert_eq!(receiver.memory_usage().reserved, 7);
+    drop(original_receiver);
+    drop(foreign_owner);
+    drop(projection);
+    assert_eq!(ledger.usage().reserved, 0);
+    assert_eq!(ledger.usage().operations, 0);
+}

@@ -15,7 +15,8 @@ use prisena_capture::{
 };
 use prisena_format_plugin_contract::grpc_wire::OwnerReference;
 use prisena_format_worker_runtime::{
-    AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, RetainedProjectionRequest,
+    AdapterFailure, AdapterJob, AdapterPayload, AdapterResult, JobExecutionContext,
+    RetainedProjectionRequest,
 };
 use prisena_ocf::complete::{CompleteCheck, CompleteCodec};
 use prisena_plugin_sdk::adapter::DefaultFormatAdapter;
@@ -42,7 +43,7 @@ type BeforePublication = Box<
             &AdapterJob,
             &JobExecutionContext,
             &mut OriginalCaptureControl,
-        ) -> Result<(), AdapterFailure>
+        ) -> Result<Option<AdapterPayload>, AdapterFailure>
         + Send,
 >;
 /// Caller constructs/owns this storage before submitting a Job. It creates no
@@ -99,8 +100,8 @@ impl CaptureProbe {
     }
     /// Trusted test setup owns the closure and any overview/test storage before
     /// Job submission. The callback receives the real original capture/control;
-    /// it cannot publish or replace the capture, and must drop working products
-    /// before returning if unchanged publication is to seal successfully.
+    /// it cannot publish or replace the capture. Working products must drop
+    /// or move to a legitimate prior receiver before unchanged seal.
     pub fn before_next_publication(
         &self,
         action: impl FnOnce(
@@ -112,7 +113,29 @@ impl CaptureProbe {
         + Send
         + 'static,
     ) {
-        *self.before_publish.lock().unwrap() = Some(Box::new(action));
+        *self.before_publish.lock().unwrap() =
+            Some(Box::new(move |snapshot, job, context, control| {
+                action(snapshot, job, context, control).map(|()| None)
+            }));
+    }
+    /// Trusted source-only Host probe: return an actually encoded/paid payload
+    /// before unchanged publication. Refused publication drops this owner.
+    /// This is never the normal generated factory or a retained Session callback.
+    pub fn before_next_payload_publication(
+        &self,
+        action: impl FnOnce(
+            &CapturedSnapshot<CaptureReservation>,
+            &AdapterJob,
+            &JobExecutionContext,
+            &mut OriginalCaptureControl,
+        ) -> Result<AdapterPayload, AdapterFailure>
+        + Send
+        + 'static,
+    ) {
+        *self.before_publish.lock().unwrap() =
+            Some(Box::new(move |snapshot, job, context, control| {
+                action(snapshot, job, context, control).map(Some)
+            }));
     }
     pub fn runtime(&self) -> Option<CaptureRuntime> {
         self.runtime.lock().unwrap().as_ref().map(|v| v.0.clone())
@@ -320,9 +343,11 @@ impl IcebergFunctions for CaptureAdapter {
             }
         };
         let before_publish = self.probe.before_publish.lock().unwrap().take();
-        if let Some(action) = before_publish {
-            action(&captured, &job, &context, &mut control)?;
+        let private_result = match before_publish {
+            Some(action) => action(&captured, &job, &context, &mut control)?,
+            None => None,
         }
+        .unwrap_or_else(|| Vec::new().into());
         drop(alive);
         drop(alive_payment);
         drop(control);
@@ -344,10 +369,10 @@ impl IcebergFunctions for CaptureAdapter {
         let lease = self.sessions.get(&job.job_id, "capture-probe")?;
         let previous = self.probe.held.lock().unwrap().replace(lease);
         drop(previous);
-        // This probe intentionally returns no Document payload. Host tests
-        // inspect the actual retained Rust facts; ordinary UI uses its factory.
+        // Default probe returns no payload. An explicitly installed trusted
+        // callback may carry a real funded Document through this actual result.
         Ok(AdapterResult {
-            private_result: Vec::new().into(),
+            private_result,
             published_session_id: Some(job.job_id),
             query_run: None,
             generation_result: None,
