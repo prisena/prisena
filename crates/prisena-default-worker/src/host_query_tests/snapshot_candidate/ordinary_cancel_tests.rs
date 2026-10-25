@@ -115,6 +115,16 @@ fn actual_delta_submitted_query_cancel_joins_source_releases_value_payment_then_
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains("test result: ok. 1 passed; 0 failed; 0 ignored;"),
+            "the exact cancellation child must execute one test: {stdout}"
+        );
+        eprintln!(
+            "ordinary cancellation child stdout={} stderr={}",
+            stdout,
+            String::from_utf8_lossy(&output.stderr)
+        );
         return;
     }
     let source = Source::new();
