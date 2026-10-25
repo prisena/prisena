@@ -2129,16 +2129,30 @@ or mark this goal complete while a required native gate remains outstanding.
   serde/no-removal history and external compiler/allocator/cohort proof; target
   cfg is insufficient.
 - The following input-owned source quotes and concrete original-runtime Control
-  are implemented but not yet compiled/executed: actual Writer Header, the
+  passed39 native-crate tests at `66262269` in5.055s (460artifacts): actual Writer Header, the
   unpartitioned flat primitive ManifestMetadata family (at most16 fields), and
   actual already-funded V2 list Values. Each requests its returned source q
   before its real constructor; Header/metadata tests now actually reserve that
-  q, and q−1 tests exercise the same concrete Control. TableMetadata and Manifest
+  q, and q−1 tests exercise the same concrete Control. Cold state and Notify
+  mutex initialization are observed separately from input payments. Earlier
+  arithmetic/64-byte failures remain recorded; later style-only fixes and
+  owner-transfer changes need fresh execution. TableMetadata and Manifest
   quotes, partitioned/nested family widening and complete capture remain
   unfinished; no16MiB fixture fallback exists in this Control. The two existing
   fixed Apache validator regexes have a separate process/bootstrap review;
   forcing an empty match proves neither maximum cache capacity nor concurrency
   payment. No first Job may silently pay a permanent static as input storage.
+- The concrete capture entrance now takes its source runtime only from the
+  original Control, and creates private raw-body owners only after the SDK's
+  actual committed metadata capture. A new covered publication path prepays its
+  opaque pre-seal failure carrier and real retained facts Box, independently
+  combines SDK/JSON/official capacities, retains old work through preparation
+  and the source fence, then drains it before seal. The final facts contain no
+  Open runtime, Job or deadline. On a post-seal refusal the entire uncallable
+  publication drops before returning an independent error and original account
+  owner; no late failure Box or extracted SDK payload is used. This changed
+  source is not compiled/executed yet; early/mid/post-seal owning-failure,
+  admission/alias lifetime and actual Host capture gates remain required.
 - Production factory/declaration, Document and capabilities stay selected-JSON
   only. Complete source-derived official constructor/error/cold-bootstrap
   qualification, independent actual retained-capacity audit and original covered

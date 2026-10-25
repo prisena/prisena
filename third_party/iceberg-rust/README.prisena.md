@@ -97,7 +97,8 @@ including their private indexes and prewarmed StructType caches. Both return
 facts or inline typed refusals; neither parses, clones, initializes a lazy/cache,
 reads a source, formats an error, creates a payment or authorizes Rows. The27-layout/helper source at `3edf75a7` has27 passing native-crate unit tests,
 including actual zero-allocation cold/warmed/alias helper checks. The28th typed
-accessor-map-entry Layout and later source-q changes are unverified; refreshed
+accessor-map-entry Layout and three source-q stages passed39 native-crate tests
+at `66262269` (5.055s); this is the ordinary library cohort. Refreshed
 independent/artifact/allocator/native qualification remains required. The earlier
 40/41 independent results below retain their old source.
 
@@ -120,7 +121,7 @@ working credit first, or keeping the Open runtime/deadline in the final Session
 is not an admitted transition. Pure helper availability completes none of these
 gates; production remains selected-JSON only.
 
-## Staged native input-owned quotes — unverified implementation
+## Staged native input-owned quotes — partial library verification
 
 The owning native crate now contains original-runtime Writer Header,
 ManifestMetadata and V2 list source quotes. Header source q covers its original
@@ -129,7 +130,19 @@ schema of at most16 fields with an empty partition spec; V2 list q borrows the
 actual independently funded Complete Value forest and includes field-name
 clones. Raw profile refusals remain inline. TableMetadata/Manifest quotes,
 partitioned/nested widening, full owning publication and production capture are
-unfinished. Source quote tests and the concrete Control are not yet run.
+unfinished. The three concrete Control stages and q/q−1 cases passed at
+`66262269`; cold state/Notify setup is separately observed and not subtracted.
+These results do not verify final Worker features, full C, process bootstrap,
+complete source capture or the subsequent concrete retained transfer.
+
+The new native transfer takes source accounting from the concrete original
+Control, uses the SDK's actual committed bodies, and keeps real working owners
+through independent retained audit and final source verification. Its final
+facts Box is included in the retained bill and contains no Open scope. A prior
+working payment covers the opaque pre-seal failure Box; post-seal refusal drops
+the entire uncallable publication before returning independent accounting or
+framework errors. This implementation still needs compilation, actual failure/
+alias/callability tests and Host verification; no factory installs it.
 
 The existing two Apache default name/field validator regex statics are separate
 source-only process state. Their force helper names the actual trait-default

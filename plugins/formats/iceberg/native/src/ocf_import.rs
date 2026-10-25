@@ -265,7 +265,25 @@ pub struct Owned<T, P> {
     observation: CompleteObservation,
     _permits: Permits<P>,
 }
+/// Original importer payments, moved as one opaque guard during the concrete
+/// pre-paid retained transition. They cannot be extracted individually.
+pub(super) struct ImportWorkingOwners<P> {
+    _permits: Permits<P>,
+}
 impl<T, P> Owned<T, P> {
+    /// Only snapshot publication can construct this proof, after its original
+    /// account has reserved the complete destination and transition storage.
+    pub(super) fn into_retained(
+        self,
+        _paid: &super::snapshot_capture::RetainedTransfer,
+    ) -> (T, ImportWorkingOwners<P>) {
+        (
+            self.value,
+            ImportWorkingOwners {
+                _permits: self._permits,
+            },
+        )
+    }
     pub fn get(&self) -> &T {
         &self.value
     }

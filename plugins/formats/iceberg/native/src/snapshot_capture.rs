@@ -10,7 +10,7 @@ use std::mem::size_of;
 use std::sync::Arc;
 
 use iceberg::spec::{FormatVersion, Manifest, ManifestFile, ManifestList, TableMetadata};
-use prisena_capture::CaptureRuntime;
+use prisena_capture::{CaptureReservation, CaptureRuntime};
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterLocalSourceForm, JobExecutionContext,
 };
@@ -18,7 +18,7 @@ use prisena_iceberg::snapshot_recipe::{
     SnapshotChoice, SnapshotRecipe, SnapshotRecipeError, select_snapshot_recipe,
 };
 use prisena_iceberg::{CurrentSnapshotDeclaration, IcebergError, IcebergInspection};
-use prisena_ocf::complete::{CompleteCheck, CompleteCodec};
+use prisena_ocf::complete::{CompleteCheck, CompleteCodec, CompleteControl};
 use prisena_plugin_sdk::local_table::{
     FrozenTableInput, TableInputCapture, TableInputLimits, TableMemberId,
 };
@@ -26,6 +26,34 @@ use sha2::{Digest, Sha256};
 
 use super::local_reference::{ReferenceError, local_member_path};
 use super::ocf_import::{self, Control, Owned};
+use super::source_control::{OriginalCaptureControl, SourceControlFailure};
+
+mod publication;
+pub(super) use publication::RetainedTransfer;
+pub use publication::{RetainedManifestOccurrence, RetainedSnapshot, SnapshotPublicationFailure};
+
+/// This is only an owner of the SAME already committed SDK account. Its clone
+/// does not reserve, commit or refund a metadata-body credit. Only this module
+/// can create it, immediately after actual capture_metadata/metadata_bytes.
+#[derive(Clone)]
+struct SdkCommittedMetadataOwner {
+    _account: CaptureRuntime,
+    _member: TableMemberId,
+}
+fn sdk_metadata_body(
+    capture: &TableInputCapture,
+    member: TableMemberId,
+    original: &CaptureRuntime,
+) -> Result<(Arc<[u8]>, SdkCommittedMetadataOwner), AdapterFailure> {
+    let bytes = Arc::clone(capture.metadata_bytes(member)?);
+    Ok((
+        bytes,
+        SdkCommittedMetadataOwner {
+            _account: original.clone(),
+            _member: member,
+        },
+    ))
+}
 
 /// Matches the shared finite member/descriptor inventory; narrowed below the
 /// maximum OCF record count. Byte/retained/working ceilings remain independent.
@@ -35,7 +63,6 @@ const MAX_OCF_MEMBER_BYTES: u64 = 1024 * 1024;
 pub struct CaptureRequest<'a> {
     pub job: &'a AdapterJob,
     pub context: JobExecutionContext,
-    pub runtime: CaptureRuntime,
     pub input_limits: TableInputLimits,
     pub snapshot: SnapshotChoice,
     pub codec: CompleteCodec,
@@ -70,7 +97,7 @@ impl<P> ManifestOccurrence<P> {
 /// Retain the entire owner when cloning any nested official Arc/Datum/schema.
 /// Working→retained publication needs a prior paid ownership transition; this
 /// object does not silently turn outstanding working permits into a Session bill.
-pub struct CapturedSnapshot<P, O> {
+pub struct CapturedSnapshot<P> {
     source: FrozenTableInput,
     inspection: IcebergInspection,
     table_metadata: TableMetadata,
@@ -82,9 +109,9 @@ pub struct CapturedSnapshot<P, O> {
     _slots: Option<P>,
     _json: Option<P>,
     _root: Option<P>,
-    _source_owner: O,
+    _runtime: CaptureRuntime,
 }
-impl<P, O> CapturedSnapshot<P, O> {
+impl<P> CapturedSnapshot<P> {
     pub fn source(&self) -> &FrozenTableInput {
         &self.source
     }
@@ -118,7 +145,7 @@ impl<P, O> CapturedSnapshot<P, O> {
     }
 }
 
-enum Cause<E, P, O> {
+enum Cause<E, P> {
     Current(E),
     Source(AdapterFailure),
     Json(IcebergError<E>),
@@ -126,7 +153,7 @@ enum Cause<E, P, O> {
     Cache(super::schema_cache::CacheFailure<E>),
     Recipe(SnapshotRecipeError<E>),
     Reference(ReferenceError<E>),
-    Import(ocf_import::Failure<E, P, O>),
+    Import(ocf_import::Failure<E, P, SdkCommittedMetadataOwner>),
     Refused(&'static str),
 }
 struct Partial<P> {
@@ -151,33 +178,33 @@ impl<P> Default for Partial<P> {
         }
     }
 }
-struct FailurePayload<E, P, O> {
-    cause: Cause<E, P, O>,
+struct FailurePayload<E, P> {
+    cause: Cause<E, P>,
     _partial: Partial<P>,
-    _source_owner: O,
+    _original_runtime: CaptureRuntime,
 }
 /// A pre-capture refusal constructs no Box. Every later failure Box is prepaid
 /// before source/JSON/official work and retains typed causes plus partial owners.
-pub struct SnapshotCaptureFailure<E, P, O> {
-    inner: FailureKind<E, P, O>,
+pub struct SnapshotCaptureFailure<E, P> {
+    inner: FailureKind<E, P>,
 }
-enum FailureKind<E, P, O> {
+enum FailureKind<E, P> {
     Before {
         cause: E,
-        _owner: O,
+        _original_runtime: CaptureRuntime,
     },
     Captured {
-        payload: Box<FailurePayload<E, P, O>>,
+        payload: Box<FailurePayload<E, P>>,
         _wrapper: P,
     },
 }
-impl<E: fmt::Debug, P, O> fmt::Debug for SnapshotCaptureFailure<E, P, O> {
+impl<E: fmt::Debug, P> fmt::Debug for SnapshotCaptureFailure<E, P> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("IcebergSnapshotCaptureFailure")
             .finish_non_exhaustive()
     }
 }
-impl<E: fmt::Display, P, O> fmt::Display for SnapshotCaptureFailure<E, P, O> {
+impl<E: fmt::Display, P> fmt::Display for SnapshotCaptureFailure<E, P> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let cause = match &self.inner {
             FailureKind::Before { cause, .. } => return cause.fmt(f),
@@ -196,8 +223,8 @@ impl<E: fmt::Display, P, O> fmt::Display for SnapshotCaptureFailure<E, P, O> {
         }
     }
 }
-impl<E: std::error::Error + 'static, P: 'static, O: 'static> std::error::Error
-    for SnapshotCaptureFailure<E, P, O>
+impl<E: std::error::Error + 'static, P: 'static> std::error::Error
+    for SnapshotCaptureFailure<E, P>
 {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         let cause = match &self.inner {
@@ -216,18 +243,18 @@ impl<E: std::error::Error + 'static, P: 'static, O: 'static> std::error::Error
         }
     }
 }
-fn captured_failure<E, P, O>(
-    cause: Cause<E, P, O>,
+fn captured_failure<E, P>(
+    cause: Cause<E, P>,
     partial: Partial<P>,
-    source_owner: O,
+    original_runtime: CaptureRuntime,
     wrapper: P,
-) -> SnapshotCaptureFailure<E, P, O> {
+) -> SnapshotCaptureFailure<E, P> {
     SnapshotCaptureFailure {
         inner: FailureKind::Captured {
             payload: Box::new(FailurePayload {
                 cause,
                 _partial: partial,
-                _source_owner: source_owner,
+                _original_runtime: original_runtime,
             }),
             _wrapper: wrapper,
         },
@@ -260,38 +287,37 @@ fn hash_member(
     Ok(())
 }
 
-pub type SnapshotCaptureResult<C, O> = Result<
-    CapturedSnapshot<<C as prisena_ocf::complete::CompleteControl>::Permit, O>,
-    SnapshotCaptureFailure<
-        <C as prisena_ocf::complete::CompleteControl>::Error,
-        <C as prisena_ocf::complete::CompleteControl>::Permit,
-        O,
-    >,
+pub type SnapshotCaptureResult = Result<
+    CapturedSnapshot<CaptureReservation>,
+    SnapshotCaptureFailure<SourceControlFailure, CaptureReservation>,
 >;
 
 /// Runs in the caller's existing blocking Open task. It derives root and the
 /// exact selected JSON member from the actual Job authority, reparses no source
 /// outside its own one admitted JSON capture, then binds only referenced OCFs.
-/// Source/constructor account identity, source-derived official bounds and final
-/// covered Session publication remain the concrete adapter caller's obligations.
-pub fn capture_table_snapshot<C: Control, O: Clone>(
+/// The concrete Control supplies the SAME original account for source and
+/// official work. Source-derived constructor bounds and final covered Session
+/// publication still require their independent qualification gates.
+pub fn capture_table_snapshot(
     request: CaptureRequest<'_>,
-    control: &mut C,
-    source_owner: O,
-    alive: CompleteCheck<C::Error>,
-) -> SnapshotCaptureResult<C, O> {
-    let wrapper =
-        match control.reserve_working(size_of::<FailurePayload<C::Error, C::Permit, O>>() as u64) {
-            Ok(permit) => permit,
-            Err(cause) => {
-                return Err(SnapshotCaptureFailure {
-                    inner: FailureKind::Before {
-                        cause,
-                        _owner: source_owner,
-                    },
-                });
-            }
-        };
+    control: &mut OriginalCaptureControl,
+    alive: CompleteCheck<SourceControlFailure>,
+) -> SnapshotCaptureResult {
+    let original_runtime = control.runtime().clone();
+    let wrapper = match control.reserve_working(size_of::<
+        FailurePayload<SourceControlFailure, CaptureReservation>,
+    >() as u64)
+    {
+        Ok(permit) => permit,
+        Err(cause) => {
+            return Err(SnapshotCaptureFailure {
+                inner: FailureKind::Before {
+                    cause,
+                    _original_runtime: original_runtime,
+                },
+            });
+        }
+    };
     let mut partial = Partial::default();
     let run = (|| {
         control.checkpoint().map_err(Cause::Current)?;
@@ -315,7 +341,7 @@ pub fn capture_table_snapshot<C: Control, O: Clone>(
             .ok_or(Cause::Refused("Explicit metadata member is unavailable"))?;
         let mut capture = TableInputCapture::new(
             authority.clone(),
-            request.runtime.clone(),
+            original_runtime.clone(),
             request.input_limits,
         )
         .map_err(Cause::Source)?;
@@ -414,7 +440,8 @@ pub fn capture_table_snapshot<C: Control, O: Clone>(
                 })
                 .map_err(Cause::Source)?;
             hash_member(&capture, member, 1, 0, &mut hash).map_err(Cause::Source)?;
-            let bytes = Arc::clone(capture.metadata_bytes(member).map_err(Cause::Source)?);
+            let (bytes, body_owner) =
+                sdk_metadata_body(&capture, member, &original_runtime).map_err(Cause::Source)?;
             let version = if inspection.format_version() == 1 {
                 FormatVersion::V1
             } else {
@@ -423,7 +450,7 @@ pub fn capture_table_snapshot<C: Control, O: Clone>(
             partial.list = Some(
                 ocf_import::manifest_list(
                     bytes,
-                    source_owner.clone(),
+                    body_owner,
                     request.codec,
                     control,
                     Arc::clone(&alive),
@@ -441,7 +468,7 @@ pub fn capture_table_snapshot<C: Control, O: Clone>(
                 return Err(Cause::Refused("Manifest occurrence count limit"));
             }
             let slots = count
-                .checked_mul(size_of::<ManifestOccurrence<C::Permit>>())
+                .checked_mul(size_of::<ManifestOccurrence<CaptureReservation>>())
                 .ok_or(Cause::Refused("Manifest occurrence storage overflow"))?;
             partial.slots = Some(
                 control
@@ -483,10 +510,11 @@ pub fn capture_table_snapshot<C: Control, O: Clone>(
                     ));
                 }
                 hash_member(&capture, member, 2, parent_index, &mut hash).map_err(Cause::Source)?;
-                let bytes = Arc::clone(capture.metadata_bytes(member).map_err(Cause::Source)?);
+                let (bytes, body_owner) = sdk_metadata_body(&capture, member, &original_runtime)
+                    .map_err(Cause::Source)?;
                 let manifest = ocf_import::manifest(
                     bytes,
-                    source_owner.clone(),
+                    body_owner,
                     request.codec,
                     control,
                     Arc::clone(&alive),
@@ -512,6 +540,20 @@ pub fn capture_table_snapshot<C: Control, O: Clone>(
         let source = capture
             .finish(&mut || request.context.authorize_read_attempt())
             .map_err(Cause::Source)?;
+        // These exact SDK counters were committed by actual metadata/member
+        // capture, not manufactured by keeping a runtime clone alive. One Open
+        // input owns these original retained resources until covered transfer.
+        let audit = source.retained_audit();
+        let paid = original_runtime.progress();
+        if paid.retained_bytes != audit.retained_bytes
+            || paid.witnessed_subjects != audit.witnessed_subjects
+            || paid.provider_paths != audit.provider_paths
+            || paid.opaque_handles != audit.opaque_handles
+        {
+            return Err(Cause::Refused(
+                "SDK input audit differs from original committed resources",
+            ));
+        }
         Ok((source, selection, <[u8; 32]>::from(hash.finalize())))
     })();
     match run {
@@ -520,7 +562,7 @@ pub fn capture_table_snapshot<C: Control, O: Clone>(
                 return Err(captured_failure(
                     Cause::Refused("Admitted metadata was not retained"),
                     partial,
-                    source_owner,
+                    original_runtime,
                     wrapper,
                 ));
             };
@@ -528,7 +570,7 @@ pub fn capture_table_snapshot<C: Control, O: Clone>(
                 return Err(captured_failure(
                     Cause::Refused("Official metadata was not retained"),
                     partial,
-                    source_owner,
+                    original_runtime,
                     wrapper,
                 ));
             };
@@ -544,9 +586,9 @@ pub fn capture_table_snapshot<C: Control, O: Clone>(
                 _slots: partial.slots,
                 _json: partial.json,
                 _root: partial.root,
-                _source_owner: source_owner,
+                _runtime: original_runtime,
             })
         }
-        Err(cause) => Err(captured_failure(cause, partial, source_owner, wrapper)),
+        Err(cause) => Err(captured_failure(cause, partial, original_runtime, wrapper)),
     }
 }
