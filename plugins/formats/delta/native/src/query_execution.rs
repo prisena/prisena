@@ -103,20 +103,35 @@ pub(super) struct Scope {
     payment: Arc<PlanningPayment>,
 }
 impl PlanningPayment {
-    fn funding_error(
+    fn range_error(
         self: &Arc<Self>,
         first_error: &std::sync::OnceLock<Arc<DataFusionError>>,
-        cause: prisena_plugin_sdk::query_funding::FundingError,
+        cause: super::range_reader::RangeError,
     ) -> DataFusionError {
-        // The cause is a nonallocating enum. Only the winning initializer
+        // The original SDK stop remains the same exact Arc. Merely seeing a
+        // Shared variant does not classify it cooperative; SDK still does that.
+        if let super::range_reader::RangeError::Checkpoint(DataFusionError::Shared(original)) =
+            cause
+        {
+            DataFusionError::Shared(original)
+        } else {
+            self.typed_error(first_error, cause.into())
+        }
+    }
+    fn typed_error(
+        self: &Arc<Self>,
+        first_error: &std::sync::OnceLock<Arc<DataFusionError>>,
+        cause: NativeFailureCause,
+    ) -> DataFusionError {
+        // Moving a closed typed cause allocates nothing. Only the winning initializer
         // constructs the already-prepaid Arc/Failure Box, even at zero P left.
         DataFusionError::Shared(
             first_error
                 .get_or_init(|| {
                     Arc::new(DataFusionError::External(Box::new(Failure {
-                        site: "original Delta format source funding refused",
+                        site: "original Delta format source refused",
                         original_job: None,
-                        funding: Some(cause),
+                        cause: Some(cause),
                         _payment: self.clone(),
                     })))
                 })
@@ -136,15 +151,63 @@ impl fmt::Debug for Scope {
     }
 }
 #[derive(Debug)]
+enum NativeFailureCause {
+    Funding(prisena_plugin_sdk::query_funding::FundingError),
+    Layout(native_layout::NativeLayoutError),
+    Constructor(super::FixtureError),
+    Range(super::range_reader::RangeError),
+}
+impl fmt::Display for NativeFailureCause {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Funding(cause) => cause.fmt(f),
+            Self::Layout(cause) => cause.fmt(f),
+            Self::Constructor(cause) => cause.fmt(f),
+            Self::Range(cause) => cause.fmt(f),
+        }
+    }
+}
+impl std::error::Error for NativeFailureCause {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(match self {
+            Self::Funding(cause) => cause,
+            Self::Layout(cause) => cause,
+            Self::Constructor(cause) => cause,
+            Self::Range(cause) => cause,
+        })
+    }
+}
+impl From<prisena_plugin_sdk::query_funding::FundingError> for NativeFailureCause {
+    fn from(cause: prisena_plugin_sdk::query_funding::FundingError) -> Self {
+        Self::Funding(cause)
+    }
+}
+impl From<native_layout::NativeLayoutError> for NativeFailureCause {
+    fn from(cause: native_layout::NativeLayoutError) -> Self {
+        Self::Layout(cause)
+    }
+}
+impl From<super::FixtureError> for NativeFailureCause {
+    fn from(cause: super::FixtureError) -> Self {
+        Self::Constructor(cause)
+    }
+}
+impl From<super::range_reader::RangeError> for NativeFailureCause {
+    fn from(cause: super::range_reader::RangeError) -> Self {
+        Self::Range(cause)
+    }
+}
+
+#[derive(Debug)]
 struct Failure {
     site: &'static str,
     original_job: Option<prisena_format_worker_runtime::AdapterFailure>,
-    funding: Option<prisena_plugin_sdk::query_funding::FundingError>,
+    cause: Option<NativeFailureCause>,
     _payment: Arc<PlanningPayment>,
 }
 impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if let Some(cause) = &self.funding {
+        if let Some(cause) = &self.cause {
             cause.fmt(f)
         } else if let Some(original) = &self.original_job {
             write!(f, "{}: {}", original.code, original.subject)
@@ -155,7 +218,7 @@ impl fmt::Display for Failure {
 }
 impl std::error::Error for Failure {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        self.funding
+        self.cause
             .as_ref()
             .map(|cause| cause as &(dyn std::error::Error + 'static))
     }
@@ -183,18 +246,18 @@ impl Scope {
                     Arc::new(DataFusionError::External(Box::new(Failure {
                         site,
                         original_job: None,
-                        funding: None,
+                        cause: None,
                         _payment: self.payment.clone(),
                     })))
                 })
                 .clone(),
         )
     }
-    fn funding_error(
-        &self,
-        cause: prisena_plugin_sdk::query_funding::FundingError,
-    ) -> DataFusionError {
-        self.payment.funding_error(&self.first_error, cause)
+    fn typed_error(&self, cause: impl Into<NativeFailureCause>) -> DataFusionError {
+        self.payment.typed_error(&self.first_error, cause.into())
+    }
+    fn range_error(&self, cause: super::range_reader::RangeError) -> DataFusionError {
+        self.payment.range_error(&self.first_error, cause)
     }
     pub(in crate::logical_component_fixture) fn remember_projection(
         &self,
@@ -341,7 +404,7 @@ impl CheckedQuery {
             .ranges()
             .finish()
             .await
-            .map_err(|error| DataFusionError::External(Box::new(error)));
+            .map_err(|cause| self.scope.range_error(cause));
         // An ordinary optimizer may remove a refused source from its final
         // plan. Source drain/final validation must still occur, and that first
         // actual refusal cannot disappear merely because no rows are fetched.
@@ -717,15 +780,15 @@ impl Scope {
         let parts = self.input.layout;
         let kernel = parts
             .native_metadata_kernel_components()
-            .map_err(|error| DataFusionError::External(Box::new(error)))?;
+            .map_err(|cause| self.typed_error(cause))?;
         let arrow = parts
             .arrow_components()
-            .map_err(|error| DataFusionError::External(Box::new(error)))?;
+            .map_err(|cause| self.typed_error(cause))?;
         let df = parts
             .native_metadata_datafusion_components()
-            .map_err(|error| DataFusionError::External(Box::new(error)))?;
+            .map_err(|cause| self.typed_error(cause))?;
         let core = super::source_funding::metadata_core_parts()
-            .map_err(|cause| DataFusionError::External(Box::new(cause)))?;
+            .map_err(|cause| self.typed_error(cause))?;
         let mut bytes = kernel
             .physical_field_paths
             .checked_add(kernel.scan_file_partition_map)
@@ -761,7 +824,7 @@ impl Scope {
         let fee = self
             .planning
             .reserve(bytes)
-            .map_err(|cause| self.funding_error(cause))?;
+            .map_err(|cause| self.typed_error(cause))?;
         owners.counts[kind as usize] = count + 1;
         owners.values.push(fee);
         Ok(())
@@ -857,7 +920,7 @@ impl DeltaReadContext for Scope {
                             Arc::new(DataFusionError::External(Box::new(Failure {
                                 site: "original Delta Job stopped or source authority revoked",
                                 original_job: Some(original),
-                                funding: None,
+                                cause: None,
                                 _payment: self.payment.clone(),
                             })))
                         })
@@ -872,7 +935,7 @@ impl DeltaReadContext for Scope {
         let lease = self
             .planning
             .reserve(bytes)
-            .map_err(|cause| self.funding_error(cause))?;
+            .map_err(|cause| self.typed_error(cause))?;
         let payment = Arc::new(MetadataActivityPayment {
             _scope: self.payment.clone(),
             _lease: lease,
@@ -905,7 +968,7 @@ impl DeltaReadContext for Scope {
                         .ok_or(native_layout::NativeLayoutError::Arithmetic)
                 })
             })
-            .map_err(|error| DataFusionError::External(Box::new(error)))?;
+            .map_err(|cause| self.typed_error(cause))?;
         self.retain_planning_request(PlanningKind::Rebuild, bytes)
     }
     fn validate_execution(&self, actual: &TaskContext) -> Result<()> {
@@ -915,7 +978,7 @@ impl DeltaReadContext for Scope {
         }
         self.planning
             .validate_resource_context(actual)
-            .map_err(|cause| self.funding_error(cause))
+            .map_err(|cause| self.typed_error(cause))
     }
     fn bind_execution_task(&self, actual: &Arc<TaskContext>) -> Result<()> {
         self.validate_execution(actual)?;
@@ -932,7 +995,7 @@ impl DeltaReadContext for Scope {
         self.retain_planning_request_with(PlanningKind::CoreExecution, |ordinal| {
             plan.native_execution_parts(ordinal)
                 .map(|parts| parts.total)
-                .map_err(|cause| DataFusionError::External(Box::new(cause)))
+                .map_err(|cause| self.typed_error(cause))
         })
     }
     fn kernel_engine(&self, session: &dyn Session) -> Result<Arc<dyn Engine>> {
@@ -966,7 +1029,7 @@ impl DeltaReadContext for Scope {
             .input
             .layout
             .native_metadata_datafusion_components()
-            .map_err(|cause| DataFusionError::External(Box::new(cause)))?[4];
+            .map_err(|cause| self.typed_error(cause))?[4];
         let controls = native_layout::arc_bytes::<CheckedFileSource>()
             .and_then(|bytes| {
                 native_layout::arc_bytes::<RefusedSource>().and_then(|refusal| {
@@ -976,7 +1039,7 @@ impl DeltaReadContext for Scope {
                         .ok_or(native_layout::NativeLayoutError::Arithmetic)
                 })
             })
-            .map_err(|cause| DataFusionError::External(Box::new(cause)))?;
+            .map_err(|cause| self.typed_error(cause))?;
         self.retain_planning_request(PlanningKind::FileSource, controls)?;
         Ok(DeltaFileSource::FileSource(CheckedFileSource::new(
             scope,
@@ -1008,7 +1071,7 @@ impl DeltaReadContext for Scope {
             .layout
             .flat_row_transform_components()
             .map_err(super::constructor_candidate_refusal)
-            .map_err(|error| DataFusionError::External(Box::new(error)))?;
+            .map_err(|cause| self.typed_error(cause))?;
         super::range_reader::projection_payment(
             origin,
             input.num_rows(),
@@ -1017,7 +1080,7 @@ impl DeltaReadContext for Scope {
             self.self_weak.clone(),
         )
         .map(Some)
-        .map_err(|error| DataFusionError::External(Box::new(error)))
+        .map_err(|cause| self.range_error(cause))
     }
     fn deletion_vector_metadata<'a>(
         &'a self,
@@ -1135,17 +1198,17 @@ impl FileSource for CheckedFileSource {
             .planning
             .reserve(
                 native_layout::arc_bytes::<Opener>()
-                    .map_err(|error| DataFusionError::External(Box::new(error)))?,
+                    .map_err(|cause| self.scope.typed_error(cause))?,
             )
-            .map_err(|error| DataFusionError::External(Box::new(error)))?;
+            .map_err(|cause| self.scope.typed_error(cause))?;
         // Each real opener may own one terminal native file error. This is a
         // per-opener payment before helper/SDK/decode work, independent of the
         // old single-source range bridge fee. It covers no raw copy/scratch.
         let error_fee = self
             .scope
             .planning
-            .reserve(FileErrorPayment::bytes()?)
-            .map_err(|error| DataFusionError::External(Box::new(error)))?;
+            .reserve(FileErrorPayment::bytes().map_err(|cause| self.scope.typed_error(cause))?)
+            .map_err(|cause| self.scope.typed_error(cause))?;
         let errors = Arc::new(FileErrorPayment {
             _original_c: self.scope.payment._original_c.clone(),
             _lease: error_fee,
@@ -1238,16 +1301,15 @@ struct FileErrorPayment {
     _lease: PlanningLease,
 }
 impl FileErrorPayment {
-    fn bytes() -> Result<usize> {
-        let source = super::range_reader::range_scope_control_parts()
-            .map_err(|cause| DataFusionError::External(Box::new(cause)))?;
+    fn bytes() -> std::result::Result<usize, NativeFailureCause> {
+        let source =
+            super::range_reader::range_scope_control_parts().map_err(NativeFailureCause::from)?;
         // PhysicalError/FooterError are fixed enums; only Interrupted carries
         // its already-paid cause. The outer native callback can additionally
         // own JobFailure+canceled Strings, PhysicalError and RangeError Boxes.
         // The SDK retains/quotes its own typed source/working failures.
         [
-            native_layout::arc_bytes::<Self>()
-                .map_err(|cause| DataFusionError::External(Box::new(cause)))?,
+            native_layout::arc_bytes::<Self>().map_err(NativeFailureCause::from)?,
             std::mem::size_of::<FileFailure>(),
             source.job_error_box,
             source.canceled_strings,
@@ -1257,9 +1319,9 @@ impl FileErrorPayment {
         ]
         .into_iter()
         .try_fold(0usize, |n, term| {
-            n.checked_add(term).ok_or_else(|| {
-                DataFusionError::Execution("native file error storage overflow".into())
-            })
+            n.checked_add(term).ok_or(NativeFailureCause::Layout(
+                native_layout::NativeLayoutError::Arithmetic,
+            ))
         })
     }
     fn retain(self: &Arc<Self>, cause: DataFusionError) -> DataFusionError {
@@ -1397,7 +1459,7 @@ impl FileFactory {
             .ok_or_else(|| scope.error("native file iterator arithmetic"))?;
         let controls = working
             .reserve(controls)
-            .map_err(|error| DataFusionError::External(Box::new(error)))?;
+            .map_err(|cause| scope.typed_error(cause))?;
         let prepared = scope
             .input
             .ranges()
@@ -1475,7 +1537,7 @@ impl Iterator for FileRows {
                         &self.id,
                         scope.payment.clone(),
                     )
-                    .map_err(|error| DataFusionError::External(Box::new(error)))
+                    .map_err(|cause| scope.range_error(cause))
                     .and_then(|delivery| {
                         scope.register_token(delivery.token)?;
                         Ok(delivery.batch)
@@ -1570,6 +1632,11 @@ mod value_payment_tests {
         // Task do not stand in for admitted native C/P/W or a Host identity.
         let schema = Arc::new(deltalake_core::arrow::datatypes::Schema::empty());
         let task = TaskContext::default();
+        // Caller-paid Shared fixture. This test only checks identity forwarding;
+        // it never classifies an arbitrary Shared error as an SDK stop.
+        let original_shared = Arc::new(DataFusionError::Execution(
+            "caller-paid shared cause".into(),
+        ));
         let metadata_bytes = 4096;
         let constructor_bytes =
             native_layout::arc_bytes::<super::super::ConstructorValuePayment>().unwrap();
@@ -1621,18 +1688,33 @@ mod value_payment_tests {
             "all original P is already subdivided"
         );
         let first = std::sync::OnceLock::new();
-        let native_error = payment.funding_error(
+        let native_error = payment.typed_error(
             &first,
-            prisena_plugin_sdk::query_funding::FundingError::ControlStorage,
+            NativeFailureCause::Funding(
+                prisena_plugin_sdk::query_funding::FundingError::ControlStorage,
+            ),
         );
-        let error_alias = payment.funding_error(
+        let error_alias = payment.typed_error(
             &first,
-            prisena_plugin_sdk::query_funding::FundingError::ControlStorage,
+            NativeFailureCause::Funding(
+                prisena_plugin_sdk::query_funding::FundingError::ControlStorage,
+            ),
         );
         match (&native_error, &error_alias) {
             (DataFusionError::Shared(a), DataFusionError::Shared(b)) => assert!(Arc::ptr_eq(a, b)),
             _ => panic!("same original first-error identity required"),
         }
+        let forwarded = payment.range_error(
+            &first,
+            super::super::range_reader::RangeError::Checkpoint(DataFusionError::Shared(
+                original_shared.clone(),
+            )),
+        );
+        match &forwarded {
+            DataFusionError::Shared(held) => assert!(Arc::ptr_eq(held, &original_shared)),
+            _ => panic!("the original Shared identity cannot be wrapped"),
+        }
+        drop(forwarded);
         let mut cause: &(dyn std::error::Error + 'static) = &native_error;
         loop {
             if cause

@@ -567,3 +567,31 @@ cohort. Generic SQL/optimizer/runtime requests belong to the framework under
 ADR-0198. The fixed policy cap is not itself an unbounded-SQL proof obligation.
 The later source has only format/source/diff verification; no new passing Cargo,
 allocator, default-parallel or native result is inferred.
+
+
+## Closed native refusal causes
+
+The next source extends the prepaid first-error payload to four concrete native
+cause families: allocation-free FundingError/Layout refusals, original constructor
+errors and original range errors. Moving an existing owning cause creates no
+new allocation. The Failure Box's actual typed Layout includes the complete
+closed enum; its prior fee therefore covers the maximum native payload, without
+an arbitrary error-byte margin. Original source/caller-owned deep causes retain
+their existing owners and appear unchanged in the standard error chain.
+
+Metadata component/rebuild, execution, source/opener construction, iterator
+working-cap, forwarding and final Required refusals now enter that same owner
+instead of allocating a bare unowned error Box after a failed debit. File-error
+header reflection itself stays pure and typed until its per-opener payment.
+A RangeError containing an SDK Shared checkpoint returns that exact original
+Arc immediately, even if a different native first cause is already recorded.
+The SDK alone decides cooperative classification. The zero-available-P owner
+unit includes an independent Shared fixture to verify identity conservation,
+without pretending it is a registered SDK stop.
+
+Source-free payment still outlives native errors but contains no active source,
+producer or Task. Actual alias/drop/final-fence qualification on the combined
+caller cohort remains required. This later source has not compiled or run;
+earlier passing native/SDK units retain their earlier source identities. The
+public SessionStateBuilder import correction from the actual SDK unit compile
+is copied exactly; no SDK constructor or production behavior changes with it.
