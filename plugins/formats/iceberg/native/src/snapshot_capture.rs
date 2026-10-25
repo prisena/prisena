@@ -116,6 +116,15 @@ pub struct CapturedSnapshot<P> {
     _runtime: CaptureRuntime,
 }
 impl<P> CapturedSnapshot<P> {
+    // Closed pre-publication Document seam. Neither observation supplies a
+    // source grant, constructor credit or a new account. The actual capture's
+    // original runtime identity remains required before Document reservation.
+    pub(crate) fn metadata_only(&self) -> bool {
+        self.rows.is_none()
+    }
+    pub(crate) fn same_runtime(&self, runtime: &CaptureRuntime) -> bool {
+        std::ptr::eq(self._runtime.limits(), runtime.limits())
+    }
     pub fn source(&self) -> &FrozenTableInput {
         &self.source
     }

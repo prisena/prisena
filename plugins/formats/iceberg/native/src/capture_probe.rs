@@ -27,16 +27,29 @@ use prisena_plugin_sdk::session_store::{CoveredSession, SessionStore};
 use crate::declaration::{IcebergFunctions, IcebergPlugin};
 use crate::ocf_import::fixtures;
 use crate::snapshot_capture::{
-    CaptureRequest, PublicationObserver, RetainedSnapshot, SnapshotCaptureFailure,
-    SnapshotPublicationFailure, capture_row_snapshot, capture_table_snapshot,
+    CaptureRequest, CapturedSnapshot, PublicationObserver, RetainedSnapshot,
+    SnapshotCaptureFailure, SnapshotPublicationFailure, capture_row_snapshot,
+    capture_table_snapshot,
 };
 use crate::source_control::{OriginalCaptureControl, SourceControlFailure};
 
 const MIB: u64 = 1024 * 1024;
+/// Caller-owned one-shot observation of the ACTUAL metadata capture before
+/// unchanged publication. No callback or old Open control enters final facts.
+type BeforePublication = Box<
+    dyn FnOnce(
+            &CapturedSnapshot<CaptureReservation>,
+            &AdapterJob,
+            &JobExecutionContext,
+            &mut OriginalCaptureControl,
+        ) -> Result<(), AdapterFailure>
+        + Send,
+>;
 /// Caller constructs/owns this storage before submitting a Job. It creates no
 /// source or Job authority; callbacks never enter a retained Session.
 pub struct CaptureProbe {
     observer: Option<Arc<PublicationObserver>>,
+    before_publish: Mutex<Option<BeforePublication>>,
     runtime: Mutex<
         Option<(
             CaptureRuntime,
@@ -69,6 +82,7 @@ impl CaptureProbe {
     pub fn new(observer: Option<Arc<PublicationObserver>>) -> Self {
         let out = Self {
             observer,
+            before_publish: Mutex::new(None),
             runtime: Mutex::new(None),
             held: Mutex::new(None),
             failure: Mutex::new(None),
@@ -76,11 +90,29 @@ impl CaptureProbe {
         };
         // Trusted caller setup warms only these fixed observer mutexes, not
         // input constructors or a source/Schema. No first input pays them.
+        drop(out.before_publish.lock().unwrap());
         drop(out.runtime.lock().unwrap());
         drop(out.held.lock().unwrap());
         drop(out.failure.lock().unwrap());
         drop(out.after_release.lock().unwrap());
         out
+    }
+    /// Trusted test setup owns the closure and any overview/test storage before
+    /// Job submission. The callback receives the real original capture/control;
+    /// it cannot publish or replace the capture, and must drop working products
+    /// before returning if unchanged publication is to seal successfully.
+    pub fn before_next_publication(
+        &self,
+        action: impl FnOnce(
+            &CapturedSnapshot<CaptureReservation>,
+            &AdapterJob,
+            &JobExecutionContext,
+            &mut OriginalCaptureControl,
+        ) -> Result<(), AdapterFailure>
+        + Send
+        + 'static,
+    ) {
+        *self.before_publish.lock().unwrap() = Some(Box::new(action));
     }
     pub fn runtime(&self) -> Option<CaptureRuntime> {
         self.runtime.lock().unwrap().as_ref().map(|v| v.0.clone())
@@ -287,6 +319,10 @@ impl IcebergFunctions for CaptureAdapter {
                 return Err(refused_outcome);
             }
         };
+        let before_publish = self.probe.before_publish.lock().unwrap().take();
+        if let Some(action) = before_publish {
+            action(&captured, &job, &context, &mut control)?;
+        }
         drop(alive);
         drop(alive_payment);
         drop(control);

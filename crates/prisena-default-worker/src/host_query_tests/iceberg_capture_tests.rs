@@ -980,3 +980,6 @@ fn current_row_capture_does_not_open_missing_historical_lists_or_data() {
 
 #[path = "iceberg_ready_read_tests.rs"]
 mod ready_reads;
+
+#[path = "iceberg_captured_document_tests.rs"]
+mod captured_document;

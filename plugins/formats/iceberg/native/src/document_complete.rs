@@ -23,7 +23,8 @@ mod entry_values;
 pub use entry_values::{EntryCollection, EntryValueKind};
 
 use crate::row_runtime::MemberRole;
-use crate::snapshot_capture::{CapturedSelection, RetainedSnapshot};
+use crate::snapshot_capture::{CapturedSelection, CapturedSnapshot, RetainedSnapshot};
+use crate::source_control::{OriginalCaptureControl, SourceControlFailure};
 
 pub const WINDOW: usize = 8;
 /// A narrower projection bound; longer originals remain in captured evidence.
@@ -314,6 +315,41 @@ impl Evidence for RetainedSnapshot {
             role: v.role,
             length: v.length,
         })
+    }
+}
+// Only the closed metadata-capture entry below uses this implementation. A
+// row-source capture is rejected before quoting/building, so no held-member
+// count is inferred from an absent row closure. These getters borrow the same
+// actual working-covered capture; there is no parsed-fixture substitute.
+impl Evidence for CapturedSnapshot<prisena_capture::CaptureReservation> {
+    fn inspection(&self) -> &IcebergInspection {
+        self.inspection()
+    }
+    fn metadata(&self) -> &TableMetadata {
+        self.table_metadata()
+    }
+    fn selection(&self) -> CapturedSelection {
+        self.selection()
+    }
+    fn list(&self) -> Option<&ManifestList> {
+        self.manifest_list()
+    }
+    fn occurrence_count(&self) -> usize {
+        self.occurrences().len()
+    }
+    fn occurrence(&self, index: usize) -> Option<Occurrence<'_>> {
+        let v = self.occurrences().get(index)?;
+        Some(Occurrence {
+            parent_index: v.parent_index(),
+            parent: self.parent(v)?,
+            manifest: v.manifest(),
+        })
+    }
+    fn member_count(&self) -> Option<usize> {
+        None
+    }
+    fn member(&self, _: usize) -> Option<Member> {
+        None
     }
 }
 #[derive(Clone, Copy)]
@@ -1501,6 +1537,36 @@ fn project_page<C: CompleteControl>(
         quote,
         payment,
     })
+}
+/// Borrowed quote for the metadata-only capture before publication. The
+/// overview's existing storage is caller-owned; its construction needs its own
+/// prior quote. This creates no source grant, permit, retained Session or rows.
+pub fn open_captured_working_quote(
+    snapshot: &CapturedSnapshot<prisena_capture::CaptureReservation>,
+    overview: &DocumentOverviewV1,
+) -> Result<WorkingQuote, Refusal> {
+    if !snapshot.metadata_only() {
+        return Err(Refusal::InconsistentCapture);
+    }
+    quote_open(snapshot, overview)
+}
+/// Build under THIS capture's actual original Open account, before its final
+/// source fence/retained transfer/seal. Encode/validate while the returned
+/// original permit is live; no naked result extraction or publication occurs.
+/// The normal adapter/result handoff and process/bootstrap qualification remain
+/// separate. A bound-row capture is deliberately outside this metadata seam.
+pub fn open_captured(
+    snapshot: &CapturedSnapshot<prisena_capture::CaptureReservation>,
+    overview: &DocumentOverviewV1,
+    control: &mut OriginalCaptureControl,
+) -> Result<
+    Projection<OpenDocumentResultV1, prisena_capture::CaptureReservation>,
+    ProjectionFailure<SourceControlFailure>,
+> {
+    if !snapshot.metadata_only() || !snapshot.same_runtime(control.runtime()) {
+        return Err(ProjectionFailure::Refused(Refusal::InconsistentCapture));
+    }
+    project_open(snapshot, overview, control)
 }
 /// Construct the complete generic Open envelope only after the same prior
 /// working reservation succeeds. No factory or source capability is changed.
