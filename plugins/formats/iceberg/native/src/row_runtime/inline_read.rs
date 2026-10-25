@@ -108,9 +108,8 @@ impl Iterator for ReadIterator {
     type Item = datafusion::error::Result<RecordBatch>;
     fn next(&mut self) -> Option<Self::Item> {
         self.stream.as_ref()?;
-        let checkpoint = self.failure.as_ref()?.execution.checkpoint_ref();
-        if let Err(cause) = checkpoint() {
-            return self.fail(Cause::Source(RangeError::Checkpoint(cause)));
+        if let Err(cause) = self.failure.as_ref()?.execution.checkpoint() {
+            return self.fail(Cause::Source(cause));
         }
         let mut context = Context::from_waker(Waker::noop());
         match self.stream.as_mut()?.as_mut().poll_next(&mut context) {

@@ -12,10 +12,9 @@ use iceberg::scan::ScanMetadataReader;
 use iceberg::spec::checked_records::retained_storage;
 use iceberg::spec::{Manifest, ManifestFile, ManifestList, SnapshotRef, TableMetadataRef};
 use iceberg::{Error, ErrorKind};
-use prisena_plugin_sdk::blocking_source::ScanCheckpoint;
-use prisena_plugin_sdk::query_funding::PlanningLease;
+use prisena_plugin_sdk::query_funding::{PlanningLease, QueryWorkingOwner};
 
-use super::ranges::{ExecutionSource, QuerySource, RangeError};
+use super::ranges::{ExecutionSource, QuerySource, RangeError, WeakCheckpoint, check_checkpoint};
 use crate::snapshot_capture::{CapturedSelection, RetainedSnapshot};
 
 struct Product {
@@ -25,13 +24,18 @@ struct Product {
 struct PaidMetadata {
     list: Option<Arc<ManifestList>>,
     products: Vec<Product>,
-    checkpoint: ScanCheckpoint,
+    checkpoint: WeakCheckpoint,
     inline_claimed: AtomicBool,
     // Captured aliases above drop before the original covered source owner.
     source: QuerySource,
     // Every metadata/error alias retains this exact original planner debit.
     _planning: Arc<super::planning_quote::PlanningPayment>,
     _payment: PlanningLease,
+    // Only extends the SAME already-paid SDK checkpoint/driver control scope.
+    // Native metadata clones/errors above still own their separate original P.
+    // A stand-alone metadata/error alias can outlive the producer; its Weak
+    // checkpoint allocation must drop before this last original W reference.
+    _working: QueryWorkingOwner,
 }
 pub(super) struct MetadataReader {
     state: Arc<PaidMetadata>,
@@ -193,6 +197,7 @@ impl MetadataReader {
                 source,
                 _planning: planning,
                 _payment: payment,
+                _working: execution.working_owner(),
             }),
         }))
     }
@@ -231,8 +236,8 @@ impl MetadataReader {
             .source
             .check_job()
             .map_err(|error| self.error(Failure::Current(error)))?;
-        (self.state.checkpoint)()
-            .map_err(|error| self.error(Failure::Current(RangeError::Checkpoint(error))))
+        check_checkpoint(&self.state.checkpoint)
+            .map_err(|error| self.error(Failure::Current(error)))
     }
     fn list(
         &self,

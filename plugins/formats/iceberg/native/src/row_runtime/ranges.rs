@@ -309,10 +309,10 @@ impl QuerySource {
         checkpoint().map_err(RangeError::Checkpoint)?;
         Ok(ExecutionSource {
             source: self.clone(),
-            working,
             execution,
-            checkpoint,
+            checkpoint: Arc::downgrade(&checkpoint),
             metadata: None,
+            working,
         })
     }
     pub fn request_close(&self) {
@@ -333,13 +333,24 @@ impl QuerySource {
 }
 /// Original W and callback checkpoint, plus the same covered source and P.
 /// It stores no strong TaskContext and cannot create a second W account.
+pub(super) type WeakCheckpoint = Weak<dyn Fn() -> datafusion::error::Result<()> + Send + Sync>;
+/// Only the SDK producer owns the strong checkpoint/Sender. Escaped immutable
+/// values may retain its Weak control block, always before their original W.
+pub(super) fn check_checkpoint(checkpoint: &WeakCheckpoint) -> Result<(), RangeError> {
+    let checkpoint = checkpoint
+        .upgrade()
+        .ok_or(RangeError::Refused("Original native producer retired"))?;
+    checkpoint().map_err(RangeError::Checkpoint)
+}
 #[derive(Clone)]
 pub struct ExecutionSource {
     source: QuerySource,
-    working: QueryWorkingOwner,
     execution: ExecutionTableReads,
-    checkpoint: ScanCheckpoint,
+    checkpoint: WeakCheckpoint,
     metadata: Option<Arc<super::metadata::MetadataReader>>,
+    // Last: the already-paid SDK driver controls include that checkpoint Arc
+    // allocation. Its Weak/header and all native payloads drop before same W.
+    working: QueryWorkingOwner,
 }
 impl ExecutionSource {
     pub(super) fn query_source(&self) -> &QuerySource {
@@ -353,8 +364,12 @@ impl ExecutionSource {
             .as_ref()
             .is_some_and(|reader| reader.is_claimed())
     }
-    pub(super) fn checkpoint_ref(&self) -> &ScanCheckpoint {
+    pub(super) fn checkpoint_ref(&self) -> &WeakCheckpoint {
         &self.checkpoint
+    }
+    pub(super) fn checkpoint(&self) -> Result<(), RangeError> {
+        self.source.check_job()?;
+        check_checkpoint(&self.checkpoint)
     }
     /// Bind exactly one core TableScan to captured metadata, reserving all
     /// clone/future/error storage on this same P before constructors. The
@@ -440,9 +455,7 @@ impl ExecutionSource {
                     "Held row closure missing",
                 )))?;
         for member in members {
-            (self.checkpoint)()
-                .map_err(RangeError::Checkpoint)
-                .map_err(PhysicalError::Interrupted)?;
+            self.checkpoint().map_err(PhysicalError::Interrupted)?;
             let entry = snapshot
                 .occurrences()
                 .get(member.occurrence)
@@ -601,7 +614,7 @@ impl PhysicalControl for Control {
     type Permit = Permit;
     fn checkpoint(&mut self) -> Result<(), RangeError> {
         self.execution.source.check_job()?;
-        (self.execution.checkpoint)().map_err(RangeError::Checkpoint)
+        self.execution.checkpoint()
     }
     fn reserve(&mut self, bytes: u64) -> Result<Permit, RangeError> {
         let bytes =
