@@ -2,6 +2,7 @@ use std::ffi::OsString;
 use std::fmt;
 use std::fs::File;
 use std::os::unix::ffi::OsStringExt;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{
     Arc, Mutex,
@@ -150,6 +151,56 @@ impl AdapterSourceAuthority {
 
     pub fn source_reference(&self) -> &str {
         &self.inner.reference
+    }
+
+    /// Bind a current local table delegation to this original held target.
+    /// Current liveness is checked first. References, source form and exact
+    /// selected metadata must agree; both already-held root descriptors must
+    /// name the same directory device/inode. Display paths are never opened,
+    /// statted or resolved, and no descriptor/member/source grant is created.
+    /// Required namespace/member revision fences remain separate obligations.
+    pub fn require_same_local_table_target(
+        &self,
+        current: &Self,
+    ) -> Result<(), AdapterSourceAccessError> {
+        current.authorize_live()?;
+        self.authorize_live()?;
+        if self.source_reference() != current.source_reference()
+            || self.local_form() != current.local_form()
+        {
+            return Err(AdapterSourceAccessError::OutsideScope);
+        }
+        let (
+            AdapterSourceScope::Local(LocalScope::TableRoot {
+                directory: original,
+                ..
+            }),
+            AdapterSourceScope::Local(LocalScope::TableRoot {
+                directory: delegated,
+                ..
+            }),
+        ) = (&self.inner.scope, &current.inner.scope)
+        else {
+            return Err(AdapterSourceAccessError::OutsideScope);
+        };
+        if self.explicit_metadata_relative_path() != current.explicit_metadata_relative_path() {
+            return Err(AdapterSourceAccessError::OutsideScope);
+        }
+        let original = original
+            .metadata()
+            .map_err(|_| AdapterSourceAccessError::SourceChanged)?;
+        let delegated = delegated
+            .metadata()
+            .map_err(|_| AdapterSourceAccessError::SourceChanged)?;
+        if !original.is_dir()
+            || !delegated.is_dir()
+            || original.dev() != delegated.dev()
+            || original.ino() != delegated.ino()
+        {
+            return Err(AdapterSourceAccessError::SourceChanged);
+        }
+        current.authorize_live()?;
+        self.authorize_live()
     }
 
     pub fn connection_revision(&self) -> Option<&str> {
@@ -1435,6 +1486,209 @@ mod tests {
                 tonic::Code::InvalidArgument | tonic::Code::FailedPrecondition
             ));
         }
+    }
+    fn table_grant_from_held(
+        host: &std::os::unix::net::UnixDatagram,
+        inbox: &DescriptorInbox,
+        file: &File,
+        reference: &str,
+        root: &Path,
+        metadata: Option<&Path>,
+    ) -> AdapterSourceAuthority {
+        static NEXT_BINDING_TICKET: std::sync::atomic::AtomicU64 =
+            std::sync::atomic::AtomicU64::new(1);
+        let ticket = format!(
+            "{:032x}",
+            NEXT_BINDING_TICKET.fetch_add(1, Ordering::Relaxed)
+        );
+        crate::descriptor_lane::tests::send(
+            host,
+            ticket.as_bytes(),
+            &[std::os::fd::AsFd::as_fd(file)],
+        );
+        AdapterSourceAuthority::decode(
+            SourceAuthority {
+                source_reference: Some(reference.into()),
+                scope: Some(source_authority::Scope::Local(LocalSourceAuthority {
+                    form: if metadata.is_some() {
+                        LocalSourceForm::TableRootWithMetadata as i32
+                    } else {
+                        LocalSourceForm::TableRoot as i32
+                    },
+                    canonical_path: root.as_os_str().as_bytes().to_vec(),
+                    canonical_metadata_path: metadata
+                        .map(|p| p.as_os_str().as_bytes().to_vec())
+                        .unwrap_or_default(),
+                    descriptor_ticket: Some(ticket),
+                    sandbox_extension: None,
+                })),
+            },
+            inbox,
+        )
+        .unwrap()
+    }
+    fn held_inode_count(metadata: &std::fs::Metadata) -> usize {
+        let id = (metadata.dev(), metadata.ino());
+        std::fs::read_dir("/dev/fd")
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter_map(|entry| std::fs::metadata(entry.path()).ok())
+            .filter(|m| (m.dev(), m.ino()) == id)
+            .count()
+    }
+    #[test]
+    fn current_table_binding_accepts_same_and_duplicated_held_directory_without_member_opens() {
+        let (host, inbox) = lane();
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let selected = root.join("selected.json");
+        std::fs::write(&selected, b"real selected fixture").unwrap();
+        let root_file = File::open(&root).unwrap();
+        let duplicated = root_file.try_clone().unwrap();
+        let original = table_grant_from_held(
+            &host,
+            &inbox,
+            &root_file,
+            "binding-source",
+            &root,
+            Some(&selected),
+        );
+        let delegated = table_grant_from_held(
+            &host,
+            &inbox,
+            &duplicated,
+            "binding-source",
+            &root,
+            Some(&selected),
+        );
+        let root_metadata = root_file.metadata().unwrap();
+        let member_metadata = std::fs::metadata(&selected).unwrap();
+        let before = held_inode_count(&root_metadata);
+        assert_eq!(held_inode_count(&member_metadata), 0);
+        assert_eq!(
+            original.require_same_local_table_target(&original.clone()),
+            Ok(())
+        );
+        assert_eq!(original.require_same_local_table_target(&delegated), Ok(()));
+        assert_eq!(held_inode_count(&root_metadata), before);
+        assert_eq!(held_inode_count(&member_metadata), 0);
+    }
+    #[test]
+    fn current_table_binding_rejects_renamed_replaced_root_wrong_selection_reference_and_expired_grants()
+     {
+        let (host, inbox) = lane();
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("table");
+        std::fs::create_dir(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        let selected = root.join("selected.json");
+        let other = root.join("other.json");
+        std::fs::write(&selected, b"old selected").unwrap();
+        std::fs::write(&other, b"other selected").unwrap();
+        let original_file = File::open(&root).unwrap();
+        let original = table_grant_from_held(
+            &host,
+            &inbox,
+            &original_file,
+            "binding-source",
+            &root,
+            Some(&selected),
+        );
+        let wrong_ref = table_grant_from_held(
+            &host,
+            &inbox,
+            &original_file,
+            "other-reference",
+            &root,
+            Some(&selected),
+        );
+        let wrong_selected = table_grant_from_held(
+            &host,
+            &inbox,
+            &original_file,
+            "binding-source",
+            &root,
+            Some(&other),
+        );
+        let wrong_form =
+            table_grant_from_held(&host, &inbox, &original_file, "binding-source", &root, None);
+        let released = table_grant_from_held(
+            &host,
+            &inbox,
+            &original_file,
+            "binding-source",
+            &root,
+            Some(&selected),
+        );
+        let revoked = table_grant_from_held(
+            &host,
+            &inbox,
+            &original_file,
+            "binding-source",
+            &root,
+            Some(&selected),
+        );
+        released.inner.released.store(true, Ordering::Release);
+        revoked.inner.revoked.store(true, Ordering::Release);
+        let moved = temp.path().join("old-table");
+        std::fs::rename(&root, &moved).unwrap();
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(&selected, b"new selected").unwrap();
+        let new_file = File::open(&root).unwrap();
+        let replaced = table_grant_from_held(
+            &host,
+            &inbox,
+            &new_file,
+            "binding-source",
+            &root,
+            Some(&selected),
+        );
+        let old_metadata = original_file.metadata().unwrap();
+        let new_metadata = new_file.metadata().unwrap();
+        let old_member = std::fs::metadata(moved.join("selected.json")).unwrap();
+        let new_member = std::fs::metadata(&selected).unwrap();
+        let before = (
+            held_inode_count(&old_metadata),
+            held_inode_count(&new_metadata),
+        );
+        for (delegated, expected) in [
+            (&wrong_ref, AdapterSourceAccessError::OutsideScope),
+            (&wrong_selected, AdapterSourceAccessError::OutsideScope),
+            (&wrong_form, AdapterSourceAccessError::OutsideScope),
+            (&released, AdapterSourceAccessError::Released),
+            (&revoked, AdapterSourceAccessError::Revoked),
+            (&replaced, AdapterSourceAccessError::SourceChanged),
+        ] {
+            assert_eq!(
+                original.require_same_local_table_target(delegated),
+                Err(expected)
+            );
+            assert_eq!(
+                (
+                    held_inode_count(&old_metadata),
+                    held_inode_count(&new_metadata)
+                ),
+                before
+            );
+            assert_eq!(
+                (held_inode_count(&old_member), held_inode_count(&new_member)),
+                (0, 0)
+            );
+        }
+        // Rename alone preserves this original target when a fresh delegation
+        // actually names the held original FD, regardless of its display label.
+        let original_again = table_grant_from_held(
+            &host,
+            &inbox,
+            &original_file,
+            "binding-source",
+            &root,
+            Some(&selected),
+        );
+        assert_eq!(
+            original.require_same_local_table_target(&original_again),
+            Ok(())
+        );
     }
 }
 
