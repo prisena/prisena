@@ -146,8 +146,7 @@ async fn actual_execute_joint_refusal_precedes_the_funded_factory() {
 #[cfg(all(target_os = "macos", target_pointer_width = "64"))]
 #[tokio::test]
 async fn exact_fixed_w_runs_empty_factory_and_one_less_refuses_before_sdk_driver_construction() {
-    let required =
-        crate::query_funding::working_control_bytes(funded_driver_controls().unwrap()).unwrap();
+    let required = funded_source_execution_control_bytes().unwrap();
     for w in [required - 1, required] {
         let (pool, current) = context(64 * 1024);
         let planning = QueryPlanningOwner::admit(&current.task_ctx(), 16 * 1024).unwrap();
@@ -753,4 +752,237 @@ async fn actual_funded_arrow_column_and_slice_keep_the_original_lease_until_last
     assert!(dropped.load(Ordering::Acquire));
     assert_eq!(pool.reserved(), 0);
     assert_eq!(pool.registrations.load(Ordering::Acquire), 0);
+}
+
+fn empty_task(
+    _: usize,
+    _: ScanCheckpoint,
+    _: QueryWorkingOwner,
+    _: &Arc<TaskContext>,
+) -> Result<BlockingBatches> {
+    Ok(Box::new(std::iter::empty()))
+}
+
+#[cfg(all(target_os = "macos", target_pointer_width = "64"))]
+#[test]
+fn exact_task_factory_declaration_quote_is_allocation_free_and_one_less_precedes_initialization() {
+    type TaskFactory =
+        fn(usize, ScanCheckpoint, QueryWorkingOwner, &Arc<TaskContext>) -> Result<BlockingBatches>;
+    let (pool, current) = context(64 * 1024);
+    let (declaration, observed) =
+        crate::funding_test_alloc::measure(funded_task_source_declaration_bytes::<TaskFactory>);
+    assert_eq!(observed.calls, 0);
+    let declaration = declaration.unwrap();
+    let required = QueryPlanningOwner::control_bytes().unwrap() + declaration;
+    for p in [required - 1, required] {
+        let planning = QueryPlanningOwner::admit(&current.task_ctx(), p).unwrap();
+        let before = FUNDED_DECLARATION_INITIALIZATIONS.with(std::cell::Cell::get);
+        let factory: TaskFactory = empty_task;
+        let result = funded_task_source(schema(), 16 * 1024, planning.clone(), None, factory);
+        if p < required {
+            assert!(result.is_err());
+            assert_eq!(
+                FUNDED_DECLARATION_INITIALIZATIONS.with(std::cell::Cell::get),
+                before
+            );
+        } else {
+            let source = result.unwrap();
+            assert_eq!(
+                FUNDED_DECLARATION_INITIALIZATIONS.with(std::cell::Cell::get),
+                before + 1
+            );
+            drop(source);
+        }
+        drop(planning);
+        assert_eq!(pool.reserved(), 0);
+    }
+}
+
+#[cfg(all(target_os = "macos", target_pointer_width = "64"))]
+#[tokio::test]
+async fn task_factory_receives_the_exact_executing_arc_and_original_w_only_after_exact_admission() {
+    let required = funded_source_execution_control_bytes().unwrap();
+    for w in [required - 1, required] {
+        let (pool, current) = context(64 * 1024);
+        let task = current.task_ctx();
+        let expected = Arc::downgrade(&task);
+        let released = expected.clone();
+        let planning = QueryPlanningOwner::admit(&task, 16 * 1024).unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let observed = calls.clone();
+        let source = funded_task_source(
+            schema(),
+            w,
+            planning.clone(),
+            None,
+            move |_, checkpoint, owner, actual| {
+                checkpoint()?;
+                assert!(Arc::ptr_eq(actual, &expected.upgrade().unwrap()));
+                owner.validate_resource_context(actual).unwrap();
+                observed.fetch_add(1, Ordering::Relaxed);
+                Ok(Box::new(std::iter::empty()))
+            },
+        )
+        .unwrap();
+        let before = FUNDED_DRIVER_CONSTRUCTIONS.with(std::cell::Cell::get);
+        let mut stream = source.execute(task);
+        if w < required {
+            assert!(stream.next().await.unwrap().is_err());
+            assert_eq!(calls.load(Ordering::Relaxed), 0);
+            assert_eq!(
+                FUNDED_DRIVER_CONSTRUCTIONS.with(std::cell::Cell::get),
+                before
+            );
+        } else {
+            assert!(stream.next().await.is_none());
+            assert_eq!(calls.load(Ordering::Relaxed), 1);
+            assert_eq!(
+                FUNDED_DRIVER_CONSTRUCTIONS.with(std::cell::Cell::get),
+                before + 1
+            );
+        }
+        source.drain.close_and_wait().await.unwrap();
+        drop(stream);
+        assert!(
+            released.upgrade().is_none(),
+            "actual producer task Arc drains before its registration"
+        );
+        drop(source);
+        drop(planning);
+        assert_eq!(pool.reserved(), 0);
+    }
+}
+
+#[cfg(all(target_os = "macos", target_pointer_width = "64"))]
+#[tokio::test]
+async fn running_task_factory_holds_actual_context_until_its_real_blocking_cleanup() {
+    let (pool, current) = context(128 * 1024);
+    let task = current.task_ctx();
+    let weak = Arc::downgrade(&task);
+    let expected = weak.clone();
+    let planning = QueryPlanningOwner::admit(&task, 32 * 1024).unwrap();
+    let (entered, received) = std::sync::mpsc::sync_channel(1);
+    let (release, waiting) = std::sync::mpsc::sync_channel(1);
+    let waiting = Mutex::new(waiting);
+    let source = funded_task_source(
+        schema(),
+        32 * 1024,
+        planning.clone(),
+        None,
+        move |_, _, _, actual| {
+            assert!(Arc::ptr_eq(actual, &expected.upgrade().unwrap()));
+            entered.send(()).unwrap();
+            waiting.lock().unwrap().recv().unwrap();
+            Ok(Box::new(std::iter::empty()))
+        },
+    )
+    .unwrap();
+    let stream = source.execute(task);
+    tokio::task::spawn_blocking(move || received.recv().unwrap())
+        .await
+        .unwrap();
+    source.drain.request_close().unwrap();
+    drop(stream);
+    assert!(
+        weak.upgrade().is_some(),
+        "closing the consumer is not producer cleanup"
+    );
+    release.send(()).unwrap();
+    source.drain.close_and_wait().await.unwrap();
+    assert!(weak.upgrade().is_none());
+    drop(source);
+    drop(planning);
+    assert_eq!(pool.reserved(), 0);
+}
+
+#[cfg(all(target_os = "macos", target_pointer_width = "64"))]
+#[test]
+fn execution_control_prior_quote_allocates_nothing_and_creates_no_registration() {
+    let (pool, _) = context(64 * 1024);
+    let quote: fn() -> std::result::Result<usize, FundingError> =
+        funded_source_execution_control_bytes;
+    let (bytes, observed) = crate::funding_test_alloc::measure(quote);
+    assert!(bytes.unwrap() > 0);
+    assert_eq!(observed.calls, 0);
+    assert_eq!(pool.reserved(), 0);
+}
+
+#[cfg(all(target_os = "macos", target_pointer_width = "64"))]
+#[test]
+fn never_entered_queued_task_keeps_actual_context_until_aborted_consumer_and_drain_finish() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .max_blocking_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    let busy = Arc::new(Notify::new());
+    let release = Arc::new(AtomicBool::new(false));
+    let blocker = {
+        let busy = busy.clone();
+        let release = release.clone();
+        runtime.spawn_blocking(move || {
+            busy.notify_one();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while !release.load(Ordering::Acquire) && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        })
+    };
+    runtime.block_on(async {
+        tokio::time::timeout(std::time::Duration::from_secs(5), busy.notified())
+            .await
+            .unwrap();
+        let (pool, current) = context(128 * 1024);
+        let task = current.task_ctx();
+        let weak = Arc::downgrade(&task);
+        let planning = QueryPlanningOwner::admit(&task, 32 * 1024).unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let entered = calls.clone();
+        let source = funded_task_source(
+            schema(),
+            32 * 1024,
+            planning.clone(),
+            None,
+            move |_, _, _, _| {
+                entered.fetch_add(1, Ordering::Relaxed);
+                Ok(Box::new(std::iter::empty()))
+            },
+        )
+        .unwrap();
+        let stream = source.execute(task);
+        let consumer = tokio::spawn(async move { stream.collect::<Vec<_>>().await });
+        consumer.abort();
+        assert!(consumer.await.unwrap_err().is_cancelled());
+        let mut closing = Box::pin(source.drain.close_and_wait());
+        assert!(
+            futures_util::poll!(closing.as_mut()).is_pending(),
+            "a real occupied blocking worker leaves this producer queued and registered"
+        );
+        assert_eq!(calls.load(Ordering::Relaxed), 0);
+        assert!(
+            weak.upgrade().is_some(),
+            "consumer abort does not drop queued task identity"
+        );
+        assert_eq!(pool.reserved(), 64 * 1024);
+        release.store(true, Ordering::Release);
+        tokio::time::timeout(std::time::Duration::from_secs(5), closing)
+            .await
+            .unwrap()
+            .unwrap();
+        blocker.await.unwrap();
+        assert_eq!(
+            calls.load(Ordering::Relaxed),
+            0,
+            "closed queued producer never calls factory"
+        );
+        assert!(
+            weak.upgrade().is_none(),
+            "actual queued closure cleanup drops the task Arc"
+        );
+        assert_eq!(pool.reserved(), 32 * 1024);
+        drop(source);
+        drop(planning);
+        assert_eq!(pool.reserved(), 0);
+    });
 }

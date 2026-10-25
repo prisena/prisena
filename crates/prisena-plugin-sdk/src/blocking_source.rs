@@ -54,6 +54,7 @@ trait Factory: Send + Sync {
         batch_size: usize,
         checkpoint: ScanCheckpoint,
         owner: ScanOwner,
+        _task: &Arc<TaskContext>,
     ) -> Result<BlockingBatches>;
 }
 struct LegacyFactory<F>(F);
@@ -75,6 +76,7 @@ where
         batch_size: usize,
         checkpoint: ScanCheckpoint,
         owner: ScanOwner,
+        _task: &Arc<TaskContext>,
     ) -> Result<BlockingBatches> {
         match owner {
             ScanOwner::Legacy(owner) => (self.0)(batch_size, checkpoint, owner),
@@ -116,9 +118,54 @@ where
         batch_size: usize,
         checkpoint: ScanCheckpoint,
         owner: ScanOwner,
+        _task: &Arc<TaskContext>,
     ) -> Result<BlockingBatches> {
         match owner {
             ScanOwner::Funded(owner) => (self.factory)(batch_size, checkpoint, owner),
+            ScanOwner::Legacy(_) => Err(funding_invariant()),
+        }
+    }
+}
+struct FundedTaskFactory<F> {
+    factory: F,
+    planning: QueryPlanningOwner,
+    activity: Option<QueryTableReads>,
+    _declaration: PlanningLease,
+}
+impl<F> Factory for FundedTaskFactory<F>
+where
+    F: Fn(usize, ScanCheckpoint, QueryWorkingOwner, &Arc<TaskContext>) -> Result<BlockingBatches>
+        + Send
+        + Sync,
+{
+    fn activity(&self) -> Result<Option<TableActivity>> {
+        self.activity
+            .as_ref()
+            .map(|scope| {
+                scope
+                    .register_activity()
+                    .map_err(|error| scope.execution_error(error))
+            })
+            .transpose()
+    }
+    fn admit(&self, context: &TaskContext, bytes: usize) -> Result<ScanOwner> {
+        QueryWorkingOwner::admit_with_driver(
+            &self.planning,
+            context,
+            bytes,
+            funded_driver_controls()?,
+        )
+        .map(ScanOwner::Funded)
+    }
+    fn batches(
+        &self,
+        batch_size: usize,
+        checkpoint: ScanCheckpoint,
+        owner: ScanOwner,
+        task: &Arc<TaskContext>,
+    ) -> Result<BlockingBatches> {
+        match owner {
+            ScanOwner::Funded(owner) => (self.factory)(batch_size, checkpoint, owner, task),
             ScanOwner::Legacy(_) => Err(funding_invariant()),
         }
     }
@@ -478,14 +525,87 @@ pub fn funded_source_declaration_bytes<F>() -> std::result::Result<usize, Fundin
 }
 
 fn funded_source_declaration_layouts<F>() -> std::result::Result<(usize, usize), FundingError> {
+    funded_declaration_layouts::<FundedFactory<F>>()
+}
+fn funded_declaration_layouts<T>() -> std::result::Result<(usize, usize), FundingError> {
     let native = super::query_funding_driver::notify_native_bytes()?;
     let drain = arc_layout::<DrainState>()?
         .checked_add(64 + 2 * native)
         .ok_or(FundingError::ControlStorage)?;
     let declaration = arc_layout::<BlockingPartition>()?
-        .checked_add(arc_layout::<FundedFactory<F>>()?)
+        .checked_add(arc_layout::<T>()?)
         .ok_or(FundingError::ControlStorage)?;
     Ok((drain, declaration))
+}
+
+/// Prior exact declaration storage for the four-argument actual-task factory.
+/// This creates no TaskContext, registration or credit.
+pub fn funded_task_source_declaration_bytes<F>() -> std::result::Result<usize, FundingError> {
+    let (drain, declaration) = funded_declaration_layouts::<FundedTaskFactory<F>>()?;
+    drain
+        .checked_add(declaration)
+        .ok_or(FundingError::ControlStorage)
+}
+
+/// Pass the exact executing TaskContext Arc alongside its original W.
+/// Activity registers before scheduling. The Arc lives only through the queued/
+/// running producer; neither it nor the current Job may enter a Session. A
+/// factory may keep a Weak identity for its current execution, but must not
+/// create a runtime/provider ownership cycle. Legacy Fn3 factories are unchanged.
+pub fn funded_task_table_blocking_batch_source<F>(
+    schema: SchemaRef,
+    working_bytes: usize,
+    planning: QueryPlanningOwner,
+    activity: QueryTableReads,
+    factory: F,
+) -> Result<BlockingBatchSource>
+where
+    F: Fn(usize, ScanCheckpoint, QueryWorkingOwner, &Arc<TaskContext>) -> Result<BlockingBatches>
+        + Send
+        + Sync
+        + 'static,
+{
+    if !activity.shares_planning(&planning) {
+        return Err(FundingError::ResourceContext.execution_error());
+    }
+    funded_task_source(schema, working_bytes, planning, Some(activity), factory)
+}
+fn funded_task_source<F>(
+    schema: SchemaRef,
+    working_bytes: usize,
+    planning: QueryPlanningOwner,
+    activity: Option<QueryTableReads>,
+    factory: F,
+) -> Result<BlockingBatchSource>
+where
+    F: Fn(usize, ScanCheckpoint, QueryWorkingOwner, &Arc<TaskContext>) -> Result<BlockingBatches>
+        + Send
+        + Sync
+        + 'static,
+{
+    let (drain_bytes, declaration_bytes) = funded_declaration_layouts::<FundedTaskFactory<F>>()
+        .map_err(FundingError::execution_error)?;
+    let drain_permit = planning
+        .reserve(drain_bytes)
+        .map_err(FundingError::execution_error)?;
+    let declaration = planning
+        .reserve(declaration_bytes)
+        .map_err(FundingError::execution_error)?;
+    let drain = SourceDrain::new_funded(drain_permit)?;
+    Ok(BlockingBatchSource {
+        partition: Arc::new(BlockingPartition {
+            schema,
+            working_bytes,
+            factory: Arc::new(FundedTaskFactory {
+                factory,
+                planning,
+                activity,
+                _declaration: declaration,
+            }),
+            drain: drain.clone(),
+        }),
+        drain,
+    })
 }
 
 fn funded_source<F>(
@@ -612,6 +732,7 @@ impl PartitionStream for BlockingPartition {
         let producer = SourceProducer {
             permit,
             factory: Arc::clone(&self.factory),
+            context: Arc::clone(&context),
             batch_size,
             expected_schema: Arc::clone(&schema),
             sender,
@@ -760,9 +881,10 @@ fn initialize_funded_channel(sender: &mpsc::Sender<Result<RecordBatch>>) -> Resu
 }
 
 // Named capture makes its exact source contribution to Tokio's task Layout
-// inspectable without storing TaskContext or manufacturing a second executor.
+// inspectable. The executing task is held only until actual producer cleanup.
 struct SourceProducer {
     factory: Arc<dyn Factory>,
+    context: Arc<TaskContext>,
     batch_size: usize,
     expected_schema: SchemaRef,
     sender: mpsc::Sender<Result<RecordBatch>>,
@@ -793,6 +915,7 @@ impl SourceProducer {
         let _permit = self.permit;
         let Self {
             factory,
+            context,
             batch_size,
             expected_schema,
             sender,
@@ -805,7 +928,7 @@ impl SourceProducer {
         let outcome = catch_unwind(AssertUnwindSafe(|| -> Result<()> {
             checkpoint()?;
             let mut batches =
-                factory.batches(batch_size, Arc::clone(&checkpoint), owner.clone())?;
+                factory.batches(batch_size, Arc::clone(&checkpoint), owner.clone(), &context)?;
             loop {
                 checkpoint()?;
                 let Some(batch) = batches.next() else {
@@ -851,6 +974,7 @@ impl SourceProducer {
         drop(factory);
         drop(expected_schema);
         drop(drain);
+        drop(context);
         drop(owner);
         drop(cooperative);
         drop(_permit);
@@ -861,7 +985,17 @@ impl SourceProducer {
 
 // Filled from the exact selected DF/Tokio driver source audit, not a scratch
 // margin. Only the opt-in funded adapter calls it; legacy allowances stay intact.
+/// Exact selected SDK execution controls for either funded Fn3/Fn4 path.
+/// This pure quote reserves nothing and excludes all caller decoder, metadata,
+/// buffer, alias and dynamic-error storage. Unknown control layouts refuse.
+pub fn funded_source_execution_control_bytes() -> std::result::Result<usize, FundingError> {
+    crate::query_funding::working_control_bytes(funded_driver_control_layout()?)
+}
+
 fn funded_driver_controls() -> Result<usize> {
+    funded_driver_control_layout().map_err(FundingError::execution_error)
+}
+fn funded_driver_control_layout() -> std::result::Result<usize, FundingError> {
     let error_bytes = arc_layout::<DataFusionError>()
         .and_then(|n| {
             n.checked_add(std::mem::size_of::<FundedSourceError>())
@@ -884,14 +1018,12 @@ fn funded_driver_controls() -> Result<usize> {
                     .max(PANIC_ERROR.len()),
             )
             .ok_or(FundingError::ControlStorage)
-        })
-        .map_err(FundingError::execution_error)?;
+        })?;
     super::query_funding_driver::driver_controls::<
         SourceProducer,
         FundedCheckpoint,
         RecordBatchStreamAdapter<OwnerStream<QueryWorkingOwner>>,
     >(error_bytes)
-    .map_err(FundingError::execution_error)
 }
 
 #[cfg(test)]
