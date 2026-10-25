@@ -39,7 +39,44 @@ pub enum RangeError {
     Source(TableReadError),
     /// Move the original SDK cause; its funded Shared identity is cooperative.
     Checkpoint(DataFusionError),
-    Binding(prisena_format_worker_runtime::AdapterFailure),
+    Binding(Arc<BindingFailure>),
+}
+/// Original boundary cause with its own before-call P shell. This is not a
+/// formatted diagnostic or a replacement account. The SDK failure payload dies
+/// before the actual Arc debit; borrowing the original cause allocates nothing.
+pub struct BindingFailure {
+    cause: prisena_format_worker_runtime::AdapterFailure,
+    _payment: PlanningLease,
+}
+impl BindingFailure {
+    pub fn original(&self) -> &prisena_format_worker_runtime::AdapterFailure {
+        &self.cause
+    }
+}
+impl fmt::Debug for BindingFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.cause.fmt(f)
+    }
+}
+impl fmt::Display for BindingFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.cause.code, self.cause.subject)
+    }
+}
+impl std::error::Error for BindingFailure {}
+fn binding_failure(
+    cause: prisena_format_worker_runtime::AdapterFailure,
+    payment: &mut Option<PlanningLease>,
+) -> RangeError {
+    // Every call site immediately returns with ?. Earlier Ok branches cannot
+    // consume this one original payment; no two aliases can buy this shell.
+    let payment = payment
+        .take()
+        .expect("one returning ordinary-binding failure");
+    RangeError::Binding(Arc::new(BindingFailure {
+        cause,
+        _payment: payment,
+    }))
 }
 impl fmt::Display for RangeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -49,7 +86,7 @@ impl fmt::Display for RangeError {
             Self::Funding(e) => e.fmt(f),
             Self::Source(e) => e.fmt(f),
             Self::Checkpoint(e) => e.fmt(f),
-            Self::Binding(e) => write!(f, "{}: {}", e.code, e.subject),
+            Self::Binding(e) => e.fmt(f),
         }
     }
 }
@@ -58,8 +95,9 @@ impl std::error::Error for RangeError {
         match self {
             Self::Funding(e) => Some(e),
             Self::Source(e) => Some(e),
+            Self::Binding(e) => Some(e.as_ref()),
             Self::Checkpoint(e) => Some(e),
-            Self::Cancelled | Self::Refused(_) | Self::Binding(_) => None,
+            Self::Cancelled | Self::Refused(_) => None,
         }
     }
 }
@@ -233,12 +271,13 @@ impl QuerySource {
         &self,
         request: &prisena_plugin_sdk::adapter::QueryTableRequest<'_>,
     ) -> Result<(), RangeError> {
+        let mut binding = Some(self.planning().reserve(Self::ordinary_binding_bytes()?)?);
         let witness = request.query_job.as_ref().ok_or(RangeError::Refused(
             "Ordinary Query account witness required",
         ))?;
         witness
             .validate(request.task_context, &request.context)
-            .map_err(RangeError::Binding)?;
+            .map_err(|cause| binding_failure(cause, &mut binding))?;
         self.validate_task(request.task_context)?;
         if !self.0.job.is_same_execution(&request.context) {
             return Err(RangeError::Refused("Different current Query execution"));
@@ -644,6 +683,14 @@ pub struct Batch {
 }
 
 impl QuerySource {
+    /// One actual ordinary binding/validation's possible first-error Arc. This
+    /// is separate from the source controls, successful SDK storage and reads.
+    pub fn ordinary_binding_bytes() -> Result<usize, RangeError> {
+        Layout::new::<[AtomicUsize; 2]>()
+            .extend(Layout::new::<BindingFailure>())
+            .map(|(layout, _)| layout.pad_to_align().size())
+            .map_err(|_| RangeError::Refused("Ordinary binding failure layout overflow"))
+    }
     /// Ordinary EngineExecution binding. This is separate from the explicit
     /// LocalLiveRead constructor above; neither its witness nor its checks are
     /// replaced. The Session store enforces the actual Window owner before any
@@ -657,12 +704,13 @@ impl QuerySource {
         planning: QueryPlanningOwner,
         limits: QueryReadLimits,
     ) -> Result<Self, RangeError> {
+        let mut binding = Some(planning.reserve(Self::ordinary_binding_bytes()?)?);
         let witness = request.query_job.as_ref().ok_or(RangeError::Refused(
             "Actual ordinary Query Job/account witness required",
         ))?;
         witness
             .validate(request.task_context, &request.context)
-            .map_err(RangeError::Binding)?;
+            .map_err(|cause| binding_failure(cause, &mut binding))?;
         if witness.session_id() != session_id || witness.window_id() != request.window_id {
             return Err(RangeError::Refused(
                 "Different ordinary Query Session/window",
@@ -675,7 +723,7 @@ impl QuerySource {
         request
             .context
             .authorize_read_attempt()
-            .map_err(RangeError::Binding)?;
+            .map_err(|cause| binding_failure(cause, &mut binding))?;
         let current = request.source.as_ref().ok_or(RangeError::Refused(
             "Current delegated table source required",
         ))?;
@@ -688,11 +736,11 @@ impl QuerySource {
         }
         let session = sessions
             .owned(session_id, Some(&request.window_id), "iceberg-query")
-            .map_err(RangeError::Binding)?;
+            .map_err(|cause| binding_failure(cause, &mut binding))?;
         session
             .source()
             .bind_current_source(current)
-            .map_err(RangeError::Binding)?;
+            .map_err(|cause| binding_failure(cause, &mut binding))?;
         if session.row_members().is_none() {
             return Err(RangeError::Refused(
                 "Complete held data/delete descriptor closure required",
@@ -709,7 +757,7 @@ impl QuerySource {
         request
             .context
             .authorize_read_attempt()
-            .map_err(RangeError::Binding)?;
+            .map_err(|cause| binding_failure(cause, &mut binding))?;
         Ok(Self(Arc::new(State {
             session,
             planning,

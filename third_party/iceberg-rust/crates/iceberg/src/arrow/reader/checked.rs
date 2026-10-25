@@ -282,7 +282,7 @@ pub trait CheckedParquetReader: Debug + Send + Sync {
     }
     /// Optional original-account checked position representation. None keeps
     /// the existing source-only Roaring route, and is no native W admission.
-    fn position_control(&self) -> Option<Arc<dyn crate::arrow::CheckedPositionControl>> {
+    fn position_control(&self) -> Option<Arc<dyn CheckedPositionControl>> {
         None
     }
     /// Same-root projected output schema, with its original P owner retained
