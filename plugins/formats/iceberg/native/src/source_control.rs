@@ -153,3 +153,24 @@ impl Control for OriginalCaptureControl {
         self.reserve_working(bytes)
     }
 }
+
+/// Source-free CompleteControl for a real current retained-projection callback.
+/// It holds no Session/source/old Open runtime/Query task and performs no I/O.
+pub struct RetainedProjectionControl<'a> {
+    current: &'a prisena_format_worker_runtime::RetainedProjectionContext,
+}
+impl<'a> RetainedProjectionControl<'a> {
+    pub fn new(current: &'a prisena_format_worker_runtime::RetainedProjectionContext) -> Self {
+        Self { current }
+    }
+}
+impl CompleteControl for RetainedProjectionControl<'_> {
+    type Error = prisena_format_worker_runtime::ProjectionMemoryError;
+    type Permit = prisena_format_worker_runtime::RetainedProjectionPermit;
+    fn checkpoint(&mut self) -> Result<(), Self::Error> {
+        self.current.checkpoint()
+    }
+    fn reserve_working(&mut self, bytes: u64) -> Result<Self::Permit, Self::Error> {
+        self.current.reserve(bytes)
+    }
+}

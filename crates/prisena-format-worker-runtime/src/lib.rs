@@ -12,6 +12,7 @@ mod local_execution;
 mod local_tree;
 mod native;
 mod payload;
+mod projection_memory;
 mod query_policy;
 mod query_resources;
 mod reservation_book;
@@ -55,3 +56,8 @@ pub use source::{
     AdapterSourceAuthority, LocalSourceFile,
 };
 pub use timing::WorkerTimingStage;
+
+pub use projection_memory::{
+    ProjectionMemoryError, ProjectionMemoryUsage, RetainedProjectionContext,
+    RetainedProjectionPermit,
+};

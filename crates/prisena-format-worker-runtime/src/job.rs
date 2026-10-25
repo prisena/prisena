@@ -1,4 +1,5 @@
 use crate::payload::{AdapterPayload, SharedResultBytes};
+use crate::projection_memory::{ProjectionMemoryLedger, RetainedProjectionContext};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::File;
 use std::sync::{
@@ -74,6 +75,10 @@ pub struct JobRuntimePolicy {
     pub generate_concurrency: u32,
     pub live_read_concurrency: u32,
     pub retained_projection_concurrency: u32,
+    /// Rust-only bound shared by native retained-projection working/response leases.
+    pub retained_projection_memory_bytes: u64,
+    /// Counts callbacks and responses with original outstanding leases, even0-byte.
+    pub retained_projection_operations: usize,
     pub queued_jobs: usize,
     pub queued_jobs_per_window: usize,
     pub queued_parameter_bytes: u64,
@@ -101,6 +106,8 @@ impl Default for JobRuntimePolicy {
             generate_concurrency: 1,
             live_read_concurrency: 2,
             retained_projection_concurrency: 4,
+            retained_projection_memory_bytes: 64 * MIB,
+            retained_projection_operations: 64,
             queued_jobs: 64,
             queued_jobs_per_window: 32,
             queued_parameter_bytes: 64 * 1024 * 1024,
@@ -146,6 +153,8 @@ impl JobRuntimePolicy {
             || self.generate_concurrency == 0
             || self.live_read_concurrency == 0
             || self.retained_projection_concurrency == 0
+            || self.retained_projection_memory_bytes == 0
+            || self.retained_projection_operations == 0
             || self.queued_jobs == 0
             || self.queued_jobs_per_window == 0
             || self.queued_jobs_per_window > self.queued_jobs
@@ -388,6 +397,9 @@ pub struct RetainedProjectionRequest {
     pub operation_key: String,
     pub session_id: String,
     pub private_request: Vec<u8>,
+    /// Minted for the actual Worker callback, with no source/Query/Job authority.
+    /// Direct legacy adapter unit fixtures may omit it; funded paths must refuse None.
+    pub memory: Option<RetainedProjectionContext>,
 }
 
 pub trait FormatWorkerAdapter: Send + Sync + 'static {
@@ -1101,6 +1113,7 @@ pub(crate) struct JobRuntime {
     diagnostics: std::sync::OnceLock<prisena_worker_diagnostics::Sampler>,
     adapter: Arc<dyn FormatWorkerAdapter>,
     query_memory: Arc<QueryMemoryLedger>,
+    projection_memory: Arc<ProjectionMemoryLedger>,
     /// Every Run Evidence byte being frozen or waiting to be fetched; kept
     /// outside the state lock so writers reserve pages without it.
     staged_evidence: Arc<StagedEvidenceLedger>,
@@ -1173,6 +1186,13 @@ impl JobRuntime {
         }
         let query_memory = adapter.query_memory_ledger().unwrap_or_default();
         let staged_evidence = StagedEvidenceLedger::new(policy.staged_evidence_bytes);
+        let state_changed = Arc::new(Notify::new());
+        let projection_memory = ProjectionMemoryLedger::new(
+            policy.retained_projection_memory_bytes,
+            policy.retained_projection_operations,
+            worker_shutdown.clone(),
+            state_changed.clone(),
+        );
         let runtime = Arc::new(Self {
             diagnostics: std::sync::OnceLock::new(),
             state: Mutex::new(RuntimeState {
@@ -1199,13 +1219,14 @@ impl JobRuntime {
             }),
             adapter,
             query_memory,
+            projection_memory,
             staged_evidence,
             descriptors,
             declarations,
             context,
             worker_group_id,
             worker_shutdown,
-            state_changed: Arc::new(Notify::new()),
+            state_changed,
             cleanup_active: Arc::new(AtomicU32::new(0)),
             unix_clock: Arc::new(unix_seconds),
             #[cfg(test)]
@@ -2603,9 +2624,18 @@ impl JobRuntime {
         Ok(reply)
     }
 
+    #[cfg(test)]
     pub(crate) fn project_retained(
         self: &Arc<Self>,
         request: ProjectRetainedRequest,
+    ) -> Result<AdapterPayload, Status> {
+        self.project_retained_with_cancellation(request, CancellationToken::new())
+    }
+
+    pub(crate) fn project_retained_with_cancellation(
+        self: &Arc<Self>,
+        request: ProjectRetainedRequest,
+        cancellation: CancellationToken,
     ) -> Result<AdapterPayload, Status> {
         let session_id = request
             .session
@@ -2626,7 +2656,7 @@ impl JobRuntime {
         {
             return Err(Status::invalid_argument("invalid projection request"));
         }
-        let private_request = {
+        let (private_request, memory_owner) = {
             let mut state = self.lock()?;
             if state.shutting_down {
                 return Err(Status::unavailable("Worker is shutting down"));
@@ -2655,17 +2685,25 @@ impl JobRuntime {
             } else {
                 request.inline_private_json
             };
+            let memory_owner = self
+                .projection_memory
+                .open(cancellation)
+                .map_err(projection_memory_status)?;
             state.retained_projection_active += 1;
-            private_request
+            (private_request, memory_owner)
         };
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.adapter.project_retained(RetainedProjectionRequest {
                 operation_key,
                 session_id,
                 private_request,
+                memory: Some(memory_owner.context()),
             })
         }))
         .unwrap_or_else(|_| Err(AdapterFailure::new("adapterPanic", "projection")));
+        // The actual native callback has ended. No escaped context may grow
+        // while runtime validation/framing retains its already paid values.
+        drop(memory_owner);
         let mut state = self.lock()?;
         state.retained_projection_active = state.retained_projection_active.saturating_sub(1);
         drop(state);
@@ -2684,6 +2722,7 @@ impl JobRuntime {
     }
 
     pub(crate) async fn shutdown(self: &Arc<Self>) -> bool {
+        self.projection_memory.stop();
         let cancel_drain = {
             let mut state = match self.state.lock() {
                 Ok(state) => state,
@@ -2748,6 +2787,7 @@ impl JobRuntime {
                         })
                         && state.staged_transfer_active == 0
                         && state.retained_projection_active == 0
+                        && self.projection_memory.usage().operations == 0
                         && self.cleanup_active.load(Ordering::Acquire) == 0
                 })
                 .unwrap_or(false);
@@ -4663,6 +4703,7 @@ impl JobRuntime {
     }
 
     fn resource_report_locked(&self, state: &RuntimeState, revision: String) -> ResourceReport {
+        let projection = self.projection_memory.usage();
         ResourceReport {
             policy_revision: Some(revision),
             query_resources: Some(self.query_resource_status_locked(state)),
@@ -4729,6 +4770,20 @@ impl JobRuntime {
                     state.terminal_reservations as u64,
                     0,
                     state.policy.unclaimed_results as u64,
+                ),
+                resource_usage(
+                    "worker",
+                    "retained-projection-memory-bytes",
+                    projection.reserved,
+                    0,
+                    state.policy.retained_projection_memory_bytes,
+                ),
+                resource_usage(
+                    "worker",
+                    "retained-projection-operations",
+                    projection.operations as u64,
+                    0,
+                    state.policy.retained_projection_operations as u64,
                 ),
                 resource_usage(
                     "worker",
@@ -5483,6 +5538,7 @@ mod tests {
         /// What evidence Queries saw: refused metric lines and stages.
         evidence_events: Mutex<Vec<String>>,
         owned_payload: Mutex<Option<AdapterPayload>>,
+        fund_projection: AtomicBool,
     }
 
     impl TestAdapter {
@@ -5498,6 +5554,7 @@ mod tests {
                 stated_envelope: Mutex::new(None),
                 evidence_events: Mutex::new(Vec::new()),
                 owned_payload: Mutex::new(None),
+                fund_projection: AtomicBool::new(false),
             })
         }
 
@@ -5767,6 +5824,29 @@ mod tests {
             &self,
             request: RetainedProjectionRequest,
         ) -> Result<AdapterResult, AdapterFailure> {
+            if self.fund_projection.load(Ordering::Acquire) {
+                let current = request
+                    .memory
+                    .as_ref()
+                    .ok_or_else(|| AdapterFailure::new("missingProjectionMemory", "projection"))?;
+                let quote = funded_projection_quote(request.private_request.capacity());
+                let payment = current
+                    .reserve(quote)
+                    .map_err(|_| AdapterFailure::new("projectionMemoryCapacity", "projection"))?;
+                if request.private_request == b"funded-panic" {
+                    std::panic::panic_any(payment);
+                }
+                let payload = Arc::new(FundedProjectionPayload {
+                    bytes: request.private_request,
+                    _payment: payment,
+                });
+                return Ok(AdapterResult {
+                    private_result: AdapterPayload::from_shared_owner(payload),
+                    published_session_id: None,
+                    query_run: None,
+                    generation_result: None,
+                });
+            }
             if request.private_request == b"block-projection" {
                 while !self.released.load(Ordering::Acquire) {
                     std::thread::sleep(Duration::from_millis(2));
@@ -8659,6 +8739,160 @@ mod tests {
         assert_eq!(view(&runtime), None);
         adapter.release();
         wait_for_state(&runtime, &other, JobState::Succeeded).await;
+    }
+
+    struct FundedProjectionPayload {
+        bytes: Vec<u8>,
+        _payment: crate::RetainedProjectionPermit,
+    }
+    impl AsRef<[u8]> for FundedProjectionPayload {
+        fn as_ref(&self) -> &[u8] {
+            &self.bytes
+        }
+    }
+    fn funded_projection_quote(capacity: usize) -> u64 {
+        let shared = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
+            .extend(std::alloc::Layout::new::<FundedProjectionPayload>())
+            .unwrap()
+            .0
+            .pad_to_align()
+            .size();
+        u64::try_from(capacity.checked_add(shared).unwrap()).unwrap()
+    }
+    fn funded_projection_request(session: &str, payload: &[u8]) -> ProjectRetainedRequest {
+        ProjectRetainedRequest {
+            context: None,
+            session: Some(SessionReference {
+                session_id: Some(session.into()),
+            }),
+            operation_key: Some("lifecycle.project".into()),
+            inline_private_json: payload.to_vec(),
+            staged_input: None,
+            transfer_id: Some("funded-projection".into()),
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn actual_projection_aggregate_accounts_outlive_callbacks_and_recover_after_last_payload()
+    {
+        let adapter = TestAdapter::new();
+        adapter.fund_projection.store(true, Ordering::Release);
+        let q = funded_projection_quote(b"funded".len());
+        let (runtime, shutdown, catalog) = runtime(
+            JobRuntimePolicy {
+                retained_projection_memory_bytes: q * 2,
+                retained_projection_operations: 3,
+                ..JobRuntimePolicy::default()
+            },
+            adapter,
+        );
+        let session = open_session(&runtime, &catalog, 1, "window-1").await;
+        let first = runtime
+            .project_retained(funded_projection_request(&session, b"funded"))
+            .unwrap();
+        let second = runtime
+            .project_retained(funded_projection_request(&session, b"funded"))
+            .unwrap();
+        assert_eq!(runtime.lock().unwrap().retained_projection_active, 0);
+        assert_eq!(runtime.projection_memory.usage().reserved, q * 2);
+        assert_eq!(runtime.projection_memory.usage().operations, 2);
+        assert_eq!(
+            runtime
+                .project_retained(funded_projection_request(&session, b"funded"))
+                .unwrap_err()
+                .code(),
+            tonic::Code::FailedPrecondition
+        );
+        assert_eq!(
+            runtime.projection_memory.usage().operations,
+            2,
+            "failed callback account closes without losing existing owners"
+        );
+        let alias = first.clone();
+        drop(first);
+        assert_eq!(runtime.projection_memory.usage().reserved, q * 2);
+        drop(alias);
+        assert_eq!(runtime.projection_memory.usage().reserved, q);
+        let recovery = runtime
+            .project_retained(funded_projection_request(&session, b"funded"))
+            .unwrap();
+        assert_eq!(recovery.as_slice(), b"funded");
+        drop(second);
+        drop(recovery);
+        assert_eq!(runtime.projection_memory.usage().reserved, 0);
+        assert_eq!(runtime.projection_memory.usage().operations, 0);
+        assert!(!shutdown.is_cancelled());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn actual_projection_shutdown_waits_for_original_framing_alias_and_denies_new_work() {
+        let adapter = TestAdapter::new();
+        adapter.fund_projection.store(true, Ordering::Release);
+        let (runtime, shutdown, catalog) = runtime(JobRuntimePolicy::default(), adapter);
+        let session = open_session(&runtime, &catalog, 1, "window-1").await;
+        let payload = runtime
+            .project_retained(funded_projection_request(&session, b"funded"))
+            .unwrap();
+        let alias = payload.clone();
+        let closing = runtime.clone();
+        let waiter = tokio::spawn(async move { closing.shutdown().await });
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while !runtime.projection_memory.usage().closing {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(!waiter.is_finished());
+        assert_eq!(
+            runtime
+                .project_retained(funded_projection_request(&session, b"funded"))
+                .unwrap_err()
+                .code(),
+            tonic::Code::Unavailable
+        );
+        drop(payload);
+        assert!(runtime.projection_memory.usage().reserved > 0);
+        assert!(!waiter.is_finished());
+        drop(alias);
+        assert!(waiter.await.unwrap());
+        assert_eq!(runtime.projection_memory.usage().reserved, 0);
+        assert_eq!(runtime.projection_memory.usage().operations, 0);
+        assert!(!shutdown.is_cancelled());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn actual_projection_canceled_admission_and_owning_panic_release_without_source_work() {
+        let adapter = TestAdapter::new();
+        adapter.fund_projection.store(true, Ordering::Release);
+        let (runtime, shutdown, catalog) = runtime(JobRuntimePolicy::default(), adapter);
+        let session = open_session(&runtime, &catalog, 1, "window-1").await;
+        let canceled = CancellationToken::new();
+        canceled.cancel();
+        assert_eq!(
+            runtime
+                .project_retained_with_cancellation(
+                    funded_projection_request(&session, b"funded"),
+                    canceled
+                )
+                .unwrap_err()
+                .code(),
+            tonic::Code::Cancelled
+        );
+        assert_eq!(runtime.projection_memory.usage().operations, 0);
+        assert!(
+            runtime
+                .project_retained(funded_projection_request(&session, b"funded-panic"))
+                .is_err()
+        );
+        assert_eq!(runtime.projection_memory.usage().reserved, 0);
+        assert_eq!(runtime.projection_memory.usage().operations, 0);
+        let recovery = runtime
+            .project_retained(funded_projection_request(&session, b"funded"))
+            .unwrap();
+        drop(recovery);
+        assert_eq!(runtime.projection_memory.usage().operations, 0);
+        assert!(!shutdown.is_cancelled());
     }
 
     struct OriginalResultOwner {
@@ -11589,6 +11823,24 @@ mod tests {
                     "scope": "JobRuntime in-process on a two-worker Tokio runtime as the Worker's; holds seen by a thread spinning on try_lock (gaps over 20 µs), waits by a thread reading the channel view every 200 µs; worker_finalization_ms is the runtime's own lock wait plus finalization, not the hold",
                 })
             );
+        }
+    }
+}
+
+fn projection_memory_status(error: crate::ProjectionMemoryError) -> Status {
+    match error {
+        crate::ProjectionMemoryError::Capacity => {
+            Status::resource_exhausted("retained projection memory capacity is full")
+        }
+        crate::ProjectionMemoryError::Canceled => {
+            Status::cancelled("retained projection call was canceled")
+        }
+        crate::ProjectionMemoryError::Shutdown => Status::unavailable("Worker is shutting down"),
+        crate::ProjectionMemoryError::Closed | crate::ProjectionMemoryError::Foreign => {
+            Status::failed_precondition("retained projection context is invalid")
+        }
+        crate::ProjectionMemoryError::Invariant => {
+            Status::unavailable("retained projection memory accounting fault")
         }
     }
 }

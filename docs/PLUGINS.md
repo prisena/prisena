@@ -588,6 +588,44 @@ separate copies, with no alias into the source payload. This carrier grants no
 source authority, funding, working-to-retained transfer, Open seal or projection
 account. Those remain the producing operation's separate obligations.
 
+A real retained-projection callback now receives `request.memory = Some(...)`,
+a source-free `RetainedProjectionContext` minted by its actual Worker runtime.
+The context lends no historical Open control, Job, Query task, Session, path,
+credential or read authority. A native producer uses its own allocation-free
+quote and calls `reserve(bytes)` before creating its model, error, encoding or
+owner controls. The original non-clone `RetainedProjectionPermit` must remain
+inside the produced owning value through its last alias. A context clone grants
+no additional allowance; foreign operation/Worker permits fail validation.
+`RetainedProjectionControl` in the Iceberg native module adapts only this pure
+memory/checkpoint vocabulary to its CompleteControl, without source I/O.
+
+The Rust-only `JobRuntimePolicy` defaults bound this separate Worker ledger to
+64 MiB and 64 outstanding projection operations. Active callback concurrency
+remains 4. All outstanding original leases share the same byte total, including
+responses whose callbacks have returned but whose encoding/framing owners still
+live. Each operation keeps one outstanding slot until its callback closes and
+its last permit drops; zero-byte permits also retain that slot. Byte/slot
+exhaustion refuses without evicting or refunding existing owners. The existing
+generic resource report exposes `retained-projection-memory-bytes` and
+`retained-projection-operations`; these count requested leases, not RSS. These
+bounds are operational Rust policy, not new WebView/settings/declaration fields.
+
+Returning or unwinding the actual callback closes its context before runtime
+result validation. Further reservations fail while original permits stay
+charged. Dropping an in-flight gRPC request cancels that actual call's token;
+it does not abandon the blocking callback's cleanup or refund live values.
+Shutdown immediately stops new reservations and waits for these callback/value
+owners to drain, in addition to its existing gates. Usage/checkpoint reads do
+not wake their own drain waiters. The ledger has no native/source owner
+back-reference and no lock invokes adapter code or source I/O. Integer/poison
+invariants fence the Worker with truthful counts; capacity refusal is a normal
+error. Existing adapters do not reserve from this context and keep their current
+projection behavior; direct legacy unit fixtures may supply `memory: None`.
+Funded native paths must refuse an absent actual context and check its stop state
+before returning success. Metadata-native C/process/backend qualification and
+normal Iceberg Complete activation remain separate. The Open encoded working
+to retained/receiver transfer before seal also remains a separate unsolved gate.
+
 `PluginSessions` adds the methods every plugin implements beside its Functions:
 
 | Method | Contract |
