@@ -25,6 +25,8 @@ use prisena_plugin_sdk::session_store::CoveredSession;
 use super::{DeltaAdapter, DeltaSession, declaration, row_source};
 #[path = "logical_fixture_inputs.rs"]
 mod original_input;
+#[path = "range_reader.rs"]
+pub mod range_reader;
 
 /// ADR-0209: force only this inventoried accessible fixed schema/name set.
 /// Private ARROW_HANDLER is not forceable here; no fake Snapshot/data is built.
