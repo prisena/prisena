@@ -4,6 +4,7 @@ use datafusion::arrow::array::Array;
 use futures_util::TryStreamExt;
 use prisena_plugin_delta::logical_component_fixture::range_reader::{HeldRangeBatch, RangeError};
 use prisena_plugin_sdk::local_table::TABLE_READ_QUANTUM;
+use std::collections::VecDeque;
 use std::fs::OpenOptions;
 use std::io::Write;
 
@@ -18,7 +19,7 @@ fn range_table(source: &Source) -> (HostedPlugin, String, HeldFixtureOpen) {
     let values = datafusion::arrow::array::Int64Array::from_iter_values(0..16_384);
     let batch = RecordBatch::try_new(schema.clone(), vec![Arc::new(values)]).unwrap();
     let properties = datafusion::parquet::file::properties::WriterProperties::builder()
-        .set_max_row_group_size(8_192)
+        .set_max_row_group_row_count(Some(8_192))
         .set_dictionary_enabled(false)
         .set_encoding(datafusion::parquet::basic::Encoding::PLAIN)
         .set_compression(datafusion::parquet::basic::Compression::UNCOMPRESSED)
@@ -73,6 +74,30 @@ fn range_table(source: &Source) -> (HostedPlugin, String, HeldFixtureOpen) {
     let metadata_host = HostedPlugin::start_with_adapter("delta", move |_| adapter);
     let (session, _) = open_table(&metadata_host, &root, "physical-range-open", b"{}").unwrap();
     (metadata_host, session, inbox.take().unwrap())
+}
+// The SDK transports a bare RecordBatch through its single-slot queue. Keep
+// the corresponding original helper owner until that exact batch is consumed.
+// The ring covers the received batch before the consumer claims its owner,
+// one queued batch, and one producer-side batch waiting for queue capacity.
+// Once claimed, the consumer releases its batch/owner before receiving again.
+const PENDING_BATCHES: usize = 3;
+fn check_received_batch(batch: &RecordBatch, owner: &HeldRangeBatch, next: &mut u64) {
+    assert!(Arc::ptr_eq(&batch.schema(), &owner.batch().schema()));
+    assert_eq!(batch.num_columns(), 1);
+    assert!(
+        Arc::ptr_eq(batch.column(0), owner.batch().column(0)),
+        "the received Arrow alias keeps its exact original helper owner"
+    );
+    assert_eq!(owner.first_physical_row(), *next);
+    let values = batch
+        .column(0)
+        .as_any()
+        .downcast_ref::<datafusion::arrow::array::Int64Array>()
+        .unwrap();
+    for i in 0..values.len() {
+        assert_eq!(values.value(i), (*next + i as u64) as i64);
+    }
+    *next += batch.num_rows() as u64;
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum RangeMode {
@@ -222,9 +247,11 @@ impl DefaultFormatAdapter for RangeAdapter {
                 },
             )
             .unwrap();
-        let retained: Arc<Mutex<Vec<HeldRangeBatch>>> =
-            Arc::new(Mutex::new(Vec::with_capacity(160)));
-        let rows = retained.clone();
+        let pending: Arc<Mutex<VecDeque<HeldRangeBatch>>> =
+            Arc::new(Mutex::new(VecDeque::with_capacity(PENDING_BATCHES)));
+        let rows = pending.clone();
+        let peak_pending = Arc::new(AtomicUsize::new(0));
+        let factory_peak = peak_pending.clone();
         let original_stop = Arc::new(Mutex::new(None));
         let factory_stop = original_stop.clone();
         let factory_scope = scope.clone();
@@ -255,6 +282,7 @@ impl DefaultFormatAdapter for RangeAdapter {
                 });
                 let mut reader = prepared.reader_with_checkpoint_hook(&[0], batch.min(256), checkpoint, before_checkpoint).map_err(|e| factory_scope.execution_error(e))?;
                 let rows = rows.clone();
+                let peak = factory_peak.clone();
                 let signal = signal.clone();
                 let stopped = factory_stop.clone();
                 let job_context = factory_scope.clone();
@@ -262,7 +290,12 @@ impl DefaultFormatAdapter for RangeAdapter {
                     Some(Ok(owner)) => {
                         let batch = owner.batch().clone();
                         let first = owner.first_physical_row() == 0;
-                        rows.lock().unwrap().push(owner);
+                        {
+                            let mut pending = rows.lock().unwrap();
+                            assert!(pending.len() < PENDING_BATCHES, "single-slot source must not create unbounded pending aliases");
+                            pending.push_back(owner);
+                            peak.fetch_max(pending.len(), Ordering::AcqRel);
+                        }
                         if mode == RangeMode::DropConsumer && first {
                             signal.helper_armed.store(true, Ordering::Release);
                         }
@@ -296,36 +329,56 @@ impl DefaultFormatAdapter for RangeAdapter {
             },
         )
         .unwrap();
-        let batches = if self.mode == RangeMode::DropConsumer {
-            let mut stream = source.execute(actual.task_context.clone());
-            let first = actual.runtime.block_on(stream.try_next()).unwrap().unwrap();
-            wait_flag(&self.signal.helper_entered);
-            drop(stream); // Drop WHILE the real helper checkpoint is waiting.
-            self.signal.proceed.store(true, Ordering::Release);
-            // Observe the original consumer-stop return before explicitly
-            // requesting drain closure, so this is the consumer-drop path.
-            wait_flag(&self.signal.original_stop_returned);
-            vec![first]
-        } else {
-            let result = actual.runtime.block_on(
-                source
-                    .execute(actual.task_context.clone())
-                    .try_collect::<Vec<_>>(),
-            );
-            if self.mode == RangeMode::Cancel {
-                assert!(context.is_cancelled());
-                drop(result.expect_err("active current-Job cancel refuses publication"));
-                Vec::new()
-            } else {
-                result.unwrap()
+        let mut next = 0u64;
+        let mut received_batches = 0usize;
+        let mut last = None;
+        let mut raw = None;
+        let mut stream = Some(source.execute(actual.task_context.clone()));
+        loop {
+            match actual.runtime.block_on(stream.as_mut().unwrap().try_next()) {
+                Ok(Some(batch)) => {
+                    let owner = pending
+                        .lock()
+                        .unwrap()
+                        .pop_front()
+                        .expect("producer registers each exact owner before delivery");
+                    check_received_batch(&batch, &owner, &mut next);
+                    received_batches += 1;
+                    let keep_last = self.mode == RangeMode::DropConsumer || next == 16_384;
+                    if keep_last {
+                        assert!(last.is_none());
+                        raw = Some(batch.column(0).clone());
+                        drop(batch);
+                        last = Some(owner);
+                    } else {
+                        // Release the delivered Arrow alias before its exact
+                        // owner. Queued/prefetched aliases remain in pending.
+                        drop(batch);
+                        drop(owner);
+                    }
+                    if self.mode == RangeMode::DropConsumer {
+                        wait_flag(&self.signal.helper_entered);
+                        drop(stream.take()); // WHILE genuine helper checkpoint waits.
+                        self.signal.proceed.store(true, Ordering::Release);
+                        wait_flag(&self.signal.original_stop_returned);
+                        break;
+                    }
+                }
+                Ok(None) => {
+                    assert_eq!(self.mode, RangeMode::Positive);
+                    assert_eq!(next, 16_384);
+                    assert_eq!(received_batches, 64);
+                    break;
+                }
+                Err(error) => {
+                    assert_eq!(self.mode, RangeMode::Cancel, "{error:?}");
+                    assert!(context.is_cancelled());
+                    drop(error);
+                    break;
+                }
             }
-        };
-        if self.mode == RangeMode::Positive {
-            assert_eq!(
-                batches.iter().map(RecordBatch::num_rows).sum::<usize>(),
-                16_384
-            );
         }
+        drop(stream);
         actual
             .runtime
             .block_on(source.drain.close_and_wait())
@@ -347,32 +400,33 @@ impl DefaultFormatAdapter for RangeAdapter {
         if self.mode == RangeMode::Positive {
             assert!(final_reads.data_delivered > 2 * 65536);
         }
-        let mut owners = std::mem::take(&mut *retained.lock().unwrap());
-        let mut next = 0u64;
-        for owner in &owners {
-            assert_eq!(owner.first_physical_row(), next);
-            let values = owner
-                .batch()
-                .column(0)
-                .as_any()
-                .downcast_ref::<datafusion::arrow::array::Int64Array>()
-                .unwrap();
-            for i in 0..values.len() {
-                assert_eq!(values.value(i), (next + i as u64) as i64);
-            }
-            next += owner.batch().num_rows() as u64;
+        if self.mode == RangeMode::Cancel {
+            // This genuine first batch was registered before Host cancellation
+            // refused delivery. Drain has now dropped its unsent Arrow clone.
+            let owner = pending
+                .lock()
+                .unwrap()
+                .pop_front()
+                .expect("canceled producer's original first batch");
+            check_received_batch(owner.batch(), &owner, &mut next);
+            raw = Some(owner.batch().column(0).clone());
+            last = Some(owner);
         }
-        if self.mode == RangeMode::Positive {
-            assert_eq!(next, 16_384);
-        } else {
-            assert!(next > 0);
-        }
-        let last = owners.pop().unwrap();
-        let raw = last.batch().column(0).clone();
-        drop(batches);
-        drop(owners);
-        drop(retained);
+        assert!(
+            pending.lock().unwrap().is_empty(),
+            "no unconsumed naked aliases or owners remain after actual producer drain"
+        );
+        let pending_peak = peak_pending.load(Ordering::Acquire);
+        assert!((1..=PENDING_BATCHES).contains(&pending_peak));
+        eprintln!(
+            "[held-range-bounded] mode={:?} rows={next} received_batches={received_batches} peak_pending={pending_peak}",
+            self.mode
+        );
+        let last = last.expect("only the final observed batch remains for last-alias testing");
+        let raw = raw.expect("the retained raw alias remains paired with its owner");
+        drop(pending);
         drop(source);
+        drop(peak_pending);
         // Move only the already-funded SDK error out; free observer storage
         // while its finite setup payment is still present.
         let stopped_error = original_stop.lock().unwrap().take();

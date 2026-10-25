@@ -2046,9 +2046,12 @@ or mark this goal complete while a required native gate remains outstanding.
   original `RangeBatchLease`; any cloned Arrow alias still requires that owner.
 - A finite two-Row-Group fixture exercises actual submitted Jobs, callback
   geometry/64-KiB/storage boundaries, unknown Add refusal, active-production
-  cancellation/source change, consumer Drop and separate last-lease/pool/account/FD cleanup. These checks are
-  implemented; execution results are not yet recorded. No native acceptance is
-  claimed by source preparation.
+  cancellation/source change, consumer Drop and separate last-lease/pool/account/FD
+  cleanup. At `40d080dc`, 40 native-crate units and three Host cases pass; the
+  complete positive refuses `joint-working-bytes` because the test retains all
+  output batches/leases. The bounded stream-consumption repair awaits execution;
+  the first real RED and executable remain preserved. No native GUI acceptance
+  is claimed by these mechanism checks.
 - Bridge/setup allowances remain explicit trusted fixture payments. Decoder
   limits are unchanged, new bridge/control/artifact Layout remains unqualified,
   and this is not the official provider physical handoff or a whole P/W bound.

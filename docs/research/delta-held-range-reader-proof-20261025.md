@@ -1,7 +1,9 @@
 # Held Delta Add range-reader mechanism
 
-Status: implemented test-support candidate; Rust execution and independent review
-are not yet recorded. Base: merged #730 main `4b01f4ba58137103c069570cee36f23b8c90bd0e`.
+Status: test-support candidate. Source `40d080dc`, rebased over merged #732
+main `41c7ac40`, passes its 40 native-crate units; actual Host tests record
+3 passes/1 failure. The bounded-consumption repair below awaits execution.
+The original base is merged #730 main `4b01f4ba58137103c069570cee36f23b8c90bd0e`.
 
 The native logical fixture declares one small child module, `range_reader.rs`.
 It accepts only the original opaque strict Open owner. `range_scope` checks the
@@ -30,9 +32,12 @@ The real Host tests use a deterministic 16,384-value Int64, two-Row-Group, Plain
 uncompressed Parquet member generated before strict Open. Metadata Host File
 references stay live for source work. The same actual local Job/task creates P,
 executes the SDK source (which mints W), drains producers and performs final
-Required verification. Tests retain complete batch owners through collected
-aliases, then separately observe last-lease refund, actual account zero and last
-opaque Session FD release while the Worker remains live. Negative Jobs exercise
+Required verification. A bounded pending ring retains each complete original
+owner across SDK queue/prefetch and receiver handoff. The consumer checks the
+received Arrow Arc identity, physical position and values, then drops each
+batch before its owner. Only the last observed batch/alias remains for separate
+last-lease refund, actual account zero and last opaque Session FD release while
+the Worker remains live. Negative Jobs exercise
 real in-place source mutation, current Host cancellation after the first genuine
 checked column/batch exists on W, and early consumer Drop with producer drain.
 Only the whole-file positive asserts checked EOF; consumer Drop is not EOF, and
@@ -54,9 +59,21 @@ admitted by this mechanism.
 ## Verification record
 
 - Narrow rustfmt completed on the four Rust paths.
-- Rust compilation/tests/strict and broader application gates await the global
-  compiler/resource queue. This dedicated worktree initially has no target;
-  no target/profile/flag or shared-cache override was introduced.
+- At clean `40d080dc`/source inventory `966aa148…`, the warm `native-01`
+  command passes 40/0/0 in 30.180 s, including both new boundary/Shared-identity
+  units. Its result SHA256 is
+  `c5133944ed61998fd595f8ba17720d6b35ae8536e97738b81382ea27bf0e683c`.
+- At that same source, `host-01` executes all four actual Host cases in 36.299 s:
+  source mutation, active cancellation and controlled consumer Drop pass; the
+  complete positive is RED with `Limit("joint-working-bytes")`. Its result
+  SHA256 is `ce4e81f9dd686d48b2a26f2dfe93d5237d56c356ff1979e2d261c31cb72d6fb2`.
+  Source, input and ten preserved-pair guards pass; the first RED logs/result
+  and executable (547,436,328 bytes, SHA256
+  `a5f4df863de66fb0fd7a6a80d3e9c82b9d5d896fda0ccc79e3a795a834d5fe0a`)
+  are preserved under `/tmp/prisena-delta-held-range-main730/host-01/`.
+- Repaired Host execution, strict and broader application gates await the global
+  compiler/resource queue. No target/profile/flag or shared-cache override was
+  introduced, and these unit/Host results are not native GUI acceptance.
 - The pull-request record owns final exact-head review/publication.
 
 Independent draft review found the original20,000-row fixture exceeded the
@@ -78,5 +95,24 @@ waits inside the next genuine `PhysicalControl::checkpoint`, then drops the
 consumer and resumes that checkpoint. It requires the original Shared return and
 a successful real final fence, and retains an extra alias of that original
 already-funded SDK error until after the last batch lease drops. Original W/P
-must remain reserved until the error alias drops. These source corrections and
-new assertions have not yet been executed; they do not qualify a budget or Rows.
+must remain reserved until the error alias drops. The `40d080dc` actual consumer-
+Drop case passes this interleaving; it does not qualify a budget or Rows.
+
+The first actual complete positive exposed a separate test-retention defect.
+`Cursor::next_batch` pays a full scan-plus-group Arrow envelope per outstanding
+output and `admit_retention` includes all live output leases in the existing
+64-MiB joint fence. Collecting every RecordBatch and every covering owner made
+those legitimate charges accumulate until refusal; the three early-stop cases
+did not exercise that accumulation. No helper ceiling, file row count, batch
+size or P/W allowance is raised by the repair.
+
+The consumer now processes each received batch and releases its exact owner
+before receiving the next. The fixed three-entry pending ring covers a batch
+already received but not yet claimed, the one-slot SDK queue and a producer
+waiting for capacity. Queued/prefetched naked aliases keep their original owners
+in that ring; nothing is dropped merely because it was sent. Only the final
+observed alias/owner survives through EOF/producer drain/final source fence.
+The repaired tests assert 16,384 values and all 64 batches, real physical EOF,
+empty pending storage after drain, and original last-alias/error payment. They
+record the actual pending peak. The writer uses the supported
+`set_max_row_group_row_count(Some(8_192))` API. This repair is not yet GREEN.
