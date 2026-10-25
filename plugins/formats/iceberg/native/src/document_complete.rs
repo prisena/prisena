@@ -45,7 +45,7 @@ const ROOT_SECTIONS: [Section; 7] = [
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub enum Section {
     Overview,
     Snapshots,
@@ -82,6 +82,13 @@ pub enum Section {
 pub struct Request {
     pub complete_section: Section,
     pub offset: u32,
+}
+impl Request {
+    /// Every Complete page, including Snapshot/history pages, uses this one
+    /// private retained-projection Function rather than a legacy section route.
+    pub(crate) const fn function_id(&self) -> &'static str {
+        "iceberg.metadata"
+    }
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Refusal {
@@ -717,7 +724,7 @@ fn id(s: Section) -> String {
     }
 }
 fn operation(r: Request) -> OperationRef {
-    OperationRef::with_request("iceberg.metadata", json!(r))
+    OperationRef::with_request(r.function_id(), json!(r))
 }
 fn descriptor(s: Section) -> PageDescriptor {
     PageDescriptor {

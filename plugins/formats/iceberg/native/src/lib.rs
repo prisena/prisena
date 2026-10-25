@@ -35,6 +35,7 @@ pub mod document_complete;
 pub mod local_reference;
 pub mod ocf_import;
 pub mod official_quote;
+mod projection_request;
 pub mod row_runtime;
 mod schema_cache;
 pub mod snapshot_capture;
@@ -157,14 +158,6 @@ pub fn create_open_probe(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct OpenRequest {}
-#[derive(Default, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct WindowRequest {
-    #[serde(default)]
-    offset: u32,
-    #[serde(default)]
-    section: Option<document::Section>,
-}
 fn request<T: for<'de> Deserialize<'de>>(bytes: &[u8], subject: &str) -> Result<T, AdapterFailure> {
     if bytes.iter().find(|byte| !byte.is_ascii_whitespace()) != Some(&b'{') {
         return Err(AdapterFailure::new("privateSchemaMismatch", subject));
@@ -433,31 +426,42 @@ impl IcebergFunctions for IcebergAdapter {
         &self,
         projection: RetainedProjectionRequest,
     ) -> Result<AdapterResult, AdapterFailure> {
-        self.project(projection, document::Section::Properties)
+        self.project(
+            projection,
+            document::Section::Properties,
+            "iceberg.metadata",
+        )
     }
     fn schema(
         &self,
         projection: RetainedProjectionRequest,
     ) -> Result<AdapterResult, AdapterFailure> {
-        self.project(projection, document::Section::Schemas)
+        self.project(projection, document::Section::Schemas, "iceberg.schema")
     }
     fn snapshots(
         &self,
         projection: RetainedProjectionRequest,
     ) -> Result<AdapterResult, AdapterFailure> {
-        self.project(projection, document::Section::Snapshots)
+        self.project(
+            projection,
+            document::Section::Snapshots,
+            "iceberg.snapshots",
+        )
     }
     fn history(
         &self,
         projection: RetainedProjectionRequest,
     ) -> Result<AdapterResult, AdapterFailure> {
-        self.project(projection, document::Section::SnapshotLog)
+        self.project(
+            projection,
+            document::Section::SnapshotLog,
+            "iceberg.history",
+        )
     }
     fn raw(&self, projection: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure> {
-        let own: WindowRequest = request(&projection.private_request, "iceberg-raw")?;
-        if own.section.is_some() {
-            return Err(AdapterFailure::new("invalidRequest", "iceberg-raw"));
-        }
+        let own =
+            projection_request::route(&projection.private_request, "iceberg.raw", "iceberg-raw")?
+                .json_only()?;
         let session = self.sessions.get(&projection.session_id, "iceberg-raw")?;
         Ok(result(encode_document_page(document::raw(
             session.raw()?,
@@ -470,12 +474,12 @@ impl IcebergAdapter {
         &self,
         projection: RetainedProjectionRequest,
         default: document::Section,
+        function: &str,
     ) -> Result<AdapterResult, AdapterFailure> {
-        let own: WindowRequest = request(&projection.private_request, "iceberg-projection")?;
+        let own =
+            projection_request::route(&projection.private_request, function, "iceberg-projection")?
+                .json_only()?;
         let section = own.section.unwrap_or(default);
-        if section.function() != default.function() {
-            return Err(AdapterFailure::new("invalidRequest", "iceberg-section"));
-        }
         let session = self
             .sessions
             .get(&projection.session_id, "iceberg-projection")?;

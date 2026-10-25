@@ -650,6 +650,18 @@ or seal permission. The final source fence, metadata retained audit/transfer,
 drain and `CaptureRuntime::seal` are unchanged and remain required. No old Open
 runtime or Job is stored in the detached response owner or retained Session.
 
+Iceberg retained requests have one closed Rust router: the existing legacy
+`{offset?, section?}` window and the typed Complete `{completeSection, offset}`
+request. It reads fields directly without an intermediate JSON content tree.
+Duplicate keys (including null), mixed selectors, unknown fields/variants,
+foreign Functions and invalid u32 windows refuse with the existing private
+request errors. Legacy sections keep their own `Section::function()` route;
+Raw accepts no actual section (legacy null still means omitted). Every Complete
+producer names only `iceberg.metadata`, including Snapshot/history pages.
+The selected-JSON-only adapter explicitly refuses valid Complete requests;
+recognizing their shape installs no Complete Session or funding path. The
+focused router/producer tests are source preparation until actually run.
+
 The test-support capture probe can explicitly return an actually encoded paid
 Document through unchanged publication and the real AdapterResult/framing path;
 the normal generated Iceberg factory remains selected-JSON-only. Its source,

@@ -123,7 +123,7 @@ fn open_requests_cannot_select_paths_snapshots_versions_or_ambient_sources() {
         b"{\"section\":\"files\"}",
         b"{\"path\":\"s3://outside\"}",
     ] {
-        assert!(request::<WindowRequest>(bytes, "projection").is_err());
+        assert!(projection_request::route(bytes, "iceberg.metadata", "projection").is_err());
     }
 }
 
@@ -539,4 +539,31 @@ fn declarations_contain_no_row_query_generate_or_live_source_operations() {
     assert_eq!(MANIFEST.recognition.directory_markers[0].path, "metadata");
     assert!(document::open_working_quote(4096, 4096, 256).unwrap() < WORKING_CEILING);
     assert!(document::open_working_quote(usize::MAX, 0, 0).is_err());
+}
+
+#[test]
+fn normal_json_only_adapter_explicitly_refuses_complete_without_selecting_a_session() {
+    let adapter = IcebergAdapter::new(Arc::new(SessionAdmission::default()));
+    let projection = |bytes: &[u8]| RetainedProjectionRequest {
+        operation_key: "iceberg.metadata.v1".into(),
+        session_id: "no-installed-session".into(),
+        private_request: bytes.to_vec(),
+        memory: None,
+    };
+    let complete = projection(b"{\"completeSection\":\"snapshots\",\"offset\":0}");
+    let error = adapter.metadata(complete).err().unwrap();
+    assert_eq!(error.code, "icebergUnsupported");
+    assert_eq!(error.subject, "iceberg-metadata");
+    // The existing legacy path still reaches its Session lookup; this test
+    // installs no source, Complete context, account or synthetic Session.
+    let legacy = adapter.metadata(projection(b"{}")).err().unwrap();
+    assert_ne!(legacy.code, "icebergUnsupported");
+    assert_ne!(legacy.code, "privateSchemaMismatch");
+    let wrong_function = adapter
+        .schema(projection(
+            b"{\"completeSection\":\"snapshots\",\"offset\":0}",
+        ))
+        .err()
+        .unwrap();
+    assert_eq!(wrong_function.code, "invalidRequest");
 }

@@ -794,3 +794,72 @@ fn retained_entry_projection_prior_refusal_and_encoded_alias_keep_original_payme
         assert_eq!(live.get(), 0);
     }
 }
+
+#[test]
+fn actual_complete_and_legacy_producer_requests_use_the_closed_private_router() {
+    use crate::projection_request::{self, Request as Routed};
+    let mut sections = ROOT_SECTIONS.to_vec();
+    sections.extend([
+        Section::ManifestEntries { occurrence: 1 },
+        Section::DeleteEntries { occurrence: 2 },
+        Section::EntryDetails {
+            occurrence: 3,
+            entry: 4,
+        },
+    ]);
+    for collection in EntryCollection::ALL {
+        sections.push(Section::EntryCollection {
+            occurrence: 5,
+            entry: 6,
+            collection,
+        });
+    }
+    for kind in [
+        EntryValueKind::Path,
+        EntryValueKind::KeyMetadata,
+        EntryValueKind::LowerBound,
+        EntryValueKind::UpperBound,
+    ] {
+        sections.push(Section::EntryValue {
+            occurrence: 7,
+            entry: 8,
+            kind,
+            field_id: 9,
+        });
+    }
+    for section in sections {
+        // Use both actual producer constructors: deferred page loads and the
+        // same operation used for table paging. No mirrored request DTO.
+        for load in [
+            descriptor(section).load,
+            operation(request(section, u32::MAX as usize)),
+        ] {
+            assert_eq!(load.function_id, "iceberg.metadata");
+            let bytes = serde_json::to_vec(&load.request).unwrap();
+            let Routed::Complete(actual) =
+                projection_request::route(&bytes, &load.function_id, "actual-complete-producer")
+                    .unwrap()
+            else {
+                panic!("producer Complete selector must stay Complete")
+            };
+            assert_eq!(actual.complete_section, section);
+            assert!(actual.offset == 0 || actual.offset == u32::MAX);
+        }
+    }
+    for (id, title, function, section) in LEGACY {
+        let load = legacy_descriptor(id, title, function, section).load;
+        let bytes = serde_json::to_vec(&load.request).unwrap();
+        let Routed::Legacy(actual) =
+            projection_request::route(&bytes, &load.function_id, "actual-legacy-producer").unwrap()
+        else {
+            panic!("legacy descriptor must stay legacy")
+        };
+        assert_eq!(actual.offset, 0);
+        assert_eq!(
+            actual
+                .section
+                .map(super::super::document::Section::function),
+            section.map(super::super::document::Section::function)
+        );
+    }
+}
