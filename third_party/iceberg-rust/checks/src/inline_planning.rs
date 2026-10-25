@@ -296,3 +296,6 @@ fn inline_checked_pipeline_uses_official_deletes_projection_and_physical_positio
         assert_eq!(denied.denied_reads(), 0, "no raw data/delete fallback");
     }
 }
+
+#[path = "checked_positions.rs"]
+mod checked_positions;
