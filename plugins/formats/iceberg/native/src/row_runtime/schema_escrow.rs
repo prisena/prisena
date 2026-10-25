@@ -103,6 +103,9 @@ impl RegisteredExpected {
     pub fn schema(&self) -> &arrow_schema::SchemaRef {
         self.expected.schema()
     }
+    pub(super) fn result_owner(&self) -> &Arc<ProjectedSchemaOwner> {
+        self.expected.result_owner()
+    }
     pub(super) fn matches(&self, source: &super::ranges::QuerySource) -> bool {
         self.expected.matches(source)
     }

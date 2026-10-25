@@ -17,6 +17,8 @@
 
 //! Opt-in execution stream within the original Iceberg DataSourceExec.
 
+use std::alloc::Layout;
+use std::any::Any;
 use std::fmt::Debug;
 use std::sync::Arc;
 
@@ -60,6 +62,19 @@ pub trait QueryScanStream: Debug + Send + Sync {
     /// The same current-Query metrics set exposed by the original DataSourceExec.
     /// The caller prepays its construction and updates only real execution work.
     fn metrics(&self) -> ExecutionPlanMetricsSet;
+
+    /// Before this actual open's native fetch/type-erasure and final schema
+    /// adapter Boxes. Layouts come from their real stack/concrete types BEFORE
+    /// allocation. A native implementation pays its original P and returns an
+    /// immutable owner retained after both wrappers are dropped. None keeps
+    /// source-only/default opt-ins unchanged and grants no native P authority.
+    fn before_open_wrappers(
+        &self,
+        _limited: Layout,
+        _adapter: Layout,
+    ) -> Result<Option<Arc<dyn Any + Send + Sync>>> {
+        Ok(None)
+    }
 
     /// Open the original scan using its exact executing task and metrics set.
     ///

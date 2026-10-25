@@ -9,7 +9,7 @@ use std::future::Future;
 use std::num::NonZeroUsize;
 use std::pin::Pin;
 use std::sync::atomic::AtomicU8;
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, Weak};
 use std::task::{Context, Poll};
 
 use arrow_schema::{Field, Schema, SchemaRef};
@@ -255,6 +255,10 @@ impl QueryScanStreamFactory for ScanFactory {
     }
 }
 
+struct OpenWrappersPayment {
+    _schema: Arc<super::expected_schema::ProjectedSchemaOwner>,
+    _payment: PlanningLease,
+}
 struct OpenContext {
     projection: Vec<String>,
     expected: RegisteredExpected,
@@ -324,6 +328,29 @@ fn own_open(
 impl QueryScanStream for PerScan {
     fn metrics(&self) -> ExecutionPlanMetricsSet {
         self.metrics.clone()
+    }
+    fn before_open_wrappers(
+        &self,
+        limited: Layout,
+        adapter: Layout,
+    ) -> Result<Option<Arc<dyn std::any::Any + Send + Sync>>> {
+        let q = m::sum(&[
+            limited.size(),
+            adapter.size(),
+            m::arc(Layout::new::<OpenWrappersPayment>())
+                .map_err(|_| self.common.funding(FundingError::Arithmetic))?,
+        ])
+        .map_err(|_| self.common.funding(FundingError::Arithmetic))?;
+        let payment = self
+            .common
+            .source
+            .planning()
+            .reserve(q)
+            .map_err(|e| self.common.funding(e))?;
+        Ok(Some(Arc::new(OpenWrappersPayment {
+            _schema: self.expected.result_owner().clone(),
+            _payment: payment,
+        })))
     }
     fn open(
         &self,
@@ -529,6 +556,11 @@ impl TableProvider for CheckedProvider {
 pub struct CheckedQuery {
     provider: Arc<CheckedProvider>,
     common: Arc<Common>,
+    // This private guard has exactly one Worker final-validation call. It is
+    // prepared BEFORE running SQL, including its actual Box and cold mutex.
+    validation: Mutex<Option<GuardFuture<'static>>>,
+    // Drop validation/mutex before their fixed native container debit.
+    _controls: Arc<Controls>,
 }
 impl CheckedQuery {
     /// Call only after QuerySource::new_ordinary and PaidProvider::new_ordinary
@@ -549,6 +581,9 @@ impl CheckedQuery {
             m::arc(Layout::new::<Common>()).map_err(overflow)?,
             m::arc(Layout::new::<CheckedProvider>()).map_err(overflow)?,
             m::arc(Layout::new::<CheckedGuard>()).map_err(overflow)?,
+            // Rust1.98.1 Darwin std::Mutex pthread OnceBox, exact existing
+            // checked source cohort (same source as SchemaEscrow's mutex).
+            64,
             m::mul(
                 8,
                 m::add(
@@ -604,11 +639,31 @@ impl CheckedQuery {
             working_bytes,
             _controls: controls,
         });
+        let future_common = common.clone();
+        let validation = prepaid_validation(&source.planning(), async move {
+            future_common
+                .source
+                .finish()
+                .await
+                .map(|_| ())
+                .map_err(|_| {
+                    future_common.explain("icebergSourceValidationFailed", "iceberg-query")
+                })
+        })?;
+        let validation = Mutex::new(Some(validation));
+        // Warm only this already-paid native control, before publishing it.
+        drop(
+            validation
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
         Ok(Self {
             provider: Arc::new(CheckedProvider {
                 common: common.clone(),
             }),
+            _controls: common._controls.clone(),
             common,
+            validation,
         })
     }
     pub fn provider(&self) -> Arc<dyn TableProvider> {
@@ -636,18 +691,36 @@ impl<F: Future<Output = std::result::Result<(), AdapterFailure>>> Future for Val
         unsafe { self.map_unchecked_mut(|this| &mut this.future) }.poll(cx)
     }
 }
-struct ValidationRefused;
-impl Future for ValidationRefused {
-    type Output = std::result::Result<(), AdapterFailure>;
-    fn poll(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Self::Output> {
-        // Exact typed refusal, no String payload or late failure allocation.
-        // explain_failure reads the paid first ScanFailureSlot at settlement.
-        Poll::Ready(Err(AdapterFailure {
-            code: String::new(),
-            subject: String::new(),
-            diagnostic: None,
-        }))
-    }
+#[cfg(test)]
+pub(crate) fn validation_bytes<F>(_: &F) -> usize {
+    size_of::<Validation<F>>()
+}
+pub(crate) fn prepaid_validation<F>(
+    planning: &prisena_plugin_sdk::query_funding::QueryPlanningOwner,
+    future: F,
+) -> std::result::Result<GuardFuture<'static>, FundingError>
+where
+    F: Future<Output = std::result::Result<(), AdapterFailure>> + Send + 'static,
+{
+    let mut value = Validation {
+        future,
+        _payment: None,
+    };
+    // The complete actual instantiated future, not only the captured fields.
+    let payment = planning.reserve(size_of_val(&value))?;
+    value._payment = Some(payment);
+    Ok(Box::pin(value))
+}
+pub(crate) fn take_validation(slot: &Mutex<Option<GuardFuture<'static>>>) -> GuardFuture<'static> {
+    // Private native constraint, NOT a change to the public SDK guard trait.
+    // execute_table_query_with_lifecycle calls this once after its sole drain;
+    // malformed SQL/files cannot cause another call. Like polling a completed
+    // future twice, a repeated internal call is an invariant violation. Never
+    // reopen source registration, format a blank DTO or fabricate success.
+    slot.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take()
+        .expect("native Query final validation called more than once")
 }
 impl QueryTableGuard for CheckedGuard {
     fn result_owner(&self) -> Option<Arc<dyn QueryResultOwner>> {
@@ -657,41 +730,9 @@ impl QueryTableGuard for CheckedGuard {
         self.query.common.source.request_close();
     }
     fn validate_after_execution(&self) -> GuardFuture<'_> {
-        let future = async {
-            self.query
-                .common
-                .source
-                .finish()
-                .await
-                .map(|_| ())
-                .map_err(|_| {
-                    self.query
-                        .common
-                        .explain("icebergSourceValidationFailed", "iceberg-query")
-                })
-        };
-        let mut validation = Validation {
-            future,
-            _payment: None,
-        };
-        match self
-            .query
-            .common
-            .source
-            .planning()
-            .reserve(size_of_val(&validation))
-        {
-            Ok(payment) => {
-                validation._payment = Some(payment);
-                Box::pin(validation)
-            }
-            Err(cause) => {
-                // The same inline slot preserves the actual first typed cause;
-                // refusal future construction and poll remain allocation-free.
-                self.query.common.first_scan_funding.record(cause);
-                Box::pin(ValidationRefused)
-            }
-        }
+        // No late budget acquisition, allocation or refusal branch: this is
+        // the one actual future prepared by CheckedQuery::new before SQL.
+        take_validation(&self.query.validation)
     }
     fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
         self.query.common.explain(code, subject)

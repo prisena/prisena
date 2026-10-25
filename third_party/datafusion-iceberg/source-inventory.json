@@ -203,15 +203,15 @@
     "upstream": "3499a0c20699427e044c2cc02151c7564252a28f38b7cde56f5084b847e97530"
   },
   "crates/datafusion/src/read/scan.rs": {
-    "bytes": 12980,
-    "checked": "87a8f00785afba603b828e565eb41d73b5b9bd8d0cdffae9fee6ab1a06376126",
+    "bytes": 14835,
+    "checked": "ccb34c20bca0cd3e9f1832f01153695243ec4bc1c967c30cddc8e92dfecb1ee2",
     "kind": "file",
     "mode": "100644",
     "upstream": "278283f6e3c222d472670b788603ea29fd5f75af339bd9b9f63d7cb99842cc0d"
   },
   "crates/datafusion/src/read/scan_stream.rs": {
-    "bytes": 3713,
-    "checked": "6c5657bffe29fe25c260ecc1f06a665dc4de571042dddd1b23cf669443bb1ace",
+    "bytes": 4323,
+    "checked": "5a208a398362b19ecbcd5e5f804e011b8b86b7cc1166979028e39978ca00ea4b",
     "kind": "file",
     "mode": "100644",
     "upstream": null

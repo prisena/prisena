@@ -1086,3 +1086,6 @@ mod transform_quote_source_tests;
 
 #[path = "../row_runtime/scan_future_tests.rs"]
 mod scan_return_future_tests;
+
+#[path = "../row_runtime/query_execution_tests.rs"]
+mod ordinary_query_finalization_tests;

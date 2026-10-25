@@ -15,8 +15,11 @@
 // specific language governing permissions and limitations
 // under the License.
 
+use std::alloc::Layout;
+use std::any::Any;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::task::{Context, Poll};
 
 use datafusion::arrow::array::RecordBatch;
 use datafusion::arrow::datatypes::SchemaRef as ArrowSchemaRef;
@@ -242,29 +245,39 @@ impl DataSource for IcebergDataSource {
             futures::future::Either::Right(futures::stream::once(fut).try_flatten())
         };
 
-        // Apply the fetch if specified.
-        let limited_stream: Pin<Box<dyn Stream<Item = Result<RecordBatch>> + Send>> =
+        // Native explicit wrappers own their source stream and schema; they
+        // are separately paid on original P before either actual Box. Defaults
+        // retain the former native-free path and constructor semantics.
+        if let Some(factory) = &self.scan_stream {
+            let adapter = Layout::new::<RecordBatchStreamAdapter<OwnedOpenStream>>();
+            let (limited, owner): (Pin<Box<dyn Stream<Item = Result<RecordBatch>> + Send>>, _) =
+                if let Some(limit) = self.fetch {
+                    let stream = limited_stream(stream, limit);
+                    let owner =
+                        factory.before_open_wrappers(Layout::for_value(&stream), adapter)?;
+                    (Box::pin(stream), owner)
+                } else {
+                    let owner =
+                        factory.before_open_wrappers(Layout::for_value(&stream), adapter)?;
+                    (Box::pin(stream), owner)
+                };
+            return Ok(Box::pin(RecordBatchStreamAdapter::new(
+                self.schema.clone(),
+                OwnedOpenStream {
+                    inner: limited,
+                    _owner: owner,
+                },
+            )));
+        }
+        let limited: Pin<Box<dyn Stream<Item = Result<RecordBatch>> + Send>> =
             if let Some(limit) = self.fetch {
-                let mut remaining = limit;
-                Box::pin(stream.try_filter_map(move |batch| {
-                    futures::future::ready(if remaining == 0 {
-                        Ok(None)
-                    } else if batch.num_rows() <= remaining {
-                        remaining -= batch.num_rows();
-                        Ok(Some(batch))
-                    } else {
-                        let limited_batch = batch.slice(0, remaining);
-                        remaining = 0;
-                        Ok(Some(limited_batch))
-                    })
-                }))
+                Box::pin(limited_stream(stream, limit))
             } else {
                 Box::pin(stream)
             };
-
         Ok(Box::pin(RecordBatchStreamAdapter::new(
             self.schema.clone(),
-            limited_stream,
+            limited,
         )))
     }
 
@@ -321,6 +334,38 @@ impl DataSource for IcebergDataSource {
     ) -> Result<Option<Arc<dyn DataSource>>> {
         Ok(None)
     }
+}
+
+// The complete native wrapper drops its real stream/schema payload before
+// its returned original-P owner. It adds no task, runtime or execution plan.
+struct OwnedOpenStream {
+    inner: Pin<Box<dyn Stream<Item = Result<RecordBatch>> + Send>>,
+    _owner: Option<Arc<dyn Any + Send + Sync>>,
+}
+impl Stream for OwnedOpenStream {
+    type Item = Result<RecordBatch>;
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.get_mut().inner.as_mut().poll_next(cx)
+    }
+}
+// Exactly the existing official fetch rule, shared by default and opt-in.
+fn limited_stream<S: Stream<Item = Result<RecordBatch>>>(
+    stream: S,
+    limit: usize,
+) -> impl Stream<Item = Result<RecordBatch>> {
+    let mut remaining = limit;
+    stream.try_filter_map(move |batch| {
+        futures::future::ready(if remaining == 0 {
+            Ok(None)
+        } else if batch.num_rows() <= remaining {
+            remaining -= batch.num_rows();
+            Ok(Some(batch))
+        } else {
+            let limited_batch = batch.slice(0, remaining);
+            remaining = 0;
+            Ok(Some(limited_batch))
+        })
+    })
 }
 
 /// Asynchronously retrieves a stream of [`RecordBatch`] instances
