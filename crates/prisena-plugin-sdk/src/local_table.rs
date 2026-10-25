@@ -315,6 +315,9 @@ pub struct FrozenTableInput {
 
 trait SourceAccess: Send + Sync {
     fn check(&self) -> Result<(), AdapterFailure>;
+    fn bind_current(&self, _: &AdapterSourceAuthority) -> Result<(), AdapterFailure> {
+        Err(failure("sourceOutsideScope"))
+    }
     fn open(&self, path: &Path, check: Check<'_>) -> Result<LocalSource, AdapterFailure>;
     fn list(
         &self,
@@ -326,6 +329,11 @@ trait SourceAccess: Send + Sync {
 }
 struct NativeAccess(AdapterSourceAuthority);
 impl SourceAccess for NativeAccess {
+    fn bind_current(&self, current: &AdapterSourceAuthority) -> Result<(), AdapterFailure> {
+        self.0
+            .require_same_local_table_target(current)
+            .map_err(source_access_failure)
+    }
     fn check(&self) -> Result<(), AdapterFailure> {
         self.0.authorize_live().map_err(source_access_failure)
     }
@@ -365,6 +373,9 @@ pub fn capture_with_native_listing_observer(
         observer: Arc<dyn Fn() + Send + Sync>,
     }
     impl SourceAccess for ObservedAccess {
+        fn bind_current(&self, current: &AdapterSourceAuthority) -> Result<(), AdapterFailure> {
+            self.native.bind_current(current)
+        }
         fn check(&self) -> Result<(), AdapterFailure> {
             self.native.check()
         }
@@ -816,6 +827,18 @@ impl TableInputCapture {
 }
 
 impl FrozenTableInput {
+    /// Validate the fresh Query delegation against the original held native
+    /// table target, including real root-FD identity and selected metadata.
+    /// This opens/reads no member and creates no descriptor. Synthetic access
+    /// cannot acquire a native delegation by using this API. Actual current
+    /// Job/account/task and Required revision gates remain caller obligations.
+    pub fn bind_current_source(
+        &self,
+        current: &AdapterSourceAuthority,
+    ) -> Result<(), AdapterFailure> {
+        self.access.bind_current(current)
+    }
+
     fn index(&self, id: TableMemberId) -> Result<usize, AdapterFailure> {
         if id.input != self.identity || id.index >= self.members.len() {
             Err(failure("unknownTableMember"))

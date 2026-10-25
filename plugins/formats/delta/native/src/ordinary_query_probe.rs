@@ -121,6 +121,7 @@ impl DefaultFormatAdapter for OrdinaryQueryProbe {
         {
             return Err(AdapterFailure::new("sessionSourceMismatch", "delta-query"));
         }
+        session.source.bind_current_source(authority)?;
         request.context.authorize_read_attempt()?;
         let held = HeldFixtureOpen {
             session,
