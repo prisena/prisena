@@ -61,6 +61,52 @@ Layouts: final integrated budget qualification must use that actual combined
 cohort. Parallel work does not waive prior payment, bounded capture, source
 closure, independent review or native acceptance.
 
+### Source-account scope, clarified 2026-10-26
+
+The required P/W bill is the source subdivision of
+[ADR-0198](decisions/0198-fund-current-query-source-planning-and-execution.md),
+not a bound on every allocation made by DataFusion while a table is present.
+It covers native metadata/provider construction, source-owned schema/value/error
+storage, explicit SDK source controls, readers/normalizers and all retained aliases.
+Existing central Query parsing, ordinary Analyzer/optimizer work, runtime task
+bookkeeping and Run evidence retain their engine ownership; native source
+payloads must not be relabelled as framework storage to avoid their bill.
+Format-specific futures, closure captures and adapter wrappers that own source
+work or payloads still need their source-derived P/W payment; only ordinary
+opaque engine/runtime bookkeeping uses the existing framework treatment.
+The current Query/runtime contract, original account composition, read-only SQL,
+exact-plan evidence and actual shutdown/join remain required.
+
+The nine `Required` variants in the historical test-only
+`logical_quote.rs` describe its fixed `read_table -> limit` whole logical
+allocation experiment. They are not nine additional production source-account
+gates, and its incomplete conditional sum is not a P allowance. Apply them by
+ownership rather than by the fact that a request occurred inside DataFusion:
+
+| Historical diagnostic family | Current source-integration obligation |
+| --- | --- |
+| Central constructor/default rule allocation identities | Keep the actual central context and rule identities; do not price their ordinary constructor/rules into native P |
+| Actual provider, no logical plan/constraints, raw schema | Authenticate the admitted native provider/configuration and retain original schema/provider payment; arbitrary views/constraints are outside that finite diagnostic profile |
+| DF-common/SQL/sqlparser/std artifact | Keep the pinned application graph and real build identity; central SQL parsing is not a native source constructor |
+| Std | Price collection requests made by native source construction/readers using the selected source; central engine collection work retains engine ownership |
+| BTree node source/field inventory | `DFSchema::check_names` belongs to the central logical experiment, not an additional native source debit |
+| Fixed internal table-name parser/formatting | The central `read_table` internal-name conversion belongs to the engine; plugins continue to receive no SQL |
+| Optimizer formatting/log sink | Ordinary optimizer formatting and custom tracing retain engine/runtime ownership |
+| Recursive protection/stack runtime | Keep the selected engine features and actual runtime cleanup; do not invent a source-memory margin for them |
+| Source-owned first error/unwind lifetime | Prepay each reachable native source error/control and preserve its original cause/payment through actual last alias and unwind; ordinary SQL/optimizer errors retain engine ownership |
+
+The ordinary Query integration point already exists: the Worker prepares one
+actual Task/runtime, validates its Query pool/account, and lends
+`QueryTableRequest` to native provider binding. The native implementation admits
+one P from that exact Task before its first source constructor, returns the
+provider/guard and a separately paid source-free result owner, and receives fresh
+W through the actual execution factory. It neither receives nor parses SQL.
+The current test-support probe exercises this path; fixed source bills,
+production factory adoption, complete semantic/physical gates and fresh native
+acceptance remain unfinished. Production rows stay disabled until those gates
+pass. Historical proof bodies and their original incomplete-quote results remain
+unchanged.
+
 | Stage | Deliverable | Completion gate | State |
 | --- | --- | --- | --- |
 | P0 | Scope decision, this plan and current-document routing | Facts, links, immutable ADR bodies, independent review, diff check | Merged [#693](https://github.com/prisena/prisena/pull/693) |

@@ -902,6 +902,21 @@ errors have existing framework bootstrap costs; a refused admission does not
 mean zero global allocations. The funding primitive adds no held-member read authority,
 classified I/O, checked metadata/DV engine or native Delta/Iceberg rows.
 
+This source subdivision does not acquire the central Query service's SQL parser,
+ordinary Analyzer/optimizer or Run-evidence allocations merely because they
+reference a native table. Those retain their existing engine ownership and
+checks. Native source/schema/value/error payloads and explicit source controls
+remain covered by original P/W through their last aliases. This includes
+format-specific future boxes, factory captures and adapter wrappers owning
+source work or payloads; opaque engine/runtime treatment does not exempt them.
+The historical
+fixed-Preview `logical_quote` experiment does not supply a production P quote or
+add its nine whole-logical diagnostic families to this source-account contract;
+see the [current scope mapping](TABLE_FORMAT_PLUGIN_PLAN.md#source-account-scope-clarified-2026-10-26).
+A plugin still receives no SQL: it admits original P while binding its provider
+from the borrowed actual Task, before source constructors, and fresh execution W
+comes from the actual source factory.
+
 The optional `local_table::query_reads` primitive
 ([ADR-0200](decisions/0200-fund-classified-held-member-reads-from-original-query-owners.md))
 uses that same original P/W through one shared held-descriptor loop. It borrows
