@@ -234,7 +234,7 @@ fn empty_records(rows: usize, block_each: bool) -> Vec<u8> {
     let schema = Schema::parse_str(r#"{"type":"record","name":"empty","fields":[]}"#).unwrap();
     let mut writer = Writer::with_codec(&schema, Vec::new(), Codec::Null).unwrap();
     for _ in 0..rows {
-        writer.append(Value::Record(Vec::new())).unwrap();
+        writer.append_value(Value::Record(Vec::new())).unwrap();
         if block_each {
             writer.flush().unwrap();
         }
@@ -451,4 +451,99 @@ fn actual_eof_values_stay_owned_when_current_stops_before_official_normalization
     drop(failure);
     assert_eq!(current.runtime.progress().working_bytes, 0);
     assert_eq!(current.runtime.progress().outstanding_reservations, 0);
+}
+
+#[test]
+fn original_paid_cache_preparation_warms_nested_struct_list_and_map_indexes_once() {
+    let schema: iceberg::spec::Schema = serde_json::from_str(r#"{
+        "type":"struct","schema-id":0,"fields":[
+            {"id":1,"name":"outer","required":true,"type":{"type":"struct","fields":[
+                {"id":2,"name":"id","required":true,"type":"long"}
+            ]}},
+            {"id":3,"name":"list","required":false,"type":{"type":"list","element-id":4,"element-required":false,"element":{"type":"struct","fields":[
+                {"id":5,"name":"label","required":false,"type":"string"}
+            ]}}},
+            {"id":6,"name":"map","required":false,"type":{"type":"map","key-id":7,"value-id":8,"key":"string","value-required":false,"value":{"type":"struct","fields":[
+                {"id":9,"name":"number","required":false,"type":"long"}
+            ]}}}
+        ]
+    }"#).unwrap();
+    let mut current = Current::new();
+    current.trace_constructors = false;
+    // Existing trusted fixture objects are caller-owned. This original real
+    // account payment precedes all cache constructors; it is not a production
+    // general Schema-construction quote or an allocation/RSS bound.
+    let payment = current
+        .runtime
+        .reserve(ResourceDelta::default().working_bytes(FIXTURE_OFFICIAL))
+        .unwrap();
+    let alive = current.alive();
+    let (first, initial) =
+        observed(|| super::super::schema_cache::schema(&schema, &mut current, &alive));
+    first.unwrap();
+    assert!(initial.requested > 0);
+    assert!(initial.requested <= FIXTURE_OFFICIAL as usize);
+    let (second, repeated) =
+        observed(|| super::super::schema_cache::schema(&schema, &mut current, &alive));
+    second.unwrap();
+    assert_eq!(repeated.count, 0);
+    assert_eq!(repeated.requested, 0);
+    assert_eq!(current.runtime.progress().working_bytes, FIXTURE_OFFICIAL);
+    drop(schema);
+    drop(payment);
+    assert_eq!(current.runtime.progress().working_bytes, 0);
+}
+
+#[test]
+fn actual_official_entry_alias_keeps_its_explicit_original_owner_through_last_drop() {
+    let (fixture, parent) = fixtures::manifest_fixture(FormatVersion::V2, true, Codec::Null);
+    let mut current = Current::new();
+    current.fixture_official = true;
+    let (bytes, owner, source_dropped) = source(&current, &fixture.bytes);
+    let alive = current.alive();
+    let output = manifest(
+        bytes,
+        owner,
+        CompleteCodec::Null,
+        &mut current,
+        alive,
+        &parent,
+    )
+    .unwrap();
+    assert_eq!(source_dropped.load(Ordering::SeqCst), 1);
+    let wrapping = Layout::new::<[AtomicUsize; 2]>()
+        .extend(Layout::new::<Owned<Manifest, CaptureReservation>>())
+        .unwrap()
+        .0
+        .pad_to_align();
+    let wrapper = current
+        .runtime
+        .reserve(ResourceDelta::default().working_bytes(wrapping.size() as u64))
+        .unwrap();
+    let output = Arc::new(output);
+    struct EntryAlias {
+        entry: iceberg::spec::ManifestEntryRef,
+        owner: Arc<Owned<Manifest, CaptureReservation>>,
+        // All actual payload/Arc aliases die before this prior wrapper payment.
+        _wrapper: CaptureReservation,
+    }
+    let alias = EntryAlias {
+        entry: output.get().entries()[0].clone(),
+        owner: output.clone(),
+        _wrapper: wrapper,
+    };
+    let original = current.runtime.clone();
+    let before = original.progress().working_bytes;
+    assert!(before > 0);
+    drop(output);
+    drop(current);
+    assert_eq!(original.progress().working_bytes, before);
+    assert_eq!(
+        alias.entry.file_path(),
+        alias.owner.get().entries()[0].file_path()
+    );
+    drop(alias);
+    assert_eq!(original.progress().working_bytes, 0);
+    assert_eq!(original.progress().outstanding_reservations, 0);
+    // A bare stock entry Arc does not carry this funding owner automatically.
 }

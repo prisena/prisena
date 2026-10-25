@@ -2105,9 +2105,11 @@ or mark this goal complete while a required native gate remains outstanding.
   remain their own Job's funding obligation.
 - At `e873fce3`, real Darwin native all-target `cargo check` passed in4.121s
   (477 artifacts, fixed source/lock), and shell-free leaf tests passed28/0 before
-  that commit. Subsequent staged-payment/cache/test changes are not yet compiled
-  or executed. New positive V2 list/manifest and negative EOF/current/128+1/small
-  block tests are source only until their actual run. Their explicit finite
+  that commit. Staged-payment/cache/V2 fixture code at `265fcc14` also passed
+  the same real477-artifact all-target check in2.091s, with fixed source/lock;
+  its runtime tests have not run. The following nested-cache/last-Drop additions
+  remain uncompiled. Positive V2 list/manifest and negative EOF/current/128+1/
+  small-block tests are source only until their actual run. Their explicit finite
   trusted-fixture payments and System observations are not production bounds.
 - Production factory/declaration, Document and capabilities stay selected-JSON
   only. Complete source-derived official constructor/error/cold-bootstrap
