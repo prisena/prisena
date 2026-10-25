@@ -19,7 +19,7 @@ fn original_delta_node(
     plan: &Arc<dyn datafusion::physical_plan::ExecutionPlan>,
 ) -> Option<Arc<dyn datafusion::physical_plan::ExecutionPlan>> {
     if plan
-        .downcast_ref::<prisena_plugin_delta::query_execution::CheckedDeltaScanExec>()
+        .downcast_ref::<prisena_plugin_delta::logical_component_fixture::query_execution::CheckedDeltaScanExec>()
         .is_some()
     {
         return Some(plan.clone());
@@ -179,7 +179,7 @@ impl JoinedInputAdapter {
                 repartition::RepartitionExec,
             };
             let native = original_scan
-                .downcast_ref::<prisena_plugin_delta::query_execution::CheckedDeltaScanExec>()
+                .downcast_ref::<prisena_plugin_delta::logical_component_fixture::query_execution::CheckedDeltaScanExec>()
                 .unwrap();
             assert!(matches!(
                 native
