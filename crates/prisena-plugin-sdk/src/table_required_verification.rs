@@ -24,6 +24,26 @@ impl QueryTableReads {
             activity::Phase::Open,
         )
     }
+    /// One sequential Required verification attempt over this sealed input.
+    /// The first-error lease overlaps at most one whole listing/scratch lease;
+    /// directory listings are released before advancing to the next namespace.
+    /// Discovery-only observations are excluded exactly as in verify_required.
+    ///
+    /// This pure borrowed quote creates no source/Job/payment authority. It does
+    /// not include read controls, independently retained earlier failure owners,
+    /// concurrent attempts or payload reads; callers fund those separately.
+    pub fn required_verification_attempt_bytes(
+        input: &FrozenTableInput,
+    ) -> Result<usize, TableReadError> {
+        let mut largest_listing = 0;
+        for namespace in &input.namespaces {
+            if namespace.verification == super::super::ObservationVerification::Required {
+                largest_listing =
+                    largest_listing.max(Self::verification_listing_bytes(namespace.limits)?);
+            }
+        }
+        checked_add(Self::verification_error_bytes()?, largest_listing)
+    }
     /// Prior possible owning failure plus the original/later gate String overlap.
     pub fn verification_error_bytes() -> Result<usize, TableReadError> {
         checked_add(failure_storage()?, SOURCE_FAILURE_STRING_BYTES)

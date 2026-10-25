@@ -68,10 +68,58 @@ impl ArrowReader {
         tasks: Vec<FileScanTask>,
         reader: Arc<dyn super::CheckedParquetReader>,
     ) -> Result<ScanResult> {
+        if reader.processing_control().is_some() {
+            // Native paid readers enter before builder construction via the
+            // TableScan path; this source-fixture entry cannot backpay it.
+            return Err(reader.refusal(super::CheckedReadRefusal::TaskProfile));
+        }
         self.concurrency_limit_data_files = 1;
         self.checked_reader = Some(reader.clone());
         self.delete_file_loader = self.delete_file_loader.with_checked_reader(reader);
         self.read(Box::pin(futures::stream::iter(tasks.into_iter().map(Ok))))
+    }
+
+    /// Same official serial task process, after original startup prepayment.
+    /// No task/channel/executor is introduced. The concrete final stream type
+    /// is reflected on stack before its sole Box and owned wrapper allocation.
+    pub(crate) fn read_checked_inline_paid(
+        self,
+        tasks: Vec<FileScanTask>,
+        reader: Arc<dyn super::CheckedParquetReader>,
+        control: Arc<dyn super::CheckedProcessingControl>,
+        owner: super::CheckedWorkOwner,
+    ) -> Result<ScanResult> {
+        let metrics = ScanMetrics::new().with_checked_owner(owner.clone());
+        let task_reader = FileScanTaskReader {
+            batch_size: self.batch_size,
+            file_io: self.file_io,
+            delete_file_loader: self
+                .delete_file_loader
+                .with_checked_reader(reader.clone())
+                .with_scan_metrics(metrics.clone()),
+            row_group_filtering_enabled: self.row_group_filtering_enabled,
+            row_selection_enabled: self.row_selection_enabled,
+            bloom_filter_enabled: self.bloom_filter_enabled,
+            parquet_read_options: self.parquet_read_options,
+            scan_metrics: metrics.clone(),
+            checked_reader: Some(reader),
+            processing_control: Some(control.clone()),
+        };
+        let stream = futures::stream::iter(tasks.into_iter().map(Ok))
+            .and_then(move |task| task_reader.clone().process(task))
+            .try_flatten();
+        let stream_owner = match control.before_stream(
+            &owner,
+            std::alloc::Layout::for_value(&stream),
+            std::alloc::Layout::new::<super::checked::SchemaOwnedStream>(),
+        ) {
+            Ok(owner) => owner,
+            Err(cause) => return Err(control.own_error(cause, owner)),
+        };
+        Ok(ScanResult::new(
+            super::retain_schema(Box::pin(stream), stream_owner),
+            metrics,
+        ))
     }
 
     /// Take a stream of FileScanTasks and reads all the files.
@@ -93,6 +141,7 @@ impl ArrowReader {
             parquet_read_options: self.parquet_read_options,
             scan_metrics: scan_metrics.clone(),
             checked_reader: self.checked_reader,
+            processing_control: None,
         };
 
         // Fast-path for single concurrency to avoid overhead of try_flatten_unordered
@@ -162,6 +211,7 @@ struct FileScanTaskReader {
     parquet_read_options: ParquetReadOptions,
     scan_metrics: ScanMetrics,
     checked_reader: Option<Arc<dyn super::CheckedParquetReader>>,
+    processing_control: Option<Arc<dyn super::CheckedProcessingControl>>,
 }
 
 impl FileScanTaskReader {
@@ -172,6 +222,7 @@ impl FileScanTaskReader {
                 reader,
                 self.delete_file_loader,
                 self.scan_metrics,
+                self.processing_control,
             )
             .await;
         }

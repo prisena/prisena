@@ -5,6 +5,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Iceberg: connect the original planned source to a concrete paid checked reader
+  and actual-task funded producer. Add prior-W stream/task/batch/alias/error
+  controls and sealed COUNT schema escrow through result consumption. This new
+  source and its tests await compilation; complete transforms/deletes, scan P,
+  native gates and ordinary Rows/Preview/SQL activation remain unfinished.
+
 - Prepare Iceberg original-P Table/provider/expected-schema construction and bind
   that exact owner into the inline planner. Add an explicit residual-only filter
   policy to preserve WHERE/LIMIT ordering. New source/tests are uncompiled;

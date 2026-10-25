@@ -606,3 +606,16 @@ enum source bound create no authority or integrity-gate exception.
 Three new native quote/debit tests are written, not run. Complete scan/provider
 planning P, official working/kernel/deletion payment, concrete Fn4 execution,
 all alias/error/drain/final Required and native gates remain required.
+
+The next uncompiled checked-stream source adds mandatory before-constructor
+callbacks for the native reader's original W, actual typed prefix/stream/task/
+batch/error scopes, and a serial no-task inline route through the same official
+process. Default source callers retain their former optional callback behavior.
+The initial exact identity witness avoids reconstructing a transformer solely
+for its official PassThrough result; it rejects deletes/predicates/evolution.
+A sealed registered row-only native consumer decodes full physical input before
+emitting its actual row count with the paid empty expected schema. This source
+contains no generic naked-SchemaRef ownership guarantee. Optional checked sorted
+position storage is staged alongside unchanged stock Roaring parsing/semantics;
+it is not enabled by that identity controller. General kernels/delete/constructor
+qualification, exact inventories/cohorts and actual gates remain required.

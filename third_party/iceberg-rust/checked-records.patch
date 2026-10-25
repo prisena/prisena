@@ -1,6 +1,15 @@
 --- a/crates/iceberg/src/arrow/caching_delete_file_loader.rs
 +++ b/crates/iceberg/src/arrow/caching_delete_file_loader.rs
-@@ -112,8 +112,77 @@
+@@ -18,7 +18,7 @@
+ use std::collections::{HashMap, HashSet};
+ use std::sync::Arc;
+ 
+-use arrow_array::{Array, ArrayRef, Int64Array, StringArray, StructArray};
++use arrow_array::{Array, ArrayRef, Int64Array, RecordBatch, StringArray, StructArray};
+ use bytes::Bytes;
+ use futures::{StreamExt, TryStreamExt};
+ use tokio::sync::oneshot::{Receiver, channel};
+@@ -112,8 +112,93 @@
          self.basic_delete_file_loader = BasicDeleteFileLoader::new(
              self.basic_delete_file_loader.file_io().clone(),
              scan_metrics,
@@ -26,6 +35,7 @@
 +        &self,
 +        tasks: &[FileScanTaskDeleteFile],
 +        schema: SchemaRef,
++        position_control: Option<&dyn crate::arrow::CheckedPositionControl>,
 +    ) -> Result<DeleteFilter> {
 +        let mut filter = self.delete_filter.clone();
 +        for task in tasks {
@@ -45,6 +55,21 @@
 +                )
 +                .await?;
 +                filter.insert_loaded_equality(task.file_path(), predicate)?;
++            } else if let Some(control) = position_control {
++                // Only a native selected checked route can request this mode.
++                // Never merge a stock Roaring index into checked Vec storage.
++                if task.file_type() != DataContentType::PositionDeletes {
++                    return Err(control.position_refusal());
++                }
++                let index = match filter.checked_position_index(control)? {
++                    Some(index) => index,
++                    None => crate::arrow::CheckedPositionIndex::empty(control)?,
++                };
++                let raw = self.basic_delete_file_loader.read_task(task).await?;
++                let index =
++                    Self::parse_checked_positional_deletes_record_batch_stream(raw, index, control)
++                        .await?;
++                filter.set_checked_position_index(index, control)?;
 +            } else {
 +                let context = Self::load_file_for_task(
 +                    task,
@@ -79,7 +104,7 @@
      }
  
      /// Initiates loading of all deletes for all the specified tasks
-@@ -228,23 +297,7 @@
+@@ -228,23 +313,7 @@
                      .try_buffer_unordered(concurrency_limit_data_files);
  
                  while let Some(item) = results_stream.next().await {
@@ -104,7 +129,7 @@
                  }
  
                  Ok(del_filter)
-@@ -282,13 +335,7 @@
+@@ -282,13 +351,7 @@
                      }
                      PosDelLoadAction::Load => Ok(DeleteFileContext::PosDels {
                          file_path: task.file_path().to_string(),
@@ -119,7 +144,7 @@
                      }),
                  }
              }
-@@ -305,13 +352,7 @@
+@@ -305,13 +368,7 @@
                  // equality_ids columns, not all table columns.
                  let equality_ids_vec = task.equality_ids().unwrap().to_vec();
                  let evolved_stream = BasicDeleteFileLoader::evolve_schema(
@@ -134,7 +159,7 @@
                      schema,
                      &equality_ids_vec,
                  )
-@@ -404,6 +445,9 @@
+@@ -404,6 +461,9 @@
          task: &FileScanTaskDeleteFile,
          basic_delete_file_loader: BasicDeleteFileLoader,
      ) -> Result<DeleteFileContext> {
@@ -144,7 +169,169 @@
          let (start, len, data_file_path, record_count) = Self::validate_deletion_vector_task(task)?;
  
          let input_file = basic_delete_file_loader
-@@ -905,11 +949,11 @@
+@@ -493,57 +553,101 @@
+             debug_assert!(run_positions.is_empty());
+ 
+             let batch = batch?;
+-            let columns = batch.columns();
+-
+-            let Some(file_paths) = columns[0].as_any().downcast_ref::<StringArray>() else {
++            Self::parse_position_batch(&batch, &mut run_positions, &mut |path, positions| {
++                Self::merge_delete_positions(&mut result, path, positions);
++                Ok(())
++            })?;
++        }
++
++        Ok(result)
++    }
++
++    /// Shared official path/NULL/negative/run semantics, independent of the
++    /// selected membership representation. This adds no sequence interpretation.
++    fn parse_position_batch<F>(
++        batch: &RecordBatch,
++        run_positions: &mut Vec<u64>,
++        flush: &mut F,
++    ) -> Result<()>
++    where
++        F: FnMut(&str, &[u64]) -> Result<()>,
++    {
++        let columns = batch.columns();
++        if columns.len() < 2 {
++            return Err(invalid_data!("positional delete requires two columns"));
++        }
++
++        let Some(file_paths) = columns[0].as_any().downcast_ref::<StringArray>() else {
++            return Err(invalid_data!(
++                "Could not downcast file paths array to StringArray"
++            ));
++        };
++        let Some(positions) = columns[1].as_any().downcast_ref::<Int64Array>() else {
++            return Err(invalid_data!(
++                "Could not downcast positions array to Int64Array"
++            ));
++        };
++
++        // Within a batch, positional deletes are sorted by (file_path, pos),
++        // so the rows for one data file form a contiguous run. Buffer each
++        // run and merge it with a single map lookup, allocating and hashing
++        // the key once per run instead of once per row. Grouping is per
++        // batch, not across the whole stream: a run never spans batch
++        // boundaries, so a path that also appears in another batch merges
++        // into its existing delete vector (order does not affect the result).
++        let mut run_path: Option<&str> = None;
++
++        for (file_path, pos) in file_paths.iter().zip(positions.iter()) {
++            let (Some(file_path), Some(pos)) = (file_path, pos) else {
++                return Err(invalid_data!("null values in delete file"));
++            };
++            if pos < 0 {
+                 return Err(invalid_data!(
+-                    "Could not downcast file paths array to StringArray"
++                    "negative position in delete file {file_path}: {pos}"
+                 ));
+-            };
+-            let Some(positions) = columns[1].as_any().downcast_ref::<Int64Array>() else {
+-                return Err(invalid_data!(
+-                    "Could not downcast positions array to Int64Array"
+-                ));
+-            };
+-
+-            // Within a batch, positional deletes are sorted by (file_path, pos),
+-            // so the rows for one data file form a contiguous run. Buffer each
+-            // run and merge it with a single map lookup, allocating and hashing
+-            // the key once per run instead of once per row. Grouping is per
+-            // batch, not across the whole stream: a run never spans batch
+-            // boundaries, so a path that also appears in another batch merges
+-            // into its existing delete vector (order does not affect the result).
+-            let mut run_path: Option<&str> = None;
+-
+-            for (file_path, pos) in file_paths.iter().zip(positions.iter()) {
+-                let (Some(file_path), Some(pos)) = (file_path, pos) else {
+-                    return Err(invalid_data!("null values in delete file"));
+-                };
+-                if pos < 0 {
+-                    return Err(invalid_data!(
+-                        "negative position in delete file {file_path}: {pos}"
+-                    ));
++            }
++
++            if run_path != Some(file_path) {
++                if let Some(prev_path) = run_path {
++                    flush(prev_path, run_positions)?;
++                    run_positions.clear();
+                 }
+ 
+-                if run_path != Some(file_path) {
+-                    if let Some(prev_path) = run_path {
+-                        Self::merge_delete_positions(&mut result, prev_path, &run_positions);
+-                        run_positions.clear();
+-                    }
+-
+-                    run_path = Some(file_path);
+-                }
+-
+-                run_positions.push(pos as u64);
++                run_path = Some(file_path);
+             }
+ 
+-            if let Some(prev_path) = run_path {
+-                Self::merge_delete_positions(&mut result, prev_path, &run_positions);
+-                run_positions.clear();
++            run_positions.push(pos as u64);
++        }
++
++        if let Some(prev_path) = run_path {
++            flush(prev_path, run_positions)?;
++            run_positions.clear();
++        }
++        Ok(())
++    }
++
++    async fn parse_checked_positional_deletes_record_batch_stream(
++        mut stream: ArrowRecordBatchStream,
++        mut index: Arc<crate::arrow::CheckedPositionIndex>,
++        control: &dyn crate::arrow::CheckedPositionControl,
++    ) -> Result<Arc<crate::arrow::CheckedPositionIndex>> {
++        while let Some(batch) = stream.next().await {
++            let batch = batch?; // Original physical owning error moves intact.
++            let owner = control.before_position_batch(&batch)?;
++            let mut run_positions = Vec::with_capacity(batch.num_rows());
++            let result =
++                Self::parse_position_batch(&batch, &mut run_positions, &mut |path, positions| {
++                    index = index.merge(path, positions, control)?;
++                    Ok(())
++                });
++            // run Vec dies before owner. On error, actual typed cause and batch
++            // owner move into the shell prepaid by before_position_batch.
++            drop(run_positions);
++            if let Err(cause) = result {
++                return Err(control.own_position_error(cause, owner));
+             }
+         }
+-
+-        Ok(result)
++        Ok(index)
+     }
+ 
+     /// Marks every position in `positions` as deleted for `file_path`, merging
+@@ -700,10 +804,12 @@
+                                 .map(|primitive_literal| {
+                                     Datum::new(primitive_type.clone(), primitive_literal)
+                                 })
+-                                .ok_or(Error::new(
+-                                    ErrorKind::Unexpected,
+-                                    "failed to convert to primitive literal",
+-                                ))
++                                .ok_or_else(|| {
++                                    Error::new(
++                                        ErrorKind::Unexpected,
++                                        "failed to convert to primitive literal",
++                                    )
++                                })
+                         })
+                         .transpose()
+                     }));
+@@ -905,11 +1011,11 @@
              true,
              "3",
          )]));
@@ -161,7 +348,7 @@
          let stream: ArrowRecordBatchStream = futures::stream::iter(vec![Ok(batch)]).boxed();
  
          let predicate = CachingDeleteFileLoader::parse_equality_deletes_record_batch_stream(
-@@ -935,9 +979,10 @@
+@@ -935,9 +1041,10 @@
              true,
              "3",
          )]));
@@ -175,7 +362,7 @@
          .unwrap();
          let stream: ArrowRecordBatchStream = futures::stream::iter(vec![Ok(batch)]).boxed();
  
-@@ -959,10 +1004,13 @@
+@@ -959,10 +1066,13 @@
              simple_field("id", DataType::Int64, true, "1"),
              simple_field("status", DataType::Utf8, true, "3"),
          ]));
@@ -193,7 +380,7 @@
          .unwrap();
          let stream: ArrowRecordBatchStream = futures::stream::iter(vec![Ok(batch)]).boxed();
  
-@@ -989,10 +1037,10 @@
+@@ -989,10 +1099,10 @@
              true,
              "3",
          )]));
@@ -208,7 +395,7 @@
          .unwrap();
          let stream: ArrowRecordBatchStream = futures::stream::iter(vec![Ok(batch)]).boxed();
  
-@@ -1066,9 +1114,10 @@
+@@ -1066,9 +1176,10 @@
              Arc::new(arrow_schema::Schema::new(fields))
          };
  
@@ -222,7 +409,7 @@
          .unwrap();
  
          let path = format!("{}/equality-deletes-1.parquet", &table_location);
-@@ -1159,15 +1208,21 @@
+@@ -1159,15 +1270,21 @@
      async fn test_parse_positional_deletes_merges_sorted_runs() {
          let schema = crate::arrow::delete_filter::tests::create_pos_del_schema();
  
@@ -252,7 +439,7 @@
          .unwrap();
          let stream = futures::stream::iter(vec![Ok(batch1), Ok(batch2)]).boxed();
  
-@@ -1190,10 +1245,13 @@
+@@ -1190,10 +1307,13 @@
      async fn test_parse_positional_deletes_merges_spec_noncompliant_unsorted_runs() {
          let schema = crate::arrow::delete_filter::tests::create_pos_del_schema();
  
@@ -270,7 +457,7 @@
          .unwrap();
          let stream = futures::stream::iter(vec![Ok(batch)]).boxed();
  
-@@ -1214,15 +1272,21 @@
+@@ -1214,15 +1334,21 @@
      async fn test_parse_positional_deletes_merges_overlapping_cross_batch_runs() {
          let schema = crate::arrow::delete_filter::tests::create_pos_del_schema();
  
@@ -300,7 +487,7 @@
          .unwrap();
          let stream = futures::stream::iter(vec![Ok(batch1), Ok(batch2)]).boxed();
  
-@@ -1242,10 +1306,13 @@
+@@ -1242,10 +1368,13 @@
      async fn test_parse_positional_deletes_merges_duplicate_positions() {
          let schema = crate::arrow::delete_filter::tests::create_pos_del_schema();
  
@@ -318,7 +505,7 @@
          .unwrap();
          let stream = futures::stream::iter(vec![Ok(batch)]).boxed();
  
-@@ -1376,12 +1443,11 @@
+@@ -1376,12 +1505,11 @@
          let file_path_col = Arc::new(StringArray::from_iter_values(&file_path_values));
          let pos_col = Arc::new(Int64Array::from_iter_values(vec![0i64, 1, 2, 3]));
  
@@ -336,6 +523,132 @@
  
          let props = WriterProperties::builder()
              .set_compression(Compression::SNAPPY)
+@@ -1792,3 +1920,125 @@
+         assert!(err.message().contains("expected 2 from record_count"));
+     }
+ }
++
++#[cfg(test)]
++mod checked_position_storage_tests {
++    use super::*;
++    use crate::arrow::{
++        CheckedPositionControl, CheckedPositionIndex, CheckedPositionRequest, CheckedPositions,
++        CheckedWorkOwner,
++    };
++
++    struct FixtureControl;
++    impl CheckedPositionControl for FixtureControl {
++        fn before_positions(
++            &self,
++            request: CheckedPositionRequest<'_>,
++        ) -> Result<CheckedWorkOwner> {
++            assert!(request.storage_bytes().is_some());
++            Ok(Arc::new(())) // trusted semantic fixture only, no native authority
++        }
++        fn before_position_batch(&self, _: &RecordBatch) -> Result<CheckedWorkOwner> {
++            Ok(Arc::new(()))
++        }
++        fn filter_positions(
++            &self,
++            _: RecordBatch,
++            _: u64,
++            _: Arc<CheckedPositions>,
++            _: CheckedWorkOwner,
++        ) -> Result<RecordBatch> {
++            panic!("semantic parser fixture never filters data")
++        }
++        fn own_position_error(&self, cause: Error, _: CheckedWorkOwner) -> Error {
++            cause
++        }
++        fn position_refusal(&self) -> Error {
++            Error::new(ErrorKind::PreconditionFailed, "fixture position refusal")
++        }
++    }
++    fn batch(paths: Vec<Option<&str>>, positions: Vec<Option<i64>>) -> RecordBatch {
++        let fields = arrow_schema::Schema::new(vec![
++            arrow_schema::Field::new("file_path", arrow_schema::DataType::Utf8, true),
++            arrow_schema::Field::new("pos", arrow_schema::DataType::Int64, true),
++        ]);
++        RecordBatch::try_new(
++            Arc::new(fields),
++            vec![
++                Arc::new(StringArray::from(paths)),
++                Arc::new(Int64Array::from(positions)),
++            ],
++        )
++        .unwrap()
++    }
++    fn stream(batches: Vec<RecordBatch>) -> ArrowRecordBatchStream {
++        Box::pin(futures::stream::iter(batches.into_iter().map(Ok)))
++    }
++    #[tokio::test]
++    async fn checked_sorted_positions_matches_stock_across_runs_batches_duplicates_and_wide_ordinals()
++     {
++        let batches = vec![
++            batch(
++                vec![
++                    Some("data/a"),
++                    Some("data/a"),
++                    Some("data/b"),
++                    Some("data/a"),
++                ],
++                vec![Some(9), Some(9), Some(i64::MAX), Some(2)],
++            ),
++            batch(
++                vec![Some("data/b"), Some("data/a"), Some("data/a")],
++                vec![Some(0), Some(9), Some(1)],
++            ),
++        ];
++        let stock = CachingDeleteFileLoader::parse_positional_deletes_record_batch_stream(stream(
++            batches.clone(),
++        ))
++        .await
++        .unwrap();
++        let empty = CheckedPositionIndex::empty(&FixtureControl).unwrap();
++        let checked =
++            CachingDeleteFileLoader::parse_checked_positional_deletes_record_batch_stream(
++                stream(batches),
++                empty,
++                &FixtureControl,
++            )
++            .await
++            .unwrap();
++        for path in ["data/a", "data/b"] {
++            let values = checked.get(path).unwrap();
++            assert_eq!(values.values(), stock[path].iter().collect::<Vec<_>>());
++            for row in [0, 1, 2, 3, 9, i64::MAX as u64] {
++                assert_eq!(values.contains(row), stock[path].contains(row));
++            }
++        }
++        assert!(checked.get("data/b").unwrap().contains(i64::MAX as u64));
++        assert!(checked.get("unrelated").is_none());
++    }
++    #[tokio::test]
++    async fn checked_and_stock_share_null_negative_and_path_diagnostics() {
++        for fixture in [
++            batch(vec![None], vec![Some(0)]),
++            batch(vec![Some("data/a")], vec![None]),
++            batch(vec![Some("data/a")], vec![Some(-1)]),
++        ] {
++            let stock = CachingDeleteFileLoader::parse_positional_deletes_record_batch_stream(
++                stream(vec![fixture.clone()]),
++            )
++            .await
++            .unwrap_err();
++            let empty = CheckedPositionIndex::empty(&FixtureControl).unwrap();
++            let checked =
++                CachingDeleteFileLoader::parse_checked_positional_deletes_record_batch_stream(
++                    stream(vec![fixture]),
++                    empty,
++                    &FixtureControl,
++                )
++                .await
++                .unwrap_err();
++            assert_eq!(checked.kind(), stock.kind());
++            assert_eq!(checked.message(), stock.message());
++        }
++    }
++}
 --- a/crates/iceberg/src/arrow/delete_file_loader.rs
 +++ b/crates/iceberg/src/arrow/delete_file_loader.rs
 @@ -47,6 +47,7 @@
@@ -427,7 +740,54 @@
          let del_path = format!("{table_location}/encrypted-pos-del.parquet");
 --- a/crates/iceberg/src/arrow/delete_filter.rs
 +++ b/crates/iceberg/src/arrow/delete_filter.rs
-@@ -249,6 +249,27 @@
+@@ -51,6 +51,7 @@
+ #[derive(Debug, Default)]
+ struct DeleteFileFilterState {
+     delete_vectors: HashMap<String, Arc<Mutex<DeleteVector>>>,
++    checked_positions: Option<Arc<crate::arrow::CheckedPositionIndex>>,
+     equality_deletes: HashMap<String, EqDelState>,
+     positional_deletes: HashMap<String, PosDelState>,
+ }
+@@ -76,12 +77,38 @@
+ }
+ 
+ impl DeleteFilter {
++    pub(crate) fn checked_state_layout() -> std::alloc::Layout {
++        std::alloc::Layout::new::<RwLock<DeleteFileFilterState>>()
++    }
+     /// Create a new DeleteFilter with the given runtime.
+     pub(crate) fn new(runtime: Runtime) -> Self {
+         Self {
+             state: Arc::new(RwLock::new(DeleteFileFilterState::default())),
+             runtime,
+         }
++    }
++
++    pub(crate) fn checked_position_index(
++        &self,
++        control: &dyn crate::arrow::CheckedPositionControl,
++    ) -> Result<Option<Arc<crate::arrow::CheckedPositionIndex>>> {
++        let state = self.state.read().map_err(|_| control.position_refusal())?;
++        if !state.delete_vectors.is_empty() {
++            return Err(control.position_refusal());
++        }
++        Ok(state.checked_positions.clone())
++    }
++    pub(crate) fn set_checked_position_index(
++        &mut self,
++        index: Arc<crate::arrow::CheckedPositionIndex>,
++        control: &dyn crate::arrow::CheckedPositionControl,
++    ) -> Result<()> {
++        let mut state = self.state.write().map_err(|_| control.position_refusal())?;
++        if !state.delete_vectors.is_empty() {
++            return Err(control.position_refusal());
++        }
++        state.checked_positions = Some(index);
++        Ok(())
+     }
+ 
+     /// Retrieve a delete vector for the data file associated with a given file scan task
+@@ -249,6 +276,27 @@
          *entry.lock().unwrap() |= delete_vector;
      }
  
@@ -455,7 +815,7 @@
      pub(crate) fn insert_equality_delete(
          &self,
          delete_file_path: &str,
-@@ -404,12 +425,11 @@
+@@ -404,12 +452,11 @@
              let pos_vals = pos_values.get(n - 1).unwrap();
              let pos_col = Arc::new(Int64Array::from_iter_values(pos_vals.clone()));
  
@@ -475,7 +835,7 @@
                  "{}/pos-del-{}.parquet",
 --- a/crates/iceberg/src/arrow/reader/checked.rs
 +++ b/crates/iceberg/src/arrow/reader/checked.rs
-@@ -0,0 +1,296 @@
+@@ -0,0 +1,803 @@
 +// Licensed to the Apache Software Foundation (ASF) under one
 +// or more contributor license agreements.  See the NOTICE file
 +// distributed with this work for additional information
@@ -494,6 +854,7 @@
 +// under the License.
 +
 +//! Checked physical injection before any stock Parquet materializer/decoder.
++use std::alloc::Layout;
 +use std::any::Any;
 +use std::fmt::Debug;
 +use std::pin::Pin;
@@ -582,6 +943,158 @@
 +    }
 +}
 +
++/// Actual source-owned layouts for allocations that precede the first task.
++/// Values are reflection only, never source/caller/native row authority.
++#[derive(Clone, Copy, Debug)]
++pub struct CheckedReaderLayouts {
++    filter_state: Layout,
++    counter: Layout,
++}
++impl CheckedReaderLayouts {
++    /// One real Arc payload, including its actual private optional index field.
++    pub fn filter_state(self) -> Layout {
++        self.filter_state
++    }
++    /// Real ScanMetrics counter payload. Build/new and read create two counters.
++    pub fn counter(self) -> Layout {
++        self.counter
++    }
++}
++/// Pure typed reflection; no constructor, cache lookup or allocation occurs.
++pub fn checked_reader_layouts() -> CheckedReaderLayouts {
++    CheckedReaderLayouts {
++        filter_state: crate::arrow::delete_filter::DeleteFilter::checked_state_layout(),
++        counter: Layout::new::<std::sync::atomic::AtomicU64>(),
++    }
++}
++/// Exact intermediate positive family. This is allocation-free qualification,
++/// not source/row authority: the native caller must still bind its actual paid
++/// expected schema to this task's original TableMetadata and held physical file.
++/// For these full identical fields the existing official compare_schemas returns
++/// Equivalent, hence BatchTransform::PassThrough. No schema/map rebuild is
++/// needed to rediscover that result. Nonidentity paths keep the original route.
++pub fn checked_identity_profile(
++    task: &FileScanTask,
++    file: &CheckedParquetFile,
++    expected: &SchemaRef,
++) -> bool {
++    use crate::spec::{PrimitiveType, Type};
++    use arrow_schema::DataType;
++    let fields = task.schema().as_struct().fields();
++    let row_only = task.project_field_ids().is_empty() && expected.fields().is_empty();
++    let physical = if row_only {
++        &file.arrow_schema
++    } else {
++        expected
++    };
++    if fields.is_empty()
++        || fields.len() > 16
++        || task.predicate().is_some()
++        || !task.deletes().is_empty()
++        || task.name_mapping().is_some()
++        || task.data_file_format() != DataFileFormat::Parquet
++        || task.key_metadata().is_some()
++        || task.start() != 0
++        || (task.length() != 0 && task.length() != task.file_size_in_bytes())
++        || task
++            .partition_spec()
++            .is_some_and(|spec| !spec.fields().is_empty())
++        || task
++            .partition()
++            .is_some_and(|partition| !partition.fields().is_empty())
++        || (!row_only && task.project_field_ids().len() != fields.len())
++        || file.arrow_schema != *physical
++        || physical.fields().len() != fields.len()
++        || file.parquet_schema.num_columns() != fields.len()
++    {
++        return false;
++    }
++    for (i, field) in fields.iter().enumerate() {
++        let arrow = &physical.fields()[i];
++        if (!row_only && task.project_field_ids()[i] != field.id)
++            || arrow.name() != &field.name
++            || arrow.is_nullable() == field.required
++            || arrow
++                .metadata()
++                .get(PARQUET_FIELD_ID_META_KEY)
++                .and_then(|id| id.parse::<i32>().ok())
++                != Some(field.id)
++        {
++            return false;
++        }
++        if !matches!(
++            (field.field_type.as_ref(), arrow.data_type()),
++            (Type::Primitive(PrimitiveType::Boolean), DataType::Boolean)
++                | (Type::Primitive(PrimitiveType::Int), DataType::Int32)
++                | (Type::Primitive(PrimitiveType::Long), DataType::Int64)
++                | (Type::Primitive(PrimitiveType::Double), DataType::Float64)
++                | (Type::Primitive(PrimitiveType::String), DataType::Utf8)
++        ) {
++            return false;
++        }
++        let column = file.parquet_schema.column(i);
++        let basic = column.self_type().get_basic_info();
++        if column.path().parts().len() != 1
++            || column.path().parts()[0] != field.name
++            || !basic.has_id()
++            || basic.id() != field.id
++        {
++            return false;
++        }
++    }
++    true
++}
++
++/// Before-constructor controls on one actual checked callback's ORIGINAL W.
++/// These callbacks create no budget/source authority. A production adapter must
++/// reject until every actual constructor/kernel/error/alias scope is qualified.
++/// Returned owners never point at their reader; they keep concrete original
++/// execution, bootstrap P, helper schema and actual issued WorkingLeases.
++pub trait CheckedProcessingControl: Send + Sync {
++    /// Current native intermediate slice may select only the exact identity
++    /// profile. Other source-only callers retain the general official route.
++    fn identity_only(&self) -> bool {
++        false
++    }
++    /// Before builder/build/read create their state and two counter Arcs.
++    /// Returned owner contains their ORIGINAL W and no Reader/metrics back-edge.
++    fn before_reader(&self, layouts: CheckedReaderLayouts) -> Result<CheckedWorkOwner>;
++    /// Actual stack stream type and concrete wrapper Layout, BEFORE either Box.
++    /// Returned owner retains the prior owner plus these original-W payments.
++    fn before_stream(
++        &self,
++        owner: &CheckedWorkOwner,
++        inner: Layout,
++        wrapper: Layout,
++    ) -> Result<CheckedWorkOwner>;
++    /// Called after the paid physical file open, before official projection,
++    /// delete/predicate or transformer construction. No input clone precedes it.
++    fn before_task(
++        &self,
++        task: &FileScanTask,
++        file: &CheckedParquetFile,
++    ) -> Result<CheckedWorkOwner>;
++    /// Before any per-data-batch official kernel/transform. The actual native
++    /// scope prepays a retained clone of input's columns Vec before cloning it.
++    /// Owner includes this task owner, input/helper aliases and actual batch W.
++    fn before_batch(
++        &self,
++        task_owner: &CheckedWorkOwner,
++        input: &RecordBatch,
++        first_physical_row: u64,
++    ) -> Result<CheckedWorkOwner>;
++    /// After ALL transforms and expected-schema rebind. Prepay forwarding
++    /// controls, then attach this owner to every buffer/NULL/empty alias.
++    fn after_batch(
++        &self,
++        output: RecordBatch,
++        batch_owner: CheckedWorkOwner,
++    ) -> Result<RecordBatch>;
++    /// One original typed failure, moved into the shell PREPAID by the task or
++    /// batch callback. Never format, box anew or substitute an unrelated cause.
++    fn own_error(&self, cause: Error, owner: CheckedWorkOwner) -> Error;
++}
++
 +/// One actual execution's checked data/delete reader, with no FileIO fallback.
 +///
 +/// Implementations bind the original held member/role/extent, same P and actual
@@ -600,6 +1113,16 @@
 +        key_metadata: Option<&[u8]>,
 +        metrics: &ScanMetrics,
 +    ) -> Result<CheckedParquetFile>;
++    /// Optional original-account processing callbacks. None retains the source
++    /// fixture API only; it cannot qualify native row/working authority.
++    fn processing_control(&self) -> Option<Arc<dyn CheckedProcessingControl>> {
++        None
++    }
++    /// Optional original-account checked position representation. None keeps
++    /// the existing source-only Roaring route, and is no native W admission.
++    fn position_control(&self) -> Option<Arc<dyn crate::arrow::CheckedPositionControl>> {
++        None
++    }
 +    /// Same-root projected output schema, with its original P owner retained
 +    /// through all relevant aliases. File/transform schema is never published.
 +    fn expected_schema(&self) -> &SchemaRef;
@@ -612,6 +1135,7 @@
 +    reader: Arc<dyn CheckedParquetReader>,
 +    deletes: CachingDeleteFileLoader,
 +    metrics: ScanMetrics,
++    selected_processing: Option<Arc<dyn CheckedProcessingControl>>,
 +) -> Result<ArrowRecordBatchStream> {
 +    if task.data_file_format() != DataFileFormat::Parquet
 +        || task.key_metadata().is_some()
@@ -635,6 +1159,12 @@
 +            return Err(reader.refusal(CheckedReadRefusal::DeleteProfile));
 +        }
 +    }
++    // Freeze this source-selected original-account control once per task.
++    let position_control = reader.position_control();
++    let processing_control = selected_processing.or_else(|| reader.processing_control());
++    if position_control.is_some() && processing_control.is_none() {
++        return Err(reader.refusal(CheckedReadRefusal::TaskProfile));
++    }
 +    let file = reader.open(
 +        task.data_file_path(),
 +        task.file_size_in_bytes(),
@@ -642,125 +1172,237 @@
 +        task.key_metadata(),
 +        &metrics,
 +    )?;
-+    // This first checked profile applies the existing flat Arrow predicate
-+    // visitor. Nested predicate/projection mapping needs its own qualification.
-+    if file
-+        .arrow_schema
-+        .fields()
-+        .iter()
-+        .any(|field| field.data_type().is_nested())
-+        || file.arrow_schema.fields().len() != file.parquet_schema.num_columns()
-+    {
-+        return Err(reader.refusal(CheckedReadRefusal::SchemaProfile));
++    let identity = processing_control
++        .as_ref()
++        .is_some_and(|control| control.identity_only());
++    // This is only a semantic witness. Native after_batch additionally requires
++    // its sealed current-Query RegisteredExpected proof before a zero-column
++    // value may leave without an impossible buffer-attached working owner.
++    let row_only = identity
++        && task.project_field_ids().is_empty()
++        && reader.expected_schema().fields().is_empty();
++    if identity && !checked_identity_profile(&task, &file, reader.expected_schema()) {
++        return Err(reader.refusal(CheckedReadRefusal::TaskProfile));
 +    }
-+    let missing_ids = file
-+        .arrow_schema
-+        .fields()
-+        .iter()
-+        .next()
-+        .is_some_and(|field| !field.metadata().contains_key(PARQUET_FIELD_ID_META_KEY));
-+    let position_fallback = missing_ids && task.name_mapping().is_none();
-+    let schema = if missing_ids {
-+        match task.name_mapping() {
-+            Some(mapping) => {
-+                apply_name_mapping_to_arrow_schema(file.arrow_schema.clone(), mapping)?
-+            }
-+            None => add_fallback_field_ids_to_arrow_schema(&file.arrow_schema),
++    let task_owner = match &processing_control {
++        Some(control) => Some(control.before_task(&task, &file)?),
++        None => None,
++    };
++    let result = async {
++        // This first checked profile applies the existing flat Arrow predicate
++        // visitor. Nested predicate/projection mapping needs its own qualification.
++        if file
++            .arrow_schema
++            .fields()
++            .iter()
++            .any(|field| field.data_type().is_nested())
++            || file.arrow_schema.fields().len() != file.parquet_schema.num_columns()
++        {
++            return Err(reader.refusal(CheckedReadRefusal::SchemaProfile));
 +        }
-+    } else {
-+        file.arrow_schema.clone()
-+    };
-+    // Reuse official field-ID/projection/type-promotion validation. The checked
-+    // decoder has already selected all physical columns; no second decoder runs.
-+    ArrowReader::get_arrow_projection_mask(
-+        task.project_field_ids(),
-+        task.schema(),
-+        &file.parquet_schema,
-+        &schema,
-+        position_fallback,
-+    )?;
-+    let delete_filter = deletes
-+        .load_deletes_inline(task.deletes(), task.schema_ref())
-+        .await?;
-+    let equality = delete_filter.build_equality_delete_predicate(&task).await?;
-+    let predicate = match (task.predicate(), equality) {
-+        (None, None) => None,
-+        (Some(value), None) => Some(value.clone()),
-+        (None, Some(value)) => Some(value),
-+        (Some(value), Some(delete)) => Some(value.clone().and(delete)),
-+    };
-+    let mut predicates = if let Some(predicate) = predicate {
-+        let (ids, map) = ArrowReader::build_field_id_set_and_map(
-+            &file.parquet_schema,
-+            &schema,
-+            &predicate,
-+            position_fallback,
-+        )?;
-+        ArrowReader::get_row_filter(&predicate, &file.parquet_schema, &ids, &map)?.into_predicates()
-+    } else {
-+        Vec::new()
-+    };
-+    let positions = delete_filter.get_delete_vector(&task);
-+    let mut transform =
-+        RecordBatchTransformerBuilder::new(task.schema_ref(), task.project_field_ids());
-+    if let (Some(spec), Some(partition)) = (task.partition_spec(), task.partition()) {
-+        transform = transform.with_partition(spec.clone(), partition.clone())?;
++        let (schema, mut predicates, positions, checked_positions, mut transform) = if identity {
++            (file.arrow_schema.clone(), Vec::new(), None, None, None)
++        } else {
++            let missing_ids = file
++                .arrow_schema
++                .fields()
++                .iter()
++                .next()
++                .is_some_and(|field| !field.metadata().contains_key(PARQUET_FIELD_ID_META_KEY));
++            let position_fallback = missing_ids && task.name_mapping().is_none();
++            let schema = if missing_ids {
++                match task.name_mapping() {
++                    Some(mapping) => {
++                        apply_name_mapping_to_arrow_schema(file.arrow_schema.clone(), mapping)?
++                    }
++                    None => add_fallback_field_ids_to_arrow_schema(&file.arrow_schema),
++                }
++            } else {
++                file.arrow_schema.clone()
++            };
++            // Reuse official field-ID/projection/type-promotion validation. The checked
++            // decoder has already selected all physical columns; no second decoder runs.
++            ArrowReader::get_arrow_projection_mask(
++                task.project_field_ids(),
++                task.schema(),
++                &file.parquet_schema,
++                &schema,
++                position_fallback,
++            )?;
++            let delete_filter = deletes
++                .load_deletes_inline(
++                    task.deletes(),
++                    task.schema_ref(),
++                    position_control.as_deref(),
++                )
++                .await?;
++            let equality = delete_filter.build_equality_delete_predicate(&task).await?;
++            let predicate = match (task.predicate(), equality) {
++                (None, None) => None,
++                (Some(value), None) => Some(value.clone()),
++                (None, Some(value)) => Some(value),
++                (Some(value), Some(delete)) => Some(value.clone().and(delete)),
++            };
++            let predicates = if let Some(predicate) = predicate {
++                let (ids, map) = ArrowReader::build_field_id_set_and_map(
++                    &file.parquet_schema,
++                    &schema,
++                    &predicate,
++                    position_fallback,
++                )?;
++                ArrowReader::get_row_filter(&predicate, &file.parquet_schema, &ids, &map)?
++                    .into_predicates()
++            } else {
++                Vec::new()
++            };
++            let checked_positions = if let Some(control) = &position_control {
++                delete_filter
++                    .checked_position_index(control.as_ref())?
++                    .and_then(|index| index.get(task.data_file_path()))
++            } else {
++                None
++            };
++            let positions = if position_control.is_some() {
++                None
++            } else {
++                delete_filter.get_delete_vector(&task)
++            };
++            let mut transform =
++                RecordBatchTransformerBuilder::new(task.schema_ref(), task.project_field_ids());
++            if let (Some(spec), Some(partition)) = (task.partition_spec(), task.partition()) {
++                transform = transform.with_partition(spec.clone(), partition.clone())?;
++            }
++            let transform = transform.build();
++            (
++                schema,
++                predicates,
++                positions,
++                checked_positions,
++                Some(transform),
++            )
++        };
++        let source_schema = file.arrow_schema;
++        let schema_owner = file.schema_owner.clone();
++        let batch_control = processing_control.clone();
++        let batch_task_owner = task_owner.clone();
++        let stream = file.batches.and_then(move |physical| {
++            let batch_owner = match (&batch_control, &batch_task_owner) {
++                (Some(control), Some(owner)) => {
++                    match control.before_batch(owner, &physical.batch, physical.first_physical_row)
++                    {
++                        Ok(owner) => Some(owner),
++                        Err(cause) => {
++                            return futures::future::ready(Err(
++                                control.own_error(cause, owner.clone())
++                            ));
++                        }
++                    }
++                }
++                _ => None,
++            };
++            let result = (|| {
++                if physical.batch.schema() != source_schema {
++                    return Err(reader.refusal(CheckedReadRefusal::SchemaProfile));
++                }
++                let mut batch = physical.batch.with_schema(schema.clone())?;
++                if let Some(positions) = &positions {
++                    let end = physical
++                        .first_physical_row
++                        .checked_add(batch.num_rows() as u64)
++                        .ok_or_else(|| reader.refusal(CheckedReadRefusal::RowPosition))?;
++                    let positions = positions
++                        .lock()
++                        .map_err(|_| reader.refusal(CheckedReadRefusal::DeleteState))?;
++                    let selected = BooleanArray::from_iter(
++                        (physical.first_physical_row..end)
++                            .map(|position| !positions.contains(position)),
++                    );
++                    batch = filter_record_batch(&batch, &selected)?;
++                }
++                if let (Some(positions), Some(control)) = (&checked_positions, &position_control) {
++                    // Callback uses the official Arrow filter, reserving original W
++                    // before mask/kernel and forwarding EVERY resulting buffer.
++                    batch = control.filter_positions(
++                        batch,
++                        physical.first_physical_row,
++                        positions.clone(),
++                        schema_owner.clone(),
++                    )?;
++                }
++                // Positions are applied before row filtering: a filtered row rank
++                // must never be mistaken for its original physical file ordinal.
++                for predicate in &mut predicates {
++                    let columns = (0..schema.fields().len())
++                        .filter(|index| predicate.projection().leaf_included(*index))
++                        .collect::<Vec<_>>();
++                    let selected = predicate.evaluate(batch.project(&columns)?)?;
++                    batch = filter_record_batch(&batch, &selected)?;
++                }
++                let batch = match &mut transform {
++                    Some(transform) => transform.process_record_batch(batch)?,
++                    None => batch, // Same proved official BatchTransform::PassThrough.
++                };
++                let expected = reader.expected_schema();
++                if row_only {
++                    // Full physical input was ACTUALLY decoded. Do not synthesize
++                    // rows from footer/manifest counts or use an empty decoder.
++                    let options = arrow_array::RecordBatchOptions::new()
++                        .with_row_count(Some(batch.num_rows()));
++                    RecordBatch::try_new_with_options(expected.clone(), Vec::new(), &options)
++                        .map_err(Into::into)
++                } else {
++                    if !expected.contains(batch.schema_ref()) {
++                        return Err(reader.refusal(CheckedReadRefusal::SchemaProfile));
++                    }
++                    // Only the same-root paid expected schema leaves here.
++                    batch.with_schema(expected.clone()).map_err(Into::into)
++                }
++            })();
++            let result = match (&batch_control, batch_owner, result) {
++                (Some(control), Some(owner), Ok(batch)) => control.after_batch(batch, owner),
++                (Some(control), Some(owner), Err(cause)) => Err(control.own_error(cause, owner)),
++                (_, _, result) => result,
++            };
++            futures::future::ready(result)
++        });
++        // Complete combinator/decoder/official private aliases drop BEFORE this
++        // original task owner. Output/error owners separately retain their leases.
++        let stream_owner = match (&processing_control, &task_owner) {
++            (Some(control), Some(owner)) => control.before_stream(
++                owner,
++                Layout::for_value(&stream),
++                Layout::new::<SchemaOwnedStream>(),
++            )?,
++            _ => file.schema_owner,
++        };
++        Ok(retain_schema(Box::pin(stream), stream_owner))
 +    }
-+    let mut transform = transform.build();
-+    let source_schema = file.arrow_schema;
-+    let stream = file.batches.and_then(move |physical| {
-+        let result = (|| {
-+            if physical.batch.schema() != source_schema {
-+                return Err(reader.refusal(CheckedReadRefusal::SchemaProfile));
-+            }
-+            let mut batch = physical.batch.with_schema(schema.clone())?;
-+            if let Some(positions) = &positions {
-+                let end = physical
-+                    .first_physical_row
-+                    .checked_add(batch.num_rows() as u64)
-+                    .ok_or_else(|| reader.refusal(CheckedReadRefusal::RowPosition))?;
-+                let positions = positions
-+                    .lock()
-+                    .map_err(|_| reader.refusal(CheckedReadRefusal::DeleteState))?;
-+                let selected = BooleanArray::from_iter(
-+                    (physical.first_physical_row..end)
-+                        .map(|position| !positions.contains(position)),
-+                );
-+                batch = filter_record_batch(&batch, &selected)?;
-+            }
-+            // Positions are applied before row filtering: a filtered row rank
-+            // must never be mistaken for its original physical file ordinal.
-+            for predicate in &mut predicates {
-+                let columns = (0..schema.fields().len())
-+                    .filter(|index| predicate.projection().leaf_included(*index))
-+                    .collect::<Vec<_>>();
-+                let selected = predicate.evaluate(batch.project(&columns)?)?;
-+                batch = filter_record_batch(&batch, &selected)?;
-+            }
-+            let batch = transform.process_record_batch(batch)?;
-+            let expected = reader.expected_schema();
-+            if !expected.contains(batch.schema_ref()) {
-+                return Err(reader.refusal(CheckedReadRefusal::SchemaProfile));
-+            }
-+            // This flat profile cannot carry nested file Field references in
-+            // ArrayData. Only the same-root paid expected schema leaves here.
-+            batch.with_schema(expected.clone()).map_err(Into::into)
-+        })();
-+        futures::future::ready(result)
-+    });
-+    Ok(retain_schema(Box::pin(stream), file.schema_owner))
++    .await;
++    match (result, &processing_control, task_owner) {
++        (Err(cause), Some(control), Some(owner)) => Err(control.own_error(cause, owner)),
++        (result, _, _) => result,
++    }
 +}
 +
 +// Drop order is intentional: the whole combinator/decoder closure (including
 +// every private file/transform SchemaRef and descriptor) dies before its permit.
-+struct SchemaOwnedStream {
++pub(super) struct SchemaOwnedStream {
 +    inner: ArrowRecordBatchStream,
 +    _owner: Arc<dyn Any + Send + Sync>,
++    stopped: bool,
 +}
 +impl Stream for SchemaOwnedStream {
 +    type Item = Result<RecordBatch>;
 +    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-+        self.get_mut().inner.as_mut().poll_next(cx)
++        let this = self.get_mut();
++        if this.stopped {
++            return Poll::Ready(None);
++        }
++        let next = this.inner.as_mut().poll_next(cx);
++        if matches!(&next, Poll::Ready(None | Some(Err(_)))) {
++            this.stopped = true;
++        }
++        next
 +    }
 +}
 +pub(crate) fn retain_schema(
@@ -770,8 +1412,233 @@
 +    Box::pin(SchemaOwnedStream {
 +        inner,
 +        _owner: owner,
++        stopped: false,
 +    })
 +}
++
++mod positions {
++    use std::alloc::Layout;
++    use std::any::Any;
++    use std::sync::Arc;
++
++    use crate::Result;
++
++    /// Original caller receipt: it must retain the same executing W/P and source.
++    pub type CheckedWorkOwner = Arc<dyn Any + Send + Sync>;
++
++    /// Typed checked-only sorted positions, no private roaring allocation.
++    /// Values can include i64::MAX (and the public u64 API imposes no truncation).
++    pub struct CheckedPositions {
++        values: Vec<u64>,
++        _owner: CheckedWorkOwner,
++    }
++    impl CheckedPositions {
++        /// Membership of the ORIGINAL physical row, never filtered row rank.
++        pub fn contains(&self, position: u64) -> bool {
++            self.values.binary_search(&position).is_ok()
++        }
++        /// Number of distinct deleted positions.
++        pub fn len(&self) -> usize {
++            self.values.len()
++        }
++        /// Whether no position is deleted.
++        pub fn is_empty(&self) -> bool {
++            self.values.is_empty()
++        }
++        /// Borrow immutable actual dimensions; creates no copy/cache/allocation.
++        pub fn values(&self) -> &[u64] {
++            &self.values
++        }
++    }
++
++    /// Immutable index snapshots permit a prior quote before each allocation and
++    /// allow any old map/value alias to retain its own original receipt. A snapshot
++    /// never points at its reader or at the next snapshot (no ownership cycle).
++    pub struct CheckedPositionIndex {
++        entries: Vec<(String, Arc<CheckedPositions>)>,
++        _owner: CheckedWorkOwner,
++    }
++    impl std::fmt::Debug for CheckedPositionIndex {
++        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++            f.debug_struct("CheckedPositionIndex")
++                .field("paths", &self.entries.len())
++                .finish_non_exhaustive()
++        }
++    }
++
++    /// Before-constructor request; the quote is from these borrowed actual values.
++    /// No stored/compressed file size is used to guess a decoded dimension.
++    #[derive(Clone, Copy)]
++    pub enum CheckedPositionRequest<'a> {
++        /// First empty index Arc. Caller also pays its receipt Arc before creation.
++        Empty,
++        /// Immutable snapshot plus sorted/dedup merged vector, before either.
++        Merge {
++            /// Existing already-paid index.
++            before: &'a CheckedPositionIndex,
++            /// Exact string received from the official positional parser.
++            path: &'a str,
++            /// A validated contiguous run from one actual physical batch.
++            positions: &'a [u64],
++        },
++    }
++    fn add(a: usize, b: usize) -> Option<usize> {
++        a.checked_add(b).filter(|n| *n <= isize::MAX as usize)
++    }
++    fn mul(a: usize, b: usize) -> Option<usize> {
++        a.checked_mul(b).filter(|n| *n <= isize::MAX as usize)
++    }
++    fn arc(t: Layout) -> Option<usize> {
++        Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
++            .extend(t)
++            .ok()
++            .map(|(l, _)| l.pad_to_align().size())
++    }
++    impl CheckedPositionRequest<'_> {
++        /// Exact typed collection-request envelope, no private Layout surrogate.
++        /// Vec::with_capacity and str::to_owned use exact requested n * size; this
++        /// quote sums all allocations NEW to this immutable snapshot, while prior
++        /// snapshots/aliases retain their own payments. Unstable sort/dedup do not
++        /// allocate. Receipt shell and an owning first error are caller additions.
++        pub fn storage_bytes(self) -> Option<usize> {
++            let index = arc(Layout::new::<CheckedPositionIndex>())?;
++            match self {
++                Self::Empty => Some(index),
++                Self::Merge {
++                    before,
++                    path,
++                    positions,
++                } => {
++                    let existing = before.entries.binary_search_by(|e| e.0.as_str().cmp(path));
++                    let old = existing
++                        .ok()
++                        .map_or(0, |i| before.entries[i].1.values.len());
++                    let count = add(before.entries.len(), usize::from(existing.is_err()))?;
++                    let mut n = add(index, arc(Layout::new::<CheckedPositions>())?)?;
++                    n = add(
++                        n,
++                        mul(
++                            count,
++                            Layout::new::<(String, Arc<CheckedPositions>)>().size(),
++                        )?,
++                    )?;
++                    n = add(
++                        n,
++                        mul(add(old, positions.len())?, Layout::new::<u64>().size())?,
++                    )?;
++                    for (key, _) in &before.entries {
++                        n = add(n, key.len())?;
++                    }
++                    if existing.is_err() {
++                        n = add(n, path.len())?;
++                    }
++                    Some(n)
++                }
++            }
++        }
++    }
++    /// This is a callback into the SAME existing original working account, not a
++    /// new budget system, executor or source grant. Each owning failure is covered
++    /// by caller first-error payment. Unsupported/mixed provenance must refuse.
++    pub trait CheckedPositionControl: Send + Sync {
++        /// Reserve source quote + actual native receipt/error shell first.
++        fn before_positions(&self, request: CheckedPositionRequest<'_>)
++        -> Result<CheckedWorkOwner>;
++        /// Before the per-batch run Vec, parser error, or caller input-batch clone.
++        fn before_position_batch(
++            &self,
++            batch: &arrow_array::RecordBatch,
++        ) -> Result<CheckedWorkOwner>;
++        /// Reuse the official Arrow position filter with prior original W and
++        /// complete output-buffer forwarding. Every new value/NULL/empty alias
++        /// must retain its covering receipt, not merely this reader or index.
++        fn filter_positions(
++            &self,
++            input: arrow_array::RecordBatch,
++            first_physical_row: u64,
++            positions: Arc<CheckedPositions>,
++            schema_owner: CheckedWorkOwner,
++        ) -> Result<arrow_array::RecordBatch>;
++        /// Consume the batch's prepaid one-error shell, preserving the actual cause.
++        fn own_position_error(&self, cause: crate::Error, owner: CheckedWorkOwner) -> crate::Error;
++        /// Original already-paid typed arithmetic/provenance refusal, no formatting.
++        fn position_refusal(&self) -> crate::Error;
++    }
++    impl CheckedPositionIndex {
++        /// Prepay the initial empty typed control before its Arc allocation.
++        pub fn empty(control: &dyn CheckedPositionControl) -> Result<Arc<Self>> {
++            let owner = control.before_positions(CheckedPositionRequest::Empty)?;
++            Ok(Arc::new(Self {
++                entries: Vec::new(),
++                _owner: owner,
++            }))
++        }
++        /// Borrow the current paid membership Arc; no new vector/cache/allocation.
++        pub fn get(&self, path: &str) -> Option<Arc<CheckedPositions>> {
++            self.entries
++                .binary_search_by(|entry| entry.0.as_str().cmp(path))
++                .ok()
++                .map(|i| self.entries[i].1.clone())
++        }
++        /// Merge exact parsed values. There is NO Roaring conversion/error/tracing
++        /// fallback, no restriction on legal physical ordinal, and no semantic
++        /// interpretation of path or sequence here.
++        pub fn merge(
++            &self,
++            path: &str,
++            positions: &[u64],
++            control: &dyn CheckedPositionControl,
++        ) -> Result<Arc<Self>> {
++            let request = CheckedPositionRequest::Merge {
++                before: self,
++                path,
++                positions,
++            };
++            if request.storage_bytes().is_none() {
++                return Err(control.position_refusal());
++            }
++            let owner = control.before_positions(request)?;
++            let found = self.entries.binary_search_by(|e| e.0.as_str().cmp(path));
++            let old = found.ok().map(|i| &self.entries[i].1.values);
++            // Overflow is rejected by storage_bytes in the caller BEFORE receipt
++            // creation. Defensive checked path returns the same typed refusal via
++            // the callback if no quote can exist; no unchecked integer truncation.
++            let Some(capacity) = old.map_or(0, Vec::len).checked_add(positions.len()) else {
++                return Err(control.position_refusal());
++            };
++            let mut values = Vec::with_capacity(capacity);
++            if let Some(old) = old {
++                values.extend_from_slice(old);
++            }
++            values.extend_from_slice(positions);
++            values.sort_unstable();
++            values.dedup();
++            let value = Arc::new(CheckedPositions {
++                values,
++                _owner: owner.clone(),
++            });
++            let mut entries = Vec::with_capacity(self.entries.len() + usize::from(found.is_err()));
++            for (i, (key, prior)) in self.entries.iter().enumerate() {
++                if found == Ok(i) {
++                    entries.push((key.clone(), value.clone()));
++                } else {
++                    entries.push((key.clone(), prior.clone()));
++                }
++            }
++            if let Err(i) = found {
++                entries.insert(i, (path.to_owned(), value));
++            }
++            Ok(Arc::new(Self {
++                entries,
++                _owner: owner,
++            }))
++        }
++    }
++}
++pub use positions::{
++    CheckedPositionControl, CheckedPositionIndex, CheckedPositionRequest, CheckedPositions,
++    CheckedWorkOwner,
++};
 --- a/crates/iceberg/src/arrow/reader/file_reader.rs
 +++ b/crates/iceberg/src/arrow/reader/file_reader.rs
 @@ -24,11 +24,11 @@
@@ -835,19 +1702,45 @@
  
 --- a/crates/iceberg/src/arrow/reader/mod.rs
 +++ b/crates/iceberg/src/arrow/reader/mod.rs
-@@ -34,6 +34,11 @@
+@@ -34,6 +34,14 @@
  /// Matches DataFusion's default `ParquetOptions::metadata_size_hint`.
  const DEFAULT_METADATA_SIZE_HINT: usize = 512 * 1024;
  
 +mod checked;
 +pub(crate) use checked::retain_schema;
 +pub use checked::{
-+    CheckedParquetFile, CheckedParquetReader, CheckedPhysicalBatch, CheckedReadRefusal,
++    CheckedParquetFile, CheckedParquetReader, CheckedPhysicalBatch, CheckedPositionControl,
++    CheckedPositionIndex, CheckedPositionRequest, CheckedPositions, CheckedProcessingControl,
++    CheckedReadRefusal, CheckedReaderLayouts, CheckedWorkOwner, checked_identity_profile,
++    checked_reader_layouts,
 +};
  mod file_reader;
  mod options;
  mod pipeline;
-@@ -160,6 +165,7 @@
+@@ -65,12 +73,20 @@
+ impl ArrowReaderBuilder {
+     /// Create a new ArrowReaderBuilder
+     pub fn new(file_io: FileIO, runtime: Runtime) -> Self {
+-        let num_cpus = available_parallelism().get();
++        Self::new_with_parallelism(file_io, runtime, available_parallelism())
++    }
+ 
++    /// Construct with a known finite parallelism without the OS probe. Default
++    /// new retains its original route. The checked inline consumer uses ONE.
++    pub fn new_with_parallelism(
++        file_io: FileIO,
++        runtime: Runtime,
++        parallelism: std::num::NonZeroUsize,
++    ) -> Self {
+         ArrowReaderBuilder {
+             batch_size: None,
+             file_io,
+-            concurrency_limit_data_files: num_cpus,
++            concurrency_limit_data_files: parallelism.get(),
+             row_group_filtering_enabled: true,
+             row_selection_enabled: false,
+             bloom_filter_enabled: false,
+@@ -160,6 +176,7 @@
              row_selection_enabled: self.row_selection_enabled,
              bloom_filter_enabled: self.bloom_filter_enabled,
              parquet_read_options: self.parquet_read_options,
@@ -855,7 +1748,7 @@
          }
      }
  }
-@@ -178,4 +184,5 @@
+@@ -178,4 +195,5 @@
      row_selection_enabled: bool,
      bloom_filter_enabled: bool,
      parquet_read_options: ParquetReadOptions,
@@ -863,7 +1756,7 @@
  }
 --- a/crates/iceberg/src/arrow/reader/pipeline.rs
 +++ b/crates/iceberg/src/arrow/reader/pipeline.rs
-@@ -60,10 +60,25 @@
+@@ -60,10 +60,73 @@
  use crate::{Error, ErrorKind};
  
  impl ArrowReader {
@@ -875,10 +1768,58 @@
 +        tasks: Vec<FileScanTask>,
 +        reader: Arc<dyn super::CheckedParquetReader>,
 +    ) -> Result<ScanResult> {
++        if reader.processing_control().is_some() {
++            // Native paid readers enter before builder construction via the
++            // TableScan path; this source-fixture entry cannot backpay it.
++            return Err(reader.refusal(super::CheckedReadRefusal::TaskProfile));
++        }
 +        self.concurrency_limit_data_files = 1;
 +        self.checked_reader = Some(reader.clone());
 +        self.delete_file_loader = self.delete_file_loader.with_checked_reader(reader);
 +        self.read(Box::pin(futures::stream::iter(tasks.into_iter().map(Ok))))
++    }
++
++    /// Same official serial task process, after original startup prepayment.
++    /// No task/channel/executor is introduced. The concrete final stream type
++    /// is reflected on stack before its sole Box and owned wrapper allocation.
++    pub(crate) fn read_checked_inline_paid(
++        self,
++        tasks: Vec<FileScanTask>,
++        reader: Arc<dyn super::CheckedParquetReader>,
++        control: Arc<dyn super::CheckedProcessingControl>,
++        owner: super::CheckedWorkOwner,
++    ) -> Result<ScanResult> {
++        let metrics = ScanMetrics::new().with_checked_owner(owner.clone());
++        let task_reader = FileScanTaskReader {
++            batch_size: self.batch_size,
++            file_io: self.file_io,
++            delete_file_loader: self
++                .delete_file_loader
++                .with_checked_reader(reader.clone())
++                .with_scan_metrics(metrics.clone()),
++            row_group_filtering_enabled: self.row_group_filtering_enabled,
++            row_selection_enabled: self.row_selection_enabled,
++            bloom_filter_enabled: self.bloom_filter_enabled,
++            parquet_read_options: self.parquet_read_options,
++            scan_metrics: metrics.clone(),
++            checked_reader: Some(reader),
++            processing_control: Some(control.clone()),
++        };
++        let stream = futures::stream::iter(tasks.into_iter().map(Ok))
++            .and_then(move |task| task_reader.clone().process(task))
++            .try_flatten();
++        let stream_owner = match control.before_stream(
++            &owner,
++            std::alloc::Layout::for_value(&stream),
++            std::alloc::Layout::new::<super::checked::SchemaOwnedStream>(),
++        ) {
++            Ok(owner) => owner,
++            Err(cause) => return Err(control.own_error(cause, owner)),
++        };
++        Ok(ScanResult::new(
++            super::retain_schema(Box::pin(stream), stream_owner),
++            metrics,
++        ))
 +    }
 +
      /// Take a stream of FileScanTasks and reads all the files.
@@ -889,15 +1830,16 @@
          let scan_metrics = ScanMetrics::new();
  
          let task_reader = FileScanTaskReader {
-@@ -77,6 +92,7 @@
+@@ -77,6 +140,8 @@
              bloom_filter_enabled: self.bloom_filter_enabled,
              parquet_read_options: self.parquet_read_options,
              scan_metrics: scan_metrics.clone(),
 +            checked_reader: self.checked_reader,
++            processing_control: None,
          };
  
          // Fast-path for single concurrency to avoid overhead of try_flatten_unordered
-@@ -84,9 +100,16 @@
+@@ -84,9 +149,16 @@
              Box::pin(
                  tasks
                      .and_then(move |task| task_reader.clone().process(task))
@@ -917,7 +1859,7 @@
                      })
                      .try_flatten(),
              )
-@@ -94,9 +117,16 @@
+@@ -94,9 +166,16 @@
              Box::pin(
                  tasks
                      .map_ok(move |task| task_reader.clone().process(task))
@@ -937,11 +1879,12 @@
                      })
                      .try_buffer_unordered(concurrency_limit_data_files)
                      .try_flatten_unordered(concurrency_limit_data_files),
-@@ -131,10 +161,20 @@
+@@ -131,10 +210,22 @@
      bloom_filter_enabled: bool,
      parquet_read_options: ParquetReadOptions,
      scan_metrics: ScanMetrics,
 +    checked_reader: Option<Arc<dyn super::CheckedParquetReader>>,
++    processing_control: Option<Arc<dyn super::CheckedProcessingControl>>,
  }
  
  impl FileScanTaskReader {
@@ -952,13 +1895,14 @@
 +                reader,
 +                self.delete_file_loader,
 +                self.scan_metrics,
++                self.processing_control,
 +            )
 +            .await;
 +        }
          let should_load_page_index = (self.row_selection_enabled && task.predicate().is_some())
              || !task.deletes().is_empty();
          let mut parquet_read_options = self.parquet_read_options;
-@@ -1566,10 +1606,12 @@
+@@ -1566,10 +1657,12 @@
              true,
          );
          let seq_col = Arc::new(Int64Array::from(vec![Some(5), None, Some(8)])) as ArrayRef;
@@ -975,7 +1919,7 @@
  
          let task = last_updated_seq_task(file_path, Some(100), Some(9));
  
-@@ -2353,9 +2395,10 @@
+@@ -2353,9 +2446,10 @@
              "1".to_string(),
          )]));
          let arrow_schema = Arc::new(ArrowSchema::new(vec![field]));
@@ -989,7 +1933,7 @@
          .unwrap();
          let props = WriterProperties::builder()
              .set_compression(Compression::SNAPPY)
-@@ -2397,9 +2440,10 @@
+@@ -2397,9 +2491,10 @@
              "1".to_string(),
          )]));
          let arrow_schema = Arc::new(ArrowSchema::new(vec![field]));
@@ -1003,7 +1947,7 @@
          .unwrap();
          let props = WriterProperties::builder()
              .set_compression(Compression::SNAPPY)
-@@ -2457,10 +2501,13 @@
+@@ -2457,10 +2552,13 @@
              "2147483545".to_string(),
          )]));
          let arrow_schema = Arc::new(ArrowSchema::new(vec![file_path_field, pos_field]));
@@ -1021,7 +1965,7 @@
          .unwrap();
  
          let path = format!("{dir}/{name}");
-@@ -2524,10 +2571,13 @@
+@@ -2524,10 +2622,13 @@
              Field::new("id", DataType::Int32, false),
              Field::new(RESERVED_COL_NAME_ROW_ID, DataType::Int64, true),
          ]));
@@ -1039,7 +1983,7 @@
          .unwrap();
          let props = WriterProperties::builder()
              .set_compression(Compression::SNAPPY)
-@@ -3442,10 +3492,11 @@
+@@ -3442,10 +3543,11 @@
          // The motivating row-lineage shape: a synthesized position column (mask -> none)
          // alongside a materialized per-file constant.
          let file_path = write_parquet_with_wide_column(dir, "pos_and_file.parquet", vec![], vec![]);
@@ -1055,7 +1999,7 @@
          let (batches, _) = scan_task(task).await;
  
          // Both metadata columns materialize; no data column is read.
-@@ -3502,10 +3553,13 @@
+@@ -3502,10 +3604,13 @@
                  .unwrap()
          };
  
@@ -1073,7 +2017,7 @@
          let (batches, meta_only_bytes) = scan_task(meta_only).await;
  
          // `_pos` and the coalesced sequence column materialize; the wide column does not.
-@@ -3527,11 +3581,14 @@
+@@ -3527,11 +3632,14 @@
  
          // A scan that also projects the wide data column must read materially more,
          // proving the metadata-only scan pruned to just the sequence leaf.
@@ -1093,7 +2037,7 @@
          let (_, with_data_bytes) = scan_task(with_data).await;
  
          assert!(
-@@ -3577,9 +3634,10 @@
+@@ -3577,9 +3685,10 @@
                  .unwrap()
          };
  
@@ -1107,7 +2051,7 @@
          let (batches, meta_only_bytes) = scan_task(meta_only).await;
  
          let seq_col = batches[0]
-@@ -3594,10 +3652,10 @@
+@@ -3594,10 +3703,10 @@
          assert_eq!(total_rows, 3);
          assert!(batches[0].column_by_name("wide").is_none());
  
@@ -1122,7 +2066,7 @@
          let (_, with_data_bytes) = scan_task(with_data).await;
  
          assert!(
-@@ -3642,9 +3700,10 @@
+@@ -3642,9 +3751,10 @@
                  .unwrap()
          };
  
@@ -1136,7 +2080,7 @@
          let (batches, meta_only_bytes) = scan_task(meta_only).await;
  
          assert_eq!(batches[0].num_columns(), 1);
-@@ -3657,10 +3716,10 @@
+@@ -3657,10 +3767,10 @@
          let seq_col = seq_col.as_any().downcast_ref::<Int64Array>().unwrap();
          assert!((0..3).all(|i| seq_col.is_null(i)));
  
@@ -1151,7 +2095,7 @@
          let (_, with_data_bytes) = scan_task(with_data).await;
  
          assert!(
-@@ -3681,9 +3740,11 @@
+@@ -3681,9 +3791,11 @@
          let dir = tmp_dir.path().to_str().unwrap();
  
          let file_path = write_parquet_with_wide_column(dir, "file_only.parquet", vec![], vec![]);
@@ -1177,20 +2121,63 @@
  use crate::scan::ArrowRecordBatchStream;
  
  /// Wraps a [`FileRead`] to count bytes read via a shared atomic counter.
-@@ -46,6 +46,13 @@
-         self.bytes_read
+@@ -47,23 +47,56 @@
              .fetch_add(range.end - range.start, Ordering::Relaxed);
          self.inner.read(range).await
-+    }
+     }
 +
 +    async fn read_classified(&self, range: Range<u64>, purpose: ReadPurpose) -> Result<Bytes> {
 +        debug_assert!(range.end >= range.start);
 +        self.bytes_read
 +            .fetch_add(range.end - range.start, Ordering::Relaxed);
 +        self.inner.read_classified(range, purpose).await
-     }
++    }
++}
++
++#[derive(Clone)]
++struct CheckedMetricsOwner {
++    _owner: crate::arrow::CheckedWorkOwner,
++}
++impl std::fmt::Debug for CheckedMetricsOwner {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.write_str("CheckedMetricsOwner")
++    }
  }
  
+ /// Metrics collected during an Iceberg scan.
+ #[derive(Clone, Debug)]
+ pub struct ScanMetrics {
+     bytes_read: Arc<AtomicU64>,
++    _checked_owner: Option<CheckedMetricsOwner>,
+ }
+ 
+ impl ScanMetrics {
+     pub(crate) fn new() -> Self {
+         Self {
+             bytes_read: Arc::new(AtomicU64::new(0)),
++            _checked_owner: None,
+         }
++    }
++
++    pub(crate) fn with_checked_owner(mut self, owner: crate::arrow::CheckedWorkOwner) -> Self {
++        self._checked_owner = Some(CheckedMetricsOwner { _owner: owner });
++        self
+     }
+ 
+     pub(crate) fn bytes_read_counter(&self) -> &Arc<AtomicU64> {
+         &self.bytes_read
++    }
++
++    /// Record bytes actually returned by an opt-in checked held-range read.
++    /// Invoke once per successful source callback, before any subsequent
++    /// cancellation check. This does not infer request sizes from a global
++    /// Query counter or grant source/reader authority. Default read counting
++    /// remains unchanged.
++    pub fn record_checked_read(&self, bytes: usize) {
++        self.bytes_read.fetch_add(bytes as u64, Ordering::Relaxed);
+     }
+ 
+     /// Total bytes read from storage during this scan, including data files and delete files.
 --- a/crates/iceberg/src/delete_file_index.rs
 +++ b/crates/iceberg/src/delete_file_index.rs
 @@ -132,6 +132,38 @@
@@ -2289,7 +3276,7 @@
      }
  
      pub(crate) async fn plan_cow_rewrite_files(
-@@ -537,6 +615,33 @@
+@@ -537,6 +615,47 @@
          Ok(planned_file_rx.boxed())
      }
  
@@ -2313,17 +3300,31 @@
 +        tasks: Vec<FileScanTask>,
 +        physical: Arc<dyn crate::arrow::CheckedParquetReader>,
 +    ) -> Result<ScanResult> {
-+        let mut reader = ArrowReaderBuilder::new(self.file_io.clone(), self.runtime.clone());
++        let processing = physical.processing_control();
++        let owner = match &processing {
++            Some(control) => Some(control.before_reader(crate::arrow::checked_reader_layouts())?),
++            None => None,
++        };
++        let mut reader = ArrowReaderBuilder::new_with_parallelism(
++            self.file_io.clone(),
++            self.runtime.clone(),
++            std::num::NonZeroUsize::MIN,
++        );
 +        if let Some(size) = self.batch_size {
 +            reader = reader.with_batch_size(size);
 +        }
-+        reader.build().read_checked_inline(tasks, physical)
++        match (processing, owner) {
++            (Some(control), Some(owner)) => reader
++                .build()
++                .read_checked_inline_paid(tasks, physical, control, owner),
++            _ => reader.build().read_checked_inline(tasks, physical),
++        }
 +    }
 +
      /// Returns an [`ArrowRecordBatchStream`].
      pub async fn to_arrow(&self) -> Result<ArrowRecordBatchStream> {
          let mut arrow_reader_builder =
-@@ -564,6 +669,91 @@
+@@ -564,6 +683,91 @@
      /// Returns a reference to the snapshot of the table scan.
      pub fn snapshot(&self) -> Option<&SnapshotRef> {
          self.plan_context.as_ref().map(|x| &x.snapshot)
@@ -2415,7 +3416,7 @@
      }
  
      async fn process_data_manifest_entry<T, F, Fut>(
-@@ -575,47 +765,8 @@
+@@ -575,47 +779,8 @@
          F: Fn(ManifestEntryContext) -> Fut + Send + Sync + 'static,
          Fut: Future<Output = Result<T>> + Send + 'static,
      {
@@ -2464,7 +3465,7 @@
          }
  
          // congratulations! the manifest entry has made its way through the
-@@ -632,41 +783,9 @@
+@@ -632,41 +797,9 @@
          manifest_entry_context: ManifestEntryContext,
          mut delete_file_ctx_tx: Sender<DeleteFileContext>,
      ) -> Result<()> {
@@ -2508,7 +3509,7 @@
  
          Ok(())
      }
-@@ -891,10 +1010,10 @@
+@@ -891,10 +1024,10 @@
          let fields = mapping.fields();
          assert_eq!(fields.len(), 1);
          assert_eq!(fields[0].field_id(), Some(1));
@@ -2523,7 +3524,7 @@
      }
  
      #[test]
-@@ -2328,14 +2447,17 @@
+@@ -2328,14 +2461,17 @@
          .unwrap()
          .add_snapshot(snapshot)
          .unwrap()
@@ -2548,7 +3549,7 @@
          .unwrap()
          .build()
          .unwrap()
-@@ -3014,3 +3136,12 @@
+@@ -3014,3 +3150,12 @@
          assert_eq!(y, (1100..1200).collect::<Vec<i64>>());
      }
  }

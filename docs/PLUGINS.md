@@ -915,6 +915,17 @@ Full Session/source binding and funded native table-provider adoption remain
 required in [the table plan](TABLE_FORMAT_PLUGIN_PLAN.md). The optional
 Required verification/activity layer below is a separate SDK mechanism.
 
+For a current table Query delegation, `FrozenTableInput::bind_current_source`
+borrows the original native authority and the fresh grant. The runtime first
+checks current liveness, then exact opaque Source Reference, local form and
+selected metadata, and compares device/inode from both already-held root FDs.
+It opens no display path/member and creates no descriptor or grant; a renamed
+path that now names a different directory is refused. Synthetic access grants
+no native binding; the native-listing observer forwards the same matcher.
+Actual current Query account/task, Session/window ownership, Job gates and final
+Required revisions remain independent. This new source/tests have not run and
+activate no table factory or row capability.
+
 [ADR-0201](decisions/0201-fence-query-table-source-activity-before-final-verification.md)
 adds `verify_required` on original P and the same private verifier as legacy
 capture. Every original input has one inline CAS verification slot; independent

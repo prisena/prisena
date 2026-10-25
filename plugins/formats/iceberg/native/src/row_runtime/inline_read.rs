@@ -1,0 +1,195 @@
+//! Ready-only adapter for the existing SDK producer and official checked stream.
+//!
+//! The admitted serial identity/registered row-only family performs synchronous
+//! held-range reads. It has no timer, external wakeup or core task. This adapter
+//! polls that SAME stream on the SDK producer; it never drives another runtime
+//! or plan. Pending is a prepaid typed refusal, followed by real stream Drop.
+use std::alloc::Layout;
+use std::fmt;
+use std::sync::Arc;
+use std::task::{Context, Poll, Waker};
+
+use arrow_array::RecordBatch;
+use datafusion::error::DataFusionError;
+use iceberg::arrow::ScanMetrics;
+use iceberg::scan::ArrowRecordBatchStream;
+use prisena_plugin_sdk::blocking_source::BlockingBatches;
+use prisena_plugin_sdk::query_funding::PlanningLease;
+
+use super::planning_quote::PaidPlanned;
+use super::ranges::{ExecutionSource, RangeError};
+use super::reader::NativeReader;
+use super::schema_escrow::RegisteredExpected;
+
+/// The stream's real physical metrics. This owner introduces no counter and
+/// refers to the same official read stream; it is not another physical plan.
+pub struct ReadBatches {
+    pub batches: BlockingBatches,
+    pub metrics: ScanMetrics,
+}
+#[derive(Debug)]
+enum Cause {
+    Source(RangeError),
+    Official(iceberg::Error),
+    Pending,
+}
+/// One actual error Box, paid before any read/stream construction. Original
+/// causes remain typed and retain their original leases; the shell has its own
+/// original P and cannot use a late allocation or another Query's allowance.
+pub struct ReadFailure {
+    cause: Cause,
+    _execution: ExecutionSource,
+    _payment: PlanningLease,
+}
+impl fmt::Debug for ReadFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.cause.fmt(f)
+    }
+}
+impl fmt::Display for ReadFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.cause {
+            Cause::Source(cause) => cause.fmt(f),
+            Cause::Official(cause) => cause.fmt(f),
+            Cause::Pending => f.write_str(
+                "Asynchronous checked stream is not yet admitted by the synchronous native reader",
+            ),
+        }
+    }
+}
+impl std::error::Error for ReadFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match &self.cause {
+            Cause::Source(cause) => Some(cause),
+            Cause::Official(cause) => Some(cause),
+            Cause::Pending => None,
+        }
+    }
+}
+struct FailurePermit {
+    execution: ExecutionSource,
+    payment: PlanningLease,
+}
+impl FailurePermit {
+    fn own(self, cause: Cause) -> DataFusionError {
+        DataFusionError::External(Box::new(ReadFailure {
+            cause,
+            _execution: self.execution,
+            _payment: self.payment,
+        }))
+    }
+}
+struct ReadIterator {
+    // All stream/helper/official aliases drop before the iterator shell debit.
+    stream: Option<ArrowRecordBatchStream>,
+    _metrics: ScanMetrics,
+    failure: Option<FailurePermit>,
+    _payment: PlanningLease,
+}
+impl ReadIterator {
+    fn fail(&mut self, cause: Cause) -> Option<datafusion::error::Result<RecordBatch>> {
+        // Actual stream Drop is part of stop/drain. Do not merely retire an
+        // activity while its closures/source/decoder payload are still live.
+        self.stream = None;
+        self.failure.take().map(|permit| Err(permit.own(cause)))
+    }
+}
+impl Iterator for ReadIterator {
+    type Item = datafusion::error::Result<RecordBatch>;
+    fn next(&mut self) -> Option<Self::Item> {
+        self.stream.as_ref()?;
+        let checkpoint = self.failure.as_ref()?.execution.checkpoint_ref();
+        if let Err(cause) = checkpoint() {
+            return self.fail(Cause::Source(RangeError::Checkpoint(cause)));
+        }
+        let mut context = Context::from_waker(Waker::noop());
+        match self.stream.as_mut()?.as_mut().poll_next(&mut context) {
+            Poll::Ready(Some(Ok(batch))) => Some(Ok(batch)),
+            Poll::Ready(Some(Err(cause))) => self.fail(Cause::Official(cause)),
+            Poll::Ready(None) => {
+                self.stream = None;
+                None
+            }
+            Poll::Pending => self.fail(Cause::Pending),
+        }
+    }
+}
+impl PaidPlanned {
+    /// Invoke inside the same actual funded Fn4 after planning. Reader W comes
+    /// only from this plan's bound ExecutionSource; callers cannot substitute a
+    /// matching pool, fresh W owner or independently prepared metadata reader.
+    pub fn into_ready_batches(
+        self,
+        expected: RegisteredExpected,
+        batch_rows: usize,
+    ) -> Result<ReadBatches, ReadyReadError> {
+        let execution = self.execution().clone();
+        if !expected.matches(execution.query_source()) {
+            return Err(ReadyReadError::Before(RangeError::Refused(
+                "Different Query schema registration",
+            )));
+        }
+        let planning = execution.query_source().planning();
+        let failure = FailurePermit {
+            payment: planning
+                .reserve(Layout::new::<ReadFailure>().size())
+                .map_err(|e| ReadyReadError::Before(e.into()))?,
+            execution: execution.clone(),
+        };
+        let payment = match planning.reserve(Layout::new::<ReadIterator>().size()) {
+            Ok(payment) => payment,
+            Err(cause) => {
+                return Err(ReadyReadError::Owned(
+                    failure.own(Cause::Source(cause.into())),
+                ));
+            }
+        };
+        let reader = match NativeReader::new(execution, expected, batch_rows) {
+            Ok(reader) => reader,
+            Err(cause) => return Err(ReadyReadError::Owned(failure.own(Cause::Source(cause)))),
+        };
+        self.read_ready(reader, failure, payment)
+    }
+    fn read_ready(
+        self,
+        reader: Arc<NativeReader>,
+        failure: FailurePermit,
+        payment: PlanningLease,
+    ) -> Result<ReadBatches, ReadyReadError> {
+        let result = match self.read_checked(reader) {
+            Ok(result) => result,
+            Err(cause) => return Err(ReadyReadError::Owned(failure.own(Cause::Official(cause)))),
+        };
+        let metrics = result.metrics().clone();
+        Ok(ReadBatches {
+            batches: Box::new(ReadIterator {
+                stream: Some(result.stream()),
+                _metrics: metrics.clone(),
+                failure: Some(failure),
+                _payment: payment,
+            }),
+            metrics,
+        })
+    }
+}
+#[derive(Debug)]
+pub enum ReadyReadError {
+    Before(RangeError),
+    Owned(DataFusionError),
+}
+impl fmt::Display for ReadyReadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Before(cause) => cause.fmt(f),
+            Self::Owned(cause) => cause.fmt(f),
+        }
+    }
+}
+impl std::error::Error for ReadyReadError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Before(cause) => Some(cause),
+            Self::Owned(cause) => Some(cause),
+        }
+    }
+}

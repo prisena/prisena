@@ -1,0 +1,294 @@
+//! Concrete held-source implementation of the official checked reader seam.
+//!
+//! Its own controls/typed refusals are prepaid on original P. It grants no
+//! whole-working qualification: the official process stages still must obtain
+//! their before-constructor same-W receipts before this reader may execute in
+//! the ordinary plugin factory. No stock FileIO/Parquet fallback is provided.
+use std::alloc::Layout;
+use std::fmt;
+use std::sync::Arc;
+
+use arrow_schema::SchemaRef;
+use iceberg::arrow::{
+    CheckedParquetFile, CheckedParquetReader, CheckedProcessingControl, CheckedReadRefusal,
+    ScanMetrics,
+};
+use iceberg::spec::DataContentType;
+use prisena_parquet_admission::physical::{PhysicalError, PhysicalLimits};
+use prisena_plugin_sdk::query_funding::{FundingError, PlanningLease};
+
+use super::members::MemberRole;
+use super::ranges::{ExecutionSource, RangeError};
+use super::schema_escrow::RegisteredExpected;
+use super::transform_quote::{IdentityControl, IdentityRefusal};
+use crate::official_quote::layout_math as m;
+
+const PROFILE: [CheckedReadRefusal; 5] = [
+    CheckedReadRefusal::TaskProfile,
+    CheckedReadRefusal::SchemaProfile,
+    CheckedReadRefusal::DeleteProfile,
+    CheckedReadRefusal::RowPosition,
+    CheckedReadRefusal::DeleteState,
+];
+const FUNDING: [FundingError; 6] = [
+    FundingError::ResourceContext,
+    FundingError::Capacity,
+    FundingError::Arithmetic,
+    FundingError::Accounting,
+    FundingError::ControlStorage,
+    FundingError::Platform,
+];
+struct ReaderOwner {
+    execution: ExecutionSource,
+    expected: RegisteredExpected,
+    // This real debit survives the reader, static errors and open failures.
+    _payment: PlanningLease,
+}
+#[derive(Clone, Copy, Debug)]
+enum StaticReason {
+    Profile(CheckedReadRefusal),
+    Funding(FundingError),
+    Identity(IdentityRefusal),
+}
+struct StaticFailure {
+    reason: StaticReason,
+    _owner: Arc<ReaderOwner>,
+}
+impl fmt::Debug for StaticFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.reason.fmt(f)
+    }
+}
+impl fmt::Display for StaticFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.reason {
+            StaticReason::Profile(reason) => {
+                write!(f, "Unadmitted checked Iceberg read: {reason:?}")
+            }
+            StaticReason::Funding(cause) => cause.fmt(f),
+            StaticReason::Identity(cause) => write!(f, "Unadmitted checked processing: {cause:?}"),
+        }
+    }
+}
+impl std::error::Error for StaticFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match &self.reason {
+            StaticReason::Funding(e) => Some(e),
+            StaticReason::Profile(_) | StaticReason::Identity(_) => None,
+        }
+    }
+}
+struct OpenFailure {
+    cause: PhysicalError<RangeError>,
+    _owner: Arc<ReaderOwner>,
+    _payment: PlanningLease,
+}
+impl fmt::Debug for OpenFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.cause.fmt(f)
+    }
+}
+impl fmt::Display for OpenFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.cause.fmt(f)
+    }
+}
+impl std::error::Error for OpenFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.cause)
+    }
+}
+
+pub struct NativeReader {
+    profiles: [Arc<StaticFailure>; PROFILE.len()],
+    funding: [Arc<StaticFailure>; FUNDING.len()],
+    processing: Arc<dyn CheckedProcessingControl>,
+    owner: Arc<ReaderOwner>,
+    batch_rows: usize,
+}
+impl fmt::Debug for NativeReader {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("OriginalHeldIcebergReader")
+    }
+}
+fn math<T>(value: Result<T, m::Overflow>) -> Result<T, RangeError> {
+    value.map_err(|_| RangeError::Refused("Checked reader control layout overflow"))
+}
+impl NativeReader {
+    /// Only the concrete reader/error controls. Existing helper preparation,
+    /// file/schema/iterator controls and official processing P/W are separate.
+    pub fn control_bytes() -> Result<usize, RangeError> {
+        math(m::sum(&[
+            math(m::arc(Layout::new::<Self>()))?,
+            math(m::arc(Layout::new::<ReaderOwner>()))?,
+            math(m::mul(
+                PROFILE.len() + FUNDING.len() + 3,
+                math(m::arc(Layout::new::<StaticFailure>()))?,
+            ))?,
+        ]))
+    }
+    /// The concrete separately-paid expected schema for this projection. Its
+    /// same-source owner is mandatory; a naked SchemaRef cannot substitute for
+    /// the original debit. No Task is retained.
+    pub(super) fn new(
+        execution: ExecutionSource,
+        expected: RegisteredExpected,
+        requested_batch_rows: usize,
+    ) -> Result<Arc<Self>, RangeError> {
+        if !execution.has_planned_metadata() {
+            return Err(RangeError::Refused("Actual completed inline plan required"));
+        }
+        if !expected.matches(execution.query_source()) {
+            return Err(RangeError::Refused(
+                "Different original expected-schema payment",
+            ));
+        }
+        if requested_batch_rows == 0 {
+            return Err(RangeError::Refused(
+                "Nonzero actual Query batch size required",
+            ));
+        }
+        let payment = execution
+            .query_source()
+            .planning()
+            .reserve(Self::control_bytes()?)?;
+        let owner = Arc::new(ReaderOwner {
+            execution,
+            expected,
+            _payment: payment,
+        });
+        let profiles = std::array::from_fn(|i| {
+            Arc::new(StaticFailure {
+                reason: StaticReason::Profile(PROFILE[i]),
+                _owner: owner.clone(),
+            })
+        });
+        let funding = std::array::from_fn(|i| {
+            Arc::new(StaticFailure {
+                reason: StaticReason::Funding(FUNDING[i]),
+                _owner: owner.clone(),
+            })
+        });
+        // These errors and the original ReaderOwner were paid on P before
+        // their Arcs. The W control captures only those earlier owners; no
+        // Reader/Control/metrics/Task back-edge is introduced.
+        let identities = [
+            IdentityRefusal::Profile,
+            IdentityRefusal::Owner,
+            IdentityRefusal::Repeated,
+        ]
+        .map(|reason| {
+            Arc::new(StaticFailure {
+                reason: StaticReason::Identity(reason),
+                _owner: owner.clone(),
+            })
+        });
+        let refusal_funding = funding.clone();
+        let processing = IdentityControl::new_registered(
+            &owner.execution,
+            owner.expected.clone(),
+            owner.clone(),
+            move |reason| {
+                let cause = match reason {
+                    IdentityRefusal::Funding(reason) => {
+                        refusal_funding[funding_index(reason)].clone()
+                    }
+                    IdentityRefusal::Profile => identities[0].clone(),
+                    IdentityRefusal::Owner => identities[1].clone(),
+                    IdentityRefusal::Repeated => identities[2].clone(),
+                };
+                iceberg::Error::from_shared_source(iceberg::ErrorKind::PreconditionFailed, cause)
+            },
+        )?;
+        Ok(Arc::new(Self {
+            profiles,
+            funding,
+            processing,
+            owner,
+            batch_rows: requested_batch_rows.min(PhysicalLimits::default().max_batch_rows),
+        }))
+    }
+    fn funding(&self, error: FundingError) -> iceberg::Error {
+        let index = funding_index(error);
+        iceberg::Error::from_shared_source(
+            iceberg::ErrorKind::PreconditionFailed,
+            self.funding[index].clone(),
+        )
+    }
+}
+fn funding_index(error: FundingError) -> usize {
+    match error {
+        FundingError::ResourceContext => 0,
+        FundingError::Capacity => 1,
+        FundingError::Arithmetic => 2,
+        FundingError::Accounting => 3,
+        FundingError::ControlStorage => 4,
+        FundingError::Platform => 5,
+    }
+}
+impl CheckedParquetReader for NativeReader {
+    fn processing_control(&self) -> Option<Arc<dyn CheckedProcessingControl>> {
+        // Mandatory for this concrete native reader. Default None in the
+        // inventoried source remains solely for its trusted source callers.
+        Some(self.processing.clone())
+    }
+    fn open(
+        &self,
+        path: &str,
+        extent: u64,
+        role: DataContentType,
+        key_metadata: Option<&[u8]>,
+        metrics: &ScanMetrics,
+    ) -> iceberg::Result<CheckedParquetFile> {
+        if key_metadata.is_some() {
+            return Err(self.refusal(CheckedReadRefusal::TaskProfile));
+        }
+        let role = match role {
+            DataContentType::Data => MemberRole::Data,
+            DataContentType::PositionDeletes => MemberRole::PositionDelete,
+            DataContentType::EqualityDeletes => MemberRole::EqualityDelete,
+        };
+        // Each real open separately prepays its one possible typed physical
+        // failure; arbitrary repeated opens do not reuse a numeric allowance.
+        let bytes = match m::arc(Layout::new::<OpenFailure>()) {
+            Ok(bytes) => bytes,
+            Err(_) => return Err(self.funding(FundingError::Arithmetic)),
+        };
+        let payment = self
+            .owner
+            .execution
+            .query_source()
+            .planning()
+            .reserve(bytes)
+            .map_err(|cause| self.funding(cause))?;
+        self.owner
+            .execution
+            .open_declared_with_metrics(path, extent, role, self.batch_rows, metrics)
+            .map_err(|cause| {
+                iceberg::Error::from_shared_source(
+                    iceberg::ErrorKind::DataInvalid,
+                    Arc::new(OpenFailure {
+                        cause,
+                        _owner: self.owner.clone(),
+                        _payment: payment,
+                    }),
+                )
+            })
+    }
+    fn expected_schema(&self) -> &SchemaRef {
+        self.owner.expected.schema()
+    }
+    fn refusal(&self, reason: CheckedReadRefusal) -> iceberg::Error {
+        let index = match reason {
+            CheckedReadRefusal::TaskProfile => 0,
+            CheckedReadRefusal::SchemaProfile => 1,
+            CheckedReadRefusal::DeleteProfile => 2,
+            CheckedReadRefusal::RowPosition => 3,
+            CheckedReadRefusal::DeleteState => 4,
+        };
+        iceberg::Error::from_shared_source(
+            iceberg::ErrorKind::FeatureUnsupported,
+            self.profiles[index].clone(),
+        )
+    }
+}

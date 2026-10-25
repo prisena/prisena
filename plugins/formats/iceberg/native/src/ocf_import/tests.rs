@@ -1076,3 +1076,10 @@ mod inline_planning_source_quote_tests;
 
 #[path = "../row_runtime/bootstrap_tests.rs"]
 mod bootstrap_constructor_tests;
+
+#[path = "../row_runtime/expected_schema_tests.rs"]
+mod expected_schema_source_tests;
+
+#[cfg(all(target_os = "macos", target_pointer_width = "64"))]
+#[path = "../row_runtime/transform_quote_tests.rs"]
+mod transform_quote_source_tests;

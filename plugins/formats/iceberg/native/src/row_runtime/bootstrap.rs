@@ -188,6 +188,7 @@ pub fn quote_borrowed(table: &TableMetadata, snapshot_id: i64) -> Result<Bootstr
     }
     let controls = m::sum(&[
         m::arc(Layout::new::<BootstrapPayment>())?,
+        m::arc(Layout::new::<BootstrapSchemaOwner>())?,
         m::arc(Layout::new::<BootstrapFailure>())?,
         // Only the unexpected existing official cause conversion. All ordinary
         // Error::new branches are excluded by the concrete guards above and
@@ -203,19 +204,31 @@ pub fn quote_borrowed(table: &TableMetadata, snapshot_id: i64) -> Result<Bootstr
     })
 }
 
-/// Concrete original P/source payment. There is no public constructor from a
-/// usize or arbitrary owner. Cloning this Arc extends its one real debit.
-/// It contains no official provider/reader back-reference, so the eventual
-/// provider->factory->reader->payment ownership graph remains acyclic.
-pub struct BootstrapPayment {
-    // Keep the actual constructed metadata/schema themselves, not a copied
-    // accounting identity. These drop before their original debit.
-    metadata: Arc<TableMetadata>,
+/// Result-safe schema/P payload only: no current Job, source/read control,
+/// Task, provider, plan or runtime. The full conservative constructor debit
+/// remains paid while this independently built Arrow schema can be consumed.
+pub struct BootstrapSchemaOwner {
     expected: SchemaRef,
-    source: QuerySource,
     _lease: PlanningLease,
 }
+impl BootstrapSchemaOwner {
+    pub fn schema(&self) -> &SchemaRef {
+        &self.expected
+    }
+}
+/// Concrete active original P/source binding. There is no constructor from a
+/// usize/arbitrary owner, provider/reader back-reference or ownership cycle.
+/// Cloning its schema owner extends the one real original debit separately.
+pub struct BootstrapPayment {
+    // Active Table metadata/source fields die before the schema/P payload.
+    metadata: Arc<TableMetadata>,
+    source: QuerySource,
+    schema_owner: Arc<BootstrapSchemaOwner>,
+}
 impl BootstrapPayment {
+    pub(super) fn query_source(&self) -> &QuerySource {
+        &self.source
+    }
     pub(super) fn matches(&self, source: &QuerySource) -> bool {
         self.source.same_owner(source)
     }
@@ -225,7 +238,10 @@ impl BootstrapPayment {
     /// Borrowing this schema does not attach payment to arbitrary naked Arc
     /// aliases. The closed reader stores this same payment through last use.
     pub fn expected_schema(&self) -> &SchemaRef {
-        &self.expected
+        self.schema_owner.schema()
+    }
+    pub(super) fn schema_owner(&self) -> &Arc<BootstrapSchemaOwner> {
+        &self.schema_owner
     }
 }
 impl fmt::Debug for BootstrapPayment {
@@ -250,6 +266,24 @@ impl PaidProvider {
         source
             .validate_task(actual.task_context)
             .map_err(BootstrapError::BeforeSource)?;
+        Self::with_runtime(source, iceberg::Runtime::new(actual.runtime))
+    }
+    /// Ordinary Query uses the same immutable official constructor after the
+    /// actual borrowed Job/account/Task witness and original source binding.
+    /// It does not synthesize a LocalLiveReadContext or replacement runtime.
+    pub fn new_ordinary(
+        source: &QuerySource,
+        request: &prisena_plugin_sdk::adapter::QueryTableRequest<'_>,
+    ) -> Result<Self, BootstrapError> {
+        source
+            .validate_ordinary(request)
+            .map_err(BootstrapError::BeforeSource)?;
+        Self::with_runtime(source, iceberg::Runtime::new(request.query_runtime))
+    }
+    fn with_runtime(
+        source: &QuerySource,
+        runtime: iceberg::Runtime,
+    ) -> Result<Self, BootstrapError> {
         let q = quote(source.session()).map_err(BootstrapError::Before)?;
         let lease = q
             .reserve(&source.planning())
@@ -258,11 +292,7 @@ impl PaidProvider {
             // This is the same immutable object already checked by quote.
             return Err(BootstrapError::Before(Required::Snapshot));
         };
-        let provider = construct(
-            source.session().table_metadata(),
-            id,
-            iceberg::Runtime::new(actual.runtime),
-        );
+        let provider = construct(source.session().table_metadata(), id, runtime);
         let provider = match provider {
             Ok(provider) => provider,
             Err(cause) => {
@@ -273,11 +303,14 @@ impl PaidProvider {
                 })));
             }
         };
+        let schema_owner = Arc::new(BootstrapSchemaOwner {
+            expected: provider.schema_ref().clone(),
+            _lease: lease,
+        });
         let payment = Arc::new(BootstrapPayment {
             metadata: provider.table().metadata_ref(),
-            expected: provider.schema_ref().clone(),
             source: source.clone(),
-            _lease: lease,
+            schema_owner,
         });
         Ok(Self { provider, payment })
     }
@@ -302,6 +335,15 @@ impl PaidProvider {
         payment
             .build_scan(self.provider.table(), projection, parallelism)
             .map_err(PreparedScanError::Build)
+    }
+    pub fn expected(
+        &self,
+        projection: Option<&[usize]>,
+    ) -> Result<
+        Arc<super::expected_schema::ProjectedExpected>,
+        super::expected_schema::ProjectionError,
+    > {
+        super::expected_schema::ProjectedExpected::new(self.payment.clone(), projection)
     }
     pub fn payment(&self) -> &Arc<BootstrapPayment> {
         &self.payment
@@ -391,4 +433,23 @@ pub enum PreparedScanError {
     Quote(super::planning_quote::Required),
     Source(RangeError),
     Build(super::planning_quote::BuildError),
+}
+
+impl fmt::Display for PreparedScanError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Quote(_) => f.write_str("Source-qualified inline planning profile required"),
+            Self::Source(cause) => cause.fmt(f),
+            Self::Build(cause) => cause.fmt(f),
+        }
+    }
+}
+impl std::error::Error for PreparedScanError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Quote(_) => None,
+            Self::Source(cause) => Some(cause),
+            Self::Build(cause) => Some(cause),
+        }
+    }
 }

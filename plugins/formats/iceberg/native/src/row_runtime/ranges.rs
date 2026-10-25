@@ -39,6 +39,7 @@ pub enum RangeError {
     Source(TableReadError),
     /// Move the original SDK cause; its funded Shared identity is cooperative.
     Checkpoint(DataFusionError),
+    Binding(prisena_format_worker_runtime::AdapterFailure),
 }
 impl fmt::Display for RangeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -48,6 +49,7 @@ impl fmt::Display for RangeError {
             Self::Funding(e) => e.fmt(f),
             Self::Source(e) => e.fmt(f),
             Self::Checkpoint(e) => e.fmt(f),
+            Self::Binding(e) => write!(f, "{}: {}", e.code, e.subject),
         }
     }
 }
@@ -57,7 +59,7 @@ impl std::error::Error for RangeError {
             Self::Funding(e) => Some(e),
             Self::Source(e) => Some(e),
             Self::Checkpoint(e) => Some(e),
-            Self::Cancelled | Self::Refused(_) => None,
+            Self::Cancelled | Self::Refused(_) | Self::Binding(_) => None,
         }
     }
 }
@@ -132,6 +134,9 @@ impl PlannedExecution {
     }
     pub fn execution(&self) -> &ExecutionSource {
         &self.execution
+    }
+    pub(super) fn into_parts(self) -> (Vec<iceberg::scan::FileScanTask>, ExecutionSource) {
+        (self.tasks, self.execution)
     }
 }
 
@@ -224,6 +229,22 @@ impl QuerySource {
             Err(RangeError::Refused("Different executing Query task"))
         }
     }
+    pub(super) fn validate_ordinary(
+        &self,
+        request: &prisena_plugin_sdk::adapter::QueryTableRequest<'_>,
+    ) -> Result<(), RangeError> {
+        let witness = request.query_job.as_ref().ok_or(RangeError::Refused(
+            "Ordinary Query account witness required",
+        ))?;
+        witness
+            .validate(request.task_context, &request.context)
+            .map_err(RangeError::Binding)?;
+        self.validate_task(request.task_context)?;
+        if !self.0.job.is_same_execution(&request.context) {
+            return Err(RangeError::Refused("Different current Query execution"));
+        }
+        self.check_job()
+    }
     pub fn planning(&self) -> QueryPlanningOwner {
         self.0.planning.clone()
     }
@@ -285,6 +306,14 @@ impl ExecutionSource {
     pub(super) fn query_source(&self) -> &QuerySource {
         &self.source
     }
+    pub(super) fn working_owner(&self) -> QueryWorkingOwner {
+        self.working.clone()
+    }
+    pub(super) fn has_planned_metadata(&self) -> bool {
+        self.metadata
+            .as_ref()
+            .is_some_and(|reader| reader.is_claimed())
+    }
     pub(super) fn checkpoint_ref(&self) -> &ScanCheckpoint {
         &self.checkpoint
     }
@@ -344,6 +373,26 @@ impl ExecutionSource {
         role: MemberRole,
         batch_rows: usize,
     ) -> Result<iceberg::arrow::CheckedParquetFile, PhysicalError<RangeError>> {
+        self.open_declared_inner(path, extent, role, batch_rows, None)
+    }
+    pub(super) fn open_declared_with_metrics(
+        &self,
+        path: &str,
+        extent: u64,
+        role: MemberRole,
+        batch_rows: usize,
+        metrics: &iceberg::arrow::ScanMetrics,
+    ) -> Result<iceberg::arrow::CheckedParquetFile, PhysicalError<RangeError>> {
+        self.open_declared_inner(path, extent, role, batch_rows, Some(metrics))
+    }
+    fn open_declared_inner(
+        &self,
+        path: &str,
+        extent: u64,
+        role: MemberRole,
+        batch_rows: usize,
+        metrics: Option<&iceberg::arrow::ScanMetrics>,
+    ) -> Result<iceberg::arrow::CheckedParquetFile, PhysicalError<RangeError>> {
         let snapshot = &self.source.0.session;
         let members =
             snapshot
@@ -364,7 +413,7 @@ impl ExecutionSource {
                 )))?;
             if entry.file_path() == path && member.role == role && member.length == extent {
                 return self
-                    .prepare(member.occurrence, member.entry, role)?
+                    .prepare_inner(member.occurrence, member.entry, role, metrics)?
                     .with_schema()?
                     .into_closed_file(batch_rows)?
                     .into_core();
@@ -382,6 +431,15 @@ impl ExecutionSource {
         occurrence: usize,
         entry: usize,
         role: MemberRole,
+    ) -> Result<Prepared, PhysicalError<RangeError>> {
+        self.prepare_inner(occurrence, entry, role, None)
+    }
+    fn prepare_inner(
+        &self,
+        occurrence: usize,
+        entry: usize,
+        role: MemberRole,
+        metrics: Option<&iceberg::arrow::ScanMetrics>,
     ) -> Result<Prepared, PhysicalError<RangeError>> {
         let members = self
             .source
@@ -402,6 +460,7 @@ impl ExecutionSource {
             HeldMember {
                 execution: self.clone(),
                 member,
+                metrics: metrics.cloned(),
             },
             self.source.clone(),
             RangeLimits::bounded_columns(),
@@ -416,6 +475,7 @@ impl ExecutionSource {
 pub(super) struct HeldMember {
     execution: ExecutionSource,
     member: BoundMember,
+    metrics: Option<iceberg::arrow::ScanMetrics>,
 }
 impl ExactRangeSource for HeldMember {
     type Error = RangeError;
@@ -468,6 +528,9 @@ impl ExactRangeSource for HeldMember {
                 &state.job,
             ),
         }?;
+        if let Some(metrics) = &self.metrics {
+            metrics.record_checked_read(bytes.len());
+        }
         control.checkpoint()?;
         Ok(bytes)
     }
@@ -578,4 +641,82 @@ pub struct Batch {
     pub batch: arrow_array::RecordBatch,
     pub first_physical_row: u64,
     pub lease: BatchLease,
+}
+
+impl QuerySource {
+    /// Ordinary EngineExecution binding. This is separate from the explicit
+    /// LocalLiveRead constructor above; neither its witness nor its checks are
+    /// replaced. The Session store enforces the actual Window owner before any
+    /// metadata/descriptor reads or format constructors are admitted.
+    pub fn new_ordinary(
+        sessions: &prisena_plugin_sdk::session_store::SessionStore<
+            CoveredSession<RetainedSnapshot>,
+        >,
+        session_id: &str,
+        request: &prisena_plugin_sdk::adapter::QueryTableRequest<'_>,
+        planning: QueryPlanningOwner,
+        limits: QueryReadLimits,
+    ) -> Result<Self, RangeError> {
+        let witness = request.query_job.as_ref().ok_or(RangeError::Refused(
+            "Actual ordinary Query Job/account witness required",
+        ))?;
+        witness
+            .validate(request.task_context, &request.context)
+            .map_err(RangeError::Binding)?;
+        if witness.session_id() != session_id || witness.window_id() != request.window_id {
+            return Err(RangeError::Refused(
+                "Different ordinary Query Session/window",
+            ));
+        }
+        if request.credential.is_some() {
+            return Err(RangeError::Refused("Local anonymous table Query required"));
+        }
+        planning.validate_resource_context(request.task_context)?;
+        request
+            .context
+            .authorize_read_attempt()
+            .map_err(RangeError::Binding)?;
+        let current = request.source.as_ref().ok_or(RangeError::Refused(
+            "Current delegated table source required",
+        ))?;
+        if current.local_form()
+            != Some(prisena_format_worker_runtime::AdapterLocalSourceForm::TableRootWithMetadata)
+        {
+            return Err(RangeError::Refused(
+                "Explicitly selected local JSON table source required",
+            ));
+        }
+        let session = sessions
+            .owned(session_id, Some(&request.window_id), "iceberg-query")
+            .map_err(RangeError::Binding)?;
+        session
+            .source()
+            .bind_current_source(current)
+            .map_err(RangeError::Binding)?;
+        if session.row_members().is_none() {
+            return Err(RangeError::Refused(
+                "Complete held data/delete descriptor closure required",
+            ));
+        }
+        let payment = planning.reserve(Self::control_bytes()?)?;
+        let reads = QueryTableReads::new(
+            session.source(),
+            planning.clone(),
+            request.task_context,
+            limits,
+        )?;
+        reads.verify_required(session.source(), &request.context)?;
+        request
+            .context
+            .authorize_read_attempt()
+            .map_err(RangeError::Binding)?;
+        Ok(Self(Arc::new(State {
+            session,
+            planning,
+            reads,
+            task: Arc::downgrade(request.task_context),
+            job: request.context.clone(),
+            _payment: payment,
+        })))
+    }
 }

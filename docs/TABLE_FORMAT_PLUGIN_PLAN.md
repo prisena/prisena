@@ -2282,3 +2282,21 @@ or mark this goal complete while a required native gate remains outstanding.
   quote/debit and original-plan semantic tests are written, not run. This is
   a constructor subtotal, not complete scan P, official working payment or
   actual Fn4 qualification. Ordinary Rows/Preview/SQL remain disabled.
+
+- The next source-only P6 checkpoint connects a concrete NativeReader to the
+  original planned ExecutionSource and mandatory prior-W processing callbacks.
+  The official serial task/process stream runs within the existing funded Fn4
+  producer, with no extra runtime, scheduler task or physical plan. Its first
+  positive family is identical five-scalar full projection; a sealed registered
+  zero-column branch decodes real physical input and preserves its actual row
+  count. Empty-schema P is registered before use in a result-only schema escrow
+  and transported through the separately verified Query result-owner marker.
+  Expected-schema construction alone grants no read or alias authority.
+  Each reader/startup/stream/task/batch/forwarding/error shell obtains its own
+  original payment before construction. Unexpected Pending is a prepaid typed
+  refusal and drops the real stream. New source and seven W tests are not yet
+  compiled or executed; two core position tests also need explicit selection.
+  General projection/evolution/defaults/casts, position/EQ delete qualification,
+  scan-constructor P, full source/artifact/cohort/Required/drain/native gates and
+  ordinary factory activation remain unfinished. This finite implemented family
+  does not narrow the complete local read-only inspection/Preview/SQL goal.

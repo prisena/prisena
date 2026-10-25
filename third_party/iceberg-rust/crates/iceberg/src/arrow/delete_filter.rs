@@ -51,6 +51,7 @@ enum PosDelState {
 #[derive(Debug, Default)]
 struct DeleteFileFilterState {
     delete_vectors: HashMap<String, Arc<Mutex<DeleteVector>>>,
+    checked_positions: Option<Arc<crate::arrow::CheckedPositionIndex>>,
     equality_deletes: HashMap<String, EqDelState>,
     positional_deletes: HashMap<String, PosDelState>,
 }
@@ -76,12 +77,38 @@ pub(crate) enum PosDelLoadAction {
 }
 
 impl DeleteFilter {
+    pub(crate) fn checked_state_layout() -> std::alloc::Layout {
+        std::alloc::Layout::new::<RwLock<DeleteFileFilterState>>()
+    }
     /// Create a new DeleteFilter with the given runtime.
     pub(crate) fn new(runtime: Runtime) -> Self {
         Self {
             state: Arc::new(RwLock::new(DeleteFileFilterState::default())),
             runtime,
         }
+    }
+
+    pub(crate) fn checked_position_index(
+        &self,
+        control: &dyn crate::arrow::CheckedPositionControl,
+    ) -> Result<Option<Arc<crate::arrow::CheckedPositionIndex>>> {
+        let state = self.state.read().map_err(|_| control.position_refusal())?;
+        if !state.delete_vectors.is_empty() {
+            return Err(control.position_refusal());
+        }
+        Ok(state.checked_positions.clone())
+    }
+    pub(crate) fn set_checked_position_index(
+        &mut self,
+        index: Arc<crate::arrow::CheckedPositionIndex>,
+        control: &dyn crate::arrow::CheckedPositionControl,
+    ) -> Result<()> {
+        let mut state = self.state.write().map_err(|_| control.position_refusal())?;
+        if !state.delete_vectors.is_empty() {
+            return Err(control.position_refusal());
+        }
+        state.checked_positions = Some(index);
+        Ok(())
     }
 
     /// Retrieve a delete vector for the data file associated with a given file scan task

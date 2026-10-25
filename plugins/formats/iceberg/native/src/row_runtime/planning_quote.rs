@@ -281,6 +281,18 @@ impl fmt::Debug for PaidPlanned {
     }
 }
 impl PaidPlanned {
+    pub(super) fn execution(&self) -> &ExecutionSource {
+        self.planned.execution()
+    }
+    pub(super) fn read_checked(
+        self,
+        reader: Arc<super::reader::NativeReader>,
+    ) -> iceberg::Result<iceberg::arrow::ScanResult> {
+        // Consume the exact planned tasks and their bound execution. No hidden
+        // planner/executor, raw FileIO or independently rebuilt plan is used.
+        let (tasks, _execution) = self.planned.into_parts();
+        self.scan.scan.read_planned_checked_inline(tasks, reader)
+    }
     pub fn task_count(&self) -> usize {
         self.planned.task_count()
     }

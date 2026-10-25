@@ -196,6 +196,9 @@ impl MetadataReader {
             }),
         }))
     }
+    pub(super) fn is_claimed(&self) -> bool {
+        self.state.inline_claimed.load(Ordering::Acquire)
+    }
     pub(super) fn claim_inline(&self) -> Result<(), RangeError> {
         self.state
             .inline_claimed

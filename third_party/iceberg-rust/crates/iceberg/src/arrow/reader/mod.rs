@@ -37,7 +37,10 @@ const DEFAULT_METADATA_SIZE_HINT: usize = 512 * 1024;
 mod checked;
 pub(crate) use checked::retain_schema;
 pub use checked::{
-    CheckedParquetFile, CheckedParquetReader, CheckedPhysicalBatch, CheckedReadRefusal,
+    CheckedParquetFile, CheckedParquetReader, CheckedPhysicalBatch, CheckedPositionControl,
+    CheckedPositionIndex, CheckedPositionRequest, CheckedPositions, CheckedProcessingControl,
+    CheckedReadRefusal, CheckedReaderLayouts, CheckedWorkOwner, checked_identity_profile,
+    checked_reader_layouts,
 };
 mod file_reader;
 mod options;
@@ -70,12 +73,20 @@ pub struct ArrowReaderBuilder {
 impl ArrowReaderBuilder {
     /// Create a new ArrowReaderBuilder
     pub fn new(file_io: FileIO, runtime: Runtime) -> Self {
-        let num_cpus = available_parallelism().get();
+        Self::new_with_parallelism(file_io, runtime, available_parallelism())
+    }
 
+    /// Construct with a known finite parallelism without the OS probe. Default
+    /// new retains its original route. The checked inline consumer uses ONE.
+    pub fn new_with_parallelism(
+        file_io: FileIO,
+        runtime: Runtime,
+        parallelism: std::num::NonZeroUsize,
+    ) -> Self {
         ArrowReaderBuilder {
             batch_size: None,
             file_io,
-            concurrency_limit_data_files: num_cpus,
+            concurrency_limit_data_files: parallelism.get(),
             row_group_filtering_enabled: true,
             row_selection_enabled: false,
             bloom_filter_enabled: false,

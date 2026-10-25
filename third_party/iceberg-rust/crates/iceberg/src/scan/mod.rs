@@ -635,11 +635,25 @@ impl TableScan {
         tasks: Vec<FileScanTask>,
         physical: Arc<dyn crate::arrow::CheckedParquetReader>,
     ) -> Result<ScanResult> {
-        let mut reader = ArrowReaderBuilder::new(self.file_io.clone(), self.runtime.clone());
+        let processing = physical.processing_control();
+        let owner = match &processing {
+            Some(control) => Some(control.before_reader(crate::arrow::checked_reader_layouts())?),
+            None => None,
+        };
+        let mut reader = ArrowReaderBuilder::new_with_parallelism(
+            self.file_io.clone(),
+            self.runtime.clone(),
+            std::num::NonZeroUsize::MIN,
+        );
         if let Some(size) = self.batch_size {
             reader = reader.with_batch_size(size);
         }
-        reader.build().read_checked_inline(tasks, physical)
+        match (processing, owner) {
+            (Some(control), Some(owner)) => reader
+                .build()
+                .read_checked_inline_paid(tasks, physical, control, owner),
+            _ => reader.build().read_checked_inline(tasks, physical),
+        }
     }
 
     /// Returns an [`ArrowRecordBatchStream`].

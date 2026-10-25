@@ -34,3 +34,5 @@ sha2 = "0.10.9"
 
 [dev-dependencies]
 prisena-plugin-sdk = { path = "../../../../crates/prisena-plugin-sdk", features = ["test-support"] }
+tokio.workspace = true
+futures-util.workspace = true

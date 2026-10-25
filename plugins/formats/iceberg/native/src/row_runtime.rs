@@ -13,3 +13,15 @@ pub mod physical;
 pub mod planning_quote;
 
 pub mod bootstrap;
+
+pub mod reader;
+
+pub mod expected_schema;
+
+pub mod schema_escrow;
+
+pub mod transform_quote;
+
+pub mod inline_read;
+
+pub mod funded_reader;
