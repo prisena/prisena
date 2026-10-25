@@ -73,7 +73,7 @@ fn input(with_deletes: bool) -> (TableMetadata, iceberg::spec::ManifestList, Vec
         }
         records.push(value);
     }
-    let mut writer = apache_avro::Writer::new(&fixture.writer, Vec::new());
+    let mut writer = apache_avro::Writer::new(&fixture.writer, Vec::new()).unwrap();
     for record in records {
         writer.append(record).unwrap();
     }
