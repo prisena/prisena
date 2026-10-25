@@ -2557,7 +2557,7 @@
 +/// constructor, cache initialization, payment or source authority is created.
 +pub fn checked_inline_planning_layouts()
 +-> [crate::spec::checked_records::requested_layouts::NamedLayout; 9] {
-+    let [a, b, c] = cache::checked_inline_planning_cache_layouts();
++    let [a, b, c] = checked_inline_planning_cache_layouts();
 +    let [d, e, f, g, h, i] = crate::delete_file_index::checked_inline_planning_index_layouts();
 +    [a, b, c, d, e, f, g, h, i]
 +}

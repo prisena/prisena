@@ -1631,8 +1631,8 @@
     "upstream": null
   },
   "crates/iceberg/src/scan/mod.rs": {
-    "bytes": 115072,
-    "checked": "2dce866b2db0b6e32ae006b31ff7f20a7fa145a0bdf5e12218597339eec4fa1e",
+    "bytes": 115065,
+    "checked": "003e2b81cbc64c50cfb677bd509b05e20fd3641539338e2990dc4639c6c417ba",
     "kind": "file",
     "mode": "100644",
     "upstream": "aa12bac426d80925b08ebb63170a7762da032af53e892b9f9735ff1f1704d6fd"
