@@ -1155,12 +1155,116 @@ pub fn direct_constructor_diagnostics_off() -> bool {
             == tracing::level_filters::LevelFilter::OFF
         && tracing::log::max_level() == tracing::log::LevelFilter::Off
 }
+fn array<T>(n: usize) -> R<usize> {
+    Layout::array::<T>(n)
+        .map(|layout| layout.size())
+        .map_err(|_| NativeLayoutError::Arithmetic)
+}
+
+/// Named requests in the original finite flat-schema constructor call tree.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct DirectConstructorScratch {
+    /// TC::try_new_inner HashSet<&str> plus validate_partition_columns HashSet<&String>.
+    pub partition_sets: usize,
+    /// MakePhysical's borrowed path/root sibling stack and transformed field carriers.
+    pub physical_rewrite: usize,
+    /// ColumnDefaultCollector path Vec plus every flat field-name clone, even with no defaults.
+    pub column_defaults: usize,
+    /// StructData fields: outer six, constants five, and validation's cloned five.
+    pub canonical_fields: usize,
+}
+
+fn direct_constructor_scratch(input: ReconciledInputLayout) -> R<DirectConstructorScratch> {
+    if !(1..=16).contains(&input.fields)
+        || input.partition_columns > 1
+        || input.field_name_bytes
+            > input
+                .fields
+                .checked_mul(64)
+                .ok_or(NativeLayoutError::Arithmetic)?
+    {
+        return Err(NativeLayoutError::Profile);
+    }
+    // These fixed source-owned structures are not user dimensions. Refuse a
+    // changed canonical schema before using its literal row/constant lengths.
+    let canonical = delta_kernel::scan::scan_row_schema();
+    let expected = [
+        "path",
+        "size",
+        "modificationTime",
+        "stats",
+        "deletionVector",
+        "fileConstantValues",
+    ];
+    if !canonical
+        .fields()
+        .map(|field| field.name().as_str())
+        .eq(expected)
+    {
+        return Err(NativeLayoutError::Platform);
+    }
+    for name in ["deletionVector", "fileConstantValues"] {
+        let Some(field) = canonical.field(name) else {
+            return Err(NativeLayoutError::Platform);
+        };
+        let DataType::Struct(fields) = field.data_type() else {
+            return Err(NativeLayoutError::Platform);
+        };
+        if fields.fields().len() != 5 {
+            return Err(NativeLayoutError::Platform);
+        }
+    }
+    Ok(DirectConstructorScratch {
+        // p is zero or one: collect/insert allocates either no table or exactly
+        // the selected hashbrown first table. Distinct ref strides (16 vs 8).
+        partition_sets: add(
+            h::<&str>(input.partition_columns)?,
+            h::<&String>(input.partition_columns)?,
+        )?,
+        // MakePhysical always enters the root and each primitive field, even
+        // with column mapping None. Both empty Vecs first grow to cap4 and never
+        // exceed depth1. map_owned_children_or_else first collects Cow<Field>s;
+        // its owned Vec may reuse/shrink that allocation, but both typed bodies
+        // are explicitly prepaid without assuming an in-place specialization.
+        physical_rewrite: sum([
+            array::<&str>(4)?,
+            array::<std::collections::HashMap<&str, &str>>(4)?,
+            array::<std::borrow::Cow<'_, StructField>>(input.fields)?,
+            array::<StructField>(input.fields)?,
+        ])?,
+        // No CURRENT_DEFAULT is admitted, so defaults stays Vec::new(). path
+        // nevertheless pushes/clones every name and retains its first cap4.
+        column_defaults: add(array::<String>(4)?, input.field_name_bytes)?,
+        // StructData::try_new stores real Vec<StructField>s, not IndexMaps.
+        // Scalar::Struct::data_type clones constants fields during validation.
+        // Their nested type/string owners remain in canonical_scalars; these
+        // three independent Vec bodies have their own requested Layout terms.
+        canonical_fields: sum([
+            array::<StructField>(6)?,
+            array::<StructField>(5)?,
+            array::<StructField>(5)?,
+        ])?,
+    })
+}
+
 /// The direct legacy constructor additions, under the private caller's original
 /// one V0 commit, one Add, flat5/empty-field-metadata/empty-configuration profile.
 /// These are candidate source parts: actual allocator/target qualification is
 /// independent and must precede use outside the test-support fixture.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DirectConstructorAdditions {
+    /// Independent percent-encoded path Scalar String, including Display growth.
+    pub encoded_path_scalar: usize,
+    /// Two separate TC partition-name membership/validation reference sets.
+    pub configuration_partition_sets: usize,
+    /// MakePhysical borrowed path/sibling stacks and transformed field carriers.
+    pub physical_rewrite_scratch: usize,
+    /// Empty-defaults walk path Vec and all field-name clones.
+    pub column_default_walk: usize,
+    /// Outer/constants/validation StructData field Vec bodies.
+    pub canonical_field_vectors: usize,
+    /// Canonical validation MapType Box/name clones beyond the four old envelopes.
+    pub canonical_validation_types: usize,
     /// Independent fileConstantValues Vec<Scalar>: cap4 and cap8 requested bodies.
     pub constants_scalar_vector: usize,
     /// create_many separately collects all six borrowed canonical StructFields.
@@ -1218,6 +1322,7 @@ impl ReconciledInputLayout {
         {
             return Err(NativeLayoutError::Platform);
         }
+        let scratch = direct_constructor_scratch(self)?;
         let scalar_layouts = direct_constructor_scalar_layouts(self.map_entries)?;
         // reconciled::scan_value collects five Result<Scalar>s. GenericShunt
         // exposes lower hint0; selected Vec grows4->8 at the fifth value.
@@ -1326,6 +1431,26 @@ impl ReconciledInputLayout {
         ])?;
         let next = crate::delta_datafusion::table_provider::next::native_control_layouts();
         Ok(DirectConstructorAdditions {
+            // scan_value(path) calls PercentEncode::to_string. Its String
+            // grows independently while Arrow's later data Vec also exists.
+            // Every original UTF-8 byte expands by at most3; count this full
+            // selected String request history, not the Arrow payload budget.
+            encoded_path_scalar: vec_peak::<u8>(0, mul(3, self.path_bytes)?)?,
+            configuration_partition_sets: scratch.partition_sets,
+            physical_rewrite_scratch: scratch.physical_rewrite,
+            column_default_walk: scratch.column_defaults,
+            canonical_field_vectors: scratch.canonical_fields,
+            // Four old canonical deep-clone envelopes contain eight MapType
+            // Boxes/name Strings. Successful tags=None creates nine Boxes:
+            // row fields2, constants fields2, tags Null1, nested validation2,
+            // outer constants validation2. Inline MapData adds one map name;
+            // tags=Some instead has eight Boxes and two inline map names.
+            // Thus every success needs at most one extra Box and two fixed
+            // "map" name Strings. Do not spend unused IndexMap carrier bytes.
+            canonical_validation_types: add(
+                size_of::<delta_kernel::schema::MapType>(),
+                mul(2, "map".len())?,
+            )?,
             constants_scalar_vector,
             seed_field_references,
             nested_array_references,

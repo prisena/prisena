@@ -179,11 +179,41 @@ fn recipe_modified_millis(seconds: i64, nanoseconds: i64) -> DeltaResult<i64> {
         .ok_or_else(|| DeltaTableError::Generic("fixture mtime overflow".into()))
 }
 
+/// Observation only, never a caller admission or budget qualification token.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ConstructorAllocationEvent {
+    EnterSdkOriginalP,
+    LeaveSdkOriginalP,
+    EnterFixedArrowHandler,
+    LeaveFixedArrowHandler,
+}
+/// Explicit test-support observer. The caller prepays its own setup; it must
+/// not retain a Task/runtime or manufacture source/constructor authority.
+pub trait ConstructorAllocationObserver: Send + Sync {
+    fn allocation_scope(&self, event: ConstructorAllocationEvent);
+}
+struct SdkAllocationScope<'a>(Option<&'a dyn ConstructorAllocationObserver>);
+impl<'a> SdkAllocationScope<'a> {
+    fn enter(observer: Option<&'a dyn ConstructorAllocationObserver>) -> Self {
+        if let Some(observer) = observer {
+            observer.allocation_scope(ConstructorAllocationEvent::EnterSdkOriginalP);
+        }
+        Self(observer)
+    }
+}
+impl Drop for SdkAllocationScope<'_> {
+    fn drop(&mut self) {
+        if let Some(observer) = self.0 {
+            observer.allocation_scope(ConstructorAllocationEvent::LeaveSdkOriginalP);
+        }
+    }
+}
 struct Control {
     reads: QueryTableReads,
     job: JobExecutionContext,
     layouts: Mutex<Option<ReconciledSnapshotLayout>>,
     reserves: AtomicUsize,
+    observer: Option<Arc<dyn ConstructorAllocationObserver>>,
     // All source controls/owning failure fields drop before this same C owner.
     payment: Arc<FixturePayment>,
 }
@@ -194,11 +224,26 @@ impl fmt::Debug for Control {
 }
 impl ReconciledSnapshotControl for Control {
     fn checkpoint(&self) -> DeltaResult<()> {
-        self.reads
-            .verify_required(&self.payment.held.session.source, &self.job)
-            .map_err(|cause| DeltaTableError::GenericError {
-                source: Box::new(cause),
-            })
+        let verified = {
+            let _sdk = SdkAllocationScope::enter(self.observer.as_deref());
+            self.reads
+                .verify_required(&self.payment.held.session.source, &self.job)
+        };
+        // SDK deep causes keep original P. This outer C Box is created only
+        // after leaving the actual SDK scope, so observation attributes it to C.
+        verified.map_err(|cause| DeltaTableError::GenericError {
+            source: Box::new(cause),
+        })
+    }
+    fn enter_source_free_arrow_handler(&self) {
+        if let Some(observer) = &self.observer {
+            observer.allocation_scope(ConstructorAllocationEvent::EnterFixedArrowHandler);
+        }
+    }
+    fn leave_source_free_arrow_handler(&self) {
+        if let Some(observer) = &self.observer {
+            observer.allocation_scope(ConstructorAllocationEvent::LeaveFixedArrowHandler);
+        }
     }
     fn reserve(
         &self,
@@ -244,6 +289,10 @@ impl HeldFixtureProvider {
     /// This does not clone/expose Snapshot, arrays, payment or source authority.
     pub fn constructor_nested_array_reference_witness(&self) -> Option<[(usize, usize); 2]> {
         self.snapshot.reconciled_seed_child_array_references()
+    }
+    /// Borrowed genuine seed evidence; no input reconstruction or source grant.
+    pub fn constructor_seed_path(&self) -> Option<&str> {
+        self.snapshot.reconciled_seed_path()
     }
     pub fn payment_weak(&self) -> std::sync::Weak<FixturePayment> {
         Arc::downgrade(&self._payment)
@@ -300,7 +349,7 @@ impl HeldFixtureOpen {
         planning: QueryPlanningOwner,
         job: JobExecutionContext,
     ) -> Result<HeldFixtureProvider, FixtureError> {
-        self.reconciled_no_stats_impl(actual, planning, job, None, None)
+        self.reconciled_no_stats_impl(actual, planning, job, None, None, None)
     }
     /// Explicit mechanism probe: keep the SAME original payment through the
     /// actual Job's outcome/panic cleanup. The old fixture entry remains unchanged.
@@ -323,7 +372,7 @@ impl HeldFixtureOpen {
         ) {
             return Err(FixtureError::Profile("different local Job account"));
         }
-        self.reconciled_no_stats_impl(actual, planning, job, Some(account), None)
+        self.reconciled_no_stats_impl(actual, planning, job, Some(account), None, None)
     }
     fn reconciled_no_stats_impl(
         &self,
@@ -332,6 +381,7 @@ impl HeldFixtureOpen {
         job: JobExecutionContext,
         unwind_payment: Option<&LocalExecutionHandle>,
         constructor_candidate: Option<usize>,
+        observer: Option<Arc<dyn ConstructorAllocationObserver>>,
     ) -> Result<HeldFixtureProvider, FixtureError> {
         planning
             .validate_resource_context(actual.task_context)
@@ -368,16 +418,19 @@ impl HeldFixtureOpen {
         // The original P still owns all this capacity. SDK source controls,
         // verification listings and deep errors reserve their own P leases.
         drop(source_headroom);
-        let reads = QueryTableReads::new(
-            &self.session.source,
-            planning,
-            actual.task_context,
-            QueryReadLimits {
-                metadata_bytes: 1024 * 1024,
-                data_bytes: 0,
-                total_bytes: 1024 * 1024,
-            },
-        )
+        let reads = {
+            let _sdk = SdkAllocationScope::enter(observer.as_deref());
+            QueryTableReads::new(
+                &self.session.source,
+                planning,
+                actual.task_context,
+                QueryReadLimits {
+                    metadata_bytes: 1024 * 1024,
+                    data_bytes: 0,
+                    total_bytes: 1024 * 1024,
+                },
+            )
+        }
         .map_err(|e| paid(e, &payment))?;
         let control = Arc::new(Control {
             payment: payment.clone(),
@@ -385,6 +438,7 @@ impl HeldFixtureOpen {
             job,
             layouts: Mutex::new(None),
             reserves: AtomicUsize::new(0),
+            observer,
         });
         control.checkpoint().map_err(|cause| FixtureError::Paid {
             cause,
@@ -597,7 +651,6 @@ impl HeldFixtureOpen {
             .checked_mul(3)
             .and_then(|n| n.checked_add(8))
             .ok_or(FixtureError::Profile("root encoding arithmetic"))?;
-        let member_url = constructor_add(encoded_root, i.captured_logs[0].relative_path.len())?;
         let source_strings = constructor_sum([
             i.metadata.id.len(),
             i.metadata.name.as_ref().map_or(0, String::len),
@@ -611,9 +664,8 @@ impl HeldFixtureOpen {
             a.stats_raw.as_ref().map_or(0, String::len),
             map_strings(&a.partition_values)?,
             map_strings(&a.tags)?,
-            // Both the commit Vec and separate latest slot own the URL.
-            member_url,
-            member_url,
+            // Recipe URL bodies have their own explicit recipe_and_url term;
+            // they are not input String payloads for typed/canonical copies.
         ])?;
         let d = layout::ReconciledInputLayout {
             fields: i.metadata.schema.nodes.len() - 1,
@@ -685,6 +737,12 @@ impl HeldFixtureOpen {
             old.canonical_scalars,
             old.seed_payload,
             old.seed_controls,
+            extra.encoded_path_scalar,
+            extra.configuration_partition_sets,
+            extra.physical_rewrite_scratch,
+            extra.column_default_walk,
+            extra.canonical_field_vectors,
+            extra.canonical_validation_types,
             extra.constants_scalar_vector,
             extra.seed_field_references,
             extra.nested_array_references,
@@ -736,10 +794,51 @@ impl HeldFixtureOpen {
         ) {
             return Err(FixtureError::Profile("different local Job account"));
         }
-        self.reconciled_no_stats_impl(actual, planning, job, Some(account), Some(source_headroom))
+        self.reconciled_no_stats_impl(
+            actual,
+            planning,
+            job,
+            Some(account),
+            Some(source_headroom),
+            None,
+        )
     }
 }
 
+impl HeldFixtureOpen {
+    /// Identical original constructor/payment path, with allocation observation
+    /// only around real SDK P work and the genuine fixed Arrow-handler access.
+    /// It never subtracts a total, changes a source check or qualifies C itself.
+    pub fn reconciled_no_stats_with_constructor_observer(
+        &self,
+        actual: &LocalLiveReadContext<'_>,
+        planning: QueryPlanningOwner,
+        job: JobExecutionContext,
+        current: &AdapterJob,
+        source_headroom: usize,
+        observer: Arc<dyn ConstructorAllocationObserver>,
+    ) -> Result<HeldFixtureProvider, FixtureError> {
+        let account = current
+            .local_execution
+            .as_ref()
+            .ok_or(FixtureError::Profile("current local Job account required"))?;
+        if !account.belongs_to(
+            &current.job_id,
+            &current.worker_group_id,
+            &current.process_epoch,
+        ) {
+            return Err(FixtureError::Profile("different local Job account"));
+        }
+        self.reconciled_no_stats_impl(
+            actual,
+            planning,
+            job,
+            Some(account),
+            Some(source_headroom),
+            Some(observer),
+        )
+    }
+}
 /// Test-support type reflection; logical lengths are distinct from requests.
 pub struct ConstructorCandidateLayoutWitness {
     pub logical_vectors: [std::alloc::Layout; 5],
@@ -795,6 +894,67 @@ impl FixtureError {
             string_address: message.as_ptr() as usize,
             string_bytes: message.len(),
             payment: Arc::downgrade(payment),
+        })
+    }
+}
+
+/// Requested type witnesses bound to the same private original input. This is
+/// reflection for qualification, not a C/Session/authority certificate.
+pub struct ConstructorSourceLayoutWitness {
+    pub fields: usize,
+    pub partition_columns: usize,
+    pub partition_sets: [std::alloc::Layout; 2],
+    pub physical_path: [std::alloc::Layout; 2],
+    pub physical_cow_fields: std::alloc::Layout,
+    pub default_path: std::alloc::Layout,
+    pub canonical_fields: [std::alloc::Layout; 3],
+    pub fixed_arrow_handler: std::alloc::Layout,
+}
+impl HeldFixtureOpen {
+    pub fn constructor_source_layout_witness(
+        &self,
+    ) -> Result<ConstructorSourceLayoutWitness, FixtureError> {
+        use delta_kernel::schema::StructField;
+        use deltalake_core::delta_datafusion::native_layout as layout;
+        use std::alloc::Layout;
+        use std::collections::HashMap;
+        self.constructor_candidate_c()?;
+        let fields = self.session.inspection.metadata.schema.nodes.len() - 1;
+        let partitions = self.session.inspection.metadata.partition_columns.len();
+        let array = |layout: Result<Layout, std::alloc::LayoutError>| {
+            layout.map_err(constructor_candidate_refusal)
+        };
+        let hash = |size, align| -> Result<Layout, FixtureError> {
+            let bytes = layout::hash_bytes(partitions, size, align)
+                .map_err(constructor_candidate_refusal)?;
+            Layout::from_size_align(bytes, align.max(8)).map_err(constructor_candidate_refusal)
+        };
+        let handler =
+            layout::arc_bytes::<delta_kernel::engine::arrow_expression::ArrowEvaluationHandler>()
+                .map_err(constructor_candidate_refusal)?;
+        Ok(ConstructorSourceLayoutWitness {
+            fields,
+            partition_columns: partitions,
+            partition_sets: [
+                hash(std::mem::size_of::<&str>(), std::mem::align_of::<&str>())?,
+                hash(
+                    std::mem::size_of::<&String>(),
+                    std::mem::align_of::<&String>(),
+                )?,
+            ],
+            physical_path: [
+                array(Layout::array::<&str>(4))?,
+                array(Layout::array::<HashMap<&str, &str>>(4))?,
+            ],
+            physical_cow_fields: array(Layout::array::<std::borrow::Cow<'_, StructField>>(fields))?,
+            default_path: array(Layout::array::<String>(4))?,
+            canonical_fields: [
+                array(Layout::array::<StructField>(6))?,
+                array(Layout::array::<StructField>(5))?,
+                array(Layout::array::<StructField>(5))?,
+            ],
+            fixed_arrow_handler: Layout::from_size_align(handler, 8)
+                .map_err(constructor_candidate_refusal)?,
         })
     }
 }

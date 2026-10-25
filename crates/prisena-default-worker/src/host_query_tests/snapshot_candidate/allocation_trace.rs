@@ -46,6 +46,9 @@ impl Trace {
 thread_local! {
     static ENABLED: Cell<bool> = const { Cell::new(false) };
     static LOG: RefCell<Trace> = const { RefCell::new(Trace::empty()) };
+    // Parallel fixed TLS avoids padding each 24-byte Request to 32 bytes.
+    // Every initialized record writes its domain before count is published.
+    static REQUEST_DOMAINS: RefCell<[u8; MAX_REQUESTS]> = const { RefCell::new([3; MAX_REQUESTS]) };
     static WATCH: Cell<[usize; 2]> = const { Cell::new([0; 2]) };
     static FREED: Cell<[bool; 2]> = const { Cell::new([false; 2]) };
 }
@@ -69,6 +72,20 @@ fn note(pointer: *mut u8, layout: Layout) {
                         size: layout.size(),
                         align: layout.align(),
                     };
+                    let domain_recorded = REQUEST_DOMAINS
+                        .try_with(|domains| {
+                            if let Ok(mut domains) = domains.try_borrow_mut() {
+                                domains[count] = request_constructor_domain();
+                                true
+                            } else {
+                                false
+                            }
+                        })
+                        .unwrap_or(false);
+                    if !domain_recorded {
+                        log.overflow = true;
+                        return;
+                    }
                     log.count += 1;
                     match log.bytes.checked_add(layout.size()) {
                         Some(bytes) => log.bytes = bytes,
@@ -78,6 +95,13 @@ fn note(pointer: *mut u8, layout: Layout) {
             });
         }
     });
+}
+fn request_constructor_domain() -> u8 {
+    #[cfg(feature = "plugin-delta")]
+    if CONSTRUCTOR_ACTIVE.try_with(Cell::get).unwrap_or(false) {
+        return CONSTRUCTOR_DOMAIN.try_with(Cell::get).unwrap_or(3);
+    }
+    3
 }
 unsafe impl GlobalAlloc for Allocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
@@ -124,6 +148,7 @@ pub(super) fn capture<R>(run: impl FnOnce() -> R) -> (R, Trace) {
         }
     }
     // Fixed TLS owns all observer storage; it does not allocate in the region.
+    REQUEST_DOMAINS.with(|_| {});
     LOG.with(|log| *log.borrow_mut() = Trace::empty());
     let old = ENABLED.with(|enabled| enabled.replace(true));
     let reset = Reset(old);
@@ -135,6 +160,41 @@ pub(super) fn capture<R>(run: impl FnOnce() -> R) -> (R, Trace) {
         "requested-Layout trace overflow, proof unavailable"
     );
     (value, log)
+}
+/// Inspect fixed TLS after capture stops; return only the original value.
+/// No observer body is constructed/cloned/returned on the caller's stack.
+/// The parallel domain slice covers exactly the current initialized records.
+pub(super) fn capture_inspect<R>(
+    run: impl FnOnce() -> R,
+    inspect: impl FnOnce(&R, &Trace, &[u8]),
+) -> R {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            ENABLED.with(|v| v.set(false));
+        }
+    }
+    ENABLED.with(|v| assert!(!v.get(), "nested requested-Layout capture"));
+    REQUEST_DOMAINS.with(|_| {});
+    LOG.with(|log| {
+        let mut log = log.borrow_mut();
+        log.count = 0;
+        log.bytes = 0;
+        log.overflow = false;
+    });
+    ENABLED.with(|v| v.set(true));
+    let reset = Reset;
+    let value = run();
+    drop(reset);
+    LOG.with(|log| {
+        let log = log.borrow();
+        assert!(
+            !log.overflow,
+            "requested-Layout trace overflow, proof unavailable"
+        );
+        REQUEST_DOMAINS.with(|domains| inspect(&value, &log, &domains.borrow()[..log.count]));
+    });
+    value
 }
 pub(super) fn watch(addresses: [usize; 2]) {
     WATCH.with(|v| v.set(addresses));
@@ -209,6 +269,12 @@ impl FamilyTrace {
             self.overflow = true;
         }
     }
+    fn reset(&mut self) {
+        self.family_count = 0;
+        self.requests = 0;
+        self.requested_bytes = 0;
+        self.overflow = false;
+    }
     pub(super) fn matching(&self, layout: Layout) -> usize {
         self.families[..self.family_count]
             .iter()
@@ -222,6 +288,8 @@ thread_local! {
     static FAMILY_FAULT:Cell<bool>=const { Cell::new(false) };
 }
 fn note_family(layout: Layout) {
+    #[cfg(feature = "plugin-delta")]
+    note_constructor(layout);
     let _ = FAMILY_ENABLED.try_with(|enabled| {
         if !enabled.get() {
             return;
@@ -259,4 +327,155 @@ pub(super) fn capture_families<R>(run: impl FnOnce() -> R) -> (R, FamilyTrace) {
         "Layout-family observer overflow/reentrance; proof unavailable"
     );
     (value, log)
+}
+
+/// Post-capture borrowed family inspection, without a by-value array result.
+pub(super) fn capture_families_inspect<R>(
+    run: impl FnOnce() -> R,
+    inspect: impl FnOnce(&R, &FamilyTrace),
+) -> R {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            FAMILY_ENABLED.with(|v| v.set(false));
+        }
+    }
+    FAMILY_ENABLED.with(|v| assert!(!v.get(), "nested Layout-family capture"));
+    LOG.with(|_| {});
+    REQUEST_DOMAINS.with(|_| {});
+    FAMILY_LOG.with(|v| v.borrow_mut().reset());
+    FAMILY_FAULT.with(|v| v.set(false));
+    FAMILY_ENABLED.with(|v| v.set(true));
+    let reset = Reset;
+    let value = run();
+    drop(reset);
+    FAMILY_LOG.with(|v| {
+        let log = v.borrow();
+        assert!(
+            !log.overflow && !FAMILY_FAULT.with(Cell::get),
+            "Layout-family observer overflow/reentrance; proof unavailable"
+        );
+        inspect(&value, &log);
+    });
+    value
+}
+
+// Only the direct-constructor source qualification uses these three fixed
+// domains. This is the SAME allocator, with no allocation/backtrace in callbacks.
+// Domains are selected at the real native/core call boundaries, not by a
+// whole-entry total minus SDK measurements.
+#[cfg(feature = "plugin-delta")]
+#[derive(Clone)]
+pub(super) struct ConstructorTrace {
+    pub constructor: FamilyTrace,
+    pub sdk_original_p: FamilyTrace,
+    pub fixed_arrow_handler: FamilyTrace,
+}
+#[cfg(feature = "plugin-delta")]
+impl ConstructorTrace {
+    const fn empty() -> Self {
+        Self {
+            constructor: FamilyTrace::empty(),
+            sdk_original_p: FamilyTrace::empty(),
+            fixed_arrow_handler: FamilyTrace::empty(),
+        }
+    }
+}
+#[cfg(feature = "plugin-delta")]
+thread_local! {
+    static CONSTRUCTOR_ACTIVE: Cell<bool> = const { Cell::new(false) };
+    static CONSTRUCTOR_DOMAIN: Cell<u8> = const { Cell::new(0) };
+    static CONSTRUCTOR_LOG: RefCell<ConstructorTrace> = const { RefCell::new(ConstructorTrace::empty()) };
+    static CONSTRUCTOR_FAULT: Cell<bool> = const { Cell::new(false) };
+}
+#[cfg(feature = "plugin-delta")]
+fn note_constructor(layout: Layout) {
+    let _ = CONSTRUCTOR_ACTIVE.try_with(|active| {
+        if !active.get() {
+            return;
+        }
+        let recorded = CONSTRUCTOR_DOMAIN.try_with(|domain| {
+            CONSTRUCTOR_LOG.try_with(|log| {
+                if let Ok(mut log) = log.try_borrow_mut() {
+                    match domain.get() {
+                        0 => log.constructor.note(layout),
+                        1 => log.sdk_original_p.note(layout),
+                        2 => log.fixed_arrow_handler.note(layout),
+                        _ => {
+                            let _ = CONSTRUCTOR_FAULT.try_with(|v| v.set(true));
+                        }
+                    }
+                } else {
+                    let _ = CONSTRUCTOR_FAULT.try_with(|v| v.set(true));
+                }
+            })
+        });
+        if !matches!(recorded, Ok(Ok(()))) {
+            let _ = CONSTRUCTOR_FAULT.try_with(|v| v.set(true));
+        }
+    });
+}
+#[cfg(feature = "plugin-delta")]
+pub(super) fn constructor_domain(
+    event: prisena_plugin_delta::logical_component_fixture::ConstructorAllocationEvent,
+) {
+    use prisena_plugin_delta::logical_component_fixture::ConstructorAllocationEvent as Event;
+    if !CONSTRUCTOR_ACTIVE.with(Cell::get) {
+        return;
+    }
+    let (expected, next) = match event {
+        Event::EnterSdkOriginalP => (0, 1),
+        Event::LeaveSdkOriginalP => (1, 0),
+        Event::EnterFixedArrowHandler => (0, 2),
+        Event::LeaveFixedArrowHandler => (2, 0),
+    };
+    CONSTRUCTOR_DOMAIN.with(|domain| {
+        if domain.get() != expected {
+            CONSTRUCTOR_FAULT.with(|v| v.set(true));
+        }
+        domain.set(next);
+    });
+}
+#[cfg(feature = "plugin-delta")]
+pub(super) fn capture_constructor_inspect<R>(
+    run: impl FnOnce() -> R,
+    inspect: impl FnOnce(&R, &ConstructorTrace),
+) -> R {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            CONSTRUCTOR_ACTIVE.with(|v| v.set(false));
+        }
+    }
+    CONSTRUCTOR_ACTIVE.with(|v| assert!(!v.get(), "nested direct-constructor observation"));
+    FAMILY_ENABLED.with(|v| assert!(!v.get(), "whole-entry family trace cannot attribute C"));
+    // Initialize every fixed observer TLS cell before arming any domain.
+    // The nested exact-request observer therefore adds no cold setup to C.
+    LOG.with(|_| {});
+    REQUEST_DOMAINS.with(|_| {});
+    CONSTRUCTOR_LOG.with(|v| {
+        let mut log = v.borrow_mut();
+        log.constructor.reset();
+        log.sdk_original_p.reset();
+        log.fixed_arrow_handler.reset();
+    });
+    CONSTRUCTOR_FAULT.with(|v| v.set(false));
+    CONSTRUCTOR_DOMAIN.with(|v| v.set(0));
+    CONSTRUCTOR_ACTIVE.with(|v| v.set(true));
+    let reset = Reset;
+    let result = run();
+    drop(reset);
+    CONSTRUCTOR_LOG.with(|v| {
+        let recorded = v.borrow();
+        assert!(
+            !CONSTRUCTOR_FAULT.with(Cell::get)
+                && CONSTRUCTOR_DOMAIN.with(Cell::get) == 0
+                && !recorded.constructor.overflow
+                && !recorded.sdk_original_p.overflow
+                && !recorded.fixed_arrow_handler.overflow,
+            "source allocation attribution overflow/reentrance/unbalanced scope; proof unavailable"
+        );
+        inspect(&result, &recorded);
+    });
+    result
 }

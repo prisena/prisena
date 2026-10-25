@@ -1,5 +1,13 @@
 # Delta direct-constructor C candidate — 2026-10-25
 
+The follow-on [finite source ledger](delta-direct-constructor-c-source-ledger-20261025.md)
+now names six additional independent request families (configuration sets,
+physical/default visitor scratch, canonical field vectors, validation MapType
+owners and encoded path Scalar history), wires their payment into the same original caller, and adds
+direct C/SDK/fixed-handler allocation regions plus genuine special data paths.
+Its current source/qualification results are separate from every historical
+result below; no old result is retagged or upgraded to complete P/W/Rows.
+
 This test-support slice derives an original-input quote and exercises its prior
 payment and owner lifetimes. It does not qualify complete C, production P/W or
 rows. Ten affected application gates pass at7f8f349e; the final fixed-head
