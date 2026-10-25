@@ -159,6 +159,65 @@ fn contains_exact(trace: &Trace, bytes: usize, align: usize) -> bool {
     trace.count_layout(bytes, align) > 0
 }
 
+// Same selected public BaselineMetrics constructor used by DeltaScanStream,
+// isolated from child executor allocations. Caller-paid observer/setup is
+// outside each capture; this validates the source formula, never derives it
+// by subtracting an opaque executor total.
+fn check_execution_metric_requests(exec: &deltalake_core::delta_datafusion::DeltaScanExec) {
+    use datafusion::physical_plan::metrics::{
+        BaselineMetrics, ExecutionPlanMetricsSet, Metric, MetricBuilder,
+    };
+    let metrics = ExecutionPlanMetricsSet::new();
+    let _gauge = MetricBuilder::new(&metrics).global_gauge("count_files_scanned");
+    for ordinal in 1..=16 {
+        let (parts, calls) =
+            allocation_probe::calls(|| exec.native_execution_parts(ordinal).unwrap());
+        assert_eq!(calls, 0, "prior source quote cannot build work");
+        assert_eq!(
+            parts.stream_box,
+            native_layout::core_controls().unwrap().exec_stream_box
+        );
+        assert_eq!(parts.file_id_string, "__delta_rs_file_id__".len());
+        assert_eq!(
+            parts.total,
+            parts.stream_box
+                + parts.file_id_string
+                + parts.metric_records
+                + parts.metric_slots
+                + parts.schema_factories
+        );
+        allocation_probe::begin_trace();
+        let baseline = BaselineMetrics::new(&metrics, ordinal - 1);
+        let trace = allocation_probe::end_trace();
+        assert_eq!(
+            trace.count_layout(
+                native_layout::arc_bytes::<Metric>().unwrap(),
+                align_of::<Metric>()
+            ),
+            6,
+            "six actual Delta baseline Metric owners: {trace:?}"
+        );
+        let bytes: usize = trace.requests[..trace.count]
+            .iter()
+            .map(|request| request.size)
+            .sum();
+        assert!(
+            bytes <= parts.metric_records + parts.metric_slots,
+            "isolated source family exceeded its prior quote: {trace:?}; {parts:?}"
+        );
+        assert_eq!(metrics.clone_inner().iter().count(), 1 + ordinal * 6);
+        drop(baseline);
+    }
+    assert_eq!(
+        exec.native_execution_parts(0),
+        Err(NativeLayoutError::Profile)
+    );
+    assert_eq!(
+        exec.native_execution_parts(usize::MAX),
+        Err(NativeLayoutError::Arithmetic)
+    );
+}
+
 type MetadataItem = deltalake_core::DeltaResult<delta_kernel::scan::ScanMetadata>;
 type DvItem = deltalake_core::DeltaResult<(Url, Option<Vec<bool>>, Option<u64>, i64)>;
 type RefusalStream = futures::stream::Once<futures::future::Ready<MetadataItem>>;
@@ -372,6 +431,12 @@ async fn genuine_zero_or_one_seed_replay_constructs_two_channels_one_rc_and_send
             .take()
             .expect("actual producer trace");
         let c = native_layout::core_controls()?;
+        if !empty {
+            check_execution_metric_requests(
+                plan.downcast_ref::<deltalake_core::delta_datafusion::DeltaScanExec>()
+                    .expect("real nonempty official DeltaScanExec"),
+            );
+        }
         assert_eq!(
             producer.count, 2,
             "only actual Rc and erased seed adapter precede evaluation_handler; {producer:?}"

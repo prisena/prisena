@@ -64,6 +64,30 @@ this getter or native row admission. Final-head review/publication remain pendin
 
 ## Direct constructor candidate — scoped verification
 
+The row-funding work also separates a strict native Expression16 metadata
+component path from the older `kernel_components` alignment<=8 path. It uses
+the same complete source field/variant inventory and adds independent cap4
+borrowed-path vectors for StateInfo's per-field MakePhysical calls. The global
+Scalar<=8 predicate and legacy component behavior remain unchanged. These are
+metadata parts only: native context/first errors, ordinary planning/execution,
+source controls, all aliases and final drain/fence still need their own payment
+and actual combined-cohort qualification before any production row activation.
+
+The next [source qualification ledger](../../docs/research/delta-direct-constructor-c-source-ledger-20261025.md)
+connects the complete finite call tree to the original payment and independent
+request families, including configuration membership, physical/default visitor
+scratch and encoded Scalar path history. Minimal observation marks actual SDK-P
+work and only the real source-free handler LazyLock access; input-dependent
+create_many stays C. It does not subtract SDK totals or grant qualification from
+observations. The finite follow-on executes eight constructor cases plus four
+fresh children at f83a3bd8; the 1,585-test workspace and scoped/full strict checks
+pass on their recorded sources. At91547333 independent default43/checked89,
+both strict modes and format gates pass, including original typed error/P
+preservation through selected-file admission. Earlier compile, stack, path and
+metadata-site failures remain in the ledger at their actual sources. Broader
+application/combined-cohort integration remains required; all historical scoped
+results and the false global Scalar guard below remain.
+
 The [direct-constructor record](../../docs/research/delta-direct-constructor-c-candidate-proof-20261025.md)
 separates source arithmetic from backend qualification. Native test-support
 borrows the original covered V0/one-Add input under a legacy/empty-config profile,
@@ -385,3 +409,28 @@ Application dependency/MSRV policy, actual Preview/Query resource binding,
 production finite budgets, fixed-cache bootstrap policy and confined/native row
 acceptance remain gates. Current Delta remains metadata-only; Iceberg and
 remaining P4–P8 work are required.
+
+The row-source implementation additionally prepays the actual official
+`batch_project` prefix through an optional process-only
+`DeltaBatchProjectionPayment`. A checked context binds it to its real input and
+original execution owner, and completion covers newly derived Arrow buffers or
+the original first failure. Legacy absent/default-None context behavior is
+unchanged and gains no funding authority. Native field-only projection receipts,
+capacity/source proof and actual cohort tests remain separate qualification;
+see the [composition record](../../docs/research/delta-row-source-composition-20261025.md).
+
+The same native metadata route separately handles DF55.1 EquivalenceClass's
+inline ScalarValue/alignment16 IndexMap Bucket family with complete hash/key/
+value Layout and source growth capacities. The older alignment<=8 IndexMap and
+global public predicates are unchanged. This pure narrow family needs its own
+actual cohort/Layout witness; success does not qualify a complete P/W caller.
+
+
+The same composition checkpoint adds a current-NoSubscriber test-support
+constructor branch without changing the legacy historical diagnostics predicate.
+The source guide's existing constructor/first-error/bootstrap obligations still
+apply. Native code uses selected tracing-core's fail-closed get_current and the
+new pure filters-off getter; a foreign/reentrant/unavailable dispatch refuses.
+Its original Session/Job/P/C path, source identity and all payment terms remain
+mandatory. The two-Job same-process regression is source-only pending actual
+execution. It is no full P/W, allocator, native smoke or production row grant.

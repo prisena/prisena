@@ -2346,3 +2346,72 @@ or mark this goal complete while a required native gate remains outstanding.
   scan-constructor P, full source/artifact/cohort/Required/drain/native gates and
   ordinary factory activation remain unfinished. This finite implemented family
   does not narrow the complete local read-only inspection/Preview/SQL goal.
+
+
+### P4 prerequisite — finite direct constructor C qualification
+
+- On #733 source `421c69ff`, the original held-input C caller receives a complete
+  finite source ledger and separate terms for both partition-reference sets,
+  physical/default visitor scratch, canonical StructData field vectors, validation
+  MapType owners and the independent percent-encoded Scalar String request history. Typed Metadata/Add
+  text and explicit recipe URL storage have separate source dimensions.
+- Existing genuine maximum q/q-minus-one Jobs now directly observe constructor C,
+  SDK original P and the real fixed Arrow-handler first access. The source-free
+  region ends before user-dependent create_many; no total<=q or SDK subtraction
+  supplies the source proof. The combined real data filename checks raw Delta
+  log encoding, leaf/typed Add decoding and genuine seed re-encoding. Actual
+  Required-prefix probes preserve the original typed error/C through last alias
+  Drop and real Job cleanup, with no source gate or retry bypass.
+- At `f83a3bd8`, the eight direct-constructor cases and four fresh children
+  pass with default stacks, as do 1,585 workspace tests (24 existing ignored)
+  and selected strict. `7bd072fd` passes full workspace strict after rustdoc
+  and test-module placement fixes. Independent fixed-source reviews find no
+  mechanism defect; results retain their actual heads.
+- The independent checked harness first exposes nondeterministic metadata-site
+  coverage, then a genuine selected-file conversion that erased the original
+  paid error. A real selected-file path preserves every old typed/P/last-alias
+  assertion and all three consumer sites. At `91547333`, the existing owning
+  carrier fixes that conversion with no new Layout/limit; default43/checked89,
+  both strict modes and both format gates pass. Original RED logs/executables
+  remain preserved. Full application/combined-cohort gates are separate.
+- Full Query P/W, nine logical Required families, global Scalar refusal,
+  production None/metadata-only and Rows remain separate.
+  [Call tree, capacities and first-error ledger](research/delta-direct-constructor-c-source-ledger-20261025.md).
+
+### P4 implementation checkpoint — original-P/C/W checked whole-file source
+
+- The test-support source composes the same strict Delta Session/held Add,
+  submitted Job/Task, constructor C and original P-backed SDK reads with an
+  official DeltaReadContext/custom FileSource/SDK Fn4 producer. Framing/footer
+  and column reads retain original P/Metadata and W/Data roles. Individual
+  Arrow buffers and synthetic file-id keep the original physical lease; COUNT
+  still reads a real row carrier.
+- New source tests cover ordinary Preview/SQL with original Task, producer
+  join/final Required, alias last Drop, account-zero and FD lifetime. These
+  tests have not run at this checkpoint. Input-bound source/control parts
+  replace the old 128-MiB constructor-side allowance in this join; separate
+  finite planning/execution fixture grants remain explicitly unqualified.
+- The [composition record](research/delta-row-source-composition-20261025.md)
+  owns the call tree, fixture grants and remaining complete P/W/correctness
+  matrix. This does not close the nine logical Required gates, enable a
+  production profile/Rows, or shrink approved DV/mapping/checkpoint/partition/
+  evolution scope.
+
+- Follow-on source prepays the official Delta batch projection from its real
+  source token's original W and attaches the same receipt to generated buffers,
+  including partition-only outputs. Four string/NULL/empty/literal-null cases
+  are added as unexecuted test source. The first two admitted-Host attempts
+  remain 1/3 RED before callback (compiled-manifest filtering, then an invalid
+  underscore Function ID); the record preserves both and the narrow repairs.
+  No production EngineExecution/Rows or complete-budget claim follows.
+
+
+The next additive test-support source uses current concrete NoSubscriber plus
+tracing/log OFF for the same original constructor, preserving the legacy ever-
+flag refusal. It adds fail-closed foreign/reentrant controls and two actual
+Delta Jobs on one Host/File Session, and corrects derived String payload growth
+to use the original partition UTF-8 extent. These are unexecuted follow-on
+sources, not inherited constructor/native qualification. Controlled resolution
+of the existing tracing-core direct test-support edge and the applicable actual
+checks remain required. Production profiles/capabilities and complete P/W/Rows
+status are unchanged.

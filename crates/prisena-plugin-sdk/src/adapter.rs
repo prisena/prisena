@@ -62,6 +62,7 @@ pub struct OrdinaryQueryJob<'q> {
     session_id: &'q str,
     account: &'q prisena_format_worker_runtime::QueryMemoryAccount,
     task: &'q Arc<datafusion::execution::TaskContext>,
+    task_session_id_bytes: usize,
     context: &'q JobExecutionContext,
 }
 impl<'q> OrdinaryQueryJob<'q> {
@@ -71,6 +72,7 @@ impl<'q> OrdinaryQueryJob<'q> {
         job: &'q AdapterJob,
         context: &'q JobExecutionContext,
         task: &'q Arc<datafusion::execution::TaskContext>,
+        state: &datafusion::execution::context::SessionState,
     ) -> Result<Self, AdapterFailure> {
         let account = job
             .query_memory
@@ -78,6 +80,11 @@ impl<'q> OrdinaryQueryJob<'q> {
             .filter(|account| job.local_execution.is_none() && account.belongs_to(&job.job_id))
             .ok_or_else(|| AdapterFailure::new("queryAccountInvalid", "binding"))?;
         context.check_cancelled()?;
+        if !Arc::ptr_eq(state.runtime_env(), &task.runtime_env())
+            || !Arc::ptr_eq(state.config_options(), task.session_config().options())
+        {
+            return Err(AdapterFailure::new("queryAccountInvalid", "binding"));
+        }
         Ok(Self {
             job_id: &job.job_id,
             worker_group_id: &job.worker_group_id,
@@ -93,6 +100,7 @@ impl<'q> OrdinaryQueryJob<'q> {
                 .ok_or_else(|| AdapterFailure::new("missingSession", "query"))?,
             account,
             task,
+            task_session_id_bytes: state.session_id().len(),
             context,
         })
     }
@@ -132,6 +140,13 @@ impl<'q> OrdinaryQueryJob<'q> {
     /// The original Query target Session that native binding must match.
     pub fn session_id(&self) -> &str {
         self.session_id
+    }
+    /// Exact UTF-8 length borrowed from the same prepared SessionState at the
+    /// actual Task construction/binding point. This supplies no source, pool
+    /// or Session authority and allocates no String. A source copying that
+    /// immutable Task identifier prepays this size and verifies its copy.
+    pub fn task_session_id_bytes(&self) -> usize {
+        self.task_session_id_bytes
     }
     /// Borrow the original scheduler account without creating or cloning it.
     pub fn account(&self) -> &prisena_format_worker_runtime::QueryMemoryAccount {

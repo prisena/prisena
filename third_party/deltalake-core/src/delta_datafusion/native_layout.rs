@@ -531,6 +531,34 @@ fn seed_control_bytes() -> R<usize> {
     ])
 }
 
+/// Format-owned requests in one actual Delta stream-construction prefix.
+/// This excludes the child DataFusion executor and every decoded row buffer.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct NativeExecutionParts {
+    /// Actual DeltaScanStream Box payload.
+    pub stream_box: usize,
+    /// Clone of this plan's actual synthetic file-ID String.
+    pub file_id_string: usize,
+    /// Six Metric Arcs, four Count/Time Arcs and two Timestamp Arcs.
+    pub metric_records: usize,
+    /// Source-derived shared metric Vec request-history upper.
+    pub metric_slots: usize,
+    /// Default then Delta-specific schema-adapter factory Arc requests.
+    pub schema_factories: usize,
+    /// Checked sum of the independent requests above.
+    pub total: usize,
+}
+
+/// Initial pointer backing requested by the fresh format metric registry.
+/// Its Metric/Gauge controls are separately included in metadata components.
+pub fn native_metadata_metric_slots_bytes() -> R<usize> {
+    datafusion_layout::initial_metric_slots()
+}
+
+pub(crate) fn native_execution_metric_parts(ordinal: usize) -> R<[usize; 2]> {
+    datafusion_layout::execution_metrics(ordinal)
+}
+
 /// Actual core-owned control Layouts. Dynamic Vec/Map/string storage remains
 /// separately dimensioned; fields embedded in these objects are not heap
 /// allocations of their own. Foreign kernel erasure uses a separate upper.
@@ -635,6 +663,7 @@ impl ReconciledInputLayout {
     /// iterator Box, StateInfo Arc, transform Vec/Arc, evaluators, metrics,
     /// schema clones, expressions, maps, strings, per-row metadata, dedup.
     /// This does not include Arrow evaluation, core/native or channel costs.
+    /// Legacy alignment<=8 kernel request families; this is not a total caller bill.
     pub fn kernel_components(self) -> R<[usize; 12]> {
         self.validate()?;
         let c = foreign::components(&self)?;
@@ -655,6 +684,48 @@ impl ReconciledInputLayout {
     }
 }
 
+/// Sealed NoDV/NoStats metadata source parts on the actual native align16
+/// cohort. These parts still exclude native context/engine, physical planning,
+/// source/producer controls, first errors and the caller's full P/W bill.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct NativeMetadataKernelParts {
+    /// The twelve source-owned kernel families, in the legacy documented order.
+    pub kernel: [usize; 12],
+    /// StateInfo independently calls StructField::make_physical for each
+    /// ordinary flat field. Each fresh MakePhysical pushes one &str path into
+    /// its own cap4 Vec. It does not enter a root Struct, so sibling stack stays
+    /// empty. Existing schema/string envelopes do not pay this request family.
+    pub physical_field_paths: usize,
+    /// The later ScanFile visitor's independent raw partition map and its
+    /// original UTF-8 key/value copies; not borrowed from DF stats or C.
+    pub scan_file_partition_map: usize,
+}
+impl ReconciledInputLayout {
+    /// Sealed native Expr/Scalar-align16 metadata families and independent
+    /// StateInfo paths; grants no complete planning/execution or row authority.
+    pub fn native_metadata_kernel_components(self) -> R<NativeMetadataKernelParts> {
+        let c = foreign::native_components(&self)?;
+        Ok(NativeMetadataKernelParts {
+            kernel: [
+                c.kernel_scan_arc,
+                c.opaque_iterator_box,
+                c.state_info_arc,
+                c.transform_spec_arc_and_vec,
+                c.evaluator_arcs,
+                c.metrics_arc,
+                c.schema_payload,
+                c.expression_payload,
+                c.map_payload,
+                c.string_payload,
+                c.row_metadata_payload,
+                c.dedup_table,
+            ],
+            physical_field_paths: mul(self.fields, array::<&str>(4)?)?,
+            scan_file_partition_map: foreign::scan_file_partition_map(&self)?,
+        })
+    }
+}
+
 impl ReconciledInputLayout {
     /// Concrete DF55.1 components in this order: per-scan control/dynamic,
     /// per-execution control/dynamic, one metrics set, one metric record/value.
@@ -663,6 +734,20 @@ impl ReconciledInputLayout {
     pub fn datafusion_components(self) -> R<[usize; 6]> {
         self.validate()?;
         let c = datafusion_layout::components(&self, &core_controls()?)?;
+        Ok([
+            c.scan_controls,
+            c.scan_dynamic,
+            c.execution_controls,
+            c.execution_dynamic,
+            c.metric_set,
+            c.metric_record,
+        ])
+    }
+    /// Native DF ScalarValue/EquivalenceClass-align16 projection components.
+    /// This narrow one-Add recipe grants no complete caller or row authority.
+    pub fn native_metadata_datafusion_components(self) -> R<[usize; 6]> {
+        self.validate()?;
+        let c = datafusion_layout::native_components(&self, &core_controls()?)?;
         Ok([
             c.scan_controls,
             c.scan_dynamic,
@@ -964,8 +1049,12 @@ impl ReconciledInputLayout {
                     arc_bytes::<arrow::datatypes::Schema>()?,
                     size_of::<delta_kernel::engine::arrow_data::ArrowEngineData>(),
                     // Scalar.to_array uses make_builder(String, run_rows). Initial
-                    // byte capacity is1024, growing old+new <=2048+256*rows;
-                    // offset capacity rows+1, bitmap <=64+rows. Each finished
+                    // byte Vec capacity starts1024. RawVec amortized growth
+                    // takes max(old*2, required); its request history sums to
+                    // <=2048+4*value_bytes*run_rows (no per-value64B rounding).
+                    // The one nullable partition's actual UTF-8 bytes come from
+                    // this original input; no fixed per-row string bound exists.
+                    // Offset capacity rows+1, bitmap <=64+rows. Each finished
                     // buffer owns its actual Arrow control; reset offsets use4i32.
                     size_of::<StringBuilder>(),
                     arc_bytes::<StringArray>()?,
@@ -977,7 +1066,7 @@ impl ReconciledInputLayout {
                     16,
                 ])?,
             )?;
-            variable = 256 + 4 + 1;
+            variable = add(mul(4, self.partition_value_bytes)?, 4 + 1)?;
         }
         Ok([fixed, variable])
     }
@@ -1155,12 +1244,124 @@ pub fn direct_constructor_diagnostics_off() -> bool {
             == tracing::level_filters::LevelFilter::OFF
         && tracing::log::max_level() == tracing::log::LevelFilter::Off
 }
+/// Current selected tracing/log filters only. This does not inspect a dispatcher
+/// or certify a constructor caller; native code must separately prove its actual
+/// NoSubscriber and stable no-setter call tree. The legacy ever-flag gate above
+/// intentionally retains its stronger historical refusal.
+pub fn direct_constructor_trace_filters_off() -> bool {
+    tracing::level_filters::LevelFilter::current() == tracing::level_filters::LevelFilter::OFF
+        && tracing::log::max_level() == tracing::log::LevelFilter::Off
+}
+fn array<T>(n: usize) -> R<usize> {
+    Layout::array::<T>(n)
+        .map(|layout| layout.size())
+        .map_err(|_| NativeLayoutError::Arithmetic)
+}
+
+/// Named requests in the original finite flat-schema constructor call tree.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct DirectConstructorScratch {
+    /// TC::try_new_inner HashSet<&str> plus validate_partition_columns HashSet<&String>.
+    pub partition_sets: usize,
+    /// MakePhysical's borrowed path/root sibling stack and transformed field carriers.
+    pub physical_rewrite: usize,
+    /// ColumnDefaultCollector path Vec plus every flat field-name clone, even with no defaults.
+    pub column_defaults: usize,
+    /// StructData fields: outer six, constants five, and validation's cloned five.
+    pub canonical_fields: usize,
+}
+
+fn direct_constructor_scratch(input: ReconciledInputLayout) -> R<DirectConstructorScratch> {
+    if !(1..=16).contains(&input.fields)
+        || input.partition_columns > 1
+        || input.field_name_bytes
+            > input
+                .fields
+                .checked_mul(64)
+                .ok_or(NativeLayoutError::Arithmetic)?
+    {
+        return Err(NativeLayoutError::Profile);
+    }
+    // These fixed source-owned structures are not user dimensions. Refuse a
+    // changed canonical schema before using its literal row/constant lengths.
+    let canonical = delta_kernel::scan::scan_row_schema();
+    let expected = [
+        "path",
+        "size",
+        "modificationTime",
+        "stats",
+        "deletionVector",
+        "fileConstantValues",
+    ];
+    if !canonical
+        .fields()
+        .map(|field| field.name().as_str())
+        .eq(expected)
+    {
+        return Err(NativeLayoutError::Platform);
+    }
+    for name in ["deletionVector", "fileConstantValues"] {
+        let Some(field) = canonical.field(name) else {
+            return Err(NativeLayoutError::Platform);
+        };
+        let DataType::Struct(fields) = field.data_type() else {
+            return Err(NativeLayoutError::Platform);
+        };
+        if fields.fields().len() != 5 {
+            return Err(NativeLayoutError::Platform);
+        }
+    }
+    Ok(DirectConstructorScratch {
+        // p is zero or one: collect/insert allocates either no table or exactly
+        // the selected hashbrown first table. Distinct ref strides (16 vs 8).
+        partition_sets: add(
+            h::<&str>(input.partition_columns)?,
+            h::<&String>(input.partition_columns)?,
+        )?,
+        // MakePhysical always enters the root and each primitive field, even
+        // with column mapping None. Both empty Vecs first grow to cap4 and never
+        // exceed depth1. map_owned_children_or_else first collects Cow<Field>s;
+        // its owned Vec may reuse/shrink that allocation, but both typed bodies
+        // are explicitly prepaid without assuming an in-place specialization.
+        physical_rewrite: sum([
+            array::<&str>(4)?,
+            array::<std::collections::HashMap<&str, &str>>(4)?,
+            array::<std::borrow::Cow<'_, StructField>>(input.fields)?,
+            array::<StructField>(input.fields)?,
+        ])?,
+        // No CURRENT_DEFAULT is admitted, so defaults stays Vec::new(). path
+        // nevertheless pushes/clones every name and retains its first cap4.
+        column_defaults: add(array::<String>(4)?, input.field_name_bytes)?,
+        // StructData::try_new stores real Vec<StructField>s, not IndexMaps.
+        // Scalar::Struct::data_type clones constants fields during validation.
+        // Their nested type/string owners remain in canonical_scalars; these
+        // three independent Vec bodies have their own requested Layout terms.
+        canonical_fields: sum([
+            array::<StructField>(6)?,
+            array::<StructField>(5)?,
+            array::<StructField>(5)?,
+        ])?,
+    })
+}
+
 /// The direct legacy constructor additions, under the private caller's original
 /// one V0 commit, one Add, flat5/empty-field-metadata/empty-configuration profile.
 /// These are candidate source parts: actual allocator/target qualification is
 /// independent and must precede use outside the test-support fixture.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DirectConstructorAdditions {
+    /// Independent percent-encoded path Scalar String, including Display growth.
+    pub encoded_path_scalar: usize,
+    /// Two separate TC partition-name membership/validation reference sets.
+    pub configuration_partition_sets: usize,
+    /// MakePhysical borrowed path/sibling stacks and transformed field carriers.
+    pub physical_rewrite_scratch: usize,
+    /// Empty-defaults walk path Vec and all field-name clones.
+    pub column_default_walk: usize,
+    /// Outer/constants/validation StructData field Vec bodies.
+    pub canonical_field_vectors: usize,
+    /// Canonical validation MapType Box/name clones beyond the four old envelopes.
+    pub canonical_validation_types: usize,
     /// Independent fileConstantValues Vec<Scalar>: cap4 and cap8 requested bodies.
     pub constants_scalar_vector: usize,
     /// create_many separately collects all six borrowed canonical StructFields.
@@ -1218,6 +1419,7 @@ impl ReconciledInputLayout {
         {
             return Err(NativeLayoutError::Platform);
         }
+        let scratch = direct_constructor_scratch(self)?;
         let scalar_layouts = direct_constructor_scalar_layouts(self.map_entries)?;
         // reconciled::scan_value collects five Result<Scalar>s. GenericShunt
         // exposes lower hint0; selected Vec grows4->8 at the fifth value.
@@ -1326,6 +1528,26 @@ impl ReconciledInputLayout {
         ])?;
         let next = crate::delta_datafusion::table_provider::next::native_control_layouts();
         Ok(DirectConstructorAdditions {
+            // scan_value(path) calls PercentEncode::to_string. Its String
+            // grows independently while Arrow's later data Vec also exists.
+            // Every original UTF-8 byte expands by at most3; count this full
+            // selected String request history, not the Arrow payload budget.
+            encoded_path_scalar: vec_peak::<u8>(0, mul(3, self.path_bytes)?)?,
+            configuration_partition_sets: scratch.partition_sets,
+            physical_rewrite_scratch: scratch.physical_rewrite,
+            column_default_walk: scratch.column_defaults,
+            canonical_field_vectors: scratch.canonical_fields,
+            // Four old canonical deep-clone envelopes contain eight MapType
+            // Boxes/name Strings. Successful tags=None creates nine Boxes:
+            // row fields2, constants fields2, tags Null1, nested validation2,
+            // outer constants validation2. Inline MapData adds one map name;
+            // tags=Some instead has eight Boxes and two inline map names.
+            // Thus every success needs at most one extra Box and two fixed
+            // "map" name Strings. Do not spend unused IndexMap carrier bytes.
+            canonical_validation_types: add(
+                size_of::<delta_kernel::schema::MapType>(),
+                mul(2, "map".len())?,
+            )?,
             constants_scalar_vector,
             seed_field_references,
             nested_array_references,

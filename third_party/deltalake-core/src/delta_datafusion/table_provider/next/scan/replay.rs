@@ -558,7 +558,8 @@ fn apply_file_selection(
         if *select {
             let view = LogicalFileView::new(batch.clone(), idx);
             let file_url = parse_path(table_root, view.path_raw())?;
-            admit_data_file(read_context, &file_url, view.size())?;
+            admit_data_file(read_context, &file_url, view.size())
+                .map_err(|error| metadata_failure(read_context, error, "scan-files-selection"))?;
             *select = file_selection.contains(file_url.as_str());
         }
     }

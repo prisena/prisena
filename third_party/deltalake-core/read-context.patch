@@ -1,6 +1,6 @@
 --- a/src/delta_datafusion/mod.rs
 +++ b/src/delta_datafusion/mod.rs
-@@ -99,7 +99,13 @@
+@@ -99,7 +99,14 @@
  mod session;
  pub use session::SessionFallbackPolicy;
  pub(crate) use session::{SessionResolveContext, resolve_session_state};
@@ -9,14 +9,15 @@
 +mod read_context;
  mod table_provider;
 +pub use read_context::{
-+    DeltaFileSource, DeltaFileSourceRequest, DeltaMetadataActivity, DeltaReadContext,
++    DeltaBatchProjectionPayment, DeltaFileSource, DeltaFileSourceRequest, DeltaMetadataActivity,
++    DeltaReadContext,
 +};
  pub(crate) mod utils;
  
  impl From<DeltaTableError> for DataFusionError {
 --- a/src/delta_datafusion/native_layout.rs
 +++ b/src/delta_datafusion/native_layout.rs
-@@ -0,0 +1,1344 @@
+@@ -0,0 +1,1566 @@
 +//! Pure requested-Layout components for the closed native reconciled profile.
 +//! No pool, constructor, registry, I/O or user-derived global cache lives here.
 +//! Component arithmetic does not itself grant source/provider/row authority.
@@ -550,6 +551,34 @@
 +    ])
 +}
 +
++/// Format-owned requests in one actual Delta stream-construction prefix.
++/// This excludes the child DataFusion executor and every decoded row buffer.
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub struct NativeExecutionParts {
++    /// Actual DeltaScanStream Box payload.
++    pub stream_box: usize,
++    /// Clone of this plan's actual synthetic file-ID String.
++    pub file_id_string: usize,
++    /// Six Metric Arcs, four Count/Time Arcs and two Timestamp Arcs.
++    pub metric_records: usize,
++    /// Source-derived shared metric Vec request-history upper.
++    pub metric_slots: usize,
++    /// Default then Delta-specific schema-adapter factory Arc requests.
++    pub schema_factories: usize,
++    /// Checked sum of the independent requests above.
++    pub total: usize,
++}
++
++/// Initial pointer backing requested by the fresh format metric registry.
++/// Its Metric/Gauge controls are separately included in metadata components.
++pub fn native_metadata_metric_slots_bytes() -> R<usize> {
++    datafusion_layout::initial_metric_slots()
++}
++
++pub(crate) fn native_execution_metric_parts(ordinal: usize) -> R<[usize; 2]> {
++    datafusion_layout::execution_metrics(ordinal)
++}
++
 +/// Actual core-owned control Layouts. Dynamic Vec/Map/string storage remains
 +/// separately dimensioned; fields embedded in these objects are not heap
 +/// allocations of their own. Foreign kernel erasure uses a separate upper.
@@ -654,6 +683,7 @@
 +    /// iterator Box, StateInfo Arc, transform Vec/Arc, evaluators, metrics,
 +    /// schema clones, expressions, maps, strings, per-row metadata, dedup.
 +    /// This does not include Arrow evaluation, core/native or channel costs.
++    /// Legacy alignment<=8 kernel request families; this is not a total caller bill.
 +    pub fn kernel_components(self) -> R<[usize; 12]> {
 +        self.validate()?;
 +        let c = foreign::components(&self)?;
@@ -674,6 +704,48 @@
 +    }
 +}
 +
++/// Sealed NoDV/NoStats metadata source parts on the actual native align16
++/// cohort. These parts still exclude native context/engine, physical planning,
++/// source/producer controls, first errors and the caller's full P/W bill.
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub struct NativeMetadataKernelParts {
++    /// The twelve source-owned kernel families, in the legacy documented order.
++    pub kernel: [usize; 12],
++    /// StateInfo independently calls StructField::make_physical for each
++    /// ordinary flat field. Each fresh MakePhysical pushes one &str path into
++    /// its own cap4 Vec. It does not enter a root Struct, so sibling stack stays
++    /// empty. Existing schema/string envelopes do not pay this request family.
++    pub physical_field_paths: usize,
++    /// The later ScanFile visitor's independent raw partition map and its
++    /// original UTF-8 key/value copies; not borrowed from DF stats or C.
++    pub scan_file_partition_map: usize,
++}
++impl ReconciledInputLayout {
++    /// Sealed native Expr/Scalar-align16 metadata families and independent
++    /// StateInfo paths; grants no complete planning/execution or row authority.
++    pub fn native_metadata_kernel_components(self) -> R<NativeMetadataKernelParts> {
++        let c = foreign::native_components(&self)?;
++        Ok(NativeMetadataKernelParts {
++            kernel: [
++                c.kernel_scan_arc,
++                c.opaque_iterator_box,
++                c.state_info_arc,
++                c.transform_spec_arc_and_vec,
++                c.evaluator_arcs,
++                c.metrics_arc,
++                c.schema_payload,
++                c.expression_payload,
++                c.map_payload,
++                c.string_payload,
++                c.row_metadata_payload,
++                c.dedup_table,
++            ],
++            physical_field_paths: mul(self.fields, array::<&str>(4)?)?,
++            scan_file_partition_map: foreign::scan_file_partition_map(&self)?,
++        })
++    }
++}
++
 +impl ReconciledInputLayout {
 +    /// Concrete DF55.1 components in this order: per-scan control/dynamic,
 +    /// per-execution control/dynamic, one metrics set, one metric record/value.
@@ -682,6 +754,20 @@
 +    pub fn datafusion_components(self) -> R<[usize; 6]> {
 +        self.validate()?;
 +        let c = datafusion_layout::components(&self, &core_controls()?)?;
++        Ok([
++            c.scan_controls,
++            c.scan_dynamic,
++            c.execution_controls,
++            c.execution_dynamic,
++            c.metric_set,
++            c.metric_record,
++        ])
++    }
++    /// Native DF ScalarValue/EquivalenceClass-align16 projection components.
++    /// This narrow one-Add recipe grants no complete caller or row authority.
++    pub fn native_metadata_datafusion_components(self) -> R<[usize; 6]> {
++        self.validate()?;
++        let c = datafusion_layout::native_components(&self, &core_controls()?)?;
 +        Ok([
 +            c.scan_controls,
 +            c.scan_dynamic,
@@ -983,8 +1069,12 @@
 +                    arc_bytes::<arrow::datatypes::Schema>()?,
 +                    size_of::<delta_kernel::engine::arrow_data::ArrowEngineData>(),
 +                    // Scalar.to_array uses make_builder(String, run_rows). Initial
-+                    // byte capacity is1024, growing old+new <=2048+256*rows;
-+                    // offset capacity rows+1, bitmap <=64+rows. Each finished
++                    // byte Vec capacity starts1024. RawVec amortized growth
++                    // takes max(old*2, required); its request history sums to
++                    // <=2048+4*value_bytes*run_rows (no per-value64B rounding).
++                    // The one nullable partition's actual UTF-8 bytes come from
++                    // this original input; no fixed per-row string bound exists.
++                    // Offset capacity rows+1, bitmap <=64+rows. Each finished
 +                    // buffer owns its actual Arrow control; reset offsets use4i32.
 +                    size_of::<StringBuilder>(),
 +                    arc_bytes::<StringArray>()?,
@@ -996,7 +1086,7 @@
 +                    16,
 +                ])?,
 +            )?;
-+            variable = 256 + 4 + 1;
++            variable = add(mul(4, self.partition_value_bytes)?, 4 + 1)?;
 +        }
 +        Ok([fixed, variable])
 +    }
@@ -1174,12 +1264,124 @@
 +            == tracing::level_filters::LevelFilter::OFF
 +        && tracing::log::max_level() == tracing::log::LevelFilter::Off
 +}
++/// Current selected tracing/log filters only. This does not inspect a dispatcher
++/// or certify a constructor caller; native code must separately prove its actual
++/// NoSubscriber and stable no-setter call tree. The legacy ever-flag gate above
++/// intentionally retains its stronger historical refusal.
++pub fn direct_constructor_trace_filters_off() -> bool {
++    tracing::level_filters::LevelFilter::current() == tracing::level_filters::LevelFilter::OFF
++        && tracing::log::max_level() == tracing::log::LevelFilter::Off
++}
++fn array<T>(n: usize) -> R<usize> {
++    Layout::array::<T>(n)
++        .map(|layout| layout.size())
++        .map_err(|_| NativeLayoutError::Arithmetic)
++}
++
++/// Named requests in the original finite flat-schema constructor call tree.
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++struct DirectConstructorScratch {
++    /// TC::try_new_inner HashSet<&str> plus validate_partition_columns HashSet<&String>.
++    pub partition_sets: usize,
++    /// MakePhysical's borrowed path/root sibling stack and transformed field carriers.
++    pub physical_rewrite: usize,
++    /// ColumnDefaultCollector path Vec plus every flat field-name clone, even with no defaults.
++    pub column_defaults: usize,
++    /// StructData fields: outer six, constants five, and validation's cloned five.
++    pub canonical_fields: usize,
++}
++
++fn direct_constructor_scratch(input: ReconciledInputLayout) -> R<DirectConstructorScratch> {
++    if !(1..=16).contains(&input.fields)
++        || input.partition_columns > 1
++        || input.field_name_bytes
++            > input
++                .fields
++                .checked_mul(64)
++                .ok_or(NativeLayoutError::Arithmetic)?
++    {
++        return Err(NativeLayoutError::Profile);
++    }
++    // These fixed source-owned structures are not user dimensions. Refuse a
++    // changed canonical schema before using its literal row/constant lengths.
++    let canonical = delta_kernel::scan::scan_row_schema();
++    let expected = [
++        "path",
++        "size",
++        "modificationTime",
++        "stats",
++        "deletionVector",
++        "fileConstantValues",
++    ];
++    if !canonical
++        .fields()
++        .map(|field| field.name().as_str())
++        .eq(expected)
++    {
++        return Err(NativeLayoutError::Platform);
++    }
++    for name in ["deletionVector", "fileConstantValues"] {
++        let Some(field) = canonical.field(name) else {
++            return Err(NativeLayoutError::Platform);
++        };
++        let DataType::Struct(fields) = field.data_type() else {
++            return Err(NativeLayoutError::Platform);
++        };
++        if fields.fields().len() != 5 {
++            return Err(NativeLayoutError::Platform);
++        }
++    }
++    Ok(DirectConstructorScratch {
++        // p is zero or one: collect/insert allocates either no table or exactly
++        // the selected hashbrown first table. Distinct ref strides (16 vs 8).
++        partition_sets: add(
++            h::<&str>(input.partition_columns)?,
++            h::<&String>(input.partition_columns)?,
++        )?,
++        // MakePhysical always enters the root and each primitive field, even
++        // with column mapping None. Both empty Vecs first grow to cap4 and never
++        // exceed depth1. map_owned_children_or_else first collects Cow<Field>s;
++        // its owned Vec may reuse/shrink that allocation, but both typed bodies
++        // are explicitly prepaid without assuming an in-place specialization.
++        physical_rewrite: sum([
++            array::<&str>(4)?,
++            array::<std::collections::HashMap<&str, &str>>(4)?,
++            array::<std::borrow::Cow<'_, StructField>>(input.fields)?,
++            array::<StructField>(input.fields)?,
++        ])?,
++        // No CURRENT_DEFAULT is admitted, so defaults stays Vec::new(). path
++        // nevertheless pushes/clones every name and retains its first cap4.
++        column_defaults: add(array::<String>(4)?, input.field_name_bytes)?,
++        // StructData::try_new stores real Vec<StructField>s, not IndexMaps.
++        // Scalar::Struct::data_type clones constants fields during validation.
++        // Their nested type/string owners remain in canonical_scalars; these
++        // three independent Vec bodies have their own requested Layout terms.
++        canonical_fields: sum([
++            array::<StructField>(6)?,
++            array::<StructField>(5)?,
++            array::<StructField>(5)?,
++        ])?,
++    })
++}
++
 +/// The direct legacy constructor additions, under the private caller's original
 +/// one V0 commit, one Add, flat5/empty-field-metadata/empty-configuration profile.
 +/// These are candidate source parts: actual allocator/target qualification is
 +/// independent and must precede use outside the test-support fixture.
 +#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 +pub struct DirectConstructorAdditions {
++    /// Independent percent-encoded path Scalar String, including Display growth.
++    pub encoded_path_scalar: usize,
++    /// Two separate TC partition-name membership/validation reference sets.
++    pub configuration_partition_sets: usize,
++    /// MakePhysical borrowed path/sibling stacks and transformed field carriers.
++    pub physical_rewrite_scratch: usize,
++    /// Empty-defaults walk path Vec and all field-name clones.
++    pub column_default_walk: usize,
++    /// Outer/constants/validation StructData field Vec bodies.
++    pub canonical_field_vectors: usize,
++    /// Canonical validation MapType Box/name clones beyond the four old envelopes.
++    pub canonical_validation_types: usize,
 +    /// Independent fileConstantValues Vec<Scalar>: cap4 and cap8 requested bodies.
 +    pub constants_scalar_vector: usize,
 +    /// create_many separately collects all six borrowed canonical StructFields.
@@ -1237,6 +1439,7 @@
 +        {
 +            return Err(NativeLayoutError::Platform);
 +        }
++        let scratch = direct_constructor_scratch(self)?;
 +        let scalar_layouts = direct_constructor_scalar_layouts(self.map_entries)?;
 +        // reconciled::scan_value collects five Result<Scalar>s. GenericShunt
 +        // exposes lower hint0; selected Vec grows4->8 at the fifth value.
@@ -1345,6 +1548,26 @@
 +        ])?;
 +        let next = crate::delta_datafusion::table_provider::next::native_control_layouts();
 +        Ok(DirectConstructorAdditions {
++            // scan_value(path) calls PercentEncode::to_string. Its String
++            // grows independently while Arrow's later data Vec also exists.
++            // Every original UTF-8 byte expands by at most3; count this full
++            // selected String request history, not the Arrow payload budget.
++            encoded_path_scalar: vec_peak::<u8>(0, mul(3, self.path_bytes)?)?,
++            configuration_partition_sets: scratch.partition_sets,
++            physical_rewrite_scratch: scratch.physical_rewrite,
++            column_default_walk: scratch.column_defaults,
++            canonical_field_vectors: scratch.canonical_fields,
++            // Four old canonical deep-clone envelopes contain eight MapType
++            // Boxes/name Strings. Successful tags=None creates nine Boxes:
++            // row fields2, constants fields2, tags Null1, nested validation2,
++            // outer constants validation2. Inline MapData adds one map name;
++            // tags=Some instead has eight Boxes and two inline map names.
++            // Thus every success needs at most one extra Box and two fixed
++            // "map" name Strings. Do not spend unused IndexMap carrier bytes.
++            canonical_validation_types: add(
++                size_of::<delta_kernel::schema::MapType>(),
++                mul(2, "map".len())?,
++            )?,
 +            constants_scalar_vector,
 +            seed_field_references,
 +            nested_array_references,
@@ -1363,7 +1586,7 @@
 +}
 --- a/src/delta_datafusion/native_layout_datafusion.rs
 +++ b/src/delta_datafusion/native_layout_datafusion.rs
-@@ -0,0 +1,403 @@
+@@ -0,0 +1,508 @@
 +//! Requested-Layout components of the fixed DF55.1 file/column route.
 +//! This retains official work-stealing/morsel logic. Only unnameable foreign
 +//! controls use complete source-field/variant uppers; public types use Layout.
@@ -1468,6 +1691,35 @@
 +    )
 +}
 +
++// The sole count_files_scanned Gauge is registered into a fresh Vec. The
++// selected Rust Vec<Arc<Metric>>::push minimum is four pointer slots. Its
++// Metric/value controls are the separately priced metadata metric_record.
++pub(super) fn initial_metric_slots() -> R<usize> {
++    Ok(Layout::array::<Arc<Metric>>(4)
++        .map_err(|_| super::NativeLayoutError::Arithmetic)?
++        .size())
++}
++
++// BaselineMetrics::new registers exactly two Timestamp and four Count/Time
++// values, each in its own Metric Arc. Empty labels and enum metric names own
++// no Strings. The ordinal is the checked caller's actual total execute count;
++// any one Delta plan's shared metrics Vec has at most one initial gauge plus
++// six records per such execution, even when rebuilds share that Vec. Pricing
++// its complete geometric request history at each call covers fresh and shared
++// sets without assuming execution order or borrowing another request family.
++pub(super) fn execution_metrics(ordinal: usize) -> R<[usize; 2]> {
++    if ordinal == 0 {
++        return Err(super::NativeLayoutError::Profile);
++    }
++    let records = sum([
++        mul(6, arc_bytes::<Metric>()?)?,
++        mul(4, arc_bytes::<AtomicUsize>()?)?,
++        mul(2, arc_bytes::<parking_lot::Mutex<Option<DateTime<Utc>>>>()?)?,
++    ])?;
++    let slots = vec_peak::<Arc<Metric>>(0, add(1, mul(6, ordinal)?)?)?;
++    Ok([records, slots])
++}
++
 +// Exact source mapping callsites for a <=16 pure-Column native projection:
 +// ProjectionMapping owns an IndexMap<Expr,ProjectionTargets>, then normalize
 +// owns a second mapping; EqGroup creates new_classes plus disjoint IndexSets
@@ -1475,11 +1727,10 @@
 +// enters: DeltaScanExec constructs empty EquivalenceProperties. Consequently
 +// projected_orderings/dependency-map remain empty, constants are absent and
 +// each target belongs to one disjoint class (no bridge allocation expansion).
-+fn projection(fields: usize, names: usize) -> R<usize> {
++fn projection(fields: usize, names: usize, classes: usize) -> R<usize> {
 +    type E = Arc<dyn PhysicalExpr>;
 +    let mapping = index_map::<E, ProjectionTargets>(fields)?;
 +    let targets = mul(fields, vec_peak::<(E, usize)>(0, fields)?)?;
-+    let classes = index_map::<E, EquivalenceClass>(fields)?;
 +    let class_sets = mul(fields, index_map::<E, ()>(fields)?)?;
 +    sum([
 +        arc_bytes::<ProjectionExec>()?,
@@ -1505,6 +1756,83 @@
 +    core: &super::CoreControls,
 +) -> R<Components> {
 +    input.validate()?;
++    components_with_classes(
++        input,
++        core,
++        index_map::<Arc<dyn PhysicalExpr>, EquivalenceClass>(input.fields)?,
++    )
++}
++
++pub(super) fn native_components(
++    input: &ReconciledInputLayout,
++    core: &super::CoreControls,
++) -> R<Components> {
++    input.validate()?;
++    if !cfg!(all(
++        target_os = "macos",
++        target_arch = "aarch64",
++        target_pointer_width = "64"
++    )) || std::mem::align_of::<datafusion::scalar::ScalarValue>() != 16
++        || std::mem::align_of::<EquivalenceClass>() != 16
++        || input.active_adds != 1
++        || input.recipe_members != 1
++    {
++        return Err(super::NativeLayoutError::Platform);
++    }
++    components_with_classes(input, core, native_equivalence_map(input.fields)?)
++}
++
++fn native_equivalence_map(count: usize) -> R<usize> {
++    // IndexMap2.14 IndexMapCore owns HashTable<usize> plus Vec<Bucket<K,V>>.
++    // Bucket has precisely hash:usize, key:E, value:EquivalenceClass. The
++    // latter contains Option<AcrossPartitions::Uniform(Option<ScalarValue>)>,
++    // so Decimal128 keeps alignment16 even when constants are actually None.
++    // Pay the complete field-permutation upper and real alignment, separately
++    // from the older helper's unchanged alignment<=8 source profile.
++    let bucket = foreign_fields([
++        Layout::new::<usize>(),
++        Layout::new::<Arc<dyn PhysicalExpr>>(),
++        Layout::new::<EquivalenceClass>(),
++    ])?;
++    if count == 0 {
++        return Ok(0);
++    }
++    let buckets = if count < 4 {
++        4
++    } else if count < 8 {
++        8
++    } else if count < 15 {
++        16
++    } else {
++        count
++            .checked_mul(8)
++            .and_then(|n| n.checked_div(7))
++            .and_then(usize::checked_next_power_of_two)
++            .ok_or(super::NativeLayoutError::Arithmetic)?
++    };
++    let usable = if buckets < 8 {
++        buckets - 1
++    } else {
++        buckets / 8 * 7
++    };
++    let entries = mul(count.max(usable), bucket.size())?;
++    // As in the existing IndexMap source family, old/new table and entry
++    // storage may overlap on growth. There is no borrowed unrelated margin.
++    mul(
++        2,
++        add(
++            super::hash_bytes(count, size_of::<usize>(), std::mem::align_of::<usize>())?,
++            entries,
++        )?,
++    )
++}
++
++fn components_with_classes(
++    input: &ReconciledInputLayout,
++    core: &super::CoreControls,
++    classes: usize,
++) -> R<Components> {
++    input.validate()?;
 +    let a = input.active_adds;
 +    let f = input.fields;
 +    let width = add(f, 1)?;
@@ -1524,7 +1852,7 @@
 +        mul(3, arc_bytes::<PlanProperties>()?)?,
 +        arc_bytes::<OnceLock<Option<Arc<dyn Any + Send + Sync>>>>()?,
 +        mul(a, arc_bytes::<Statistics>()?)?,
-+        projection(f, input.field_name_bytes)?,
++        projection(f, input.field_name_bytes, classes)?,
 +    ])?;
 +    let replay_map = growing_hash::<(
 +        url::Url,
@@ -1769,7 +2097,7 @@
 +}
 --- a/src/delta_datafusion/native_layout_foreign.rs
 +++ b/src/delta_datafusion/native_layout_foreign.rs
-@@ -0,0 +1,436 @@
+@@ -0,0 +1,497 @@
 +//! Foreign requested-Layout components for the exact same-Version seed route.
 +//!
 +//! This is arithmetic, not a constructor, reader, semantic replay implementation,
@@ -2095,10 +2423,9 @@
 +    foreign_fields([Layout::new::<String>(), node])
 +}
 +
-+pub(super) fn components(input: &ReconciledInputLayout) -> R<ForeignComponents> {
++fn read_profile(input: &ReconciledInputLayout) -> R<()> {
 +    input.validate()?;
-+    if align_of::<Expression>() > 8
-+        || align_of::<ColumnName>() > 8
++    if align_of::<ColumnName>() > 8
 +        || input.partition_columns > 1
 +        || input.field_name_bytes > mul(input.fields, 64)?
 +        || input.partition_entries > input.active_adds
@@ -2107,6 +2434,68 @@
 +    {
 +        return Err(NativeLayoutError::Profile);
 +    }
++    Ok(())
++}
++pub(super) fn components(input: &ReconciledInputLayout) -> R<ForeignComponents> {
++    read_profile(input)?;
++    // Preserve the old public component's narrower alignment gate.
++    if align_of::<Expression>() > 8 {
++        return Err(NativeLayoutError::Profile);
++    }
++    source_components(input)
++}
++// Native metadata values are counted from the admitted original UTF-8 bodies,
++// independently of field/partition-name bounds. The legacy64B value profile
++// above remains unchanged. Raw-map materialization and parsed String Scalar
++// already use2*(key_bytes+value_bytes) in source_components; neither assumes
++// value64. The later ScanFile visitor owns its separate raw map below.
++fn native_read_profile(input: &ReconciledInputLayout) -> R<()> {
++    input.validate()?;
++    if align_of::<ColumnName>() > 8
++        || input.partition_columns > 1
++        || input.field_name_bytes > mul(input.fields, 64)?
++        || input.partition_entries != input.partition_columns
++        || input.partition_key_bytes > mul(input.partition_entries, 64)?
++        || input.partition_value_bytes > input.source_string_bytes
++    {
++        return Err(NativeLayoutError::Profile);
++    }
++    Ok(())
++}
++// scan/state.rs:213 -> MapItem::materialize (engine_data.rs:205--213)
++// creates another HashMap/key/value copy after transform parsing. It is not
++// a row transform or the DF partition-statistics scalar family.
++pub(super) fn scan_file_partition_map(input: &ReconciledInputLayout) -> R<usize> {
++    sum([
++        h::<(String, String)>(input.partition_entries)?,
++        input.partition_key_bytes,
++        input.partition_value_bytes,
++    ])
++}
++
++/// The same source field/variant inventory on the separately qualified native
++/// Scalar16/Expression16 profile. This does not relax the older/global gate.
++pub(super) fn native_components(input: &ReconciledInputLayout) -> R<ForeignComponents> {
++    native_read_profile(input)?;
++    if !cfg!(all(
++        target_os = "macos",
++        target_arch = "aarch64",
++        target_pointer_width = "64"
++    )) || align_of::<Expression>() != 16
++        || align_of::<Scalar>() != 16
++        || !(1..=16).contains(&input.fields)
++        || input.active_adds != 1
++        || input.recipe_members != 1
++        || input.schema_json_bytes > 8192
++    {
++        return Err(NativeLayoutError::Profile);
++    }
++    // foreign_fields rounds every complete field to its actual maximum
++    // alignment; foreign_variants adds the source tag and rounds again. Public
++    // Scalar-containing Expression Arc/tuple Layouts already retain align16.
++    source_components(input)
++}
++fn source_components(input: &ReconciledInputLayout) -> R<ForeignComponents> {
 +    let a = input.active_adds;
 +    let f = input.fields;
 +    let p = input.partition_columns;
@@ -2300,7 +2689,7 @@
 +}
 --- a/src/delta_datafusion/read_context.rs
 +++ b/src/delta_datafusion/read_context.rs
-@@ -0,0 +1,378 @@
+@@ -0,0 +1,418 @@
 +//! Caller-owned checked read implementations for the Delta provider.
 +//! This seam is not itself a parser, budget, source authority or executor.
 +use crate::kernel::DeletionVectorDescriptor;
@@ -2383,6 +2772,21 @@
 +    fn checkpoint(&self) -> Result<()>;
 +}
 +
++/// Prior payment for one actual batch projection, including its first error.
++/// Native callers bind the input to its original execution owner before this
++/// object is built. Completion must cover every newly derived owning Arrow
++/// buffer, even when no input column survives the official Delta transform.
++/// The object is process-local and supplies no source or pool authority.
++pub trait DeltaBatchProjectionPayment: Debug + Send + 'static {
++    /// Runs after the actual transform has released its local temporaries.
++    /// Preserve an original typed cooperative failure; other escaping causes
++    /// and successful derived values retain their original covering payment.
++    fn complete(
++        self: Box<Self>,
++        result: Result<Vec<arrow::record_batch::RecordBatch>>,
++    ) -> Result<Vec<arrow::record_batch::RecordBatch>>;
++}
++
 +/// One operation's non-serializable source, memory and cooperative lifetime.
 +///
 +/// Methods receive the actual frozen Session for each scan. Implementations
@@ -2436,6 +2840,17 @@
 +    fn bind_execution_task(&self, _actual: &Arc<TaskContext>) -> Result<()> {
 +        Ok(())
 +    }
++    /// Admit the format-owned stream-construction prefix before the actual
++    /// child executes. Checked callers quote this exact plan and retain its
++    /// original payment through derived values/errors. Legacy contexts keep
++    /// their existing exact-Task handoff, without gaining budget authority.
++    fn before_execution(
++        &self,
++        _plan: &super::DeltaScanExec,
++        actual: &Arc<TaskContext>,
++    ) -> Result<()> {
++        self.bind_execution_task(actual)
++    }
 +    /// Create a fresh checked metadata engine for this scan's actual Session.
 +    fn kernel_engine(&self, session: &dyn Session) -> Result<Arc<dyn Engine>>;
 +    /// Create checked range/metadata readers for this exact store identity.
@@ -2474,6 +2889,20 @@
 +    /// Selection/replay may visit one identity repeatedly; validation must remain
 +    /// idempotent while reservations cover actual overlapping owners.
 +    fn admit_data_file(&self, file_url: &Url, declared_size: u64) -> Result<()>;
++
++    /// Prepay the complete actual official batch_project prefix before it
++    /// allocates file runs, transforms, masks, projected arrays or its result
++    /// queue. Existing contexts retain their unqualified legacy behavior.
++    /// Checked callers return Some only from an original input/execution token,
++    /// never from a supplied byte count, boolean or a replacement W account.
++    fn before_batch_projection(
++        &self,
++        _input: &arrow::record_batch::RecordBatch,
++        _file_id_column: &str,
++        _output_schema: &arrow::datatypes::SchemaRef,
++    ) -> Result<Option<Box<dyn DeltaBatchProjectionPayment>>> {
++        Ok(None)
++    }
 +
 +    /// Admit exact inline/external framing, Roaring structure, cardinality,
 +    /// highest index and physical row bound before kernel conversion. Prepay
@@ -3103,7 +3532,7 @@
      /// Read only the files that `pruner` keeps. The scan then executes its input when it is
      /// first polled, so that predicates set until then can skip files.
      pub(super) fn with_file_pruner(mut self, pruner: Option<Arc<RuntimeScanFilePruner>>) -> Self {
-@@ -219,6 +228,78 @@
+@@ -219,6 +228,128 @@
              input,
              ..Self::clone(self)
          }
@@ -3146,12 +3575,10 @@
 +        let scalar = |v: &Precision<ScalarValue>| match v {
 +            Precision::Absent => Ok(0),
 +            Precision::Exact(ScalarValue::Utf8(v)) | Precision::Inexact(ScalarValue::Utf8(v)) => {
-+                let n = v.as_ref().map_or(0, String::len);
-+                if n > 64 {
-+                    Err(NativeLayoutError::Profile)
-+                } else {
-+                    Ok(n)
-+                }
++                // String::clone requests its current UTF-8 length. This is
++                // the actual held statistic, counted before Self::clone, not a
++                // field-name bound or a fixed allowance for partition values.
++                Ok(v.as_ref().map_or(0, String::len))
 +            }
 +            _ => Err(NativeLayoutError::Profile),
 +        };
@@ -3179,10 +3606,62 @@
 +            // constraints/equality/order collections: no separate allocation.
 +        }
 +        Ok(n)
++    }
++
++    /// Requested storage for this plan's sealed NoDV stream prefix. The
++    /// ordinal comes from the checked caller's actual execution admission,
++    /// not a supplied partition count or a replacement Task. It bounds the
++    /// shared metrics Vec even across optimizer clones of this same plan.
++    pub fn native_execution_parts(
++        &self,
++        ordinal: usize,
++    ) -> std::result::Result<
++        crate::delta_datafusion::native_layout::NativeExecutionParts,
++        crate::delta_datafusion::native_layout::NativeLayoutError,
++    > {
++        use crate::delta_datafusion::native_layout::{
++            NativeExecutionParts, NativeLayoutError, arc_bytes, core_controls,
++            native_execution_metric_parts,
++        };
++        use datafusion_physical_expr_adapter::DefaultPhysicalExprAdapterFactory;
++        if self.has_deletion_vectors()
++            || self.file_pruner.is_some()
++            || self.file_id_column.is_some()
++            || self.scan_plan.contract.retained_row_index_field().is_some()
++        {
++            return Err(NativeLayoutError::Profile);
++        }
++        let [metric_records, metric_slots] = native_execution_metric_parts(ordinal)?;
++        // BatchAdapterFactory::new first allocates its default ZST factory;
++        // with_adapter_factory replaces it with the Delta ZST factory. Both
++        // ArcInner requests exist even though their payload types are empty.
++        let schema_factories = arc_bytes::<DefaultPhysicalExprAdapterFactory>()?
++            .checked_add(arc_bytes::<DeltaPhysicalExprAdapterFactory>()?)
++            .ok_or(NativeLayoutError::Arithmetic)?;
++        let mut parts = NativeExecutionParts {
++            stream_box: core_controls()?.exec_stream_box,
++            file_id_string: self.input_file_id_column.len(),
++            metric_records,
++            metric_slots,
++            schema_factories,
++            total: 0,
++        };
++        parts.total = [
++            parts.stream_box,
++            parts.file_id_string,
++            parts.metric_records,
++            parts.metric_slots,
++            parts.schema_factories,
++        ]
++        .into_iter()
++        .try_fold(0usize, |sum, term| {
++            sum.checked_add(term).ok_or(NativeLayoutError::Arithmetic)
++        })?;
++        Ok(parts)
      }
  
      fn has_deletion_vectors(&self) -> bool {
-@@ -275,6 +356,17 @@
+@@ -275,6 +406,17 @@
                      visit(input, expected, sources, file_filter_id, observed)?;
                  }
                  return Ok(());
@@ -3200,7 +3679,7 @@
              }
              let Some(source_exec) = plan.downcast_ref::<DataSourceExec>() else {
                  return plan_err!("DV child contains unsupported node {}", plan.name());
-@@ -402,7 +494,8 @@
+@@ -402,7 +544,8 @@
          }
  
          stats.column_statistics = new_stats;
@@ -3210,7 +3689,7 @@
              // Child statistics describe physical Parquet rows. This node reports conservative
              // bounds unless the DV index contains numRecords.
              stats = stats.to_inexact();
-@@ -486,6 +579,13 @@
+@@ -486,6 +629,13 @@
          if self.has_deletion_vectors() {
              self.validate_dv_child_topology(&input)?;
          }
@@ -3224,7 +3703,7 @@
          match options.children_properties {
              ChildrenPropertiesMode::Keep => {
                  Ok(Arc::new(self.with_new_input_same_properties(input)))
-@@ -517,6 +617,9 @@
+@@ -517,6 +667,9 @@
              return Ok(None);
          }
  
@@ -3234,14 +3713,14 @@
          if let Some(input) = self.input.repartitioned(target_partitions, config)? {
              Ok(Some(Arc::new(self.with_new_input(input))))
          } else {
-@@ -529,6 +632,14 @@
+@@ -529,6 +682,14 @@
          partition: usize,
          context: Arc<TaskContext>,
      ) -> Result<SendableRecordBatchStream> {
 +        checkpoint(self.read_context.as_ref())?;
 +        if let Some(read_context) = &self.read_context {
 +            read_context.validate_execution(context.as_ref())?;
-+            read_context.bind_execution_task(&context)?;
++            read_context.before_execution(self, &context)?;
 +        }
 +        // The exact actual task, not a replacement from planning Session,
 +        // covers delayed FileOpener callbacks for this complete execution.
@@ -3249,7 +3728,7 @@
          // Normal planning enforces this through EnforceDistribution. Keep this check for
          // callers that build DeltaScanExec directly or replace its child plan.
          let retains_row_index = self.scan_plan.contract.retained_row_index_field().is_some();
-@@ -565,6 +676,8 @@
+@@ -565,6 +726,8 @@
          };
  
          Ok(Box::pin(DeltaScanStream {
@@ -3258,7 +3737,7 @@
              scan_plan: Arc::clone(&self.scan_plan),
              kernel_type: Arc::clone(self.scan_plan.scan.logical_schema()).into(),
              input,
-@@ -611,6 +724,7 @@
+@@ -611,6 +774,7 @@
          if self.has_deletion_vectors() {
              return None;
          }
@@ -3266,7 +3745,7 @@
          let new_input = self.input.with_fetch(limit)?;
          Some(Arc::new(self.with_new_input_same_properties(new_input)))
      }
-@@ -744,6 +858,11 @@
+@@ -744,10 +908,31 @@
      pending: VecDeque<RecordBatch>,
      /// Cached schema adapter for efficient batch adaptation across batches
      schema_adapter: super::SchemaAdapter,
@@ -3278,7 +3757,27 @@
  }
  
  impl DeltaScanStream {
-@@ -905,6 +1024,9 @@
+     fn batch_project(&mut self, batch: RecordBatch) -> Result<Vec<RecordBatch>> {
++        let payment = match &self.read_context {
++            Some(context) => context.before_batch_projection(
++                &batch,
++                &self.input_file_id_column,
++                &self.schema(),
++            )?,
++            None => None,
++        };
++        let result = self.batch_project_inner(batch);
++        match payment {
++            Some(payment) => payment.complete(result),
++            None => result,
++        }
++    }
++
++    fn batch_project_inner(&mut self, batch: RecordBatch) -> Result<Vec<RecordBatch>> {
+         // Clone the metric so the timer guard does not immutably borrow `self`,
+         // which would conflict with the `&mut self` calls below.
+         let elapsed = self.baseline_metrics.elapsed_compute().clone();
+@@ -905,6 +1090,9 @@
      type Item = Result<RecordBatch>;
  
      fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
@@ -3288,7 +3787,7 @@
          if let Some(batch) = self.pending.pop_front() {
              return self
                  .baseline_metrics
-@@ -1049,6 +1171,13 @@
+@@ -1049,6 +1237,13 @@
      runs.push((file_id, batch.slice(start, batch.num_rows() - start)));
  
      Ok(runs)
@@ -3302,7 +3801,7 @@
  }
  
  #[cfg(test)]
-@@ -2907,6 +3036,8 @@
+@@ -2907,6 +3102,8 @@
              )
          });
          DeltaScanStream {
@@ -4258,7 +4757,7 @@
  ) -> DeltaResult<ScanMetadata> {
      let (data, mut selection_vector) = scan_data.scan_files.into_parts();
      let batch: RecordBatch = ArrowEngineData::try_from_engine_data(data)?.into();
-@@ -504,10 +556,9 @@
+@@ -504,10 +556,10 @@
  
      for (idx, select) in selection_vector.iter_mut().enumerate() {
          if *select {
@@ -4268,11 +4767,12 @@
 -            )?;
 +            let view = LogicalFileView::new(batch.clone(), idx);
 +            let file_url = parse_path(table_root, view.path_raw())?;
-+            admit_data_file(read_context, &file_url, view.size())?;
++            admit_data_file(read_context, &file_url, view.size())
++                .map_err(|error| metadata_failure(read_context, error, "scan-files-selection"))?;
              *select = file_selection.contains(file_url.as_str());
          }
      }
-@@ -525,6 +576,11 @@
+@@ -525,6 +577,11 @@
              return;
          }
      };
@@ -4284,7 +4784,7 @@
  
      ctx.files.push(ScanFileContextInner {
          dv_info: scan_file.dv_info,
-@@ -534,6 +590,13 @@
+@@ -534,6 +591,13 @@
          num_records: scan_file.stats.map(|stats| stats.num_records),
      });
      ctx.count += 1;
@@ -4298,7 +4798,7 @@
  }
  
  #[cfg(test)]
-@@ -559,14 +622,14 @@
+@@ -559,14 +623,14 @@
  
      #[test]
      fn test_scan_context_error_or_returns_error_for_invalid_path() {
@@ -4624,7 +5124,7 @@
              ))
 --- a/src/kernel/snapshot/reconciled.rs
 +++ b/src/kernel/snapshot/reconciled.rs
-@@ -0,0 +1,495 @@
+@@ -0,0 +1,521 @@
 +//! Process-local import of a complete, already reconciled fixed-Version state.
 +//!
 +//! This is a trusted typed handoff, not log authentication/replay. Callers pay
@@ -4636,6 +5136,8 @@
 +
 +use std::fmt::Debug;
 +use std::sync::Arc;
++
++use arrow_array::Array as _;
 +
 +use delta_kernel::actions::{Metadata, Protocol};
 +use delta_kernel::engine::arrow_data::ArrowEngineData;
@@ -4680,6 +5182,13 @@
 +pub trait ReconciledSnapshotControl: Debug + Send + Sync + 'static {
 +    /// Preserve this caller's original cancellation/deadline/source failure.
 +    fn checkpoint(&self) -> DeltaResult<()>;
++    /// Optional allocation observation around only the fixed, source-free
++    /// Arrow handler LazyLock access. The input-dependent create_many remains
++    /// outside this scope. These callbacks grant no reservation or authority.
++    fn enter_source_free_arrow_handler(&self) {}
++    /// End the fixed Arrow handler observation before input-dependent creation.
++    /// This callback grants no reservation or source authority.
++    fn leave_source_free_arrow_handler(&self) {}
 +    /// Confirm prior complete constructor admission and retain its original
 +    /// payment. This callback must not retroactively fund already built inputs.
 +    fn reserve(
@@ -5003,7 +5512,10 @@
 +            vec![]
 +        } else {
 +            let values: Vec<_> = rows.iter().map(|row| row.values()).collect();
-+            let data = ARROW_HANDLER.create_many(scan_schema, &values)?;
++            control.enter_source_free_arrow_handler();
++            let handler = std::sync::LazyLock::force(&ARROW_HANDLER);
++            control.leave_source_free_arrow_handler();
++            let data = handler.create_many(scan_schema, &values)?;
 +            vec![ArrowEngineData::try_from_engine_data(data)?.into()]
 +        };
 +        snapshot.materialized_files = Some(Arc::new(MaterializedFiles::full(&snapshot, batch)));
@@ -5045,6 +5557,20 @@
 +                constants.columns().len(),
 +            ),
 +        ])
++    }
++
++    /// Borrow the actual canonical path in the original paid seed. This does
++    /// not clone/decode/rebuild input or perform a scan/source operation.
++    #[doc(hidden)]
++    pub fn reconciled_seed_path(&self) -> Option<&str> {
++        self.reconciled.as_ref()?;
++        let files = self.materialized_files()?;
++        let batch = files.batches.first()?;
++        let paths = batch
++            .column_by_name("path")?
++            .as_any()
++            .downcast_ref::<arrow_array::StringArray>()?;
++        (paths.len() == 1).then(|| paths.value(0))
 +    }
 +
 +    pub(crate) fn reconciled_no_stats(&self) -> bool {

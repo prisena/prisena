@@ -643,6 +643,20 @@ stop precedes runtime cleanup; table Drop is a fallback, and a pre-return native
 binding attempt owns its own stop obligation. Stop/final validation/runtime join
 and last paid value/error release remain distinct fences. No new runtime, pool,
 Query weight or source/RSS account is created.
+The binding request borrows the retained `Arc<TaskContext>` itself, so native
+readers can capture its Weak identity before later Fn4 execution. The Worker
+already owns that Arc; forwarding the borrow adds no strong copy or Task.
+Ordinary funded binding also borrows the original Job/account witness after
+Worker verification of the concrete pool's same ledger/account. It retains
+no credential and creates no account or LocalLiveRead handle. Native admission
+still checks the current Session/window/source and actual Task/P; an absent,
+foreign or retired witness is refused by that funded path.
+
+A separately prepaid immutable Query result token may cross source retirement
+to actual Arrow encoding. It retains schema/value P only, never a readable
+Session, Task, provider/plan or runtime. Payload fields precede the token in
+stack owners so zero-column/zero-row output and unwind release values first.
+This does not replace source stop/join/final validation or terminal account-zero.
 
 SDK synchronous scans share one producer/account/drain module. The direct
 `blocking_batch_source` variant admits working bytes in the supplied actual
@@ -703,9 +717,9 @@ table authority and a fresh grant: current liveness, exact Source Reference,
 local form/selected metadata, and the real device/inode of both held root FDs.
 No path is reopened and no grant/member/descriptor is created. Old and current
 display labels cannot substitute for this identity; root rename-and-replacement
-is rejected even when those labels agree. The source is implemented but
-uncompiled; ordinary Query/Session binding and existing final Required gates
-still apply independently.
+is rejected even when those labels agree. Ordinary Query/Session binding and
+existing final Required gates still apply independently; the matcher supplies
+no row authority by itself.
 
 Optional covered Session publication retains one original SessionAdmission
 record through actual metadata/FD cleanup. One Arc<CoveredSession<S>> owns S

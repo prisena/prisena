@@ -267,12 +267,10 @@ impl DeltaScanExec {
         let scalar = |v: &Precision<ScalarValue>| match v {
             Precision::Absent => Ok(0),
             Precision::Exact(ScalarValue::Utf8(v)) | Precision::Inexact(ScalarValue::Utf8(v)) => {
-                let n = v.as_ref().map_or(0, String::len);
-                if n > 64 {
-                    Err(NativeLayoutError::Profile)
-                } else {
-                    Ok(n)
-                }
+                // String::clone requests its current UTF-8 length. This is
+                // the actual held statistic, counted before Self::clone, not a
+                // field-name bound or a fixed allowance for partition values.
+                Ok(v.as_ref().map_or(0, String::len))
             }
             _ => Err(NativeLayoutError::Profile),
         };
@@ -300,6 +298,58 @@ impl DeltaScanExec {
             // constraints/equality/order collections: no separate allocation.
         }
         Ok(n)
+    }
+
+    /// Requested storage for this plan's sealed NoDV stream prefix. The
+    /// ordinal comes from the checked caller's actual execution admission,
+    /// not a supplied partition count or a replacement Task. It bounds the
+    /// shared metrics Vec even across optimizer clones of this same plan.
+    pub fn native_execution_parts(
+        &self,
+        ordinal: usize,
+    ) -> std::result::Result<
+        crate::delta_datafusion::native_layout::NativeExecutionParts,
+        crate::delta_datafusion::native_layout::NativeLayoutError,
+    > {
+        use crate::delta_datafusion::native_layout::{
+            NativeExecutionParts, NativeLayoutError, arc_bytes, core_controls,
+            native_execution_metric_parts,
+        };
+        use datafusion_physical_expr_adapter::DefaultPhysicalExprAdapterFactory;
+        if self.has_deletion_vectors()
+            || self.file_pruner.is_some()
+            || self.file_id_column.is_some()
+            || self.scan_plan.contract.retained_row_index_field().is_some()
+        {
+            return Err(NativeLayoutError::Profile);
+        }
+        let [metric_records, metric_slots] = native_execution_metric_parts(ordinal)?;
+        // BatchAdapterFactory::new first allocates its default ZST factory;
+        // with_adapter_factory replaces it with the Delta ZST factory. Both
+        // ArcInner requests exist even though their payload types are empty.
+        let schema_factories = arc_bytes::<DefaultPhysicalExprAdapterFactory>()?
+            .checked_add(arc_bytes::<DeltaPhysicalExprAdapterFactory>()?)
+            .ok_or(NativeLayoutError::Arithmetic)?;
+        let mut parts = NativeExecutionParts {
+            stream_box: core_controls()?.exec_stream_box,
+            file_id_string: self.input_file_id_column.len(),
+            metric_records,
+            metric_slots,
+            schema_factories,
+            total: 0,
+        };
+        parts.total = [
+            parts.stream_box,
+            parts.file_id_string,
+            parts.metric_records,
+            parts.metric_slots,
+            parts.schema_factories,
+        ]
+        .into_iter()
+        .try_fold(0usize, |sum, term| {
+            sum.checked_add(term).ok_or(NativeLayoutError::Arithmetic)
+        })?;
+        Ok(parts)
     }
 
     fn has_deletion_vectors(&self) -> bool {
@@ -635,7 +685,7 @@ impl ExecutionPlan for DeltaScanExec {
         checkpoint(self.read_context.as_ref())?;
         if let Some(read_context) = &self.read_context {
             read_context.validate_execution(context.as_ref())?;
-            read_context.bind_execution_task(&context)?;
+            read_context.before_execution(self, &context)?;
         }
         // The exact actual task, not a replacement from planning Session,
         // covers delayed FileOpener callbacks for this complete execution.
@@ -867,6 +917,22 @@ struct DeltaScanStream {
 
 impl DeltaScanStream {
     fn batch_project(&mut self, batch: RecordBatch) -> Result<Vec<RecordBatch>> {
+        let payment = match &self.read_context {
+            Some(context) => context.before_batch_projection(
+                &batch,
+                &self.input_file_id_column,
+                &self.schema(),
+            )?,
+            None => None,
+        };
+        let result = self.batch_project_inner(batch);
+        match payment {
+            Some(payment) => payment.complete(result),
+            None => result,
+        }
+    }
+
+    fn batch_project_inner(&mut self, batch: RecordBatch) -> Result<Vec<RecordBatch>> {
         // Clone the metric so the timer guard does not immutably borrow `self`,
         // which would conflict with the `&mut self` calls below.
         let elapsed = self.baseline_metrics.elapsed_compute().clone();

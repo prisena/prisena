@@ -80,6 +80,21 @@ pub trait DeltaMetadataActivity: Debug + Send + 'static {
     fn checkpoint(&self) -> Result<()>;
 }
 
+/// Prior payment for one actual batch projection, including its first error.
+/// Native callers bind the input to its original execution owner before this
+/// object is built. Completion must cover every newly derived owning Arrow
+/// buffer, even when no input column survives the official Delta transform.
+/// The object is process-local and supplies no source or pool authority.
+pub trait DeltaBatchProjectionPayment: Debug + Send + 'static {
+    /// Runs after the actual transform has released its local temporaries.
+    /// Preserve an original typed cooperative failure; other escaping causes
+    /// and successful derived values retain their original covering payment.
+    fn complete(
+        self: Box<Self>,
+        result: Result<Vec<arrow::record_batch::RecordBatch>>,
+    ) -> Result<Vec<arrow::record_batch::RecordBatch>>;
+}
+
 /// One operation's non-serializable source, memory and cooperative lifetime.
 ///
 /// Methods receive the actual frozen Session for each scan. Implementations
@@ -133,6 +148,17 @@ pub trait DeltaReadContext: Debug + Send + Sync + 'static {
     fn bind_execution_task(&self, _actual: &Arc<TaskContext>) -> Result<()> {
         Ok(())
     }
+    /// Admit the format-owned stream-construction prefix before the actual
+    /// child executes. Checked callers quote this exact plan and retain its
+    /// original payment through derived values/errors. Legacy contexts keep
+    /// their existing exact-Task handoff, without gaining budget authority.
+    fn before_execution(
+        &self,
+        _plan: &super::DeltaScanExec,
+        actual: &Arc<TaskContext>,
+    ) -> Result<()> {
+        self.bind_execution_task(actual)
+    }
     /// Create a fresh checked metadata engine for this scan's actual Session.
     fn kernel_engine(&self, session: &dyn Session) -> Result<Arc<dyn Engine>>;
     /// Create checked range/metadata readers for this exact store identity.
@@ -171,6 +197,20 @@ pub trait DeltaReadContext: Debug + Send + Sync + 'static {
     /// Selection/replay may visit one identity repeatedly; validation must remain
     /// idempotent while reservations cover actual overlapping owners.
     fn admit_data_file(&self, file_url: &Url, declared_size: u64) -> Result<()>;
+
+    /// Prepay the complete actual official batch_project prefix before it
+    /// allocates file runs, transforms, masks, projected arrays or its result
+    /// queue. Existing contexts retain their unqualified legacy behavior.
+    /// Checked callers return Some only from an original input/execution token,
+    /// never from a supplied byte count, boolean or a replacement W account.
+    fn before_batch_projection(
+        &self,
+        _input: &arrow::record_batch::RecordBatch,
+        _file_id_column: &str,
+        _output_schema: &arrow::datatypes::SchemaRef,
+    ) -> Result<Option<Box<dyn DeltaBatchProjectionPayment>>> {
+        Ok(None)
+    }
 
     /// Admit exact inline/external framing, Roaring structure, cardinality,
     /// highest index and physical row bound before kernel conversion. Prepay

@@ -56,6 +56,10 @@ pub(crate) struct DeltaAdapter {
 }
 struct DeltaSession {
     source_reference: String,
+    #[cfg(feature = "test-support")]
+    source_revision: String,
+    #[cfg(feature = "test-support")]
+    query_revision: String,
     source: FrozenTableInput,
     inspection: DeltaInspection,
     row_sources: row_source::RowSources,
@@ -63,6 +67,20 @@ struct DeltaSession {
 impl DeltaSession {
     fn retained_audit(&self) -> Result<RetainedAudit, AdapterFailure> {
         let mut audit = self.source.retained_audit();
+        #[cfg(feature = "test-support")]
+        let query_revision_bytes = self
+            .source_revision
+            .capacity()
+            .checked_add(self.query_revision.capacity())
+            .and_then(|bytes| u64::try_from(bytes).ok())
+            .ok_or_else(|| {
+                budget_failure(
+                    "session-retention",
+                    "Delta query provenance retention overflowed.",
+                )
+            })?;
+        #[cfg(not(feature = "test-support"))]
+        let query_revision_bytes = 0;
         let semantic = self.inspection.semantic_retained_allowance().map_err(|_| {
             budget_failure(
                 "semantic-retention",
@@ -83,6 +101,7 @@ impl DeltaSession {
             .checked_add(semantic)
             .and_then(|bytes| bytes.checked_add(shell as u64))
             .and_then(|bytes| bytes.checked_add(self.source_reference.capacity() as u64))
+            .and_then(|bytes| bytes.checked_add(query_revision_bytes))
             .and_then(|bytes| bytes.checked_add(row_bytes))
             .ok_or_else(|| {
                 budget_failure(
@@ -405,6 +424,12 @@ impl DeltaFunctions for DeltaAdapter {
         };
         let private_result =
             encode_open_document(overview.clone(), document::open(&inspection, &overview))?;
+        #[cfg(feature = "test-support")]
+        let source_revision = {
+            let mut overview = overview;
+            std::mem::take(&mut overview.source_revision)
+        };
+        #[cfg(not(feature = "test-support"))]
         drop(overview);
         if private_result.len() as u64 > job.result_policy.payload_bytes {
             return Err(AdapterFailure::new("resultTooLarge", "delta-document"));
@@ -412,8 +437,14 @@ impl DeltaFunctions for DeltaAdapter {
         // Encode retained evidence first; ALL discovery and required inputs must
         // still agree at the final native fence before any Session can publish.
         let source = capture.finish(&mut || context.authorize_read_attempt())?;
+        #[cfg(feature = "test-support")]
+        let query_revision = prisena_plugin_sdk::plugin_support::query_revision(&source_revision);
         let session = DeltaSession {
             source_reference: authority.source_reference().to_owned(),
+            #[cfg(feature = "test-support")]
+            source_revision,
+            #[cfg(feature = "test-support")]
+            query_revision,
             source,
             inspection,
             row_sources,

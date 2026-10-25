@@ -96,6 +96,7 @@ pub(crate) struct CentralDefaultOrigin<'a> {
     logical: [Arc<dyn OptimizerRule + Send + Sync>; 25],
     physical: [Arc<dyn PhysicalOptimizerRule + Send + Sync>; 21],
     planner: Arc<dyn QueryPlanner + Send + Sync>,
+    task_session_id_bytes: usize,
 }
 impl<'a> CentralDefaultOrigin<'a> {
     fn capture(
@@ -122,6 +123,7 @@ impl<'a> CentralDefaultOrigin<'a> {
             logical: std::array::from_fn(|i| Arc::clone(&state.optimizers()[i])),
             physical: std::array::from_fn(|i| Arc::clone(&state.physical_optimizers()[i])),
             planner: Arc::clone(state.query_planner()),
+            task_session_id_bytes: state.session_id().len(),
         })
     }
 
@@ -191,5 +193,76 @@ impl LocalLiveReadContext<'_> {
         snapshot: &SessionState,
     ) -> Result<(), LocalContextOriginError> {
         self.origin.check(self, snapshot)
+    }
+}
+
+impl LocalLiveReadContext<'_> {
+    /// Actual immutable Task identifier length, captured before the callback
+    /// from the original SessionState. Later raw Session mutation cannot change
+    /// the quote. No String, Task, account or current-rule authority is created.
+    pub fn task_session_id_bytes(&self) -> Result<usize, LocalContextOriginError> {
+        if !std::ptr::eq(self.session, self.origin.session)
+            || !Arc::ptr_eq(self.task_context, self.origin.task)
+            || !std::ptr::eq(self.runtime, self.origin.runtime)
+        {
+            return Err(LocalContextOriginError::NotOriginalResources);
+        }
+        Ok(self.origin.task_session_id_bytes)
+    }
+}
+
+#[cfg(test)]
+mod task_identifier_tests {
+    use super::*;
+    use datafusion::execution::context::SessionStateBuilder;
+    use datafusion::execution::memory_pool::GreedyMemoryPool;
+
+    #[test]
+    fn original_task_identifier_size_is_pure_and_survives_raw_session_replacement() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let prepared = PreparedLocalContext::resolve(LocalExecutionOptions {
+            executor_threads: 1,
+            target_partitions: 1,
+            batch_size: 512,
+            enforce_batch_size_in_joins: true,
+        })
+        .unwrap();
+        prepared
+            .with_context(
+                Arc::new(GreedyMemoryPool::new(64 * 1024)),
+                &runtime,
+                |actual| {
+                    let bytes = actual.task_context.session_id().len();
+                    let (observed, calls) =
+                        crate::funding_test_alloc::measure(|| actual.task_session_id_bytes());
+                    assert_eq!(observed, Ok(bytes));
+                    assert_eq!(calls.calls, 0);
+                    // A raw mutable Session is deliberately not a mutation-history
+                    // authority. Its replacement must not re-dimension the already
+                    // immutable original Task's later String allocation.
+                    let replacement =
+                        SessionStateBuilder::new_from_existing(actual.session.state())
+                            .with_session_id(
+                                "a deliberately different session identifier length".into(),
+                            )
+                            .build();
+                    *actual.session.state_ref().write() = replacement;
+                    assert_eq!(actual.task_session_id_bytes(), Ok(bytes));
+                    assert_eq!(actual.task_context.session_id().len(), bytes);
+                    let foreign = Arc::new(TaskContext::default());
+                    let changed = LocalLiveReadContext {
+                        task_context: &foreign,
+                        ..actual
+                    };
+                    assert_eq!(
+                        changed.task_session_id_bytes(),
+                        Err(LocalContextOriginError::NotOriginalResources)
+                    );
+                },
+            )
+            .unwrap();
     }
 }

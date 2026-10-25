@@ -256,6 +256,7 @@ pub(crate) fn execute_query_job(
                 &job,
                 &context,
                 &prepared.task_context,
+                &prepared.context.state_ref().read(),
             )
         })
         .transpose()?;
@@ -1251,6 +1252,8 @@ async fn query_cancelled(context: Option<&JobExecutionContext>) {
 }
 
 fn table_query_failure(table: &QueryTable, error: QueryFailure) -> AdapterFailure {
+    #[cfg(test)]
+    eprintln!("actual table Query failure: {error:?}");
     match error {
         QueryFailure::Planning(diagnostic) => {
             AdapterFailure::new("queryPlanningFailed", "sql").with_diagnostic(diagnostic)

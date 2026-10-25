@@ -770,6 +770,24 @@ existing blocking adapter caller, outside a running Query async future. Native
 preparation uses these resources; the same Session registers tables/plans SQL
 and the exact retained TaskContext Arc drains the plan. Providers retain only
 admitted values/Weak identity, not strong context/runtime back-references.
+The request borrows `&Arc<TaskContext>` directly from that existing retained
+Arc, allowing binding to derive an allocation-specific Weak without creating
+or cloning a Task. Existing resource-only consumers borrow its Task through
+Deref; no new execution context, executor or source authority is introduced.
+`query_job` optionally borrows the current ordinary Query Job's IDs, original
+account, context and Task. The Worker verifies the concrete QueryMemoryPool
+uses that same ledger/account before lending it; native funded constructors
+refuse absence, retired/foreign accounts, changed Task/context and mismatched
+Session/window/source. It is not a LocalLiveRead handle or a credential, and
+creates no new account. Existing adapters may ignore the optional witness.
+
+A separately prepaid `QueryResultOwner` may retain immutable schema/value P
+through actual result encoding, including zero-column and zero-row payloads.
+The getter clones an existing paid Arc; it must not allocate a new token or
+retain an active source/guard, provider/plan, Job/Task or runtime. Stack result
+ownership drops Arrow payload before that token on early return and unwind.
+Ordinary guards default to None; stop, actual join and final verification
+remain separate from this value-only hold.
 
 `QueryTableGuard::request_stop` synchronously closes new work/wakes checkpoints
 on every outcome; it is idempotent, nonblocking and normally allocation-free.
@@ -938,8 +956,8 @@ It opens no display path/member and creates no descriptor or grant; a renamed
 path that now names a different directory is refused. Synthetic access grants
 no native binding; the native-listing observer forwards the same matcher.
 Actual current Query account/task, Session/window ownership, Job gates and final
-Required revisions remain independent. This new source/tests have not run and
-activate no table factory or row capability.
+Required revisions remain independent. The matcher supplies no table-factory
+or row capability by itself.
 
 [ADR-0201](decisions/0201-fence-query-table-source-activity-before-final-verification.md)
 adds `verify_required` on original P and the same private verifier as legacy
@@ -949,6 +967,13 @@ Busy refuses before another listing. A bounded whole listing/member witness
 pair is one current-Job dispatched request: attempt before it, completion gates
 inside/after it, including after stop. No per-syscall expiry or payload-byte
 count is invented. Original typed errors retain their prepaid overlap.
+`required_verification_attempt_bytes` borrows the original sealed input and
+prices one sequential Required attempt: its existing first-error grant plus
+the largest original Required directory-listing/scratch grant. Discovery-only
+namespaces contribute no published verification listing. This excludes read
+controls, concurrent attempts, prior independently retained failures and Bytes;
+callers pay those separately. It creates no source/Job/admission authority.
+
 
 Move-only activity registers before scheduling and drops after actual queued/
 running cleanup. `funded_table_blocking_batch_source` registers in real execute
@@ -3480,3 +3505,12 @@ Runs; closing the Runs drains sampled source descriptors before normal Quit.
 The [verification record](research/value-key-guards-verification-20261024.md) binds
 these facts and their limits. Earlier native records retain their original sources.
 This follow-up grants no native table-row authority.
+
+The Delta test-support whole-file composition binds the original strict native
+Session/held Add, submitted Job, central Task Arc and constructor payment before
+attaching its official provider to a custom FileSource. Its SDK Fn4 source shares
+original P/read scope and receives actual W/Task; individual Arrow data, offset
+and validity buffers retain original helper leases through aliases. Source
+join/final Required, value last Drop and Job account-zero remain separate. Current
+fixture grants and source-only tests do not qualify whole P/W or production Rows;
+see the [composition record](research/delta-row-source-composition-20261025.md).

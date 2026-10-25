@@ -9,7 +9,7 @@ publish = false
 
 [features]
 # Explicit real-Job source-closure probes; never selected by the product build.
-test-support = ["dep:delta_kernel", "prisena-plugin-sdk/test-support"]
+test-support = ["dep:delta_kernel", "dep:tracing-core", "dep:url", "prisena-plugin-sdk/test-support"]
 
 [dependencies]
 # Test-only typed recipe construction uses the already selected core kernel.
@@ -26,6 +26,10 @@ prisena-plugin-sdk = { path = "../../../../crates/prisena-plugin-sdk" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10.9"
+# Existing selected identity; get_current fails closed on reentrant/TLS refusal.
+tracing-core = { version = "=0.1.36", default-features = false, features = ["std"], optional = true }
+# Existing resolved identity; only the checked test-support ReadContext names Url.
+url = { version = "=2.5.8", default-features = false, optional = true }
 
 [dev-dependencies]
 prisena-plugin-sdk = { path = "../../../../crates/prisena-plugin-sdk", features = ["test-support"] }
