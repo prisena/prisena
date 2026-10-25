@@ -45,6 +45,11 @@ use std::{
 };
 use url::Url;
 
+/// Trusted test inspection of the actual executed plan; no new core dependency
+/// or source authority is added to the generic Worker.
+#[cfg(feature = "test-support")]
+pub type CheckedDeltaScanExec = deltalake_core::delta_datafusion::DeltaScanExec;
+
 // Concrete mechanism bounds, not a shape-independent native execution policy.
 // Full Query qualification must derive these multiplicities from its admitted
 // logical/physical shape instead of treating the mechanism limits as a proof.

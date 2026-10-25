@@ -1,7 +1,7 @@
 //! Real ordinary Query over empty files and a changed held source.
 //! Caller-paid fixture generation is separate from original format P/C/W.
 use super::*;
-use datafusion::arrow::array::{Array as _, Int64Array};
+use datafusion::arrow::array::Int64Array;
 use std::{fs::OpenOptions, io::Write, path::Path};
 
 fn ordinary_host(root: &Path) -> HostedPlugin {
