@@ -936,8 +936,8 @@ It opens no display path/member and creates no descriptor or grant; a renamed
 path that now names a different directory is refused. Synthetic access grants
 no native binding; the native-listing observer forwards the same matcher.
 Actual current Query account/task, Session/window ownership, Job gates and final
-Required revisions remain independent. This new source/tests have not run and
-activate no table factory or row capability.
+Required revisions remain independent. The matcher supplies no table-factory
+or row capability by itself.
 
 [ADR-0201](decisions/0201-fence-query-table-source-activity-before-final-verification.md)
 adds `verify_required` on original P and the same private verifier as legacy

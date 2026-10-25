@@ -714,9 +714,9 @@ table authority and a fresh grant: current liveness, exact Source Reference,
 local form/selected metadata, and the real device/inode of both held root FDs.
 No path is reopened and no grant/member/descriptor is created. Old and current
 display labels cannot substitute for this identity; root rename-and-replacement
-is rejected even when those labels agree. The source is implemented but
-uncompiled; ordinary Query/Session binding and existing final Required gates
-still apply independently.
+is rejected even when those labels agree. Ordinary Query/Session binding and
+existing final Required gates still apply independently; the matcher supplies
+no row authority by itself.
 
 Optional covered Session publication retains one original SessionAdmission
 record through actual metadata/FD cleanup. One Arc<CoveredSession<S>> owns S
