@@ -1399,7 +1399,7 @@ mod tests {
     }
 
     #[test]
-    fn source_extension_shape_errors_are_sanitized_before_installation() {
+    fn source_extension_shape_and_system_refusals_are_sanitized_before_installation() {
         let root = tempfile::tempdir().unwrap();
         let file = root.path().join("file");
         std::fs::write(&file, b"x").unwrap();
@@ -1413,7 +1413,7 @@ mod tests {
             (
                 LocalSourceForm::TableRoot,
                 root.path(),
-                "bad token sentinel",
+                "bad\0token sentinel",
             ),
             (LocalSourceForm::TableRoot, root.path(), ""),
             (LocalSourceForm::TableRoot, root.path(), "secret-sentinel"),

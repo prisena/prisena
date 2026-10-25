@@ -189,7 +189,7 @@ fn read_frame(stream: &mut UnixStream, deadline: Instant) -> io::Result<Vec<u8>>
 fn confined_source_tree_mechanism() {
     let fixture = tempfile::tempdir().unwrap();
     let base = fixture.path().canonicalize().unwrap();
-    let root = base.join("table");
+    let root = base.join("table space 列 %2F#?");
     fs::create_dir_all(root.join("nested")).unwrap();
     fs::create_dir(root.join("unsafe")).unwrap();
     fs::write(root.join("member.bin"), b"table-member").unwrap();

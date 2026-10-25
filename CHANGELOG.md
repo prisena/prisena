@@ -5,15 +5,27 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Preserve bounded native sandbox tokens containing spaces or Unicode path
+  bytes. The private validator keeps its nonempty/2,048-byte/NUL limits and
+  passes the issued token unchanged to native consumption; source/output
+  classes, descriptor binding and read-only containment remain unchanged.
+  After a cfg(test)-only core literal correction, all ten source-bound gates and
+  the full 26-selection Worker matrix/strict pass. The d3582574 pair verifies
+  special-name Delta/Iceberg metadata roots and Generate publication, active
+  cancellation/recovery, retained Run evidence, five Worker source-FD0 and normal
+  Quit; the first disk-stopped build remains a non-pass. Production stays
+  None/metadata-only, without complete C, P/W or Rows admission; see the
+  [table ledger](docs/TABLE_FORMAT_PLUGIN_PLAN.md#p4-prerequisite--opaque-native-sandbox-token-encoding).
+
 - Prepare genuine Delta constructor inputs from the immutable held replay:
   independent log/schema byte limits, explicit file-URL geometry, official
   borrowed visitors and exact missing/null/empty Add tags. Preserve real unit-
   fixture/native-token failures and their narrow repairs; repaired units and
   genuine Host/fresh-child checks pass. Add real leaf-admitted missing-metadata
   and case-collision guard controls; all ten application gates pass on final
-  source, with intentional/disk-stop attempts retained separately. Existing Host
-  source-authority/token validation still rejects
-  space/Unicode; pure URL tests do not widen native admission. Fixed-cache
+  source, with intentional/disk-stop attempts retained separately. At that
+  prerequisite's tested source, Host token validation rejected space/Unicode;
+  its pure URL tests did not claim native admission. Fixed-cache
   cold/warm observations provide no complete C. Production stays None/metadata-
   only; [proof](docs/research/delta-constructor-inputs-proof-20261025.md).
 

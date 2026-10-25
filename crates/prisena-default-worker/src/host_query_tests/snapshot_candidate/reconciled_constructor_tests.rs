@@ -73,10 +73,10 @@ fn real_borrowed_constructor_keeps_source_for_encoded_root_and_schema_8192() {
         .collect::<String>();
     assert!(bytes.len() <= 32768);
     std::fs::write(&commit, bytes).unwrap();
-    // Native extension admission currently rejects spaces/Unicode in issued
-    // tokens. Keep that separate source-authority bug recorded; pure URL units
-    // still cover their exact encoding without claiming native admission.
-    let root = source.root.join("reconciled%2F#?");
+    // This same combined root previously failed native token-shape admission.
+    // Exercise the actual submitted Open and constructor after the encoding fix;
+    // preserve the original read-only source and prior-payment requirements.
+    let root = source.root.join("reconciled %2F #? 列");
     std::fs::rename(old, &root).unwrap();
     let root = root.canonicalize().unwrap();
     let (adapter, inbox) = create_strict_fixture_probe(

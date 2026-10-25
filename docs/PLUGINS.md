@@ -655,6 +655,10 @@ public plugin interface.
   ([ADR-0189](decisions/0189-grant-local-table-roots-read-only-worker-extensions.md)).
   The Host prepares the descriptor/token/private wire together and checks root
   device/inode around token issue. Standalone files cannot carry that token.
+  The token is opaque UTF-8, nonempty, NUL-free and at most 2,048 bytes; its
+  exact bytes cross the private wire unchanged, including spaces/non-ASCII.
+  Shape validation grants no authority: the Worker must consume the actual
+  system-issued token before installation.
   The Worker releases the handle explicitly on source release; already opened
   descriptors and another grant over the same root can remain readable.
   Per-source Job/read/publication gates still apply. Token bytes are redacted

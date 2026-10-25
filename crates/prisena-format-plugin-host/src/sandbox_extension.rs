@@ -76,4 +76,36 @@ mod tests {
         let token = issue_read_only_extension(&directory.path().canonicalize().unwrap()).unwrap();
         assert!(valid_sandbox_extension(&token));
     }
+
+    #[test]
+    fn native_extension_tokens_preserve_space_unicode_and_literal_path_segments() {
+        let parent = tempfile::tempdir().unwrap();
+        for name in [
+            "ascii",
+            "with space",
+            "列",
+            "literal%2F#?",
+            "space 列 %2F#?",
+        ] {
+            let directory = parent.path().join(name);
+            std::fs::create_dir(&directory).unwrap();
+            let canonical = directory.canonicalize().unwrap();
+            // Both existing classes share the transport validator; neither
+            // issuer's class or authority changes in this regression.
+            for token in [
+                issue_read_only_extension(&canonical).unwrap(),
+                issue_read_write_extension(&canonical).unwrap(),
+            ] {
+                assert!(valid_sandbox_extension(&token));
+                let Ok(c_token) = CString::new(token.as_bytes()) else {
+                    panic!("native token contains NUL");
+                };
+                // Never expose actual bearer bytes in assertion diagnostics.
+                assert!(
+                    c_token.as_bytes() == token.as_bytes(),
+                    "native token bytes changed"
+                );
+            }
+        }
+    }
 }
