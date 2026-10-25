@@ -9,6 +9,13 @@ interfaces are still experimental.
   bytes. The private validator keeps its nonempty/2,048-byte/NUL limits and
   passes the issued token unchanged to native consumption; source/output
   classes, descriptor binding and read-only containment remain unchanged.
+  After a cfg(test)-only core literal correction, all ten source-bound gates and
+  the full 26-selection Worker matrix/strict pass. The d3582574 pair verifies
+  special-name Delta/Iceberg metadata roots and Generate publication, active
+  cancellation/recovery, retained Run evidence, five Worker source-FD0 and normal
+  Quit; the first disk-stopped build remains a non-pass. Production stays
+  None/metadata-only, without complete C, P/W or Rows admission; see the
+  [table ledger](docs/TABLE_FORMAT_PLUGIN_PLAN.md#p4-prerequisite--opaque-native-sandbox-token-encoding).
 
 - Prepare genuine Delta constructor inputs from the immutable held replay:
   independent log/schema byte limits, explicit file-URL geometry, official

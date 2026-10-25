@@ -1883,9 +1883,9 @@ or mark this goal complete while a required native gate remains outstanding.
   a shallow original-byte presence check after original C, without full Action/
   CommitInfo trees. The first fixture-null RED and the later tags-fidelity defect
   and repair remain recorded; leaf-02 green is not final fidelity evidence.
-- An actual unsupported Unicode/space Host root fails source-extension admission.
-  The five-root diagnostic retains this existing ASCII-token limit and restores
-  its temporary test exactly. Supported literal-percent/#/? ASCII root and exact
+- At that prerequisite's tested source, a Unicode/space Host root failed source-
+  extension admission. Its five-root diagnostic recorded the ASCII-token limit
+  and restored its temporary test exactly. Literal-percent/#/? ASCII root and exact
   schema8,192 pass real submitted-Open/central constructor; pure space/Unicode URL
   units grant no native path authority. Host source-authority/token validation
   and Required source fences stay unchanged; private fixture guards narrow inputs.
@@ -1913,3 +1913,39 @@ or mark this goal complete while a required native gate remains outstanding.
   open;96 MiB is trusted fixture funding. Keep None/metadata-only, logical
   Required/complete Err and global Layout refusal; no Some/Rows/whole budget.
   [Input proof](research/delta-constructor-inputs-proof-20261025.md).
+
+
+### P4 prerequisite — opaque native sandbox-token encoding
+
+- [PR #730](https://github.com/prisena/prisena/pull/730), on merged #729 parent
+  4e9245ab, source d3582574 fixes the private token's
+  accidental ASCII-graphic grammar. The issued opaque UTF-8 String remains
+  unchanged, nonempty, at most 2,048 bytes and NUL-free. Native authentication,
+  READ_ONLY/READ_WRITE classes, descriptor pre/post binding and source/output
+  scope remain. Valid shape alone grants no authority; forged-token OS refusals
+  remain separate from malformed-shape rejection.
+- Earlier focused/component/frontend results retain source f4b65b14. The only
+  f4→8e9 projection is three cfg(test) core literals; production bytes are equal
+  across that repair. Final workspace/strict plus all ten application gates bind
+  8e9dbfc3/d3582574; the complete 26-selection Worker matrix/strict passes in
+  215.227 s. Preserve the old-negative RED and three matrix interruptions
+  (proactive headroom stop, continuation after failed cleanup preflight, disk
+  guard) as non-passes. The first native build also stops at its 8-GiB guard
+  after 241.459 s; the same-source ordinary retry passes in 59.374 s.
+- The new exact pair passes confined 7/1/2 and separate in-process conformance 1.
+  Native combined space/Unicode/literal `%2F#?` roots open Delta V9/checkpoint8
+  and explicit Iceberg 00003/Snapshot9007199254740993, with original sampled
+  Bytes/Raw and refusal/recovery. Avro/ORC/Parquet results, ORC mutation/Open
+  Latest and held Query cancel/recovery remain real. The special-name Generate
+  parent publishes nation, whose query returns 25/300 and Profile 256 on six
+  operators; lineitem actually reaches Generating at 573,440 rows, then cancels
+  without published/hidden output. The next nation query recovers 25/300.
+- Seven Files close individually; retained original Run1/2/8 reopen Results,
+  Plan and Profile (214/214/255 observations on six operators). After every
+  Run/Generate tab closes, the same five live Workers have source FD0. Host
+  retains one selected Generate-parent DIR, with source REG0, until normal Quit
+  removes all six original PIDs. Both sets of 17 inputs, 223 named proofs,
+  eight REDs and nine earlier pairs remain; the tenth complete pair is preserved.
+  This is scoped native compatibility. Production NativePipeline stays None,
+  Delta/Iceberg stay metadata-only, and complete constructor C, P/W, Some/Rows
+  and migration closeout remain unfinished.

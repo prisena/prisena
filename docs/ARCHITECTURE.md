@@ -1520,8 +1520,9 @@ read-only sandbox extension for the exact accepted root (ADR-0189). The Host
 couples descriptor and token preparation and checks their path/device/inode
 binding around issuance. Token transport preserves the issued UTF-8 bytes
 (nonempty, no NUL, at most 2,048 bytes); whitespace and non-ASCII are opaque
-content, and native system consumption remains mandatory. The Worker performs bounded no-follow member opens
-and complete immediate-directory listing through the delivered FD. Directory
+content, and native system consumption remains mandatory. The Worker performs
+bounded no-follow member opens and complete immediate-directory listing through
+the delivered FD. Directory
 observations are not table Revisions: each returning table plugin must bind
 its format-native Version/Snapshot and exact member closure. Recognition,
 metadata selection and table adapters remain separate migration stages.

@@ -139,6 +139,28 @@ Parquet COUNT/Plan/Profile/retained-Run/normal-Quit native smoke. These scoped
 new observations do not relabel the earlier305 full/minimum evidence. Final
 standard-suite results and independent review remain separately recorded.
 
+## Opaque-token path encoding regression (2026-10-25)
+
+Source d3582574 on #729 parent 4e9245ab has a fresh ordinary debug Host/release
+Worker pair. Use disposable Delta/Iceberg table roots and a Generate parent
+whose names contain spaces, Unicode and literal `%2F#?`; select Iceberg's exact
+00003 metadata member. Its scoped native regression covers original bounded
+Bytes/Raw, selected-member refusal and recovery, existing row-format queries,
+ORC in-place mutation/restoration/Open Latest, and a held Query cancel/recovery.
+Generate must publish nation (25/300), actually cancel a Generating task, leave
+no canceled child/hidden staging, then recover with another nation query.
+
+The completed run records Delta V9/base8, exact Iceberg Snapshot9007199254740993,
+nation Profile256 on six operators and lineitem Generating573,440 before cancel.
+Seven Files close while original Run1/2/8 retain their Results/Plan/Profile;
+closing the remaining tabs gives source FD0 on the same five Workers. Host's
+one selected Generate-parent DIR is retained until normal Quit, separately from
+source REG0. All six original PIDs then disappear. The tenth complete pair is
+preserved; [the table ledger](TABLE_FORMAT_PLUGIN_PLAN.md#p4-prerequisite--opaque-native-sandbox-token-encoding)
+keeps source/gate scope and the first disk-stopped build distinct from the
+successful retry. This does not repeat appearance/minimum-window acceptance or
+qualify production None profiles, constructor C, Delta/Iceberg rows or whole P/W.
+
 ## Automated gate
 
 From the repository root:
