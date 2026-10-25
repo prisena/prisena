@@ -312,9 +312,12 @@ impl HeldFixtureOpen {
             .source
             .as_ref()
             .ok_or_else(|| error("ordinary Query source required"))?;
+        let held_root = self
+            .root_label()
+            .ok_or_else(|| error("held table root label unavailable"))?;
         if authority.is_remote()
             || authority.source_reference() != self.session.source_reference
-            || authority.local_table_root_path() != Some(self.root.as_path())
+            || authority.local_table_root_path() != Some(held_root)
         {
             return Err(error(
                 "ordinary Query delegated source differs from held input",
