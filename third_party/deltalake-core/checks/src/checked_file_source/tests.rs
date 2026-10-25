@@ -1781,9 +1781,13 @@ async fn actual_nodv_with_fetch_refusal_returns_none_without_erasing_the_origina
     Ok(())
 }
 
-#[tokio::test]
-async fn every_actual_metadata_consumer_checkpoint_preserves_original_typed_error_and_payment()
--> TestResult {
+// Keep the stock ordinal sweep unchanged, and separately exercise the same
+// real metadata adapter through an explicit selected-file scan. In selection
+// resolution, for_each_selected_file awaits the metadata stream directly:
+// Poll::Pending adds no ScanFileStream checkpoint before its Ready-item map.
+// The first metadata-stream conversion therefore has a stable prefix rather
+// than competing with a per-poll outer checkpoint. No production hook is added.
+async fn actual_metadata_consumer_checkpoint_sites(select_exact_file: bool) -> TestResult<u8> {
     use prisena_plugin_sdk::query_funding::{FundingError, QueryPlanningOwner};
     let baseline = integers().await?;
     let scan_session = session(&baseline, None)?;
@@ -1795,6 +1799,11 @@ async fn every_actual_metadata_consumer_checkpoint_preserves_original_typed_erro
         .with_read_context(baseline_context.clone())
         .build()
         .await?;
+    let provider = if select_exact_file {
+        provider.with_file_paths(["part.parquet"])
+    } else {
+        provider
+    };
     baseline_context.checkpoints.store(0, Ordering::Release);
     let scan = provider
         .scan(&scan_session.state(), None, &[], None)
@@ -1822,6 +1831,11 @@ async fn every_actual_metadata_consumer_checkpoint_preserves_original_typed_erro
             .with_read_context(context.clone())
             .build()
             .await?;
+        let provider = if select_exact_file {
+            provider.with_file_paths(["part.parquet"])
+        } else {
+            provider
+        };
         let owner = QueryPlanningOwner::admit(&session.task_ctx(), 64 * 1024)?;
         let failure = Arc::new(DataFusionError::External(Box::new(
             OriginalRebuildFailure {
@@ -1899,7 +1913,7 @@ async fn every_actual_metadata_consumer_checkpoint_preserves_original_typed_erro
         }
         assert!(
             found,
-            "metadata checkpoint {at} erased the original typed source: {error:?}"
+            "metadata checkpoint {at} (select_exact_file={select_exact_file}) erased the original typed source: {error:?}"
         );
         opened.scope.drain().await?;
         drop(failure);
@@ -1928,14 +1942,28 @@ async fn every_actual_metadata_consumer_checkpoint_preserves_original_typed_erro
             "checkpoint {at}: last original error alias releases P"
         );
     }
-    assert_eq!(
-        consumer_sites, 7,
-        "each real metadata-stream, file-stream checkpoint and visitor context-error conversion must actually fire"
-    );
     assert!(injected > 0);
     assert!(
         crossed_metadata_boundary,
         "exercise the real DF-to-Delta consumer conversion, not only an early direct DF return"
+    );
+    Ok(consumer_sites)
+}
+
+#[tokio::test]
+async fn every_actual_metadata_consumer_checkpoint_preserves_original_typed_error_and_payment()
+-> TestResult {
+    let mut consumer_sites = actual_metadata_consumer_checkpoint_sites(false).await?;
+    let selected_file_sites = actual_metadata_consumer_checkpoint_sites(true).await?;
+    assert_ne!(
+        selected_file_sites & 1,
+        0,
+        "the actual selected-file metadata consumer must exercise its Ready-item checkpoint conversion"
+    );
+    consumer_sites |= selected_file_sites;
+    assert_eq!(
+        consumer_sites, 7,
+        "each real metadata-stream, file-stream checkpoint and visitor context-error conversion must actually fire"
     );
     Ok(())
 }

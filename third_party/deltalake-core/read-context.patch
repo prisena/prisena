@@ -4450,7 +4450,7 @@
  ) -> DeltaResult<ScanMetadata> {
      let (data, mut selection_vector) = scan_data.scan_files.into_parts();
      let batch: RecordBatch = ArrowEngineData::try_from_engine_data(data)?.into();
-@@ -504,10 +556,9 @@
+@@ -504,10 +556,10 @@
  
      for (idx, select) in selection_vector.iter_mut().enumerate() {
          if *select {
@@ -4460,11 +4460,12 @@
 -            )?;
 +            let view = LogicalFileView::new(batch.clone(), idx);
 +            let file_url = parse_path(table_root, view.path_raw())?;
-+            admit_data_file(read_context, &file_url, view.size())?;
++            admit_data_file(read_context, &file_url, view.size())
++                .map_err(|error| metadata_failure(read_context, error, "scan-files-selection"))?;
              *select = file_selection.contains(file_url.as_str());
          }
      }
-@@ -525,6 +576,11 @@
+@@ -525,6 +577,11 @@
              return;
          }
      };
@@ -4476,7 +4477,7 @@
  
      ctx.files.push(ScanFileContextInner {
          dv_info: scan_file.dv_info,
-@@ -534,6 +590,13 @@
+@@ -534,6 +591,13 @@
          num_records: scan_file.stats.map(|stats| stats.num_records),
      });
      ctx.count += 1;
@@ -4490,7 +4491,7 @@
  }
  
  #[cfg(test)]
-@@ -559,14 +622,14 @@
+@@ -559,14 +623,14 @@
  
      #[test]
      fn test_scan_context_error_or_returns_error_for_invalid_path() {
@@ -4816,7 +4817,7 @@
              ))
 --- a/src/kernel/snapshot/reconciled.rs
 +++ b/src/kernel/snapshot/reconciled.rs
-@@ -0,0 +1,519 @@
+@@ -0,0 +1,521 @@
 +//! Process-local import of a complete, already reconciled fixed-Version state.
 +//!
 +//! This is a trusted typed handoff, not log authentication/replay. Callers pay
@@ -4878,6 +4879,8 @@
 +    /// Arrow handler LazyLock access. The input-dependent create_many remains
 +    /// outside this scope. These callbacks grant no reservation or authority.
 +    fn enter_source_free_arrow_handler(&self) {}
++    /// End the fixed Arrow handler observation before input-dependent creation.
++    /// This callback grants no reservation or source authority.
 +    fn leave_source_free_arrow_handler(&self) {}
 +    /// Confirm prior complete constructor admission and retain its original
 +    /// payment. This callback must not retroactively fund already built inputs.

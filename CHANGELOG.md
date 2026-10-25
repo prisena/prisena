@@ -13,8 +13,12 @@ interfaces are still experimental.
 - Add a finite direct-constructor C source ledger and add independently
   paid configuration/visitor/canonical-field/validation-type/encoded-path request
   families. Source-separated real-Job observations, actual Required-prefix
-  failure probes and special data filenames check that argument; execution and review of this revision remain required. This
-  supplies no production Some/Rows or whole P/W authority.
+  failure probes and real supported/forbidden data filenames check that
+  argument. Constructor8/fresh-child4, native40, workspace1,585 and scoped/full
+  strict checks pass on recorded sources. Preserve original typed error/P at
+  selected-file metadata admission; independent default43/checked89 and both
+  strict modes pass after retaining and diagnosing the earlier REDs. Broader
+  integration remains required; no production Some/Rows or whole P/W authority.
   [Source ledger](docs/research/delta-direct-constructor-c-source-ledger-20261025.md).
 
 - Add an explicit test-support Delta direct-constructor C candidate from the

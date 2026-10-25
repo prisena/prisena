@@ -946,56 +946,6 @@ impl FixtureError {
     }
 }
 
-#[cfg(test)]
-mod mtime_tests {
-    use super::{DeltaTableError, recipe_modified_millis};
-
-    #[test]
-    fn held_recipe_millis_preserves_legal_nanosecond_boundaries() {
-        // Literal expected results, not a second copy of the conversion.
-        for (seconds, nanos, expected) in [
-            (0, 0, 0),
-            (0, 1, 0),
-            (0, 999_999, 0),
-            (0, 1_000_000, 1),
-            (0, 999_999_999, 999),
-            (1, 0, 1000),
-            (-1, 0, -1000),
-            (-1, 999_999_999, -1),
-            (-9_223_372_036_854_775, 0, -9_223_372_036_854_775_000),
-            (9_223_372_036_854_775, 806_999_999, i64::MAX - 1),
-            (9_223_372_036_854_775, 807_000_000, i64::MAX),
-            (9_223_372_036_854_775, 807_999_999, i64::MAX),
-        ] {
-            assert_eq!(recipe_modified_millis(seconds, nanos).unwrap(), expected);
-        }
-    }
-
-    #[test]
-    fn held_recipe_millis_checked_overflow_keeps_exact_native_owned_error() {
-        for (seconds, nanos) in [
-            (9_223_372_036_854_776, 0),  // checked multiplication overflows
-            (-9_223_372_036_854_776, 0), // checked multiplication underflows
-            (i64::MAX, 0),
-            (i64::MIN, 999_999_999),
-            (9_223_372_036_854_775, 808_000_000), // first addition overflow
-            (9_223_372_036_854_775, 999_999_999),
-            // Preserve the original multiply-first order: do not widen it
-            // even where a later positive nanosecond adjustment could compensate.
-            (-9_223_372_036_854_776, 192_000_000),
-        ] {
-            let error = recipe_modified_millis(seconds, nanos).unwrap_err();
-            assert!(std::error::Error::source(&error).is_none());
-            let DeltaTableError::Generic(message) = error else {
-                panic!("same native Generic mtime error required");
-            };
-            assert_eq!(message, "fixture mtime overflow");
-            assert_eq!(message.len(), 22);
-            assert_eq!(message.capacity(), 22);
-        }
-    }
-}
-
 /// Requested type witnesses bound to the same private original input. This is
 /// reflection for qualification, not a C/Session/authority certificate.
 pub struct ConstructorSourceLayoutWitness {
@@ -1054,5 +1004,55 @@ impl HeldFixtureOpen {
             fixed_arrow_handler: Layout::from_size_align(handler, 8)
                 .map_err(constructor_candidate_refusal)?,
         })
+    }
+}
+
+#[cfg(test)]
+mod mtime_tests {
+    use super::{DeltaTableError, recipe_modified_millis};
+
+    #[test]
+    fn held_recipe_millis_preserves_legal_nanosecond_boundaries() {
+        // Literal expected results, not a second copy of the conversion.
+        for (seconds, nanos, expected) in [
+            (0, 0, 0),
+            (0, 1, 0),
+            (0, 999_999, 0),
+            (0, 1_000_000, 1),
+            (0, 999_999_999, 999),
+            (1, 0, 1000),
+            (-1, 0, -1000),
+            (-1, 999_999_999, -1),
+            (-9_223_372_036_854_775, 0, -9_223_372_036_854_775_000),
+            (9_223_372_036_854_775, 806_999_999, i64::MAX - 1),
+            (9_223_372_036_854_775, 807_000_000, i64::MAX),
+            (9_223_372_036_854_775, 807_999_999, i64::MAX),
+        ] {
+            assert_eq!(recipe_modified_millis(seconds, nanos).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn held_recipe_millis_checked_overflow_keeps_exact_native_owned_error() {
+        for (seconds, nanos) in [
+            (9_223_372_036_854_776, 0),  // checked multiplication overflows
+            (-9_223_372_036_854_776, 0), // checked multiplication underflows
+            (i64::MAX, 0),
+            (i64::MIN, 999_999_999),
+            (9_223_372_036_854_775, 808_000_000), // first addition overflow
+            (9_223_372_036_854_775, 999_999_999),
+            // Preserve the original multiply-first order: do not widen it
+            // even where a later positive nanosecond adjustment could compensate.
+            (-9_223_372_036_854_776, 192_000_000),
+        ] {
+            let error = recipe_modified_millis(seconds, nanos).unwrap_err();
+            assert!(std::error::Error::source(&error).is_none());
+            let DeltaTableError::Generic(message) = error else {
+                panic!("same native Generic mtime error required");
+            };
+            assert_eq!(message, "fixture mtime overflow");
+            assert_eq!(message.len(), 22);
+            assert_eq!(message.capacity(), 22);
+        }
     }
 }

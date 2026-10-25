@@ -3,8 +3,9 @@
 This ledger describes one original held-input path, not complete Query P/W or
 rows. It accompanies `constructor_candidate_c` and its actual caller; a successful
 observation alone grants no qualification. Base is `421c69ff`. Compilation and
-independent review of this revision are not yet recorded. The global Scalar<=8
-refusal, nine logical Required families and production None/metadata-only stay.
+independent review results are recorded by source revision below; remaining gates
+and scope limits remain explicit. The global Scalar<=8 refusal, nine logical
+Required families and production None/metadata-only stay.
 
 ## Admitted inputs and prior payment
 
@@ -127,10 +128,14 @@ whole totals nor compares total observed bytes to q. Overflow, reentrance and
 unbalanced scopes refuse proof. Fresh maximum-domain children require the first
 real handler request and subsequent zero-request warm accesses; typed-family
 and live-owner witnesses validate the source-derived Layout/history arguments.
-The combined source maximum also uses a real data filename of160 literal
-percent signs plus space/Unicode/#/?, below the macOS component bound. Its log
-contains the independently specified percent encoding; leaf relative_path and
-the typed Add retain the once-decoded original filename. The real canonical
+The combined source maximum uses a real data filename of160 spaces plus
+Unicode, below the macOS component bound. Its log contains the independently
+specified long percent encoding; leaf relative_path and the typed Add retain
+the once-decoded original filename. A separate actual-file/native Open negative
+retains the original160-literal-percent/#/? filename: the existing leaf rejects
+those characters after one decode, before granting strict source/constructor
+publication. The long literal-percent absolute root remains a distinct valid
+native root spelling; no source/path validator or limit is widened. The real canonical
 seed's borrowed path must equal that original wire encoding after one encode.
 No reconstructed URI/stock Snapshot replaces this source relationship.
 
@@ -144,9 +149,35 @@ matched by its original Box address/Layout in C, not merely by a same-size
 family; two real aliases retain it until last Drop, and actual Job escrow stays
 paid through callback cleanup. The external synchronization cell is Host test
 scaffolding; the actual observer Arc and error-alias Arc are prepaid separately
-by the original P before their construction. These additions await execution.
+by the original P before their construction. These additions execute at `f83a3bd8`: eight constructor cases and four fresh
+child processes pass with the default Tokio stack. `14895d13` passes 40 native
+units; the later path/ledger repair changes no production constructor code.
 
-All new results remain pending until the Root-owned warm compiler runs them.
+## Source-bound verification
+
+- At `f83a3bd8`, full workspace tests pass 1,585/0/24 existing ignored; selected
+  strict passes. At `7bd072fd`, full workspace strict passes after an unchanged
+  test module is moved to the end and the new observer receives rustdoc.
+- Original compile errors, observer-stack abort and the genuine inadmissible
+  filename remain recorded separately. Fixed TLS borrowing removes the oversized
+  observation frame without changing capacity, stack size or assertions. The
+  supported long filename and the original real forbidden filename have distinct
+  positive/negative native Open checks.
+- The first independent checked run records 88/1: a Pending-sensitive ordinal
+  sweep misses a metadata consumer site. Adding a real selected-file path keeps
+  the original sweep and all typed-cause/payment/last-alias assertions, and
+  exposes a second actual failure: selected-file admission implicitly stringifies
+  its DataFusion error at a DF-to-Delta boundary.
+- `91547333` preserves that original error and P through the existing owning
+  metadata-failure carrier. Ordinary no-context conversion is unchanged; its
+  fixed site uses static text and the existing carrier Layout. The focused
+  failure passes, then independent default43/checked89, both strict modes,
+  harness/inventory formatting and diff pass. Source/archive/cohort checks and
+  fixed-source independent reviews retain their own recorded heads. Earlier
+  failures and executables remain preserved, with no result relabeled.
+- The selected artifact uses the pre-Iceberg application graph. Final combined
+  cohort qualification, broader application gates and integration remain
+  separate. This source-bound finite result supplies no production Rows flag.
 
 Complete Query planning/physical/working/queue/frame/error payment and nine
 logical Required families remain separate. No production Some/Rows or migration

@@ -30,14 +30,14 @@ struct MaximumSource {
 }
 fn maximum_data_name(special: bool) -> String {
     if special {
-        "%".repeat(160) + " 列 %?#.parquet"
+        " ".repeat(160) + " 列 .parquet"
     } else {
         "part.parquet".into()
     }
 }
 fn maximum_encoded_data_name(special: bool) -> String {
     if special {
-        "%25".repeat(160) + "%20%E5%88%97%20%25%3F%23.parquet"
+        "%20".repeat(160) + "%20%E5%88%97%20.parquet"
     } else {
         "part.parquet".into()
     }
@@ -385,6 +385,76 @@ fn source_maxima_q_and_q_minus_one_use_original_actual_job() {
         maximum_release(&hosted, &session, held, &data);
     }
 }
+#[test]
+fn real_percent_query_fragment_data_name_is_refused_before_strict_source_publication() {
+    let source = Source::new();
+    let root = table(&source, 1, false, false, false);
+    let decoded = "%".repeat(160) + " 列 %?#.parquet";
+    let encoded = "%25".repeat(160) + "%20%E5%88%97%20%25%3F%23.parquet";
+    assert!(decoded.len() < 255);
+    let original = std::fs::read(root.join("part.parquet")).unwrap();
+    let data = root.join(&decoded);
+    std::fs::rename(root.join("part.parquet"), &data).unwrap();
+    assert_eq!(
+        std::fs::read(&data).unwrap(),
+        original,
+        "the refused filename is a real unchanged Parquet file"
+    );
+    let commit = root.join("_delta_log/00000000000000000000.json");
+    let mut actions = std::fs::read_to_string(&commit)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .collect::<Vec<_>>();
+    actions[2]["add"]["path"] = serde_json::Value::String(encoded);
+    std::fs::write(
+        &commit,
+        actions
+            .iter()
+            .map(|action| action.to_string() + "\n")
+            .collect::<String>(),
+    )
+    .unwrap();
+    let (adapter, inbox) = create_strict_fixture_probe(
+        Arc::new(prisena_plugin_sdk::session_admission::SessionAdmission::default()),
+        &root,
+    );
+    let hosted = HostedPlugin::start_with_adapter("delta", move |_| adapter);
+    let terminal = open_table(
+        &hosted,
+        &root,
+        "decoded-percent-query-fragment-refusal",
+        b"{}",
+    )
+    .unwrap_err();
+    assert_eq!(state(&terminal), JobState::Failed);
+    assert_eq!(
+        failure_code(&terminal).as_deref(),
+        Some("deltaInvalidMetadata")
+    );
+    assert!(
+        terminal
+            .failure
+            .as_ref()
+            .unwrap()
+            .diagnostic
+            .as_ref()
+            .unwrap()
+            .message
+            .contains("Delta path is outside the admitted relative scope")
+    );
+    assert!(
+        inbox.take().is_err(),
+        "no source/constructor grant after the real leaf refusal"
+    );
+    assert_eq!(
+        source_descriptor_count::<8>(&data),
+        0,
+        "unadmitted data filename is never opened"
+    );
+    assert!(hosted.connection.is_live());
+}
+
 #[test]
 fn leaf_admitted_one_over_maxima_are_profile_refusals_not_constructor_positives() {
     prepare_fixed_constructor_bootstrap();
