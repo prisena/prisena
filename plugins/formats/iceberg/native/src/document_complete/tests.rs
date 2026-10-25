@@ -389,7 +389,8 @@ fn open_uses_generic_deferred_pages_and_encoded_envelope_stays_with_original_pay
 }
 
 #[test]
-fn retained_entry_detail_pages_state_map_sizes_without_cloning_bound_or_equality_payloads() {
+fn retained_entry_detail_pages_link_actual_collections_without_cloning_bound_or_equality_payloads()
+{
     let f = fixture();
     let p = projected(
         &f,
@@ -412,7 +413,7 @@ fn retained_entry_detail_pages_state_map_sizes_without_cloning_bound_or_equality
         },
         16,
     );
-    assert!(texts(last.get()).contains("not evaluated keys or decoded bound payloads"));
+    assert!(texts(last.get()).contains("Retained collection"));
 }
 #[test]
 fn missing_json_collection_remains_absent_instead_of_becoming_a_normalized_empty_collection() {
@@ -458,4 +459,338 @@ fn invalid_overview_is_a_pure_prior_refusal_and_fixed_output_limit_is_explicit()
     let mut b = Budget::default();
     b.text(MAX_ENCODED_BYTES).unwrap();
     assert_eq!(b.finish(), Err(Refusal::EncodedLimit));
+}
+
+fn entry_value_fixture(equality: Option<Vec<i32>>) -> Fixture {
+    entry_value_fixture_with_splits(equality, Some((0..20).map(|n| WIDE + n).collect()))
+}
+fn entry_value_fixture_with_splits(
+    equality: Option<Vec<i32>>,
+    splits: Option<Vec<i64>>,
+) -> Fixture {
+    use iceberg::spec::{DataFileBuilder, DataFileFormat, Datum, ManifestEntry};
+    let mut f = fixture();
+    let schema = f.manifests[0].metadata().schema().as_struct();
+    schema.field_by_id(0);
+    schema.field_by_name("");
+    let data = DataFileBuilder::default()
+        .content(DataContentType::Data)
+        .file_path(format!(
+            "data/{}\u{0000}\u{0085}终.parquet",
+            "x".repeat(20_000)
+        ))
+        .file_format(DataFileFormat::Parquet)
+        .record_count(10)
+        .file_size_in_bytes(100)
+        .column_sizes((1..=20).map(|n| (n, u64::MAX - n as u64)).collect())
+        .value_counts([(1, WIDE as u64), (2, u64::MAX)].into())
+        .null_value_counts([(1, 0), (2, 10)].into())
+        .nan_value_counts([(1, 1)].into())
+        .lower_bounds(
+            [
+                (1, Datum::long(WIDE)),
+                (
+                    2,
+                    Datum::string(format!("{}\u{0000}\u{0085}终", "边界".repeat(4000))),
+                ),
+            ]
+            .into(),
+        )
+        .upper_bounds(
+            [
+                (1, Datum::long(i64::MAX)),
+                (2, Datum::binary(vec![0, 1, 255, 128])),
+            ]
+            .into(),
+        )
+        .split_offsets(splits)
+        .equality_ids(equality)
+        .key_metadata(Some(vec![0, 255, 1, 128]))
+        .build()
+        .unwrap();
+    let entry = ManifestEntry {
+        status: ManifestStatus::Added,
+        snapshot_id: Some(WIDE),
+        sequence_number: Some(7),
+        file_sequence_number: Some(7),
+        data_file: data,
+    };
+    f.manifests[0] = Manifest::new(f.manifests[0].metadata().clone(), vec![entry]);
+    f
+}
+fn collection(collection: EntryCollection) -> Section {
+    Section::EntryCollection {
+        occurrence: 0,
+        entry: 0,
+        collection,
+    }
+}
+fn entry_value(kind: EntryValueKind, field_id: i32) -> Section {
+    Section::EntryValue {
+        occurrence: 0,
+        entry: 0,
+        kind,
+        field_id,
+    }
+}
+fn value_hex(f: &Fixture, section: Section) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut offset = 0;
+    loop {
+        let p = projected(f, section, offset);
+        p.get().validate().unwrap();
+        let Block::Code {
+            text, provenance, ..
+        } = p
+            .get()
+            .page
+            .blocks
+            .iter()
+            .find(|v| matches!(v, Block::Code { .. }))
+            .unwrap()
+        else {
+            unreachable!()
+        };
+        assert_eq!(*provenance, Some(BlockProvenance::DecoderNative));
+        assert!(text.len() <= 16 * 1024);
+        for at in (0..text.len()).step_by(2) {
+            bytes.push(u8::from_str_radix(&text[at..at + 2], 16).unwrap());
+        }
+        let next = p
+            .get()
+            .page
+            .actions
+            .iter()
+            .filter_map(|v| match v {
+                Value::Link {
+                    target: LinkTarget::DeferredPage { page },
+                    ..
+                } => serde_json::from_value::<Request>(page.load.request.clone()).ok(),
+                _ => None,
+            })
+            .find(|v| v.offset > offset);
+        match next {
+            Some(next) => {
+                assert_eq!(next.complete_section, section);
+                assert_eq!(next.offset as usize, bytes.len());
+                offset = next.offset;
+            }
+            None => break,
+        }
+    }
+    bytes
+}
+#[test]
+fn entry_metric_maps_page_actual_keys_and_exact_unsigned_values_without_row_claims() {
+    let f = entry_value_fixture(Some(vec![1, 2]));
+    let mut seen = std::collections::BTreeMap::new();
+    for offset in [0, 8, 16] {
+        let p = projected(&f, collection(EntryCollection::ColumnSizes), offset);
+        p.get().validate().unwrap();
+        let Block::Table { rows, total, .. } = table(&p.get().page) else {
+            unreachable!()
+        };
+        assert_eq!(*total, Some(20));
+        assert!(rows.len() <= WINDOW);
+        for row in rows {
+            let (Value::Text { value: id, .. }, Value::Text { value: n, .. }) = (&row[0], &row[1])
+            else {
+                panic!("exact decimal declarations");
+            };
+            assert!(
+                seen.insert(id.parse::<i32>().unwrap(), n.parse::<u64>().unwrap())
+                    .is_none()
+            );
+        }
+        assert!(texts(p.get()).contains("No physical data/delete decoding"));
+    }
+    assert_eq!(seen, (1..=20).map(|n| (n, u64::MAX - n as u64)).collect());
+    for c in [
+        EntryCollection::ValueCounts,
+        EntryCollection::NullCounts,
+        EntryCollection::NanCounts,
+        EntryCollection::LowerBounds,
+        EntryCollection::UpperBounds,
+        EntryCollection::SplitOffsets,
+        EntryCollection::EqualityIds,
+    ] {
+        projected(&f, collection(c), 0).get().validate().unwrap();
+    }
+    assert!(
+        texts(projected(&f, collection(EntryCollection::ValueCounts), 0).get())
+            .contains(&WIDE.to_string())
+    );
+    assert!(
+        texts(projected(&f, collection(EntryCollection::SplitOffsets), 8).get())
+            .contains(&(WIDE + 8).to_string())
+    );
+}
+#[test]
+fn optional_equality_and_split_collections_preserve_absence_and_declared_empty() {
+    for equality in [None, Some(vec![]), Some(vec![1, 2])] {
+        let f = entry_value_fixture(equality.clone());
+        let p = projected(&f, collection(EntryCollection::EqualityIds), 0);
+        p.get().validate().unwrap();
+        let tables: Vec<_> = p
+            .get()
+            .page
+            .blocks
+            .iter()
+            .filter(|b| matches!(b, Block::Table { .. }))
+            .collect();
+        match equality {
+            None => assert!(tables.is_empty()),
+            Some(v) => {
+                let Block::Table { total, rows, .. } = tables[0] else {
+                    unreachable!()
+                };
+                assert_eq!(*total, Some(v.len() as u64));
+                assert_eq!(rows.len(), v.len());
+            }
+        }
+    }
+    for splits in [None, Some(vec![]), Some(vec![WIDE])] {
+        let f = entry_value_fixture_with_splits(None, splits.clone());
+        let p = projected(&f, collection(EntryCollection::SplitOffsets), 0);
+        p.get().validate().unwrap();
+        let tables: Vec<_> = p
+            .get()
+            .page
+            .blocks
+            .iter()
+            .filter(|b| matches!(b, Block::Table { .. }))
+            .collect();
+        match splits {
+            None => {
+                assert!(tables.is_empty());
+                assert!(texts(p.get()).contains("Not declared in this retained file"));
+            }
+            Some(v) => {
+                let Block::Table { total, rows, .. } = tables[0] else {
+                    unreachable!()
+                };
+                assert_eq!(*total, Some(v.len() as u64));
+                assert_eq!(rows.len(), v.len());
+            }
+        }
+    }
+}
+
+#[test]
+fn complete_retained_value_windows_keep_every_utf8_control_and_binary_byte() {
+    let f = entry_value_fixture(Some(vec![1]));
+    let data = f.manifests[0].entries()[0].data_file();
+    assert_eq!(
+        value_hex(&f, entry_value(EntryValueKind::Path, 0)),
+        data.file_path().as_bytes()
+    );
+    let iceberg::spec::PrimitiveLiteral::String(original) = data.lower_bounds()[&2].literal()
+    else {
+        unreachable!()
+    };
+    assert_eq!(
+        value_hex(&f, entry_value(EntryValueKind::LowerBound, 2)),
+        original.as_bytes()
+    );
+    assert_eq!(
+        value_hex(&f, entry_value(EntryValueKind::UpperBound, 2)),
+        [0, 1, 255, 128]
+    );
+    assert_eq!(
+        value_hex(&f, entry_value(EntryValueKind::KeyMetadata, 0)),
+        [0, 255, 1, 128]
+    );
+}
+#[test]
+fn retained_numeric_bounds_preserve_wide_integer_and_ieee_bits() {
+    use iceberg::spec::Datum;
+    let f = entry_value_fixture(Some(vec![1]));
+    assert_eq!(
+        value_hex(&f, entry_value(EntryValueKind::LowerBound, 1)),
+        WIDE.to_le_bytes()
+    );
+    assert_eq!(
+        value_hex(&f, entry_value(EntryValueKind::UpperBound, 1)),
+        i64::MAX.to_le_bytes()
+    );
+    for bits in [
+        0x7ff8_0000_0000_0042u64,
+        0x8000_0000_0000_0000,
+        0x7ff0_0000_0000_0000,
+    ] {
+        let datum = Datum::double(f64::from_bits(bits));
+        assert_eq!(
+            entry_values::literal(&datum).unwrap().bytes(),
+            bits.to_le_bytes()
+        );
+    }
+}
+#[test]
+fn entry_value_selectors_and_windows_refuse_missing_or_invalid_coordinates() {
+    let f = entry_value_fixture(None);
+    for (section, offset) in [
+        (
+            Section::EntryCollection {
+                occurrence: 999,
+                entry: 0,
+                collection: EntryCollection::ColumnSizes,
+            },
+            0,
+        ),
+        (
+            Section::EntryCollection {
+                occurrence: 0,
+                entry: 999,
+                collection: EntryCollection::ColumnSizes,
+            },
+            0,
+        ),
+        (entry_value(EntryValueKind::Path, 1), 0),
+        (entry_value(EntryValueKind::LowerBound, 999), 0),
+        (entry_value(EntryValueKind::Path, 0), 1),
+        (entry_value(EntryValueKind::Path, 0), u32::MAX),
+    ] {
+        assert!(
+            budget_page(
+                &f,
+                Request {
+                    complete_section: section,
+                    offset
+                }
+            )
+            .is_err()
+        );
+    }
+}
+#[test]
+fn retained_entry_projection_prior_refusal_and_encoded_alias_keep_original_payment() {
+    let f = entry_value_fixture(Some(vec![1, 2]));
+    for section in [
+        collection(EntryCollection::EqualityIds),
+        entry_value(EntryValueKind::Path, 0),
+    ] {
+        let r = request(section, 0);
+        let q = budget_page(&f, r).unwrap().finish().unwrap();
+        let live = Rc::new(Counter::new(0));
+        let mut short = Control {
+            capacity: q.total - 1,
+            live: live.clone(),
+            reserve_calls: 0,
+        };
+        assert!(matches!(
+            project_page(&f, r, &mut short),
+            Err(ProjectionFailure::Current("same original capacity"))
+        ));
+        assert_eq!(live.get(), 0);
+        let mut exact = Control {
+            capacity: q.total,
+            live: live.clone(),
+            reserve_calls: 0,
+        };
+        let encoded = project_page(&f, r, &mut exact).unwrap().encode().unwrap();
+        assert_eq!(live.get(), q.total);
+        assert!(encoded.bytes().len() <= q.encoded_limit);
+        drop(encoded);
+        assert_eq!(live.get(), 0);
+    }
 }

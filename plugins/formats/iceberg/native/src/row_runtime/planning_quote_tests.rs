@@ -211,3 +211,50 @@ fn unsupported_predicate_projection_and_occurrence_shape_refuse_without_allocati
     assert_eq!(sample.count, 0);
     assert_eq!(sample.requested, 0);
 }
+
+#[test]
+fn canonical_no_current_planner_quotes_only_real_empty_branch_and_one_live_check() {
+    use crate::row_runtime::planning_quote::quote_empty_borrowed;
+    let active = source_table();
+    let (refused, sample) = observed(|| quote_empty_borrowed(&active, None, false));
+    assert_eq!(refused, Err(Required::Snapshot));
+    assert_eq!((sample.count, sample.requested), (0, 0));
+    let mut json = serde_json::to_value(active).unwrap();
+    json["current-snapshot-id"] = serde_json::Value::Null;
+    json["refs"] = serde_json::json!({});
+    json["snapshot-log"] = serde_json::json!([]);
+    let source: TableMetadata = serde_json::from_value(json).unwrap();
+    let fields = source.current_schema().as_struct();
+    for field in fields.fields() {
+        let _ = fields.field_by_id(field.id);
+        let _ = fields.field_by_name(&field.name);
+    }
+    let projection = vec!["region".to_owned()];
+    for names in [None, Some(&[][..]), Some(projection.as_slice())] {
+        let (q, sample) = observed(|| quote_empty_borrowed(&source, names, false));
+        let q = q.unwrap();
+        assert_eq!((sample.count, sample.requested), (0, 0));
+        assert_eq!(
+            (
+                q.data_entries(),
+                q.delete_entries(),
+                q.manifest_occurrences(),
+                q.file_tasks(),
+                q.delete_index(),
+                q.manifest_context_copies()
+            ),
+            (0, 0, 0, 0, 0, 0)
+        );
+        assert_eq!(q.check_calls_upper(), 1);
+        let task = datafusion::execution::TaskContext::default();
+        let controls = QueryPlanningOwner::control_bytes().unwrap();
+        let p = QueryPlanningOwner::admit(&task, controls + q.total() - 1).unwrap();
+        let (denied, sample) = observed(|| q.reserve(&p));
+        assert!(denied.is_err());
+        assert_eq!((sample.count, sample.requested), (0, 0));
+    }
+    assert_eq!(
+        quote_empty_borrowed(&source, None, true),
+        Err(Required::Predicate)
+    );
+}

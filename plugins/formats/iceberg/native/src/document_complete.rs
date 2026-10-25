@@ -19,6 +19,9 @@ use prisena_ocf::complete::CompleteControl;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
 
+mod entry_values;
+pub use entry_values::{EntryCollection, EntryValueKind};
+
 use crate::row_runtime::MemberRole;
 use crate::snapshot_capture::{CapturedSelection, RetainedSnapshot};
 
@@ -49,10 +52,29 @@ pub enum Section {
     MetadataLog,
     Refs,
     ManifestList,
-    ManifestEntries { occurrence: u32 },
-    DeleteEntries { occurrence: u32 },
-    EntryDetails { occurrence: u32, entry: u32 },
+    ManifestEntries {
+        occurrence: u32,
+    },
+    DeleteEntries {
+        occurrence: u32,
+    },
+    EntryDetails {
+        occurrence: u32,
+        entry: u32,
+    },
     Members,
+    EntryCollection {
+        occurrence: u32,
+        entry: u32,
+        collection: EntryCollection,
+    },
+    EntryValue {
+        occurrence: u32,
+        entry: u32,
+        kind: EntryValueKind,
+        #[serde(rename = "fieldId")]
+        field_id: i32,
+    },
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -390,12 +412,21 @@ fn columns(s: Section) -> &'static [&'static str] {
             "Detail",
         ],
         Section::Members => &["Occurrence", "Entry", "Held role", "Observed extent"],
+        Section::EntryCollection { .. } => &["Field ID or position", "Retained declaration"],
+        Section::EntryValue { .. } => &[],
     }
 }
 fn column_kind(section: Section, index: usize) -> ValueKind {
     match (section, index) {
         (Section::ManifestList, 8 | 9)
         | (Section::ManifestEntries { .. } | Section::DeleteEntries { .. }, 9) => ValueKind::Link,
+        (
+            Section::EntryCollection {
+                collection: EntryCollection::LowerBounds | EntryCollection::UpperBounds,
+                ..
+            },
+            1,
+        ) => ValueKind::Link,
         _ => ValueKind::Text,
     }
 }
@@ -411,6 +442,8 @@ fn title(s: Section) -> &'static str {
         Section::DeleteEntries { .. } => "Delete-file declarations",
         Section::EntryDetails { .. } => "Retained manifest entry details",
         Section::Members => "Held data and delete descriptors",
+        Section::EntryCollection { collection, .. } => collection.title(),
+        Section::EntryValue { .. } => "Complete retained entry value",
     }
 }
 fn request(section: Section, offset: usize) -> Request {
@@ -424,6 +457,23 @@ fn id(s: Section) -> String {
         Section::EntryDetails { occurrence, entry } => {
             format!("iceberg-complete-entry-{occurrence}-{entry}")
         }
+        Section::EntryCollection {
+            occurrence,
+            entry,
+            collection,
+        } => format!(
+            "iceberg-complete-entry-{occurrence}-{entry}-{}",
+            collection.id()
+        ),
+        Section::EntryValue {
+            occurrence,
+            entry,
+            kind,
+            field_id,
+        } => format!(
+            "iceberg-complete-value-{occurrence}-{entry}-{}-{field_id}",
+            kind.id()
+        ),
         Section::ManifestEntries { occurrence } => format!("iceberg-complete-entries-{occurrence}"),
         Section::DeleteEntries { occurrence } => format!("iceberg-complete-deletes-{occurrence}"),
         _ => format!(
@@ -487,6 +537,14 @@ fn visit(
         count += 1;
     };
     match r.complete_section {
+        Section::EntryCollection {
+            occurrence,
+            entry,
+            collection,
+        } => {
+            entry_values::visit(e, occurrence, entry, collection, &mut emit)?;
+        }
+        Section::EntryValue { .. } => return Err(Refusal::InvalidWindow),
         Section::Overview => {
             emit(&[Cell::Text("Selected snapshot"), selection(e.selection())]);
             emit(&[
@@ -699,11 +757,46 @@ fn visit(
                         Cell::Unsigned(v.len() as u64)
                     }),
             ]);
+            for collection in EntryCollection::ALL {
+                emit(&[
+                    Cell::Text(collection.title()),
+                    Cell::Link(
+                        "Retained collection",
+                        Section::EntryCollection {
+                            occurrence,
+                            entry: r_entry(r.complete_section),
+                            collection,
+                        },
+                    ),
+                ]);
+            }
             emit(&[
-                Cell::Text("Equality keys and bound payloads"),
-                Cell::Missing(
-                    "Retained in manifest; this page states map sizes, not evaluated keys or decoded bound payloads",
+                Cell::Text("Complete declared path"),
+                Cell::Link(
+                    "Complete retained value",
+                    Section::EntryValue {
+                        occurrence,
+                        entry: r_entry(r.complete_section),
+                        kind: EntryValueKind::Path,
+                        field_id: 0,
+                    },
                 ),
+            ]);
+            emit(&[
+                Cell::Text("Complete opaque key metadata"),
+                if file.key_metadata().is_some() {
+                    Cell::Link(
+                        "Complete retained bytes",
+                        Section::EntryValue {
+                            occurrence,
+                            entry: r_entry(r.complete_section),
+                            kind: EntryValueKind::KeyMetadata,
+                            field_id: 0,
+                        },
+                    )
+                } else {
+                    Cell::Missing("Not declared")
+                },
             ]);
         }
         Section::Members => {
@@ -750,8 +843,20 @@ fn json_cells<'a>(keys: &[&str], source: &'a Json) -> StackCells<'a> {
     out
 }
 
+fn r_entry(section: Section) -> u32 {
+    match section {
+        Section::EntryDetails { entry, .. } => entry,
+        _ => unreachable!(),
+    }
+}
 fn available(e: &impl Evidence, section: Section) -> bool {
     match section {
+        Section::EntryCollection {
+            occurrence,
+            entry,
+            collection,
+        } => entry_values::available(e, occurrence, entry, collection),
+        Section::EntryValue { .. } => true,
         Section::Snapshots => e.inspection().metadata().contains_key("snapshots"),
         Section::SnapshotLog => e.inspection().metadata().contains_key("snapshot-log"),
         Section::MetadataLog => e.inspection().metadata().contains_key("metadata-log"),
@@ -762,6 +867,14 @@ fn available(e: &impl Evidence, section: Section) -> bool {
     }
 }
 fn coverage(e: &impl Evidence, section: Section) -> &'static str {
+    // Equality's public getter clones. Quote it separately before model/view
+    // construction; coverage does not invoke it during the borrowed preflight.
+    if matches!(
+        section,
+        Section::EntryCollection { .. } | Section::EntryValue { .. }
+    ) {
+        return "Retained normalized declarations only; absent optional collections remain unavailable. No physical data/delete decoding or row application is inferred.";
+    }
     if !available(e, section) {
         return "Evidence not captured or not declared; an empty result is not inferred";
     }
@@ -782,9 +895,10 @@ fn coverage(e: &impl Evidence, section: Section) -> &'static str {
             "Actual descriptor closure only; not an executed row count or physical qualification"
         }
         Section::EntryDetails { .. } => {
-            "Borrowed entry facts and metric-map sizes are source declarations; equality keys and bound payloads remain in retained evidence"
+            "Borrowed entry facts and metric-map sizes are source declarations; complete retained collection/value pages are linked below"
         }
         Section::Overview => CAVEAT,
+        Section::EntryCollection { .. } | Section::EntryValue { .. } => unreachable!(),
     }
 }
 fn plus(a: usize, b: usize) -> Result<usize, Refusal> {
@@ -843,10 +957,11 @@ impl Budget {
     }
     fn operation(&mut self) -> Result<(), Refusal> {
         // Request has2 root fields; an externally tagged entry section adds
-        // one wrapper and one occurrence object. At most3 maps of <=3 items.
+        // one wrapper and one occurrence object. At most3 maps of <=4 items.
         // The selected serde_json Map is BTree or preserve_order IndexMap.
-        // One internal BTree node overbounds each such map's single leaf and
-        // the IndexMap3-entry Vec +4-usize raw index/control allocation. Use
+        // One internal BTree node overbounds each such map's single leaf.
+        // Four IndexMap entries may select capacity7, with8 raw-index buckets;
+        // quote that Vec/index capacity rather than the four occupied slots. Use
         // actual typed Value Layout; this is not a mirror of its enum.
         let v = Layout::new::<Json>();
         if v.align() > 16 {
@@ -861,14 +976,14 @@ impl Budget {
             a,
         )?;
         let index = plus(
-            plus(times(3, plus(v.size(), 32)?)?, 4 * size_of::<usize>())?,
+            plus(times(7, plus(v.size(), 32)?)?, 8 * size_of::<usize>())?,
             32,
         )?;
         self.model = plus(self.model, times(3, node.max(index))?)?;
-        self.storage::<Json>(8)?;
-        // Original ASCII keys/tag payloads, plus4 possible decimal Number
+        self.storage::<Json>(10)?;
+        // Original ASCII keys/tag payloads, plus5 possible decimal Number
         // strings on serde_json's arbitrary_precision backend.
-        self.text(3 * 96 + 4 * 20)?;
+        self.text(3 * 128 + 5 * 20)?;
         self.operations = plus(self.operations, 1)?;
         Ok(())
     }
@@ -956,16 +1071,23 @@ impl Budget {
     }
 }
 fn budget_page(e: &impl Evidence, r: Request) -> Result<Budget, Refusal> {
+    if matches!(r.complete_section, Section::EntryValue { .. }) {
+        return entry_values::value_budget(e, r);
+    }
     let mut b = Budget::default();
     b.shell()?;
     b.storage::<DocumentPageResultV1>(1)?;
     b.text(40)?;
-    b.storage::<KeyValueRow>(2)?;
+    b.storage::<KeyValueRow>(3)?;
     b.text("Evidence".len())?;
     b.text(coverage(e, r.complete_section).len())?;
     b.text(CAVEAT.len())?;
     b.text("Coverage".len())?;
     b.text("Limits".len())?;
+    if matches!(r.complete_section, Section::EntryCollection { .. }) {
+        b.text(128)?;
+        b.text(128)?;
+    }
     if let Section::ManifestEntries { occurrence } | Section::DeleteEntries { occurrence } =
         r.complete_section
     {
@@ -981,22 +1103,42 @@ fn budget_page(e: &impl Evidence, r: Request) -> Result<Budget, Refusal> {
     let columns = columns(r.complete_section);
     let mut failure = None;
     let mut rows = 0usize;
-    let total = visit(e, r, |cells| {
-        rows += 1;
-        if failure.is_none() {
-            let result = b
-                .storage::<Value>(cells.len())
-                .and_then(|_| cells.iter().try_for_each(|&c| b.cell(c)));
-            if let Err(e) = result {
-                failure = Some(e);
-            }
+    let equality = matches!(
+        r.complete_section,
+        Section::EntryCollection {
+            collection: EntryCollection::EqualityIds,
+            ..
         }
-    })?;
+    );
+    let total = if equality {
+        // Existing no-allocation audit covers the exact captured Vec capacity.
+        // The public getter is first invoked only after this payment is made.
+        b.model = plus(b.model, entry_values::equality_copy_bound(e, r)?)?;
+        rows = WINDOW;
+        b.storage::<Value>(2 * WINDOW)?;
+        for _ in 0..WINDOW {
+            b.cell(Cell::Unsigned(0))?;
+            b.cell(Cell::Signed(0))?;
+        }
+        usize::MAX
+    } else {
+        visit(e, r, |cells| {
+            rows += 1;
+            if failure.is_none() {
+                let result = b
+                    .storage::<Value>(cells.len())
+                    .and_then(|_| cells.iter().try_for_each(|&c| b.cell(c)));
+                if let Err(e) = result {
+                    failure = Some(e);
+                }
+            }
+        })?
+    };
     if let Some(e) = failure {
         return Err(e);
     }
     b.storage::<Vec<Value>>(WINDOW)?;
-    if available(e, r.complete_section) {
+    if equality || available(e, r.complete_section) {
         b.storage::<TableColumn>(columns.len())?;
         for c in columns {
             b.text(21)?;
@@ -1012,6 +1154,9 @@ fn budget_page(e: &impl Evidence, r: Request) -> Result<Budget, Refusal> {
     Ok(b)
 }
 fn page_view(e: &impl Evidence, r: Request) -> Result<Page, Refusal> {
+    if matches!(r.complete_section, Section::EntryValue { .. }) {
+        return entry_values::value_page(e, r);
+    }
     // Caller already ran the same immutable borrowed walk and prepaid it.
     let mut rows = Vec::with_capacity(WINDOW);
     let total = visit(e, r, |cells| {
@@ -1031,13 +1176,20 @@ fn page_view(e: &impl Evidence, r: Request) -> Result<Page, Refusal> {
         tone: None,
         provenance: Some(BlockProvenance::SourceArtifact),
     };
-    blocks.push(facts(
-        "Coverage",
-        vec![
-            KeyValueRow::new("Evidence", Value::text(coverage(e, r.complete_section))),
-            KeyValueRow::new("Limits", Value::text(CAVEAT)),
-        ],
+    let available = available(e, r.complete_section);
+    let mut coverage_rows = Vec::with_capacity(3);
+    coverage_rows.push(KeyValueRow::new(
+        "Evidence",
+        Value::text(coverage(e, r.complete_section)),
     ));
+    coverage_rows.push(KeyValueRow::new("Limits", Value::text(CAVEAT)));
+    if matches!(r.complete_section, Section::EntryCollection { .. }) && !available {
+        coverage_rows.push(KeyValueRow::new(
+            "Collection declaration",
+            Value::absent("Not declared in this retained file"),
+        ));
+    }
+    blocks.push(facts("Coverage", coverage_rows));
     if let Section::ManifestEntries { occurrence } | Section::DeleteEntries { occurrence } =
         r.complete_section
     {
@@ -1064,7 +1216,7 @@ fn page_view(e: &impl Evidence, r: Request) -> Result<Page, Refusal> {
         ));
     }
     let next = r.offset as usize + rows.len();
-    if available(e, r.complete_section) {
+    if available {
         let mut cs = Vec::with_capacity(columns(r.complete_section).len());
         for (index, label) in columns(r.complete_section).iter().enumerate() {
             cs.push(TableColumn {

@@ -59,6 +59,13 @@ impl IcebergStaticTableProvider {
     ///
     /// Uses the table's current snapshot for all queries. Does not support write operations.
     pub async fn try_new_from_table(table: Table) -> Result<Self> {
+        Self::try_new_from_table_now(table)
+    }
+
+    /// Synchronous form of the same current-schema conversion. Native callers
+    /// must separately prove canonical explicit-empty or selected source
+    /// semantics and prior payment; this API invents no snapshot/rows/grant.
+    pub fn try_new_from_table_now(table: Table) -> Result<Self> {
         let schema = Arc::new(
             schema_to_arrow_schema(table.metadata().current_schema())
                 .map_err(to_datafusion_error)?,

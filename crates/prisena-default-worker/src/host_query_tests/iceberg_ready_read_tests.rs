@@ -1020,3 +1020,127 @@ fn ordinary_sql_uses_original_datasource_fn4_count_and_result_schema_owner_throu
         full(&probe)
     );
 }
+
+#[test]
+fn explicit_none_canonical_empty_plan_emits_no_synthetic_rows_and_undeclared_never_admits_rows() {
+    for declaration in [
+        Some(serde_json::Value::Null),
+        Some(serde_json::json!(-1)),
+        None,
+    ] {
+        let source = fixture(1);
+        let mut metadata: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(source.selected()).unwrap()).unwrap();
+        if let Some(value) = &declaration {
+            metadata["current-snapshot-id"] = value.clone();
+        } else {
+            metadata
+                .as_object_mut()
+                .unwrap()
+                .remove("current-snapshot-id");
+        }
+        metadata["refs"] = serde_json::json!({});
+        metadata["snapshot-log"] = serde_json::json!([]);
+        // A historical declaration is deliberately unreadable. The real official
+        // current=None plan cannot acquire it as current data or a fake snapshot.
+        metadata["snapshots"][0]["manifest-list"] =
+            serde_json::json!("metadata/missing-history.avro");
+        std::fs::write(source.selected(), serde_json::to_vec(&metadata).unwrap()).unwrap();
+        let reached = Arc::new(AtomicBool::new(false));
+        let done = reached.clone();
+        let read: ReadCallback = Arc::new(move |job, context, actual, held| {
+            assert!(held.table_metadata().current_snapshot().is_none());
+            assert!(held.manifest_list().is_none());
+            assert!(held.occurrences().is_empty());
+            assert_eq!(held.row_members().unwrap().len(), 0);
+            let p = QueryPlanningOwner::admit(actual.task_context, 32 * 1024 * 1024).unwrap();
+            let original = QuerySource::new(
+                held,
+                &actual,
+                actual.task_context,
+                &job,
+                context,
+                p.clone(),
+                read_limits(),
+            )
+            .unwrap();
+            let provider = PaidProvider::new(&original, &actual).unwrap();
+            let schemas = QuerySchemas::new(&original).unwrap();
+            let expected = schemas.expected(&provider, Some(&[])).unwrap();
+            let funded = funded_ready_source(provider, expected, 64 * 1024 * 1024).unwrap();
+            let mut stream = funded.execute(actual.task_context.clone());
+            assert!(
+                actual.runtime.block_on(stream.next()).is_none(),
+                "official empty plan emits no fabricated batch, footer count or dummy row"
+            );
+            drop(stream);
+            actual
+                .runtime
+                .block_on(funded.drain.close_and_wait())
+                .unwrap();
+            let fence = actual.runtime.block_on(original.finish()).unwrap();
+            assert_eq!((fence.metadata_delivered, fence.data_delivered), (0, 0));
+            drop(funded);
+            drop(schemas);
+            drop(original);
+            drop(p);
+            assert_eq!(actual.task_context.memory_pool().reserved(), 0);
+            done.store(true, Ordering::Release);
+            Err(AdapterFailure::new(
+                "icebergExplicitEmptyComplete",
+                "mechanism-only",
+            ))
+        });
+        let query: QueryCallback =
+            Arc::new(|_, _, _| Err(AdapterFailure::new("unexpectedQuery", "probe")));
+        let (hosted, probe, admission) = start_ready(read, query);
+        if declaration.is_none() {
+            let (_, terminal) = submit(&hosted, &source, "undeclared-is-not-empty");
+            assert_failed(&terminal, &probe);
+            assert!(!reached.load(Ordering::Acquire));
+            drop(probe.take_failure());
+            assert_eq!(source.descriptors(), 0);
+            continue;
+        }
+        let session = open_ready(&hosted, &source);
+        assert_eq!(
+            source.descriptors(),
+            1,
+            "only explicit selected metadata was captured; history and data remain unopened"
+        );
+        let job = hosted
+            .workbench
+            .submit_job(
+                ready_read::READ,
+                &FormatJobTarget::Session {
+                    session_handle: session.clone(),
+                },
+                PrivateFormatPayload::new(b"{}".to_vec()).unwrap(),
+                HostedPlugin::policy(),
+            )
+            .unwrap();
+        let terminal = hosted.wait_terminal(&job);
+        assert_eq!(state(&terminal), JobState::Failed, "{terminal:?}");
+        assert_eq!(
+            failure_code(&terminal).as_deref(),
+            Some("icebergExplicitEmptyComplete")
+        );
+        assert!(reached.load(Ordering::Acquire));
+        let lease = probe.take_lease().unwrap();
+        let (sent, received) = std::sync::mpsc::sync_channel(1);
+        probe.after_next_release(move || sent.send(()).unwrap());
+        hosted
+            .workbench
+            .release_session_reference(&session, SessionReferenceKind::File)
+            .unwrap();
+        received.recv_timeout(Duration::from_secs(5)).unwrap();
+        drop(lease);
+        assert_eq!(source.descriptors(), 0);
+        assert_eq!(
+            admission
+                .retained_headroom(probe.policy().unwrap())
+                .unwrap(),
+            full(&probe)
+        );
+    }
+}

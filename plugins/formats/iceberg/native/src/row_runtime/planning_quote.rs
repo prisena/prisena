@@ -172,27 +172,36 @@ impl PlanningPayment {
         if table.metadata() != captured.table_metadata() {
             return Err(BuildError::Before(Required::Snapshot));
         }
-        let CapturedSelection::Snapshot(id) = captured.selection() else {
-            return Err(BuildError::Before(Required::Snapshot));
+        let id = match captured.selection() {
+            CapturedSelection::Snapshot(id) => Some(id),
+            _ if super::bootstrap::declared_empty(captured) => None,
+            _ => return Err(BuildError::Before(Required::Snapshot)),
         };
-        let selected = captured
-            .table_metadata()
-            .snapshot_by_id(id)
-            .ok_or(BuildError::Before(Required::Snapshot))?;
-        let schema_id = selected
-            .schema_id()
-            .unwrap_or_else(|| captured.table_metadata().current_schema_id());
-        let original = captured
-            .table_metadata()
-            .schema_by_id(schema_id)
-            .ok_or(BuildError::Before(Required::Snapshot))?;
-        let actual = table
-            .metadata()
-            .schema_by_id(schema_id)
-            .ok_or(BuildError::Before(Required::Snapshot))?;
-        if !Arc::ptr_eq(actual, original) {
-            // Value equality alone would not prove the actual StructType's
-            // OnceLock caches were warmed under the original account.
+        if let Some(id) = id {
+            let selected = captured
+                .table_metadata()
+                .snapshot_by_id(id)
+                .ok_or(BuildError::Before(Required::Snapshot))?;
+            let schema_id = selected
+                .schema_id()
+                .unwrap_or_else(|| captured.table_metadata().current_schema_id());
+            let original = captured
+                .table_metadata()
+                .schema_by_id(schema_id)
+                .ok_or(BuildError::Before(Required::Snapshot))?;
+            let actual = table
+                .metadata()
+                .schema_by_id(schema_id)
+                .ok_or(BuildError::Before(Required::Snapshot))?;
+            if !Arc::ptr_eq(actual, original) {
+                // Value equality alone would not prove the actual StructType's
+                // OnceLock caches were warmed under the original account.
+                return Err(BuildError::Before(Required::CapturedHistory));
+            }
+        } else if !Arc::ptr_eq(
+            table.metadata().current_schema(),
+            captured.table_metadata().current_schema(),
+        ) {
             return Err(BuildError::Before(Required::CapturedHistory));
         }
         let requested = quote(captured, projection, false).map_err(BuildError::Before)?;
@@ -203,8 +212,11 @@ impl PlanningPayment {
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
             .map_err(|_| BuildError::Before(Required::Repeated))?;
         let builder = iceberg::scan::TableScanBuilder::new_with_parallelism(table, parallelism)
-            .snapshot_id(id)
             .with_case_sensitive(true);
+        let builder = match id {
+            Some(id) => builder.snapshot_id(id),
+            None => builder,
+        };
         let builder = match projection {
             Some(names) => builder.select(names.iter().map(String::as_str)),
             None => builder.select_all(),
@@ -397,6 +409,13 @@ pub fn quote(
     projection: Option<&[String]>,
     official_predicate_present: bool,
 ) -> Result<PlanningQuote, Required> {
+    if super::bootstrap::declared_empty(snapshot) {
+        return quote_empty_borrowed(
+            snapshot.table_metadata(),
+            projection,
+            official_predicate_present,
+        );
+    }
     let CapturedSelection::Snapshot(id) = snapshot.selection() else {
         return Err(Required::Snapshot);
     };
@@ -412,6 +431,67 @@ pub fn quote(
         projection,
         official_predicate_present,
     )
+}
+
+/// Official TableScanBuilder::build's canonical no-current early branch makes
+/// no PlanContext/index/manifest/task. It still clones selected names and the
+/// empty FileIO config. Source authority is checked only by quote(snapshot).
+pub(crate) fn quote_empty_borrowed(
+    table: &TableMetadata,
+    projection: Option<&[String]>,
+    predicate: bool,
+) -> Result<PlanningQuote, Required> {
+    if table.current_snapshot_id().is_some() {
+        return Err(Required::Snapshot);
+    }
+    if predicate {
+        return Err(Required::Predicate);
+    }
+    if !matches!(
+        table.format_version(),
+        FormatVersion::V1 | FormatVersion::V2
+    ) {
+        return Err(Required::Version);
+    }
+    let schema = table.current_schema();
+    retained_storage::schema(schema.as_ref()).map_err(|_| Required::CapturedHistory)?;
+    let fields = schema.as_struct().fields();
+    if fields.len() > 16 {
+        return Err(Required::PrimitiveColumns);
+    }
+    let mut scan_controls = m::arc(Layout::new::<PlanningPayment>())?;
+    if let Some(names) = projection {
+        if names.len() > 16 {
+            return Err(Required::Projection);
+        }
+        add(
+            &mut scan_controls,
+            m::vector(names.len(), Layout::new::<String>())?,
+        )?;
+        for name in names {
+            if name.starts_with('_') || !fields.iter().any(|field| field.name == *name) {
+                return Err(Required::Projection);
+            }
+            add(&mut scan_controls, string(name.len())?)?;
+        }
+    }
+    let first_error = m::sum(&[
+        m::arc(super::metadata::inline_failure_layout())?,
+        m::arc(Layout::new::<PlanningFailure>())?,
+    ])?
+    .max(m::arc(Layout::new::<BuildFailure>())?);
+    Ok(PlanningQuote {
+        total: m::add(scan_controls, first_error)?,
+        scan_controls,
+        manifest_context_copies: 0,
+        delete_index: 0,
+        file_tasks: 0,
+        first_error,
+        data_entries: 0,
+        delete_entries: 0,
+        manifest_occurrences: 0,
+        check_calls_upper: 1,
+    })
 }
 
 /// Arithmetic/test seam over already captured immutable official objects. It

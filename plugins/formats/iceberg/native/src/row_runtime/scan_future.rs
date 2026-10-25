@@ -19,6 +19,11 @@ pub type ScanFuture<'a> = Pin<Box<dyn Future<Output = Output> + Send + 'a>>;
 /// no message, source, account, Task, runtime or unsized allocation. FundingError
 /// is a Copy scalar; this keeps the actual first cause, not a numeric credit.
 pub struct ScanFailureSlot(AtomicU8);
+impl Default for ScanFailureSlot {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl ScanFailureSlot {
     pub const fn new() -> Self {
         Self(AtomicU8::new(0))

@@ -96,10 +96,11 @@ fn visitor_result_upper() -> Result<Layout, Required> {
 }
 
 pub fn quote(snapshot: &RetainedSnapshot) -> Result<BootstrapQuote, Required> {
-    let CapturedSelection::Snapshot(id) = snapshot.selection() else {
-        return Err(Required::Snapshot);
-    };
-    quote_borrowed(snapshot.table_metadata(), id)
+    match snapshot.selection() {
+        CapturedSelection::Snapshot(id) => quote_borrowed(snapshot.table_metadata(), id),
+        _ if declared_empty(snapshot) => quote_declared_empty_borrowed(snapshot.table_metadata()),
+        _ => Err(Required::Snapshot),
+    }
 }
 
 /// No constructor/cache/clone/formatting occurs here. Source inputs have the
@@ -123,6 +124,45 @@ pub fn quote_borrowed(table: &TableMetadata, snapshot_id: i64) -> Result<Bootstr
                 .unwrap_or_else(|| table.current_schema_id()),
         )
         .ok_or(Required::Snapshot)?;
+    quote_schema(table, schema)
+}
+/// Pure constructor quote only. Native entry additionally requires the sealed
+/// capture's explicit declaration and empty complete row closure below.
+pub(crate) fn quote_declared_empty_borrowed(
+    table: &TableMetadata,
+) -> Result<BootstrapQuote, Required> {
+    if table.current_snapshot_id().is_some() {
+        return Err(Required::Snapshot);
+    }
+    quote_schema(table, table.current_schema())
+}
+/// NotDeclared and a metadata-only (row_members None) capture never prove this.
+/// Canonical official no-current semantics, explicit source declaration and a
+/// complete empty closure must all agree before the actual empty plan is used.
+pub(super) fn declared_empty(snapshot: &RetainedSnapshot) -> bool {
+    matches!(
+        snapshot.selection(),
+        CapturedSelection::DeclaredNone(
+            prisena_iceberg::CurrentSnapshotDeclaration::ExplicitNull
+                | prisena_iceberg::CurrentSnapshotDeclaration::ExplicitNone
+        )
+    ) && snapshot.table_metadata().current_snapshot_id().is_none()
+        && snapshot.manifest_list().is_none()
+        && snapshot.occurrences().is_empty()
+        && snapshot
+            .row_members()
+            .is_some_and(<[super::BoundMember]>::is_empty)
+}
+fn quote_schema(
+    table: &TableMetadata,
+    schema: &iceberg::spec::SchemaRef,
+) -> Result<BootstrapQuote, Required> {
+    if !matches!(
+        table.format_version(),
+        FormatVersion::V1 | FormatVersion::V2
+    ) {
+        return Err(Required::Version);
+    }
     let fields = schema.as_struct().fields();
     if fields.is_empty()
         || fields.len() > 16
@@ -288,11 +328,15 @@ impl PaidProvider {
         let lease = q
             .reserve(&source.planning())
             .map_err(BootstrapError::Funding)?;
-        let CapturedSelection::Snapshot(id) = source.session().selection() else {
-            // This is the same immutable object already checked by quote.
-            return Err(BootstrapError::Before(Required::Snapshot));
+        let provider = match source.session().selection() {
+            CapturedSelection::Snapshot(id) => {
+                construct(source.session().table_metadata(), id, runtime)
+            }
+            _ if declared_empty(source.session()) => {
+                construct_empty(source.session().table_metadata(), runtime)
+            }
+            _ => return Err(BootstrapError::Before(Required::Snapshot)),
         };
-        let provider = construct(source.session().table_metadata(), id, runtime);
         let provider = match provider {
             Ok(provider) => provider,
             Err(cause) => {
@@ -365,7 +409,24 @@ fn construct(
     snapshot_id: i64,
     runtime: iceberg::Runtime,
 ) -> datafusion::error::Result<IcebergStaticTableProvider> {
-    let table = iceberg::table::Table::builder()
+    let table = construct_table(table, runtime)?;
+    IcebergStaticTableProvider::try_new_from_table_snapshot_now(table, snapshot_id)
+        .map(IcebergStaticTableProvider::with_residual_filters)
+}
+
+fn construct_empty(
+    table: &TableMetadata,
+    runtime: iceberg::Runtime,
+) -> datafusion::error::Result<IcebergStaticTableProvider> {
+    let table = construct_table(table, runtime)?;
+    IcebergStaticTableProvider::try_new_from_table_now(table)
+        .map(IcebergStaticTableProvider::with_residual_filters)
+}
+fn construct_table(
+    table: &TableMetadata,
+    runtime: iceberg::Runtime,
+) -> datafusion::error::Result<iceberg::table::Table> {
+    iceberg::table::Table::builder()
         .metadata(Arc::new(table.clone()))
         .identifier(TableIdent::new(
             NamespaceIdent::new("prisena".to_owned()),
@@ -376,9 +437,7 @@ fn construct(
         .readonly(true)
         .disable_cache()
         .build()
-        .map_err(|e| DataFusionError::External(Box::new(e)))?;
-    IcebergStaticTableProvider::try_new_from_table_snapshot_now(table, snapshot_id)
-        .map(IcebergStaticTableProvider::with_residual_filters)
+        .map_err(|e| DataFusionError::External(Box::new(e)))
 }
 
 pub struct BootstrapFailure {

@@ -117,3 +117,44 @@ fn bootstrap_cold_default_partition_cache_is_refused_and_same_object_prewarming_
     assert!(paid_shape.is_ok());
     assert_eq!((sample.count, sample.requested), (0, 0));
 }
+
+#[test]
+fn canonical_no_current_constructor_quote_preserves_prior_p_and_refuses_active_snapshot() {
+    use crate::row_runtime::bootstrap::quote_declared_empty_borrowed;
+    let active = metadata();
+    let (refused, sample) = observed(|| quote_declared_empty_borrowed(&active));
+    assert_eq!(refused, Err(Required::Snapshot));
+    assert_eq!((sample.count, sample.requested), (0, 0));
+    for value in [serde_json::Value::Null, serde_json::json!(-1)] {
+        let mut source = serde_json::to_value(metadata()).unwrap();
+        source["current-snapshot-id"] = value;
+        source["refs"] = serde_json::json!({});
+        source["snapshot-log"] = serde_json::json!([]);
+        let source: TableMetadata = serde_json::from_value(source).unwrap();
+        assert!(source.current_snapshot().is_none());
+        let fields = source.current_schema().as_struct();
+        for field in fields.fields() {
+            let _ = fields.field_by_id(field.id);
+            let _ = fields.field_by_name(&field.name);
+        }
+        let default = source.default_partition_type();
+        let _ = default.field_by_id(i32::MIN);
+        let _ = default.field_by_name("");
+        let (q, sample) = observed(|| quote_declared_empty_borrowed(&source));
+        let q = q.unwrap();
+        assert_eq!((sample.count, sample.requested), (0, 0));
+        let task = datafusion::execution::TaskContext::default();
+        let controls = QueryPlanningOwner::control_bytes().unwrap();
+        let p = QueryPlanningOwner::admit(&task, controls + q.total() - 1).unwrap();
+        let (denied, sample) = observed(|| q.reserve(&p));
+        assert!(denied.is_err());
+        assert_eq!((sample.count, sample.requested), (0, 0));
+        let p = QueryPlanningOwner::admit(&task, controls + q.total()).unwrap();
+        let (paid, sample) = observed(|| q.reserve(&p));
+        let paid = paid.unwrap();
+        assert_eq!((sample.count, sample.requested), (0, 0));
+        assert!(p.reserve(1).is_err());
+        drop(paid);
+        assert!(q.reserve(&p).is_ok());
+    }
+}
