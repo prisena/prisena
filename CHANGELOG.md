@@ -5,6 +5,18 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Prepare genuine Delta constructor inputs from the immutable held replay:
+  independent log/schema byte limits, explicit file-URL geometry, official
+  borrowed visitors and exact missing/null/empty Add tags. Preserve real unit-
+  fixture/native-token failures and their narrow repairs; repaired units and
+  genuine Host/fresh-child checks pass. Add real leaf-admitted missing-metadata
+  and case-collision guard controls; all ten application gates pass on final
+  source, with intentional/disk-stop attempts retained separately. Existing Host
+  source-authority/token validation still rejects
+  space/Unicode; pure URL tests do not widen native admission. Fixed-cache
+  cold/warm observations provide no complete C. Production stays None/metadata-
+  only; [proof](docs/research/delta-constructor-inputs-proof-20261025.md).
+
 - Retain one already-funded original local payment through original panic or
   discarded-outcome cleanup, releasing payload before payment outside runtime
   locks. Weak links avoid a payment/pool/account cycle. Actual runtime 3 and
