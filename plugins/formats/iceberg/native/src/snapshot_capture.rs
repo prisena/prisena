@@ -327,20 +327,21 @@ pub fn capture_table_snapshot<C: Control, O: Clone>(
             )
             .map_err(Cause::Source)?;
         let bytes = Arc::clone(capture.metadata_bytes(metadata).map_err(Cause::Source)?);
-        let cell = RefCell::new(&mut *control);
-        partial.inspection = Some(
-            prisena_iceberg::inspect_with_funding(
-                &bytes,
-                || cell.borrow_mut().checkpoint(),
-                |_, n| {
-                    drop(partial.json.take());
-                    partial.json = Some(cell.borrow_mut().reserve_working(n)?);
-                    Ok(())
-                },
-            )
-            .map_err(Cause::Json)?,
-        );
-        drop(cell);
+        {
+            let cell = RefCell::new(&mut *control);
+            partial.inspection = Some(
+                prisena_iceberg::inspect_with_funding(
+                    &bytes,
+                    || cell.borrow_mut().checkpoint(),
+                    |_, n| {
+                        drop(partial.json.take());
+                        partial.json = Some(cell.borrow_mut().reserve_working(n)?);
+                        Ok(())
+                    },
+                )
+                .map_err(Cause::Json)?,
+            );
+        }
         let inspection = partial
             .inspection
             .as_ref()
@@ -397,15 +398,16 @@ pub fn capture_table_snapshot<C: Control, O: Clone>(
             }
         }
         if let Some(location) = location {
-            let cell = RefCell::new(&mut *control);
-            let path = local_member_path(
-                root,
-                location,
-                || cell.borrow_mut().checkpoint(),
-                |n| cell.borrow_mut().reserve_working(n as u64),
-            )
-            .map_err(Cause::Reference)?;
-            drop(cell);
+            let path = {
+                let cell = RefCell::new(&mut *control);
+                local_member_path(
+                    root,
+                    location,
+                    || cell.borrow_mut().checkpoint(),
+                    |n| cell.borrow_mut().reserve_working(n as u64),
+                )
+                .map_err(Cause::Reference)?
+            };
             let member = capture
                 .capture_metadata(path.path(), MAX_OCF_MEMBER_BYTES, &mut || {
                     request.context.authorize_read_attempt()
@@ -456,15 +458,16 @@ pub fn capture_table_snapshot<C: Control, O: Clone>(
             for (parent_index, parent) in list.entries().iter().enumerate() {
                 control.checkpoint().map_err(Cause::Current)?;
                 alive().map_err(Cause::Current)?;
-                let cell = RefCell::new(&mut *control);
-                let path = local_member_path(
-                    root,
-                    &parent.manifest_path,
-                    || cell.borrow_mut().checkpoint(),
-                    |n| cell.borrow_mut().reserve_working(n as u64),
-                )
-                .map_err(Cause::Reference)?;
-                drop(cell);
+                let path = {
+                    let cell = RefCell::new(&mut *control);
+                    local_member_path(
+                        root,
+                        &parent.manifest_path,
+                        || cell.borrow_mut().checkpoint(),
+                        |n| cell.borrow_mut().reserve_working(n as u64),
+                    )
+                    .map_err(Cause::Reference)?
+                };
                 let member = capture
                     .capture_metadata(path.path(), MAX_OCF_MEMBER_BYTES, &mut || {
                         request.context.authorize_read_attempt()

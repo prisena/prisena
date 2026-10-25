@@ -184,7 +184,7 @@ pub fn local_member_path<E, P>(
     let mut dots = true;
     for byte in decoded {
         let byte = byte.map_err(ReferenceError::Invalid)?;
-        if length % 1024 == 0 {
+        if length.is_multiple_of(1024) {
             checkpoint().map_err(ReferenceError::Current)?;
         }
         if byte == 0 || byte == b'\\' {
@@ -368,7 +368,7 @@ mod tests {
                 Path::new("/table"),
                 "metadata/a.avro",
                 || Ok::<_, &str>(()),
-                |n| if n <= count - 1 {
+                |n| if n < count {
                     Ok(())
                 } else {
                     Err("same original refusal")
