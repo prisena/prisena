@@ -468,8 +468,24 @@ fn real_fn4_unexpected_pending_returns_typed_prepaid_error_and_drops_stream_befo
             .runtime
             .block_on(funded.drain.close_and_wait())
             .unwrap();
-        let fence = actual.runtime.block_on(source.finish()).unwrap();
-        assert_eq!((fence.metadata_delivered, fence.data_delivered), (0, 0));
+        let final_error = actual.runtime.block_on(source.finish()).unwrap_err();
+        let RangeError::Source(original) = &final_error else {
+            panic!("unexpected Pending final fence: {final_error:?}");
+        };
+        assert_eq!(
+            original.refusal(),
+            Some(prisena_plugin_sdk::local_table::query_reads::TableReadRefusal::Accounting)
+        );
+        let observed = source.snapshot();
+        assert_eq!(
+            (observed.metadata_delivered, observed.data_delivered),
+            (0, 0)
+        );
+        assert!(
+            observed.accounting_incomplete,
+            "unknown noncooperative failure cannot claim successful final source verification"
+        );
+        drop(final_error);
         drop(funded);
         drop(schemas);
         drop(source);

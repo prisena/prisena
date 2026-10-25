@@ -82,6 +82,24 @@ struct FailurePermit {
 }
 impl FailurePermit {
     fn own(self, cause: Cause) -> DataFusionError {
+        let original = match &cause {
+            Cause::Source(error) => self
+                .execution
+                .query_source()
+                .cooperative_error(self.execution.checkpoint_ref(), error),
+            Cause::Official(error) => self
+                .execution
+                .query_source()
+                .cooperative_error(self.execution.checkpoint_ref(), error),
+            Cause::Pending => None,
+        };
+        if let Some(original) = original {
+            // This wrapper has not escaped. Drop its real native payload and
+            // original fee before returning the SAME SDK-owned Shared stop.
+            // Earlier delivered aliases keep all their independent P/W leases.
+            drop(cause);
+            return original;
+        }
         DataFusionError::External(Box::new(ReadFailure {
             cause,
             _execution: self.execution,

@@ -14,7 +14,7 @@ use iceberg::spec::{Manifest, ManifestFile, ManifestList, SnapshotRef, TableMeta
 use iceberg::{Error, ErrorKind};
 use prisena_plugin_sdk::query_funding::{PlanningLease, QueryWorkingOwner};
 
-use super::ranges::{ExecutionSource, QuerySource, RangeError, WeakCheckpoint, check_checkpoint};
+use super::ranges::{ExecutionSource, QuerySource, RangeError, WeakCheckpoint};
 use crate::snapshot_capture::{CapturedSelection, RetainedSnapshot};
 
 struct Product {
@@ -234,9 +234,7 @@ impl MetadataReader {
     fn current(&self) -> iceberg::Result<()> {
         self.state
             .source
-            .check_job()
-            .map_err(|error| self.error(Failure::Current(error)))?;
-        check_checkpoint(&self.state.checkpoint)
+            .check_current_checkpoint(&self.state.checkpoint)
             .map_err(|error| self.error(Failure::Current(error)))
     }
     fn list(

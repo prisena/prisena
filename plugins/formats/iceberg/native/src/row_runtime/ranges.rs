@@ -39,7 +39,101 @@ pub enum RangeError {
     Source(TableReadError),
     /// Move the original SDK cause; its funded Shared identity is cooperative.
     Checkpoint(DataFusionError),
+    /// Exact source producer stop, issued only by the actual checkpoint call.
+    ProducerStop(CheckpointStop),
+    /// Actual member-read SDK failure bound to this original source owner.
+    Member(MemberFailure),
     Binding(Arc<BindingFailure>),
+}
+/// Only an actual original-checkpoint invocation constructs this private-field
+/// marker. It retains that Weak allocation identity and the original SDK Shared
+/// Arc; arbitrary/foreign Shared errors cannot become cooperative by text.
+pub struct CheckpointStop {
+    // The weak/header drops before its same-original-W-funded error owner.
+    checkpoint: WeakCheckpoint,
+    cause: Arc<DataFusionError>,
+}
+impl fmt::Debug for CheckpointStop {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.cause.fmt(f)
+    }
+}
+impl fmt::Display for CheckpointStop {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.cause.fmt(f)
+    }
+}
+impl std::error::Error for CheckpointStop {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(self.cause.as_ref())
+    }
+}
+/// Private-field proof of this actual held member call's source binding. It
+/// constructs no heap allocation/account and keeps the original SDK error.
+pub struct MemberFailure {
+    cause: TableReadError,
+    source: QuerySource,
+}
+impl fmt::Debug for MemberFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.cause.fmt(f)
+    }
+}
+impl fmt::Display for MemberFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.cause.fmt(f)
+    }
+}
+impl std::error::Error for MemberFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.cause)
+    }
+}
+fn checkpoint_failure(cause: DataFusionError, checkpoint: &WeakCheckpoint) -> RangeError {
+    match cause {
+        DataFusionError::Shared(cause) => RangeError::ProducerStop(CheckpointStop {
+            checkpoint: checkpoint.clone(),
+            cause,
+        }),
+        cause => RangeError::Checkpoint(cause),
+    }
+}
+/// Borrowed bounded traversal; no message matching, allocation or formatting.
+/// Cyclic/arbitrarily deep foreign error chains fail closed.
+fn original_checkpoint_stop(
+    mut error: &(dyn std::error::Error + 'static),
+    expected: &WeakCheckpoint,
+) -> Option<DataFusionError> {
+    for _ in 0..32 {
+        if let Some(stop) = error.downcast_ref::<CheckpointStop>()
+            && Weak::ptr_eq(&stop.checkpoint, expected)
+        {
+            return Some(DataFusionError::Shared(stop.cause.clone()));
+        }
+        error = error.source()?;
+    }
+    None
+}
+fn contains_source_cancel(
+    mut error: &(dyn std::error::Error + 'static),
+    original: &QuerySource,
+) -> bool {
+    for _ in 0..32 {
+        if let Some(member) = error.downcast_ref::<MemberFailure>()
+            && member.source.same_owner(original)
+            && member
+                .cause
+                .adapter_failure()
+                .is_some_and(|cause| cause.code == "canceled")
+        {
+            return true;
+        }
+        let Some(next) = error.source() else {
+            return false;
+        };
+        error = next;
+    }
+    false
 }
 /// Original boundary cause with its own before-call P shell. This is not a
 /// formatted diagnostic or a replacement account. The SDK failure payload dies
@@ -86,6 +180,8 @@ impl fmt::Display for RangeError {
             Self::Funding(e) => e.fmt(f),
             Self::Source(e) => e.fmt(f),
             Self::Checkpoint(e) => e.fmt(f),
+            Self::ProducerStop(e) => e.fmt(f),
+            Self::Member(e) => e.fmt(f),
             Self::Binding(e) => e.fmt(f),
         }
     }
@@ -97,6 +193,8 @@ impl std::error::Error for RangeError {
             Self::Source(e) => Some(e),
             Self::Binding(e) => Some(e.as_ref()),
             Self::Checkpoint(e) => Some(e),
+            Self::ProducerStop(e) => Some(e),
+            Self::Member(e) => Some(e),
             Self::Cancelled | Self::Refused(_) => None,
         }
     }
@@ -255,6 +353,9 @@ impl QuerySource {
     /// final Required verification retain their full authority/revision gates.
     pub(super) fn check_job(&self) -> Result<(), RangeError> {
         if self.0.job.is_cancelled() {
+            // Real Job cancellation closes this original scope before asking
+            // its SDK checkpoint for the already-paid cooperative stop.
+            self.0.reads.request_close();
             Err(RangeError::Cancelled)
         } else {
             Ok(())
@@ -284,6 +385,43 @@ impl QuerySource {
         }
         self.check_job()
     }
+    pub(super) fn check_current_checkpoint(
+        &self,
+        checkpoint: &WeakCheckpoint,
+    ) -> Result<(), RangeError> {
+        let current = self.check_job();
+        match check_checkpoint(checkpoint) {
+            Err(error @ (RangeError::ProducerStop(_) | RangeError::Checkpoint(_))) => Err(error),
+            Err(retired) => current.and(Err(retired)),
+            Ok(()) => current,
+        }
+    }
+    pub(super) fn cooperative_error(
+        &self,
+        checkpoint: &WeakCheckpoint,
+        cause: &(dyn std::error::Error + 'static),
+    ) -> Option<DataFusionError> {
+        if let Some(original) = original_checkpoint_stop(cause, checkpoint) {
+            return Some(original);
+        }
+        // A Job may cancel inside the genuine member-read Attempt/Completion
+        // gate after an earlier checkpoint. Require the private marker from
+        // THIS actual held source call, actual current cancellation and the
+        // scope's original first cancellation. Parallel real read failures may
+        // own distinct SDK payloads; foreign/unmarked errors are not enough.
+        let original = self.0.reads.first_failure()?;
+        if !self.0.job.is_cancelled()
+            || original
+                .adapter_failure()
+                .is_none_or(|failure| failure.code != "canceled")
+            || !contains_source_cancel(cause, self)
+        {
+            return None;
+        }
+        self.request_close();
+        let stop = check_checkpoint(checkpoint).err()?;
+        original_checkpoint_stop(&stop, checkpoint)
+    }
     pub fn planning(&self) -> QueryPlanningOwner {
         self.0.planning.clone()
     }
@@ -306,7 +444,10 @@ impl QuerySource {
         }
         working.validate_resource_context(task)?;
         let execution = self.0.reads.execution(working.clone())?;
-        checkpoint().map_err(RangeError::Checkpoint)?;
+        if self.0.job.is_cancelled() {
+            self.request_close();
+        }
+        checkpoint().map_err(|cause| checkpoint_failure(cause, &Arc::downgrade(&checkpoint)))?;
         Ok(ExecutionSource {
             source: self.clone(),
             execution,
@@ -337,10 +478,11 @@ pub(super) type WeakCheckpoint = Weak<dyn Fn() -> datafusion::error::Result<()> 
 /// Only the SDK producer owns the strong checkpoint/Sender. Escaped immutable
 /// values may retain its Weak control block, always before their original W.
 pub(super) fn check_checkpoint(checkpoint: &WeakCheckpoint) -> Result<(), RangeError> {
+    let checkpoint_weak = checkpoint;
     let checkpoint = checkpoint
         .upgrade()
         .ok_or(RangeError::Refused("Original native producer retired"))?;
-    checkpoint().map_err(RangeError::Checkpoint)
+    checkpoint().map_err(|cause| checkpoint_failure(cause, checkpoint_weak))
 }
 #[derive(Clone)]
 pub struct ExecutionSource {
@@ -368,8 +510,7 @@ impl ExecutionSource {
         &self.checkpoint
     }
     pub(super) fn checkpoint(&self) -> Result<(), RangeError> {
-        self.source.check_job()?;
-        check_checkpoint(&self.checkpoint)
+        self.source.check_current_checkpoint(&self.checkpoint)
     }
     /// Bind exactly one core TableScan to captured metadata, reserving all
     /// clone/future/error storage on this same P before constructors. The
@@ -579,7 +720,13 @@ impl ExactRangeSource for HeldMember {
                 scratch,
                 &state.job,
             ),
-        }?;
+        }
+        .map_err(|cause| {
+            RangeError::Member(MemberFailure {
+                cause,
+                source: self.execution.query_source().clone(),
+            })
+        })?;
         if let Some(metrics) = &self.metrics {
             metrics.record_checked_read(bytes.len());
         }
@@ -613,7 +760,6 @@ impl PhysicalControl for Control {
     type Error = RangeError;
     type Permit = Permit;
     fn checkpoint(&mut self) -> Result<(), RangeError> {
-        self.execution.source.check_job()?;
         self.execution.checkpoint()
     }
     fn reserve(&mut self, bytes: u64) -> Result<Permit, RangeError> {
@@ -779,5 +925,41 @@ impl QuerySource {
             job: request.context.clone(),
             _payment: payment,
         })))
+    }
+}
+
+#[cfg(test)]
+mod checkpoint_identity_tests {
+    use super::*;
+    #[test]
+    fn only_original_checkpoint_marker_and_same_weak_origin_can_forward_shared_stop() {
+        // Trusted classifier fixture only: no Task/Job/source/row authority.
+        // Both strong driver handles remain alive for every Weak invocation.
+        let cause = Arc::new(DataFusionError::ResourcesExhausted(
+            "preexisting fixture".to_owned(),
+        ));
+        let original = cause.clone();
+        let driver: ScanCheckpoint =
+            Arc::new(move || Err(DataFusionError::Shared(original.clone())));
+        let other: ScanCheckpoint = Arc::new(|| Ok(()));
+        let weak = Arc::downgrade(&driver);
+        let foreign = Arc::downgrade(&other);
+        let error = check_checkpoint(&weak).unwrap_err();
+        let Some(DataFusionError::Shared(forwarded)) = original_checkpoint_stop(&error, &weak)
+        else {
+            panic!("same original stop must remain transparent");
+        };
+        assert!(Arc::ptr_eq(&cause, &forwarded));
+        assert!(original_checkpoint_stop(&error, &foreign).is_none());
+        let unmarked = RangeError::Checkpoint(DataFusionError::Shared(cause));
+        assert!(
+            original_checkpoint_stop(&unmarked, &weak).is_none(),
+            "arbitrary Shared values are not cooperative"
+        );
+        drop(driver);
+        assert!(matches!(
+            check_checkpoint(&weak),
+            Err(RangeError::Refused("Original native producer retired"))
+        ));
     }
 }

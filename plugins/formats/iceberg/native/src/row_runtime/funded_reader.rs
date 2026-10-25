@@ -17,7 +17,7 @@ use prisena_plugin_sdk::query_funding::{FundingError, PlanningLease};
 use super::bootstrap::{PaidProvider, PreparedScanError};
 use super::inline_read::ReadyReadError;
 use super::planning_quote::PaidPlanError;
-use super::ranges::{QuerySource, RangeError};
+use super::ranges::{QuerySource, RangeError, WeakCheckpoint};
 use super::schema_escrow::RegisteredExpected;
 use crate::official_quote::layout_math as m;
 
@@ -118,7 +118,23 @@ fn controls_bytes() -> Result<usize, FundingError> {
     ])
     .map_err(|_| FundingError::Arithmetic)
 }
-fn own(cause: Cause, provider: &Arc<ProviderOwner>, payment: PlanningLease) -> DataFusionError {
+fn own(
+    cause: Cause,
+    provider: &Arc<ProviderOwner>,
+    payment: PlanningLease,
+    source: &QuerySource,
+    checkpoint: &WeakCheckpoint,
+) -> DataFusionError {
+    let error: &(dyn std::error::Error + 'static) = match &cause {
+        Cause::Source(error) => error,
+        Cause::Scan(error) => error,
+        Cause::Plan(error) => error,
+        Cause::Read(error) => error,
+    };
+    if let Some(original) = source.cooperative_error(checkpoint, error) {
+        drop(cause);
+        return original;
+    }
     DataFusionError::External(Box::new(Failure {
         cause,
         _provider: provider.clone(),
@@ -168,9 +184,20 @@ pub fn funded_ready_source(
             .planning()
             .reserve(Layout::new::<Failure>().size())
             .map_err(|cause| DataFusionError::Shared(failures[index(cause)].clone()))?;
+        // Stack-only Weak marker. The SDK SourceProducer remains the original
+        // strong checkpoint owner; no delivered payload keeps its Sender.
+        let driver = Arc::downgrade(&checkpoint);
         let execution = match factory_source.execution(task, working, checkpoint) {
             Ok(execution) => execution,
-            Err(cause) => return Err(own(Cause::Source(cause), &provider, payment)),
+            Err(cause) => {
+                return Err(own(
+                    Cause::Source(cause),
+                    &provider,
+                    payment,
+                    &factory_source,
+                    &driver,
+                ));
+            }
         };
         let projection = expected.schema().fields().is_empty().then_some(&[][..]);
         let scan = match provider
@@ -178,15 +205,37 @@ pub fn funded_ready_source(
             .prepare_scan(projection, NonZeroUsize::MIN)
         {
             Ok(scan) => scan,
-            Err(cause) => return Err(own(Cause::Scan(cause), &provider, payment)),
+            Err(cause) => {
+                return Err(own(
+                    Cause::Scan(cause),
+                    &provider,
+                    payment,
+                    &factory_source,
+                    &driver,
+                ));
+            }
         };
         let planned = match scan.plan(execution) {
             Ok(planned) => planned,
-            Err(cause) => return Err(own(Cause::Plan(cause), &provider, payment)),
+            Err(cause) => {
+                return Err(own(
+                    Cause::Plan(cause),
+                    &provider,
+                    payment,
+                    &factory_source,
+                    &driver,
+                ));
+            }
         };
         match planned.into_ready_batches(expected.clone(), rows) {
             Ok(read) => Ok(read.batches),
-            Err(cause) => Err(own(Cause::Read(cause), &provider, payment)),
+            Err(cause) => Err(own(
+                Cause::Read(cause),
+                &provider,
+                payment,
+                &factory_source,
+                &driver,
+            )),
         }
     };
     funded_task_table_blocking_batch_source(
