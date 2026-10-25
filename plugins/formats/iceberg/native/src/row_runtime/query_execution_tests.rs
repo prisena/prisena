@@ -64,7 +64,7 @@ fn final_validation_prepaid_exact_box_refuses_one_less_before_allocation_and_rep
             // drain validation site). Repeating this PRIVATE guard constraint
             // cannot create another future/source registration or return Ok.
             let repeated = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let _ = take_validation(&slot);
+                drop(take_validation(&slot));
             }));
             assert!(repeated.is_err());
             assert_eq!(polls.load(Ordering::Acquire), 0);
