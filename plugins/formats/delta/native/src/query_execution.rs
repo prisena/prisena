@@ -17,7 +17,11 @@ use deltalake_core::datafusion::{
     },
     execution::{TaskContext, object_store::ObjectStoreUrl},
     physical_expr::PhysicalExpr,
-    physical_plan::{ExecutionPlan, limit::LocalLimitExec, metrics::ExecutionPlanMetricsSet},
+    physical_plan::{
+        ExecutionPlan,
+        limit::{GlobalLimitExec, LocalLimitExec},
+        metrics::ExecutionPlanMetricsSet,
+    },
 };
 use deltalake_core::delta_datafusion::{
     DeltaFileSource, DeltaFileSourceRequest, DeltaInputBatchPolicy, DeltaMetadataActivity,
@@ -830,11 +834,19 @@ impl std::error::Error for MetadataFailure {
 impl Scope {
     fn original_physical_input(&self, input: &Arc<dyn ExecutionPlan>) -> Result<()> {
         let mut child = input;
-        // The official custom-source path may add a LocalLimit. It only
-        // slices original arrays/buffers; it never concatenates or copies.
-        // Every accepted concrete node owns an immutable finite child chain.
-        while let Some(limit) = child.downcast_ref::<LocalLimitExec>() {
-            child = limit.input();
+        // LimitPushdown adds a GlobalLimit for a single-partition input or
+        // an offset (DF55.1 limit_pushdown.rs442). Both official Limit nodes
+        // use LimitStream's original RecordBatch or zero-copy slices; skipped
+        // empty placeholders are consumed internally (limit.rs620--667).
+        // No copying/merging operator acquires a source receipt here.
+        loop {
+            if let Some(limit) = child.downcast_ref::<LocalLimitExec>() {
+                child = limit.input();
+            } else if let Some(limit) = child.downcast_ref::<GlobalLimitExec>() {
+                child = limit.input();
+            } else {
+                break;
+            }
         }
         let source = child
             .downcast_ref::<DataSourceExec>()
@@ -1493,9 +1505,10 @@ impl FileOpener for Opener {
             errors: self.errors.clone(),
         };
         let output = self.source.schema.table_schema().clone();
-        // Still an explicit finite mechanism amount. The complete W source
-        // formula must add SDK controls, helper limits, file-ID/alias controls,
-        // official Delta projection and errors before selecting native Rows.
+        // Fixed original-W policy ceiling. The actual SDK controls, helper
+        // payload/copy envelope and native file-ID/forwarding/projection
+        // requests debit this same ledger before allocation. Native Rows still
+        // requires fixed-source/caller qualification and the remaining semantics.
         let batches = funded_task_table_blocking_batch_source(
             output,
             96 * 1024 * 1024,
@@ -1559,11 +1572,18 @@ impl FileFactory {
             let found = prepared.schema().columns().iter().position(|column| {
                 column.path().parts().len() == 1 && column.name() == field.name()
             });
-            selected.push(found.ok_or_else(|| {
-                scope.error("current physical profile requires each original flat field")
-            })?);
+            match found {
+                Some(index) => selected.push(index),
+                // An older file may lack a newly introduced nullable field.
+                // Its NULL payload is separately paid from this same W after
+                // real helper rows are known; it cannot supply cardinality.
+                None if scope.input.ranges().allows_missing_nullable(field) => {}
+                None => {
+                    return Err(scope.error("non-null Delta field is absent from physical file"));
+                }
+            }
         }
-        // COUNT's empty physical projection still needs real checked rows.
+        // COUNT or an all-missing nullable projection needs real checked rows.
         // A genuine source column is the row carrier; Add.numRecords/stats do
         // not supply this count. Only the synthetic file-id is emitted later.
         if selected.is_empty() {

@@ -2,6 +2,8 @@
 //! lease and its same-W forwarding payment. This is a flat checked-reader
 //! handoff, not a general Arrow object-graph or schema-alias funding policy.
 use super::{HeldRangeBatch, HeldRangeScope, RangeError};
+#[path = "range_missing_columns.rs"]
+mod missing_columns;
 use deltalake_core::datafusion::arrow::{
     array::{
         Array, ArrayRef, BinaryArray, BooleanArray, DictionaryArray, Int32Array, Int64Array,
@@ -21,7 +23,7 @@ use std::{
 
 struct BatchOwner {
     original: HeldRangeBatch,
-    additional: Option<ArrayRef>,
+    additional: Vec<ArrayRef>,
     _source_payment: Option<Arc<super::super::query_execution::PlanningPayment>>,
     // Payload and its original physical lease drop before forwarding credit.
     _forwarding: WorkingLease,
@@ -77,7 +79,10 @@ fn sum(a: usize, b: usize) -> Result<usize, RangeError> {
         .ok_or(RangeError::Invalid("Arrow forwarding arithmetic"))
 }
 fn array_bytes(array: &dyn Array) -> Result<(usize, usize), RangeError> {
-    let (body, buffers) = match array.data_type() {
+    typed_array_bytes(array.data_type(), array.nulls().is_some())
+}
+fn typed_array_bytes(data_type: &DataType, nullable: bool) -> Result<(usize, usize), RangeError> {
+    let (body, buffers) = match data_type {
         DataType::Boolean => (native_layout::arc_bytes::<BooleanArray>(), 1usize),
         DataType::Int32 => (native_layout::arc_bytes::<Int32Array>(), 1),
         DataType::Int64 => (native_layout::arc_bytes::<Int64Array>(), 1),
@@ -86,7 +91,7 @@ fn array_bytes(array: &dyn Array) -> Result<(usize, usize), RangeError> {
         _ => return Err(RangeError::Invalid("Arrow forwarding flat scalar profile")),
     };
     let body = body.map_err(|_| RangeError::Invalid("Arrow forwarding Layout"))?;
-    Ok((body, sum(buffers, usize::from(array.nulls().is_some()))?))
+    Ok((body, sum(buffers, usize::from(nullable))?))
 }
 fn buffer_bytes() -> Result<usize, RangeError> {
     // bytes1.12.1 Owned<T> is repr(C): AtomicUsize followed by the actual T.
@@ -142,7 +147,7 @@ impl HeldRangeBatch {
         let first_physical_row = self.first_physical_row;
         let owner = Arc::new(BatchOwner {
             original: self,
-            additional: None,
+            additional: Vec::new(),
             _source_payment: None,
             _forwarding: credit,
         });
@@ -190,6 +195,38 @@ impl HeldRangeScope {
     }
 }
 impl HeldRangeScope {
+    pub(in crate::logical_component_fixture) fn allows_missing_nullable(
+        &self,
+        field: &deltalake_core::datafusion::arrow::datatypes::Field,
+    ) -> bool {
+        // Use the genuine held Delta field, not Arrow's possibly relaxed
+        // physical nullability or a decoder/caller assertion. Name mapping is
+        // still outside this explicit unmapped-flat input profile.
+        field.is_nullable()
+            && self
+                .payment
+                .0
+                .held
+                .session
+                .inspection
+                .metadata
+                .schema
+                .nodes
+                .iter()
+                .skip(1)
+                .any(|original| {
+                    original.name == *field.name()
+                        && original.nullable == Some(true)
+                        && matches!(
+                            (original.data_type.as_str(), field.data_type()),
+                            ("boolean", DataType::Boolean)
+                                | ("integer", DataType::Int32)
+                                | ("long", DataType::Int64)
+                                | ("string", DataType::Utf8)
+                                | ("binary", DataType::Binary)
+                        )
+                })
+    }
     /// Internal whole-file NoDV source handoff. The exact official TableSchema
     /// is paid/retained by its concrete read context; no generic authority is
     /// inferred from this schema or from a caller-supplied column count.
@@ -202,7 +239,7 @@ impl HeldRangeScope {
     ) -> Result<ForwardedFileBatch, RangeError> {
         if !Arc::ptr_eq(&self.payment.0, &original.origin.0)
             || schema.fields().is_empty()
-            || schema.fields().len() > original.batch.num_columns() + 1
+            || schema.fields().len() > 17
             || file_id.is_empty()
             || file_id.len() > 20
         {
@@ -219,22 +256,34 @@ impl HeldRangeScope {
         {
             return Err(RangeError::Invalid("official compact file identity type"));
         }
+        let mut missing = 0usize;
         for field in &schema.fields()[..schema.fields().len() - 1] {
             let index = original
                 .batch
                 .schema_ref()
                 .fields()
                 .iter()
-                .position(|actual| {
-                    field.name() == actual.name() && field.data_type() == actual.data_type()
-                })
-                .ok_or(RangeError::Invalid(
-                    "physical fields differ from official FileSource request",
-                ))?;
-            if !field.is_nullable() && original.batch.column(index).null_count() != 0 {
-                return Err(RangeError::Invalid(
-                    "non-null Delta field has null physical values",
-                ));
+                .position(|actual| field.name() == actual.name());
+            match index {
+                Some(index) => {
+                    let array = original.batch.column(index);
+                    if array.data_type() != field.data_type()
+                        || (!field.is_nullable() && array.null_count() != 0)
+                    {
+                        return Err(RangeError::Invalid(
+                            "physical fields differ from official FileSource request",
+                        ));
+                    }
+                }
+                None if self.allows_missing_nullable(field) => {
+                    missing_columns::requested_bytes(field.data_type(), original.batch.num_rows())?;
+                    missing = sum(missing, 1)?;
+                }
+                None => {
+                    return Err(RangeError::Invalid(
+                        "non-null Delta field is absent from physical file",
+                    ));
+                }
             }
         }
         let rows = original.batch.num_rows();
@@ -273,10 +322,47 @@ impl HeldRangeScope {
             2 * std::mem::size_of::<DataType>(),
         )?;
         let wrapped = sum(wrapped, 3 * buffer_bytes()?)?;
-        let amount = sum(
-            sum(sum(original.forwarding_bytes()?, raw)?, wrapped)?,
-            std::mem::size_of::<ArrayRef>(),
+        let mut amount = sum(
+            native_layout::arc_bytes::<BatchOwner>()
+                .map_err(|_| RangeError::Invalid("whole-file owner Layout"))?,
+            Layout::array::<ArrayRef>(schema.fields().len())
+                .map_err(|_| RangeError::Invalid("whole-file output Vec Layout"))?
+                .size(),
         )?;
+        amount = sum(
+            amount,
+            Layout::array::<ArrayRef>(sum(missing, 1)?)
+                .map_err(|_| RangeError::Invalid("whole-file added Vec Layout"))?
+                .size(),
+        )?;
+        for field in &schema.fields()[..schema.fields().len() - 1] {
+            let actual = original
+                .batch
+                .schema_ref()
+                .fields()
+                .iter()
+                .position(|actual| actual.name() == field.name());
+            let (body, buffers) = match actual {
+                Some(index) => array_bytes(original.batch.column(index).as_ref())?,
+                None => {
+                    amount = sum(
+                        amount,
+                        missing_columns::requested_bytes(field.data_type(), rows)?,
+                    )?;
+                    typed_array_bytes(field.data_type(), true)?
+                }
+            };
+            amount = sum(
+                amount,
+                sum(
+                    body,
+                    buffers
+                        .checked_mul(buffer_bytes()?)
+                        .ok_or(RangeError::Invalid("whole-file buffer count"))?,
+                )?,
+            )?;
+        }
+        let amount = sum(sum(amount, raw)?, wrapped)?;
         // A registry Weak can keep this Arc allocation after its W payload
         // has dropped. Pay that exact owner-header allocation from original P
         // for the Weak's complete lifetime; no new source/credit is minted.
@@ -285,6 +371,18 @@ impl HeldRangeScope {
                 .map_err(|_| RangeError::Invalid("batch token header Layout"))?,
         )?;
         let forwarding = original.working.reserve(amount)?;
+        let mut additional = Vec::with_capacity(missing + 1);
+        for field in &schema.fields()[..schema.fields().len() - 1] {
+            if !original
+                .batch
+                .schema_ref()
+                .fields()
+                .iter()
+                .any(|actual| actual.name() == field.name())
+            {
+                additional.push(missing_columns::build(field.data_type(), rows));
+            }
+        }
         let keys = UInt16Array::from(vec![0u16; rows]);
         let mut strings = StringBuilder::with_capacity(1, file_id.len());
         strings.append_value(file_id);
@@ -293,16 +391,18 @@ impl HeldRangeScope {
             DictionaryArray::try_new(keys, values)
                 .expect("zero keys select the one nonempty compact file id"),
         );
+        additional.push(dictionary);
         let owner = Arc::new(BatchOwner {
             original,
-            additional: Some(dictionary),
+            additional,
             _source_payment: Some(payment),
             _forwarding: forwarding,
         });
         let cover = BufferCover::Physical {
             _owner: owner.clone(),
         };
-        let mut columns = Vec::with_capacity(owner.original.batch.num_columns() + 1);
+        let mut columns = Vec::with_capacity(schema.fields().len());
+        let mut missing_index = 0usize;
         for field in &schema.fields()[..schema.fields().len() - 1] {
             let index = owner
                 .original
@@ -310,15 +410,20 @@ impl HeldRangeScope {
                 .schema_ref()
                 .fields()
                 .iter()
-                .position(|actual| {
-                    actual.name() == field.name() && actual.data_type() == field.data_type()
-                })
-                .expect("official physical fields validated before allocation");
-            columns.push(forward_array(owner.original.batch.column(index), &cover));
+                .position(|actual| actual.name() == field.name());
+            let array = match index {
+                Some(index) => owner.original.batch.column(index),
+                None => {
+                    let array = &owner.additional[missing_index];
+                    missing_index += 1;
+                    array
+                }
+            };
+            columns.push(forward_array(array, &cover));
         }
         let dictionary = owner
             .additional
-            .as_ref()
+            .last()
             .unwrap()
             .as_any()
             .downcast_ref::<DictionaryArray<UInt16Type>>()
@@ -475,7 +580,7 @@ impl BatchToken {
         let input = id.values().as_any().downcast_ref::<StringArray>()?;
         let source = original
             .additional
-            .as_ref()?
+            .last()?
             .as_any()
             .downcast_ref::<DictionaryArray<UInt16Type>>()?;
         let source = source.values().as_any().downcast_ref::<StringArray>()?;

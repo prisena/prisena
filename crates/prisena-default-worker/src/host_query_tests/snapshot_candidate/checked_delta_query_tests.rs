@@ -7,6 +7,7 @@ use prisena_plugin_delta::logical_component_fixture::same_session_probe;
 enum QueryColumns {
     Physical,
     Partition(Option<&'static str>),
+    MissingNullable,
 }
 #[derive(Clone, Copy)]
 enum QueryConstructor {
@@ -85,6 +86,9 @@ impl JoinedInputAdapter {
         let frame = match columns {
             QueryColumns::Physical => frame,
             QueryColumns::Partition(_) => frame.select_columns(&["region"]).unwrap(),
+            QueryColumns::MissingNullable => frame
+                .select_columns(&["flag", "small", "added", "label", "payload"])
+                .unwrap(),
         };
         let preview = frame.limit(5, Some(7)).unwrap();
         let plan = actual
@@ -124,10 +128,31 @@ impl JoinedInputAdapter {
                         expected += 1;
                     }
                 }
+                QueryColumns::MissingNullable => {
+                    assert_eq!(batch.num_columns(), 5);
+                    for (column, expected_type) in batch.columns().iter().zip([
+                        DataType::Boolean,
+                        DataType::Int32,
+                        DataType::Int64,
+                        DataType::Utf8,
+                        DataType::Binary,
+                    ]) {
+                        assert_eq!(column.data_type(), &expected_type);
+                        assert_eq!(column.null_count(), batch.num_rows());
+                    }
+                    expected += batch.num_rows() as i64;
+                }
             }
         }
         assert_eq!(expected, 12);
-        let alias = batches.last().unwrap().column(0).clone();
+        let alias = batches
+            .last()
+            .unwrap()
+            .column(match columns {
+                QueryColumns::MissingNullable => 4, // generated Binary offsets/null bitmap
+                _ => 0,
+            })
+            .clone();
         drop(batches);
         drop(plan);
         drop(preview);
@@ -239,6 +264,35 @@ impl JoinedInputAdapter {
     }
 }
 
+fn add_evolved_fields(root: &std::path::Path, nullable: bool) {
+    let log = root.join("_delta_log/00000000000000000000.json");
+    let mut actions: Vec<serde_json::Value> = std::fs::read_to_string(&log)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let mut fields = vec![json!({"name":"value","type":"long","nullable":false,"metadata":{}})];
+    for (name, kind) in [
+        ("flag", "boolean"),
+        ("small", "integer"),
+        ("added", "long"),
+        ("label", "string"),
+        ("payload", "binary"),
+    ] {
+        fields.push(json!({"name":name,"type":kind,"nullable":nullable,"metadata":{}}));
+    }
+    actions[1]["metaData"]["schemaString"] =
+        json!(json!({"type":"struct","fields":fields}).to_string());
+    std::fs::write(
+        log,
+        actions
+            .iter()
+            .map(|action| action.to_string() + "\n")
+            .collect::<String>(),
+    )
+    .unwrap();
+}
+
 fn run_actual_query(columns: QueryColumns, constructor: QueryConstructor, jobs: usize) {
     prisena_plugin_delta::logical_component_fixture::prepare_fixed_constructor_bootstrap();
     let source = Source::new();
@@ -268,6 +322,9 @@ fn run_actual_query(columns: QueryColumns, constructor: QueryConstructor, jobs: 
                 .collect::<String>(),
         )
         .unwrap();
+    }
+    if let QueryColumns::MissingNullable = columns {
+        add_evolved_fields(&root, true);
     }
     let path = root.join("part.parquet");
     let mut probe = native_probe(Mode::Rows, 256 * 1024 * 1024, 1, false);
@@ -518,3 +575,33 @@ mod query_preparation_tests;
 
 #[path = "ordinary_query_tests.rs"]
 mod ordinary_query_tests;
+
+#[test]
+fn actual_missing_nullable_fields_keep_original_w_through_last_generated_alias() {
+    const CHILD: &str = "PRISENA_CHECKED_DELTA_EVOLVED_CHILD";
+    if std::env::var(CHILD).as_deref() != Ok("v1") {
+        let full = concat!(
+            module_path!(),
+            "::actual_missing_nullable_fields_keep_original_w_through_last_generated_alias"
+        );
+        let exact = full.split_once("::").unwrap().1;
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([exact, "--exact", "--nocapture", "--test-threads=1"])
+            .env(CHILD, "v1")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success(),
+            "evolution child failed: {stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(stdout.contains("test result: ok. 1 passed; 0 failed; 0 ignored;"));
+        eprintln!(
+            "missing nullable child stdout={stdout} stderr={}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+    run_actual_query(QueryColumns::MissingNullable, QueryConstructor::Legacy, 1);
+}
