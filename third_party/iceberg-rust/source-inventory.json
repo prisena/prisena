@@ -1288,8 +1288,8 @@
     "upstream": "246ca8efbe6d1d9820826241435f08ed967132ff5703a50e2acccf5f997cd9bc"
   },
   "crates/iceberg/src/error.rs": {
-    "bytes": 20459,
-    "checked": "54195348bd6cb3b6188ef68cc725afa887400c83de08f2fc1a4fc3ee06d3f8f5",
+    "bytes": 21954,
+    "checked": "80ce3bee79200aa16034d62aff6b92ffcfc2e93397d255d39fb22bd994dd2dd8",
     "kind": "file",
     "mode": "100644",
     "upstream": "ff6821e08d2016f6b5f3b9962619c9444c786e866ca79781989f738b4b6223df"
