@@ -26,7 +26,9 @@ use std::alloc::Layout;
 /// One inline element layout, measured in the actual compiled feature cohort.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct NamedLayout {
+    /// Constant type label from the exact inventoried source.
     pub name: &'static str,
+    /// Actual compiled inline layout; deep backing stores are separate.
     pub layout: Layout,
 }
 impl NamedLayout {
@@ -42,11 +44,17 @@ impl NamedLayout {
 /// None of these arrays count the deep heap of an existing object.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ConstructorLayouts {
+    /// Private manifest-entry and data-file converter DTO layouts.
     pub manifest_dtos: [NamedLayout; 5],
+    /// Private V1/V2 manifest-list and manifest-file DTO layouts.
     pub manifest_list_dtos: [NamedLayout; 4],
+    /// Private schema serde/builder and accessor layouts.
     pub schema: [NamedLayout; 5],
+    /// Private versioned table-metadata serde DTO layouts.
     pub table_metadata_dtos: [NamedLayout; 5],
+    /// Private raw-literal enum and collection-element layouts.
     pub raw_literal: [NamedLayout; 6],
+    /// Private nested-field and type serde layouts.
     pub datatypes: [NamedLayout; 2],
 }
 

@@ -1673,8 +1673,8 @@
     "upstream": null
   },
   "crates/iceberg/src/spec/manifest/checked_records/requested_layouts.rs": {
-    "bytes": 2721,
-    "checked": "1bbd4dc8a587d6375517204ad41f1a42178834ff67c2247bbe7d3a499e2aea47",
+    "bytes": 3229,
+    "checked": "c24bd5368644994435d3f356ba4eb5cc7f8fcf990cc9d36a5e5b10209bc2d42e",
     "kind": "file",
     "mode": "100644",
     "upstream": null
