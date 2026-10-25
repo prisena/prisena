@@ -40,13 +40,14 @@ fn canonical_id(value: Option<&String>, id: i32) -> bool {
 /// Concrete source envelope only. The existing official projection and
 /// RecordBatchTransformer execute the actual semantics; this preflight limits
 /// the source families to same-ID, same-type fields already physically present.
-/// Casts/defaults/renames/partitions/deletes/name mapping require later bills.
+/// Field-ID rename is covered: physical Arrow names stay bound to their exact
+/// Parquet descriptor; logical names come from the captured selected schema.
+/// Casts/defaults/partitions/deletes/name mapping require later bills.
 fn profile(task: &FileScanTask, file: &CheckedParquetFile, expected: &Schema) -> bool {
     let fields = task.schema().as_struct().fields();
     let ids = task.project_field_ids();
     if fields.is_empty()
         || fields.len() > 16
-        || ids.is_empty()
         || ids.len() > 16
         || ids.len() != expected.fields().len()
         || expected.metadata().capacity() != 0
@@ -81,12 +82,19 @@ fn profile(task: &FileScanTask, file: &CheckedParquetFile, expected: &Schema) ->
         let arrow = &file.arrow_schema.fields()[i];
         let leaf = file.parquet_schema.column(i);
         let basic = leaf.self_type().get_basic_info();
-        if arrow.name() != &ice.name
+        // Renaming changes ONLY the selected logical name. Continue binding
+        // the admitted physical Arrow schema to its ORIGINAL descriptor and
+        // exact field ID/type/nullability. Physical names must independently
+        // remain nonempty/unique, excluding unquoted converter error branches.
+        if arrow.name().is_empty()
+            || file.arrow_schema.fields()[..i]
+                .iter()
+                .any(|before| before.name() == arrow.name())
             || arrow.is_nullable() == ice.required
             || !same_scalar(ice.field_type.as_ref(), arrow.data_type())
             || !canonical_id(arrow.metadata().get(key), ice.id)
             || leaf.path().parts().len() != 1
-            || leaf.path().parts()[0] != ice.name
+            || leaf.path().parts()[0].as_str() != arrow.name().as_str()
             || !basic.has_id()
             || basic.id() != ice.id
         {
@@ -219,6 +227,13 @@ pub(crate) fn task_bytes(
     }
     let all = task.schema().as_struct().fields().len();
     let selected = task.project_field_ids().len();
+    // An actual registered zero-column rename scan still decodes the complete
+    // physical row carrier. The ORIGINAL transformer builds its empty target
+    // with RecordBatchOptions(actual decoded row_count); the existing sealed
+    // after_batch path keeps only result Schema P. No footer/cardinality row
+    // substitution is used. selected0 skips mask/ops allocations, so retaining
+    // their source-derived upper terms is conservative, not another profile.
+
     let layouts = iceberg::arrow::checked_reader_layouts();
     let arrow_fields = Layout::new::<(i32, (Arc<Field>, usize))>();
     let q = math(m::sum(&[

@@ -1269,271 +1269,438 @@ fn ordinary_projected_null_empty_values_and_raw_alias_survive_final_source_fence
         std::sync::Weak<dyn QueryResultOwner>,
         std::sync::Weak<datafusion::execution::TaskContext>,
     );
-    let fixture = fixture_regions(257, Arc::new(StringArray::from_iter((0..257).map(region))));
-    let aliases = Arc::new(Mutex::new(RawAliases::default()));
-    drop(aliases.lock().unwrap()); // fixture mutex warm before Open
-    let observed_aliases = aliases.clone();
-    let reader_drops = Arc::new(AtomicUsize::new(0));
-    let drop_observation = reader_drops.clone();
-    let on_batch = Arc::new(move |batch: &RecordBatch| {
-        let mut aliases = observed_aliases.lock().unwrap();
-        if aliases.closed || aliases.captured {
-            return;
+    for renamed in [false, true] {
+        let target_name = if renamed { "region_renamed" } else { "region" };
+        let fixture = fixture_regions(257, Arc::new(StringArray::from_iter((0..257).map(region))));
+        if renamed {
+            // Fresh disposable fixture BEFORE Open. Keep immutable schema0 and
+            // its manifest/physical old names, add schema1 with the SAME IDs/types,
+            // and bind the selected/current snapshot explicitly to schema1.
+            let mut metadata: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(fixture.selected()).unwrap()).unwrap();
+            let mut renamed_schema = metadata["schemas"][0].clone();
+            renamed_schema["schema-id"] = serde_json::json!(1);
+            let field = renamed_schema["fields"]
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .find(|field| field["id"] == 2)
+                .unwrap();
+            field["name"] = serde_json::json!(target_name);
+            metadata["schemas"]
+                .as_array_mut()
+                .unwrap()
+                .push(renamed_schema);
+            metadata["current-schema-id"] = serde_json::json!(1);
+            let selected = metadata["current-snapshot-id"].clone();
+            metadata["snapshots"]
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .find(|snapshot| snapshot["snapshot-id"] == selected)
+                .unwrap()["schema-id"] = serde_json::json!(1);
+            std::fs::write(fixture.selected(), serde_json::to_vec(&metadata).unwrap()).unwrap();
         }
-        assert_eq!(
-            batch.num_columns(),
-            1,
-            "actual COUNT(region) source projection"
-        );
-        assert_eq!(batch.schema().field(0).name(), "region");
-        assert_eq!(batch.schema().field(0).data_type(), &DataType::Utf8);
-        let values = batch
-            .column(0)
-            .as_any()
-            .downcast_ref::<StringArray>()
-            .unwrap();
-        assert!(values.iter().any(|value| value.is_none()));
-        assert!(values.iter().any(|value| value == Some("")));
-        assert!(values.iter().flatten().any(|value| !value.is_empty()));
-        // Public typed Buffer borrows only: no to_data(), fresh batch, clone
-        // of values, observer-owned W, or raw-schema escape is introduced.
-        aliases.values = Some(values.values().clone());
-        aliases.offsets = Some(values.offsets().inner().inner().clone());
-        aliases.validity = Some(values.nulls().unwrap().buffer().clone());
-        aliases.captured = true;
-    });
-    let probe = ProjectedBatchProbe {
-        on_batch,
-        reader_drops: reader_drops.clone(),
-    };
-    let enabled = Arc::new(AtomicBool::new(false));
-    let mode = enabled.clone();
-    let fence_seen = Arc::new(AtomicBool::new(false));
-    let final_seen = fence_seen.clone();
-    let accounts: Arc<Mutex<Vec<Observation>>> = Arc::new(Mutex::new(Vec::new()));
-    let account_records = accounts.clone();
-    let validation_aliases = aliases.clone();
-    let query: QueryCallback = Arc::new(move |sessions, id, request| {
-        let observing = mode.load(Ordering::Acquire);
-        let witness = request.query_job.as_ref().unwrap();
-        witness
-            .validate(request.task_context, &request.context)
-            .unwrap();
-        let account = witness.account().clone();
-        let original_job = witness.job_id().to_owned();
-        // Existing finite mechanism fixture only; every native stage still
-        // reserves its source quote on original P / actual Fn4 W.
-        let p = QueryPlanningOwner::admit(request.task_context, 32 * 1024 * 1024).unwrap();
-        let source =
-            QuerySource::new_ordinary(sessions, id, &request, p.clone(), read_limits()).unwrap();
-        let provider = PaidProvider::new_ordinary(&source, &request).unwrap();
-        let query = if observing {
-            CheckedQuery::new_with_projected_probe(
-                &source,
-                provider,
-                request.task_context,
-                WORKING,
-                probe.clone(),
-            )
-            .unwrap()
-        } else {
-            CheckedQuery::new(&source, provider, request.task_context, WORKING).unwrap()
+        let aliases = Arc::new(Mutex::new(RawAliases::default()));
+        drop(aliases.lock().unwrap()); // fixture mutex warm before Open
+        let observed_aliases = aliases.clone();
+        let reader_drops = Arc::new(AtomicUsize::new(0));
+        let drop_observation = reader_drops.clone();
+        let on_batch = Arc::new(move |batch: &RecordBatch| {
+            let mut aliases = observed_aliases.lock().unwrap();
+            if aliases.closed || aliases.captured {
+                return;
+            }
+            assert_eq!(
+                batch.num_columns(),
+                1,
+                "actual COUNT(region) source projection"
+            );
+            assert_eq!(batch.schema().field(0).name(), target_name);
+            assert_eq!(batch.schema().field(0).data_type(), &DataType::Utf8);
+            let values = batch
+                .column(0)
+                .as_any()
+                .downcast_ref::<StringArray>()
+                .unwrap();
+            assert!(values.iter().any(|value| value.is_none()));
+            assert!(values.iter().any(|value| value == Some("")));
+            assert!(values.iter().flatten().any(|value| !value.is_empty()));
+            // Public typed Buffer borrows only: no to_data(), fresh batch, clone
+            // of values, observer-owned W, or raw-schema escape is introduced.
+            aliases.values = Some(values.values().clone());
+            aliases.offsets = Some(values.offsets().inner().inner().clone());
+            aliases.validity = Some(values.nulls().unwrap().buffer().clone());
+            aliases.captured = true;
+        });
+        let probe = ProjectedBatchProbe {
+            on_batch,
+            reader_drops: reader_drops.clone(),
         };
-        let provider = query.provider();
-        let owner = query.result_owner();
-        account_records.lock().unwrap().push((
-            account.clone(),
-            original_job.clone(),
-            Arc::downgrade(&owner),
-            Arc::downgrade(request.task_context),
-        ));
-        drop(owner);
-        let inner = query.into_guard();
-        let future_inner = inner.clone();
-        let future_aliases = validation_aliases.clone();
-        let future_drops = drop_observation.clone();
-        let future_fence = final_seen.clone();
-        let validation = prepay_probe_guard(&p, async move {
-            // Cleanup exists before the await, preserving the first original
-            // typed failure and dropping aliases even on error/cancel/unwind.
-            let cleanup = observing.then(|| AliasCleanup(future_aliases.clone()));
-            let result = future_inner.validate_after_execution().await;
-            if result.is_ok() && observing {
-                let fence = source.snapshot();
-                assert_eq!((fence.metadata_in_flight, fence.data_in_flight), (0, 0));
-                assert!(!fence.accounting_incomplete);
-                assert!(fence.metadata_delivered > 0 && fence.data_delivered > 0);
-                assert!(
-                    account.belongs_to(&original_job),
-                    "still inside the original live Job"
-                );
-                assert_eq!(future_drops.load(Ordering::Acquire), 0);
-                let mut aliases = future_aliases.lock().unwrap();
-                assert!(aliases.captured);
-                aliases.closed = true;
-                let values = aliases.values.take().unwrap();
-                let offsets = aliases.offsets.take().unwrap();
-                let validity = aliases.validity.take().unwrap();
-                drop(aliases);
-                let before = account.reserved();
-                drop(values);
-                assert_eq!(future_drops.load(Ordering::Acquire), 0);
-                assert_eq!(account.reserved(), before);
-                drop(offsets);
-                assert_eq!(future_drops.load(Ordering::Acquire), 0);
-                assert_eq!(account.reserved(), before);
-                drop(validity); // LAST raw alias, after real source quiescence
-                assert_eq!(future_drops.load(Ordering::Acquire), 1);
-                assert_eq!(
-                    before - account.reserved(),
-                    WORKING as u64,
-                    "only last raw validity Buffer releases original native W"
-                );
-                future_fence.store(true, Ordering::Release);
+        let enabled = Arc::new(AtomicBool::new(false));
+        let mode = enabled.clone();
+        let fence_seen = Arc::new(AtomicBool::new(false));
+        let final_seen = fence_seen.clone();
+        let accounts: Arc<Mutex<Vec<Observation>>> = Arc::new(Mutex::new(Vec::new()));
+        let account_records = accounts.clone();
+        let validation_aliases = aliases.clone();
+        let query: QueryCallback = Arc::new(move |sessions, id, request| {
+            let observing = mode.load(Ordering::Acquire);
+            let held = sessions
+                .owned(id, Some(&request.window_id), "rename-oracle")
+                .unwrap();
+            let metadata = held.table_metadata();
+            assert_eq!(
+                metadata
+                    .schema_by_id(0)
+                    .unwrap()
+                    .field_by_id(2)
+                    .unwrap()
+                    .name,
+                "region"
+            );
+            assert_eq!(metadata.current_schema_id(), if renamed { 1 } else { 0 });
+            assert_eq!(
+                metadata.current_schema().field_by_id(2).unwrap().name,
+                target_name
+            );
+            assert_eq!(
+                held.occurrences()[0]
+                    .manifest()
+                    .metadata()
+                    .schema
+                    .schema_id(),
+                0
+            );
+            assert_eq!(
+                held.occurrences()[0]
+                    .manifest()
+                    .metadata()
+                    .schema
+                    .field_by_id(2)
+                    .unwrap()
+                    .name,
+                "region"
+            );
+            drop(held);
+
+            let witness = request.query_job.as_ref().unwrap();
+            witness
+                .validate(request.task_context, &request.context)
+                .unwrap();
+            let account = witness.account().clone();
+            let original_job = witness.job_id().to_owned();
+            // Existing finite mechanism fixture only; every native stage still
+            // reserves its source quote on original P / actual Fn4 W.
+            let p = QueryPlanningOwner::admit(request.task_context, 32 * 1024 * 1024).unwrap();
+            let source =
+                QuerySource::new_ordinary(sessions, id, &request, p.clone(), read_limits())
+                    .unwrap();
+            let provider = PaidProvider::new_ordinary(&source, &request).unwrap();
+            let query = if observing {
+                CheckedQuery::new_with_projected_probe(
+                    &source,
+                    provider,
+                    request.task_context,
+                    WORKING,
+                    probe.clone(),
+                )
+                .unwrap()
+            } else {
+                CheckedQuery::new(&source, provider, request.task_context, WORKING).unwrap()
+            };
+            let provider = query.provider();
+            let owner = query.result_owner();
+            account_records.lock().unwrap().push((
+                account.clone(),
+                original_job.clone(),
+                Arc::downgrade(&owner),
+                Arc::downgrade(request.task_context),
+            ));
+            drop(owner);
+            let inner = query.into_guard();
+            let future_inner = inner.clone();
+            let future_aliases = validation_aliases.clone();
+            let future_drops = drop_observation.clone();
+            let future_fence = final_seen.clone();
+            let validation = prepay_probe_guard(&p, async move {
+                // Cleanup exists before the await, preserving the first original
+                // typed failure and dropping aliases even on error/cancel/unwind.
+                let cleanup = observing.then(|| AliasCleanup(future_aliases.clone()));
+                let result = future_inner.validate_after_execution().await;
+                if result.is_ok() && observing {
+                    let fence = source.snapshot();
+                    assert_eq!((fence.metadata_in_flight, fence.data_in_flight), (0, 0));
+                    assert!(!fence.accounting_incomplete);
+                    assert!(fence.metadata_delivered > 0 && fence.data_delivered > 0);
+                    assert!(
+                        account.belongs_to(&original_job),
+                        "still inside the original live Job"
+                    );
+                    assert_eq!(future_drops.load(Ordering::Acquire), 0);
+                    let mut aliases = future_aliases.lock().unwrap();
+                    assert!(aliases.captured);
+                    aliases.closed = true;
+                    let values = aliases.values.take().unwrap();
+                    let offsets = aliases.offsets.take().unwrap();
+                    let validity = aliases.validity.take().unwrap();
+                    drop(aliases);
+                    let before = account.reserved();
+                    drop(values);
+                    assert_eq!(future_drops.load(Ordering::Acquire), 0);
+                    assert_eq!(account.reserved(), before);
+                    drop(offsets);
+                    assert_eq!(future_drops.load(Ordering::Acquire), 0);
+                    assert_eq!(account.reserved(), before);
+                    drop(validity); // LAST raw alias, after real source quiescence
+                    assert_eq!(future_drops.load(Ordering::Acquire), 1);
+                    assert_eq!(
+                        before - account.reserved(),
+                        WORKING as u64,
+                        "only last raw validity Buffer releases original native W"
+                    );
+                    future_fence.store(true, Ordering::Release);
+                }
+                drop(cleanup);
+                result // original failure remains untouched
+            })
+            .unwrap();
+            let prefix = "iceberg-complete-sha256:";
+            let length = prefix.len() + 64;
+            let fixed = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
+                .extend(std::alloc::Layout::new::<FixtureGuard>())
+                .unwrap()
+                .0
+                .pad_to_align()
+                .size();
+            let payment = p.reserve(2 * length + fixed + 64).unwrap();
+            let held = sessions
+                .owned(id, Some(&request.window_id), "projected-alias-test")
+                .unwrap();
+            let mut revision = String::with_capacity(length);
+            revision.push_str(prefix);
+            const HEX: &[u8; 16] = b"0123456789abcdef";
+            for byte in held.revision() {
+                revision.push(HEX[(byte >> 4) as usize] as char);
+                revision.push(HEX[(byte & 15) as usize] as char);
             }
-            drop(cleanup);
-            result // original failure remains untouched
-        })
-        .unwrap();
-        let prefix = "iceberg-complete-sha256:";
-        let length = prefix.len() + 64;
-        let fixed = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
-            .extend(std::alloc::Layout::new::<FixtureGuard>())
-            .unwrap()
-            .0
-            .pad_to_align()
-            .size();
-        let payment = p.reserve(2 * length + fixed + 64).unwrap();
-        let held = sessions
-            .owned(id, Some(&request.window_id), "projected-alias-test")
-            .unwrap();
-        let mut revision = String::with_capacity(length);
-        revision.push_str(prefix);
-        const HEX: &[u8; 16] = b"0123456789abcdef";
-        for byte in held.revision() {
-            revision.push(HEX[(byte >> 4) as usize] as char);
-            revision.push(HEX[(byte & 15) as usize] as char);
-        }
-        let source_revision = revision.clone();
-        revision.replace_range(prefix.len() - 1..prefix.len(), "-");
-        assert!(prisena_format_plugin_contract::grpc::valid_wire_id(
-            &revision, 160
-        ));
-        let validation = Mutex::new(Some(validation));
-        drop(validation.lock().unwrap()); // exact already-paid fixture mutex
-        Ok(QueryTable {
-            provider,
-            metadata: Vec::new(),
-            source_revision,
-            revision_id: revision,
-            binding_profile_id: "target.iceberg.session.v1",
-            guard: Arc::new(FixtureGuard {
-                inner,
-                validation,
-                cleanup: observing.then(|| AliasCleanup(validation_aliases.clone())),
-                _payment: payment,
-            }),
-        })
-    });
-    let read: ReadCallback = Arc::new(|_, _, _, _| {
-        Err(AdapterFailure::new(
-            "unexpectedLocalRead",
-            "projected-alias-test",
-        ))
-    });
-    let (hosted, capture, admission) = start_ready(read, query);
-    let session = open_ready(&hosted, &fixture);
-    let result = hosted.claim_function_query(
-        ready_read::QUERY,
-        &session,
-        "SELECT region, id FROM data ORDER BY id",
-    );
-    let (header, schema, batches) = decode_frame(&result.frame);
-    assert_eq!(
-        schema
-            .fields()
-            .iter()
-            .map(|field| (field.name().as_str(), field.data_type()))
-            .collect::<Vec<_>>(),
-        vec![("region", &DataType::Utf8), ("id", &DataType::Int64)]
-    );
-    // The original frozen Results window retains500 of514 executed rows.
-    assert_eq!(header["coverage"]["totalRows"], 514);
-    assert_eq!(header["coverage"]["retainedRows"], 500);
-    assert_eq!(rows(&batches), 500);
-    let mut ordinal = 0usize;
-    for batch in &batches {
-        let values = batch
-            .column(0)
-            .as_any()
-            .downcast_ref::<StringArray>()
-            .unwrap();
-        let ids = batch
-            .column(1)
-            .as_any()
-            .downcast_ref::<Int64Array>()
-            .unwrap();
-        for row in 0..batch.num_rows() {
-            let id = ordinal / 2; // each actual file contains the same id range
-            assert!(!ids.is_null(row));
-            assert_eq!(ids.value(row), id as i64);
-            let expected = region(id);
-            assert_eq!(values.is_null(row), expected.is_none());
-            if let Some(expected) = expected {
-                assert_eq!(values.value(row), expected);
+            let source_revision = revision.clone();
+            revision.replace_range(prefix.len() - 1..prefix.len(), "-");
+            assert!(prisena_format_plugin_contract::grpc::valid_wire_id(
+                &revision, 160
+            ));
+            let validation = Mutex::new(Some(validation));
+            drop(validation.lock().unwrap()); // exact already-paid fixture mutex
+            Ok(QueryTable {
+                provider,
+                metadata: Vec::new(),
+                source_revision,
+                revision_id: revision,
+                binding_profile_id: "target.iceberg.session.v1",
+                guard: Arc::new(FixtureGuard {
+                    inner,
+                    validation,
+                    cleanup: observing.then(|| AliasCleanup(validation_aliases.clone())),
+                    _payment: payment,
+                }),
+            })
+        });
+        let read: ReadCallback = Arc::new(|_, _, _, _| {
+            Err(AdapterFailure::new(
+                "unexpectedLocalRead",
+                "projected-alias-test",
+            ))
+        });
+        let (hosted, capture, admission) = start_ready(read, query);
+        let session = open_ready(&hosted, &fixture);
+        let result = hosted.claim_function_query(
+            ready_read::QUERY,
+            &session,
+            &format!("SELECT {target_name}, id FROM data ORDER BY id"),
+        );
+        let (header, schema, batches) = decode_frame(&result.frame);
+        assert_eq!(
+            schema
+                .fields()
+                .iter()
+                .map(|field| (field.name().as_str(), field.data_type()))
+                .collect::<Vec<_>>(),
+            vec![(target_name, &DataType::Utf8), ("id", &DataType::Int64)]
+        );
+        // The original frozen Results window retains500 of514 executed rows.
+        assert_eq!(header["coverage"]["totalRows"], 514);
+        assert_eq!(header["coverage"]["retainedRows"], 500);
+        assert_eq!(rows(&batches), 500);
+        let mut ordinal = 0usize;
+        for batch in &batches {
+            let values = batch
+                .column(0)
+                .as_any()
+                .downcast_ref::<StringArray>()
+                .unwrap();
+            let ids = batch
+                .column(1)
+                .as_any()
+                .downcast_ref::<Int64Array>()
+                .unwrap();
+            for row in 0..batch.num_rows() {
+                let id = ordinal / 2; // each actual file contains the same id range
+                assert!(!ids.is_null(row));
+                assert_eq!(ids.value(row), id as i64);
+                let expected = region(id);
+                assert_eq!(values.is_null(row), expected.is_none());
+                if let Some(expected) = expected {
+                    assert_eq!(values.value(row), expected);
+                }
+                ordinal += 1;
             }
-            ordinal += 1;
         }
+        assert_eq!(ordinal, 500);
+        let phases = result.plan_phases();
+        assert_eq!(phases.len(), 4);
+        let executed = &phases[3];
+        assert_eq!(executed["phase"]["nativeId"], "physical.executed");
+        assert_eq!(executed["executionBinding"], "sameExecutionInstance");
+        assert!(
+            executed["raw"]["text"]
+                .as_str()
+                .unwrap()
+                .contains(target_name)
+        );
+        assert!(
+            executed["raw"]["text"]
+                .as_str()
+                .unwrap()
+                .contains("format=iceberg")
+        );
+        if renamed {
+            // Full same-order projection reaches official NameChangesOnly; values
+            // still belong to physical region/id field IDs, not name coincidence.
+            let full = hosted.claim_function_query(
+                ready_read::QUERY,
+                &session,
+                "SELECT * FROM data ORDER BY id LIMIT 3",
+            );
+            let (_, schema, batches) = decode_frame(&full.frame);
+            assert_eq!(
+                schema
+                    .fields()
+                    .iter()
+                    .map(|field| (field.name().as_str(), field.data_type()))
+                    .collect::<Vec<_>>(),
+                vec![("id", &DataType::Int64), (target_name, &DataType::Utf8)]
+            );
+            assert_eq!(rows(&batches), 3);
+            let mut ordinal = 0;
+            for batch in &batches {
+                let ids = batch
+                    .column(0)
+                    .as_any()
+                    .downcast_ref::<Int64Array>()
+                    .unwrap();
+                let values = batch
+                    .column(1)
+                    .as_any()
+                    .downcast_ref::<StringArray>()
+                    .unwrap();
+                for row in 0..batch.num_rows() {
+                    let id = ordinal / 2;
+                    assert!(!ids.is_null(row));
+                    assert_eq!(ids.value(row), id as i64);
+                    let expected = region(id);
+                    assert_eq!(values.is_null(row), expected.is_none());
+                    if let Some(expected) = expected {
+                        assert_eq!(values.value(row), expected);
+                    }
+                    ordinal += 1;
+                }
+            }
+            let count = hosted.claim_function_query(
+                ready_read::QUERY,
+                &session,
+                "SELECT COUNT(*) AS n FROM data",
+            );
+            let (_, _, batches) = decode_frame(&count.frame);
+            assert_eq!(rows(&batches), 1);
+            assert_eq!(
+                batches[0]
+                    .column(0)
+                    .as_any()
+                    .downcast_ref::<Int64Array>()
+                    .unwrap()
+                    .value(0),
+                514
+            );
+            let old = hosted.submit_function_query(
+                ready_read::QUERY,
+                &session,
+                "SELECT region FROM data",
+            );
+            let rejected = hosted.wait_terminal(&old);
+            assert_eq!(state(&rejected), JobState::Failed, "{rejected:?}");
+            assert_eq!(
+                failure_code(&rejected).as_deref(),
+                Some("queryPlanningFailed")
+            );
+            assert_eq!(reader_drops.load(Ordering::Acquire), 0);
+            assert!(
+                !aliases.lock().unwrap().captured,
+                "refused old name cannot execute a row reader"
+            );
+        }
+        enabled.store(true, Ordering::Release);
+        let count = hosted.claim_function_query(
+            ready_read::QUERY,
+            &session,
+            &format!("SELECT COUNT({target_name}) AS present FROM data"),
+        );
+        let (_, schema, batches) = decode_frame(&count.frame);
+        assert_eq!(schema.field(0).name(), "present");
+        assert_eq!(schema.field(0).data_type(), &DataType::Int64);
+        assert_eq!(rows(&batches), 1);
+        assert_eq!(
+            batches[0]
+                .column(0)
+                .as_any()
+                .downcast_ref::<Int64Array>()
+                .unwrap()
+                .value(0),
+            384
+        );
+        assert!(
+            fence_seen.load(Ordering::Acquire),
+            "actual post-fence branch ran inside Job"
+        );
+        assert_eq!(reader_drops.load(Ordering::Acquire), 1);
+        assert!(aliases.lock().unwrap().closed);
+        let recorded = accounts.lock().unwrap();
+        assert_eq!(
+            recorded.len(),
+            if renamed { 5 } else { 2 },
+            "all genuine ordinary bindings ran"
+        );
+        for (account, job, result_owner, task) in recorded.iter() {
+            assert_eq!(account.reserved(), 0);
+            assert!(!account.belongs_to(job));
+            assert!(result_owner.upgrade().is_none());
+            assert!(task.upgrade().is_none());
+        }
+        drop(recorded);
+        let lease = capture.take_lease().unwrap();
+        let (sent, received) = std::sync::mpsc::sync_channel(1);
+        capture.after_next_release(move || sent.send(()).unwrap());
+        hosted
+            .workbench
+            .release_session_reference(&session, SessionReferenceKind::File)
+            .unwrap();
+        received.recv_timeout(Duration::from_secs(5)).unwrap();
+        drop(lease);
+        assert_eq!(fixture.descriptors(), 0);
+        assert_eq!(
+            admission
+                .retained_headroom(capture.policy().unwrap())
+                .unwrap(),
+            full(&capture)
+        );
     }
-    assert_eq!(ordinal, 500);
-    enabled.store(true, Ordering::Release);
-    let count = hosted.claim_function_query(
-        ready_read::QUERY,
-        &session,
-        "SELECT COUNT(region) AS present FROM data",
-    );
-    let (_, schema, batches) = decode_frame(&count.frame);
-    assert_eq!(schema.field(0).name(), "present");
-    assert_eq!(schema.field(0).data_type(), &DataType::Int64);
-    assert_eq!(rows(&batches), 1);
-    assert_eq!(
-        batches[0]
-            .column(0)
-            .as_any()
-            .downcast_ref::<Int64Array>()
-            .unwrap()
-            .value(0),
-        384
-    );
-    assert!(
-        fence_seen.load(Ordering::Acquire),
-        "actual post-fence branch ran inside Job"
-    );
-    assert_eq!(reader_drops.load(Ordering::Acquire), 1);
-    assert!(aliases.lock().unwrap().closed);
-    let recorded = accounts.lock().unwrap();
-    assert_eq!(recorded.len(), 2, "both genuine ordinary bindings ran");
-    for (account, job, result_owner, task) in recorded.iter() {
-        assert_eq!(account.reserved(), 0);
-        assert!(!account.belongs_to(job));
-        assert!(result_owner.upgrade().is_none());
-        assert!(task.upgrade().is_none());
-    }
-    drop(recorded);
-    let lease = capture.take_lease().unwrap();
-    let (sent, received) = std::sync::mpsc::sync_channel(1);
-    capture.after_next_release(move || sent.send(()).unwrap());
-    hosted
-        .workbench
-        .release_session_reference(&session, SessionReferenceKind::File)
-        .unwrap();
-    received.recv_timeout(Duration::from_secs(5)).unwrap();
-    drop(lease);
-    assert_eq!(fixture.descriptors(), 0);
-    assert_eq!(
-        admission
-            .retained_headroom(capture.policy().unwrap())
-            .unwrap(),
-        full(&capture)
-    );
 }

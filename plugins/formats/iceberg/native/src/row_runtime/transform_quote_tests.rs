@@ -671,6 +671,147 @@ async fn flat_projection_source_quote_borrows_real_schema_and_debits_original_w_
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn flat_field_id_rename_quotes_borrowed_names_and_original_w_but_refuses_changed_identity_or_physical_binding()
+ {
+    use crate::row_runtime::projection_source::task_bytes;
+    let (task, mut file, _) = identity_fixture();
+    let task_for = |schema, ids| {
+        iceberg::scan::FileScanTask::builder()
+            .with_file_size_in_bytes(100)
+            .with_start(0)
+            .with_length(100)
+            .with_data_file_path("data/identity.parquet".to_owned())
+            .with_data_file_format(iceberg::spec::DataFileFormat::Parquet)
+            .with_schema(schema)
+            .with_project_field_ids(ids)
+            .with_case_sensitive(true)
+            .build()
+            .unwrap()
+    };
+    let original_task = task_for(task.schema_ref(), vec![5, 2]);
+    let original_expected = file.arrow_schema.project(&[4, 1]).unwrap();
+    let original_quote = task_bytes(&original_task, &file, &original_expected).unwrap();
+    // Keep the actual physical Arrow fields and Parquet descriptor unchanged.
+    // Only the selected table schema name evolves; the ORIGINAL official
+    // schema converter supplies its separately-paid logical target fields.
+    let mut fields = task.schema().as_struct().fields().to_vec();
+    let mut renamed = fields[4].as_ref().clone();
+    renamed.name = "renamed_string_column".to_owned();
+    fields[4] = Arc::new(renamed);
+    let selected_schema = Arc::new(
+        iceberg::spec::Schema::builder()
+            .with_schema_id(1)
+            .with_fields(fields)
+            .build()
+            .unwrap(),
+    );
+    let expected_all = iceberg::arrow::schema_to_arrow_schema(&selected_schema).unwrap();
+    let expected = expected_all.project(&[4, 1]).unwrap();
+    assert_eq!(expected.field(0).name(), "renamed_string_column");
+    assert_eq!(file.arrow_schema.field(4).name(), "s");
+    assert_eq!(file.parquet_schema.column(4).path().parts()[0], "s");
+    let projected = task_for(selected_schema.clone(), vec![5, 2]);
+    let (quote, sample) = observed(|| task_bytes(&projected, &file, &expected));
+    let quote = quote.unwrap();
+    assert_eq!((sample.count, sample.requested), (0, 0));
+    assert!(
+        quote > original_quote,
+        "the existing target-name request terms use actual renamed UTF-8 bytes"
+    );
+    for short in [true, false] {
+        let ((payment, sample), pool, total) =
+            in_original_w(quote - usize::from(short), move |original| {
+                observed(|| original.reserve(quote))
+            })
+            .await;
+        assert_eq!((sample.count, sample.requested), (0, 0));
+        if short {
+            assert!(matches!(payment, Err(FundingError::Capacity)));
+            assert_eq!(pool.reserved(), 0);
+        } else {
+            let payment = payment.unwrap();
+            assert_eq!(pool.reserved(), total);
+            drop(payment);
+            assert_eq!(pool.reserved(), 0);
+        }
+    }
+    // COUNT(*) remains an actual decoded row-carrier scan. This borrowed q
+    // admits no naked empty Schema; the generic H refusal test remains, while
+    // the registered ordinary Host executes the official zero-column transform.
+    let row_carrier = task_for(selected_schema, Vec::new());
+    let empty = Schema::empty();
+    let (row_quote, sample) = observed(|| task_bytes(&row_carrier, &file, &empty));
+    assert!(row_quote.unwrap() > 0);
+    assert_eq!((sample.count, sample.requested), (0, 0));
+
+    let physical = file.arrow_schema.clone();
+    let key = datafusion::parquet::arrow::PARQUET_FIELD_ID_META_KEY;
+    let cases = [
+        (
+            "wrong canonical ID",
+            physical
+                .field(4)
+                .clone()
+                .with_metadata(std::collections::HashMap::from([(
+                    key.to_owned(),
+                    "6".to_owned(),
+                )])),
+        ),
+        (
+            "noncanonical ID spelling",
+            physical
+                .field(4)
+                .clone()
+                .with_metadata(std::collections::HashMap::from([(
+                    key.to_owned(),
+                    "05".to_owned(),
+                )])),
+        ),
+        (
+            "changed scalar type",
+            Field::new("s", DataType::Binary, true)
+                .with_metadata(physical.field(4).metadata().clone()),
+        ),
+        (
+            "changed nullability",
+            Field::new("s", DataType::Utf8, false)
+                .with_metadata(physical.field(4).metadata().clone()),
+        ),
+        (
+            "name no longer matches original descriptor",
+            physical.field(4).clone().with_name("unbound_physical_name"),
+        ),
+        (
+            "duplicate physical name",
+            physical.field(4).clone().with_name("b"),
+        ),
+        (
+            "empty physical name",
+            physical.field(4).clone().with_name(""),
+        ),
+    ];
+    for (case, field) in cases {
+        let mut fields = physical.fields().to_vec();
+        fields[4] = Arc::new(field);
+        file.arrow_schema = Arc::new(Schema::new(fields));
+        let (answer, sample) = observed(|| task_bytes(&projected, &file, &expected));
+        assert_eq!(answer, Err(Refusal::ScalarProfile), "{case}");
+        assert_eq!((sample.count, sample.requested), (0, 0), "{case}");
+    }
+    file.arrow_schema = physical;
+    let old_logical_name = Schema::new(vec![
+        expected.field(0).clone().with_name("s"),
+        expected.field(1).clone(),
+    ]);
+    let (answer, sample) = observed(|| task_bytes(&projected, &file, &old_logical_name));
+    assert_eq!(answer, Err(Refusal::ScalarProfile));
+    assert_eq!((sample.count, sample.requested), (0, 0));
+    // No mask/transformer is created by these pure q checks. The real ordinary
+    // Host covers renamed SQL, the obsolete-name failure, NULL/empty values,
+    // COUNT(*) and final-source-fence/raw-buffer last-alias ownership.
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn flat_projection_field_hash_pays_real_large_metadata_key_sort_on_original_w_and_quotes_without_allocating()
  {
     use crate::row_runtime::projection_source::{field_hash_bytes, task_bytes};
