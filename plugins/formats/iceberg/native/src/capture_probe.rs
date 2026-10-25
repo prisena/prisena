@@ -54,6 +54,13 @@ pub struct HeldFailure {
     _alive: Option<CompleteCheck<SourceControlFailure>>,
     _alive_payment: Option<CaptureReservation>,
 }
+impl HeldFailure {
+    pub fn capture_failure(
+        &self,
+    ) -> Option<&SnapshotCaptureFailure<SourceControlFailure, CaptureReservation>> {
+        self._capture.as_ref()
+    }
+}
 impl CaptureProbe {
     pub fn new(observer: Option<Arc<PublicationObserver>>) -> Self {
         let out = Self {
@@ -331,9 +338,30 @@ pub fn write_fixture(root: &Path) -> std::io::Result<()> {
 /// Fresh data closure fixture: actual caller-written Parquet bodies/extents,
 /// one physical Manifest and two live data files plus an absent deleted file.
 pub fn write_row_fixture(root: &Path, bytes: &[u8], rows: u64) -> std::io::Result<()> {
-    write_fixture_inner(root, Some((bytes, rows)))
+    write_fixture_inner(root, Some((bytes, rows, RowFixtureProfile::Data)))
 }
-fn write_fixture_inner(root: &Path, data: Option<(&[u8], u64)>) -> std::io::Result<()> {
+/// Descriptor-only test inputs. A role declaration is not proof that the body
+/// has the delete-file schema or that any delete was applied.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub enum RowFixtureProfile {
+    Data,
+    PositionDelete,
+    EqualityDelete,
+    ConflictingDeleteRoles,
+    WrongExtent,
+}
+pub fn write_row_fixture_profile(
+    root: &Path,
+    bytes: &[u8],
+    rows: u64,
+    profile: RowFixtureProfile,
+) -> std::io::Result<()> {
+    write_fixture_inner(root, Some((bytes, rows, profile)))
+}
+fn write_fixture_inner(
+    root: &Path,
+    data: Option<(&[u8], u64, RowFixtureProfile)>,
+) -> std::io::Result<()> {
     use std::io::Write;
     fn write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         std::fs::OpenOptions::new()
@@ -343,12 +371,26 @@ fn write_fixture_inner(root: &Path, data: Option<(&[u8], u64)>) -> std::io::Resu
             .write_all(bytes)
     }
     std::fs::create_dir_all(root.join("metadata"))?;
-    let manifest = if let Some((bytes, rows)) = data {
+    let manifest = if let Some((bytes, rows, profile)) = data {
         std::fs::create_dir(root.join("data"))?;
         for status in [0, 1] {
             write(&root.join(format!("data/part-{status}.parquet")), bytes)?;
         }
-        fixtures::local_data_fixture(bytes, rows)
+        match profile {
+            RowFixtureProfile::Data => fixtures::local_data_fixture(bytes, rows),
+            RowFixtureProfile::PositionDelete => {
+                fixtures::local_file_fixture(bytes, rows, [1, 1], false, false)
+            }
+            RowFixtureProfile::EqualityDelete => {
+                fixtures::local_file_fixture(bytes, rows, [2, 2], false, false)
+            }
+            RowFixtureProfile::ConflictingDeleteRoles => {
+                fixtures::local_file_fixture(bytes, rows, [1, 2], true, false)
+            }
+            RowFixtureProfile::WrongExtent => {
+                fixtures::local_file_fixture(bytes, rows, [0, 0], false, true)
+            }
+        }
     } else {
         fixtures::empty_partition_fixture(FormatVersion::V2, true, Codec::Null).0
     };
@@ -363,6 +405,18 @@ fn write_fixture_inner(root: &Path, data: Option<(&[u8], u64)>) -> std::io::Resu
             match name.as_str() {
                 "manifest_path" => *value = Value::String("metadata/manifest.avro".into()),
                 "manifest_length" => *value = Value::Long(manifest.bytes.len() as i64),
+                "content"
+                    if data.is_some_and(|(_, _, p)| {
+                        matches!(
+                            p,
+                            RowFixtureProfile::PositionDelete
+                                | RowFixtureProfile::EqualityDelete
+                                | RowFixtureProfile::ConflictingDeleteRoles
+                        )
+                    }) =>
+                {
+                    *value = Value::Int(1)
+                }
                 "partitions" => *value = Value::Union(0, Box::new(Value::Null)),
                 "added_rows_count" | "existing_rows_count" | "deleted_rows_count"
                     if data.is_some() =>

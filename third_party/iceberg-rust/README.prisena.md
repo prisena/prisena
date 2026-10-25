@@ -466,3 +466,29 @@ constructor bound, cold bootstrap payment, actual Query/source/descriptor
 revision and drain closure, and all native derived alias/error ownership remain
 required. The private bridge has no application leaf/provider hookup and grants
 no source or row authority.
+
+### P6 held checked range work — unqualified implementation
+
+The native `row_runtime::ranges` module now binds the covered descriptor closure
+to the exact SDK local Query Task Arc and current local Job account. It creates
+its QueryTableReads from that same P, and accepts W only inside the actual Fn4
+callback; SDK execution checks the exact original P identity. Its new prior
+quote is only the actual typed Query owner shell, not a whole planning or
+working bill. Required traversal, read controls, official planning and physical
+storage retain their separate prior reservations. Shared `prepare_ranges` owns
+footer materialization and checked decoding; framing/footer requests use P and
+column chunks use the actual W. Returned SDK Bytes are moved without a copy;
+the helper's physical row ordinal and opaque original RangeBatchLease remain
+with each batch. No raw metadata is exposed to the stock async decoder, and no
+unknown member/path fallback exists. This source is uncompiled/unexecuted and
+is not yet wired to official projection/deletes or a product factory. Complete
+P/W/source/error/task/drain/alias/native gates remain required.
+
+Additional source-only tests now cover a genuinely queued, never-entered Fn4
+producer after consumer abort, pending metadata fetch Drop followed by Data,
+and the public official ArrowReader path through CountingFileRead with real
+writer bytes and actual scan-byte counters. Submitted Host test sources cover
+both delete descriptor roles, role/extent conflicts, Required mutation of a
+held data member and row-reference retained-transfer failure. Descriptor role
+capture does not decode a delete body or establish delete semantics. None of
+these new tests has compiled/run on this source yet.

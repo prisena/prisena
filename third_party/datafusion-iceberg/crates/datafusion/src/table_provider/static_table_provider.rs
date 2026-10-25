@@ -50,6 +50,7 @@ pub struct IcebergStaticTableProvider {
     /// A reference-counted arrow `Schema`
     schema: ArrowSchemaRef,
     metadata_reader_factory: Option<Arc<dyn crate::read::QueryMetadataReaderFactory>>,
+    scan_stream_factory: Option<Arc<dyn crate::read::QueryScanStreamFactory>>,
 }
 
 impl IcebergStaticTableProvider {
@@ -66,6 +67,7 @@ impl IcebergStaticTableProvider {
             snapshot_id: None,
             schema,
             metadata_reader_factory: None,
+            scan_stream_factory: None,
         })
     }
 
@@ -96,6 +98,7 @@ impl IcebergStaticTableProvider {
             snapshot_id: Some(snapshot_id),
             schema,
             metadata_reader_factory: None,
+            scan_stream_factory: None,
         })
     }
 
@@ -107,6 +110,18 @@ impl IcebergStaticTableProvider {
         factory: Arc<dyn crate::read::QueryMetadataReaderFactory>,
     ) -> Self {
         self.metadata_reader_factory = Some(factory);
+        self
+    }
+
+    /// Opt into current-Query streams in the original physical DataSourceExec.
+    /// No hidden plan is executed; default metadata/data reader behavior remains
+    /// unchanged unless this separate opt-in is selected. Native original P/W,
+    /// checked decoding, source activity and final fences are still required.
+    pub fn with_scan_stream_factory(
+        mut self,
+        factory: Arc<dyn crate::read::QueryScanStreamFactory>,
+    ) -> Self {
+        self.scan_stream_factory = Some(factory);
         self
     }
 
@@ -143,6 +158,7 @@ impl TableProvider for IcebergStaticTableProvider {
         let source = IcebergDataSource::builder(self.table.clone(), self.schema.clone())
             .with_snapshot_id(self.snapshot_id)
             .with_metadata_reader_factory(self.metadata_reader_factory.clone())
+            .with_scan_stream_factory(self.scan_stream_factory.clone())
             .with_projection(projection)
             .with_filters(filters)
             .with_fetch(limit)

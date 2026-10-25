@@ -493,6 +493,16 @@ pub(crate) fn list_fixture(version: FormatVersion, null_first: bool, codec: Code
 /// extents; this is test-only fixture production, not datum admission.
 #[cfg(feature = "test-support")]
 pub(crate) fn local_data_fixture(bytes: &[u8], rows: u64) -> Fixture {
+    local_file_fixture(bytes, rows, [0, 0], false, false)
+}
+#[cfg(feature = "test-support")]
+pub(crate) fn local_file_fixture(
+    bytes: &[u8],
+    rows: u64,
+    contents: [i32; 2],
+    same_path: bool,
+    wrong_extent: bool,
+) -> Fixture {
     let (mut fixture, _) = empty_partition_fixture(FormatVersion::V2, true, Codec::Null);
     for value in &mut fixture.values {
         let Value::Record(fields) = value else {
@@ -511,8 +521,20 @@ pub(crate) fn local_data_fixture(bytes: &[u8], rows: u64) -> Fixture {
         };
         for (name, value) in data {
             match name.as_str() {
-                "file_path" => *value = Value::String(format!("data/part-{status}.parquet")),
-                "file_size_in_bytes" => *value = Value::Long(i64::try_from(bytes.len()).unwrap()),
+                "file_path" => {
+                    *value = Value::String(format!(
+                        "data/part-{}.parquet",
+                        if same_path && status != 2 { 0 } else { status }
+                    ))
+                }
+                "content" if status != 2 => *value = Value::Int(contents[status as usize]),
+                "content" if contents[0] != 0 => *value = Value::Int(contents[0]),
+                "file_size_in_bytes" => {
+                    *value = Value::Long(
+                        i64::try_from(bytes.len()).unwrap()
+                            + i64::from(wrong_extent && status == 1),
+                    )
+                }
                 "record_count" => *value = Value::Long(i64::try_from(rows).unwrap()),
                 "column_sizes" | "value_counts" | "null_value_counts" | "nan_value_counts"
                 | "lower_bounds" | "upper_bounds" | "split_offsets" => {
@@ -522,10 +544,13 @@ pub(crate) fn local_data_fixture(bytes: &[u8], rows: u64) -> Fixture {
             }
         }
     }
-    body(
-        fixture.writer,
-        fixture.values,
-        &table_metadata(FormatVersion::V2, false),
-        Codec::Null,
-    )
+    let mut metadata = table_metadata(FormatVersion::V2, false);
+    if contents[0] != 0 {
+        metadata
+            .iter_mut()
+            .find(|(key, _)| *key == "content")
+            .unwrap()
+            .1 = b"deletes".to_vec();
+    }
+    body(fixture.writer, fixture.values, &metadata, Codec::Null)
 }

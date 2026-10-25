@@ -19,6 +19,7 @@ struct Classified {
     calls: Arc<Mutex<Vec<(ReadPurpose, Range<u64>)>>>,
     unclassified: Arc<AtomicUsize>,
     fail_metadata: Arc<AtomicBool>,
+    pending_metadata: Arc<AtomicBool>,
 }
 #[async_trait]
 impl FileRead for Classified {
@@ -35,6 +36,9 @@ impl FileRead for Classified {
         purpose: ReadPurpose,
     ) -> iceberg::Result<Bytes> {
         self.calls.lock().unwrap().push((purpose, range.clone()));
+        if purpose == ReadPurpose::Metadata && self.pending_metadata.load(Ordering::Relaxed) {
+            futures::future::pending::<()>().await;
+        }
         if purpose == ReadPurpose::Metadata && self.fail_metadata.load(Ordering::Relaxed) {
             return Err(Error::new(
                 ErrorKind::DataInvalid,
@@ -65,6 +69,7 @@ async fn real_metadata_fetch_and_column_ranges_keep_explicit_purpose_through_box
         calls: calls.clone(),
         unclassified: unclassified.clone(),
         fail_metadata: fail.clone(),
+        pending_metadata: Arc::new(AtomicBool::new(false)),
     });
     let mut reader = ArrowFileReader::new(
         FileMetadata {
@@ -134,4 +139,117 @@ async fn default_classified_method_preserves_original_reader_bytes() {
             b"rig"
         );
     }
+}
+
+#[tokio::test]
+async fn dropping_pending_metadata_fetch_leaves_subsequent_data_classification_unchanged() {
+    let bytes = bytes();
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let unclassified = Arc::new(AtomicUsize::new(0));
+    let pending = Arc::new(AtomicBool::new(true));
+    let mut reader = ArrowFileReader::new(
+        FileMetadata {
+            size: bytes.len() as u64,
+        },
+        Box::new(Classified {
+            bytes,
+            calls: calls.clone(),
+            unclassified: unclassified.clone(),
+            fail_metadata: Arc::new(AtomicBool::new(false)),
+            pending_metadata: pending,
+        }),
+    );
+    {
+        let future = reader.get_metadata(None);
+        futures::pin_mut!(future);
+        assert!(futures::poll!(future.as_mut()).is_pending());
+        assert!(!calls.lock().unwrap().is_empty());
+        assert!(
+            calls
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|(role, _)| *role == ReadPurpose::Metadata)
+        );
+    }
+    calls.lock().unwrap().clear();
+    assert_eq!(reader.get_bytes(0..4).await.unwrap().as_ref(), b"PAR1");
+    assert!(
+        calls
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|(role, _)| *role == ReadPurpose::Data)
+    );
+    assert_eq!(unclassified.load(Ordering::Relaxed), 0);
+}
+
+#[tokio::test]
+async fn public_arrow_scan_counts_original_classified_metadata_and_data_requests() {
+    use crate::frozen_storage::FrozenInventory;
+    use futures::TryStreamExt;
+    use iceberg::arrow::ArrowReaderBuilder;
+    use iceberg::runtime::Runtime;
+    use iceberg::scan::{FileScanTask, FileScanTaskStream};
+    use iceberg::spec::{DataFileFormat, NestedField, PrimitiveType, Type};
+    use std::collections::BTreeMap;
+
+    let bytes = bytes();
+    let length = bytes.len() as u64;
+    let path = "fixture://classified.parquet";
+    let inventory = FrozenInventory::new(BTreeMap::from([(path.to_owned(), bytes)]));
+    let schema = Arc::new(
+        iceberg::spec::Schema::builder()
+            .with_fields(vec![Arc::new(NestedField::required(
+                1,
+                "id",
+                Type::Primitive(PrimitiveType::Long),
+            ))])
+            .build()
+            .unwrap(),
+    );
+    let task = FileScanTask::builder()
+        .with_file_size_in_bytes(length)
+        .with_start(0)
+        .with_length(length)
+        .with_data_file_path(path.to_owned())
+        .with_data_file_format(DataFileFormat::Parquet)
+        .with_schema(schema)
+        .with_project_field_ids(vec![1])
+        .with_case_sensitive(true)
+        .build()
+        .unwrap();
+    let tasks: FileScanTaskStream = Box::pin(futures::stream::iter([Ok(task)]));
+    let scan = ArrowReaderBuilder::new(inventory.file_io(), Runtime::current())
+        .with_data_file_concurrency_limit(1)
+        .build()
+        .read(tasks)
+        .unwrap();
+    let metrics = scan.metrics().clone();
+    let batches: Vec<RecordBatch> = scan.stream().try_collect().await.unwrap();
+    assert_eq!(batches.iter().map(RecordBatch::num_rows).sum::<usize>(), 2);
+    let calls = inventory.fixture_classified_reads();
+    assert!(
+        calls
+            .iter()
+            .any(|(purpose, _)| *purpose == ReadPurpose::Metadata)
+    );
+    assert!(
+        calls
+            .iter()
+            .any(|(purpose, _)| *purpose == ReadPurpose::Data)
+    );
+    assert_eq!(
+        inventory.reads(),
+        calls.len() as u64,
+        "every physical request passed its explicit role through CountingFileRead"
+    );
+    assert_eq!(
+        metrics.bytes_read(),
+        calls
+            .iter()
+            .map(|(_, range)| range.end - range.start)
+            .sum::<u64>()
+    );
+    assert_eq!(inventory.denied_reads(), 0);
 }

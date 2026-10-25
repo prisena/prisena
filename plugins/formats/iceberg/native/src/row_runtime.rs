@@ -3,3 +3,5 @@
 //! qualification remain required before Preview/SQL can be admitted.
 pub(super) mod members;
 pub use members::{BoundMember, MemberRole};
+
+pub mod ranges;

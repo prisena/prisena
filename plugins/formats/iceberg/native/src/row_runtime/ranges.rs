@@ -1,0 +1,395 @@
+//! Exact held-member reads through the shared checked Parquet decoder.
+//! This module chooses no whole-Query P/W budget, installs no provider/factory,
+//! and grants no stock FileIO or raw async Parquet decoder fallback.
+use std::alloc::Layout;
+use std::fmt;
+use std::ops::Range;
+use std::sync::atomic::AtomicUsize;
+use std::sync::{Arc, Weak};
+
+use bytes::Bytes;
+use datafusion::error::DataFusionError;
+use datafusion::execution::TaskContext;
+use prisena_format_worker_runtime::{AdapterJob, JobExecutionContext};
+use prisena_parquet_admission::physical::{
+    self, ExactRangeSource, PhysicalControl, PhysicalError, RangeBatchLease, RangeBatches,
+    RangeIoStats, RangeLimits, RangePreparedParquet, RangePurpose,
+};
+use prisena_plugin_sdk::adapter::LocalLiveReadContext;
+use prisena_plugin_sdk::blocking_source::ScanCheckpoint;
+use prisena_plugin_sdk::local_table::TABLE_READ_QUANTUM;
+use prisena_plugin_sdk::local_table::query_reads::{
+    ExecutionTableReads, QueryReadLimits, QueryReadSnapshot, QueryTableReads, TableReadClass,
+    TableReadError,
+};
+use prisena_plugin_sdk::query_funding::{
+    FundingError, PlanningLease, QueryPlanningOwner, QueryWorkingOwner, WorkingLease,
+};
+use prisena_plugin_sdk::session_store::CoveredSession;
+
+use super::{BoundMember, MemberRole};
+use crate::snapshot_capture::RetainedSnapshot;
+
+#[derive(Debug)]
+pub enum RangeError {
+    Refused(&'static str),
+    Funding(FundingError),
+    Source(TableReadError),
+    /// Move the original SDK cause; its funded Shared identity is cooperative.
+    Checkpoint(DataFusionError),
+}
+impl fmt::Display for RangeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refused(v) => f.write_str(v),
+            Self::Funding(e) => e.fmt(f),
+            Self::Source(e) => e.fmt(f),
+            Self::Checkpoint(e) => e.fmt(f),
+        }
+    }
+}
+impl std::error::Error for RangeError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Funding(e) => Some(e),
+            Self::Source(e) => Some(e),
+            Self::Checkpoint(e) => Some(e),
+            Self::Refused(_) => None,
+        }
+    }
+}
+impl From<FundingError> for RangeError {
+    fn from(e: FundingError) -> Self {
+        Self::Funding(e)
+    }
+}
+impl From<TableReadError> for RangeError {
+    fn from(e: TableReadError) -> Self {
+        Self::Source(e)
+    }
+}
+struct State {
+    session: Arc<CoveredSession<RetainedSnapshot>>,
+    planning: QueryPlanningOwner,
+    reads: QueryTableReads,
+    task: Weak<TaskContext>,
+    job: JobExecutionContext,
+    _payment: PlanningLease,
+}
+/// A current Query owner, never an inspection Session. Its Task identity is weak;
+/// the actual SDK queued/running producer owns the strong executing Task Arc.
+#[derive(Clone)]
+pub struct QuerySource(Arc<State>);
+impl QuerySource {
+    /// Typed source shell only. QueryTableReads quotes/reserves its own controls;
+    /// Required traversal, official planning and physical buffers are additional.
+    pub fn control_bytes() -> Result<usize, RangeError> {
+        Layout::new::<[AtomicUsize; 2]>()
+            .extend(Layout::new::<State>())
+            .map(|(layout, _)| layout.pad_to_align().size())
+            .map_err(|_| RangeError::Refused("Query source control layout overflow"))
+    }
+    /// The caller supplies the actual SDK local Query callback and its same
+    /// already-admitted P. This validates concrete task and local Job account,
+    /// then performs current Required verification over the covered Session.
+    /// No production budget or replacement Job/source authority is minted.
+    pub fn new(
+        session: Arc<CoveredSession<RetainedSnapshot>>,
+        actual: &LocalLiveReadContext<'_>,
+        task: &Arc<TaskContext>,
+        current: &AdapterJob,
+        job: JobExecutionContext,
+        planning: QueryPlanningOwner,
+        limits: QueryReadLimits,
+    ) -> Result<Self, RangeError> {
+        if !Arc::ptr_eq(actual.task_context, task) {
+            return Err(RangeError::Refused("Different actual Query task"));
+        }
+        let account = current
+            .local_execution
+            .as_ref()
+            .ok_or(RangeError::Refused("Actual local Job account required"))?;
+        if !account.belongs_to(
+            &current.job_id,
+            &current.worker_group_id,
+            &current.process_epoch,
+        ) {
+            return Err(RangeError::Refused("Different local Job account"));
+        }
+        if session.row_members().is_none() {
+            return Err(RangeError::Refused(
+                "Complete held data/delete descriptor closure required",
+            ));
+        }
+        planning.validate_resource_context(task)?;
+        let payment = planning.reserve(Self::control_bytes()?)?;
+        let reads = QueryTableReads::new(session.source(), planning.clone(), task, limits)?;
+        reads.verify_required(session.source(), &job)?;
+        Ok(Self(Arc::new(State {
+            session,
+            planning,
+            reads,
+            task: Arc::downgrade(task),
+            job,
+            _payment: payment,
+        })))
+    }
+    pub fn planning(&self) -> QueryPlanningOwner {
+        self.0.planning.clone()
+    }
+    pub fn reads(&self) -> QueryTableReads {
+        self.0.reads.clone()
+    }
+    pub fn snapshot(&self) -> QueryReadSnapshot {
+        self.0.reads.snapshot()
+    }
+    /// Only call inside the actual funded Fn4 callback. SDK execution validates
+    /// that this W shares the exact original P; resource equality alone cannot.
+    pub fn execution(
+        &self,
+        task: &Arc<TaskContext>,
+        working: QueryWorkingOwner,
+        checkpoint: ScanCheckpoint,
+    ) -> Result<ExecutionSource, RangeError> {
+        if !std::ptr::eq(self.0.task.as_ptr(), task.as_ref()) {
+            return Err(RangeError::Refused("Different executing Query task"));
+        }
+        working.validate_resource_context(task)?;
+        let execution = self.0.reads.execution(working.clone())?;
+        checkpoint().map_err(RangeError::Checkpoint)?;
+        Ok(ExecutionSource {
+            source: self.clone(),
+            working,
+            execution,
+            checkpoint,
+        })
+    }
+    pub fn request_close(&self) {
+        self.0.reads.request_close();
+    }
+    /// Await actual registered work, then use the current Job for the last
+    /// Required fence. This does not release escaped value/Bytes/Arrow leases.
+    pub async fn finish(&self) -> Result<QueryReadSnapshot, RangeError> {
+        let final_fence = self
+            .0
+            .reads
+            .close()?
+            .wait()
+            .await?
+            .verify_final(self.0.session.source(), &self.0.job)?;
+        Ok(final_fence.snapshot())
+    }
+}
+/// Original W and callback checkpoint, plus the same covered source and P.
+/// It stores no strong TaskContext and cannot create a second W account.
+#[derive(Clone)]
+pub struct ExecutionSource {
+    source: QuerySource,
+    working: QueryWorkingOwner,
+    execution: ExecutionTableReads,
+    checkpoint: ScanCheckpoint,
+}
+impl ExecutionSource {
+    /// Resolve only the exact captured occurrence/entry/role. Paths are never
+    /// reopened, canonicalized or accepted as alternate data authority.
+    pub fn prepare(
+        &self,
+        occurrence: usize,
+        entry: usize,
+        role: MemberRole,
+    ) -> Result<Prepared, PhysicalError<RangeError>> {
+        let members = self
+            .source
+            .0
+            .session
+            .row_members()
+            .ok_or(PhysicalError::Interrupted(RangeError::Refused(
+                "Held row closure missing",
+            )))?;
+        let member = members
+            .iter()
+            .find(|v| v.occurrence == occurrence && v.entry == entry && v.role == role)
+            .copied()
+            .ok_or(PhysicalError::Interrupted(RangeError::Refused(
+                "Unknown held data/delete occurrence",
+            )))?;
+        let inner = physical::prepare_ranges(
+            HeldMember {
+                execution: self.clone(),
+                member,
+            },
+            self.source.clone(),
+            RangeLimits::bounded_columns(),
+            &mut Control::planning(self.clone()),
+        )?;
+        Ok(Prepared {
+            inner,
+            execution: self.clone(),
+        })
+    }
+}
+struct HeldMember {
+    execution: ExecutionSource,
+    member: BoundMember,
+}
+impl ExactRangeSource for HeldMember {
+    type Error = RangeError;
+    fn length(&self) -> u64 {
+        self.member.length
+    }
+    fn read_exact<C: PhysicalControl<Error = RangeError>>(
+        &self,
+        purpose: RangePurpose,
+        range: Range<u64>,
+        scratch_bytes: u64,
+        control: &mut C,
+    ) -> Result<Bytes, RangeError>
+    where
+        C::Permit: Send + 'static,
+    {
+        control.checkpoint()?;
+        let length = range
+            .end
+            .checked_sub(range.start)
+            .and_then(|n| usize::try_from(n).ok())
+            .filter(|n| *n <= TABLE_READ_QUANTUM)
+            .ok_or(RangeError::Refused("Invalid held member range"))?;
+        if range.end > self.member.length {
+            return Err(RangeError::Refused("Range exceeds frozen member extent"));
+        }
+        let scratch = usize::try_from(scratch_bytes)
+            .map_err(|_| RangeError::Refused("Callback scratch overflow"))?;
+        if scratch < QueryTableReads::read_storage_bytes(length)? {
+            return Err(RangeError::Refused(
+                "Callback scratch does not cover original SDK Bytes owner",
+            ));
+        }
+        let state = &self.execution.source.0;
+        let bytes = match purpose {
+            RangePurpose::FramingAndFooter => state.reads.planning().read_member(
+                state.session.source(),
+                self.member.member,
+                range,
+                TableReadClass::Metadata,
+                scratch,
+                &state.job,
+            ),
+            RangePurpose::ColumnChunk => self.execution.execution.read_member(
+                state.session.source(),
+                self.member.member,
+                range,
+                TableReadClass::Data,
+                scratch,
+                &state.job,
+            ),
+        }?;
+        control.checkpoint()?;
+        Ok(bytes)
+    }
+}
+enum Permit {
+    Planning { _lease: PlanningLease },
+    Working { _lease: WorkingLease },
+}
+struct Control {
+    execution: ExecutionSource,
+    working: bool,
+}
+impl Control {
+    fn planning(execution: ExecutionSource) -> Self {
+        Self {
+            execution,
+            working: false,
+        }
+    }
+    fn working(execution: ExecutionSource) -> Self {
+        Self {
+            execution,
+            working: true,
+        }
+    }
+}
+impl PhysicalControl for Control {
+    type Error = RangeError;
+    type Permit = Permit;
+    fn checkpoint(&mut self) -> Result<(), RangeError> {
+        (self.execution.checkpoint)().map_err(RangeError::Checkpoint)
+    }
+    fn reserve(&mut self, bytes: u64) -> Result<Permit, RangeError> {
+        let bytes =
+            usize::try_from(bytes).map_err(|_| RangeError::Refused("Physical request overflow"))?;
+        if self.working {
+            Ok(Permit::Working {
+                _lease: self.execution.working.reserve(bytes)?,
+            })
+        } else {
+            Ok(Permit::Planning {
+                _lease: self.execution.source.0.planning.reserve(bytes)?,
+            })
+        }
+    }
+}
+type InnerPrepared = RangePreparedParquet<HeldMember, Permit, QuerySource>;
+pub struct Prepared {
+    inner: InnerPrepared,
+    execution: ExecutionSource,
+}
+impl Prepared {
+    pub fn schema(&self) -> &datafusion::parquet::schema::types::SchemaDescriptor {
+        self.inner.schema()
+    }
+    pub fn io_stats(&self) -> RangeIoStats {
+        self.inner.io_stats()
+    }
+    pub fn reader(
+        &self,
+        selected: &[usize],
+        batch_rows: usize,
+    ) -> Result<Batches, PhysicalError<RangeError>> {
+        Ok(Batches {
+            inner: self.inner.reader(
+                selected,
+                batch_rows,
+                Control::working(self.execution.clone()),
+            )?,
+        })
+    }
+}
+type InnerBatches = RangeBatches<HeldMember, Control, Permit, QuerySource>;
+type InnerLease = RangeBatchLease<HeldMember, Permit, Permit, QuerySource>;
+pub struct Batches {
+    inner: InnerBatches,
+}
+impl Batches {
+    pub fn is_complete(&self) -> bool {
+        self.inner.is_complete()
+    }
+    pub fn io_stats(&self) -> RangeIoStats {
+        self.inner.io_stats()
+    }
+}
+impl Iterator for Batches {
+    type Item = Result<Batch, PhysicalError<RangeError>>;
+    fn next(&mut self) -> Option<Self::Item> {
+        self.inner.next().map(|v| {
+            v.map(|v| {
+                let (batch, first_physical_row, lease) = v.into_parts();
+                Batch {
+                    batch,
+                    first_physical_row,
+                    lease: BatchLease { _inner: lease },
+                }
+            })
+        })
+    }
+}
+/// Keep this opaque lease with every derived Arrow alias. No raw metadata or
+/// decoder is exposed. The original covered Session/P/W live to the last alias.
+pub struct BatchLease {
+    _inner: InnerLease,
+}
+pub struct Batch {
+    pub batch: arrow_array::RecordBatch,
+    pub first_physical_row: u64,
+    pub lease: BatchLease,
+}

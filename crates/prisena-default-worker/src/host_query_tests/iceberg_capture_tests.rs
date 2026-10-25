@@ -493,3 +493,221 @@ fn row_capture_freezes_real_live_data_members_without_reading_bodies_or_opening_
         full(&probe)
     );
 }
+
+fn descriptor_row_fixture(
+    profile: prisena_plugin_iceberg::capture_probe::RowFixtureProfile,
+) -> CompleteSource {
+    use datafusion::arrow::array::Int64Array;
+    use datafusion::arrow::datatypes::{DataType, Field, Schema};
+    use datafusion::parquet::arrow::ArrowWriter;
+    let schema = Arc::new(Schema::new(vec![Field::new("id", DataType::Int64, false)]));
+    let batch =
+        RecordBatch::try_new(schema.clone(), vec![Arc::new(Int64Array::from(vec![1, 2]))]).unwrap();
+    let mut bytes = Vec::new();
+    let mut writer = ArrowWriter::try_new(&mut bytes, schema, None).unwrap();
+    writer.write(&batch).unwrap();
+    writer.close().unwrap();
+    let root = std::env::temp_dir().join(format!(
+        "prisena-iceberg-role-descriptors-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir(&root).unwrap();
+    prisena_plugin_iceberg::capture_probe::write_row_fixture_profile(&root, &bytes, 2, profile)
+        .unwrap();
+    let root = root.canonicalize().unwrap();
+    let members = [
+        "metadata/selected.json",
+        "metadata/list.avro",
+        "metadata/manifest.avro",
+        "data/part-0.parquet",
+        "data/part-1.parquet",
+    ]
+    .into_iter()
+    .map(|path| {
+        let m = std::fs::metadata(root.join(path)).unwrap();
+        (m.dev(), m.ino())
+    })
+    .collect();
+    CompleteSource { root, members }
+}
+fn start_rows(probe: Arc<CaptureProbe>, admission: Arc<SessionAdmission>) -> HostedPlugin {
+    HostedPlugin::start_with_adapter("iceberg", move |_| {
+        prisena_plugin_iceberg::capture_probe::create_rows(admission, probe)
+    })
+}
+#[test]
+fn row_capture_binds_position_and_equality_delete_roles_without_reading_delete_bodies() {
+    use prisena_plugin_iceberg::capture_probe::RowFixtureProfile;
+    use prisena_plugin_iceberg::row_runtime::MemberRole;
+    for (profile, expected) in [
+        (
+            RowFixtureProfile::PositionDelete,
+            MemberRole::PositionDelete,
+        ),
+        (
+            RowFixtureProfile::EqualityDelete,
+            MemberRole::EqualityDelete,
+        ),
+    ] {
+        let source = descriptor_row_fixture(profile);
+        let probe = Arc::new(CaptureProbe::default());
+        let admission = Arc::new(SessionAdmission::default());
+        let hosted = start_rows(probe.clone(), admission.clone());
+        let (job, terminal) = submit(&hosted, &source, "held-delete-role-only");
+        assert_eq!(state(&terminal), JobState::Succeeded, "{terminal:?}");
+        let _ = hosted.workbench.fetch_result(&job).unwrap().unwrap();
+        let session = hosted
+            .workbench
+            .accept_decoded_result(&job, terminal.result.unwrap())
+            .unwrap()
+            .attachment
+            .unwrap()
+            .session_handle;
+        let lease = probe.take_lease().unwrap();
+        assert!(
+            lease
+                .snapshot()
+                .row_members()
+                .unwrap()
+                .iter()
+                .all(|v| v.role == expected)
+        );
+        assert_eq!(lease.snapshot().row_members().unwrap().len(), 2);
+        let metadata_bytes: u64 = ["selected.json", "list.avro", "manifest.avro"]
+            .into_iter()
+            .map(|p| {
+                std::fs::metadata(source.root.join("metadata").join(p))
+                    .unwrap()
+                    .len()
+            })
+            .sum();
+        assert_eq!(
+            probe
+                .runtime()
+                .unwrap()
+                .progress()
+                .metadata_source_read_bytes,
+            metadata_bytes
+        );
+        assert!(!source.root.join("data/part-2.parquet").exists());
+        assert_eq!(source.descriptors(), 5);
+        let (released, received) = std::sync::mpsc::sync_channel(1);
+        probe.after_next_release(move || released.send(()).unwrap());
+        hosted
+            .workbench
+            .release_session_reference(&session, SessionReferenceKind::File)
+            .unwrap();
+        received.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(source.descriptors(), 5);
+        drop(lease);
+        assert_eq!(source.descriptors(), 0);
+        assert_eq!(
+            admission
+                .retained_headroom(probe.policy().unwrap())
+                .unwrap(),
+            full(&probe)
+        );
+    }
+}
+#[test]
+fn row_capture_refuses_a_shared_member_with_conflicting_delete_roles_and_a_wrong_extent() {
+    use prisena_plugin_iceberg::capture_probe::RowFixtureProfile;
+    for (profile, reason) in [
+        (
+            RowFixtureProfile::ConflictingDeleteRoles,
+            "conflicting live roles",
+        ),
+        (RowFixtureProfile::WrongExtent, "size differs"),
+    ] {
+        let source = descriptor_row_fixture(profile);
+        let probe = Arc::new(CaptureProbe::default());
+        let admission = Arc::new(SessionAdmission::default());
+        let hosted = start_rows(probe.clone(), admission.clone());
+        let (_, terminal) = submit(&hosted, &source, "held-row-identity-refusal");
+        assert_failed(&terminal, &probe);
+        let failure = probe.take_failure().unwrap();
+        let cause = failure.capture_failure().unwrap();
+        assert!(cause.to_string().contains(reason), "{cause}");
+        assert!(!probe.runtime().unwrap().progress().sealed);
+        drop(failure);
+        assert_eq!(source.descriptors(), 0);
+        assert_eq!(probe.runtime().unwrap().progress().working_bytes, 0);
+        assert_eq!(
+            admission
+                .retained_headroom(probe.policy().unwrap())
+                .unwrap(),
+            full(&probe)
+        );
+    }
+}
+#[test]
+fn row_capture_final_required_fence_checks_the_real_held_data_member() {
+    use prisena_plugin_iceberg::capture_probe::RowFixtureProfile;
+    use std::io::Write;
+    let source = descriptor_row_fixture(RowFixtureProfile::Data);
+    let path = source.root.join("data/part-0.parquet");
+    let observer: Arc<PublicationObserver> = Arc::new(move |point, _| {
+        if point == PublicationPoint::AfterCoveredPrepare {
+            std::fs::OpenOptions::new()
+                .append(true)
+                .open(&path)
+                .unwrap()
+                .write_all(b"changed")
+                .unwrap();
+        }
+        Ok(())
+    });
+    let probe = Arc::new(CaptureProbe::new(Some(observer)));
+    let admission = Arc::new(SessionAdmission::default());
+    let hosted = start_rows(probe.clone(), admission.clone());
+    let (_, terminal) = submit(&hosted, &source, "held-data-required-mutation");
+    assert_failed(&terminal, &probe);
+    let failure = probe.take_failure().unwrap();
+    assert!(!probe.runtime().unwrap().progress().sealed);
+    assert_eq!(
+        source.descriptors(),
+        5,
+        "the original owning failure retains its real data descriptors"
+    );
+    drop(failure);
+    assert_eq!(source.descriptors(), 0);
+    assert_eq!(
+        admission
+            .retained_headroom(probe.policy().unwrap())
+            .unwrap(),
+        full(&probe)
+    );
+}
+#[test]
+fn row_retained_transition_refusal_holds_the_original_reference_vec_and_work_until_last_drop() {
+    use prisena_plugin_iceberg::capture_probe::RowFixtureProfile;
+    let source = descriptor_row_fixture(RowFixtureProfile::Data);
+    let observer: Arc<PublicationObserver> = Arc::new(|point, runtime| {
+        if point == PublicationPoint::AfterRetainedPrepay {
+            assert!(runtime.progress().reserved_retained_bytes > 0);
+            runtime.request_cancel();
+        }
+        Ok(())
+    });
+    let probe = Arc::new(CaptureProbe::new(Some(observer)));
+    let admission = Arc::new(SessionAdmission::default());
+    let hosted = start_rows(probe.clone(), admission.clone());
+    let (_, terminal) = submit(&hosted, &source, "held-row-retained-transfer-refusal");
+    assert_failed(&terminal, &probe);
+    let failure = probe.take_failure().unwrap();
+    let runtime = probe.runtime().unwrap();
+    assert!(!runtime.progress().sealed);
+    assert!(runtime.progress().working_bytes > 0);
+    assert_eq!(source.descriptors(), 5);
+    assert_eq!(
+        admission
+            .retained_headroom(probe.policy().unwrap())
+            .unwrap(),
+        full(&probe)
+    );
+    drop(failure);
+    assert_eq!(source.descriptors(), 0);
+    assert_eq!(runtime.progress().working_bytes, 0);
+    assert_eq!(runtime.progress().outstanding_reservations, 0);
+}

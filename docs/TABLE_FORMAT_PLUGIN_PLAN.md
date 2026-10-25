@@ -2210,3 +2210,18 @@ or mark this goal complete while a required native gate remains outstanding.
   fence remain required. V1-list/metadata, nested/partitioned/evolved-bound
   compatibility and P7/P8/native acceptance are unchanged obligations. No
   production factory, Some/Rows, Preview or SQL capability is activated.
+
+- P6 now has an opt-in stream constructor on the original official
+  DataSourceExec, passing the actual Task and same plan metrics; the default
+  source route is unchanged and failure has no stock fallback. The native
+  exact-member range adapter binds the actual local Query context/account and
+  covered source, takes only callback-supplied original W, and uses the shared
+  checked Parquet helper with metadata on P and column chunks on W. Its typed
+  owner quote covers only its shell. Physical row ordinals and RangeBatchLease
+  accompany batches. This source has not compiled/run and is not connected to
+  the complete official projection/delete pipeline or production factory.
+  New source tests cover real never-entered queue cleanup, counting/pending
+  metadata role propagation, both delete descriptor roles, conflicting held
+  roles/extents, final data Required mutation and row retained-transfer refusal.
+  These do not complete full C/P/W, official metadata/error/task ownership,
+  physical/delete semantics, stop/drain, P7/P8 or native acceptance.

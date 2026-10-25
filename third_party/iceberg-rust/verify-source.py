@@ -55,7 +55,7 @@ SOURCES = {
             "crates/datafusion/src/read/scan.rs",
             "crates/datafusion/src/table_provider/static_table_provider.rs",
         },
-        "added": {"crates/datafusion/src/read/metadata_reader.rs"},
+        "added": {"crates/datafusion/src/read/metadata_reader.rs", "crates/datafusion/src/read/scan_stream.rs"},
     },
 }
 EXTRA = {"source-inventory.json", "source-origin.json", "README.prisena.md", "checked-records.patch"}

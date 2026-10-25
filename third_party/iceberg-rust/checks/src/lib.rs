@@ -42,3 +42,6 @@ mod ocf_bridge;
 
 #[cfg(test)]
 mod classified_file_reads;
+
+#[cfg(test)]
+mod scan_stream_hook;

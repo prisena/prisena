@@ -49,3 +49,18 @@ That excluded source slice added no application dependency or capability.
 ADR-0212 now governs root dependency selection only. The [core guide](../iceberg-rust/README.prisena.md) records exact
 commands, actual feature/source proof, retained failed attempts and remaining
 constructor/ownership/native gates.
+
+## Opt-in execution stream — unqualified implementation
+
+`QueryScanStreamFactory` is a separate opt-in on the static provider and source.
+The original DataSourceExec calls it with the exact executing TaskContext,
+partition, borrowed original scan request, the same metrics set returned by its
+`metrics` method, and any current-task checked metadata reader. Projection and
+fetch remain on that source. A refusal has no stock fallback; a caller must not
+execute a hidden second physical plan in the hook. The unselected branch keeps
+the original core scan and error route. New trusted-fixture tests execute the
+actual static provider and retain its same executed plan for metrics; they are
+source only and have not compiled/run. This hook supplies no original P/W,
+metadata/decoder, source or row authority. Native original admission, checked
+physical/delete semantics, queued/running work and final fences remain required.
+The exact provider patch now covers5 paths (106 original,2 added sources).

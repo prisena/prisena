@@ -28,13 +28,14 @@ use datafusion::execution::{SendableRecordBatchStream, TaskContext};
 use datafusion::physical_expr::projection::ProjectionExprs;
 use datafusion::physical_expr::{EquivalenceProperties, PhysicalExpr};
 use datafusion::physical_plan::stream::RecordBatchStreamAdapter;
+use datafusion::physical_plan::metrics::ExecutionPlanMetricsSet;
 use datafusion::physical_plan::{DisplayFormatType, Partitioning};
 use datafusion::prelude::Expr;
 use futures::{Stream, TryStreamExt};
 use iceberg::expr::Predicate;
 use iceberg::table::Table;
 
-use super::QueryMetadataReaderFactory;
+use super::{QueryMetadataReaderFactory, QueryScanStreamFactory};
 use super::predicate::convert_filters_to_predicate;
 use crate::to_datafusion_error;
 
@@ -55,6 +56,7 @@ pub struct IcebergDataSource {
     /// Optional limit on the number of rows to return
     fetch: Option<usize>,
     metadata_reader_factory: Option<Arc<dyn QueryMetadataReaderFactory>>,
+    scan_stream_factory: Option<Arc<dyn QueryScanStreamFactory>>,
 }
 
 impl IcebergDataSource {
@@ -70,6 +72,7 @@ impl IcebergDataSource {
             predicate: None,
             fetch: None,
             metadata_reader_factory: None,
+            scan_stream_factory: None,
         }
     }
 
@@ -113,6 +116,7 @@ pub struct IcebergDataSourceBuilder {
     predicate: Option<Predicate>,
     fetch: Option<usize>,
     metadata_reader_factory: Option<Arc<dyn QueryMetadataReaderFactory>>,
+    scan_stream_factory: Option<Arc<dyn QueryScanStreamFactory>>,
 }
 
 impl IcebergDataSourceBuilder {
@@ -122,6 +126,16 @@ impl IcebergDataSourceBuilder {
         factory: Option<Arc<dyn QueryMetadataReaderFactory>>,
     ) -> Self {
         self.metadata_reader_factory = factory;
+        self
+    }
+
+    /// Use an admitted stream in this original DataSourceExec on actual open.
+    /// Default sources retain the stock Iceberg execution route.
+    pub fn with_scan_stream_factory(
+        mut self,
+        factory: Option<Arc<dyn QueryScanStreamFactory>>,
+    ) -> Self {
+        self.scan_stream_factory = factory;
         self
     }
 
@@ -181,6 +195,7 @@ impl IcebergDataSourceBuilder {
             predicate: self.predicate,
             fetch: self.fetch,
             metadata_reader_factory: self.metadata_reader_factory,
+            scan_stream_factory: self.scan_stream_factory,
         })
     }
 }
@@ -195,7 +210,7 @@ impl DataSource for IcebergDataSource {
 
     fn open(
         &self,
-        _partition: usize,
+        partition: usize,
         context: Arc<TaskContext>,
     ) -> Result<SendableRecordBatchStream> {
         let metadata_reader = self
@@ -203,14 +218,21 @@ impl DataSource for IcebergDataSource {
             .as_ref()
             .map(|factory| factory.for_task(&context))
             .transpose()?;
-        let fut = get_batch_stream(
-            self.table.clone(),
-            self.snapshot_id,
-            Some(self.projection.clone()),
-            self.predicate.clone(),
-            metadata_reader,
-        );
-        let stream = futures::stream::once(fut).try_flatten();
+        let stream = if let Some(factory) = &self.scan_stream_factory {
+            let metrics = factory.metrics();
+            futures::future::Either::Left(
+                factory.open(self, partition, context, &metrics, metadata_reader)?,
+            )
+        } else {
+            let fut = get_batch_stream(
+                self.table.clone(),
+                self.snapshot_id,
+                Some(self.projection.clone()),
+                self.predicate.clone(),
+                metadata_reader,
+            );
+            futures::future::Either::Right(futures::stream::once(fut).try_flatten())
+        };
 
         // Apply the fetch if specified.
         let limited_stream: Pin<Box<dyn Stream<Item = Result<RecordBatch>> + Send>> =
@@ -236,6 +258,13 @@ impl DataSource for IcebergDataSource {
             self.schema.clone(),
             limited_stream,
         )))
+    }
+
+    fn metrics(&self) -> ExecutionPlanMetricsSet {
+        self.scan_stream_factory.as_ref().map_or_else(
+            ExecutionPlanMetricsSet::new,
+            |factory| factory.metrics(),
+        )
     }
 
     fn fmt_as(
