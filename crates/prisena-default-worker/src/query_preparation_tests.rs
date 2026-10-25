@@ -229,7 +229,7 @@ impl DefaultFormatAdapter for PreparationAdapter {
             runtime: Arc::downgrade(&request.task_context.runtime_env()),
             pool: Arc::downgrade(request.task_context.memory_pool()),
             options: Arc::downgrade(request.task_context.session_config().options()),
-            task_address: request.task_context as *const TaskContext as usize,
+            task_address: Arc::as_ptr(request.task_context) as usize,
             planning,
             stopped: AtomicBool::new(false),
             probe: Arc::clone(&self.probe),
