@@ -376,7 +376,7 @@ pub fn capture_table_snapshot(
             control
                 .reserve_official(ocf_import::OfficialInput::TableMetadata {
                     source: &bytes,
-                    stats: inspection.stats(),
+                    inspection,
                 })
                 .map_err(Cause::Current)?,
         );

@@ -708,8 +708,8 @@
 +    pub manifest_list_dtos: [NamedLayout; 4],
 +    /// Private schema serde/builder, accessor and accessor-map entry layouts.
 +    pub schema: [NamedLayout; 6],
-+    /// Private versioned table-metadata serde DTO layouts.
-+    pub table_metadata_dtos: [NamedLayout; 5],
++    /// Private versioned table-metadata and V2 snapshot serde DTO layouts.
++    pub table_metadata_dtos: [NamedLayout; 6],
 +    /// Private raw-literal enum and collection-element layouts.
 +    pub raw_literal: [NamedLayout; 6],
 +    /// Private nested-field and type serde layouts.
@@ -1464,13 +1464,13 @@
 +}
 --- a/crates/iceberg/src/spec/table_metadata.rs
 +++ b/crates/iceberg/src/spec/table_metadata.rs
-@@ -4549,3 +4549,15 @@
+@@ -4549,3 +4549,16 @@
          assert_eq!(names, vec!["y", "z"]);
      }
  }
 +
 +pub(crate) fn requested_constructor_layouts()
-+-> [crate::spec::checked_records::requested_layouts::NamedLayout; 5] {
++-> [crate::spec::checked_records::requested_layouts::NamedLayout; 6] {
 +    use crate::spec::checked_records::requested_layouts::NamedLayout as N;
 +    [
 +        N::of::<TableMetadataEnum>("TableMetadataEnum"),
@@ -1478,6 +1478,7 @@
 +        N::of::<_serde::TableMetadataV2>("TableMetadataV2"),
 +        N::of::<_serde::TableMetadataV3>("TableMetadataV3"),
 +        N::of::<_serde::TableMetadataV2V3Shared>("TableMetadataV2V3Shared"),
++        N::of::<crate::spec::snapshot::_serde::SnapshotV2>("SnapshotV2"),
 +    ]
 +}
 --- a/crates/iceberg/src/spec/values/map.rs

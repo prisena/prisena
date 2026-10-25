@@ -3,5 +3,7 @@ pub mod bootstrap;
 pub mod dimensions;
 mod layout_math;
 pub mod list_v2;
+pub mod manifest;
 pub mod manifest_metadata;
+pub mod table_metadata;
 pub mod writer_header;

@@ -1061,3 +1061,9 @@ fn original_account_cold_control_plane_mutex_is_observed_separately_from_input_q
     assert_eq!(repeated.requested, 0);
     assert_eq!(repeated.count, 0);
 }
+
+#[path = "../official_quote/table_metadata_tests.rs"]
+mod table_metadata_source_tests;
+
+#[path = "../official_quote/manifest_tests.rs"]
+mod manifest_source_quote_tests;

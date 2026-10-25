@@ -129,8 +129,9 @@ JSON/Schema forests; metadata currently accepts only an explicit flat primitive
 schema of at most16 fields with an empty partition spec; V2 list q borrows the
 actual independently funded Complete Value forest and includes field-name
 clones. Raw profile refusals remain inline. TableMetadata/Manifest quotes,
-partitioned/nested widening, full owning publication and production capture are
-unfinished. The three concrete Control stages and q/q−1 cases passed at
+partitioned/nested widening and production capture remain required. New
+unexecuted positive TableMetadata and Manifest families are described below;
+their q is never reused as the independent retained audit. The three concrete Control stages and q/q−1 cases passed at
 `66262269`; cold state/Notify setup is separately observed and not subtracted.
 These results do not verify final Worker features, full C, process bootstrap,
 complete source capture or the subsequent concrete retained transfer.
@@ -143,6 +144,24 @@ working payment covers the opaque pre-seal failure Box; post-seal refusal drops
 the entire uncallable publication before returning independent accounting or
 framework errors. This implementation still needs compilation, actual failure/
 alias/callability tests and Host verification; no factory installs it.
+
+The TableMetadata V2 quote borrows the same admitted frozen bytes and paid
+leaf DOM. It guards current/history schemas and snapshots, wide i64 IDs,
+identifier fields, refs/log chronology and the real default spec/sort insertion
+branches before official constructors. Source terms include serde Content/
+flatten/retry forests, actual Schema/index owners, DTO vectors/maps/Arcs, Strings
+and temporary serde errors. A pure additional SnapshotV2 Layout makes29; it
+preserves all original manifests/licenses/pins and exact source inventories.
+V1/V3, partitioned/nested and broader compatibility remain required work.
+
+The Manifest quote borrows the actual separately funded writer/metadata/Values
+and parent occurrence, covers V1/V2 inheritance, six bounded metric maps,
+primitive bounds/Datum copies, RawLiteral/drop projection, actual field-name
+copies, optional data-file fields and output Arc owners. Unknown bound IDs,
+nonempty specs/nested schema and V3 lineage are explicit intermediate profile
+refusals before official deep errors. New source-q/q−1 tests for both stages are
+implemented but not compiled/run. They establish no source, bootstrap, compiled
+Worker, full C, covered-publication or Rows qualification.
 
 The existing two Apache default name/field validator regex statics are separate
 source-only process state. Their force helper names the actual trait-default

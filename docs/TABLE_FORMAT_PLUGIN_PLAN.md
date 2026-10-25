@@ -2112,7 +2112,7 @@ or mark this goal complete while a required native gate remains outstanding.
   behavior, EOF/current refusals, small blocks, nested-cache repeat lookup and
   explicit official-entry owner last-Drop. These remain finite trusted-fixture
   tests; their payments/System observations are not production bounds.
-- The subsequent checked-source helpers read28 compiled private Layouts and
+- The subsequent checked-source helpers read29 compiled private Layouts and
   independently audit immutable official capacities, including private maps,
   Vecs/accessors/caches. Their exact core patch now covers19 source files;
   original456 archive entries, manifests, licenses and modes remain. Archive
@@ -2125,7 +2125,7 @@ or mark this goal complete while a required native gate remains outstanding.
   and add the required field docs. At `3edf75a7`, real native-crate runtime
   tests passed27/0/0 in31.281s (460artifacts, minimumfree9.485GB), including
   pure-helper cold/warmed/alias refusals and retained-capacity coverage. That
-  result predates the additional28th map-entry Layout and source-q modules. The source guide records required direct-
+  result predates the additional map-entry/SnapshotV2 Layouts and source-q modules. The source guide records required direct-
   serde/no-removal history and external compiler/allocator/cohort proof; target
   cfg is insufficient.
 - The following input-owned source quotes and concrete original-runtime Control
@@ -2136,9 +2136,17 @@ or mark this goal complete while a required native gate remains outstanding.
   q, and q−1 tests exercise the same concrete Control. Cold state and Notify
   mutex initialization are observed separately from input payments. Earlier
   arithmetic/64-byte failures remain recorded; later style-only fixes and
-  owner-transfer changes need fresh execution. TableMetadata and Manifest
-  quotes, partitioned/nested family widening and complete capture remain
-  unfinished; no16MiB fixture fallback exists in this Control. The two existing
+  owner-transfer changes need fresh execution. No16MiB fixture fallback exists
+  in this Control. TableMetadata now has an unexecuted borrowed positive V2
+  quote covering actual snapshots/history/refs/logs, up to16 flat schemas of16
+  primitive fields each, valid identifier fields and unpartitioned/unsorted
+  default insertion. Its actual private SnapshotV2 element is the29th reflected
+  Layout. Manifest's unexecuted positive quote covers V1/V2 actual parents,
+  all six bounded metric maps, primitive Datum conversion, RawLiteral/drop
+  projection, output Arcs and optional data-file fields. Their new real
+  constructor/q−1 tests reuse the single existing allocator observer. Wider
+  V1 lists/metadata, partitions/nesting/evolved bounds, full compatibility,
+  constructor/error proof and complete capture remain required. The two existing
   fixed Apache validator regexes have a separate process/bootstrap review;
   forcing an empty match proves neither maximum cache capacity nor concurrency
   payment. No first Job may silently pay a permanent static as input storage.

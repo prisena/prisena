@@ -38,7 +38,7 @@ pub const MAX_MANIFEST_LIST_ROWS: usize = 128;
 pub enum OfficialInput<'a> {
     TableMetadata {
         source: &'a [u8],
-        stats: prisena_json::JsonStats,
+        inspection: &'a prisena_iceberg::IcebergInspection,
     },
     WriterSchema {
         header: &'a OcfInspection,

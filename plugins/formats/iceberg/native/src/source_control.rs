@@ -8,21 +8,17 @@ use prisena_format_worker_runtime::{AdapterFailure, JobExecutionContext};
 use prisena_ocf::complete::CompleteControl;
 
 use super::ocf_import::{Control, OfficialInput};
-use super::official_quote::{list_v2, manifest_metadata, writer_header};
+use super::official_quote::{list_v2, manifest, manifest_metadata, table_metadata, writer_header};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum UnfinishedStage {
-    TableMetadata,
-    Manifest,
-}
 #[derive(Debug)]
 pub enum SourceControlFailure {
     Runtime(CaptureFailure),
     Current(AdapterFailure),
     Writer(writer_header::Error),
+    Table(table_metadata::Error),
     Metadata(manifest_metadata::Error),
     List(list_v2::Error),
-    Unfinished(UnfinishedStage),
+    Manifest(manifest::Error),
     Arithmetic,
 }
 impl fmt::Display for SourceControlFailure {
@@ -39,11 +35,11 @@ impl fmt::Display for SourceControlFailure {
             Self::List(_) => {
                 f.write_str("Manifest list is outside the supported V2 source-quote family")
             }
-            Self::Unfinished(UnfinishedStage::TableMetadata) => {
-                f.write_str("Original TableMetadata constructor quote is unfinished")
+            Self::Table(_) => {
+                f.write_str("Table metadata is outside the supported V2 source-quote family")
             }
-            Self::Unfinished(UnfinishedStage::Manifest) => {
-                f.write_str("Original Manifest constructor quote is unfinished")
+            Self::Manifest(_) => {
+                f.write_str("Manifest is outside the supported source-quote family")
             }
             Self::Arithmetic => f.write_str("Official constructor quote overflow"),
         }
@@ -66,9 +62,9 @@ enum Current {
 /// Runtime clones keep account identity; only live reservations/committed SDK
 /// retention are payment. This value never enters a retained Session.
 ///
-/// Only the three source-derived stages below are implemented. Their process
+/// Five explicit intermediate source families below are implemented. Their process
 /// bootstrap/callback/source/cohort gates remain separate. No finite fixture
-/// scope substitutes for an unfinished TableMetadata/Manifest quote.
+/// scope substitutes for wider V1-list/TableMetadata, partitioned/nested or evolved-bound families.
 pub struct OriginalCaptureControl {
     runtime: CaptureRuntime,
     current: Current,
@@ -135,13 +131,20 @@ impl Control for OriginalCaptureControl {
                     .map_err(SourceControlFailure::List)?
                     .total
             }
-            OfficialInput::TableMetadata { .. } => {
-                return Err(SourceControlFailure::Unfinished(
-                    UnfinishedStage::TableMetadata,
-                ));
+            OfficialInput::TableMetadata { source, inspection } => {
+                table_metadata::quote(source, inspection)
+                    .map_err(SourceControlFailure::Table)?
+                    .total
             }
-            OfficialInput::Manifest { .. } => {
-                return Err(SourceControlFailure::Unfinished(UnfinishedStage::Manifest));
+            OfficialInput::Manifest {
+                writer,
+                metadata,
+                values,
+                parent,
+            } => {
+                manifest::quote(writer, metadata, values, parent)
+                    .map_err(SourceControlFailure::Manifest)?
+                    .total
             }
         };
         let bytes = u64::try_from(bytes).map_err(|_| SourceControlFailure::Arithmetic)?;
