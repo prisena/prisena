@@ -84,6 +84,103 @@
      }
  }
  
+--- a/crates/iceberg/src/error.rs
++++ b/crates/iceberg/src/error.rs
+@@ -18,7 +18,7 @@
+ use std::backtrace::{Backtrace, BacktraceStatus};
+ use std::fmt;
+ use std::fmt::{Debug, Display, Formatter};
+-use std::sync::PoisonError;
++use std::sync::{Arc, PoisonError};
+ 
+ use chrono::{DateTime, TimeZone as _, Utc};
+ 
+@@ -137,10 +137,39 @@
+ 
+     context: Vec<(&'static str, String)>,
+ 
+-    source: Option<anyhow::Error>,
++    source: Option<ErrorSource>,
+     backtrace: Backtrace,
+ 
+     retryable: bool,
++}
++
++enum ErrorSource {
++    Default(anyhow::Error),
++    Shared(Arc<dyn std::error::Error + Send + Sync>),
++}
++impl ErrorSource {
++    fn as_error(&self) -> &(dyn std::error::Error + Send + Sync + 'static) {
++        match self {
++            Self::Default(value) => value.as_ref(),
++            Self::Shared(value) => value.as_ref(),
++        }
++    }
++}
++impl Display for ErrorSource {
++    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
++        match self {
++            Self::Default(value) => Display::fmt(value, f),
++            Self::Shared(value) => Display::fmt(value, f),
++        }
++    }
++}
++impl Debug for ErrorSource {
++    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
++        match self {
++            Self::Default(value) => Debug::fmt(value, f),
++            Self::Shared(value) => Debug::fmt(value, f),
++        }
++    }
+ }
+ 
+ impl Display for Error {
+@@ -216,7 +245,7 @@
+ 
+ impl std::error::Error for Error {
+     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+-        self.source.as_ref().map(|v| v.as_ref())
++        self.source.as_ref().map(|v| v.as_error() as _)
+     }
+ }
+ 
+@@ -237,6 +266,26 @@
+         }
+     }
+ 
++    /// Retain an already-owned typed source without new storage or a backtrace.
++    ///
++    /// The embedding caller prepays the source Arc and its complete deep/error
++    /// ownership before this call. This creates no message, context, Anyhow box
++    /// or captured backtrace; later formatting/builder calls need their own
++    /// original payment. Default errors keep their existing construction route.
++    pub fn from_shared_source(
++        kind: ErrorKind,
++        source: Arc<dyn std::error::Error + Send + Sync>,
++    ) -> Self {
++        Self {
++            kind,
++            message: String::new(),
++            context: Vec::new(),
++            source: Some(ErrorSource::Shared(source)),
++            backtrace: Backtrace::disabled(),
++            retryable: false,
++        }
++    }
++
+     /// Set retryable of the error.
+     pub fn with_retryable(mut self, retryable: bool) -> Self {
+         self.retryable = retryable;
+@@ -257,7 +306,7 @@
+     pub fn with_source(mut self, src: impl Into<anyhow::Error>) -> Self {
+         debug_assert!(self.source.is_none(), "the source error has been set");
+ 
+-        self.source = Some(src.into());
++        self.source = Some(ErrorSource::Default(src.into()));
+         self
+     }
+ 
 --- a/crates/iceberg/src/expr/accessor.rs
 +++ b/crates/iceberg/src/expr/accessor.rs
 @@ -151,3 +151,21 @@
@@ -148,6 +245,219 @@
      }
  }
  
+--- a/crates/iceberg/src/runtime/mod.rs
++++ b/crates/iceberg/src/runtime/mod.rs
+@@ -17,9 +17,11 @@
+ 
+ // This module contains the async runtime abstraction for iceberg.
+ 
++use std::alloc::Layout;
+ use std::fmt;
+ use std::future::Future;
+ use std::pin::Pin;
++use std::sync::Arc;
+ use std::task::{Context, Poll};
+ 
+ use tokio::task::JoinHandle as TokioJoinHandle;
+@@ -34,7 +36,78 @@
+ /// (typically from runtime shutdown or `abort`).
+ /// Both are surfaced here as `ErrorKind::Unexpected` with the original
+ /// [`tokio::task::JoinError`] preserved as the source.
+-pub struct JoinHandle<T>(TokioJoinHandle<T>);
++pub struct JoinHandle<T>(JoinState<T>);
++enum JoinState<T> {
++    Default(TokioJoinHandle<T>),
++    Scoped(TokioJoinHandle<Result<T>>),
++    Refused(Option<Error>),
++}
++
++/// One source registration owned by the actual queued/running task payload.
++/// Implementations retain original source/error/payment owners until cleanup.
++pub trait TaskActivity: Send + 'static {}
++impl<T: Send + 'static> TaskActivity for T {}
++
++/// Registers source work synchronously before Tokio scheduling.
++///
++/// `source_layout` is the actual concrete wrapper payload contribution. This
++/// is not a Tokio task-cell/bootstrap or deep-allocation quote. An embedding
++/// caller prepays its own activity container and all captured deep state first.
++/// Registration refusal must preserve its original typed/paid cause and record
++/// the current Query's first failure even when the caller ignores a JoinHandle.
++/// No source, TaskContext, P/W or stopped/drained authority is created here.
++pub trait TaskScope: fmt::Debug + Send + Sync {
++    /// Obtain one move-only source activity before the actual spawn call.
++    fn register(&self, source: TaskLayout) -> Result<Box<dyn TaskActivity>>;
++}
++
++/// Concrete source payload/output layouts before scheduling. The caller must
++/// separately prove and cover the selected Tokio TaskCell/header, large-Future
++/// boxing, scheduler and bootstrap; these fields are not that allocation bound.
++#[derive(Clone, Copy, Debug)]
++pub struct TaskLayout {
++    /// Named future/closure wrapper, including the opaque activity pointer.
++    pub payload: Layout,
++    /// Concrete successful output stored by the task until its actual Drop.
++    pub output: Layout,
++    /// Actual Tokio terminal Result, including its original JoinError variant.
++    pub terminal: Layout,
++    /// Actual Option<closure> inside Tokio's blocking adapter; absent for async.
++    pub blocking_adapter: Option<Layout>,
++    /// Whether Tokio's blocking closure adapter is selected.
++    pub blocking: bool,
++}
++
++struct ScopedFuture<F> {
++    // Field order is part of the contract: future captures drop before activity.
++    future: F,
++    _activity: Box<dyn TaskActivity>,
++}
++impl<F: Future> Future for ScopedFuture<F> {
++    type Output = Result<F::Output>;
++    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
++        // SAFETY: future is structurally pinned, is never moved, and this wrapper
++        // has no custom Drop. The unpinned activity is untouched during polling.
++        unsafe { self.map_unchecked_mut(|this| &mut this.future) }
++            .poll(cx)
++            .map(Ok)
++    }
++}
++struct ScopedBlocking<F> {
++    work: F,
++    activity: Box<dyn TaskActivity>,
++}
++impl<F, T> ScopedBlocking<F>
++where
++    F: FnOnce() -> T,
++{
++    fn run(self) -> Result<T> {
++        let Self { work, activity } = self;
++        let output = work();
++        drop(activity);
++        Ok(output)
++    }
++}
+ 
+ impl<T> Unpin for JoinHandle<T> {}
+ 
+@@ -42,9 +115,16 @@
+     type Output = Result<T>;
+ 
+     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+-        Pin::new(&mut self.get_mut().0).poll(cx).map(|r| {
+-            r.map_err(|e| Error::new(ErrorKind::Unexpected, "spawned task failed").with_source(e))
+-        })
++        let failure = |e| Error::new(ErrorKind::Unexpected, "spawned task failed").with_source(e);
++        match &mut self.get_mut().0 {
++            JoinState::Default(handle) => Pin::new(handle).poll(cx).map(|r| r.map_err(failure)),
++            JoinState::Scoped(handle) => Pin::new(handle)
++                .poll(cx)
++                .map(|r| r.map_err(failure).and_then(|v| v)),
++            JoinState::Refused(error) => Poll::Ready(Err(error
++                .take()
++                .expect("completed refused JoinHandle polled again"))),
++        }
+     }
+ }
+ 
+@@ -57,6 +137,7 @@
+ #[derive(Clone)]
+ pub struct RuntimeHandle {
+     handle: tokio::runtime::Handle,
++    source_scope: Option<Arc<dyn TaskScope>>,
+ }
+ 
+ impl fmt::Debug for RuntimeHandle {
+@@ -67,7 +148,10 @@
+ 
+ impl RuntimeHandle {
+     fn from_tokio_handle(handle: tokio::runtime::Handle) -> Self {
+-        Self { handle }
++        Self {
++            handle,
++            source_scope: None,
++        }
+     }
+ 
+     /// Spawn an async task.
+@@ -76,7 +160,24 @@
+         F: Future + Send + 'static,
+         F::Output: Send + 'static,
+     {
+-        JoinHandle(self.handle.spawn(future))
++        let Some(scope) = &self.source_scope else {
++            return JoinHandle(JoinState::Default(self.handle.spawn(future)));
++        };
++        let activity = match scope.register(TaskLayout {
++            payload: Layout::new::<ScopedFuture<F>>(),
++            output: Layout::new::<Result<F::Output>>(),
++            terminal: Layout::new::<std::result::Result<Result<F::Output>, tokio::task::JoinError>>(
++            ),
++            blocking_adapter: None,
++            blocking: false,
++        }) {
++            Ok(activity) => activity,
++            Err(error) => return JoinHandle(JoinState::Refused(Some(error))),
++        };
++        JoinHandle(JoinState::Scoped(self.handle.spawn(ScopedFuture {
++            future,
++            _activity: activity,
++        })))
+     }
+ 
+     /// Spawn a blocking task.
+@@ -85,7 +186,36 @@
+         F: FnOnce() -> T + Send + 'static,
+         T: Send + 'static,
+     {
+-        JoinHandle(self.handle.spawn_blocking(f))
++        let Some(scope) = &self.source_scope else {
++            return JoinHandle(JoinState::Default(self.handle.spawn_blocking(f)));
++        };
++        self.scoped_blocking(scope, move |activity| {
++            let work = ScopedBlocking { work: f, activity };
++            move || work.run()
++        })
++    }
++
++    fn scoped_blocking<C, F, T>(&self, scope: &Arc<dyn TaskScope>, factory: C) -> JoinHandle<T>
++    where
++        C: FnOnce(Box<dyn TaskActivity>) -> F,
++        F: FnOnce() -> Result<T> + Send + 'static,
++        T: Send + 'static,
++    {
++        // F is the actual closure generated by the caller's factory. Reflect
++        // its type before constructing an activity or the closure itself.
++        let activity = match scope.register(TaskLayout {
++            payload: Layout::new::<F>(),
++            output: Layout::new::<Result<T>>(),
++            terminal: Layout::new::<std::result::Result<Result<T>, tokio::task::JoinError>>(),
++            blocking_adapter: Some(Layout::new::<Option<F>>()),
++            blocking: true,
++        }) {
++            Ok(activity) => activity,
++            Err(error) => return JoinHandle(JoinState::Refused(Some(error))),
++        };
++        JoinHandle(JoinState::Scoped(
++            self.handle.spawn_blocking(factory(activity)),
++        ))
+     }
+ }
+ 
+@@ -172,6 +302,14 @@
+         })
+     }
+ 
++    /// Register both IO/CPU task payloads before each actual scheduling call.
++    /// Existing unselected runtime handles preserve their default spawn route.
++    pub fn with_task_scope(mut self, scope: Arc<dyn TaskScope>) -> Self {
++        self.io.source_scope = Some(scope.clone());
++        self.cpu.source_scope = Some(scope);
++        self
++    }
++
+     /// Handle for IO-bound work (network fetches, file reads).
+     pub fn io(&self) -> &RuntimeHandle {
+         &self.io
 --- a/crates/iceberg/src/scan/context.rs
 +++ b/crates/iceberg/src/scan/context.rs
 @@ -26,7 +26,7 @@

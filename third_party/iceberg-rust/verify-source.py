@@ -20,6 +20,8 @@ SOURCES = {
         "archive": "ab092d9cfb607508a0cab373c9f105de8887338259045f72711e5205a553f080",
         "files": 456, "bytes": 7405367,
         "patched": {
+            "crates/iceberg/src/error.rs",
+            "crates/iceberg/src/runtime/mod.rs",
             "crates/iceberg/src/io/file_io.rs",
             "crates/iceberg/src/arrow/reader/file_reader.rs",
             "crates/iceberg/src/arrow/scan_metrics.rs",

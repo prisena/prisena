@@ -1067,3 +1067,6 @@ mod table_metadata_source_tests;
 
 #[path = "../official_quote/manifest_tests.rs"]
 mod manifest_source_quote_tests;
+
+#[path = "../row_runtime/shared_error_source_tests.rs"]
+mod shared_error_source_tests;

@@ -1288,8 +1288,8 @@
     "upstream": "246ca8efbe6d1d9820826241435f08ed967132ff5703a50e2acccf5f997cd9bc"
   },
   "crates/iceberg/src/error.rs": {
-    "bytes": 18807,
-    "checked": "ff6821e08d2016f6b5f3b9962619c9444c786e866ca79781989f738b4b6223df",
+    "bytes": 20459,
+    "checked": "54195348bd6cb3b6188ef68cc725afa887400c83de08f2fc1a4fc3ee06d3f8f5",
     "kind": "file",
     "mode": "100644",
     "upstream": "ff6821e08d2016f6b5f3b9962619c9444c786e866ca79781989f738b4b6223df"
@@ -1596,8 +1596,8 @@
     "upstream": "e695cf0766821442d73d33c2c52877481b63d50694d29ac4422b600abdafb7e8"
   },
   "crates/iceberg/src/runtime/mod.rs": {
-    "bytes": 10626,
-    "checked": "6000d356587c07182a2064f7ecd39b58e93e7c8ab5fd5916bfbd1b043ca12333",
+    "bytes": 16276,
+    "checked": "4cc145ece07a5c8e8bbc7299887b5958414534e9a3079200ee712b7ed3309430",
     "kind": "file",
     "mode": "100644",
     "upstream": "6000d356587c07182a2064f7ecd39b58e93e7c8ab5fd5916bfbd1b043ca12333"

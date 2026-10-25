@@ -134,6 +134,12 @@ impl QuerySource {
             _payment: payment,
         })))
     }
+    pub(super) fn session(&self) -> &RetainedSnapshot {
+        &self.0.session
+    }
+    pub(super) fn same_owner(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
     pub fn planning(&self) -> QueryPlanningOwner {
         self.0.planning.clone()
     }
@@ -162,6 +168,7 @@ impl QuerySource {
             working,
             execution,
             checkpoint,
+            metadata: None,
         })
     }
     pub fn request_close(&self) {
@@ -188,8 +195,31 @@ pub struct ExecutionSource {
     working: QueryWorkingOwner,
     execution: ExecutionTableReads,
     checkpoint: ScanCheckpoint,
+    metadata: Option<Arc<super::metadata::MetadataReader>>,
 }
 impl ExecutionSource {
+    pub(super) fn query_source(&self) -> &QuerySource {
+        &self.source
+    }
+    pub(super) fn checkpoint_ref(&self) -> &ScanCheckpoint {
+        &self.checkpoint
+    }
+    /// Bind exactly one core TableScan to captured metadata, reserving all
+    /// clone/future/error storage on this same P before constructors. The
+    /// returned execution retains that metadata owner through every checked
+    /// physical batch lease; actual task guards must retain this execution too.
+    /// No stock FileIO route or other Snapshot can satisfy a refused callback.
+    pub fn bind_metadata(
+        mut self,
+    ) -> Result<(Self, Arc<dyn iceberg::scan::ScanMetadataReader>), RangeError> {
+        let reader = super::metadata::MetadataReader::new(&self)?;
+        if !reader.matches(&self.source) {
+            return Err(RangeError::Refused("Different captured metadata owner"));
+        }
+        self.metadata = Some(reader.clone());
+        Ok((self, reader))
+    }
+
     /// Resolve only the exact captured occurrence/entry/role. Paths are never
     /// reopened, canonicalized or accepted as alternate data authority.
     pub fn prepare(

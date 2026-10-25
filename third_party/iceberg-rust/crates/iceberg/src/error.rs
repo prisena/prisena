@@ -18,7 +18,7 @@
 use std::backtrace::{Backtrace, BacktraceStatus};
 use std::fmt;
 use std::fmt::{Debug, Display, Formatter};
-use std::sync::PoisonError;
+use std::sync::{Arc, PoisonError};
 
 use chrono::{DateTime, TimeZone as _, Utc};
 
@@ -137,10 +137,39 @@ pub struct Error {
 
     context: Vec<(&'static str, String)>,
 
-    source: Option<anyhow::Error>,
+    source: Option<ErrorSource>,
     backtrace: Backtrace,
 
     retryable: bool,
+}
+
+enum ErrorSource {
+    Default(anyhow::Error),
+    Shared(Arc<dyn std::error::Error + Send + Sync>),
+}
+impl ErrorSource {
+    fn as_error(&self) -> &(dyn std::error::Error + Send + Sync + 'static) {
+        match self {
+            Self::Default(value) => value.as_ref(),
+            Self::Shared(value) => value.as_ref(),
+        }
+    }
+}
+impl Display for ErrorSource {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Default(value) => Display::fmt(value, f),
+            Self::Shared(value) => Display::fmt(value, f),
+        }
+    }
+}
+impl Debug for ErrorSource {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Default(value) => Debug::fmt(value, f),
+            Self::Shared(value) => Debug::fmt(value, f),
+        }
+    }
 }
 
 impl Display for Error {
@@ -216,7 +245,7 @@ impl Debug for Error {
 
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        self.source.as_ref().map(|v| v.as_ref())
+        self.source.as_ref().map(|v| v.as_error() as _)
     }
 }
 
@@ -233,6 +262,26 @@ impl Error {
             // internally. It's zero cost if backtrace is disabled.
             backtrace: Backtrace::capture(),
 
+            retryable: false,
+        }
+    }
+
+    /// Retain an already-owned typed source without new storage or a backtrace.
+    ///
+    /// The embedding caller prepays the source Arc and its complete deep/error
+    /// ownership before this call. This creates no message, context, Anyhow box
+    /// or captured backtrace; later formatting/builder calls need their own
+    /// original payment. Default errors keep their existing construction route.
+    pub fn from_shared_source(
+        kind: ErrorKind,
+        source: Arc<dyn std::error::Error + Send + Sync>,
+    ) -> Self {
+        Self {
+            kind,
+            message: String::new(),
+            context: Vec::new(),
+            source: Some(ErrorSource::Shared(source)),
+            backtrace: Backtrace::disabled(),
             retryable: false,
         }
     }
@@ -257,7 +306,7 @@ impl Error {
     pub fn with_source(mut self, src: impl Into<anyhow::Error>) -> Self {
         debug_assert!(self.source.is_none(), "the source error has been set");
 
-        self.source = Some(src.into());
+        self.source = Some(ErrorSource::Default(src.into()));
         self
     }
 

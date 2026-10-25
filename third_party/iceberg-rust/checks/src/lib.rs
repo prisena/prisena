@@ -45,3 +45,6 @@ mod classified_file_reads;
 
 #[cfg(test)]
 mod scan_stream_hook;
+
+#[cfg(test)]
+mod runtime_scope_tests;

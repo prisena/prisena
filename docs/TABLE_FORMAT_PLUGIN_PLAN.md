@@ -2226,3 +2226,15 @@ or mark this goal complete while a required native gate remains outstanding.
   roles/extents, final data Required mutation and row retained-transfer refusal.
   These do not complete full C/P/W, official metadata/error/task ownership,
   physical/delete semantics, stop/drain, P7/P8 or native acceptance.
+
+- A further unqualified source slice adds allocation-free shared typed-error
+  conversion and before-scheduling IO/CPU task guards. The default source/error
+  routes remain unchanged; private TaskCell/header/boxing/output/JoinHandle
+  lifetime and native stop/drain ownership remain unproved. Actual payload,
+  terminal-result and blocking-closure layouts alone are not a task budget.
+  Native scan-local metadata binding now prepays original captured-product
+  clones and concrete ReadyRead future/error containers on the same P before
+  construction. Its exact one-scan callback-count lemma and q/q−1/alias/error
+  qualification remain required. The execution retains that metadata owner in
+  all checked range leases. None of this changed source has compiled/run, and
+  it does not activate Rows/Preview/SQL or complete C/P/W/P6.

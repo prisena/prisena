@@ -5,3 +5,5 @@ pub(super) mod members;
 pub use members::{BoundMember, MemberRole};
 
 pub mod ranges;
+
+mod metadata;

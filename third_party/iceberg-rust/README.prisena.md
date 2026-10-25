@@ -492,3 +492,43 @@ both delete descriptor roles, role/extent conflicts, Required mutation of a
 held data member and row-reference retained-transfer failure. Descriptor role
 capture does not decode a delete body or establish delete semantics. None of
 these new tests has compiled/run on this source yet.
+
+### Shared typed errors and scheduled task ownership — unqualified source
+
+The opt-in `Error::from_shared_source` retains an already-paid concrete cause
+Arc without creating message/context storage, a new Anyhow box or captured
+Backtrace. Ordinary `Error::new`/`with_source` and their formatting remain on the
+original route. This changes the actual Error layout; old constructor/feature
+observations do not qualify it. New source-only tests use the existing native
+System observer for zero-allocation conversion, original typed cause/last-Drop
+ownership and default error compatibility. They have not compiled/run.
+
+`Runtime::with_task_scope` registers a move-only guard synchronously before
+actual IO/CPU scheduling. The actual queued/running future or blocking closure
+keeps it until payload cleanup; dropping or ignoring its JoinHandle does not
+retire it. Refusal moves the original error through a small handle enum and
+schedules no replacement/error task. Default runtime handles retain their raw
+spawn route. TaskLayout currently describes the actual source payload/output
+contribution only. Full selected Tokio TaskCell/header, output and retained
+JoinHandle storage, automatic boxing, blocking wrappers and bootstrap remain
+unqualified. Native original-P first-error ownership, close/wake and actual
+stop/drain/final Required still need connection; this is not a paid whole-task
+or native row claim. The exact core patch now covers24 paths.
+
+The native `ExecutionSource::bind_metadata` now makes one actual scan-local
+reader from complete captured products. Its same original P is reserved before
+any official clone, product Vec/Arc or named ready-future/error container. Each
+manual async-trait method uses a concrete `ReadyRead<T>` whose storage was paid
+before invocation; payment inside an async body would be too late. It accepts
+only the selected frozen Snapshot/full metadata and exact real Manifest parent
+occurrences, with no cache/FileIO fallback. The returned execution carries the
+same reader owner through all checked physical leases. This implementation is
+uncompiled/unexecuted; its mandatory one-plan-files / at-most-one-list-and-N-real-
+occurrences source lemma, original q/q−1 and allocation/alias/error tests remain
+unqualified. It supplies no full P/W budget or production provider activation.
+
+TaskLayout now also reflects the actual terminal Tokio Result and actual
+Option<blocking-closure>. A generic closure factory obtains these types before
+activity/closure construction. Their reflection does not establish the private
+TaskCell/header/deallocation/bootstrap bound. Source-quiescence activity Drop
+remains separate from the actual last Drop of task/output/error storage.
