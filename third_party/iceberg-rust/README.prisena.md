@@ -592,3 +592,17 @@ reads/final Required retain full source/revision gates. Table/provider/expected-
 schema P, official delete/predicate/transform W and transformed output alias
 closure still need their own invoices and actual final cohort/native gates.
 No factory, Rows, Preview or SQL capability is activated by this source.
+
+The next source-only constructor slice reserves original P before cloning the
+frozen TableMetadata, creating lazy memory-backed FileIO/disabled Table controls
+or calling the official five-scalar Arrow-schema/static-provider constructor.
+Its concrete BootstrapPayment retains the actual metadata and expected schema;
+the inline planning payment requires that same owner and the exact Table
+metadata Arc. PaidScan binds its metadata reader itself before planning. The
+clone projection uses actual immutable capacities and a fresh at-most16-byte
+std/hashbrown control-group bound; the retained audit keeps its existing8-byte
+contract. The existing ObjectCache Layout getter and complete public-payload visitor
+enum source bound create no authority or integrity-gate exception.
+Three new native quote/debit tests are written, not run. Complete scan/provider
+planning P, official working/kernel/deletion payment, concrete Fn4 execution,
+all alias/error/drain/final Required and native gates remain required.

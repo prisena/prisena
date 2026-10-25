@@ -51,6 +51,7 @@ pub struct IcebergStaticTableProvider {
     schema: ArrowSchemaRef,
     metadata_reader_factory: Option<Arc<dyn crate::read::QueryMetadataReaderFactory>>,
     scan_stream_factory: Option<Arc<dyn crate::read::QueryScanStreamFactory>>,
+    residual_filters: bool,
 }
 
 impl IcebergStaticTableProvider {
@@ -68,6 +69,7 @@ impl IcebergStaticTableProvider {
             schema,
             metadata_reader_factory: None,
             scan_stream_factory: None,
+            residual_filters: false,
         })
     }
 
@@ -76,6 +78,16 @@ impl IcebergStaticTableProvider {
     /// Queries the specified snapshot for all operations. Useful for time-travel queries.
     /// Does not support write operations.
     pub async fn try_new_from_table_snapshot(
+        table: Table,
+        snapshot_id: i64,
+    ) -> Result<Self> {
+        Self::try_new_from_table_snapshot_now(table, snapshot_id)
+    }
+
+    /// Synchronous form of the same snapshot constructor. It performs the same
+    /// official schema conversion without a scheduler or opaque async-future
+    /// allocation. Caller source, payment and alias obligations are unchanged.
+    pub fn try_new_from_table_snapshot_now(
         table: Table,
         snapshot_id: i64,
     ) -> Result<Self> {
@@ -99,6 +111,7 @@ impl IcebergStaticTableProvider {
             schema,
             metadata_reader_factory: None,
             scan_stream_factory: None,
+            residual_filters: false,
         })
     }
 
@@ -123,6 +136,20 @@ impl IcebergStaticTableProvider {
     ) -> Self {
         self.scan_stream_factory = Some(factory);
         self
+    }
+
+    /// Keep all SQL filters as DataFusion residual expressions. This opt-in
+    /// supports no filter pushdown, so fetch cannot run before a residual WHERE
+    /// expression. Default providers keep their existing Inexact policy.
+    pub fn with_residual_filters(mut self) -> Self {
+        self.residual_filters = true;
+        self
+    }
+
+    /// Borrow the actual provider schema without constructing another alias.
+    /// The embedding owner still must cover every subsequently cloned alias.
+    pub fn schema_ref(&self) -> &ArrowSchemaRef {
+        &self.schema
     }
 
     /// The table as loaded when this provider was built.
@@ -154,6 +181,11 @@ impl TableProvider for IcebergStaticTableProvider {
         filters: &[Expr],
         limit: Option<usize>,
     ) -> Result<Arc<dyn ExecutionPlan>> {
+        if self.residual_filters && !filters.is_empty() {
+            return Err(datafusion::error::DataFusionError::Plan(
+                "Residual-only Iceberg provider received pushed filters".to_owned(),
+            ));
+        }
         // Use cached table (no refresh)
         let source = IcebergDataSource::builder(self.table.clone(), self.schema.clone())
             .with_snapshot_id(self.snapshot_id)
@@ -170,8 +202,14 @@ impl TableProvider for IcebergStaticTableProvider {
         &self,
         filters: &[&Expr],
     ) -> Result<Vec<TableProviderFilterPushDown>> {
-        // Push down all filters, as a single source of truth, the scanner will drop the filters which couldn't be push down
-        Ok(vec![TableProviderFilterPushDown::Inexact; filters.len()])
+        // The residual-only route is explicit; ordinary providers retain the
+        // original Inexact behavior and official predicate conversion.
+        let policy = if self.residual_filters {
+            TableProviderFilterPushDown::Unsupported
+        } else {
+            TableProviderFilterPushDown::Inexact
+        };
+        Ok(vec![policy; filters.len()])
     }
 
     async fn insert_into(

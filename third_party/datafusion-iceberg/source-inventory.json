@@ -238,8 +238,8 @@
     "upstream": "36ead903783775707cb0f7b97dd530aaa901de9b0cfa0637384c0bdc633f86e3"
   },
   "crates/datafusion/src/table_provider/static_table_provider.rs": {
-    "bytes": 13583,
-    "checked": "1eaeb55ada06e38fd8cd5d55bcc49868f62a80f5b6521bcb9856a7f5d20169d0",
+    "bytes": 15096,
+    "checked": "01fb06b0a2dffb70557496ed2959ef9c27067d71fa788d0a17bb003612c087aa",
     "kind": "file",
     "mode": "100644",
     "upstream": "d23c2ba6d77c34ff40373eb300593f5b4c8dd69c3ee19280f4da2bc697f8c2dc"

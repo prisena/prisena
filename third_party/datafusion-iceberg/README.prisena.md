@@ -66,3 +66,12 @@ source only and have not compiled/run. This hook supplies no original P/W,
 metadata/decoder, source or row authority. Native original admission, checked
 physical/delete semantics, queued/running work and final fences remain required.
 The exact provider patch now covers5 paths (106 original,2 added sources).
+
+A later source-only seam extracts the existing snapshot constructor into an
+identical synchronous entry; the old async API delegates to it. Native code can
+therefore prepay construction without an extra future/executor. An explicit
+residual-only filter policy reports Unsupported and refuses direct pushed
+filters, leaving WHERE ahead of LIMIT in DataFusion. Ordinary providers keep
+Inexact and their existing route. Two independent real-plan WHERE/LIMIT and
+no-fallback tests are written, not run. This does not quote per-scan DataFusion
+controls, activate an adapter, or qualify original P/W/source/alias ownership.

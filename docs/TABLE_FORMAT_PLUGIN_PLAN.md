@@ -2272,3 +2272,13 @@ or mark this goal complete while a required native gate remains outstanding.
   expected-schema P, official deletion/transformation W, actual Fn4/filter/limit
   semantics, final schema/buffer/error aliases, native acceptance and P7/P8 remain
   required. Ordinary factory Rows/Preview/SQL remain disabled.
+
+- The next source-only slice prepays immutable Table/provider/expected-schema
+  construction on original P for five flat scalar types. A concrete payment
+  keeps the actual constructed metadata/schema and is mandatory in the inline
+  scan owner; the paid scan itself binds its exact captured metadata reader.
+  The official snapshot conversion has an additive synchronous entry, and an
+  explicit Unsupported filter policy leaves SQL WHERE ahead of LIMIT. New
+  quote/debit and original-plan semantic tests are written, not run. This is
+  a constructor subtotal, not complete scan P, official working payment or
+  actual Fn4 qualification. Ordinary Rows/Preview/SQL remain disabled.

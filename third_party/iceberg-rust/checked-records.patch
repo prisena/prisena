@@ -3049,7 +3049,7 @@
 +}
 --- a/crates/iceberg/src/spec/manifest/checked_records/retained_storage.rs
 +++ b/crates/iceberg/src/spec/manifest/checked_records/retained_storage.rs
-@@ -0,0 +1,383 @@
+@@ -0,0 +1,405 @@
 +// Licensed to the Apache Software Foundation (ASF) under one
 +// or more contributor license agreements.  See the NOTICE file
 +// distributed with this work for additional information
@@ -3125,6 +3125,7 @@
 +
 +pub(crate) struct Audit {
 +    bytes: usize,
++    control_width: usize,
 +}
 +impl Audit {
 +    fn new() -> Result<Self> {
@@ -3135,7 +3136,10 @@
 +        )) {
 +            return Err(Refusal::Cohort);
 +        }
-+        Ok(Self { bytes: 0 })
++        Ok(Self {
++            bytes: 0,
++            control_width: 8,
++        })
 +    }
 +    pub(crate) fn add(&mut self, n: usize) -> Result<()> {
 +        self.bytes = add(self.bytes, n)?;
@@ -3188,10 +3192,13 @@
 +        let element = Layout::new::<T>();
 +        self.add(add(
 +            add(
-+                up(mul(buckets, element.size())?, element.align().max(8))?,
++                up(
++                    mul(buckets, element.size())?,
++                    element.align().max(self.control_width),
++                )?,
 +                buckets,
 +            )?,
-+            8,
++            self.control_width,
 +        )?)
 +    }
 +    pub(crate) fn strings(&mut self, v: &HashMap<String, String>) -> Result<()> {
@@ -3332,7 +3339,22 @@
 +/// Includes the root inline object and independently measured actual capacities.
 +/// Only the exact immutable original serde path/no-removal history is admitted.
 +pub fn table_metadata(value: &TableMetadata) -> Result<usize> {
++    table_metadata_with_audit(value, Audit::new()?)
++}
++/// Requested storage projection for `TableMetadata::clone` on the same frozen
++/// direct-serde/checked-record history. String/Vec clones cannot request more
++/// than the original capacities; fresh HashMap/HashSet clones use the selected
++/// std/hashbrown Group width, conservatively at most 16. Shared Arc pointees
++/// are counted again rather than granting credit for their aliasing. This is
++/// only arithmetic: the caller must reserve the original account BEFORE clone
++/// and keep its covering owner through every resulting alias and error.
++/// Original retained audits keep their separate 8-byte cohort contract.
++pub fn table_metadata_clone(value: &TableMetadata) -> Result<usize> {
 +    let mut a = Audit::new()?;
++    a.control_width = 16;
++    table_metadata_with_audit(value, a)
++}
++fn table_metadata_with_audit(value: &TableMetadata, mut a: Audit) -> Result<usize> {
 +    a.add(size_of::<TableMetadata>())?;
 +    a.string(&value.location)?;
 +    a.map(&value.schemas)?;
@@ -3914,7 +3936,21 @@
 +}
 --- a/crates/iceberg/src/table.rs
 +++ b/crates/iceberg/src/table.rs
-@@ -254,6 +254,13 @@
+@@ -207,6 +207,13 @@
+ }
+ 
+ impl Table {
++    /// Actual private disabled-cache constructor layout. Deep metadata/FileIO
++    /// storage and original-account ownership are separate caller obligations;
++    /// this reflection does not construct a cache, runtime or source grant.
++    pub fn checked_disabled_cache_layout() -> std::alloc::Layout {
++        std::alloc::Layout::new::<ObjectCache>()
++    }
++
+     /// Sets the [`Table`] metadata and returns an updated instance with the new metadata applied.
+     pub(crate) fn with_metadata(mut self, metadata: TableMetadataRef) -> Self {
+         self.metadata = metadata;
+@@ -254,6 +261,13 @@
      /// Returns file io used in this table.
      pub fn file_io(&self) -> &FileIO {
          &self.file_io

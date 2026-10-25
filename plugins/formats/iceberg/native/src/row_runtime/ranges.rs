@@ -217,6 +217,13 @@ impl QuerySource {
             Ok(())
         }
     }
+    pub(super) fn validate_task(&self, task: &Arc<TaskContext>) -> Result<(), RangeError> {
+        if std::ptr::eq(self.0.task.as_ptr(), task.as_ref()) {
+            Ok(())
+        } else {
+            Err(RangeError::Refused("Different executing Query task"))
+        }
+    }
     pub fn planning(&self) -> QueryPlanningOwner {
         self.0.planning.clone()
     }

@@ -1073,3 +1073,6 @@ mod shared_error_source_tests;
 
 #[path = "../row_runtime/planning_quote_tests.rs"]
 mod inline_planning_source_quote_tests;
+
+#[path = "../row_runtime/bootstrap_tests.rs"]
+mod bootstrap_constructor_tests;

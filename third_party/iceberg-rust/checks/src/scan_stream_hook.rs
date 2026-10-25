@@ -213,3 +213,149 @@ async fn two_scans_from_one_provider_keep_distinct_original_plan_metrics() {
     assert_eq!(inventory.reads(), 0);
     assert_eq!(inventory.denied_reads(), 0);
 }
+
+#[derive(Debug)]
+struct ResidualHook {
+    calls: Arc<AtomicUsize>,
+}
+#[derive(Debug)]
+struct ResidualScan {
+    calls: Arc<AtomicUsize>,
+    metrics: ExecutionPlanMetricsSet,
+}
+impl QueryScanStreamFactory for ResidualHook {
+    fn for_scan(&self) -> Result<Arc<dyn QueryScanStream>> {
+        Ok(Arc::new(ResidualScan {
+            calls: self.calls.clone(),
+            metrics: ExecutionPlanMetricsSet::new(),
+        }))
+    }
+}
+impl QueryScanStream for ResidualScan {
+    fn metrics(&self) -> ExecutionPlanMetricsSet {
+        self.metrics.clone()
+    }
+    fn open(
+        &self,
+        source: &IcebergDataSource,
+        partition: usize,
+        _task: Arc<TaskContext>,
+        metrics: &ExecutionPlanMetricsSet,
+        metadata_reader: Option<Arc<dyn ScanMetadataReader>>,
+    ) -> Result<SendableRecordBatchStream> {
+        assert!(
+            source.predicate().is_none(),
+            "WHERE remains a real DataFusion residual"
+        );
+        assert!(
+            source.fetch().is_none(),
+            "LIMIT must not precede an unapplied residual WHERE"
+        );
+        assert_eq!(source.snapshot_id(), Some(SNAPSHOT_ID));
+        assert!(metadata_reader.is_none());
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        MetricBuilder::new(metrics)
+            .counter("actual_residual_scan", partition)
+            .add(1);
+        let schema = source.schema();
+        let batch = RecordBatch::try_new(
+            schema.clone(),
+            vec![Arc::new(Int64Array::from(vec![1, 2, 3, 4]))],
+        )?;
+        Ok(Box::pin(RecordBatchStreamAdapter::new(
+            schema,
+            futures::stream::iter([Ok(batch)]),
+        )))
+    }
+}
+
+#[tokio::test]
+async fn residual_only_filter_policy_keeps_where_before_limit_on_the_original_plan() {
+    use datafusion::logical_expr::TableProviderFilterPushDown;
+    use datafusion::prelude::{col, lit};
+    let fixture = build_fixture().await;
+    let inventory = FrozenInventory::new(BTreeMap::new());
+    let table = cache_disabled_static_table(
+        fixture.metadata,
+        TableIdent::from_strs(["prisena", "residual_original_plan"]).unwrap(),
+        inventory.file_io(),
+    );
+    let ordinary =
+        IcebergStaticTableProvider::try_new_from_table_snapshot_now(table, SNAPSHOT_ID).unwrap();
+    let filter = col("id").eq(lit(4i64));
+    assert_eq!(
+        ordinary.supports_filters_pushdown(&[&filter]).unwrap(),
+        vec![TableProviderFilterPushDown::Inexact]
+    );
+    let calls = Arc::new(AtomicUsize::new(0));
+    let provider = ordinary
+        .with_residual_filters()
+        .with_scan_stream_factory(Arc::new(ResidualHook {
+            calls: calls.clone(),
+        }));
+    assert_eq!(
+        provider.supports_filters_pushdown(&[&filter]).unwrap(),
+        vec![TableProviderFilterPushDown::Unsupported]
+    );
+    let context = SessionContext::new();
+    context.register_table("data", Arc::new(provider)).unwrap();
+    let frame = context
+        .sql("SELECT id FROM data WHERE id = 4 LIMIT 1")
+        .await
+        .unwrap();
+    let plan = frame.create_physical_plan().await.unwrap();
+    let shown = datafusion::physical_plan::displayable(plan.as_ref())
+        .indent(false)
+        .to_string();
+    assert!(shown.contains("format=iceberg"), "{shown}");
+    assert!(shown.contains("FilterExec"), "{shown}");
+    let batches = datafusion::physical_plan::collect(plan, context.task_ctx())
+        .await
+        .unwrap();
+    let ids = batches
+        .iter()
+        .flat_map(|b| {
+            b.column(0)
+                .as_any()
+                .downcast_ref::<Int64Array>()
+                .unwrap()
+                .values()
+                .iter()
+                .copied()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(ids, vec![4], "the first raw row1 must not consume LIMIT1");
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(inventory.reads(), 0);
+    assert_eq!(inventory.denied_reads(), 0);
+}
+
+#[tokio::test]
+async fn residual_only_provider_refuses_a_direct_pushed_filter_without_open_or_fallback() {
+    use datafusion::prelude::{col, lit};
+    let fixture = build_fixture().await;
+    let inventory = FrozenInventory::new(BTreeMap::new());
+    let table = cache_disabled_static_table(
+        fixture.metadata,
+        TableIdent::from_strs(["prisena", "reject_pushed_filter"]).unwrap(),
+        inventory.file_io(),
+    );
+    let calls = Arc::new(AtomicUsize::new(0));
+    let provider = IcebergStaticTableProvider::try_new_from_table_snapshot_now(table, SNAPSHOT_ID)
+        .unwrap()
+        .with_residual_filters()
+        .with_scan_stream_factory(Arc::new(ResidualHook {
+            calls: calls.clone(),
+        }));
+    let context = SessionContext::new();
+    let filter = col("id").eq(lit(4i64));
+    assert!(
+        provider
+            .scan(&context.state(), Some(&vec![0]), &[filter], Some(1))
+            .await
+            .is_err()
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    assert_eq!(inventory.reads(), 0);
+    assert_eq!(inventory.denied_reads(), 0);
+}

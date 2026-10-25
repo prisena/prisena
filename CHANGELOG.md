@@ -5,6 +5,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Prepare Iceberg original-P Table/provider/expected-schema construction and bind
+  that exact owner into the inline planner. Add an explicit residual-only filter
+  policy to preserve WHERE/LIMIT ordering. New source/tests are uncompiled;
+  remaining scan P, official W, concrete Fn4/native gates and Rows stay pending.
+
 - Add an explicit test-support Delta direct-constructor C candidate from the
   original covered replay, with prior exact-q funding and q−1 refusal, genuine
   provider/first-error and original alias/panic escrow probes. Correct named

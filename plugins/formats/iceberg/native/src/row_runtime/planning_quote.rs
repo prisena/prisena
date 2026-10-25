@@ -115,6 +115,7 @@ pub struct PlanningPayment {
     total: usize,
     built: AtomicBool,
     planned: AtomicBool,
+    bootstrap: Arc<super::bootstrap::BootstrapPayment>,
     _lease: PlanningLease,
 }
 impl fmt::Debug for PlanningPayment {
@@ -123,13 +124,23 @@ impl fmt::Debug for PlanningPayment {
     }
 }
 impl PlanningPayment {
-    pub fn new(source: &QuerySource, quote: PlanningQuote) -> Result<Arc<Self>, RangeError> {
+    pub fn new(
+        source: &QuerySource,
+        quote: PlanningQuote,
+        bootstrap: Arc<super::bootstrap::BootstrapPayment>,
+    ) -> Result<Arc<Self>, RangeError> {
+        if !bootstrap.matches(source) {
+            return Err(RangeError::Refused(
+                "Different original Table constructor payment",
+            ));
+        }
         let lease = quote.reserve(&source.planning())?;
         Ok(Arc::new(Self {
             source: source.clone(),
             total: quote.total,
             built: AtomicBool::new(false),
             planned: AtomicBool::new(false),
+            bootstrap,
             _lease: lease,
         }))
     }
@@ -149,6 +160,9 @@ impl PlanningPayment {
         parallelism: NonZeroUsize,
     ) -> Result<PaidScan, BuildError> {
         let captured = self.source.session();
+        if !self.bootstrap.owns_table(table) {
+            return Err(BuildError::Before(Required::CapturedHistory));
+        }
         // TableScanBuilder copies FileIO's owned StorageConfig. This positive
         // bill covers an actually empty zero-capacity config only; an empty
         // but formerly populated map may still clone backing storage.
@@ -238,6 +252,9 @@ impl PaidScan {
         let scan = self
             .claim(execution.query_source())
             .map_err(PaidPlanError::Before)?;
+        let execution = execution
+            .bind_metadata(self.payment.clone())
+            .map_err(PaidPlanError::Source)?;
         let result = execution.plan_files_inline(scan, &self.payment);
         match result {
             Ok(planned) => Ok(PaidPlanned {
@@ -274,6 +291,7 @@ impl PaidPlanned {
 #[derive(Debug)]
 pub enum PaidPlanError {
     Before(Required),
+    Source(RangeError),
     Official(PaidPlanFailure),
 }
 pub struct PaidPlanFailure {
@@ -289,6 +307,7 @@ impl fmt::Display for PaidPlanError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Before(_) => f.write_str("One original paid inline plan required"),
+            Self::Source(e) => e.fmt(f),
             Self::Official(v) => fmt::Display::fmt(&v.cause, f),
         }
     }
@@ -297,7 +316,8 @@ impl std::error::Error for PaidPlanError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Official(v) => Some(&v.cause),
-            _ => None,
+            Self::Source(e) => Some(e),
+            Self::Before(_) => None,
         }
     }
 }

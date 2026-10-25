@@ -73,6 +73,7 @@ fn up(n: usize, a: usize) -> Result<usize> {
 
 pub(crate) struct Audit {
     bytes: usize,
+    control_width: usize,
 }
 impl Audit {
     fn new() -> Result<Self> {
@@ -83,7 +84,10 @@ impl Audit {
         )) {
             return Err(Refusal::Cohort);
         }
-        Ok(Self { bytes: 0 })
+        Ok(Self {
+            bytes: 0,
+            control_width: 8,
+        })
     }
     pub(crate) fn add(&mut self, n: usize) -> Result<()> {
         self.bytes = add(self.bytes, n)?;
@@ -136,10 +140,13 @@ impl Audit {
         let element = Layout::new::<T>();
         self.add(add(
             add(
-                up(mul(buckets, element.size())?, element.align().max(8))?,
+                up(
+                    mul(buckets, element.size())?,
+                    element.align().max(self.control_width),
+                )?,
                 buckets,
             )?,
-            8,
+            self.control_width,
         )?)
     }
     pub(crate) fn strings(&mut self, v: &HashMap<String, String>) -> Result<()> {
@@ -280,7 +287,22 @@ pub fn schema(value: &Schema) -> Result<usize> {
 /// Includes the root inline object and independently measured actual capacities.
 /// Only the exact immutable original serde path/no-removal history is admitted.
 pub fn table_metadata(value: &TableMetadata) -> Result<usize> {
+    table_metadata_with_audit(value, Audit::new()?)
+}
+/// Requested storage projection for `TableMetadata::clone` on the same frozen
+/// direct-serde/checked-record history. String/Vec clones cannot request more
+/// than the original capacities; fresh HashMap/HashSet clones use the selected
+/// std/hashbrown Group width, conservatively at most 16. Shared Arc pointees
+/// are counted again rather than granting credit for their aliasing. This is
+/// only arithmetic: the caller must reserve the original account BEFORE clone
+/// and keep its covering owner through every resulting alias and error.
+/// Original retained audits keep their separate 8-byte cohort contract.
+pub fn table_metadata_clone(value: &TableMetadata) -> Result<usize> {
     let mut a = Audit::new()?;
+    a.control_width = 16;
+    table_metadata_with_audit(value, a)
+}
+fn table_metadata_with_audit(value: &TableMetadata, mut a: Audit) -> Result<usize> {
     a.add(size_of::<TableMetadata>())?;
     a.string(&value.location)?;
     a.map(&value.schemas)?;
