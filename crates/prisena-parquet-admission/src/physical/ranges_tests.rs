@@ -1389,3 +1389,6 @@ fn captured_actual_eight_mib_boundary_reads_rows_and_one_larger_refuses_before_a
     assert_eq!(allocations.requested_bytes, 0, "{allocations:?}");
     assert_eq!(allocations.live_requested_bytes, 0, "{allocations:?}");
 }
+
+#[path = "schema_only_tests.rs"]
+mod schema_only_tests;

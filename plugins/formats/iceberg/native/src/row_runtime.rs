@@ -7,3 +7,5 @@ pub use members::{BoundMember, MemberRole};
 pub mod ranges;
 
 mod metadata;
+
+pub mod physical;

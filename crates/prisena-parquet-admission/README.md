@@ -366,6 +366,29 @@ PhysicalReadStats gives observed rows/batches/Page/level/byte counts. Reads are
 of captured memory, not new filesystem delivery. Charged work means policy
 units, not measured CPU instructions; reservation bounds do not mean RSS.
 
+### Closed-consumer schema-only preparation (unqualified implementation)
+
+`RangePreparedParquet::schema_only` reserves the original supplied control
+before the published Arrow schema constructor, descriptor clone and owner
+allocation. Its source quote itemizes the flat Parquet FieldLevels/SchemaBuilder
+transient shapes, typed Arrow fields/schema/descriptor Arcs, field names and
+field-ID strings/maps. The initial profile admits only the same checked flat
+scalar types and refuses embedded Arrow hints. A zero-Row-Group file receives
+its real schema but produces no invented RecordBatch or row count.
+
+`reader_with_schema` requires the exact prepared member. Its loader holds the
+original schema product and adds its prior reservation to every existing
+64 MiB joint helper fence. The ordinary range/captured readers contribute zero
+and keep their existing profile. A closed consumer can transfer the original
+owner without a second allocation, must drop all internal Schema/Field/DataType
+aliases before that owner, and publishes only its same-root separately-paid
+expected schema. Arbitrary bare Arrow schema clones do not automatically carry
+a permit. Every buffer output retains its separate physical lease. New source
+unit tests cover empty files, q/q−1, field-ID/max-width allocator requests,
+member mismatch, consumer/Field-alias lifetime, hint/nested refusals and the
+joint fence. This changed source has not compiled/run and grants no native table
+rows, whole P/W quote or factory activation.
+
 ### Physical verification
 
 Independent hostile payloads and trusted V1/V2 writer fixtures exercise plain/

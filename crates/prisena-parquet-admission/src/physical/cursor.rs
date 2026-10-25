@@ -44,6 +44,11 @@ impl<S, P, O> PreparedOwner<S, P, O> {
     }
 }
 pub(super) trait ColumnLoader<S, C: PhysicalControl> {
+    // Additional held metadata is real overlapping helper storage. Existing
+    // routes contribute zero; schema-only readers retain their original permit.
+    fn metadata_allowance(&self) -> u64 {
+        0
+    }
     fn transient_allowance(&self) -> u64 {
         0
     }
@@ -137,7 +142,8 @@ impl<S, C: PhysicalControl, P, O, L: ColumnLoader<S, C>> Cursor<S, C, P, O, L> {
         if selected.is_empty() {
             return Err(PhysicalError::Unsupported("owned-empty-projection"));
         }
-        let view = prepared.view();
+        let mut view = prepared.view();
+        view.metadata_allowance = add(view.metadata_allowance, loader.metadata_allowance())?;
         let mut state = ReadState::new(&view, selected, batch_rows, &mut control)?;
         let ledger_bytes = arc_bytes::<LeaseAccount<C::Permit>, C::Error>()?;
         state.admit_retention::<C>(&view, 0, ledger_bytes)?;
@@ -191,7 +197,8 @@ impl<S, C: PhysicalControl, P, O, L: ColumnLoader<S, C>> Cursor<S, C, P, O, L> {
             .checkpoint()
             .map_err(PhysicalError::Interrupted)?;
         let prepared = Arc::clone(&self.prepared);
-        let view = prepared.view();
+        let mut view = prepared.view();
+        view.metadata_allowance = add(view.metadata_allowance, self.loader.metadata_allowance())?;
         loop {
             if self.group.is_none() {
                 if self.group_index == prepared.metadata.num_row_groups() {

@@ -343,7 +343,7 @@ impl ExecutionSource {
         })
     }
 }
-struct HeldMember {
+pub(super) struct HeldMember {
     execution: ExecutionSource,
     member: BoundMember,
 }
@@ -402,22 +402,22 @@ impl ExactRangeSource for HeldMember {
         Ok(bytes)
     }
 }
-enum Permit {
+pub(super) enum Permit {
     Planning { _lease: PlanningLease },
     Working { _lease: WorkingLease },
 }
-struct Control {
+pub(super) struct Control {
     execution: ExecutionSource,
     working: bool,
 }
 impl Control {
-    fn planning(execution: ExecutionSource) -> Self {
+    pub(super) fn planning(execution: ExecutionSource) -> Self {
         Self {
             execution,
             working: false,
         }
     }
-    fn working(execution: ExecutionSource) -> Self {
+    pub(super) fn working(execution: ExecutionSource) -> Self {
         Self {
             execution,
             working: true,
@@ -444,10 +444,10 @@ impl PhysicalControl for Control {
         }
     }
 }
-type InnerPrepared = RangePreparedParquet<HeldMember, Permit, QuerySource>;
+pub(super) type InnerPrepared = RangePreparedParquet<HeldMember, Permit, QuerySource>;
 pub struct Prepared {
-    inner: InnerPrepared,
-    execution: ExecutionSource,
+    pub(super) inner: InnerPrepared,
+    pub(super) execution: ExecutionSource,
 }
 impl Prepared {
     pub fn schema(&self) -> &datafusion::parquet::schema::types::SchemaDescriptor {
@@ -501,7 +501,7 @@ impl Iterator for Batches {
 /// Keep this opaque lease with every derived Arrow alias. No raw metadata or
 /// decoder is exposed. The original covered Session/P/W live to the last alias.
 pub struct BatchLease {
-    _inner: InnerLease,
+    pub(super) _inner: InnerLease,
 }
 pub struct Batch {
     pub batch: arrow_array::RecordBatch,

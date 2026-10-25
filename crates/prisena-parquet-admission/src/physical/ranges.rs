@@ -418,6 +418,20 @@ impl<S, P, O> RangePreparedParquet<S, P, O> {
     pub fn io_stats(&self) -> RangeIoStats {
         self.inner.source.stats()
     }
+    /// Quote only the admitted schema-only constructor and its owner storage.
+    /// It adds no data/decoder/source authority or allowance on clone.
+    pub fn schema_only_bytes<C: PhysicalControl>(&self, control: &mut C) -> Result<u64, C::Error> {
+        super::schema_only::quote::<C::Permit, Self, C>(&self.inner.view(), control)
+    }
+    /// Construct a flat scalar schema under the supplied original control before
+    /// any Arrow/schema clone allocation, including a zero-Row-Group file.
+    /// Only the source-audited closed consumer may split out its explicit lease.
+    pub fn schema_only<C: PhysicalControl>(
+        &self,
+        control: &mut C,
+    ) -> Result<super::PhysicalSchema<C::Permit, Self>, C::Error> {
+        super::schema_only::prepare(self.inner.view(), self.clone(), control)
+    }
 }
 impl<S: ExactRangeSource, P, O> RangePreparedParquet<S, P, O> {
     pub fn reader<C: PhysicalControl<Error = S::Error>>(
@@ -442,6 +456,98 @@ impl<S: ExactRangeSource, P, O> RangePreparedParquet<S, P, O> {
         })
     }
 }
+/// Schema-aware reader of the same checked columns. It retains the original
+/// schema product and counts its full prior reservation in every joint helper
+/// fence, without changing the ordinary range/captured reader profile.
+pub struct SchemaRangeBatches<S, C: PhysicalControl, P, O, SP> {
+    inner: Cursor<RangeData<S>, C, P, O, SchemaLoader<S, P, O, SP>>,
+}
+struct SchemaLoader<S, P, O, SP> {
+    base: RangeLoader,
+    schema: super::PhysicalSchema<SP, RangePreparedParquet<S, P, O>>,
+}
+impl<S: ExactRangeSource, C: PhysicalControl<Error = S::Error>, P, O, SP>
+    ColumnLoader<RangeData<S>, C> for SchemaLoader<S, P, O, SP>
+where
+    C::Permit: Send + 'static,
+{
+    fn metadata_allowance(&self) -> u64 {
+        self.schema.bytes()
+    }
+    fn transient_allowance(&self) -> u64 {
+        self.base.limits.transient_allowance()
+    }
+    fn load(
+        &mut self,
+        source: &RangeData<S>,
+        chunk: &ColumnChunkMetaData,
+        text: bool,
+        limits: &PhysicalLimits,
+        control: &mut C,
+    ) -> Result<CheckedColumn, C::Error> {
+        self.base.load(source, chunk, text, limits, control)
+    }
+}
+impl<S: ExactRangeSource, P, O> RangePreparedParquet<S, P, O> {
+    /// Consume the matching original schema owner, accounting its overlap with
+    /// Page/decoder state. Another prepared member cannot supply the schema.
+    pub fn reader_with_schema<C: PhysicalControl<Error = S::Error>, SP>(
+        &self,
+        schema: super::PhysicalSchema<SP, Self>,
+        selected: &[usize],
+        batch_rows: usize,
+        control: C,
+    ) -> Result<SchemaRangeBatches<S, C, P, O, SP>, C::Error>
+    where
+        C::Permit: Send + 'static,
+    {
+        if !Arc::ptr_eq(&self.inner, &schema.source().inner) {
+            return Err(PhysicalError::Invalid("schema-only prepared identity"));
+        }
+        Ok(SchemaRangeBatches {
+            inner: Cursor::new(
+                self.inner.clone(),
+                selected,
+                batch_rows,
+                control,
+                SchemaLoader {
+                    base: RangeLoader {
+                        limits: self.limits,
+                    },
+                    schema,
+                },
+            )?,
+        })
+    }
+}
+impl<S: ExactRangeSource, C: PhysicalControl<Error = S::Error>, P, O, SP>
+    SchemaRangeBatches<S, C, P, O, SP>
+where
+    C::Permit: Send + 'static,
+{
+    pub fn stats(&self) -> PhysicalReadStats {
+        self.inner.stats()
+    }
+    pub fn io_stats(&self) -> RangeIoStats {
+        self.inner.source().stats()
+    }
+    pub fn is_complete(&self) -> bool {
+        self.inner.is_complete()
+    }
+}
+impl<S: ExactRangeSource, C: PhysicalControl<Error = S::Error>, P, O, SP> Iterator
+    for SchemaRangeBatches<S, C, P, O, SP>
+where
+    C::Permit: Send + 'static,
+{
+    type Item = Result<RangePhysicalBatch<S, C::Permit, P, O>, C::Error>;
+    fn next(&mut self) -> Option<Self::Item> {
+        self.inner
+            .next()
+            .map(|result| result.map(|inner| RangePhysicalBatch { inner }))
+    }
+}
+
 /// Explicit lease for all returned arrays/buffer aliases, including after EOF
 /// and producer drain. It retains the same prepared source and original grants.
 pub struct RangeBatchLease<S, P, M, O> {

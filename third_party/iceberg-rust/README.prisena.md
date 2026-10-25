@@ -548,3 +548,14 @@ actual Fn4 factory, stop/drain/final Required and native Preview/SQL remain
 required. No ordinary factory or Rows capability is activated. Existing SDK
 producer/runtime transport and source quiescence remain separate from format
 payload and actual task/output/error last-Drop payment.
+
+The next closed-consumer source additionally retains the original paid file
+schema owner outside the whole internal checked-stream combinator. Internal
+file/transform schema and descriptor aliases drop first; flat output batches
+are rebound to the same-root separately-paid expected DataSource schema. Delete
+streams retain the same original schema owner. The concrete native adapter
+uses original P for schema and original W for the same checked column reader;
+zero-Row-Group files construct/charge schema and still emit zero batches.
+Schema/payload alias, processing P/W, controlled-reader and native qualification
+remain required; the ordinary factory stays unchanged. These additions are
+uncompiled; the earlier fixed-source results do not qualify them.

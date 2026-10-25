@@ -346,7 +346,7 @@
  }
  
  #[allow(unused_variables)]
-@@ -55,7 +56,45 @@
+@@ -55,7 +56,48 @@
          BasicDeleteFileLoader {
              file_io,
              scan_metrics,
@@ -381,7 +381,10 @@
 +                task.key_metadata(),
 +                &self.scan_metrics,
 +            )?;
-+            return Ok(Box::pin(file.batches.map_ok(|physical| physical.batch)));
++            return Ok(super::reader::retain_schema(
++                Box::pin(file.batches.map_ok(|physical| physical.batch)),
++                file.schema_owner,
++            ));
 +        }
 +        self.parquet_to_batch_stream(
 +            task.file_path(),
@@ -392,7 +395,7 @@
      }
  
      pub(crate) fn file_io(&self) -> &FileIO {
-@@ -122,13 +161,7 @@
+@@ -122,13 +164,7 @@
          task: &FileScanTaskDeleteFile,
          schema: SchemaRef,
      ) -> Result<ArrowRecordBatchStream> {
@@ -407,7 +410,7 @@
  
          // For equality deletes, only evolve the equality_ids columns.
          // For positional deletes (equality_ids is None), use all field IDs.
-@@ -194,10 +227,10 @@
+@@ -194,10 +230,10 @@
          let positional_delete_schema = create_pos_del_schema();
          let file_path_col = Arc::new(StringArray::from_iter_values(vec!["data.parquet"; 4]));
          let pos_col = Arc::new(Int64Array::from(vec![0i64, 1, 5, 10]));
@@ -472,7 +475,7 @@
                  "{}/pos-del-{}.parquet",
 --- a/crates/iceberg/src/arrow/reader/checked.rs
 +++ b/crates/iceberg/src/arrow/reader/checked.rs
-@@ -0,0 +1,231 @@
+@@ -0,0 +1,269 @@
 +// Licensed to the Apache Software Foundation (ASF) under one
 +// or more contributor license agreements.  See the NOTICE file
 +// distributed with this work for additional information
@@ -491,14 +494,17 @@
 +// under the License.
 +
 +//! Checked physical injection before any stock Parquet materializer/decoder.
++use std::any::Any;
 +use std::fmt::Debug;
++use std::pin::Pin;
 +use std::sync::Arc;
++use std::task::{Context, Poll};
 +
 +use arrow_array::{BooleanArray, RecordBatch};
 +use arrow_schema::SchemaRef;
 +use arrow_select::filter::filter_record_batch;
-+use futures::TryStreamExt;
 +use futures::stream::BoxStream;
++use futures::{Stream, TryStreamExt};
 +use parquet::arrow::PARQUET_FIELD_ID_META_KEY;
 +use parquet::schema::types::SchemaDescriptor;
 +
@@ -545,6 +551,9 @@
 +    pub arrow_schema: SchemaRef,
 +    /// Checked batch stream whose values already retain original owners.
 +    pub batches: BoxStream<'static, Result<CheckedPhysicalBatch>>,
++    /// Original paid schema/descriptor owner. The closed stream drops every
++    /// internal file Schema/Field alias before this owner; it is not emitted.
++    pub schema_owner: Arc<dyn Any + Send + Sync>,
 +}
 +/// One actual execution's checked data/delete reader, with no FileIO fallback.
 +///
@@ -564,6 +573,9 @@
 +        key_metadata: Option<&[u8]>,
 +        metrics: &ScanMetrics,
 +    ) -> Result<CheckedParquetFile>;
++    /// Same-root projected output schema, with its original P owner retained
++    /// through all relevant aliases. File/transform schema is never published.
++    fn expected_schema(&self) -> &SchemaRef;
 +    /// Preserve an original already-paid typed refusal without late formatting.
 +    fn refusal(&self, reason: CheckedReadRefusal) -> Error;
 +}
@@ -698,11 +710,40 @@
 +                let selected = predicate.evaluate(batch.project(&columns)?)?;
 +                batch = filter_record_batch(&batch, &selected)?;
 +            }
-+            transform.process_record_batch(batch)
++            let batch = transform.process_record_batch(batch)?;
++            let expected = reader.expected_schema();
++            if !expected.contains(batch.schema_ref()) {
++                return Err(reader.refusal(CheckedReadRefusal::SchemaProfile));
++            }
++            // This flat profile cannot carry nested file Field references in
++            // ArrayData. Only the same-root paid expected schema leaves here.
++            batch.with_schema(expected.clone()).map_err(Into::into)
 +        })();
 +        futures::future::ready(result)
 +    });
-+    Ok(Box::pin(stream))
++    Ok(retain_schema(Box::pin(stream), file.schema_owner))
++}
++
++// Drop order is intentional: the whole combinator/decoder closure (including
++// every private file/transform SchemaRef and descriptor) dies before its permit.
++struct SchemaOwnedStream {
++    inner: ArrowRecordBatchStream,
++    _owner: Arc<dyn Any + Send + Sync>,
++}
++impl Stream for SchemaOwnedStream {
++    type Item = Result<RecordBatch>;
++    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
++        self.get_mut().inner.as_mut().poll_next(cx)
++    }
++}
++pub(crate) fn retain_schema(
++    inner: ArrowRecordBatchStream,
++    owner: Arc<dyn Any + Send + Sync>,
++) -> ArrowRecordBatchStream {
++    Box::pin(SchemaOwnedStream {
++        inner,
++        _owner: owner,
++    })
 +}
 --- a/crates/iceberg/src/arrow/reader/file_reader.rs
 +++ b/crates/iceberg/src/arrow/reader/file_reader.rs
@@ -767,18 +808,19 @@
  
 --- a/crates/iceberg/src/arrow/reader/mod.rs
 +++ b/crates/iceberg/src/arrow/reader/mod.rs
-@@ -34,6 +34,10 @@
+@@ -34,6 +34,11 @@
  /// Matches DataFusion's default `ParquetOptions::metadata_size_hint`.
  const DEFAULT_METADATA_SIZE_HINT: usize = 512 * 1024;
  
 +mod checked;
++pub(crate) use checked::retain_schema;
 +pub use checked::{
 +    CheckedParquetFile, CheckedParquetReader, CheckedPhysicalBatch, CheckedReadRefusal,
 +};
  mod file_reader;
  mod options;
  mod pipeline;
-@@ -160,6 +164,7 @@
+@@ -160,6 +165,7 @@
              row_selection_enabled: self.row_selection_enabled,
              bloom_filter_enabled: self.bloom_filter_enabled,
              parquet_read_options: self.parquet_read_options,
@@ -786,7 +828,7 @@
          }
      }
  }
-@@ -178,4 +183,5 @@
+@@ -178,4 +184,5 @@
      row_selection_enabled: bool,
      bloom_filter_enabled: bool,
      parquet_read_options: ParquetReadOptions,

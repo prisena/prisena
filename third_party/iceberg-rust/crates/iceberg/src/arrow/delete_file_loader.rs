@@ -87,7 +87,10 @@ impl BasicDeleteFileLoader {
                 task.key_metadata(),
                 &self.scan_metrics,
             )?;
-            return Ok(Box::pin(file.batches.map_ok(|physical| physical.batch)));
+            return Ok(super::reader::retain_schema(
+                Box::pin(file.batches.map_ok(|physical| physical.batch)),
+                file.schema_owner,
+            ));
         }
         self.parquet_to_batch_stream(
             task.file_path(),

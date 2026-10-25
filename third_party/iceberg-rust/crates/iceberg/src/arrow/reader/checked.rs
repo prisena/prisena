@@ -16,14 +16,17 @@
 // under the License.
 
 //! Checked physical injection before any stock Parquet materializer/decoder.
+use std::any::Any;
 use std::fmt::Debug;
+use std::pin::Pin;
 use std::sync::Arc;
+use std::task::{Context, Poll};
 
 use arrow_array::{BooleanArray, RecordBatch};
 use arrow_schema::SchemaRef;
 use arrow_select::filter::filter_record_batch;
-use futures::TryStreamExt;
 use futures::stream::BoxStream;
+use futures::{Stream, TryStreamExt};
 use parquet::arrow::PARQUET_FIELD_ID_META_KEY;
 use parquet::schema::types::SchemaDescriptor;
 
@@ -70,6 +73,9 @@ pub struct CheckedParquetFile {
     pub arrow_schema: SchemaRef,
     /// Checked batch stream whose values already retain original owners.
     pub batches: BoxStream<'static, Result<CheckedPhysicalBatch>>,
+    /// Original paid schema/descriptor owner. The closed stream drops every
+    /// internal file Schema/Field alias before this owner; it is not emitted.
+    pub schema_owner: Arc<dyn Any + Send + Sync>,
 }
 /// One actual execution's checked data/delete reader, with no FileIO fallback.
 ///
@@ -89,6 +95,9 @@ pub trait CheckedParquetReader: Debug + Send + Sync {
         key_metadata: Option<&[u8]>,
         metrics: &ScanMetrics,
     ) -> Result<CheckedParquetFile>;
+    /// Same-root projected output schema, with its original P owner retained
+    /// through all relevant aliases. File/transform schema is never published.
+    fn expected_schema(&self) -> &SchemaRef;
     /// Preserve an original already-paid typed refusal without late formatting.
     fn refusal(&self, reason: CheckedReadRefusal) -> Error;
 }
@@ -223,9 +232,38 @@ pub(super) async fn process(
                 let selected = predicate.evaluate(batch.project(&columns)?)?;
                 batch = filter_record_batch(&batch, &selected)?;
             }
-            transform.process_record_batch(batch)
+            let batch = transform.process_record_batch(batch)?;
+            let expected = reader.expected_schema();
+            if !expected.contains(batch.schema_ref()) {
+                return Err(reader.refusal(CheckedReadRefusal::SchemaProfile));
+            }
+            // This flat profile cannot carry nested file Field references in
+            // ArrayData. Only the same-root paid expected schema leaves here.
+            batch.with_schema(expected.clone()).map_err(Into::into)
         })();
         futures::future::ready(result)
     });
-    Ok(Box::pin(stream))
+    Ok(retain_schema(Box::pin(stream), file.schema_owner))
+}
+
+// Drop order is intentional: the whole combinator/decoder closure (including
+// every private file/transform SchemaRef and descriptor) dies before its permit.
+struct SchemaOwnedStream {
+    inner: ArrowRecordBatchStream,
+    _owner: Arc<dyn Any + Send + Sync>,
+}
+impl Stream for SchemaOwnedStream {
+    type Item = Result<RecordBatch>;
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.get_mut().inner.as_mut().poll_next(cx)
+    }
+}
+pub(crate) fn retain_schema(
+    inner: ArrowRecordBatchStream,
+    owner: Arc<dyn Any + Send + Sync>,
+) -> ArrowRecordBatchStream {
+    Box::pin(SchemaOwnedStream {
+        inner,
+        _owner: owner,
+    })
 }

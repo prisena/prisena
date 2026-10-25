@@ -96,6 +96,8 @@ struct TrustedPhysicalFile {
 struct TrustedPhysical {
     files: std::collections::BTreeMap<String, TrustedPhysicalFile>,
     calls: std::sync::Mutex<Vec<(String, iceberg::spec::DataContentType)>>,
+    expected: arrow_schema::SchemaRef,
+    owner: Arc<()>,
 }
 impl TrustedPhysical {
     fn from_fixture(inventory: &crate::frozen_storage::FrozenInventory) -> Self {
@@ -131,9 +133,25 @@ impl TrustedPhysical {
                 )
             })
             .collect();
+        let fields = inventory
+            .fixture_entries()
+            .iter()
+            .filter(|(path, _)| path.ends_with(".parquet"))
+            .find_map(|(_, bytes)| {
+                let builder = ParquetRecordBatchReaderBuilder::try_new(bytes.clone()).unwrap();
+                builder
+                    .schema()
+                    .fields()
+                    .iter()
+                    .find(|field| field.name() == "id")
+                    .cloned()
+            })
+            .unwrap();
         Self {
             files,
             calls: Default::default(),
+            expected: Arc::new(arrow_schema::Schema::new(vec![fields])),
+            owner: Arc::new(()),
         }
     }
 }
@@ -158,6 +176,7 @@ impl iceberg::arrow::CheckedParquetReader for TrustedPhysical {
         Ok(iceberg::arrow::CheckedParquetFile {
             parquet_schema: file.parquet_schema.clone(),
             arrow_schema: file.arrow_schema.clone(),
+            schema_owner: self.owner.clone(),
             batches: Box::pin(futures::stream::iter(file.batches.clone().into_iter().map(
                 |(batch, first_physical_row)| {
                     Ok(iceberg::arrow::CheckedPhysicalBatch {
@@ -167,6 +186,9 @@ impl iceberg::arrow::CheckedParquetReader for TrustedPhysical {
                 },
             ))),
         })
+    }
+    fn expected_schema(&self) -> &arrow_schema::SchemaRef {
+        &self.expected
     }
     fn refusal(&self, _: iceberg::arrow::CheckedReadRefusal) -> iceberg::Error {
         iceberg::Error::new(

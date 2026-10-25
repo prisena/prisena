@@ -35,6 +35,7 @@ const DEFAULT_RANGE_FETCH_CONCURRENCY: usize = 10;
 const DEFAULT_METADATA_SIZE_HINT: usize = 512 * 1024;
 
 mod checked;
+pub(crate) use checked::retain_schema;
 pub use checked::{
     CheckedParquetFile, CheckedParquetReader, CheckedPhysicalBatch, CheckedReadRefusal,
 };

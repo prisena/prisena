@@ -11,6 +11,7 @@ mod payload;
 mod prepared;
 mod ranges;
 mod reader;
+mod schema_only;
 
 pub use owned::{
     OwnedBatches, OwnedPhysicalBatch, OwnedPreparedParquet, PhysicalBatchLease, prepare_owned,
@@ -18,9 +19,10 @@ pub use owned::{
 pub use prepared::{PreparedParquet, prepare};
 pub use ranges::{
     ExactRangeSource, RangeBatchLease, RangeBatches, RangeIoStats, RangeLimits, RangePhysicalBatch,
-    RangePreparedParquet, RangePurpose, prepare_ranges,
+    RangePreparedParquet, RangePurpose, SchemaRangeBatches, prepare_ranges,
 };
 pub use reader::PhysicalReadStats;
+pub use schema_only::{PhysicalSchema, PhysicalSchemaLease};
 
 use crate::{FooterError, FooterLimits};
 use std::fmt;
