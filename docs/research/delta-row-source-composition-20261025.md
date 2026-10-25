@@ -312,3 +312,28 @@ borrow; its own executed status belongs to the Root verification records.
 All new ordinary/native paths above remain uncompiled in this author checkpoint.
 The generated production capabilities, every production None profile, legacy
 public Scalar guard, logical Required gates and incomplete whole P/W remain.
+
+
+The next source checkpoint moves actual metadata/rebuild leases into the
+source-free PlanningPayment rather than the retiring Scope. The result token
+and buffer owners therefore retain those independent debits through last
+alias; the old 8-MiB fixture is not substituted for them. A native owner unit
+source holds an empty caller-paid schema and exercises exact logical refusal
+through source-holder Drop and two result aliases. It is explicitly an owner
+mechanism test, separate from real Hosted admission.
+
+Planning receipt categories keep the original independent 16-attempt rebuild
+and opener mechanisms; metadata/source/future receipts do not consume those
+old rebuild slots. Each real checked FileSource and its refusal facade/metrics
+set is now charged before construction, and an immediately ready, concrete
+FileOpenFuture is quoted before boxing. This changes no scheduling or plan.
+Each opener also prepays a distinct terminal native error owner and exact
+fixed wrapper families before any helper/SDK/decode work. Non-Shared first
+causes retain it; Shared identities are forwarded untouched, with cooperative
+classification still owned only by the SDK. Metadata activity/checkpoint
+failure Boxes carry their own prior original-P lease through last Drop. Guard
+wrappers forward the already-paid optional result token. URL setup reuses the
+genuine paid Snapshot root rather than constructing a second display-path URL.
+These additions are source-only and unexecuted at author delivery; full native
+preparation URL/key/error coverage, whole logical/physical/framer P, W policy
+qualification and all production Rows/Some remain open.

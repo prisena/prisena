@@ -1,7 +1,7 @@
 //! Actual official DeltaScanNext -> checked FileSource -> SDK Fn4 execution.
 //! This finite test-support route grants no production profile or total P/W
 //! qualification. Its caller still owes complete ordinary planner/framer proof.
-use super::{checked_evaluation::EvaluationOnly, original_input, source_funding::FundedQueryInput};
+use super::{checked_evaluation::EvaluationOnly, source_funding::FundedQueryInput};
 use delta_kernel::Engine;
 use deltalake_core::datafusion::arrow::datatypes::SchemaRef;
 use deltalake_core::datafusion::{
@@ -48,7 +48,36 @@ use url::Url;
 // Full Query qualification must derive these multiplicities from its admitted
 // logical/physical shape instead of treating the mechanism limits as a proof.
 const MAX_HANDOFFS: usize = 16;
+#[derive(Clone, Copy)]
+#[repr(usize)]
+enum PlanningKind {
+    Scan,
+    Rebuild,
+    FileSource,
+    OpenFuture,
+    FilterDecisions,
+    Provider,
+}
+impl PlanningKind {
+    const COUNT: usize = 6;
+    const CAPACITY: usize = MAX_HANDOFFS * (Self::COUNT - 1) + 1;
+    fn limit(self) -> usize {
+        if matches!(self, Self::Provider) {
+            1
+        } else {
+            MAX_HANDOFFS
+        }
+    }
+}
+struct PlanningRequests {
+    counts: [usize; PlanningKind::COUNT],
+    values: Vec<PlanningLease>,
+}
 pub(super) struct PlanningPayment {
+    // Metadata/physical rebuild values can survive source retirement. Keep
+    // their actual debits in this source-free owner through every payload or
+    // result token; Scope is not an owner for their last-alias lifetime.
+    requests: Mutex<PlanningRequests>,
     _original_c: Arc<super::ConstructorValuePayment>,
     _lease: PlanningLease,
 }
@@ -64,7 +93,6 @@ pub(super) struct Scope {
     engine: Arc<EvaluationOnly>,
     drains: Mutex<Vec<SourceDrain>>,
     tokens: Mutex<Vec<super::range_reader::BatchToken>>,
-    rebuilds: Mutex<Vec<PlanningLease>>,
     opens: AtomicUsize,
     closing: std::sync::atomic::AtomicBool,
     first_error: std::sync::OnceLock<Arc<DataFusionError>>,
@@ -199,6 +227,18 @@ impl CheckedQuery {
         code: &str,
         subject: &str,
     ) -> prisena_format_worker_runtime::AdapterFailure {
+        if let Some(error) = self.scope.first_error.get() {
+            let mut cause: &(dyn std::error::Error + 'static) = error.as_ref();
+            loop {
+                if let Some(failure) = cause.downcast_ref::<Failure>()
+                    && let Some(original) = &failure.original_job
+                {
+                    return original.clone();
+                }
+                let Some(next) = cause.source() else { break };
+                cause = next;
+            }
+        }
         if let Some(error) = self.scope.input.ranges().reads().first_failure() {
             if let Some(original) = error.adapter_failure() {
                 return original.clone();
@@ -379,16 +419,20 @@ impl FundedQueryInput {
         }
         let lease = planning.reserve(planning_storage)?;
         let payment = Arc::new(PlanningPayment {
+            requests: Mutex::new(PlanningRequests {
+                counts: [0; PlanningKind::COUNT],
+                values: Vec::with_capacity(PlanningKind::CAPACITY),
+            }),
             _original_c: self.fixture._payment._constructor.clone(),
             _lease: lease,
         });
         let original_payment = payment.clone();
         let prepare = || -> Result<CheckedQuery> {
             let held = &self.fixture._payment.held;
-            let root = held.root.to_str().ok_or_else(|| {
-                DataFusionError::Execution("original Delta root is not UTF-8".into())
-            })?;
-            let root = original_input::canonical_root_url(root).map_err(DataFusionError::from)?;
+            // Reuse the original constructor's genuine paid URL. Reparsing the
+            // held display path would add a second URL construction/history;
+            // it is not needed to bind the seed to its original root.
+            let root = self.fixture.snapshot.table_configuration().table_root();
             let seed = self
                 .fixture
                 .snapshot
@@ -399,7 +443,6 @@ impl FundedQueryInput {
             // Resolve the real paid seed's canonical encoding. Never join a decoded
             // leading-space path, reconstruct Add semantics, or reopen this URL.
             let expected = root
-                .get_url()
                 .join(seed)
                 .map_err(|error| DataFusionError::External(Box::new(error)))?;
             let key = Path::from_url_path(expected.path())
@@ -444,28 +487,16 @@ impl FundedQueryInput {
                 engine,
                 drains: Mutex::new(Vec::with_capacity(MAX_HANDOFFS)),
                 tokens: Mutex::new(Vec::with_capacity(slots)),
-                rebuilds: Mutex::new(Vec::with_capacity(MAX_HANDOFFS)),
                 opens: AtomicUsize::new(0),
                 closing: std::sync::atomic::AtomicBool::new(false),
                 first_error: std::sync::OnceLock::new(),
                 payment,
             });
-            let wrapper_control =
-                scope
-                    .planning
-                    .reserve(provider_control_bytes)
-                    .map_err(|error| {
-                        DataFusionError::External(Box::new(super::FixtureError::Funding(error)))
-                    })?;
+            scope.retain_planning_request(PlanningKind::Provider, provider_control_bytes)?;
             let provider: Arc<dyn TableProvider> = Arc::new(CheckedProvider {
                 inner: Arc::new(provider.with_read_context(scope.clone())),
                 scope: scope.clone(),
             });
-            scope
-                .rebuilds
-                .lock()
-                .map_err(|_| scope.error("planning registry poisoned"))?
-                .push(wrapper_control);
             let token_control = scope
                 .planning
                 .reserve(result_control_bytes)
@@ -503,18 +534,25 @@ impl fmt::Debug for MetadataActivity {
 }
 impl DeltaMetadataActivity for MetadataActivity {
     fn checkpoint(&self) -> Result<()> {
-        self.actual.check().map_err(|cause| {
-            DataFusionError::External(Box::new(MetadataFailure {
+        let lease = self
+            .scope
+            .reserve_header(std::mem::size_of::<MetadataFailure>())
+            .map_err(|error| DataFusionError::External(Box::new(error)))?;
+        match self.actual.check() {
+            Ok(()) => Ok(()),
+            Err(cause) => Err(DataFusionError::External(Box::new(MetadataFailure {
                 cause,
                 _scope: self.scope.clone(),
-            }))
-        })
+                _lease: lease,
+            }))),
+        }
     }
 }
 #[derive(Debug)]
 struct MetadataFailure {
     cause: prisena_plugin_sdk::local_table::query_reads::TableReadError,
     _scope: Arc<PlanningPayment>,
+    _lease: PlanningLease,
 }
 impl fmt::Display for MetadataFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -548,21 +586,24 @@ impl Scope {
                 .checked_add(term)
                 .ok_or_else(|| self.error("metadata planning sum overflow"))?;
         }
-        self.retain_planning_request(bytes)
+        self.retain_planning_request(PlanningKind::Scan, bytes)
     }
-    fn retain_planning_request(&self, bytes: usize) -> Result<()> {
+    fn retain_planning_request(&self, kind: PlanningKind, bytes: usize) -> Result<()> {
         let mut owners = self
-            .rebuilds
+            .payment
+            .requests
             .lock()
             .map_err(|_| self.error("planning registry poisoned"))?;
-        if owners.len() == MAX_HANDOFFS {
+        let count = owners.counts[kind as usize];
+        if count == kind.limit() {
             return Err(self.error("planning mechanism limit"));
         }
         let fee = self
             .planning
             .reserve(bytes)
             .map_err(|error| DataFusionError::External(Box::new(error)))?;
-        owners.push(fee);
+        owners.counts[kind as usize] = count + 1;
+        owners.values.push(fee);
         Ok(())
     }
 }
@@ -593,7 +634,8 @@ impl TableProvider for CheckedProvider {
             let bytes = std::alloc::Layout::array::<TableProviderFilterPushDown>(filters.len())
                 .map_err(|_| self.scope.error("filter decision Layout overflow"))?
                 .size();
-            self.scope.retain_planning_request(bytes)?;
+            self.scope
+                .retain_planning_request(PlanningKind::FilterDecisions, bytes)?;
         }
         Ok(vec![
             TableProviderFilterPushDown::Unsupported;
@@ -666,19 +708,22 @@ impl DeltaReadContext for Scope {
         self.checkpoint()?;
         let lease = self
             .planning
-            .reserve(std::mem::size_of::<MetadataActivity>())
+            .reserve(
+                std::mem::size_of::<MetadataActivity>().max(std::mem::size_of::<MetadataFailure>()),
+            )
             .map_err(|error| DataFusionError::External(Box::new(error)))?;
-        let actual = self
-            .input
-            .ranges()
-            .reads()
-            .register_activity()
-            .map_err(|error| DataFusionError::External(Box::new(error)))?;
-        Ok(Some(Box::new(MetadataActivity {
-            actual,
-            scope: self.payment.clone(),
-            _lease: lease,
-        })))
+        match self.input.ranges().reads().register_activity() {
+            Ok(actual) => Ok(Some(Box::new(MetadataActivity {
+                actual,
+                scope: self.payment.clone(),
+                _lease: lease,
+            }))),
+            Err(cause) => Err(DataFusionError::External(Box::new(MetadataFailure {
+                cause,
+                _scope: self.payment.clone(),
+                _lease: lease,
+            }))),
+        }
     }
     fn before_plan_rebuild(
         &self,
@@ -701,19 +746,7 @@ impl DeltaReadContext for Scope {
                 })
             })
             .map_err(|error| DataFusionError::External(Box::new(error)))?;
-        let mut rebuilds = self
-            .rebuilds
-            .lock()
-            .map_err(|_| self.error("physical rebuild registry poisoned"))?;
-        if rebuilds.len() == MAX_HANDOFFS {
-            return Err(self.error("physical rebuild mechanism limit"));
-        }
-        let fee = self
-            .planning
-            .reserve(bytes)
-            .map_err(|error| DataFusionError::External(Box::new(error)))?;
-        rebuilds.push(fee);
-        Ok(())
+        self.retain_planning_request(PlanningKind::Rebuild, bytes)
     }
     fn validate_execution(&self, actual: &TaskContext) -> Result<()> {
         self.checkpoint()?;
@@ -758,6 +791,22 @@ impl DeltaReadContext for Scope {
             .self_weak
             .upgrade()
             .ok_or_else(|| self.error("original Delta scope has ended"))?;
+        let metric_set = self
+            .input
+            .layout
+            .native_metadata_datafusion_components()
+            .map_err(|cause| DataFusionError::External(Box::new(cause)))?[4];
+        let controls = native_layout::arc_bytes::<CheckedFileSource>()
+            .and_then(|bytes| {
+                native_layout::arc_bytes::<RefusedSource>().and_then(|refusal| {
+                    bytes
+                        .checked_add(refusal)
+                        .and_then(|n| n.checked_add(metric_set))
+                        .ok_or(native_layout::NativeLayoutError::Arithmetic)
+                })
+            })
+            .map_err(|cause| DataFusionError::External(Box::new(cause)))?;
+        self.retain_planning_request(PlanningKind::FileSource, controls)?;
         Ok(DeltaFileSource::FileSource(CheckedFileSource::new(
             scope,
             request.table_schema.clone(),
@@ -888,7 +937,23 @@ impl FileSource for CheckedFileSource {
                     .map_err(|error| DataFusionError::External(Box::new(error)))?,
             )
             .map_err(|error| DataFusionError::External(Box::new(error)))?;
-        Ok(Arc::new(Opener { source, _fee: fee }))
+        // Each real opener may own one terminal native file error. This is a
+        // per-opener payment before helper/SDK/decode work, independent of the
+        // old single-source range bridge fee. It covers no raw copy/scratch.
+        let error_fee = self
+            .scope
+            .planning
+            .reserve(FileErrorPayment::bytes()?)
+            .map_err(|error| DataFusionError::External(Box::new(error)))?;
+        let errors = Arc::new(FileErrorPayment {
+            _original_c: self.scope.payment._original_c.clone(),
+            _lease: error_fee,
+        });
+        Ok(Arc::new(Opener {
+            source,
+            errors,
+            _fee: fee,
+        }))
     }
     fn table_schema(&self) -> &TableSchema {
         &self.schema
@@ -964,7 +1029,68 @@ impl FileSource for RefusedSource {
 }
 struct Opener {
     source: Arc<CheckedFileSource>,
+    errors: Arc<FileErrorPayment>,
     _fee: PlanningLease,
+}
+struct FileErrorPayment {
+    _original_c: Arc<super::ConstructorValuePayment>,
+    _lease: PlanningLease,
+}
+impl FileErrorPayment {
+    fn bytes() -> Result<usize> {
+        let source = super::range_reader::range_scope_control_parts()
+            .map_err(|cause| DataFusionError::External(Box::new(cause)))?;
+        // PhysicalError/FooterError are fixed enums; only Interrupted carries
+        // its already-paid cause. The outer native callback can additionally
+        // own JobFailure+canceled Strings, PhysicalError and RangeError Boxes.
+        // The SDK retains/quotes its own typed source/working failures.
+        [
+            native_layout::arc_bytes::<Self>()
+                .map_err(|cause| DataFusionError::External(Box::new(cause)))?,
+            std::mem::size_of::<FileFailure>(),
+            source.job_error_box,
+            source.canceled_strings,
+            source.physical_error_box,
+            source.engine_error_box,
+            std::mem::size_of::<prisena_plugin_sdk::query_funding::FundingError>(),
+        ]
+        .into_iter()
+        .try_fold(0usize, |n, term| {
+            n.checked_add(term).ok_or_else(|| {
+                DataFusionError::Execution("native file error storage overflow".into())
+            })
+        })
+    }
+    fn retain(self: &Arc<Self>, cause: DataFusionError) -> DataFusionError {
+        // Preserve every exact Shared identity. This does not classify it as
+        // cooperative; only the SDK's original registered stop can do that.
+        if matches!(cause, DataFusionError::Shared(_)) {
+            return cause;
+        }
+        DataFusionError::External(Box::new(FileFailure {
+            cause,
+            _payment: self.clone(),
+        }))
+    }
+}
+struct FileFailure {
+    cause: DataFusionError,
+    _payment: Arc<FileErrorPayment>,
+}
+impl fmt::Debug for FileFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&self.cause, f)
+    }
+}
+impl fmt::Display for FileFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.cause, f)
+    }
+}
+impl std::error::Error for FileFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.cause)
+    }
 }
 impl FileOpener for Opener {
     fn open(&self, file: PartitionedFile) -> Result<FileOpenFuture> {
@@ -993,9 +1119,18 @@ impl FileOpener for Opener {
             _ => return Err(scope.error("unexpected compact file identity type")),
         };
         let _ = id;
+        type OpenStream = futures::stream::BoxStream<
+            'static,
+            Result<deltalake_core::arrow::record_batch::RecordBatch>,
+        >;
+        scope.retain_planning_request(
+            PlanningKind::OpenFuture,
+            std::mem::size_of::<std::future::Ready<Result<OpenStream>>>(),
+        )?;
         let factory = FileFactory {
             source: self.source.clone(),
             partition: file.partition_values,
+            errors: self.errors.clone(),
         };
         let output = self.source.schema.table_schema().clone();
         // Still an explicit finite mechanism amount. The complete W source
@@ -1013,13 +1148,14 @@ impl FileOpener for Opener {
             .actual
             .upgrade()
             .ok_or_else(|| scope.error("original execution Task ended"))?;
-        let stream = batches.execute(actual);
-        Ok(Box::pin(async move { Ok(stream as _) }))
+        let stream: OpenStream = batches.execute(actual);
+        Ok(Box::pin(std::future::ready(Ok(stream))))
     }
 }
 struct FileFactory {
     source: Arc<CheckedFileSource>,
     partition: Vec<ScalarValue>,
+    errors: Arc<FileErrorPayment>,
 }
 impl FileFactory {
     fn batches(
@@ -1087,6 +1223,7 @@ impl FileFactory {
             source: self.source.clone(),
             id: id.clone(),
             stopped: false,
+            errors: self.errors.clone(),
             _controls: controls,
         }))
     }
@@ -1096,6 +1233,7 @@ struct FileRows {
     source: Arc<CheckedFileSource>,
     id: String,
     stopped: bool,
+    errors: Arc<FileErrorPayment>,
     // The actual iterator/payload fields drop before this original W receipt.
     _controls: WorkingLease,
 }
@@ -1133,7 +1271,7 @@ impl Iterator for FileRows {
         if result.is_err() {
             self.stopped = true;
         }
-        Some(result)
+        Some(result.map_err(|cause| self.errors.retain(cause)))
     }
 }
 
@@ -1143,6 +1281,72 @@ fn factory_callback(
 + Send
 + Sync {
     move |requested, checkpoint, working, actual| {
-        factory.batches(requested, checkpoint, working, actual)
+        factory
+            .batches(requested, checkpoint, working, actual)
+            .map_err(|cause| factory.errors.retain(cause))
+    }
+}
+
+#[cfg(test)]
+mod value_payment_tests {
+    use super::*;
+    #[test]
+    fn metadata_debits_survive_source_holder_until_result_tokens_last_drop() {
+        // Owner mechanics only: caller-paid empty schema and a normal test
+        // Task do not stand in for admitted native C/P/W or a Host identity.
+        let schema = Arc::new(deltalake_core::arrow::datatypes::Schema::empty());
+        let task = TaskContext::default();
+        let metadata_bytes = 4096;
+        let constructor_bytes =
+            native_layout::arc_bytes::<super::super::ConstructorValuePayment>().unwrap();
+        let native_bytes = native_layout::arc_bytes::<PlanningPayment>().unwrap()
+            + std::alloc::Layout::array::<PlanningLease>(PlanningKind::CAPACITY)
+                .unwrap()
+                .size()
+            + 64; // selected Rust1.98.1 macOS std Mutex OnceBox
+        let token_bytes = native_layout::arc_bytes::<SchemaResultOwner>().unwrap();
+        let planning = QueryPlanningOwner::admit(
+            &task,
+            QueryPlanningOwner::control_bytes().unwrap()
+                + constructor_bytes
+                + native_bytes
+                + token_bytes
+                + metadata_bytes,
+        )
+        .unwrap();
+        let constructor = planning.reserve(constructor_bytes).unwrap();
+        let constructor = Arc::new(super::super::ConstructorValuePayment {
+            _constructor: constructor,
+            planning: planning.clone(),
+        });
+        let native = planning.reserve(native_bytes).unwrap();
+        let payment = Arc::new(PlanningPayment {
+            requests: Mutex::new(PlanningRequests {
+                counts: [0; PlanningKind::COUNT],
+                values: Vec::with_capacity(PlanningKind::CAPACITY),
+            }),
+            _original_c: constructor,
+            _lease: native,
+        });
+        let metadata = planning.reserve(metadata_bytes).unwrap();
+        payment.requests.lock().unwrap().values.push(metadata);
+        let control = planning.reserve(token_bytes).unwrap();
+        let result = Arc::new(SchemaResultOwner {
+            _schema: schema,
+            _payment: payment.clone(),
+            _control: control,
+        });
+        let alias = result.clone();
+        assert!(planning.reserve(metadata_bytes).is_err());
+        // This local represents the source's hold. No source object is in the
+        // token; only the immutable schema and original debits remain.
+        drop(payment);
+        assert!(planning.reserve(metadata_bytes).is_err());
+        drop(result);
+        assert!(planning.reserve(metadata_bytes).is_err());
+        drop(alias);
+        drop(planning.reserve(metadata_bytes).unwrap());
+        drop(planning);
+        assert_eq!(task.memory_pool().reserved(), 0);
     }
 }
