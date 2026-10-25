@@ -227,16 +227,12 @@ fn actual_funded_fn4_reader_and_registered_count_decode_held_physical_rows_and_f
             Some("icebergReadyReadComplete")
         );
         assert!(reached.load(Ordering::Acquire));
-        {
-        let observation = account.lock().unwrap();
-        let (original, worker_job) = observation.as_ref().unwrap();
-        assert_eq!(original.reserved(), 0);
-        assert!(
-            !original.belongs_to(worker_job),
-            "the original Job account retired"
+        let usage = account.lock().unwrap().as_ref().unwrap().usage();
+        assert_eq!(
+            (usage.reserved, usage.registrations, usage.fault),
+            (0, 0, false)
         );
-    }
-    let lease = probe.take_lease().unwrap();
+        let lease = probe.take_lease().unwrap();
         let (sent, received) = std::sync::mpsc::sync_channel(1);
         probe.after_next_release(move || sent.send(()).unwrap());
         hosted
@@ -336,11 +332,15 @@ fn ordinary_query_real_job_witness_binds_current_file_session_and_rejects_missin
         Some("icebergOrdinaryBindingComplete")
     );
     assert!(reached.load(Ordering::Acquire));
-    let usage = account.lock().unwrap().as_ref().unwrap().usage();
-    assert_eq!(
-        (usage.reserved, usage.registrations, usage.fault),
-        (0, 0, false)
-    );
+    {
+        let observation = account.lock().unwrap();
+        let (original, worker_job) = observation.as_ref().unwrap();
+        assert_eq!(original.reserved(), 0);
+        assert!(
+            !original.belongs_to(worker_job),
+            "the original Job account retired"
+        );
+    }
     let lease = probe.take_lease().unwrap();
     let (sent, received) = std::sync::mpsc::sync_channel(1);
     probe.after_next_release(move || sent.send(()).unwrap());
