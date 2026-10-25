@@ -32,6 +32,16 @@ impl RequiredInterruption {
         }
     }
 }
+fn original_required_error(error: &FixtureError) -> &TableReadError {
+    let mut source: Option<&(dyn std::error::Error + 'static)> = Some(error);
+    loop {
+        let current = source.expect("original typed TableReadError required");
+        if let Some(original) = current.downcast_ref::<TableReadError>() {
+            return original;
+        }
+        source = current.source();
+    }
+}
 // External synchronization belongs to the ordinary Host harness, like probe.
 #[derive(Default)]
 struct RequiredPrefixSignal {
@@ -153,9 +163,11 @@ impl DefaultFormatAdapter for RequiredPrefixAdapter {
             .unwrap()
             .take()
             .expect("one actual constructor callback");
-        let (quoted, getter) = trace::capture(|| held.constructor_candidate_c());
-        let quoted = quoted.unwrap();
-        assert_eq!(getter.count, 0);
+        let quoted = trace::capture_inspect(
+            || held.constructor_candidate_c(),
+            |_, getter, _| assert_eq!(getter.count, 0),
+        )
+        .unwrap();
         assert_eq!(
             quoted.required_error_box,
             std::alloc::Layout::new::<TableReadError>().size()
@@ -180,18 +192,55 @@ impl DefaultFormatAdapter for RequiredPrefixAdapter {
             mode: self.mode,
             signal: self.signal.clone(),
         });
-        let ((result, requests), domains) = trace::capture_constructor(|| {
-            trace::capture(|| {
-                held.reconciled_no_stats_with_constructor_observer(
-                    &actual,
-                    p.clone(),
-                    context.clone(),
-                    &job,
-                    source_headroom,
-                    observer.clone(),
+        let result = trace::capture_constructor_inspect(
+            || {
+                trace::capture_inspect(
+                    || {
+                        held.reconciled_no_stats_with_constructor_observer(
+                            &actual,
+                            p.clone(),
+                            context.clone(),
+                            &job,
+                            source_headroom,
+                            observer.clone(),
+                        )
+                    },
+                    |result, requests, request_domains| {
+                        let error = result
+                            .as_ref()
+                            .err()
+                            .expect("real interrupted Required check must refuse");
+                        let original = original_required_error(error);
+                        let address = original as *const TableReadError as usize;
+                        let layout = std::alloc::Layout::new::<TableReadError>();
+                        assert!(
+                            requests.requests[..requests.count]
+                                .iter()
+                                .enumerate()
+                                .any(|(i, r)| r.address == address
+                                    && r.size == layout.size()
+                                    && r.align == layout.align()
+                                    && request_domains[i] == 0),
+                            "same outer typed Box must be one original C-domain request"
+                        );
+                    },
                 )
-            })
-        });
+            },
+            |_, domains| {
+                let layout = std::alloc::Layout::new::<TableReadError>();
+                assert!(domains.sdk_original_p.requests > 0);
+                assert!(domains.constructor.matching(layout) > 0);
+                eprintln!(
+                    "direct C Required prefix={:?} sdkEntry={} outerBox={:?} Crequests={} SDKrequests={} q={} totalComparedToQ=false",
+                    self.mode,
+                    self.mode.sdk_entry(),
+                    layout,
+                    domains.constructor.requests,
+                    domains.sdk_original_p.requests,
+                    quoted.constructor_bytes
+                );
+            },
+        );
         let error = match result {
             Err(error) => error,
             Ok(_) => panic!("real interrupted Required check must refuse"),
@@ -209,37 +258,9 @@ impl DefaultFormatAdapter for RequiredPrefixAdapter {
             panic!("same original C must cover the owning Required error");
         };
         let payment = Arc::downgrade(payment);
-        let mut source: Option<&(dyn std::error::Error + 'static)> = Some(&error);
-        let original = loop {
-            let current = source.expect("original typed TableReadError required");
-            if let Some(original) = current.downcast_ref::<TableReadError>() {
-                break original;
-            }
-            source = current.source();
-        };
+        let original = original_required_error(&error);
         assert_eq!(original.adapter_failure().unwrap().code, self.mode.code());
         let address = original as *const TableReadError as usize;
-        let layout = std::alloc::Layout::new::<TableReadError>();
-        assert!(
-            requests.requests[..requests.count]
-                .iter()
-                .any(|r| r.address == address
-                    && r.size == layout.size()
-                    && r.align == layout.align()
-                    && r.constructor_domain == 0),
-            "same outer typed Box must be one original C-domain request"
-        );
-        assert!(domains.sdk_original_p.requests > 0);
-        assert!(domains.constructor.matching(layout) > 0);
-        eprintln!(
-            "direct C Required prefix={:?} sdkEntry={} outerBox={:?} Crequests={} SDKrequests={} q={} totalComparedToQ=false",
-            self.mode,
-            self.mode.sdk_entry(),
-            layout,
-            domains.constructor.requests,
-            domains.sdk_original_p.requests,
-            quoted.constructor_bytes
-        );
         let alias_lease = p.reserve(alias_bytes).unwrap();
         let first = Arc::new(error);
         let last = first.clone();

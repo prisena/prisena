@@ -180,12 +180,16 @@ impl DefaultFormatAdapter for ConstructorQuoteAdapter {
             observed.task = Some(Arc::downgrade(actual.task_context));
             observed.pool = Some(Arc::downgrade(actual.task_context.memory_pool()));
         }
-        let (quoted, quote_trace) = trace::capture(|| self.held.constructor_candidate_c());
-        let quoted = quoted.unwrap();
-        assert_eq!(
-            quote_trace.count, 0,
-            "original borrowed dimensions + warm pure Layout getter"
-        );
+        let quoted = trace::capture_inspect(
+            || self.held.constructor_candidate_c(),
+            |_, log, _| {
+                assert_eq!(
+                    log.count, 0,
+                    "original borrowed dimensions + warm pure Layout getter"
+                )
+            },
+        )
+        .unwrap();
         assert!(quoted.constructor_bytes > quoted.native_controls + quoted.required_error_box);
         self.quoted
             .store(quoted.constructor_bytes, Ordering::Release);
@@ -214,15 +218,23 @@ impl DefaultFormatAdapter for ConstructorQuoteAdapter {
         let p = QueryPlanningOwner::admit(actual.task_context, total_p).unwrap();
         let mut observation_setup = None;
         if self.one_less {
-            let (result, refused) = trace::capture(|| {
-                self.held.reconciled_no_stats_with_constructor_candidate(
-                    &actual,
-                    p.clone(),
-                    context,
-                    &job,
-                    source_headroom,
-                )
-            });
+            let result = trace::capture_inspect(
+                || {
+                    self.held.reconciled_no_stats_with_constructor_candidate(
+                        &actual,
+                        p.clone(),
+                        context,
+                        &job,
+                        source_headroom,
+                    )
+                },
+                |_, refused, _| {
+                    assert_eq!(
+                        refused.count, 0,
+                        "q-1 must refuse before original typed/URL/core/Arrow copies"
+                    );
+                },
+            );
             assert!(matches!(
                 result,
                 Err(
@@ -231,21 +243,17 @@ impl DefaultFormatAdapter for ConstructorQuoteAdapter {
                     )
                 )
             ));
-            assert_eq!(
-                refused.count, 0,
-                "q-1 must refuse before original typed/URL/core/Arrow copies"
-            );
         } else {
-            let (result, families, owner_requests) =
-                if let ConstructorTraceMode::SourceSeparated {
-                    expected_fixed_arrow_requests,
-                } = self.trace_mode
-                {
-                    let lease = p.reserve(observer_bytes).unwrap();
-                    let observer = Arc::new(SourceConstructorObserver);
-                    let witness = self.held.constructor_source_layout_witness().unwrap();
-                    verify_partition_set_backend(&p, &witness);
-                    let (result, recorded) = trace::capture_constructor(|| {
+            let result = if let ConstructorTraceMode::SourceSeparated {
+                expected_fixed_arrow_requests,
+            } = self.trace_mode
+            {
+                let lease = p.reserve(observer_bytes).unwrap();
+                let observer = Arc::new(SourceConstructorObserver);
+                let witness = self.held.constructor_source_layout_witness().unwrap();
+                verify_partition_set_backend(&p, &witness);
+                let result = trace::capture_constructor_inspect(
+                    || {
                         self.held.reconciled_no_stats_with_constructor_observer(
                             &actual,
                             p.clone(),
@@ -254,36 +262,56 @@ impl DefaultFormatAdapter for ConstructorQuoteAdapter {
                             source_headroom,
                             observer.clone(),
                         )
-                    });
-                    verify_constructor_source_domains(
-                        &recorded,
-                        &witness,
-                        expected_fixed_arrow_requests,
-                    );
-                    observation_setup = Some(PaidConstructorObserver {
-                        _observer: observer,
-                        _lease: lease,
-                    });
-                    (result, recorded.constructor, None)
-                } else {
-                    let run = || {
-                        self.held.reconciled_no_stats_with_constructor_candidate(
-                            &actual,
-                            p.clone(),
-                            context,
-                            &job,
-                            source_headroom,
+                    },
+                    |_, recorded| {
+                        verify_constructor_source_domains(
+                            recorded,
+                            &witness,
+                            expected_fixed_arrow_requests,
                         )
-                    };
-                    if self.trace_seed_owners {
-                        let ((result, requests), families) =
-                            trace::capture_families(|| trace::capture(run));
-                        (result, families, Some(requests))
-                    } else {
-                        let (result, families) = trace::capture_families(run);
-                        (result, families, None)
-                    }
+                    },
+                );
+                observation_setup = Some(PaidConstructorObserver {
+                    _observer: observer,
+                    _lease: lease,
+                });
+                result
+            } else {
+                let run = || {
+                    self.held.reconciled_no_stats_with_constructor_candidate(
+                        &actual,
+                        p.clone(),
+                        context,
+                        &job,
+                        source_headroom,
+                    )
                 };
+                if self.trace_seed_owners {
+                    trace::capture_families_inspect(
+                        || {
+                            trace::capture_inspect(run, |result, requests, _| {
+                                verify_genuine_nested_array_owners(
+                                    result.as_ref().unwrap(),
+                                    requests,
+                                );
+                            })
+                        },
+                        |_, families| {
+                            observe_genuine_constructor_layout_families(
+                                families,
+                                quoted.constructor_bytes,
+                            )
+                        },
+                    )
+                } else {
+                    trace::capture_families_inspect(run, |_, families| {
+                        observe_genuine_constructor_layout_families(
+                            families,
+                            quoted.constructor_bytes,
+                        )
+                    })
+                }
+            };
             let fixture = result.unwrap();
             if let Some(expected) = &self.expected_seed_path {
                 assert_eq!(
@@ -291,33 +319,6 @@ impl DefaultFormatAdapter for ConstructorQuoteAdapter {
                     Some(expected.as_str()),
                     "real canonical seed re-encodes the once-decoded original Add path exactly once"
                 );
-            }
-            if self.trace_mode == ConstructorTraceMode::WholeEntry {
-                observe_genuine_constructor_layout_families(&families, quoted.constructor_bytes);
-            }
-            if let Some(requests) = owner_requests {
-                let owners = fixture
-                    .constructor_nested_array_reference_witness()
-                    .expect("same genuine held Snapshot has two nested seed StructArrays");
-                assert_ne!(owners[0].0, owners[1].0, "distinct live Vec owners");
-                assert!(
-                    fixture.payment_weak().upgrade().is_some(),
-                    "original C is live throughout the borrowed pointer witness"
-                );
-                for (address, children) in owners {
-                    assert_eq!(children, 5);
-                    let layout =
-                        std::alloc::Layout::array::<datafusion::arrow::array::ArrayRef>(children)
-                            .unwrap();
-                    assert!(
-                        requests.requests[..requests.count]
-                            .iter()
-                            .any(|request| request.address == address
-                                && request.size == layout.size()
-                                && request.align == layout.align()),
-                        "the live nested columns Vec must match its own current constructor request"
-                    );
-                }
             }
             assert_eq!(fixture.reserve_calls(), 1);
             fixture.final_required().unwrap();
@@ -349,6 +350,33 @@ impl DefaultFormatAdapter for ConstructorQuoteAdapter {
         ))
     }
 }
+fn verify_genuine_nested_array_owners(
+    fixture: &prisena_plugin_delta::logical_component_fixture::HeldFixtureProvider,
+    requests: &trace::Trace,
+) {
+    let owners = fixture
+        .constructor_nested_array_reference_witness()
+        .expect("same genuine held Snapshot has two nested seed StructArrays");
+    assert_ne!(owners[0].0, owners[1].0, "distinct live Vec owners");
+    assert!(
+        fixture.payment_weak().upgrade().is_some(),
+        "original C is live throughout the borrowed pointer witness"
+    );
+    for (address, children) in owners {
+        assert_eq!(children, 5);
+        let layout =
+            std::alloc::Layout::array::<datafusion::arrow::array::ArrayRef>(children).unwrap();
+        assert!(
+            requests.requests[..requests.count]
+                .iter()
+                .any(|request| request.address == address
+                    && request.size == layout.size()
+                    && request.align == layout.align()),
+            "the live nested columns Vec must match its own current constructor request"
+        );
+    }
+}
+
 #[test]
 fn direct_constructor_candidate_q_and_q_minus_one_use_original_actual_job() {
     const CHILD: &str = "PRISENA_DIRECT_C_CANDIDATE_CHILD";
@@ -606,12 +634,16 @@ impl DefaultFormatAdapter for ConstructorRecipeErrorAdapter {
             observed.task = Some(Arc::downgrade(actual.task_context));
             observed.pool = Some(Arc::downgrade(actual.task_context.memory_pool()));
         }
-        let (quoted, quote_trace) = trace::capture(|| self.held.constructor_candidate_c());
-        let quoted = quoted.unwrap();
-        assert_eq!(
-            quote_trace.count, 0,
-            "quote uses original borrowed values and warm pure Layouts"
-        );
+        let quoted = trace::capture_inspect(
+            || self.held.constructor_candidate_c(),
+            |_, log, _| {
+                assert_eq!(
+                    log.count, 0,
+                    "quote uses original borrowed values and warm pure Layouts"
+                )
+            },
+        )
+        .unwrap();
         assert_eq!(
             quoted.kernel_recipe_error_string,
             "ascending_commit_files contains non-commit file".len()
@@ -629,24 +661,53 @@ impl DefaultFormatAdapter for ConstructorRecipeErrorAdapter {
             .checked_sub(usize::from(one_less))
             .unwrap();
         let p = QueryPlanningOwner::admit(actual.task_context, total_p).unwrap();
-        let (result, allocations) = trace::capture(|| {
-            self.held.reconciled_no_stats_with_constructor_candidate(
-                &actual,
-                p.clone(),
-                context,
-                &job,
-                source_headroom,
-            )
-        });
+        let result = trace::capture_inspect(
+            || {
+                self.held.reconciled_no_stats_with_constructor_candidate(
+                    &actual,
+                    p.clone(),
+                    context,
+                    &job,
+                    source_headroom,
+                )
+            },
+            |result, allocations, _| {
+                if one_less {
+                    assert_eq!(
+                        allocations.count, 0,
+                        "nested-root q-1 refuses before payment/control/URL or owning error allocations"
+                    );
+                } else {
+                    let witness = result
+                        .as_ref()
+                        .err()
+                        .expect("same original recipe error")
+                        .constructor_recipe_error_witness()
+                        .expect("same Paid first kernel Generic cause");
+                    assert!(
+                        allocations.requests[..allocations.count]
+                            .iter()
+                            .any(|r| r.address == witness.error_box_address
+                                && r.size == witness.error_box_layout.size()
+                                && r.align == witness.error_box_layout.align()),
+                        "actual kernel Box request must match the prepaid typed Layout and original cause address"
+                    );
+                    assert!(
+                        allocations.requests[..allocations.count]
+                            .iter()
+                            .any(|r| r.address == witness.string_address
+                                && r.size == witness.string_bytes
+                                && r.align == 1),
+                        "actual first-error String request must match its fixed prepaid extent"
+                    );
+                }
+            },
+        );
         if one_less {
             assert!(matches!(
                 result,
                 Err(FixtureError::Funding(FundingError::Capacity))
             ));
-            assert_eq!(
-                allocations.count, 0,
-                "nested-root q-1 refuses before payment/control/URL or owning error allocations"
-            );
             drop(p);
             self.completed.store(true, Ordering::Release);
             return Err(AdapterFailure::new(
@@ -668,22 +729,6 @@ impl DefaultFormatAdapter for ConstructorRecipeErrorAdapter {
             quoted.kernel_recipe_error_box
         );
         assert_eq!(witness.string_bytes, quoted.kernel_recipe_error_string);
-        assert!(
-            allocations.requests[..allocations.count]
-                .iter()
-                .any(|r| r.address == witness.error_box_address
-                    && r.size == witness.error_box_layout.size()
-                    && r.align == witness.error_box_layout.align()),
-            "actual kernel Box request must match the prepaid typed Layout and original cause address"
-        );
-        assert!(
-            allocations.requests[..allocations.count]
-                .iter()
-                .any(|r| r.address == witness.string_address
-                    && r.size == witness.string_bytes
-                    && r.align == 1),
-            "actual first-error String request must match its fixed prepaid extent"
-        );
         *self.observed.payment.lock().unwrap() = Some(witness.payment.clone());
         assert!(witness.payment.upgrade().is_some());
         // Same selected std ArcInner witness as the existing snapshot alias
@@ -1034,24 +1079,31 @@ fn verify_partition_set_backend(
         + NAME.len();
     let setup = planning.reserve(bytes).unwrap();
     let name = NAME.to_owned();
-    let (membership, first) =
-        trace::capture(|| [name.as_str()].into_iter().collect::<HashSet<&str>>());
-    assert_eq!(first.count, 1);
-    assert_eq!(
-        first.matching(witness.partition_sets[0]),
-        1,
-        "selected std/hashbrown borrowed-str set Layout"
+    let membership = trace::capture_inspect(
+        || [name.as_str()].into_iter().collect::<HashSet<&str>>(),
+        |_, first, _| {
+            assert_eq!(first.count, 1);
+            assert_eq!(
+                first.matching(witness.partition_sets[0]),
+                1,
+                "selected std/hashbrown borrowed-str set Layout"
+            );
+        },
     );
-    let (validation, second) = trace::capture(|| {
-        let mut seen = HashSet::<&String>::new();
-        seen.insert(&name);
-        seen
-    });
-    assert_eq!(second.count, 1);
-    assert_eq!(
-        second.matching(witness.partition_sets[1]),
-        1,
-        "distinct selected borrowed-String validation set Layout"
+    let validation = trace::capture_inspect(
+        || {
+            let mut seen = HashSet::<&String>::new();
+            seen.insert(&name);
+            seen
+        },
+        |_, second, _| {
+            assert_eq!(second.count, 1);
+            assert_eq!(
+                second.matching(witness.partition_sets[1]),
+                1,
+                "distinct selected borrowed-String validation set Layout"
+            );
+        },
     );
     drop(membership);
     drop(validation);
