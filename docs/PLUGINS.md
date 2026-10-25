@@ -871,6 +871,20 @@ scope. Final review/publication are tracked in [#724](https://github.com/prisena
 Original P/W and last-alias ownership are unchanged
 (ADR-0209/0211); these component results supply no total provider budget or rows.
 
+The additive `funded_task_table_blocking_batch_source` passes its four-argument
+factory `(batch_size, checkpoint, original_W, &actual_TaskContext_Arc)` only
+inside the actual funded blocking execution. Its pure
+`funded_task_source_declaration_bytes<F>()` uses that concrete factory's Layout.
+The one producer keeps the actual Arc while queued/running and drops it before
+its working owner and source registrations. Driver controls use the actual
+`SourceProducer` Layout, including this hold; no fixed extra scratch amount is
+substituted. Existing Fn3/legacy factories keep their interfaces. Native code
+may bind a Weak exact-task identity per execution, but must still validate
+Session/Job/source compatibility; neither task nor old scope enters a retained
+Session. New tests cover exact P/W and one-less refusal, real Arc forwarding and
+queued cleanup; this changed source still needs actual compiled/allocator and
+both selected Tokio artifact qualification before native adoption.
+
 Funding validates only Weak runtime/pool/exact immutable-options identity.
 Different Session IDs sharing those resources are not distinguished; the
 separate official Delta Session/execution contract remains required. There is
