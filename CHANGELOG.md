@@ -5,15 +5,20 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Preserve bounded native sandbox tokens containing spaces or Unicode path
+  bytes. The private validator keeps its nonempty/2,048-byte/NUL limits and
+  passes the issued token unchanged to native consumption; source/output
+  classes, descriptor binding and read-only containment remain unchanged.
+
 - Prepare genuine Delta constructor inputs from the immutable held replay:
   independent log/schema byte limits, explicit file-URL geometry, official
   borrowed visitors and exact missing/null/empty Add tags. Preserve real unit-
   fixture/native-token failures and their narrow repairs; repaired units and
   genuine Host/fresh-child checks pass. Add real leaf-admitted missing-metadata
   and case-collision guard controls; all ten application gates pass on final
-  source, with intentional/disk-stop attempts retained separately. Existing Host
-  source-authority/token validation still rejects
-  space/Unicode; pure URL tests do not widen native admission. Fixed-cache
+  source, with intentional/disk-stop attempts retained separately. At that
+  prerequisite's tested source, Host token validation rejected space/Unicode;
+  its pure URL tests did not claim native admission. Fixed-cache
   cold/warm observations provide no complete C. Production stays None/metadata-
   only; [proof](docs/research/delta-constructor-inputs-proof-20261025.md).
 

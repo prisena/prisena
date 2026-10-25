@@ -489,7 +489,7 @@ mod tests {
         let prepared = source
             .prepare_local_grant_with_issuer(|path| {
                 assert_eq!(path, canonical);
-                Ok("dummy-read-capability".into())
+                Ok("dummy read 列 %2F#?".into())
             })
             .unwrap()
             .unwrap();
@@ -503,7 +503,7 @@ mod tests {
         };
         assert_eq!(
             local.sandbox_extension.as_deref(),
-            Some("dummy-read-capability")
+            Some("dummy read 列 %2F#?")
         );
         assert_eq!(
             local.descriptor_ticket.as_deref(),
@@ -587,7 +587,7 @@ mod tests {
         assert!(!format!("{failure:?}").contains("platform-error-secret-sentinel"));
         assert!(
             source
-                .prepare_local_grant_with_issuer(|_| Ok("has space".into()))
+                .prepare_local_grant_with_issuer(|_| Ok("embedded\0nul".into()))
                 .is_err()
         );
     }

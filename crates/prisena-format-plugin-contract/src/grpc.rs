@@ -100,12 +100,13 @@ pub fn valid_descriptor_ticket(value: &str) -> bool {
 /// The longest native sandbox token a source or output grant carries.
 pub const MAX_SANDBOX_EXTENSION_BYTES: usize = 2_048;
 
-/// A sandbox extension token as the Host issued it: printable ASCII with no
-/// space, within [`MAX_SANDBOX_EXTENSION_BYTES`]. Its content is opaque.
+/// An opaque UTF-8 sandbox token, preserved exactly as the Host issued it.
+/// Nonempty, NUL-free and within [`MAX_SANDBOX_EXTENSION_BYTES`] in bytes;
+/// whitespace and non-ASCII characters are not token delimiters.
 pub fn valid_sandbox_extension(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= MAX_SANDBOX_EXTENSION_BYTES
-        && value.bytes().all(|byte| byte.is_ascii_graphic())
+        && !value.as_bytes().contains(&0)
 }
 
 pub fn valid_sha256_hex(value: &str) -> bool {
@@ -305,7 +306,9 @@ mod tests {
                     canonical_path: b"/native-only-path-sentinel".to_vec(),
                     canonical_metadata_path: Vec::new(),
                     descriptor_ticket: Some("a".repeat(32)),
-                    sandbox_extension: Some("dummy-source-token-sentinel".into()),
+                    sandbox_extension: Some(
+                        "dummy-source-token-sentinel /tmp/a b/列%2F#?\n".into(),
+                    ),
                 },
             )),
         };
@@ -315,12 +318,43 @@ mod tests {
         };
         assert_eq!(
             local.sandbox_extension.as_deref(),
-            Some("dummy-source-token-sentinel")
+            Some("dummy-source-token-sentinel /tmp/a b/列%2F#?\n")
         );
         let debug = format!("{source:?}");
         assert!(debug.contains("LocalSourceAuthority([REDACTED])"));
         assert!(!debug.contains("dummy-source-token-sentinel"));
         assert!(!debug.contains("native-only-path-sentinel"));
+    }
+
+    #[test]
+    fn sandbox_extension_shape_matches_bounded_c_string_transport() {
+        for token in [
+            "opaque-token",
+            "opaque token 列 %2F#?",
+            "opaque\ttoken\n列\u{1f}\u{7f}",
+        ] {
+            assert!(valid_sandbox_extension(token));
+            assert_eq!(
+                std::ffi::CString::new(token).unwrap().as_bytes(),
+                token.as_bytes()
+            );
+        }
+        assert!(valid_sandbox_extension(
+            &"x".repeat(MAX_SANDBOX_EXTENSION_BYTES)
+        ));
+        // Count UTF-8 bytes, not Unicode scalar values.
+        assert!(valid_sandbox_extension(
+            &"é".repeat(MAX_SANDBOX_EXTENSION_BYTES / 2)
+        ));
+        assert!(!valid_sandbox_extension(
+            &("é".repeat(MAX_SANDBOX_EXTENSION_BYTES / 2) + "x")
+        ));
+        for token in ["", "\0", "opaque\0tail"] {
+            assert!(!valid_sandbox_extension(token));
+        }
+        assert!(!valid_sandbox_extension(
+            &"x".repeat(MAX_SANDBOX_EXTENSION_BYTES + 1)
+        ));
     }
 
     fn context() -> wire::CallContext {

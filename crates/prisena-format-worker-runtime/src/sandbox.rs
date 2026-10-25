@@ -189,8 +189,17 @@ mod tests {
     }
 
     #[test]
-    fn a_malformed_token_is_never_consumed() {
-        for token in ["", "has space", "line\nbreak", &"x".repeat(2_049)] {
+    fn invalid_token_shapes_are_rejected_before_system_consumption() {
+        for token in ["", "embedded\0nul", &"x".repeat(2_049)] {
+            assert!(!prisena_format_plugin_contract::grpc::valid_sandbox_extension(token));
+            assert!(SandboxExtension::consume(token).is_none());
+        }
+    }
+
+    #[test]
+    fn valid_shape_forged_tokens_still_require_system_authentication() {
+        for token in ["has space", "line\nbreak", "forged-列"] {
+            assert!(prisena_format_plugin_contract::grpc::valid_sandbox_extension(token));
             assert!(SandboxExtension::consume(token).is_none());
         }
     }
