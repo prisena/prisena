@@ -81,6 +81,7 @@ pub(super) struct PlanningPayment {
     requests: Mutex<PlanningRequests>,
     _original_c: Arc<super::ConstructorValuePayment>,
     _session_id: PlanningLease,
+    _first_error: PlanningLease,
     _lease: PlanningLease,
 }
 pub(super) struct Scope {
@@ -130,6 +131,16 @@ impl fmt::Display for Failure {
     }
 }
 impl std::error::Error for Failure {}
+// Scope's OnceLock runs exactly one initializer: either a native Failure Box
+// and an Arc<DataFusionError>, or just the Arc around an already-paid projected
+// cause. Runtime-owned AdapterFailure strings move without a native clone;
+// they are not fabricated format string allowances. Pay both native headers
+// before Scope exists and keep credit through every escaping first-error Arc.
+fn first_error_control_bytes() -> std::result::Result<usize, native_layout::NativeLayoutError> {
+    native_layout::arc_bytes::<DataFusionError>()?
+        .checked_add(std::mem::size_of::<Failure>())
+        .ok_or(native_layout::NativeLayoutError::Arithmetic)
+}
 impl fmt::Debug for PlanningPayment {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("OriginalDeltaPlanningPayment")
@@ -384,11 +395,98 @@ impl std::error::Error for QueryPreparationFailure {
         }
     }
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct NativePreparationControls {
+    token_slots: usize,
+    payment_arc: usize,
+    scope_arc: usize,
+    request_vector: usize,
+    drain_vector: usize,
+    token_vector: usize,
+    native_mutexes: usize,
+    first_preparation_error_box: usize,
+    first_preparation_error_string: usize,
+    total: usize,
+}
+const TASK_IDENTIFIER_MISMATCH: &str = "original Task identifier size changed";
+// Each row group can add one short tail (or a zero-row handoff). Sum of
+// per-group ceil(rows/batch) is bounded by ceil(total/batch) + group_count.
+// Counting only total rows would underprice many small row groups.
+fn batch_token_slots(
+    rows: usize,
+    groups: usize,
+    batch_rows: usize,
+) -> std::result::Result<usize, native_layout::NativeLayoutError> {
+    if batch_rows == 0 {
+        return Err(native_layout::NativeLayoutError::Profile);
+    }
+    rows.div_ceil(batch_rows)
+        .checked_add(groups)
+        .and_then(|n| n.checked_mul(MAX_HANDOFFS))
+        .ok_or(native_layout::NativeLayoutError::Arithmetic)
+}
+impl NativePreparationControls {
+    // All dimensions come from the actual frozen Task or the same physical
+    // helper's hard row bound. No observed total or caller byte count selects
+    // this source subtotal. ID String and first-error headers are paid apart.
+    fn for_task(actual: &TaskContext) -> std::result::Result<Self, QueryPreparationFailure> {
+        let batch_rows = actual.session_config().batch_size().min(256);
+        if batch_rows == 0 {
+            return Err(QueryPreparationFailure::profile("zero actual batch size"));
+        }
+        let limits = prisena_parquet_admission::physical::PhysicalLimits::default().footer;
+        let rows = usize::try_from(limits.max_rows)
+            .map_err(|_| native_layout::NativeLayoutError::Arithmetic)?;
+        let token_slots = batch_token_slots(rows, limits.max_row_groups, batch_rows)?;
+        fn vector<T>(slots: usize) -> std::result::Result<usize, native_layout::NativeLayoutError> {
+            std::alloc::Layout::array::<T>(slots)
+                .map(|layout| layout.size())
+                .map_err(|_| native_layout::NativeLayoutError::Arithmetic)
+        }
+        let mut parts = Self {
+            token_slots,
+            payment_arc: native_layout::arc_bytes::<PlanningPayment>()?,
+            scope_arc: native_layout::arc_bytes::<Scope>()?,
+            request_vector: vector::<PlanningLease>(PlanningKind::CAPACITY)?,
+            drain_vector: vector::<SourceDrain>(MAX_HANDOFFS)?,
+            token_vector: vector::<super::range_reader::BatchToken>(token_slots)?,
+            // Selected Rust1.98.1 macOS pthread OnceBox: one64B request per
+            // Mutex. All three locks initialize serially before publication,
+            // so no losing concurrent first-initializer requests are hidden.
+            native_mutexes: 3 * 64,
+            // Preparation is sequential and stops at its first error. The
+            // evaluator/result-token path boxes FixtureError; provider debit
+            // can box FundingError. Their actual payload maximum is prepaid.
+            first_preparation_error_box: std::mem::size_of::<super::FixtureError>().max(
+                std::mem::size_of::<prisena_plugin_sdk::query_funding::FundingError>(),
+            ),
+            first_preparation_error_string: TASK_IDENTIFIER_MISMATCH.len(),
+            total: 0,
+        };
+        parts.total = [
+            parts.payment_arc,
+            parts.scope_arc,
+            parts.request_vector,
+            parts.drain_vector,
+            parts.token_vector,
+            parts.native_mutexes,
+            parts.first_preparation_error_box,
+            parts.first_preparation_error_string,
+        ]
+        .into_iter()
+        .try_fold(0usize, |n, term| {
+            n.checked_add(term)
+                .ok_or(native_layout::NativeLayoutError::Arithmetic)
+        })?;
+        Ok(parts)
+    }
+}
 impl FundedQueryInput {
     /// Caller-paid mechanism composition. This makes an actual executable
     /// official provider; it is not the eventual qualified whole-Query bill.
-    /// `planning_storage` is an explicit trusted fixture subdivision until its
-    /// complete source family/capacity/error proof is accepted.
+    /// `planning_storage` caps the independently derived native preparation
+    /// controls; the source reserves only their exact subtotal. This does not
+    /// qualify the separate metadata/logical/physical/working source bill.
     pub fn checked_query(
         self,
         actual: &LocalLiveReadContext<'_>,
@@ -415,23 +513,21 @@ impl FundedQueryInput {
         }
         let planning = self.fixture._payment._planning.clone();
         planning.validate_resource_context(actual)?;
-        // This is only the necessary payment-wrapper floor, not the complete
-        // native scope/string/registry/first-error bound still being derived.
-        // The admitted caller must supply its explicit fixture subdivision.
-        let wrapper = native_layout::arc_bytes::<PlanningPayment>()?;
+        let controls = NativePreparationControls::for_task(actual)?;
         let provider_control_bytes = native_layout::arc_bytes::<CheckedProvider>()?
             .checked_add(native_layout::core_controls()?.provider_arc)
             .ok_or(native_layout::NativeLayoutError::Arithmetic)?;
         let result_control_bytes = native_layout::arc_bytes::<SchemaResultOwner>()?;
-        if planning_storage < wrapper {
+        if controls.total > planning_storage {
             return Err(QueryPreparationFailure::profile(
-                "native preparation payment wrapper is not prepaid",
+                "native preparation controls exceed caller ceiling",
             ));
         }
         // The witness was captured from the same immutable actual Task's
         // constructor state before adapter entry, without cloning its String.
         let session_id_fee = planning.reserve(self.task_session_id_bytes)?;
-        let lease = planning.reserve(planning_storage)?;
+        let first_error_fee = planning.reserve(first_error_control_bytes()?)?;
+        let lease = planning.reserve(controls.total)?;
         let payment = Arc::new(PlanningPayment {
             requests: Mutex::new(PlanningRequests {
                 counts: [0; PlanningKind::COUNT],
@@ -439,8 +535,17 @@ impl FundedQueryInput {
             }),
             _original_c: self.fixture._payment._constructor.clone(),
             _session_id: session_id_fee,
+            _first_error: first_error_fee,
             _lease: lease,
         });
+        // Only this thread owns the new registry: initialize its lazy native
+        // lock before sharing the payment with Scope/metadata/results.
+        drop(
+            payment
+                .requests
+                .lock()
+                .expect("private new planning registry"),
+        );
         let original_payment = payment.clone();
         let prepare = || -> Result<CheckedQuery> {
             let held = &self.fixture._payment.held;
@@ -451,35 +556,13 @@ impl FundedQueryInput {
             let engine = EvaluationOnly::new(&planning)
                 .map_err(|error| DataFusionError::External(Box::new(error)))?;
             let provider = self.fixture.provider.as_ref().clone();
-            let batch_rows = actual.session_config().batch_size().min(256);
-            if batch_rows == 0 {
-                return Err(DataFusionError::Execution("zero actual batch size".into()));
-            }
-            let rows = usize::try_from(
-                prisena_parquet_admission::physical::PhysicalLimits::default()
-                    .footer
-                    .max_rows,
-            )
-            .map_err(|error| DataFusionError::External(Box::new(error)))?;
-            let slots = rows
-                .div_ceil(batch_rows)
-                .checked_mul(MAX_HANDOFFS)
-                .ok_or_else(|| {
-                    DataFusionError::Execution("batch token capacity overflow".into())
-                })?;
-            let storage = std::alloc::Layout::array::<super::range_reader::BatchToken>(slots)
-                .map_err(|error| DataFusionError::External(Box::new(error)))?
-                .size();
-            if storage > planning_storage {
-                return Err(DataFusionError::Execution(
-                    "batch registry exceeds prepaid planning storage".into(),
-                ));
-            }
+            let drains = Mutex::new(Vec::with_capacity(MAX_HANDOFFS));
+            drop(drains.lock().expect("private new source drain registry"));
+            let tokens = Mutex::new(Vec::with_capacity(controls.token_slots));
+            drop(tokens.lock().expect("private new batch token registry"));
             let session_id = actual.session_id();
             if session_id.len() != self.task_session_id_bytes {
-                return Err(DataFusionError::Execution(
-                    "original Task identifier size changed".into(),
-                ));
+                return Err(DataFusionError::Execution(TASK_IDENTIFIER_MISMATCH.into()));
             }
             let scope = Arc::new_cyclic(|weak| Scope {
                 self_weak: weak.clone(),
@@ -490,8 +573,8 @@ impl FundedQueryInput {
                 size,
                 after_checked_batch,
                 engine,
-                drains: Mutex::new(Vec::with_capacity(MAX_HANDOFFS)),
-                tokens: Mutex::new(Vec::with_capacity(slots)),
+                drains,
+                tokens,
                 opens: AtomicUsize::new(0),
                 closing: std::sync::atomic::AtomicBool::new(false),
                 first_error: std::sync::OnceLock::new(),
@@ -1375,6 +1458,25 @@ fn factory_callback(
 mod value_payment_tests {
     use super::*;
     #[test]
+    fn batch_token_slots_include_each_row_group_tail_and_refuse_overflow() {
+        // Four genuine row-group lengths can need seven batches of size4;
+        // ceil(total_rows/4) alone incorrectly reserves only four slots.
+        let group_rows = [1usize, 1, 1, 13];
+        let batches: usize = group_rows.into_iter().map(|rows| rows.div_ceil(4)).sum();
+        assert_eq!(batches, 7);
+        assert!(batch_token_slots(16, 4, 4).unwrap() / MAX_HANDOFFS >= batches);
+        assert_eq!(batch_token_slots(0, 3, 4).unwrap(), 3 * MAX_HANDOFFS);
+        assert_eq!(
+            batch_token_slots(16, 4, 0),
+            Err(native_layout::NativeLayoutError::Profile)
+        );
+        assert_eq!(
+            batch_token_slots(usize::MAX, 1, 1),
+            Err(native_layout::NativeLayoutError::Arithmetic)
+        );
+    }
+
+    #[test]
     fn borrowed_member_checks_match_old_url_key_geometry_for_admitted_paths() {
         // Oracle setup is caller-paid. The tested checks only borrow original
         // C geometry; these tests grant no captured source or row permission.
@@ -1429,6 +1531,7 @@ mod value_payment_tests {
             QueryPlanningOwner::control_bytes().unwrap()
                 + constructor_bytes
                 + native_bytes
+                + first_error_control_bytes().unwrap()
                 + token_bytes
                 + metadata_bytes,
         )
@@ -1446,6 +1549,9 @@ mod value_payment_tests {
             }),
             _original_c: constructor,
             _session_id: planning.reserve(0).unwrap(),
+            _first_error: planning
+                .reserve(first_error_control_bytes().unwrap())
+                .unwrap(),
             _lease: native,
         });
         let metadata = planning.reserve(metadata_bytes).unwrap();
@@ -1457,6 +1563,12 @@ mod value_payment_tests {
             _control: control,
         });
         let alias = result.clone();
+        let native_error = Arc::new(DataFusionError::External(Box::new(Failure {
+            site: "caller-paid first-error owner mechanism",
+            original_job: None,
+            _payment: payment.clone(),
+        })));
+        let error_alias = native_error.clone();
         assert!(planning.reserve(metadata_bytes).is_err());
         // This local represents the source's hold. No source object is in the
         // token; only the immutable schema and original debits remain.
@@ -1465,6 +1577,10 @@ mod value_payment_tests {
         drop(result);
         assert!(planning.reserve(metadata_bytes).is_err());
         drop(alias);
+        assert!(planning.reserve(metadata_bytes).is_err());
+        drop(native_error);
+        assert!(planning.reserve(metadata_bytes).is_err());
+        drop(error_alias);
         drop(planning.reserve(metadata_bytes).unwrap());
         drop(planning);
         assert_eq!(task.memory_pool().reserved(), 0);

@@ -62,8 +62,11 @@ align<=8 refusal, stays byte-for-byte unchanged. These new parts have not been
 qualified on an actual source/artifact/allocator cohort.
 
 The execution mechanism still has explicit finite test subdivisions: the actual
-query probe supplies 48 MiB beside the input-bound constructor join, retains
-8 MiB in the checked planning context, and gives each producer 96 MiB W. The
+query probe supplies 48 MiB beside the input-bound constructor join, caps
+native preparation at 8 MiB, and gives each producer 96 MiB W. The latest
+source below reserves the derived native preparation subtotal rather than
+treating that entire ceiling as unexplained credit; historical executions
+retain their original reservation behavior. The
 standalone buffer probe uses 64 MiB W. These are trusted fixture payments, not
 source-derived complete P/W bills. Observed totals, unused constructor slack and
 whole-minus-SDK subtraction do not qualify them. The remaining format-owned metadata/schema/decoder, concurrent-source,
@@ -472,3 +475,45 @@ borrowing, later raw Session ID replacement and a foreign Task; actual Worker
 preparation coverage compares the witness to the original immutable Task.
 These additions have not run. They do not establish current-rule history,
 source authority, the remaining native preparation/error bill or row admission.
+
+
+## Typed native preparation and first-error headers
+
+The next source replaces the 8-MiB native preparation debit with an independent
+checked sum, bounded by that unchanged caller ceiling. It includes the actual
+PlanningPayment/Scope ArcInner Layouts; exact request, SourceDrain and BatchToken
+Vec capacities; the three selected native Mutex requests; and the maximum
+sequential first preparation error Box plus its fixed mismatch String. Evaluator,
+contextual provider, result token, original Task identifier and execution/scan
+requests retain their separate original-P debits. There is no subtraction from
+a measured allocation total or transfer from another request family.
+
+The three new private Mutex values initialize serially before publication.
+This closes competing lazy first-initializer allocations without assuming
+which metadata or execution callback wins a race. It creates no extra lock and
+changes no producer/runtime ownership. The known selected Rust1.98.1/macOS
+OnceBox source contributes one64-byte request for each such lock; other target
+or backend qualification is not inferred.
+
+BatchToken capacity uses both unchanged helper bounds: maximum total rows and
+maximum Row Groups. Per-group tails require up to `ceil(rows/batch) + groups`
+handoffs, multiplied by the existing maximum16 opens. Merely using the total
+row count had underpriced many small Row Groups. The unit source keeps a
+four-group counterexample, zero-row groups and checked-overflow refusal. The
+helper's row/group/64-KiB limits and read authority are unchanged.
+
+The first-error OnceLock separately prepays one actual Arc<DataFusionError>
+and native Failure Box before Scope construction. Its initializer runs once,
+including when concurrent source callbacks fail. Already-paid projection causes
+need only that outer Arc; runtime-owned authority strings move without native
+clones. The source-free payment persists through an escaping first-error Arc.
+The owner-mechanics unit now retains two such error aliases after source and
+result-token Drop, and permits refund only after the last error alias. This
+does not qualify arbitrary independently escaping future errors: metadata
+activity and remaining typed source-error routes retain their own audit and
+payment obligations. Original SDK Shared stop identities are unchanged.
+
+These later changes have narrow format/source/diff checks only and have not
+compiled or executed. The full format P/W, current allocator cohort and default
+parallel ordinary Query remain qualification work; this derived subtotal does
+not activate production rows or reuse a historical passing source identity.
