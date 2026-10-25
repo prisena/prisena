@@ -3,8 +3,9 @@
 This ledger describes one original held-input path, not complete Query P/W or
 rows. It accompanies `constructor_candidate_c` and its actual caller; a successful
 observation alone grants no qualification. Base is `421c69ff`. Compilation and
-independent review of this revision are not yet recorded. The global Scalar<=8
-refusal, nine logical Required families and production None/metadata-only stay.
+independent review results are recorded by source revision below; remaining gates
+and scope limits remain explicit. The global Scalar<=8 refusal, nine logical
+Required families and production None/metadata-only stay.
 
 ## Admitted inputs and prior payment
 
