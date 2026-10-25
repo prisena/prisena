@@ -358,3 +358,29 @@ RoundRobinBatch(12) queue, exceeding its unchanged64-MiB joint ceiling. The
 reported physical plan has no CoalesceBatchesExec; the earlier coalescing
 hypothesis was incomplete. Supporting ordinary default parallel settings still
 requires the separately owned helper/source solution, with its own validation.
+
+
+Root recorded the ordinary/cancel mechanism at `e1147ab0` in
+`ordinary-cancel-de337-10/RESULTS.json`: native check, original-account runtime
+units2, Hosted parents9 plus exactly9 one-test child summaries, preparation5,
+and native/Worker strict all passed (record SHA-256
+`4099bf8531098ac013d90eea5f2600e348c073282d25315d6982353af45a2670`).
+This records the explicit512/1 fixture,
+including actual submitted cancellation/cleanup/recovery. It does not qualify
+ordinary default parallel settings or the subsequent source changes below.
+
+The next source debit now adds fifteen independently reflected inventoried-core
+families before the actual provider scan: scan future, KernelScanPlan and
+DeltaScanExec Arcs, scoped-engine Arc, metadata/empty-NoDV receiver streams,
+dispatched metadata payload, seed iterator/adapter, consumer/map/refusal/
+producer error wrappers, replay Rc error slot and both exact closed metadata
+channel/control blocks. Public/private file-context strides were already in
+the separate DF vectors and are not added again. The provider's second genuine
+contextual Arc is independently paid in preparation; each actual Delta execute
+prepays its own DeltaScanStream Box before child execution, so a12-partition
+plan is not priced as one stream. All these actual original-P leases live in
+the source-free value owner through final aliases. This new source has not run.
+Per-partition baseline metrics, internal file-ID String clones, SchemaAdapter
+requests/cache, native prefix/first-error coverage and the remaining logical/
+physical/framer/W policy are still being closed; these added controls are not
+a complete P/W or Rows qualification.

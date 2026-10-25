@@ -56,10 +56,11 @@ enum PlanningKind {
     FileSource,
     OpenFuture,
     FilterDecisions,
+    CoreExecution,
     Provider,
 }
 impl PlanningKind {
-    const COUNT: usize = 6;
+    const COUNT: usize = 7;
     const CAPACITY: usize = MAX_HANDOFFS * (Self::COUNT - 1) + 1;
     fn limit(self) -> usize {
         if matches!(self, Self::Provider) {
@@ -414,7 +415,9 @@ impl FundedQueryInput {
         // native scope/string/registry/first-error bound still being derived.
         // The admitted caller must supply its explicit fixture subdivision.
         let wrapper = native_layout::arc_bytes::<PlanningPayment>()?;
-        let provider_control_bytes = native_layout::arc_bytes::<CheckedProvider>()?;
+        let provider_control_bytes = native_layout::arc_bytes::<CheckedProvider>()?
+            .checked_add(native_layout::core_controls()?.provider_arc)
+            .ok_or(native_layout::NativeLayoutError::Arithmetic)?;
         let result_control_bytes = native_layout::arc_bytes::<SchemaResultOwner>()?;
         if planning_storage < wrapper {
             return Err(QueryPreparationFailure::profile(
@@ -588,9 +591,12 @@ impl Scope {
         let df = parts
             .native_metadata_datafusion_components()
             .map_err(|error| DataFusionError::External(Box::new(error)))?;
+        let core = super::source_funding::metadata_core_parts()
+            .map_err(|cause| DataFusionError::External(Box::new(cause)))?;
         let mut bytes = kernel
             .physical_field_paths
             .checked_add(kernel.scan_file_partition_map)
+            .and_then(|bytes| bytes.checked_add(core.before_scan))
             .ok_or_else(|| self.error("metadata planning sum overflow"))?;
         for term in kernel.kernel.into_iter().chain(arrow).chain(df) {
             bytes = bytes
@@ -773,7 +779,13 @@ impl DeltaReadContext for Scope {
         if !Weak::ptr_eq(&self.actual, &Arc::downgrade(actual)) {
             return Err(self.error("execution Task Arc changed"));
         }
-        Ok(())
+        // This callback runs before DeltaScanExec executes its actual child
+        // or boxes its own stream. Partition multiplicity is real execution,
+        // never silently treated as one metadata scan.
+        let stream = native_layout::core_controls()
+            .map_err(|cause| DataFusionError::External(Box::new(cause)))?
+            .exec_stream_box;
+        self.retain_planning_request(PlanningKind::CoreExecution, stream)
     }
     fn kernel_engine(&self, session: &dyn Session) -> Result<Arc<dyn Engine>> {
         self.session(session)?;

@@ -245,6 +245,10 @@ impl HeldFixtureOpen {
 /// pay native wrappers, the ordinary planner, its errors and all real controls.
 #[derive(Clone, Copy, Debug)]
 pub struct MetadataPlanningParts {
+    /// Actual inventoried core controls, independently of foreign kernel and
+    /// public DF families. Provider is a prior preparation request; the actual
+    /// DeltaScanStream is paid per executing partition, not once per scan.
+    pub core: MetadataCoreParts,
     pub kernel: deltalake_core::delta_datafusion::native_layout::NativeMetadataKernelParts,
     pub arrow: [usize; 2],
     pub datafusion: [usize; 6],
@@ -263,6 +267,7 @@ impl HeldFixtureOpen {
     ) -> Result<MetadataPlanningParts, FixtureError> {
         let input = self.constructor_layout_input_for(diagnostics)?.parts;
         Ok(MetadataPlanningParts {
+            core: metadata_core_parts()?,
             kernel: input
                 .native_metadata_kernel_components()
                 .map_err(constructor_candidate_refusal)?,
@@ -349,4 +354,43 @@ impl HeldFixtureOpen {
             layout,
         })
     }
+}
+
+/// Pure reflection and source-owned control sum for one sealed NoDV/NoStats
+/// metadata scan. This is neither full P/W nor authority to start a scan.
+#[derive(Clone, Copy, Debug)]
+pub struct MetadataCoreParts {
+    pub layout: deltalake_core::delta_datafusion::native_layout::CoreControls,
+    pub before_scan: usize,
+}
+pub(super) fn metadata_core_parts() -> Result<MetadataCoreParts, FixtureError> {
+    let c = deltalake_core::delta_datafusion::native_layout::core_controls()
+        .map_err(constructor_candidate_refusal)?;
+    // next::scan_impl (named Box) -> read_engine/KernelScanPlan/DeltaScanExec;
+    // snapshot stream/reconciled producer creates both metadata and empty-DV
+    // channels plus its real stream/adapter/error-slot/first-error wrappers.
+    // file-context strides already dimension the separate DF Vec families.
+    // provider_arc is paid before cloning the original provider into its
+    // contextual facade; exec_stream_box is paid by each actual execute hook.
+    let before_scan = constructor_sum([
+        c.scan_future_box,
+        c.plan_arc,
+        c.exec_arc,
+        c.scoped_engine_arc,
+        c.metadata_stream_box,
+        c.dv_stream_box,
+        c.metadata_blocking_payload,
+        c.seed_iterator_box,
+        c.seed_adapter_box,
+        c.metadata_error_box,
+        c.metadata_map_box,
+        c.metadata_refusal_box,
+        c.metadata_producer_error_box,
+        c.metadata_error_slot_rc,
+        c.metadata_transport.total_upper,
+    ])?;
+    Ok(MetadataCoreParts {
+        layout: c,
+        before_scan,
+    })
 }
