@@ -147,7 +147,7 @@ impl DefaultFormatAdapter for SameSessionProbe {
             actual,
             HeldFixtureOpen {
                 session,
-                root: self.expected_root.clone(),
+                root: Some(self.expected_root.clone()),
             },
         )
     }
