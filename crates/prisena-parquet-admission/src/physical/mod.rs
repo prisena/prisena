@@ -4,6 +4,7 @@
 //! Permits remain held for every overlapping preparation/reader allocation.
 
 mod cursor;
+mod flat_owned;
 mod levels;
 mod owned;
 mod owned_arrow_batch;

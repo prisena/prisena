@@ -345,6 +345,7 @@ pub(super) struct GroupState<P> {
     rows: usize,
     done: bool,
     arrow_allowance: u64,
+    expanded_binary: u64,
     _arrow_permit: P,
 }
 
@@ -411,6 +412,51 @@ impl<P> ReadState<P> {
             batch_rows,
             _scan_permit: scan_permit,
         })
+    }
+
+    pub(super) fn require_flat<C: PhysicalControl<Permit = P>>(
+        &mut self,
+        prepared: &PreparedView<'_>,
+        control: &mut C,
+    ) -> Result<(), C> {
+        self.work.step(self.projection.leaves.len(), control)?;
+        super::flat_owned::require_flat(prepared.schema(), &self.projection.leaves)
+    }
+
+    pub(super) fn flat_output_bytes<C: PhysicalControl>(
+        &self,
+        prepared: &PreparedView<'_>,
+        group: &GroupState<P>,
+    ) -> Result<u64, C> {
+        super::flat_owned::group_copy_bytes(
+            prepared.schema(),
+            &self.projection.leaves,
+            group.expected_rows,
+            self.batch_rows,
+            group.expanded_binary,
+        )
+    }
+
+    pub(super) fn copy_flat_batch<C: PhysicalControl<Permit = P>>(
+        &mut self,
+        batch: &RecordBatch,
+        remaining: usize,
+        control: &mut C,
+    ) -> Result<RecordBatch, C> {
+        if batch.num_rows() != remaining.min(self.batch_rows) || batch.num_rows() == 0 {
+            return Err(PhysicalError::Invalid("flat-owned-batch-rows"));
+        }
+        self.work.step(
+            batch
+                .num_rows()
+                .checked_mul(batch.num_columns())
+                .and_then(|n| n.checked_mul(2))
+                .ok_or(PhysicalError::Limit("flat-output-work"))?,
+            control,
+        )?;
+        self.work
+            .step(super::flat_owned::copy_work(batch)?, control)?;
+        super::flat_owned::copy_batch(batch, control)
     }
 
     pub(super) fn scan_allowance(&self) -> u64 {
@@ -609,6 +655,7 @@ impl<P> ReadState<P> {
             rows: 0,
             done: false,
             arrow_allowance,
+            expanded_binary: group_expanded,
             _arrow_permit: arrow_permit,
         })
     }

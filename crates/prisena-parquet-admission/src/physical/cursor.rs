@@ -78,6 +78,19 @@ struct LeaseAccount<P> {
     live: AtomicU64,
     _permit: P,
 }
+// One additional complete output envelope for a real Row Group. The cursor
+// holds it while producing; all emitted leases share it beyond group/reader EOF.
+struct GroupOutput<P> {
+    permit: Option<P>,
+    account: Arc<LeaseAccount<P>>,
+    bytes: u64,
+}
+impl<P> Drop for GroupOutput<P> {
+    fn drop(&mut self) {
+        drop(self.permit.take());
+        self.account.live.fetch_sub(self.bytes, Ordering::AcqRel);
+    }
+}
 /// Covers a batch, referenced checked pages and source/metadata owners.
 /// Retain it until every corresponding array/buffer clone is dead. Extra
 /// caller container allocations still require their own covering admission.
@@ -86,6 +99,7 @@ pub(super) struct BatchLease<S, P, M, O> {
     account: Arc<LeaseAccount<P>>,
     _owner: Arc<PreparedOwner<S, M, O>>,
     bytes: u64,
+    _group: Option<Arc<GroupOutput<P>>>,
 }
 impl<S, P, M, O> Drop for BatchLease<S, P, M, O> {
     fn drop(&mut self) {
@@ -119,6 +133,8 @@ impl<S, P, M, O> CursorBatch<S, P, M, O> {
 pub(super) struct Cursor<S, C: PhysicalControl, P, O, L> {
     // Decoder/plans drop before scan admission, metadata and source owner.
     group: Option<GroupState<C::Permit>>,
+    group_output: Option<Arc<GroupOutput<C::Permit>>>,
+    flat_owned: bool,
     state: Option<ReadState<C::Permit>>,
     leases: Arc<LeaseAccount<C::Permit>>,
     prepared: Arc<PreparedOwner<S, P, O>>,
@@ -159,6 +175,8 @@ impl<S, C: PhysicalControl, P, O, L: ColumnLoader<S, C>> Cursor<S, C, P, O, L> {
         let stats = state.stats();
         Ok(Self {
             group: None,
+            group_output: None,
+            flat_owned: false,
             state: Some(state),
             leases,
             prepared,
@@ -171,6 +189,22 @@ impl<S, C: PhysicalControl, P, O, L: ColumnLoader<S, C>> Cursor<S, C, P, O, L> {
             complete: false,
             stopped: false,
         })
+    }
+    pub(super) fn new_flat_owned(
+        prepared: Arc<PreparedOwner<S, P, O>>,
+        selected: &[usize],
+        batch_rows: usize,
+        control: C,
+        loader: L,
+    ) -> Result<Self, C> {
+        let mut cursor = Self::new(prepared, selected, batch_rows, control, loader)?;
+        cursor
+            .state
+            .as_mut()
+            .ok_or(PhysicalError::Invalid("owned-reader-state"))?
+            .require_flat(&cursor.prepared.view(), &mut cursor.control)?;
+        cursor.flat_owned = true;
+        Ok(cursor)
     }
     pub(super) fn source(&self) -> &S {
         &self.prepared.source
@@ -189,6 +223,7 @@ impl<S, C: PhysicalControl, P, O, L: ColumnLoader<S, C>> Cursor<S, C, P, O, L> {
     fn stop(&mut self) {
         self.stats = self.stats();
         self.group = None;
+        self.group_output = None;
         self.state = None;
         self.stopped = true;
     }
@@ -240,31 +275,74 @@ impl<S, C: PhysicalControl, P, O, L: ColumnLoader<S, C>> Cursor<S, C, P, O, L> {
                 .group
                 .as_mut()
                 .ok_or(PhysicalError::Invalid("owned-reader-group"))?;
-            // Existing Arrow admission includes one live working batch, not
-            // retained outputs. Prepay another full checked envelope before
-            // each next() allocation and keep it with the returned batch.
-            let output_bytes = add(state.scan_allowance(), group.arrow_allowance())?;
-            let outstanding = add(retained, output_bytes)?;
-            state.admit_retention::<C>(&view, group.arrow_allowance(), outstanding)?;
-            let permit = self
-                .control
-                .reserve(output_bytes)
-                .map_err(PhysicalError::Interrupted)?;
-            self.leases
-                .live
-                .fetch_update(Ordering::AcqRel, Ordering::Acquire, |live| {
-                    live.checked_add(output_bytes)
-                })
-                .map_err(|_| PhysicalError::Limit("owned-retained-overflow"))?;
-            let lease = BatchLease {
-                permit: Some(permit),
-                account: Arc::clone(&self.leases),
-                _owner: Arc::clone(&prepared),
-                bytes: output_bytes,
+            // Generic outputs keep their existing per-batch envelope. The
+            // explicit flat mode prepays copies once per actual Row Group.
+            let lease = if self.flat_owned {
+                if self.group_output.is_none() {
+                    let copies = state.flat_output_bytes::<C>(&view, group)?;
+                    let output_bytes = add(
+                        add(state.scan_allowance(), group.arrow_allowance())?,
+                        add(copies, arc_bytes::<GroupOutput<C::Permit>, C::Error>()?)?,
+                    )?;
+                    state.admit_retention::<C>(
+                        &view,
+                        group.arrow_allowance(),
+                        add(retained, output_bytes)?,
+                    )?;
+                    let permit = self
+                        .control
+                        .reserve(output_bytes)
+                        .map_err(PhysicalError::Interrupted)?;
+                    self.leases
+                        .live
+                        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |live| {
+                            live.checked_add(output_bytes)
+                        })
+                        .map_err(|_| PhysicalError::Limit("owned-retained-overflow"))?;
+                    self.group_output = Some(Arc::new(GroupOutput {
+                        permit: Some(permit),
+                        account: Arc::clone(&self.leases),
+                        bytes: output_bytes,
+                    }));
+                }
+                BatchLease {
+                    permit: None,
+                    account: Arc::clone(&self.leases),
+                    _owner: Arc::clone(&prepared),
+                    bytes: 0,
+                    _group: self.group_output.clone(),
+                }
+            } else {
+                let output_bytes = add(state.scan_allowance(), group.arrow_allowance())?;
+                let outstanding = add(retained, output_bytes)?;
+                state.admit_retention::<C>(&view, group.arrow_allowance(), outstanding)?;
+                let permit = self
+                    .control
+                    .reserve(output_bytes)
+                    .map_err(PhysicalError::Interrupted)?;
+                self.leases
+                    .live
+                    .fetch_update(Ordering::AcqRel, Ordering::Acquire, |live| {
+                        live.checked_add(output_bytes)
+                    })
+                    .map_err(|_| PhysicalError::Limit("owned-retained-overflow"))?;
+                BatchLease {
+                    permit: Some(permit),
+                    account: Arc::clone(&self.leases),
+                    _owner: Arc::clone(&prepared),
+                    bytes: output_bytes,
+                    _group: None,
+                }
             };
             let first_physical_row = add(self.row_base, group.rows() as u64)?;
+            let remaining = group.expected_rows() - group.rows();
             match state.next_in_group(group, &mut self.control)? {
                 Some(batch) => {
+                    let batch = if self.flat_owned {
+                        state.copy_flat_batch(&batch, remaining, &mut self.control)?
+                    } else {
+                        batch
+                    };
                     return Ok(Some(CursorBatch {
                         batch,
                         first_physical_row,
@@ -275,6 +353,7 @@ impl<S, C: PhysicalControl, P, O, L: ColumnLoader<S, C>> Cursor<S, C, P, O, L> {
                     drop(lease);
                     self.row_base = add(self.row_base, group.expected_rows() as u64)?;
                     self.group = None;
+                    self.group_output = None;
                     self.group_index += 1;
                 }
             }

@@ -1395,3 +1395,6 @@ mod schema_only_tests;
 
 #[path = "owned_arrow_batch_tests.rs"]
 mod owned_arrow_batch_tests;
+
+#[path = "flat_owned_tests.rs"]
+mod flat_owned;

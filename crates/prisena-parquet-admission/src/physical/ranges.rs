@@ -434,6 +434,33 @@ impl<S, P, O> RangePreparedParquet<S, P, O> {
     }
 }
 impl<S: ExactRangeSource, P, O> RangePreparedParquet<S, P, O> {
+    /// Explicit flat copied-output mode. It keeps unchanged checked decoding
+    /// and joint ceilings, then prepays one aggregate output envelope per real
+    /// Row Group. Each emitted lease shares that original debit through all
+    /// retained batches/aliases. Only root Boolean/Int32/Int64/Utf8/Binary fields
+    /// are admitted; no nested or virtual/empty projection is synthesized.
+    pub fn reader_flat_owned<C: PhysicalControl<Error = S::Error>>(
+        &self,
+        selected: &[usize],
+        batch_rows: usize,
+        control: C,
+    ) -> Result<RangeBatches<S, C, P, O>, C::Error>
+    where
+        C::Permit: Send + 'static,
+    {
+        Ok(RangeBatches {
+            inner: Cursor::new_flat_owned(
+                Arc::clone(&self.inner),
+                selected,
+                batch_rows,
+                control,
+                RangeLoader {
+                    limits: self.limits,
+                },
+            )?,
+        })
+    }
+
     pub fn reader<C: PhysicalControl<Error = S::Error>>(
         &self,
         selected: &[usize],
@@ -550,7 +577,7 @@ where
     }
 }
 
-/// Explicit lease for all returned arrays/buffer aliases, including after EOF
+/// Explicit lease for all returned schema/array/buffer aliases, including after EOF
 /// and producer drain. It retains the same prepared source and original grants.
 pub struct RangeBatchLease<S, P, M, O> {
     _inner: BatchLease<RangeData<S>, P, M, O>,

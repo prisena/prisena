@@ -292,6 +292,41 @@ this route outside the application dependency graph. Application Delta rows,
 production descriptor-backed ranges, broader data profiles and large-table
 support remain later admission/integration gates in [the migration ledger](../../docs/TABLE_FORMAT_PLUGIN_PLAN.md).
 
+### Explicit flat Row Group output ownership (source candidate)
+
+`RangePreparedParquet::reader_flat_owned` selects an additional owned-output
+mode; `reader` and captured/borrowed defaults keep their prior behavior. It
+admits only selected root Boolean, Int32, Int64, Utf8 and Binary fields on
+64-bit macOS; other platforms explicitly refuse this additional mode. Nested
+shapes refuse before Arrow construction. The source, framing, selected Pages,
+levels, codecs, metadata, batch-row, work and 64 MiB joint ceilings are unchanged.
+No virtual/empty projection is manufactured.
+
+The decoder keeps its existing full working reservations. Before the first
+Arrow batch `next` in a real Row Group, another original reservation covers one
+complete aggregate of controlled output copies, concrete array/Vec/buffer/Arc
+requests and 64-byte bitmap rounding. It also retains a whole scan/Arrow
+schema/checked-owner envelope once for that group. One private group owner is
+shared by the reader and all emitted batch leases. Outstanding group owners
+count toward the same joint ceiling when later groups open. EOF, cancel, errors
+or producer drain do not refund an owner while any output lease remains.
+
+Only the five checked flat scalar types are copied, without changing any visible
+value, null, type or source-order position. An accepted batch must have exactly
+`min(requested_batch_rows, group_rows_remaining)` rows; unexpected short units
+refuse before a copy, so the admitted number of copies is `ceil(group_rows /
+batch_rows)`. Every copy is covered before builders or payload allocation.
+[The explicit source ledger](FLAT_OWNED_LAYOUT.md) records the published Arrow59.3 and pinned Rust1.98.1
+requests; this is an accounted requested-Layout bound, not allocator metadata
+or RSS. Extra copying work shares the existing cumulative work ceiling and
+cooperative checkpoints. Native P/W, actual ordinary Query/default-settings,
+source/Task authority and final format acceptance still require caller-specific
+qualification. The new mode and its unit tests are unexecuted source candidates.
+
+The `into_parts` obligation is unchanged: callers extracting a bare batch hold
+its covering lease until every returned schema/array/buffer clone or slice has quiesced. This
+mode neither attaches leases to arbitrary caller aliases nor grants a source.
+
 ### Explicit complete-column ranges
 
 [ADR-0197](../../docs/decisions/0197-admit-explicit-checked-column-range-source-profile.md)
