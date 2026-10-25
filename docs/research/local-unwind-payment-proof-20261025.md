@@ -160,8 +160,9 @@ facts supply the subsequent acceptance without rewriting that historical snapsho
   have source FD0 (Worker vectors 1/2/2/4/2→1/2/2/0/0→all0); Host 56351 retains
   one DIR for the generation parent until Quit, with no source REG descriptor.
   This does not assert Host pre-Quit FD0 or native Job account-zero. Normal Cmd-Q
-  first leaves an immediate transitional running inventory; settled app/process
-  inventories are empty and all six recorded old PIDs are absent. The ninth
+  first leaves an immediate transitional running inventory; the settled source-
+  process inventory is empty, the settled app inventory contains no running
+  Prisena, and all six recorded old PIDs are absent. The ninth
   complete native pair is preserved beside eight historical pairs.
 
 Final guards verify unchanged source/head/status, selection, all 17 exact-restored
