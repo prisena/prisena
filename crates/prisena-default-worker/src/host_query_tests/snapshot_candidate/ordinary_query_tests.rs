@@ -64,6 +64,7 @@ fn actual_delta_ordinary_query_service_runs_windows_count_zero_rows_and_recovers
     let document: prisena_model::document::OpenDocumentResultV1 =
         serde_json::from_slice(&document).unwrap();
     assert_eq!(source_descriptor_count::<8>(&path), 1);
+    eprintln!("ordinary Query next statement at line {}", line!());
     let claimed = hosted.claim_function_query(
         ordinary_query_probe::FUNCTION,
         &session,
@@ -91,6 +92,7 @@ fn actual_delta_ordinary_query_service_runs_windows_count_zero_rows_and_recovers
     );
     drop(batches);
     drop(claimed);
+    eprintln!("ordinary Query next statement at line {}", line!());
     let claimed = hosted.claim_function_query(
         ordinary_query_probe::FUNCTION,
         &session,
@@ -121,6 +123,7 @@ fn actual_delta_ordinary_query_service_runs_windows_count_zero_rows_and_recovers
     drop(claimed);
     // COUNT's zero physical projection reads genuine source rows; no Add stats
     // or manufactured empty batch supplies the cardinality.
+    eprintln!("ordinary Query next statement at line {}", line!());
     let claimed = hosted.claim_function_query(
         ordinary_query_probe::FUNCTION,
         &session,
@@ -139,6 +142,7 @@ fn actual_delta_ordinary_query_service_runs_windows_count_zero_rows_and_recovers
     );
     drop(batches);
     drop(claimed);
+    eprintln!("ordinary Query next statement at line {}", line!());
     let claimed = hosted.claim_function_query(
         ordinary_query_probe::FUNCTION,
         &session,
@@ -163,6 +167,7 @@ fn actual_delta_ordinary_query_service_runs_windows_count_zero_rows_and_recovers
         failure_code(&terminal).as_deref(),
         Some("queryPlanningFailed")
     );
+    eprintln!("ordinary Query next statement at line {}", line!());
     let claimed = hosted.claim_function_query(
         ordinary_query_probe::FUNCTION,
         &session,
