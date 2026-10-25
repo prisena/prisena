@@ -151,7 +151,14 @@ pub struct TableScanBuilder<'a> {
 
 impl<'a> TableScanBuilder<'a> {
     pub(crate) fn new(table: &'a Table) -> Self {
-        let num_cpus = available_parallelism().get();
+        Self::new_with_parallelism(table, available_parallelism())
+    }
+
+    /// Construct using an explicitly known finite parallelism value from the
+    /// caller's actual runtime options. This probes no OS state and creates no
+    /// runtime/task; default scan() retains its original OS-probe behavior.
+    pub fn new_with_parallelism(table: &'a Table, parallelism: std::num::NonZeroUsize) -> Self {
+        let num_cpus = parallelism.get();
 
         Self {
             table,
@@ -3128,4 +3135,13 @@ mod tests {
             .collect();
         assert_eq!(y, (1100..1200).collect::<Vec<i64>>());
     }
+}
+
+/// Inline planning's actual private type layouts. Pure reflection: no input,
+/// constructor, cache initialization, payment or source authority is created.
+pub fn checked_inline_planning_layouts()
+-> [crate::spec::checked_records::requested_layouts::NamedLayout; 9] {
+    let [a, b, c] = cache::checked_inline_planning_cache_layouts();
+    let [d, e, f, g, h, i] = crate::delete_file_index::checked_inline_planning_index_layouts();
+    [a, b, c, d, e, f, g, h, i]
 }

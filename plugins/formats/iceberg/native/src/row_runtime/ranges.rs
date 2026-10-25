@@ -32,6 +32,8 @@ use crate::snapshot_capture::RetainedSnapshot;
 
 #[derive(Debug)]
 pub enum RangeError {
+    /// Current original Job cancellation; this needs no owned diagnostic.
+    Cancelled,
     Refused(&'static str),
     Funding(FundingError),
     Source(TableReadError),
@@ -41,6 +43,7 @@ pub enum RangeError {
 impl fmt::Display for RangeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Cancelled => f.write_str("Original Query Job cancelled"),
             Self::Refused(v) => f.write_str(v),
             Self::Funding(e) => e.fmt(f),
             Self::Source(e) => e.fmt(f),
@@ -54,7 +57,7 @@ impl std::error::Error for RangeError {
             Self::Funding(e) => Some(e),
             Self::Source(e) => Some(e),
             Self::Checkpoint(e) => Some(e),
-            Self::Refused(_) => None,
+            Self::Cancelled | Self::Refused(_) => None,
         }
     }
 }
@@ -71,6 +74,7 @@ impl From<TableReadError> for RangeError {
 #[derive(Debug)]
 pub enum PlanningError {
     Unbound,
+    DifferentPayment,
     Repeated,
     Official(Arc<PlanningFailure>),
 }
@@ -100,6 +104,7 @@ impl fmt::Display for PlanningError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unbound => f.write_str("Captured metadata must be bound before inline planning"),
+            Self::DifferentPayment => f.write_str("Different original inline planning payment"),
             Self::Repeated => {
                 f.write_str("Captured metadata reader already consumed by one inline scan")
             }
@@ -122,8 +127,8 @@ pub struct PlannedExecution {
     execution: ExecutionSource,
 }
 impl PlannedExecution {
-    pub fn tasks(&self) -> &[iceberg::scan::FileScanTask] {
-        &self.tasks
+    pub(super) fn task_count(&self) -> usize {
+        self.tasks.len()
     }
     pub fn execution(&self) -> &ExecutionSource {
         &self.execution
@@ -202,6 +207,16 @@ impl QuerySource {
     pub(super) fn same_owner(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
     }
+    /// Pure current-Job check for CPU-only planning. The supplied actual SDK
+    /// checkpoint additionally checks consumer/source close; real reads and
+    /// final Required verification retain their full authority/revision gates.
+    pub(super) fn check_job(&self) -> Result<(), RangeError> {
+        if self.0.job.is_cancelled() {
+            Err(RangeError::Cancelled)
+        } else {
+            Ok(())
+        }
+    }
     pub fn planning(&self) -> QueryPlanningOwner {
         self.0.planning.clone()
     }
@@ -271,8 +286,11 @@ impl ExecutionSource {
     /// returned execution retains that metadata owner through every checked
     /// physical batch lease; actual task guards must retain this execution too.
     /// No stock FileIO route or other Snapshot can satisfy a refused callback.
-    pub fn bind_metadata(mut self) -> Result<Self, RangeError> {
-        let reader = super::metadata::MetadataReader::new(&self)?;
+    pub fn bind_metadata(
+        mut self,
+        planning: Arc<super::planning_quote::PlanningPayment>,
+    ) -> Result<Self, RangeError> {
+        let reader = super::metadata::MetadataReader::new(&self, planning)?;
         if !reader.matches(&self.source) {
             return Err(RangeError::Refused("Different captured metadata owner"));
         }
@@ -283,15 +301,19 @@ impl ExecutionSource {
     /// Plan one selected scan without core background tasks or async metadata
     /// future allocation. Official planning payloads still require their own
     /// original P qualification; this does not complete the P/W source bill.
-    pub fn plan_files_inline(
+    pub(super) fn plan_files_inline(
         self,
         scan: &iceberg::scan::TableScan,
+        planning: &Arc<super::planning_quote::PlanningPayment>,
     ) -> Result<PlannedExecution, PlanningError> {
         let reader = self
             .metadata
             .as_ref()
             .ok_or(PlanningError::Unbound)?
             .clone();
+        if !reader.matches_planning(planning) || !planning.matches(&self.source) {
+            return Err(PlanningError::DifferentPayment);
+        }
         reader.claim_inline().map_err(|_| PlanningError::Repeated)?;
         let tasks = scan.plan_files_inline(reader.as_ref()).map_err(|cause| {
             PlanningError::Official(Arc::new(PlanningFailure {
@@ -469,6 +491,7 @@ impl PhysicalControl for Control {
     type Error = RangeError;
     type Permit = Permit;
     fn checkpoint(&mut self) -> Result<(), RangeError> {
+        self.execution.source.check_job()?;
         (self.execution.checkpoint)().map_err(RangeError::Checkpoint)
     }
     fn reserve(&mut self, bytes: u64) -> Result<Permit, RangeError> {

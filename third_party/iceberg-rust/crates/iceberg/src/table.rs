@@ -256,6 +256,13 @@ impl Table {
         &self.file_io
     }
 
+    /// Whether an actual metadata cache object exists. A disabled or zero-
+    /// capacity table owns no Moka cache or its bootstrap; this borrowed fact
+    /// grants no source/constructor budget or permission to use a raw reader.
+    pub fn metadata_cache_enabled(&self) -> bool {
+        self.object_cache.enabled()
+    }
+
     /// Returns this table's object cache
     pub(crate) fn object_cache(&self) -> Arc<ObjectCache> {
         self.object_cache.clone()

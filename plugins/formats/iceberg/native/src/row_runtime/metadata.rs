@@ -29,6 +29,8 @@ struct PaidMetadata {
     inline_claimed: AtomicBool,
     // Captured aliases above drop before the original covered source owner.
     source: QuerySource,
+    // Every metadata/error alias retains this exact original planner debit.
+    _planning: Arc<super::planning_quote::PlanningPayment>,
     _payment: PlanningLease,
 }
 pub(super) struct MetadataReader {
@@ -148,8 +150,16 @@ impl MetadataReader {
     /// Call once inside the actual funded Fn4, before creating its one core
     /// TableScan. Returned aliases must stay under this same state through the
     /// runtime task guards AND every checked RangeBatchLease/output alias.
-    pub(super) fn new(execution: &ExecutionSource) -> Result<Arc<Self>, RangeError> {
+    pub(super) fn new(
+        execution: &ExecutionSource,
+        planning: Arc<super::planning_quote::PlanningPayment>,
+    ) -> Result<Arc<Self>, RangeError> {
         let source = execution.query_source();
+        if !planning.matches(source) {
+            return Err(RangeError::Refused(
+                "Different original inline planning payment",
+            ));
+        }
         let snapshot = source.session();
         if snapshot.selection() == CapturedSelection::NotDeclared {
             return Err(RangeError::Refused("Selected captured Snapshot required"));
@@ -181,6 +191,7 @@ impl MetadataReader {
                 checkpoint,
                 inline_claimed: AtomicBool::new(false),
                 source,
+                _planning: planning,
                 _payment: payment,
             }),
         }))
@@ -195,6 +206,12 @@ impl MetadataReader {
     pub(super) fn matches(&self, source: &QuerySource) -> bool {
         self.state.source.same_owner(source)
     }
+    pub(super) fn matches_planning(
+        &self,
+        payment: &Arc<super::planning_quote::PlanningPayment>,
+    ) -> bool {
+        Arc::ptr_eq(&self.state._planning, payment)
+    }
     fn error(&self, cause: Failure) -> Error {
         // Arc storage + actual Error/future layouts were reserved by new().
         // No Error::new, String, Backtrace capture or new Anyhow box is used.
@@ -207,6 +224,10 @@ impl MetadataReader {
         )
     }
     fn current(&self) -> iceberg::Result<()> {
+        self.state
+            .source
+            .check_job()
+            .map_err(|error| self.error(Failure::Current(error)))?;
         (self.state.checkpoint)()
             .map_err(|error| self.error(Failure::Current(RangeError::Checkpoint(error))))
     }
@@ -296,4 +317,9 @@ impl iceberg::scan::InlineScanMetadataReader for MetadataReader {
     fn manifest_now(&self, parent: &ManifestFile) -> iceberg::Result<Arc<Manifest>> {
         MetadataReader::manifest(self, parent)
     }
+}
+
+/// Inline first-error shell reflection only; creates no cause or payment.
+pub(super) fn inline_failure_layout() -> Layout {
+    Layout::new::<OwnedFailure>()
 }

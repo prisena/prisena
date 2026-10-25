@@ -560,7 +560,7 @@
 +    /// schema stream's Box. Callers acquire the original P before either one.
 +    /// Decoder, parser, predicate, transformation and alias storage are extra.
 +    pub fn iterator_control_bytes<I>() -> usize {
-+        std::mem::size_of::<futures::stream::Iter<I>>() + std::mem::size_of::<SchemaOwnedStream>()
++        size_of::<futures::stream::Iter<I>>() + size_of::<SchemaOwnedStream>()
 +    }
 +    /// Consume already-paid immutable schema/owner and a synchronous checked
 +    /// iterator; no new executor/runtime or physical plan is created.
@@ -722,7 +722,7 @@
 +                let positions = positions
 +                    .lock()
 +                    .map_err(|_| reader.refusal(CheckedReadRefusal::DeleteState))?;
-+                let selected = BooleanArray::from_iter_values(
++                let selected = BooleanArray::from_iter(
 +                    (physical.first_physical_row..end)
 +                        .map(|position| !positions.contains(position)),
 +                );
@@ -1232,6 +1232,25 @@
      }
  
      /// Gets all the delete files that apply to the specified data file.
+@@ -1378,3 +1410,18 @@
+             .build()
+     }
+ }
++
++/// Actual private index/element layouts only. This constructs no index or lock,
++/// scans no records, and grants no budget, source or alias authority.
++pub(crate) fn checked_inline_planning_index_layouts()
++-> [crate::spec::checked_records::requested_layouts::NamedLayout; 6] {
++    use crate::spec::checked_records::requested_layouts::NamedLayout as N;
++    [
++        N::of::<RwLock<DeleteFileIndexState>>("InlineDeleteIndexState"),
++        N::of::<PopulatedDeleteFileIndex>("InlinePopulatedDeleteIndex"),
++        N::of::<DeleteFileContext>("InlineDeleteContext"),
++        N::of::<Arc<DeleteFileContext>>("InlineDeleteContextArc"),
++        N::of::<(String, Vec<Arc<DeleteFileContext>>)>("InlinePosPathEntry"),
++        N::of::<(Struct, Vec<Arc<DeleteFileContext>>)>("InlinePosPartitionEntry"),
++    ]
++}
 --- a/crates/iceberg/src/delete_vector.rs
 +++ b/crates/iceberg/src/delete_vector.rs
 @@ -49,6 +49,11 @@
@@ -1524,6 +1543,225 @@
      }
  }
  
+--- a/crates/iceberg/src/io/object_cache.rs
++++ b/crates/iceberg/src/io/object_cache.rs
+@@ -52,13 +52,26 @@
+ /// Caches metadata objects deserialized from immutable files
+ #[derive(Clone, Debug)]
+ pub struct ObjectCache {
+-    cache: moka::future::Cache<CachedObjectKey, CachedItem>,
++    cache: Option<moka::future::Cache<CachedObjectKey, CachedItem>>,
+     file_io: FileIO,
+-    cache_disabled: bool,
+     encryption_manager: Option<Arc<EncryptionManager>>,
+ }
+ 
+ impl ObjectCache {
++    pub(crate) fn enabled(&self) -> bool {
++        self.cache.is_some()
++    }
++    fn build_cache(capacity: u64) -> moka::future::Cache<CachedObjectKey, CachedItem> {
++        #[cfg(test)]
++        MOKA_CONSTRUCTIONS.with(|n| n.set(n.get() + 1));
++        moka::future::Cache::builder()
++            .weigher(|_, val: &CachedItem| match val {
++                CachedItem::ManifestList(item) => size_of_val(item.as_ref()),
++                CachedItem::Manifest(item) => size_of_val(item.as_ref()),
++            } as u32)
++            .max_capacity(capacity)
++            .build()
++    }
+     /// Creates a new [`ObjectCache`]
+     /// with the default cache size
+     pub(crate) fn new(file_io: FileIO, encryption_manager: Option<Arc<EncryptionManager>>) -> Self {
+@@ -76,15 +89,8 @@
+             Self::with_disabled_cache(file_io, encryption_manager)
+         } else {
+             Self {
+-                cache: moka::future::Cache::builder()
+-                    .weigher(|_, val: &CachedItem| match val {
+-                        CachedItem::ManifestList(item) => size_of_val(item.as_ref()),
+-                        CachedItem::Manifest(item) => size_of_val(item.as_ref()),
+-                    } as u32)
+-                    .max_capacity(cache_size_bytes)
+-                    .build(),
++                cache: Some(Self::build_cache(cache_size_bytes)),
+                 file_io,
+-                cache_disabled: false,
+                 encryption_manager,
+             }
+         }
+@@ -97,9 +103,8 @@
+         encryption_manager: Option<Arc<EncryptionManager>>,
+     ) -> Self {
+         Self {
+-            cache: moka::future::Cache::new(0),
++            cache: None,
+             file_io,
+-            cache_disabled: true,
+             encryption_manager,
+         }
+     }
+@@ -107,20 +112,19 @@
+     /// Retrieves an Arc [`Manifest`] from the cache
+     /// or retrieves one from FileIO and parses it if not present
+     pub(crate) async fn get_manifest(&self, manifest_file: &ManifestFile) -> Result<Arc<Manifest>> {
+-        if self.cache_disabled {
++        let Some(cache) = self.cache.as_ref() else {
+             return ManifestReader::new(self.file_io.clone())
+                 .read(manifest_file)
+                 .await
+                 .map(Arc::new);
+-        }
++        };
+ 
+         let key = CachedObjectKey::Manifest((
+             manifest_file.manifest_path.clone(),
+             manifest_file.first_row_id,
+         ));
+ 
+-        let cache_entry = self
+-            .cache
++        let cache_entry = cache
+             .entry_by_ref(&key)
+             .or_try_insert_with(self.fetch_and_parse_manifest(manifest_file))
+             .await
+@@ -149,7 +153,7 @@
+         snapshot: &SnapshotRef,
+         table_metadata: &TableMetadataRef,
+     ) -> Result<Arc<ManifestList>> {
+-        if self.cache_disabled {
++        let Some(cache) = self.cache.as_ref() else {
+             return ManifestListReader::new(
+                 snapshot.clone(),
+                 self.file_io.clone(),
+@@ -159,11 +163,10 @@
+             .load()
+             .await
+             .map(Arc::new);
+-        }
++        };
+ 
+         let key = CachedObjectKey::ManifestList(snapshot.manifest_list().to_string());
+-        let cache_entry = self
+-            .cache
++        let cache_entry = cache
+             .entry_by_ref(&key)
+             .or_try_insert_with(self.fetch_and_parse_manifest_list(snapshot, table_metadata))
+             .await
+@@ -214,6 +217,9 @@
+ }
+ 
+ #[cfg(test)]
++thread_local! { static MOKA_CONSTRUCTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
++
++#[cfg(test)]
+ mod tests {
+     use std::collections::HashMap;
+     use std::fs;
+@@ -261,12 +267,15 @@
+                     env!("CARGO_MANIFEST_DIR")
+                 ))
+                 .unwrap();
+-                let metadata_json = render_template(&template_json_str, context! {
+-                    table_location => &table_location,
+-                    manifest_list_1_location => &manifest_list1_location,
+-                    manifest_list_2_location => &manifest_list2_location,
+-                    table_metadata_1_location => &table_metadata1_location,
+-                });
++                let metadata_json = render_template(
++                    &template_json_str,
++                    context! {
++                        table_location => &table_location,
++                        manifest_list_1_location => &manifest_list1_location,
++                        manifest_list_2_location => &manifest_list2_location,
++                        table_metadata_1_location => &table_metadata1_location,
++                    },
++                );
+                 serde_json::from_str::<TableMetadata>(&metadata_json).unwrap()
+             };
+ 
+@@ -406,6 +415,44 @@
+         }
+     }
+ 
++    #[test]
++    fn disabled_constructor_and_clone_never_construct_a_moka_cache() {
++        // No Tokio runtime is installed: this path requires no cache bootstrap.
++        let file_io = FileIO::new_with_memory();
++        let before = MOKA_CONSTRUCTIONS.with(std::cell::Cell::get);
++        let disabled = ObjectCache::with_disabled_cache(file_io.clone(), None);
++        let zero = ObjectCache::new_with_capacity(file_io, 0, None);
++        let alias = disabled.clone();
++        assert!(disabled.cache.is_none());
++        assert!(zero.cache.is_none());
++        assert!(alias.cache.is_none());
++        assert_eq!(MOKA_CONSTRUCTIONS.with(std::cell::Cell::get), before);
++    }
++
++    #[tokio::test]
++    async fn enabled_constructor_and_clone_preserve_the_same_actual_cache() {
++        let mut fixture = TableTestFixture::new();
++        fixture.setup_manifest_files().await;
++        let before = MOKA_CONSTRUCTIONS.with(std::cell::Cell::get);
++        let enabled = ObjectCache::new(fixture.table.file_io().clone(), None);
++        assert!(enabled.cache.is_some());
++        let alias = enabled.clone();
++        assert_eq!(MOKA_CONSTRUCTIONS.with(std::cell::Cell::get), before + 1);
++        let snapshot = fixture.table.metadata().current_snapshot().unwrap();
++        let metadata = fixture.table.metadata_ref();
++        let list = enabled
++            .get_manifest_list(snapshot, &metadata)
++            .await
++            .unwrap();
++        let hit = alias.get_manifest_list(snapshot, &metadata).await.unwrap();
++        assert!(Arc::ptr_eq(&list, &hit));
++        let parent = list.entries().first().unwrap();
++        let manifest = enabled.get_manifest(parent).await.unwrap();
++        let hit = alias.get_manifest(parent).await.unwrap();
++        assert!(Arc::ptr_eq(&manifest, &hit));
++        assert_eq!(MOKA_CONSTRUCTIONS.with(std::cell::Cell::get), before + 1);
++    }
++
+     #[tokio::test]
+     async fn test_get_manifest_list_and_manifest_from_disabled_cache() {
+         let mut fixture = TableTestFixture::new();
+@@ -423,8 +470,18 @@
+ 
+         assert_eq!(result_manifest_list.entries().len(), 1);
+ 
++        let second_list = object_cache
++            .get_manifest_list(
++                fixture.table.metadata().current_snapshot().unwrap(),
++                &fixture.table.metadata_ref(),
++            )
++            .await
++            .unwrap();
++        assert!(!Arc::ptr_eq(&result_manifest_list, &second_list));
+         let manifest_file = result_manifest_list.entries().first().unwrap();
+         let result_manifest = object_cache.get_manifest(manifest_file).await.unwrap();
++        let second_manifest = object_cache.get_manifest(manifest_file).await.unwrap();
++        assert!(!Arc::ptr_eq(&result_manifest, &second_manifest));
+ 
+         assert_eq!(
+             result_manifest
+--- a/crates/iceberg/src/scan/cache.rs
++++ b/crates/iceberg/src/scan/cache.rs
+@@ -345,3 +345,14 @@
+         assert!(Arc::ptr_eq(&partition_filter, &cached));
+     }
+ }
++
++/// Actual private cache-node layouts; no cache/object is constructed or read.
++pub(crate) fn checked_inline_planning_cache_layouts()
++-> [crate::spec::checked_records::requested_layouts::NamedLayout; 3] {
++    use crate::spec::checked_records::requested_layouts::NamedLayout as N;
++    [
++        N::of::<PartitionFilterCache>("InlinePartitionFilterCache"),
++        N::of::<ManifestEvaluatorCache>("InlineManifestEvaluatorCache"),
++        N::of::<ExpressionEvaluatorCache>("InlineExpressionEvaluatorCache"),
++    ]
++}
 --- a/crates/iceberg/src/scan/context.rs
 +++ b/crates/iceberg/src/scan/context.rs
 @@ -26,7 +26,7 @@
@@ -1945,7 +2183,19 @@
      // Defaults to none which means select all columns
      column_names: Option<Vec<String>>,
      snapshot_id: Option<i64>,
-@@ -150,6 +155,7 @@
+@@ -146,10 +151,18 @@
+ 
+ impl<'a> TableScanBuilder<'a> {
+     pub(crate) fn new(table: &'a Table) -> Self {
+-        let num_cpus = available_parallelism().get();
++        Self::new_with_parallelism(table, available_parallelism())
++    }
++
++    /// Construct using an explicitly known finite parallelism value from the
++    /// caller's actual runtime options. This probes no OS state and creates no
++    /// runtime/task; default scan() retains its original OS-probe behavior.
++    pub fn new_with_parallelism(table: &'a Table, parallelism: std::num::NonZeroUsize) -> Self {
++        let num_cpus = parallelism.get();
  
          Self {
              table,
@@ -1953,7 +2203,7 @@
              column_names: None,
              snapshot_id: None,
              batch_size: None,
-@@ -162,6 +168,13 @@
+@@ -162,6 +175,13 @@
              row_selection_enabled: false,
              bloom_filter_enabled: false,
          }
@@ -1967,7 +2217,7 @@
      }
  
      /// Sets the desired size of batches in the response
-@@ -341,6 +354,7 @@
+@@ -341,6 +361,7 @@
              predicate: self.filter.map(Arc::new),
              snapshot_bound_predicate,
              object_cache: self.table.object_cache(),
@@ -1975,7 +2225,7 @@
              field_ids: Arc::new(field_ids),
              name_mapping,
              partition_filter_cache: Arc::new(PartitionFilterCache::new()),
-@@ -399,6 +413,63 @@
+@@ -399,6 +420,63 @@
      /// Returns a stream of [`FileScanTask`]s.
      pub async fn plan_files(&self) -> Result<FileScanTaskStream> {
          self.plan_data_files(|ctx| ctx.into_file_scan_task()).await
@@ -2039,7 +2289,7 @@
      }
  
      pub(crate) async fn plan_cow_rewrite_files(
-@@ -537,6 +608,33 @@
+@@ -537,6 +615,33 @@
          Ok(planned_file_rx.boxed())
      }
  
@@ -2073,7 +2323,7 @@
      /// Returns an [`ArrowRecordBatchStream`].
      pub async fn to_arrow(&self) -> Result<ArrowRecordBatchStream> {
          let mut arrow_reader_builder =
-@@ -564,6 +662,91 @@
+@@ -564,6 +669,91 @@
      /// Returns a reference to the snapshot of the table scan.
      pub fn snapshot(&self) -> Option<&SnapshotRef> {
          self.plan_context.as_ref().map(|x| &x.snapshot)
@@ -2165,7 +2415,7 @@
      }
  
      async fn process_data_manifest_entry<T, F, Fut>(
-@@ -575,47 +758,8 @@
+@@ -575,47 +765,8 @@
          F: Fn(ManifestEntryContext) -> Fut + Send + Sync + 'static,
          Fut: Future<Output = Result<T>> + Send + 'static,
      {
@@ -2214,7 +2464,7 @@
          }
  
          // congratulations! the manifest entry has made its way through the
-@@ -632,41 +776,9 @@
+@@ -632,41 +783,9 @@
          manifest_entry_context: ManifestEntryContext,
          mut delete_file_ctx_tx: Sender<DeleteFileContext>,
      ) -> Result<()> {
@@ -2258,7 +2508,7 @@
  
          Ok(())
      }
-@@ -891,10 +1003,10 @@
+@@ -891,10 +1010,10 @@
          let fields = mapping.fields();
          assert_eq!(fields.len(), 1);
          assert_eq!(fields[0].field_id(), Some(1));
@@ -2273,7 +2523,7 @@
      }
  
      #[test]
-@@ -2328,14 +2440,17 @@
+@@ -2328,14 +2447,17 @@
          .unwrap()
          .add_snapshot(snapshot)
          .unwrap()
@@ -2298,6 +2548,19 @@
          .unwrap()
          .build()
          .unwrap()
+@@ -3014,3 +3136,12 @@
+         assert_eq!(y, (1100..1200).collect::<Vec<i64>>());
+     }
+ }
++
++/// Inline planning's actual private type layouts. Pure reflection: no input,
++/// constructor, cache initialization, payment or source authority is created.
++pub fn checked_inline_planning_layouts()
++-> [crate::spec::checked_records::requested_layouts::NamedLayout; 9] {
++    let [a, b, c] = cache::checked_inline_planning_cache_layouts();
++    let [d, e, f, g, h, i] = crate::delete_file_index::checked_inline_planning_index_layouts();
++    [a, b, c, d, e, f, g, h, i]
++}
 --- a/crates/iceberg/src/spec/datatypes.rs
 +++ b/crates/iceberg/src/spec/datatypes.rs
 @@ -1640,3 +1640,38 @@
@@ -3170,6 +3433,37 @@
 +    }
 +    Ok(())
 +}
+--- a/crates/iceberg/src/spec/manifest/data_file.rs
++++ b/crates/iceberg/src/spec/manifest/data_file.rs
+@@ -428,3 +428,28 @@
+         assert_eq!(DataContentType::default() as i32, 0);
+     }
+ }
++
++/// Immutable borrowed dimensions for a separately derived planning clone bill.
++/// This creates no copies, cache, payment, source or row authority.
++#[derive(Clone, Copy, Debug)]
++pub struct InlinePlanningFields<'a> {
++    /// Borrowed original equality-id slice; unlike equality_ids(), no clone.
++    pub equality_ids: Option<&'a [i32]>,
++    /// Borrowed original path; unlike referenced_data_file(), no clone.
++    pub referenced_data_file: Option<&'a str>,
++    /// Original signed values before FileScanTaskDeleteFile conversion.
++    pub content_offset: Option<i64>,
++    /// Original signed values before FileScanTaskDeleteFile conversion.
++    pub content_size_in_bytes: Option<i64>,
++}
++impl DataFile {
++    /// Read borrowed source dimensions without allocation/normalization.
++    pub fn checked_inline_planning_fields(&self) -> InlinePlanningFields<'_> {
++        InlinePlanningFields {
++            equality_ids: self.equality_ids.as_deref(),
++            referenced_data_file: self.referenced_data_file.as_deref(),
++            content_offset: self.content_offset,
++            content_size_in_bytes: self.content_size_in_bytes,
++        }
++    }
++}
 --- a/crates/iceberg/src/spec/manifest/mod.rs
 +++ b/crates/iceberg/src/spec/manifest/mod.rs
 @@ -16,6 +16,9 @@
@@ -3618,3 +3912,19 @@
 +        Ok(())
 +    }
 +}
+--- a/crates/iceberg/src/table.rs
++++ b/crates/iceberg/src/table.rs
+@@ -254,6 +254,13 @@
+     /// Returns file io used in this table.
+     pub fn file_io(&self) -> &FileIO {
+         &self.file_io
++    }
++
++    /// Whether an actual metadata cache object exists. A disabled or zero-
++    /// capacity table owns no Moka cache or its bootstrap; this borrowed fact
++    /// grants no source/constructor budget or permission to use a raw reader.
++    pub fn metadata_cache_enabled(&self) -> bool {
++        self.object_cache.enabled()
+     }
+ 
+     /// Returns this table's object cache

@@ -2251,3 +2251,24 @@ or mark this goal complete while a required native gate remains outstanding.
   stop/drain/final Required, P7/P8 and native acceptance remain required. The
   existing SDK producer runtime/transport ownership remains its documented
   engine boundary. Rows/Preview/SQL remain disabled in the ordinary factory.
+
+- Fixed `e0076de8` retained all810 resolved identities/checksums while adding only
+  the already-present Arrow-buffer direct edge (no pool feature); default helper
+  28 and physical helper120 tests passed. After the actual Arrow59 boolean-mask
+  and published Runtime-import repairs, fixed `2a460a27` native all-target check
+  and fixed `01a32854` two independent inline-reader tests passed. These results
+  bind those sources and do not qualify later planning/cache changes.
+- A subsequent uncompiled positive planning family prices real captured
+  occurrences/data/deletes, private layouts, collection growth and A×D DTO copies
+  on the original P. Move-only PaidScan and independent build/plan claims retain
+  the same debit through private metadata/error/physical-output aliases. It only
+  admits V1/V2, no official predicate, at-most16 flat primitive/direct columns,
+  true-empty partitions and no name mapping; other families remain Required.
+  It checks the actual schema Arc and zero-capacity FileIO config before using
+  explicit known parallelism, keeping the stock OS-probe route intact.
+- Disabled metadata cache now has no Moka object/bootstrap; enabled cache behavior
+  stays on its original route. New source tests cover actual constructor counts,
+  cache hits/reloads and one-shot planning/source prefixes. Whole Table/provider/
+  expected-schema P, official deletion/transformation W, actual Fn4/filter/limit
+  semantics, final schema/buffer/error aliases, native acceptance and P7/P8 remain
+  required. Ordinary factory Rows/Preview/SQL remain disabled.

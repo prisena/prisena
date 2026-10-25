@@ -188,8 +188,8 @@ async fn dropping_pending_metadata_fetch_leaves_subsequent_data_classification_u
 async fn public_arrow_scan_counts_original_classified_metadata_and_data_requests() {
     use crate::frozen_storage::FrozenInventory;
     use futures::TryStreamExt;
+    use iceberg::Runtime;
     use iceberg::arrow::ArrowReaderBuilder;
-    use iceberg::runtime::Runtime;
     use iceberg::scan::{FileScanTask, FileScanTaskStream};
     use iceberg::spec::{DataFileFormat, NestedField, PrimitiveType, Type};
     use std::collections::BTreeMap;

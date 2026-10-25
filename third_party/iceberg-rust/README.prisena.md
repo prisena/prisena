@@ -513,7 +513,7 @@ builder as the default asynchronous route. A private native paid binding has a
 one-use claim; another binding must acquire another original-P payment.
 Planned tasks retain their execution/metadata owner. Bare task/Schema aliases
 still require that same owner; the factory must not publish unowned metadata.
-The exact core patch now covers31 paths.
+The exact core patch now covers35 paths.
 
 The native `ExecutionSource::bind_metadata` now makes one actual scan-local
 reader from complete captured products. Its same original P is reserved before
@@ -570,3 +570,25 @@ that same payment/schema owner. This is uncompiled source and does not pay the
 remaining official planner/delete/predicate/transform allocation families or
 activate an actual Fn4 factory. Expected-schema P ownership and transformed
 output alias closure remain required.
+
+The next uncompiled source adds a source-positive planning invoice for the
+explicit V1/V2, no-official-predicate, at-most16 flat primitive/direct-projection,
+true-empty-partition/no-name-mapping family. It derives actual occurrence/data/
+delete dimensions, collection growth and A×D task-copy multiplicity. An original
+P payment precedes all builder/planner constructors. Move-only PaidScan plus
+independent build/plan claims prevent reuse of one debit; its same Arc is retained
+in private metadata, errors and original physical/output lease chains. Raw task
+aliases and an external raw-scan entry are no longer published by that route.
+The builder requires the actual captured schema Arc and a zero-capacity FileIO
+configuration; it uses explicit known parallelism without changing the stock
+OS-probing constructor. Other families remain explicit Required.
+
+Disabled and zero-capacity ObjectCache now store None, avoiding construction of
+a discarded Moka cache. Enabled Some keeps the original capacity/weigher/read/hit
+semantics. New constructor-count, real cache-hit/reload and current-runtime-free
+source tests are uncompiled. Native CPU planning checks current Job cancellation
+without late diagnostic allocation, in addition to the SDK checkpoint; real
+reads/final Required retain full source/revision gates. Table/provider/expected-
+schema P, official delete/predicate/transform W and transformed output alias
+closure still need their own invoices and actual final cohort/native gates.
+No factory, Rows, Preview or SQL capability is activated by this source.

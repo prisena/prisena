@@ -1070,3 +1070,6 @@ mod manifest_source_quote_tests;
 
 #[path = "../row_runtime/shared_error_source_tests.rs"]
 mod shared_error_source_tests;
+
+#[path = "../row_runtime/planning_quote_tests.rs"]
+mod inline_planning_source_quote_tests;

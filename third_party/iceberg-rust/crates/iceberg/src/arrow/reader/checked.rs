@@ -82,7 +82,7 @@ impl CheckedParquetFile {
     /// schema stream's Box. Callers acquire the original P before either one.
     /// Decoder, parser, predicate, transformation and alias storage are extra.
     pub fn iterator_control_bytes<I>() -> usize {
-        std::mem::size_of::<futures::stream::Iter<I>>() + std::mem::size_of::<SchemaOwnedStream>()
+        size_of::<futures::stream::Iter<I>>() + size_of::<SchemaOwnedStream>()
     }
     /// Consume already-paid immutable schema/owner and a synchronous checked
     /// iterator; no new executor/runtime or physical plan is created.
@@ -244,7 +244,7 @@ pub(super) async fn process(
                 let positions = positions
                     .lock()
                     .map_err(|_| reader.refusal(CheckedReadRefusal::DeleteState))?;
-                let selected = BooleanArray::from_iter_values(
+                let selected = BooleanArray::from_iter(
                     (physical.first_physical_row..end)
                         .map(|position| !positions.contains(position)),
                 );

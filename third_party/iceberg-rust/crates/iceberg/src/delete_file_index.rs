@@ -1410,3 +1410,18 @@ mod tests {
             .build()
     }
 }
+
+/// Actual private index/element layouts only. This constructs no index or lock,
+/// scans no records, and grants no budget, source or alias authority.
+pub(crate) fn checked_inline_planning_index_layouts()
+-> [crate::spec::checked_records::requested_layouts::NamedLayout; 6] {
+    use crate::spec::checked_records::requested_layouts::NamedLayout as N;
+    [
+        N::of::<RwLock<DeleteFileIndexState>>("InlineDeleteIndexState"),
+        N::of::<PopulatedDeleteFileIndex>("InlinePopulatedDeleteIndex"),
+        N::of::<DeleteFileContext>("InlineDeleteContext"),
+        N::of::<Arc<DeleteFileContext>>("InlineDeleteContextArc"),
+        N::of::<(String, Vec<Arc<DeleteFileContext>>)>("InlinePosPathEntry"),
+        N::of::<(Struct, Vec<Arc<DeleteFileContext>>)>("InlinePosPartitionEntry"),
+    ]
+}

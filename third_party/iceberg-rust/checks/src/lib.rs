@@ -48,3 +48,9 @@ mod scan_stream_hook;
 
 #[cfg(test)]
 mod inline_planning;
+
+#[cfg(test)]
+mod inline_planning_source_quote;
+
+#[cfg(test)]
+mod disabled_cache;
