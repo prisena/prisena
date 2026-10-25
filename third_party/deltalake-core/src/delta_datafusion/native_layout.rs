@@ -448,6 +448,25 @@ impl ReconciledInputLayout {
         })
     }
 }
+impl ReconciledInputLayout {
+    /// Selected zero-or-one-Add direct constructor prefix. The older public
+    /// seven-component calculator stays unchanged. With no Add, reconciled.rs
+    /// skips every scan_value/StructData row and the entire create_many builder
+    /// branch, including private ARROW_HANDLER access; those three seed terms
+    /// are therefore zero rather than unused one-row funding headroom.
+    pub fn direct_constructor_components(self) -> R<ReconciledConstructorLayout> {
+        if self.active_adds > 1 || self.recipe_members != 1 || self.partition_columns > 1 {
+            return Err(NativeLayoutError::Profile);
+        }
+        let mut parts = self.constructor_components()?;
+        if self.active_adds == 0 {
+            parts.canonical_scalars = 0;
+            parts.seed_payload = 0;
+            parts.seed_controls = 0;
+        }
+        Ok(parts)
+    }
+}
 fn slice_arc_bytes<T>(count: usize) -> R<usize> {
     let body = Layout::array::<T>(count).map_err(|_| NativeLayoutError::Arithmetic)?;
     arc_layout(body)
@@ -744,7 +763,7 @@ impl ReconciledInputLayout {
         ])
     }
     /// Native DF ScalarValue/EquivalenceClass-align16 projection components.
-    /// This narrow one-Add recipe grants no complete caller or row authority.
+    /// This narrow zero-or-one-Add recipe grants no complete caller or row authority.
     pub fn native_metadata_datafusion_components(self) -> R<[usize; 6]> {
         self.validate()?;
         let c = datafusion_layout::native_components(&self, &core_controls()?)?;
@@ -1345,7 +1364,7 @@ fn direct_constructor_scratch(input: ReconciledInputLayout) -> R<DirectConstruct
 }
 
 /// The direct legacy constructor additions, under the private caller's original
-/// one V0 commit, one Add, flat5/empty-field-metadata/empty-configuration profile.
+/// one V0 commit, zero-or-one Add, flat5/empty-field-metadata/empty-configuration profile.
 /// These are candidate source parts: actual allocator/target qualification is
 /// independent and must precede use outside the test-support fixture.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1400,7 +1419,7 @@ impl ReconciledInputLayout {
         log_bytes: usize,
     ) -> R<DirectConstructorAdditions> {
         self.validate()?;
-        if self.active_adds != 1
+        if self.active_adds > 1
             || self.recipe_members != 1
             || self.partition_columns > 1
             || canonical_root_bytes > 4096
@@ -1420,6 +1439,10 @@ impl ReconciledInputLayout {
             return Err(NativeLayoutError::Platform);
         }
         let scratch = direct_constructor_scratch(self)?;
+        // The zero-row reconciled import still builds metadata/configuration,
+        // but never constructs canonical rows or calls Arrow create_many.
+        let seed = self.active_adds; // exact selected count0/1, never a grant
+
         let scalar_layouts = direct_constructor_scalar_layouts(self.map_entries)?;
         // reconciled::scan_value collects five Result<Scalar>s. GenericShunt
         // exposes lower hint0; selected Vec grows4->8 at the fifth value.
@@ -1466,7 +1489,7 @@ impl ReconciledInputLayout {
                 vec_peak::<ArrayRef>(0, 2)?,
             ])?,
         )?;
-        let row_value_references = Layout::array::<&[Scalar]>(1)
+        let row_value_references = Layout::array::<&[Scalar]>(seed)
             .map_err(|_| NativeLayoutError::Arithmetic)?
             .size();
         let metadata_partition_vectors = mul(
@@ -1536,7 +1559,7 @@ impl ReconciledInputLayout {
             configuration_partition_sets: scratch.partition_sets,
             physical_rewrite_scratch: scratch.physical_rewrite,
             column_default_walk: scratch.column_defaults,
-            canonical_field_vectors: scratch.canonical_fields,
+            canonical_field_vectors: mul(seed, scratch.canonical_fields)?,
             // Four old canonical deep-clone envelopes contain eight MapType
             // Boxes/name Strings. Successful tags=None creates nine Boxes:
             // row fields2, constants fields2, tags Null1, nested validation2,
@@ -1544,17 +1567,20 @@ impl ReconciledInputLayout {
             // tags=Some instead has eight Boxes and two inline map names.
             // Thus every success needs at most one extra Box and two fixed
             // "map" name Strings. Do not spend unused IndexMap carrier bytes.
-            canonical_validation_types: add(
-                size_of::<delta_kernel::schema::MapType>(),
-                mul(2, "map".len())?,
+            canonical_validation_types: mul(
+                seed,
+                add(
+                    size_of::<delta_kernel::schema::MapType>(),
+                    mul(2, "map".len())?,
+                )?,
             )?,
-            constants_scalar_vector,
-            seed_field_references,
-            nested_array_references,
-            map_finish_field_arcs,
-            map_finish_name_strings,
-            map_finish_fields_slices,
-            map_finish_vectors,
+            constants_scalar_vector: mul(seed, constants_scalar_vector)?,
+            seed_field_references: mul(seed, seed_field_references)?,
+            nested_array_references: mul(seed, nested_array_references)?,
+            map_finish_field_arcs: mul(seed, map_finish_field_arcs)?,
+            map_finish_name_strings: mul(seed, map_finish_name_strings)?,
+            map_finish_fields_slices: mul(seed, map_finish_fields_slices)?,
+            map_finish_vectors: mul(seed, map_finish_vectors)?,
             row_value_references,
             metadata_partition_vectors,
             recipe_and_url: recipe,

@@ -187,6 +187,10 @@ impl HeldFixtureOpen {
     }
 }
 impl FundedQueryInput {
+    /// Geometry of the same genuine process-only seed; no Stats/source grant.
+    pub fn reconciled_seed_file_count(&self) -> Option<usize> {
+        self.fixture.snapshot.reconciled_seed_file_count()
+    }
     pub fn provider(
         &self,
     ) -> std::sync::Arc<dyn deltalake_core::datafusion::catalog::TableProvider> {

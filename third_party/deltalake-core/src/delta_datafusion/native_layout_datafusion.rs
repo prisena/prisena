@@ -185,7 +185,7 @@ pub(super) fn native_components(
         target_pointer_width = "64"
     )) || std::mem::align_of::<datafusion::scalar::ScalarValue>() != 16
         || std::mem::align_of::<EquivalenceClass>() != 16
-        || input.active_adds != 1
+        || input.active_adds > 1
         || input.recipe_members != 1
     {
         return Err(super::NativeLayoutError::Platform);

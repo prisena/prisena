@@ -450,3 +450,31 @@ may run above the format handoff. The row source composition record owns the
 actual default-query first RED and later fixed-source verification. This new
 source is not a passing cohort or production Rows claim; inventory/exact patch,
 independent source/cohort/harness and actual caller checks remain required.
+
+
+## Source-only zero-Add direct constructor and native metadata domain
+
+The current row-source implementation additionally admits a genuine0..1-Add
+Version0 recipe. The selected direct constructor prefix zeros its row Scalar/
+seed payload/builder families for no Adds; the original public seven-component
+method remains unchanged. The core import already skips create_many and private
+ARROW_HANDLER access for its genuine empty batch list. Snapshot/MaterializedFiles
+(empty Arc slice), metadata/schema/recipe/provider and owning-error terms remain
+independently paid. A borrow-only reconciled seed count returns Some(0) for that
+actual admitted empty list and None for stock/missing seed; it is no source or
+row certificate. No fake Add, physical file, Arrow row or statistics cardinality
+is introduced.
+
+The selected native metadata functions now accept0..1 active Adds and require
+partition entries A×P, preserving a declared partition on an empty table. Their
+legacy functions and the false global Scalar<=8 gate are unchanged. Native
+empty-plan authentication uses the original EmptyExec allocation beneath only
+Global/LocalLimit slices; foreign equal-schema nodes still refuse. Four existing
+ADDED checked hashes and the complete archive-derived patch change, with the
+published/archive/manifests/licenses/policy/multipart213 and locks preserved.
+New source tests cover exact/one-less original payment, genuine empty schema/
+COUNT0, no data source, source restoration, last owners and actual Job/FD cleanup.
+They are unexecuted source; the earlier native45/14+14 results retain their source
+identities. [Caller details](../../docs/research/delta-row-source-composition-20261025.md)
+record limits. Source/cohort and both independent harness modes remain required.
+No current production row/Some authority follows.

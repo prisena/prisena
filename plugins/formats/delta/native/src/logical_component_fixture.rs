@@ -334,6 +334,11 @@ impl HeldFixtureProvider {
         self.snapshot.reconciled_seed_child_array_references()
     }
     /// Borrowed genuine seed evidence; no input reconstruction or source grant.
+    /// Borrow the genuine complete reconciled seed's file cardinality, including
+    /// Some(0) for its empty batch list. This is no source/row authority token.
+    pub fn constructor_seed_file_count(&self) -> Option<usize> {
+        self.snapshot.reconciled_seed_file_count()
+    }
     pub fn constructor_seed_path(&self) -> Option<&str> {
         self.snapshot.reconciled_seed_path()
     }
@@ -580,27 +585,33 @@ impl HeldFixtureOpen {
             } = original_input::original_inputs(inspection, bytes)?;
             if metadata.schema_string() != &inspection.metadata.schema.raw
                 || metadata.id() != inspection.metadata.id
-                || adds.len() != 1
-                || bound.adds.len() != 1
-                || adds[0].path != inspection.active_files[0].relative_path
-                || u64::try_from(adds[0].size).ok() != Some(inspection.active_files[0].size)
+                || adds.len() != inspection.active_files.len()
+                || bound.adds.len() != inspection.active_files.len()
             {
                 return Err(DeltaTableError::Generic(
                     "original held semantic inputs mismatch".into(),
                 ));
             }
-            let data = &bound.adds[0];
-            if data.active_index != 0
-                || self
-                    .session
-                    .source
-                    .member_size(data.id)
-                    .map_err(source_failure)?
-                    != inspection.active_files[0].size
+            for (index, ((typed, original), data)) in adds
+                .iter()
+                .zip(&inspection.active_files)
+                .zip(&bound.adds)
+                .enumerate()
             {
-                return Err(DeltaTableError::Generic(
-                    "original held Add binding mismatch".into(),
-                ));
+                if typed.path != original.relative_path
+                    || u64::try_from(typed.size).ok() != Some(original.size)
+                    || data.active_index != index
+                    || self
+                        .session
+                        .source
+                        .member_size(data.id)
+                        .map_err(source_failure)?
+                        != original.size
+                {
+                    return Err(DeltaTableError::Generic(
+                        "original held Add binding mismatch".into(),
+                    ));
+                }
             }
             let snapshot = Snapshot::try_from_reconciled_no_dv(
                 root,
@@ -695,25 +706,52 @@ impl HeldFixtureOpen {
         {
             return Err(FixtureError::Profile(diagnostics.refusal()));
         }
-        let a = &i.active_files[0];
-        let partition_key_bytes = a
-            .partition_values
-            .keys()
+        let partition_key_bytes = i
+            .active_files
+            .iter()
+            .flat_map(|a| a.partition_values.keys())
             .try_fold(0, |n, k| constructor_add(n, k.len()))?;
-        let partition_value_bytes = a
-            .partition_values
-            .values()
+        let partition_value_bytes = i
+            .active_files
+            .iter()
+            .flat_map(|a| a.partition_values.values())
             .flatten()
             .try_fold(0, |n, v| constructor_add(n, v.len()))?;
-        let tag_key_bytes = a
-            .tags
-            .keys()
+        let tag_key_bytes = i
+            .active_files
+            .iter()
+            .flat_map(|a| a.tags.keys())
             .try_fold(0, |n, k| constructor_add(n, k.len()))?;
-        let tag_value_bytes = a
-            .tags
-            .values()
+        let tag_value_bytes = i
+            .active_files
+            .iter()
+            .flat_map(|a| a.tags.values())
             .flatten()
             .try_fold(0, |n, v| constructor_add(n, v.len()))?;
+        let partition_entries = i
+            .active_files
+            .iter()
+            .try_fold(0, |n, a| constructor_add(n, a.partition_values.len()))?;
+        let tag_entries = i
+            .active_files
+            .iter()
+            .try_fold(0, |n, a| constructor_add(n, a.tags.len()))?;
+        let path_bytes = i
+            .active_files
+            .iter()
+            .try_fold(0, |n, a| constructor_add(n, a.relative_path.len()))?;
+        let stats_bytes = i.active_files.iter().try_fold(0, |n, a| {
+            constructor_add(n, a.stats_raw.as_ref().map_or(0, String::len))
+        })?;
+        let add_strings = i.active_files.iter().try_fold(0, |n, a| {
+            constructor_sum([
+                n,
+                a.relative_path.len(),
+                a.stats_raw.as_ref().map_or(0, String::len),
+                map_strings(&a.partition_values)?,
+                map_strings(&a.tags)?,
+            ])
+        })?;
         let names = i
             .metadata
             .schema
@@ -735,25 +773,22 @@ impl HeldFixtureOpen {
                 .partition_columns
                 .iter()
                 .try_fold(0, |n, s| constructor_add(n, s.len()))?,
-            a.relative_path.len(),
-            a.stats_raw.as_ref().map_or(0, String::len),
-            map_strings(&a.partition_values)?,
-            map_strings(&a.tags)?,
+            add_strings,
             // Recipe URL bodies have their own explicit recipe_and_url term;
             // they are not input String payloads for typed/canonical copies.
         ])?;
         let d = deltalake_core::delta_datafusion::native_layout::ReconciledInputLayout {
             fields: i.metadata.schema.nodes.len() - 1,
             field_name_bytes: names,
-            active_adds: 1,
+            active_adds: i.active_files.len(),
             recipe_members: 1,
             schema_json_bytes: i.metadata.schema.raw.len(),
             source_string_bytes: source_strings,
-            map_entries: constructor_add(a.partition_values.len(), a.tags.len())?,
-            partition_entries: a.partition_values.len(),
-            tag_entries: a.tags.len(),
-            path_bytes: a.relative_path.len(),
-            stats_bytes: a.stats_raw.as_ref().map_or(0, String::len),
+            map_entries: constructor_add(partition_entries, tag_entries)?,
+            partition_entries,
+            tag_entries,
+            path_bytes,
+            stats_bytes,
             partition_key_bytes,
             partition_value_bytes,
             tag_key_bytes,
@@ -784,7 +819,7 @@ impl HeldFixtureOpen {
             log_bytes,
         } = self.constructor_layout_input_for(diagnostics)?;
         let old = d
-            .constructor_components()
+            .direct_constructor_components()
             .map_err(constructor_candidate_refusal)?;
         let extra = d
             .direct_constructor_additions(root_bytes, log_bytes)

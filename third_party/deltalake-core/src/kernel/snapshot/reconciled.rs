@@ -446,6 +446,26 @@ impl Snapshot {
         (paths.len() == 1).then(|| paths.value(0))
     }
 
+    /// Borrow-only cardinality of the complete process-local reconciled seed.
+    /// Some(0) distinguishes its genuine empty batch list from a missing seed
+    /// or stock Snapshot. No Stats, array/owner clone, scan or source grant is
+    /// used; callers still bind the original admission and fixed source recipe.
+    #[doc(hidden)]
+    pub fn reconciled_seed_file_count(&self) -> Option<usize> {
+        self.reconciled.as_ref()?;
+        let files = self.materialized_files()?;
+        files.batches.iter().try_fold(0usize, |count, batch| {
+            let paths = batch
+                .column_by_name("path")?
+                .as_any()
+                .downcast_ref::<arrow_array::StringArray>()?;
+            if paths.null_count() != 0 || paths.len() != batch.num_rows() {
+                return None;
+            }
+            count.checked_add(paths.len())
+        })
+    }
+
     pub(crate) fn reconciled_no_stats(&self) -> bool {
         self.reconciled.is_some()
     }

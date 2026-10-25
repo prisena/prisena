@@ -354,7 +354,7 @@ fn native_read_profile(input: &ReconciledInputLayout) -> R<()> {
     if align_of::<ColumnName>() > 8
         || input.partition_columns > 1
         || input.field_name_bytes > mul(input.fields, 64)?
-        || input.partition_entries != input.partition_columns
+        || input.partition_entries != mul(input.active_adds, input.partition_columns)?
         || input.partition_key_bytes > mul(input.partition_entries, 64)?
         || input.partition_value_bytes > input.source_string_bytes
     {
@@ -384,7 +384,7 @@ pub(super) fn native_components(input: &ReconciledInputLayout) -> R<ForeignCompo
     )) || align_of::<Expression>() != 16
         || align_of::<Scalar>() != 16
         || !(1..=16).contains(&input.fields)
-        || input.active_adds != 1
+        || input.active_adds > 1
         || input.recipe_members != 1
         || input.schema_json_bytes > 8192
     {

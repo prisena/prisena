@@ -67,14 +67,14 @@ pub(super) fn borrowed_profile(i: &DeltaInspection) -> Result<(), &'static str> 
         || i.recipe.base.is_some()
         || i.captured_logs.len() != 1
         || i.captured_logs[0].version != 0
-        || i.active_files.len() != 1
+        || i.active_files.len() > 1
         || !byte_domain(i.captured_logs[0].bytes.len(), i.metadata.schema.raw.len())
         || !(2..=17).contains(&i.metadata.schema.nodes.len())
         || i.metadata.partition_columns.len() > 1
     {
-        return Err("V0 log<=32768/schema<=8192/one Add/1..16 fields");
+        return Err("V0 log<=32768/schema<=8192/zero-or-one Add/1..16 fields");
     }
-    // Preserve the old decoder's one P/one M/one Add (+ CommitInfo) domain.
+    // One original P/M and an exact zero-or-one Add census (+ CommitInfo).
     let Some(commit) = i.history.first() else {
         return Err("V0 action census");
     };
@@ -83,13 +83,13 @@ pub(super) fn borrowed_profile(i: &DeltaInspection) -> Result<(), &'static str> 
         || commit.version != 0
         || c.protocol != 1
         || c.metadata != 1
-        || c.add != 1
+        || usize::try_from(c.add).ok() != Some(i.active_files.len())
         || c.remove != 0
         || c.txn != 0
         || c.cdc != 0
         || c.domain_metadata != 0
     {
-        return Err("one original P/M/Add plus optional CommitInfo");
+        return Err("one original P/M and zero-or-one Add plus optional CommitInfo");
     }
     if i32::try_from(i.protocol.min_reader_version).is_err()
         || i32::try_from(i.protocol.min_writer_version).is_err()
@@ -165,23 +165,22 @@ pub(super) fn borrowed_profile(i: &DeltaInspection) -> Result<(), &'static str> 
             return Err("nullable String partition profile");
         }
     }
-    let add = &i.active_files[0];
-    if i64::try_from(add.size).is_err()
-        || add.modification_time.is_none()
-        || add.deletion_vector.is_some()
-        || add.base_row_id.is_some()
-        || add.default_row_commit_version.is_some()
-        || add.clustering_provider.is_some()
-    {
-        return Err("original NoDV Add representation");
+    let mut maps = i.metadata.configuration.len();
+    for add in &i.active_files {
+        if i64::try_from(add.size).is_err()
+            || add.modification_time.is_none()
+            || add.deletion_vector.is_some()
+            || add.base_row_id.is_some()
+            || add.default_row_commit_version.is_some()
+            || add.clustering_provider.is_some()
+        {
+            return Err("original NoDV Add representation");
+        }
+        maps = maps
+            .checked_add(add.partition_values.len())
+            .and_then(|n| n.checked_add(add.tags.len()))
+            .ok_or("map count overflow")?;
     }
-    let maps = i
-        .metadata
-        .configuration
-        .len()
-        .checked_add(add.partition_values.len())
-        .and_then(|n| n.checked_add(add.tags.len()))
-        .ok_or("map count overflow")?;
     if maps > 1024 {
         return Err("constructor map profile");
     }
@@ -283,7 +282,7 @@ struct AddTagsPresence {
     #[serde(default)]
     tags: Option<serde::de::IgnoredAny>,
 }
-fn original_tags_present(held_v0_bytes: &[u8]) -> DeltaResult<bool> {
+fn original_tags_present(held_v0_bytes: &[u8]) -> DeltaResult<Option<bool>> {
     let mut found = None;
     for action in serde_json::Deserializer::from_slice(held_v0_bytes).into_iter::<TopAction>() {
         if let Some(add) = action?.add {
@@ -296,7 +295,7 @@ fn original_tags_present(held_v0_bytes: &[u8]) -> DeltaResult<bool> {
             }
         }
     }
-    found.ok_or_else(|| DeltaTableError::Generic("original Add tags declaration missing".into()))
+    Ok(found)
 }
 /// Caller invokes only after original C, with the private covered inspection
 /// and EXACT held V0 bytes it has already compared to that original capture.
@@ -305,7 +304,20 @@ pub(super) fn original_inputs(
     i: &DeltaInspection,
     held_v0_bytes: &[u8],
 ) -> DeltaResult<OriginalInputs> {
-    let tags_present = original_tags_present(held_v0_bytes)?;
+    let tags_present = match (i.active_files.len(), original_tags_present(held_v0_bytes)?) {
+        (0, None) => false, // genuine no-Add census; no synthetic Add is made
+        (1, Some(present)) => present,
+        (_, None) => {
+            return Err(DeltaTableError::Generic(
+                "original Add tags declaration missing".into(),
+            ));
+        }
+        _ => {
+            return Err(DeltaTableError::Generic(
+                "one original Add tags declaration required".into(),
+            ));
+        }
+    };
     if !tags_present && i.active_files.iter().any(|a| !a.tags.is_empty()) {
         return Err(DeltaTableError::Generic(
             "original Add tags declaration/value mismatch".into(),

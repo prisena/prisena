@@ -804,3 +804,63 @@ zero-Add tables, broader files/recipes/DV/mapping/partition/evolution, productio
 binding, full stable-PR checks and fresh native row acceptance remain required.
 Historical REDs and earlier source-only checkpoint statements keep their actual
 source identities.
+
+
+## Genuine zero-Add empty table source
+
+Root's repaired fourteen-parent/fourteen-child group passes on its fixed caller
+source, including the ordinary defaults, nullable values and failed Run evidence
+acknowledgement. Its native45 result remains separate. The following zero-Add
+source has not compiled or run and does not inherit those results.
+
+The private input domain now admits a genuine Version0 Protocol/Metadata recipe
+with zero or one active Add, still flat1..16 fields, no mapping/DV/unknown config,
+one declared nullable String partition at most, log32KiB/schema8KiB and exact
+original action census. Zero Adds means no typed Add, path, tags placeholder,
+physical data member or carrier. Shallow raw tags census must agree with the
+original active inventory even when it is empty. No raw statistics supplies rows.
+
+The old public seven-component constructor method and its Scalar/global guard
+remain byte-identical. A selected direct prefix zeros canonical-row Scalars,
+seed payload and seed controls for zero Adds. The separate canonical field/type/
+constants/reference vectors and Map finish terms are also zero on that branch.
+This follows reconciled.rs: the zero-row path skips scan_value/StructData and
+the entire create_many/private ARROW_HANDLER branch. Metadata scalar/config,
+logical/physical schema, recipe/URL, Snapshot/MaterializedFiles controls including
+the empty Arc slice, provider and original owning-error terms remain paid.
+One-Add values remain identical. The selected native kernel/DF metadata domain
+is explicitly0..1; partition entries are A×P, so an empty partitioned table has
+zero Add entries without changing its declared partition/schema.
+
+A borrow-only process seed cardinality distinguishes genuine Some(0) from a
+stock/missing Snapshot seed; it clones/reads nothing and grants no source
+authority. Native preparation requires that count to match the original held
+inventory. File extent becomes Option: an empty table cannot admit any file URL
+or open index0. The official zero-file child is its original EmptyExec Arc;
+rebuilds accept it only under official slicing limits, with the same original
+plan anchor, partition and schema. An equal-schema fresh EmptyExec is refused.
+Nonempty source guards and exact per-batch dictionary/owner checks remain.
+
+Two new exact actual-Host test sources add a zero-table q/q-minus-one case and
+default8192/auto SQL. The q case withholds a separately named future48MiB policy
+allowance before requesting the same full C/source prefix; q-minus-one must
+refuse before any copy. Its positive releases that future allowance, executes
+the genuine empty Delta plan on the same original Task/P/C, joins/final-fences,
+checks zero classified payload bytes/no W, and rejects a fresh equal-schema
+EmptyExec. The other fixture contains only its real log: six original fields
+cover all five admitted flat types and one declared String partition. COUNT0,
+SUMNULL, real six-field/zero-row schema, missing data factory activity, original
+metadata changes/restoration/new-Open recovery, actual account retirement, Task/
+schema/result-token Weak cleanup and final held-log FD closure are asserted.
+No fake data file or row is generated. These sources have not run; the full
+selected group becomes16 parents/16 exact children, with two additional native
+conversion/component units. The independent genuine-empty core test adds seed
+origin assertions and retains its required activity/no-reader controls.
+
+The four existing ADDED inventory hashes and complete archive patch are
+refreshed; upstream files/manifests/licenses, locks, source policy, multipart213,
+legacy alignment/diagnostics and production declarations stay unchanged. Zero
+tables are one implemented semantic branch, not full table adoption. Production
+None/Open/MetadataPreview remains. Fixed-source C/P/W/caller qualification,
+normal-factory preparation/adoption, multi-file/recipe/DV/mapping/evolution and
+actual local Preview/SQL native acceptance remain explicit follow-on work.

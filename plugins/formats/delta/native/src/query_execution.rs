@@ -100,7 +100,7 @@ pub(super) struct Scope {
     planning: QueryPlanningOwner,
     actual: Weak<TaskContext>,
     session_id: String,
-    size: u64,
+    file_size: Option<u64>,
     // Explicit fixture hook runs only after a genuine decoded helper batch.
     // Its external setup is caller-paid; no result token holds this callback.
     after_checked_batch: Option<Arc<dyn Fn() + Send + Sync>>,
@@ -626,9 +626,20 @@ impl FundedQueryInput {
                 "different original Delta constructor Task",
             ));
         }
-        if self.fixture.snapshot.reconciled_seed_path().is_none() {
+        let original_files = self
+            .fixture
+            ._payment
+            .held
+            .session
+            .inspection
+            .active_files
+            .len();
+        if original_files > 1
+            || self.fixture.snapshot.reconciled_seed_file_count() != Some(original_files)
+            || (original_files == 1 && self.fixture.snapshot.reconciled_seed_path().is_none())
+        {
             return Err(QueryPreparationFailure::profile(
-                "original one-file seed path is missing",
+                "original complete zero-or-one-file seed differs",
             ));
         }
         self.fixture
@@ -708,7 +719,12 @@ impl FundedQueryInput {
             // Geometry stays in the immutable paid Snapshot/held Add; native
             // binding neither rebuilds a display-path URL nor owns a second
             // resolved URL/decoded object-store key.
-            let size = held.session.inspection.active_files[0].size;
+            let file_size = held
+                .session
+                .inspection
+                .active_files
+                .first()
+                .map(|add| add.size);
             let engine = EvaluationOnly::new(&planning)
                 .map_err(|error| DataFusionError::External(Box::new(error)))?;
             let provider = self.fixture.provider.as_ref().clone();
@@ -726,7 +742,7 @@ impl FundedQueryInput {
                 session_id,
                 input: self,
                 planning,
-                size,
+                file_size,
                 after_checked_batch,
                 engine,
                 drains,
@@ -831,22 +847,57 @@ impl std::error::Error for MetadataFailure {
         Some(&self.cause)
     }
 }
+fn limit_input_leaf(input: &Arc<dyn ExecutionPlan>) -> &Arc<dyn ExecutionPlan> {
+    let mut child = input;
+    // LimitPushdown adds a GlobalLimit for a single-partition input or
+    // an offset (DF55.1 limit_pushdown.rs442). Both official Limit nodes
+    // use LimitStream's original RecordBatch or zero-copy slices; skipped
+    // empty placeholders are consumed internally (limit.rs620--667).
+    // No copying/merging operator acquires a source receipt here.
+    loop {
+        if let Some(limit) = child.downcast_ref::<LocalLimitExec>() {
+            child = limit.input();
+        } else if let Some(limit) = child.downcast_ref::<GlobalLimitExec>() {
+            child = limit.input();
+        } else {
+            break;
+        }
+    }
+    child
+}
+
 impl Scope {
-    fn original_physical_input(&self, input: &Arc<dyn ExecutionPlan>) -> Result<()> {
-        let mut child = input;
-        // LimitPushdown adds a GlobalLimit for a single-partition input or
-        // an offset (DF55.1 limit_pushdown.rs442). Both official Limit nodes
-        // use LimitStream's original RecordBatch or zero-copy slices; skipped
-        // empty placeholders are consumed internally (limit.rs620--667).
-        // No copying/merging operator acquires a source receipt here.
-        loop {
-            if let Some(limit) = child.downcast_ref::<LocalLimitExec>() {
-                child = limit.input();
-            } else if let Some(limit) = child.downcast_ref::<GlobalLimitExec>() {
-                child = limit.input();
-            } else {
-                break;
+    fn original_physical_input(
+        &self,
+        plan: &DeltaScanExec,
+        input: &Arc<dyn ExecutionPlan>,
+    ) -> Result<()> {
+        let child = limit_input_leaf(input);
+        if self
+            .input
+            .fixture
+            ._payment
+            .held
+            .session
+            .inspection
+            .active_files
+            .is_empty()
+        {
+            // The official zero-file plan uses EmptyExec, not a made-up data
+            // source/carrier. Anchor candidate identity to this actual original
+            // Delta plan; replacement APIs preserve that induction. A foreign
+            // EmptyExec with equal schema does not acquire its source origin.
+            let original = limit_input_leaf(plan.input());
+            if self.input.fixture.snapshot.reconciled_seed_file_count() != Some(0)
+                || !child.is::<deltalake_core::datafusion::physical_plan::empty::EmptyExec>()
+                || !Arc::ptr_eq(child, original)
+                || input.properties().partitioning.partition_count() != 1
+            {
+                return Err(
+                    self.error("empty Delta input is not its actual original empty seed plan")
+                );
             }
+            return Ok(());
         }
         let source = child
             .downcast_ref::<DataSourceExec>()
@@ -1045,7 +1096,7 @@ impl DeltaReadContext for Scope {
         recompute: bool,
     ) -> Result<()> {
         self.checkpoint()?;
-        self.original_physical_input(input)?;
+        self.original_physical_input(plan, input)?;
         if input.schema() != plan.input().schema() {
             return Err(self.error("Delta physical source schema changed"));
         }
@@ -1083,7 +1134,7 @@ impl DeltaReadContext for Scope {
     }
     fn before_execution(&self, plan: &DeltaScanExec, actual: &Arc<TaskContext>) -> Result<()> {
         self.bind_execution_task(actual)?;
-        self.original_physical_input(plan.input())?;
+        self.original_physical_input(plan, plan.input())?;
         // Before child work, pay this exact Delta stream, its actual ID String,
         // both real schema factories and all six baseline metric owners/slots.
         // The ordinal is this scope's serialized actual admission count.
@@ -1195,7 +1246,7 @@ impl DeltaReadContext for Scope {
             .table_root();
         let seed = self.input.fixture.snapshot.reconciled_seed_path();
         if !seed.is_some_and(|seed| encoded_member_matches(root, seed, url))
-            || size != self.size
+            || self.file_size != Some(size)
             || url.query().is_some()
             || url.fragment().is_some()
             || !url.username().is_empty()
@@ -1454,6 +1505,16 @@ impl FileOpener for Opener {
     fn open(&self, file: PartitionedFile) -> Result<FileOpenFuture> {
         let scope = &self.source.scope;
         scope.checkpoint()?;
+        let original = scope
+            .input
+            .fixture
+            ._payment
+            .held
+            .session
+            .inspection
+            .active_files
+            .first()
+            .ok_or_else(|| scope.error("empty Delta table has no admitted data-file opener"))?;
         if file.range.is_some()
             || file.arrow_schema.is_some()
             || !file.extensions.is_empty()
@@ -1465,18 +1526,10 @@ impl FileOpener for Opener {
                     .held
                     .root_label()
                     .ok_or_else(|| scope.error("original native table-root label is absent"))?,
-                &scope
-                    .input
-                    .fixture
-                    ._payment
-                    .held
-                    .session
-                    .inspection
-                    .active_files[0]
-                    .relative_path,
+                &original.relative_path,
                 &file.object_meta.location,
             )
-            || file.object_meta.size != scope.size
+            || scope.file_size != Some(file.object_meta.size)
             || file.partition_values.len() != 1
         {
             return Err(

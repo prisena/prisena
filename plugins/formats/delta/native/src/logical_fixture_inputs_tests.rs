@@ -274,3 +274,113 @@ fn genuine_leaf_case_distinct_names_are_checked_for_constructor_case_collisions(
         );
     }
 }
+
+#[test]
+fn genuine_empty_original_log_has_no_typed_add_or_tags_placeholder() {
+    let (_, original) = replay(false, None, None, json!({}));
+    let bytes = std::str::from_utf8(&original)
+        .unwrap()
+        .lines()
+        .filter(|line| {
+            serde_json::from_str::<Value>(line)
+                .unwrap()
+                .get("add")
+                .is_none()
+        })
+        .map(|line| line.to_owned() + "\n")
+        .collect::<String>()
+        .into_bytes();
+    let inspection = prisena_delta::inspect(
+        &mut MemoryLog(Arc::from(bytes.as_slice())),
+        &DeltaOpenBudget::default(),
+    )
+    .unwrap();
+    assert!(inspection.active_files.is_empty());
+    borrowed_profile(&inspection).unwrap();
+    let typed = original_inputs(&inspection, &bytes).unwrap();
+    assert!(typed.adds.is_empty());
+    assert_eq!(
+        typed.metadata.schema_string(),
+        &inspection.metadata.schema.raw
+    );
+    assert_eq!(
+        typed.metadata.partition_columns(),
+        &inspection.metadata.partition_columns
+    );
+    assert_eq!(typed.protocol.min_reader_version(), 1);
+    assert_eq!(typed.protocol.min_writer_version(), 2);
+    // The shallow raw census cannot be replaced with a caller's empty Vec.
+    assert!(original_inputs(&inspection, &original).is_err());
+}
+
+#[test]
+fn zero_add_source_components_skip_every_row_builder_and_keep_metadata_terms() {
+    use deltalake_core::delta_datafusion::native_layout::ReconciledInputLayout;
+    // Arithmetic-only domain fixture, no source/admission/Rows authority.
+    let empty = ReconciledInputLayout {
+        fields: 6,
+        field_name_bytes: 31,
+        active_adds: 0,
+        recipe_members: 1,
+        schema_json_bytes: 1024,
+        source_string_bytes: 1100,
+        map_entries: 0,
+        partition_entries: 0,
+        tag_entries: 0,
+        path_bytes: 0,
+        stats_bytes: 0,
+        partition_key_bytes: 0,
+        partition_value_bytes: 0,
+        tag_key_bytes: 0,
+        tag_value_bytes: 0,
+        partition_columns: 1,
+        root_url_bytes: 104,
+        recipe_path_bytes: 36,
+    };
+    let old = empty.constructor_components().unwrap();
+    assert!(
+        old.seed_controls > 0,
+        "the historical public calculator remains unchanged"
+    );
+    let parts = empty.direct_constructor_components().unwrap();
+    assert_eq!(
+        (
+            parts.canonical_scalars,
+            parts.seed_payload,
+            parts.seed_controls
+        ),
+        (0, 0, 0)
+    );
+    assert_eq!(parts.controls, old.controls);
+    assert_eq!(parts.metadata_scalar, old.metadata_scalar);
+    assert_eq!(parts.schema, old.schema);
+    assert_eq!(parts.typed_inputs, old.typed_inputs);
+    let extra = empty.direct_constructor_additions(32, 2048).unwrap();
+    for row_term in [
+        extra.encoded_path_scalar,
+        extra.canonical_field_vectors,
+        extra.canonical_validation_types,
+        extra.constants_scalar_vector,
+        extra.seed_field_references,
+        extra.nested_array_references,
+        extra.map_finish_field_arcs,
+        extra.map_finish_name_strings,
+        extra.map_finish_fields_slices,
+        extra.map_finish_vectors,
+        extra.row_value_references,
+    ] {
+        assert_eq!(row_term, 0);
+    }
+    assert!(extra.recipe_and_url > 0 && extra.provider_schema > 0 && extra.provider_arc > 0);
+    assert!(extra.metadata_partition_vectors > 0 && extra.configuration_partition_sets > 0);
+    assert!(empty.native_metadata_kernel_components().is_ok());
+    assert!(empty.native_metadata_datafusion_components().is_ok());
+    assert!(
+        empty.preview_limit_source_components(0).is_err(),
+        "no fake inner FSC for zero files"
+    );
+    let mut two = empty;
+    two.active_adds = 2;
+    assert!(two.direct_constructor_components().is_err());
+    assert!(two.direct_constructor_additions(32, 2048).is_err());
+}

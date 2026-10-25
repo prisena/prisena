@@ -486,3 +486,6 @@ fn actual_delta_ordinary_evolved_nullable_fields_use_real_rows_and_required_fiel
         release_file(&hosted, &session, &path);
     }
 }
+
+#[path = "ordinary_empty_table_tests.rs"]
+mod ordinary_empty_table_tests;
