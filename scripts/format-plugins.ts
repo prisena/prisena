@@ -517,7 +517,7 @@ const RESERVED_METHODS = new Set([
   "else", "enum", "extern", "false", "final", "fn", "for", "gen", "if", "impl", "in", "let", "loop", "macro",
   "match", "mod", "move", "mut", "override", "priv", "pub", "ref", "return", "self", "static", "struct",
   "super", "trait", "true", "try", "type", "typeof", "unsafe", "unsized", "use", "virtual", "where", "while",
-  "yield", "release_session", "release_owner", "revoke_connection_revision",
+  "yield", "release_session", "release_owner", "revoke_connection_revision", "table_provider",
 ]);
 
 /** The Rust method of a Function name: `page-introspect` is `page_introspect`. */
@@ -1035,7 +1035,7 @@ function renderDeclaration(manifest: PluginManifest): string {
   output += "use prisena_format_plugin_contract::grpc_wire::OwnerReference;\n";
   output += `use prisena_format_plugin_contract::{InspectionTargetShapeV1, OperationAuthorityKindV1, OperationClassV1, PlatformIdentity${manifest.recognition.directory === null ? "" : ", RecognitionMarkerKindV1"}};\n`;
   output += `use prisena_format_worker_runtime::{AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext${projections.length > 0 ? ", RetainedProjectionRequest" : ""}};\n`;
-  output += `use prisena_plugin_sdk::adapter::{DefaultFormatAdapter, LocalLiveReadContext, LocalLiveReadProfile${engine === undefined ? "" : ", QueryTable, QueryTableRequest"}};\n`;
+  output += "use prisena_plugin_sdk::adapter::{DefaultFormatAdapter, LocalLiveReadContext, LocalLiveReadProfile, QueryTable, QueryTableRequest};\n";
   output += "use prisena_plugin_sdk::catalog::AdapterContribution;\n";
   output += `use prisena_plugin_sdk::plugin::{DeclaredFunction, ${manifest.querySettings.length > 0 ? "DeclaredQuerySetting, " : ""}PluginManifest, PluginRecognition, ${manifest.recognition.directory === null ? "" : "PluginRecognitionMarker, "}PluginSessions};\n`;
   output += "use prisena_plugin_sdk::plugin_support::declared_contribution;\n";
@@ -1069,6 +1069,13 @@ function renderDeclaration(manifest: PluginManifest): string {
     + "fn local_live_read_profile(&self, _operation_key: &str) -> Option<LocalLiveReadProfile> { None }\n\n"
     + "fn execute_local_live_read(&self, job: AdapterJob, context: JobExecutionContext, actual: LocalLiveReadContext<'_>) -> Result<AdapterResult, AdapterFailure> {\n"
     + "let _ = (job, context, actual);\nErr(AdapterFailure::new(\"unsupported\", \"local-live-read\"))\n}\n\n";
+  if (engine === undefined) {
+    // This is the existing SDK hook, not a declaration or a second executor.
+    // Catalog admission still refuses Engine Jobs absent from plugin.json.
+    output += "/// Optional Session table hook; no Query Function/capability is declared here.\n"
+      + "fn table_provider(&self, session_id: &str, request: QueryTableRequest<'_>) -> Result<QueryTable, AdapterFailure> {\n"
+      + "let _ = (session_id, request);\nErr(AdapterFailure::new(\"unsupported\", \"query\"))\n}\n\n";
+  }
   output += declared
     .map((item) => functionSignature(item.functionId, item.name, item.functionClass))
     .filter((signature) => signature !== null)
@@ -1097,6 +1104,9 @@ function renderDeclaration(manifest: PluginManifest): string {
   if (engine !== undefined) {
     output += "\nfn table_provider(&self, session_id: &str, request: QueryTableRequest<'_>) -> Result<QueryTable, AdapterFailure> {\n"
       + `self.0.${functionMethod(engine.name)}(session_id, request)\n}\n`;
+  } else {
+    output += "\nfn table_provider(&self, session_id: &str, request: QueryTableRequest<'_>) -> Result<QueryTable, AdapterFailure> {\n"
+      + "self.0.table_provider(session_id, request)\n}\n";
   }
   if (projections.length > 0) {
     output += "\nfn project_retained(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure> {\n"

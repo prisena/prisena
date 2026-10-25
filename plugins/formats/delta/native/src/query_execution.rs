@@ -1,6 +1,6 @@
 //! Actual official DeltaScanNext -> checked FileSource -> SDK Fn4 execution.
-//! This finite test-support route grants no production profile or total P/W
-//! qualification. Its caller still owes complete ordinary planner/framer proof.
+//! The normal adapter binds this source only after its current source-policy
+//! gate. Framework SQL/planner/framer ownership stays in the ordinary engine.
 use super::{checked_evaluation::EvaluationOnly, source_funding::FundedQueryInput};
 use delta_kernel::Engine;
 use deltalake_core::datafusion::arrow::datatypes::SchemaRef;
@@ -30,8 +30,9 @@ use deltalake_core::delta_datafusion::{
 use deltalake_core::kernel::DeletionVectorDescriptor;
 use deltalake_core::parquet::file::metadata::ParquetMetaData;
 use deltalake_core::{ObjectMeta, ObjectStore, Path};
+#[cfg(feature = "test-support")]
+use prisena_plugin_sdk::adapter::LocalLiveReadContext;
 use prisena_plugin_sdk::{
-    adapter::LocalLiveReadContext,
     blocking_source::{
         BlockingBatches, ScanCheckpoint, SourceDrain, funded_task_table_blocking_batch_source,
     },
@@ -101,8 +102,10 @@ pub(super) struct Scope {
     actual: Weak<TaskContext>,
     session_id: String,
     file_size: Option<u64>,
+    working_bytes: usize,
     // Explicit fixture hook runs only after a genuine decoded helper batch.
     // Its external setup is caller-paid; no result token holds this callback.
+    #[cfg(feature = "test-support")]
     after_checked_batch: Option<Arc<dyn Fn() + Send + Sync>>,
     engine: Arc<EvaluationOnly>,
     drains: Mutex<Vec<SourceDrain>>,
@@ -148,7 +151,7 @@ impl PlanningPayment {
                 .clone(),
         )
     }
-    pub(in crate::logical_component_fixture) fn reserve_header(
+    pub(in crate::checked_rows) fn reserve_header(
         &self,
         bytes: usize,
     ) -> std::result::Result<PlanningLease, prisena_plugin_sdk::query_funding::FundingError> {
@@ -164,7 +167,7 @@ impl fmt::Debug for Scope {
 enum NativeFailureCause {
     Funding(prisena_plugin_sdk::query_funding::FundingError),
     Layout(native_layout::NativeLayoutError),
-    Constructor(super::FixtureError),
+    Constructor(super::ConstructorError),
     Range(super::range_reader::RangeError),
 }
 impl fmt::Display for NativeFailureCause {
@@ -197,8 +200,8 @@ impl From<native_layout::NativeLayoutError> for NativeFailureCause {
         Self::Layout(cause)
     }
 }
-impl From<super::FixtureError> for NativeFailureCause {
-    fn from(cause: super::FixtureError) -> Self {
+impl From<super::ConstructorError> for NativeFailureCause {
+    fn from(cause: super::ConstructorError) -> Self {
         Self::Constructor(cause)
     }
 }
@@ -269,7 +272,7 @@ impl Scope {
     fn range_error(&self, cause: super::range_reader::RangeError) -> DataFusionError {
         self.payment.range_error(&self.first_error, cause)
     }
-    pub(in crate::logical_component_fixture) fn remember_projection(
+    pub(in crate::checked_rows) fn remember_projection(
         &self,
         cause: DataFusionError,
     ) -> DataFusionError {
@@ -326,7 +329,7 @@ pub struct CheckedQuery {
     result_owner: Arc<SchemaResultOwner>,
 }
 // The result transport may retain only immutable values and original payment.
-// In particular this does not contain Scope, input, HeldFixtureOpen, a source
+// In particular this does not contain Scope, input, HeldTableInput, a source
 // registration, Task, provider/plan, runtime or Job context.
 struct SchemaResultOwner {
     _schema: SchemaRef,
@@ -343,14 +346,54 @@ impl CheckedQuery {
     pub fn result_owner(&self) -> Arc<dyn prisena_plugin_sdk::adapter::QueryResultOwner> {
         self.result_owner.clone()
     }
-    /// Borrow the actual first SDK/native source cause before conversion to
-    /// the runtime DTO. This preserves sourceChanged/canceled categories.
+    /// Borrow the actual original P, without cloning an account or Task.
+    pub(super) fn validation_planning(&self) -> &QueryPlanningOwner {
+        &self.scope.planning
+    }
+    /// Construct only the actual Scope-capturing final-validation state on the
+    /// stack. Scope has no guard/slot back-reference, so this creates no cycle.
+    /// Its caller prepays the complete instantiated future before boxing it.
+    pub(super) fn validation_future(
+        &self,
+    ) -> impl Future<Output = std::result::Result<(), prisena_format_worker_runtime::AdapterFailure>>
+    + Send
+    + 'static
+    + use<> {
+        let scope = self.scope.clone();
+        async move {
+            scope
+                .finish()
+                .await
+                .map(|_| ())
+                .map_err(|_| scope.explain_failure("deltaSourceValidationFailed", "delta-query"))
+        }
+    }
+    /// Borrow the actual first SDK/native source cause before conversion.
     pub fn explain_failure(
         &self,
         code: &str,
         subject: &str,
     ) -> prisena_format_worker_runtime::AdapterFailure {
-        if let Some(error) = self.scope.first_error.get() {
+        self.scope.explain_failure(code, subject)
+    }
+    pub fn request_stop(&self) {
+        self.scope.request_stop();
+    }
+    /// Explicit mechanism callers use this same original fence on their stack.
+    #[cfg(feature = "test-support")]
+    pub async fn finish(&self) -> Result<QueryReadSnapshot> {
+        self.scope.finish().await
+    }
+}
+impl Scope {
+    /// Borrow the actual first SDK/native source cause before conversion to
+    /// the runtime DTO. This preserves sourceChanged/canceled categories.
+    fn explain_failure(
+        &self,
+        code: &str,
+        subject: &str,
+    ) -> prisena_format_worker_runtime::AdapterFailure {
+        if let Some(error) = self.first_error.get() {
             let mut cause: &(dyn std::error::Error + 'static) = error.as_ref();
             loop {
                 if let Some(failure) = cause.downcast_ref::<Failure>()
@@ -362,7 +405,7 @@ impl CheckedQuery {
                 cause = next;
             }
         }
-        if let Some(error) = self.scope.input.ranges().reads().first_failure() {
+        if let Some(error) = self.input.ranges().reads().first_failure() {
             if let Some(original) = error.adapter_failure() {
                 return original.clone();
             }
@@ -381,10 +424,10 @@ impl CheckedQuery {
     }
     /// Nonblocking stop on every exit. Actual completion still joins each
     /// registered producer and runs the same Required final fence separately.
-    pub fn request_stop(&self) {
-        self.scope.closing.store(true, Ordering::Release);
-        self.scope.input.ranges().request_close();
-        if let Ok(drains) = self.scope.drains.lock() {
+    fn request_stop(&self) {
+        self.closing.store(true, Ordering::Release);
+        self.input.ranges().request_close();
+        if let Ok(drains) = self.drains.lock() {
             for drain in drains.iter() {
                 let _ = drain.request_close();
             }
@@ -392,14 +435,13 @@ impl CheckedQuery {
     }
     /// Close registrations, join every real queued/running SDK producer, then
     /// run the same input's final Required fence. Values have a separate Drop.
-    pub async fn finish(&self) -> Result<QueryReadSnapshot> {
+    async fn finish(&self) -> Result<QueryReadSnapshot> {
         let drains = {
-            self.scope.closing.store(true, Ordering::Release);
+            self.closing.store(true, Ordering::Release);
             let mut guards = self
-                .scope
                 .drains
                 .lock()
-                .map_err(|_| self.scope.error("source drain registry poisoned"))?;
+                .map_err(|_| self.error("source drain registry poisoned"))?;
             std::mem::take(&mut *guards)
         };
         let mut failed = None;
@@ -409,16 +451,15 @@ impl CheckedQuery {
             }
         }
         let final_source = self
-            .scope
             .input
             .ranges()
             .finish()
             .await
-            .map_err(|cause| self.scope.range_error(cause));
+            .map_err(|cause| self.range_error(cause));
         // An ordinary optimizer may remove a refused source from its final
         // plan. Source drain/final validation must still occur, and that first
         // actual refusal cannot disappear merely because no rows are fetched.
-        if let Some(error) = self.scope.first_error.get() {
+        if let Some(error) = self.first_error.get() {
             return Err(DataFusionError::Shared(error.clone()));
         }
         if let Some(error) = failed {
@@ -446,16 +487,20 @@ enum PreparationFailure {
     },
 }
 /// Observation only; this weak witness creates no source or planning credit.
+#[cfg(feature = "test-support")]
 #[derive(Clone)]
 pub struct QueryPreparationWitness(Weak<PlanningPayment>);
+#[cfg(feature = "test-support")]
 impl QueryPreparationWitness {
     /// Observe the original native payment's strong lifetime only.
+    #[cfg(feature = "test-support")]
     pub fn is_live(&self) -> bool {
         self.0.strong_count() != 0
     }
 }
 impl QueryPreparationFailure {
     /// Error aliases retain this same owner; a witness supplies no credit.
+    #[cfg(feature = "test-support")]
     pub fn payment_witness(&self) -> Option<QueryPreparationWitness> {
         match &self.inner {
             PreparationFailure::Paid { _payment, .. } => {
@@ -564,9 +609,9 @@ impl NativePreparationControls {
             // so no losing concurrent first-initializer requests are hidden.
             native_mutexes: 3 * 64,
             // Preparation is sequential and stops at its first error. The
-            // evaluator/result-token path boxes FixtureError; provider debit
+            // evaluator/result-token path boxes ConstructorError; provider debit
             // can box FundingError. Their actual payload maximum is prepaid.
-            first_preparation_error_box: std::mem::size_of::<super::FixtureError>().max(
+            first_preparation_error_box: std::mem::size_of::<super::ConstructorError>().max(
                 std::mem::size_of::<prisena_plugin_sdk::query_funding::FundingError>(),
             ),
             first_preparation_error_string: TASK_IDENTIFIER_MISMATCH.len(),
@@ -607,6 +652,7 @@ impl FundedQueryInput {
     /// Pure quote from this same original funded input and actual Task. A
     /// caller can withhold later source credit without an unexplained fixture
     /// amount masking the actual evaluator's next reservation failure.
+    #[cfg(feature = "test-support")]
     pub fn checked_query_preparation_parts(
         &self,
         actual: &LocalLiveReadContext<'_>,
@@ -665,19 +711,26 @@ impl FundedQueryInput {
     /// `planning_storage` caps the independently derived native preparation
     /// controls; the source reserves only their exact subtotal. This does not
     /// qualify the separate metadata/logical/physical/working source bill.
+    #[cfg(feature = "test-support")]
     pub fn checked_query(
         self,
         actual: &LocalLiveReadContext<'_>,
         planning_storage: usize,
     ) -> std::result::Result<CheckedQuery, QueryPreparationFailure> {
-        self.checked_query_for_task(actual.task_context, planning_storage, None)
+        self.checked_query_for_task(
+            actual.task_context,
+            planning_storage,
+            96 * 1024 * 1024,
+            None,
+        )
     }
 
     pub(super) fn checked_query_for_task(
         self,
         actual: &Arc<TaskContext>,
         planning_storage: usize,
-        after_checked_batch: Option<Arc<dyn Fn() + Send + Sync>>,
+        working_bytes: usize,
+        #[cfg(feature = "test-support")] after_checked_batch: Option<Arc<dyn Fn() + Send + Sync>>,
     ) -> std::result::Result<CheckedQuery, QueryPreparationFailure> {
         let (controls, prefix) = self.preparation_parts_for_task(actual)?;
         let planning = self.fixture._payment._planning.clone();
@@ -685,9 +738,9 @@ impl FundedQueryInput {
             .checked_add(native_layout::core_controls()?.provider_arc)
             .ok_or(native_layout::NativeLayoutError::Arithmetic)?;
         let result_control_bytes = native_layout::arc_bytes::<SchemaResultOwner>()?;
-        if controls.total > planning_storage {
+        if prefix.total > planning_storage {
             return Err(QueryPreparationFailure::profile(
-                "native preparation controls exceed caller ceiling",
+                "native preparation prefix exceeds caller ceiling",
             ));
         }
         // The witness was captured from the same immutable actual Task's
@@ -743,6 +796,8 @@ impl FundedQueryInput {
                 input: self,
                 planning,
                 file_size,
+                working_bytes,
+                #[cfg(feature = "test-support")]
                 after_checked_batch,
                 engine,
                 drains,
@@ -761,7 +816,7 @@ impl FundedQueryInput {
                 .planning
                 .reserve(result_control_bytes)
                 .map_err(|error| {
-                    DataFusionError::External(Box::new(super::FixtureError::Funding(error)))
+                    DataFusionError::External(Box::new(super::ConstructorError::Funding(error)))
                 })?;
             let result_owner = Arc::new(SchemaResultOwner {
                 _schema: provider.schema(),
@@ -1564,7 +1619,7 @@ impl FileOpener for Opener {
         // requires fixed-source/caller qualification and the remaining semantics.
         let batches = funded_task_table_blocking_batch_source(
             output,
-            96 * 1024 * 1024,
+            scope.working_bytes,
             scope.planning.clone(),
             scope.input.ranges().reads(),
             factory_callback(factory),
@@ -1681,6 +1736,7 @@ impl Iterator for FileRows {
         let result = match self.rows.next() {
             Some(Ok(batch)) => {
                 let scope = &self.source.scope;
+                #[cfg(feature = "test-support")]
                 if batch.batch().num_rows() != 0
                     && let Some(after) = &scope.after_checked_batch
                 {

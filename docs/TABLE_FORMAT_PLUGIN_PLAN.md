@@ -2452,3 +2452,55 @@ sources, not inherited constructor/native qualification. Controlled resolution
 of the existing tracing-core direct test-support edge and the applicable actual
 checks remain required. Production profiles/capabilities and complete P/W/Rows
 status are unchanged.
+
+
+### P4 source preparation — one normal-factory checked binder
+
+The native Delta implementation now places the original held-input constructor,
+source/P-W accounting, checked file reader, projection ownership and Query guard
+in a private `checked_rows` module. The generated adapter's existing table hook
+calls that one binder only after its current source policy requests strict rows.
+The normal policy remains metadata-only, with no declared Engine/DataPreview,
+LiveRead profile, Some or Rows. The test-only ordinary Query contribution now
+uses the same generated wrapper rather than a second binder/root selector.
+Legacy fixture names remain test-support aliases; inboxes, trusted C/range
+allowances, observers and negative constructors are absent from normal builds.
+
+A private local policy fixes P48MiB, native-preparation8MiB, per-sourceW96MiB and
+classified read ceilings4MiB/8MiB/12MiB. These are caps, not margin replacing a
+source proof: each real request still prepays its typed subtotal on the original
+ledger and refuses when it cannot fit. Native preparation checks its full prefix
+before allocation. The original covered input/current Job/Task/source matching,
+producer stop/join, final Required and source-free result/alias owners remain.
+Open retains and audits its original source/query revisions in all builds; the
+adapter forces only the two ADR0209 accessible fixed caches, never user schemas
+or private ARROW_HANDLER. Existing kernel/url/tracing-core edges become ordinary,
+with direct bytes and explicit helper physical selection; locked resolution and
+per-mode compilation still need Root's actual verification.
+
+This preparation has passed generator-only lightweight checks, not Rust or
+native acceptance. Previous fixed-source results are not relabelled for the new
+normal/test-support layouts. The composition record owns exact scope and the
+remaining multi-file/recipe/DV/mapping/partition/evolution/adoption checks.
+
+
+The first normal-factory preparation2088 source had an independently identified
+P2: final validation boxed its actual async state after execution without a
+separate original-P debit. The versioned repair prepares that same real Future
+before SQL, reflects the complete instantiated Future/lease wrapper with
+size_of_val, reserves it on the query's original P, then boxes it. It captures
+only the existing Scope Arc; Scope has no Guard/slot back-reference. A private
+one-use Mutex slot is separately prepaid for its cold64B native request and
+warmed before Guard publication, in addition to the actual larger Guard Arc.
+Final validation only takes the existing future. A repeated internal take is an
+invariant failure, with no source reopening, new allocation or fake result.
+Future/source captures drop before their Box lease refunds; result ownership
+still retains only schema/source-free payment. The original stop/join/Required
+and error-category walk are shared without rebuilding a source or Task.
+
+One new native unit is written for exactq/q-minus-one requests, zero-allocation
+refusal/take, actual Box/cold-mutex Layout requests, repeated-take containment,
+Ready-versus-Drop lifetime, future-before-payment destruction and pool0. It has
+not run, nor have the actual revised Host16/16/fresh normal-mode/native gates.
+Old2088 and its review remain preserved; no previous result is relabelled and
+production metadata-only/None/Rows status is unchanged.

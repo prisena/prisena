@@ -5,6 +5,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Prepare Delta's original C/P/W checked reader behind one private normal-factory
+  binder and the existing generated table hook. Test-only contributions now use
+  that same wrapper; normal declarations/policies stay metadata-only with no
+  Rows/Some. Runtime/graph/native verification is still required for this source.
+
 - Iceberg: connect the original planned source to a concrete paid checked reader
   and actual-task funded producer. Add prior-W stream/task/batch/alias/error
   controls and sealed COUNT schema escrow through result consumption. This new

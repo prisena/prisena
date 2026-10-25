@@ -5551,6 +5551,7 @@ name = "prisena-plugin-delta"
 version = "0.1.0"
 dependencies = [
  "buoyant_kernel",
+ "bytes",
  "chrono",
  "deltalake-core",
  "prisena-capture",

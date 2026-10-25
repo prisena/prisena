@@ -4,6 +4,7 @@
 use super::{HeldRangeBatch, HeldRangeScope, RangeError};
 #[path = "range_missing_columns.rs"]
 mod missing_columns;
+use bytes::Bytes;
 use deltalake_core::datafusion::arrow::{
     array::{
         Array, ArrayRef, BinaryArray, BooleanArray, DictionaryArray, Int32Array, Int64Array,
@@ -15,7 +16,6 @@ use deltalake_core::datafusion::arrow::{
 };
 use deltalake_core::delta_datafusion::native_layout;
 use prisena_plugin_sdk::query_funding::WorkingLease;
-use prisena_plugin_sdk::table_source_test_support::Bytes;
 use std::{
     alloc::Layout,
     sync::{Arc, Weak, atomic::AtomicUsize},
@@ -44,8 +44,10 @@ impl AsRef<[u8]> for BufferOwner {
 }
 
 /// Observation only; this Weak cannot mint a read, working owner or credit.
+#[cfg(feature = "test-support")]
 #[derive(Clone)]
 pub struct ForwardedBatchWitness(Weak<BatchOwner>);
+#[cfg(feature = "test-support")]
 impl ForwardedBatchWitness {
     pub fn is_live(&self) -> bool {
         self.0.strong_count() != 0
@@ -54,11 +56,13 @@ impl ForwardedBatchWitness {
 /// Schema remains the original P-covered schema. Each returned data/validity
 /// buffer independently holds the original physical batch and W payment,
 /// including after ArrayRef/ArrayData/Buffer clones and slices escape this view.
+#[cfg(feature = "test-support")]
 pub struct ForwardedRangeBatch {
     batch: RecordBatch,
     first_physical_row: u64,
     witness: ForwardedBatchWitness,
 }
+#[cfg(feature = "test-support")]
 impl ForwardedRangeBatch {
     pub fn batch(&self) -> &RecordBatch {
         &self.batch
@@ -116,6 +120,7 @@ fn buffer_bytes() -> Result<usize, RangeError> {
 impl HeldRangeBatch {
     /// Pure requested control storage; every payload buffer stays zero-copy.
     /// This is payable from this batch's original W before any new owner/Vec.
+    #[cfg(feature = "test-support")]
     pub fn forwarding_bytes(&self) -> Result<usize, RangeError> {
         let mut total = sum(
             native_layout::arc_bytes::<BatchOwner>()
@@ -142,6 +147,7 @@ impl HeldRangeBatch {
         }
         Ok(total)
     }
+    #[cfg(feature = "test-support")]
     fn forward(self, schema: SchemaRef) -> Result<ForwardedRangeBatch, RangeError> {
         let credit = self.working.reserve(self.forwarding_bytes()?)?;
         let first_physical_row = self.first_physical_row;
@@ -177,6 +183,7 @@ impl HeldRangeScope {
     /// W-created SchemaRef. Use the same joined source's genuine C-paid schema.
     /// Bare schema aliases still require the caller's P/Job escrow lifetime;
     /// buffer forwarding does not attach a lease to an arbitrary Schema Arc.
+    #[cfg(feature = "test-support")]
     pub fn forward_batch(&self, batch: HeldRangeBatch) -> Result<ForwardedRangeBatch, RangeError> {
         if !Arc::ptr_eq(&self.payment.0, &batch.origin.0) {
             return Err(RangeError::Invalid(
@@ -195,7 +202,7 @@ impl HeldRangeScope {
     }
 }
 impl HeldRangeScope {
-    pub(in crate::logical_component_fixture) fn allows_missing_nullable(
+    pub(in crate::checked_rows) fn allows_missing_nullable(
         &self,
         field: &deltalake_core::datafusion::arrow::datatypes::Field,
     ) -> bool {
@@ -230,7 +237,7 @@ impl HeldRangeScope {
     /// Internal whole-file NoDV source handoff. The exact official TableSchema
     /// is paid/retained by its concrete read context; no generic authority is
     /// inferred from this schema or from a caller-supplied column count.
-    pub(in crate::logical_component_fixture) fn forward_file_batch(
+    pub(in crate::checked_rows) fn forward_file_batch(
         &self,
         original: HeldRangeBatch,
         schema: SchemaRef,
@@ -542,19 +549,19 @@ fn forward_array(array: &ArrayRef, owner: &BufferCover) -> ArrayRef {
     }
 }
 
-pub(in crate::logical_component_fixture) struct ForwardedFileBatch {
-    pub(in crate::logical_component_fixture) batch: RecordBatch,
-    pub(in crate::logical_component_fixture) token: BatchToken,
+pub(in crate::checked_rows) struct ForwardedFileBatch {
+    pub(in crate::checked_rows) batch: RecordBatch,
+    pub(in crate::checked_rows) token: BatchToken,
 }
 /// A real source-produced token, not an allocator observation or caller flag.
 /// The Weak drops before its original-P header receipt.
-pub(in crate::logical_component_fixture) struct BatchToken {
+pub(in crate::checked_rows) struct BatchToken {
     original: Weak<BatchOwner>,
     _header: prisena_plugin_sdk::query_funding::PlanningLease,
 }
-pub(in crate::logical_component_fixture) struct ProjectionOrigin(Arc<BatchOwner>);
+pub(in crate::checked_rows) struct ProjectionOrigin(Arc<BatchOwner>);
 impl BatchToken {
-    pub(in crate::logical_component_fixture) fn match_input(
+    pub(in crate::checked_rows) fn match_input(
         &self,
         batch: &RecordBatch,
         file_id: &str,
@@ -678,7 +685,7 @@ fn schema_view_upper(schema: &SchemaRef) -> Result<usize, RangeError> {
     }
     Ok(total)
 }
-pub(in crate::logical_component_fixture) fn projection_payment(
+pub(in crate::checked_rows) fn projection_payment(
     origin: ProjectionOrigin,
     rows: usize,
     output: &SchemaRef,

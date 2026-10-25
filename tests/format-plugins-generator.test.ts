@@ -77,6 +77,30 @@ describe("format-plugin generator", () => {
     expect(staleOutputs(repositoryRoot, renderOutputs(repositoryRoot, manifests))).toEqual([]);
   });
 
+  test("the optional SDK table hook does not declare Query and preserves the single Engine route", () => {
+    const metadata = fixture([manifest()]);
+    const query = fixture([manifest({
+      capabilities: ["open", "query"],
+      functions: { "csvprobe.open": "open", "csvprobe.query": "engineExecution", "csvprobe.recognize": "control" },
+    })]);
+    try {
+      const metadataSource = renderOutputs(metadata.root).find((file) => file.path.endsWith("declaration.generated.rs"))!.content;
+      expect(metadataSource).toContain("let _ = (session_id, request);");
+      expect(metadataSource).toContain('Err(AdapterFailure::new("unsupported", "query"))');
+      expect(metadataSource).toContain("self.0.table_provider(session_id, request)");
+      expect(metadataSource).not.toContain('id: "csvprobe.query"');
+      expect(parseManifest(manifest()).capabilities).toEqual(["open"]);
+      const querySource = renderOutputs(query.root).find((file) => file.path.endsWith("declaration.generated.rs"))!.content;
+      expect(querySource.match(/self\.0\.query\(session_id, request\)/g)).toHaveLength(1);
+      expect(querySource).not.toContain("self.0.table_provider(session_id, request)");
+      expect(querySource).not.toContain("let _ = (session_id, request);");
+      expect(rejection(manifest({
+        capabilities: ["open", "metadataPreview"],
+        functions: { ...OPEN_FUNCTIONS, "csvprobe.table-provider": "retainedProjection" },
+      }))).toContain("cannot name a Rust method");
+    } finally { metadata.close(); query.close(); }
+  });
+
   test("a declaration is closed and follows the capability Function rules", () => {
     expect(parseManifest(manifest()).functions).toEqual(["csvprobe.open", "csvprobe.recognize"]);
     expect(rejection(manifest({ frontendProfile: {} }))).toContain("unknown field frontendProfile");

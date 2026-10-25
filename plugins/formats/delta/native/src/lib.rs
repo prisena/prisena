@@ -30,6 +30,7 @@ use prisena_plugin_sdk::session_store::{CoveredSession, CoveredSessionError, Ses
 use serde::Deserialize;
 
 use declaration::DeltaFunctions;
+mod checked_rows;
 #[path = "declaration.generated.rs"]
 mod declaration;
 mod document;
@@ -50,15 +51,17 @@ pub(crate) struct DeltaAdapter {
     sessions: SessionStore<CoveredSession<DeltaSession>>,
     row_source_policy: row_source::RowSourcePolicy,
     #[cfg(feature = "test-support")]
+    checked_query_override: Option<checked_rows::checked_query_binding::CheckedQueryPolicy>,
+    #[cfg(feature = "test-support")]
+    checked_batch_hook: Option<Arc<dyn Fn() + Send + Sync>>,
+    #[cfg(feature = "test-support")]
     row_source_observer: Option<RowSourceProbeObserver>,
     #[cfg(feature = "test-support")]
     logical_fixture_inbox: Option<logical_component_fixture::FixtureInbox>,
 }
 struct DeltaSession {
     source_reference: String,
-    #[cfg(feature = "test-support")]
     source_revision: String,
-    #[cfg(feature = "test-support")]
     query_revision: String,
     source: FrozenTableInput,
     inspection: DeltaInspection,
@@ -67,7 +70,6 @@ struct DeltaSession {
 impl DeltaSession {
     fn retained_audit(&self) -> Result<RetainedAudit, AdapterFailure> {
         let mut audit = self.source.retained_audit();
-        #[cfg(feature = "test-support")]
         let query_revision_bytes = self
             .source_revision
             .capacity()
@@ -79,8 +81,6 @@ impl DeltaSession {
                     "Delta query provenance retention overflowed.",
                 )
             })?;
-        #[cfg(not(feature = "test-support"))]
-        let query_revision_bytes = 0;
         let semantic = self.inspection.semantic_retained_allowance().map_err(|_| {
             budget_failure(
                 "semantic-retention",
@@ -114,9 +114,14 @@ impl DeltaSession {
 }
 impl DeltaAdapter {
     fn new(admission: Arc<SessionAdmission>) -> Self {
+        checked_rows::prepare_fixed_constructor_bootstrap();
         Self {
             sessions: SessionStore::new(admission),
             row_source_policy: row_source::RowSourcePolicy::METADATA_ONLY,
+            #[cfg(feature = "test-support")]
+            checked_query_override: None,
+            #[cfg(feature = "test-support")]
+            checked_batch_hook: None,
             #[cfg(feature = "test-support")]
             row_source_observer: None,
             #[cfg(feature = "test-support")]
@@ -294,6 +299,31 @@ fn leaf_failure(error: DeltaError<input::InputError>) -> AdapterFailure {
 }
 
 impl DeltaFunctions for DeltaAdapter {
+    fn table_provider(
+        &self,
+        id: &str,
+        request: prisena_plugin_sdk::adapter::QueryTableRequest<'_>,
+    ) -> Result<prisena_plugin_sdk::adapter::QueryTable, AdapterFailure> {
+        // This internal preparation hook is not a declared Query Function.
+        // Metadata-only factories cannot acquire row/source authority here.
+        if !self.row_source_policy.requested() {
+            return Err(AdapterFailure::new("unsupported", "query"));
+        }
+        let policy = checked_rows::checked_query_binding::CheckedQueryPolicy::LOCAL_V1;
+        #[cfg(feature = "test-support")]
+        let policy = self.checked_query_override.unwrap_or(policy);
+        #[cfg(feature = "test-support")]
+        let after_checked_batch = self.checked_batch_hook.clone();
+        checked_rows::checked_query_binding::bind(
+            self,
+            id,
+            request,
+            policy,
+            #[cfg(feature = "test-support")]
+            after_checked_batch,
+        )
+    }
+
     fn open(
         &self,
         job: AdapterJob,
@@ -424,26 +454,20 @@ impl DeltaFunctions for DeltaAdapter {
         };
         let private_result =
             encode_open_document(overview.clone(), document::open(&inspection, &overview))?;
-        #[cfg(feature = "test-support")]
         let source_revision = {
             let mut overview = overview;
             std::mem::take(&mut overview.source_revision)
         };
-        #[cfg(not(feature = "test-support"))]
-        drop(overview);
         if private_result.len() as u64 > job.result_policy.payload_bytes {
             return Err(AdapterFailure::new("resultTooLarge", "delta-document"));
         }
         // Encode retained evidence first; ALL discovery and required inputs must
         // still agree at the final native fence before any Session can publish.
         let source = capture.finish(&mut || context.authorize_read_attempt())?;
-        #[cfg(feature = "test-support")]
         let query_revision = prisena_plugin_sdk::plugin_support::query_revision(&source_revision);
         let session = DeltaSession {
             source_reference: authority.source_reference().to_owned(),
-            #[cfg(feature = "test-support")]
             source_revision,
-            #[cfg(feature = "test-support")]
             query_revision,
             source,
             inspection,

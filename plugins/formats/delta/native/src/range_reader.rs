@@ -1,41 +1,49 @@
-//! Finite test-support bridge from the original held Add to the checked reader.
-//! No source grant, production budget, provider, or row capability is created.
+//! Original held Add -> checked reader with same-P metadata/same-W payload.
+//! Source authority remains the original covered Session/current Job binding.
 #[path = "range_aliases.rs"]
 mod range_aliases;
-use super::{FixturePayment, HeldFixtureOpen, HeldFixtureProvider};
+use super::{ConstructorPayment, HeldTableInput, ReconciledProvider};
+use bytes::Bytes;
 use deltalake_core::datafusion::arrow::record_batch::RecordBatch;
 use deltalake_core::datafusion::catalog::TableProvider;
 use deltalake_core::datafusion::error::DataFusionError;
-use prisena_format_worker_runtime::{AdapterJob, JobExecutionContext};
+#[cfg(feature = "test-support")]
+use prisena_format_worker_runtime::AdapterJob;
+use prisena_format_worker_runtime::JobExecutionContext;
 use prisena_parquet_admission::FooterError;
+#[cfg(feature = "test-support")]
+use prisena_parquet_admission::physical::RangeIoStats;
 use prisena_parquet_admission::physical::{
     self, ExactRangeSource, PhysicalControl, PhysicalError, RangeBatchLease, RangeBatches,
-    RangeIoStats, RangeLimits, RangePreparedParquet, RangePurpose,
+    RangeLimits, RangePreparedParquet, RangePurpose,
 };
+#[cfg(feature = "test-support")]
 use prisena_plugin_sdk::adapter::LocalLiveReadContext;
 use prisena_plugin_sdk::blocking_source::ScanCheckpoint;
+#[cfg(feature = "test-support")]
+use prisena_plugin_sdk::local_table::query_reads::QueryReadLimits;
 use prisena_plugin_sdk::local_table::query_reads::{
-    ExecutionTableReads, QueryReadLimits, QueryReadSnapshot, QueryTableReads, TableReadClass,
-    TableReadError,
+    ExecutionTableReads, QueryReadSnapshot, QueryTableReads, TableReadClass, TableReadError,
 };
 use prisena_plugin_sdk::local_table::{TABLE_READ_QUANTUM, TableMemberId};
 use prisena_plugin_sdk::query_funding::{
     FundingError, PlanningLease, QueryPlanningOwner, QueryWorkingOwner, WorkingLease,
 };
-use prisena_plugin_sdk::table_source_test_support::Bytes;
-pub(in crate::logical_component_fixture) use range_aliases::{BatchToken, projection_payment};
+pub(in crate::checked_rows) use range_aliases::{BatchToken, projection_payment};
+#[cfg(feature = "test-support")]
 pub use range_aliases::{ForwardedBatchWitness, ForwardedRangeBatch};
 use std::{fmt, ops::Range, sync::Arc};
 
 // Explicit finite mechanism-fixture payment, not an inferred C/P/W upper.
 // It covers this bridge's controls, first-error wrappers and setup containers.
+#[cfg(feature = "test-support")]
 const TRUSTED_BRIDGE_STORAGE: usize = 1024 * 1024;
 struct Payment {
-    held: HeldFixtureOpen,
+    held: HeldTableInput,
     planning: QueryPlanningOwner,
     schema: Option<deltalake_core::datafusion::arrow::datatypes::SchemaRef>,
     // A joined source retains the same original direct-C payment, not another C.
-    _constructor: Option<Arc<FixturePayment>>,
+    _constructor: Option<Arc<ConstructorPayment>>,
     _storage: PlanningLease,
 }
 #[derive(Debug)]
@@ -97,9 +105,10 @@ pub struct HeldRangeScope {
     reads: QueryTableReads,
     job: JobExecutionContext,
 }
-impl HeldFixtureOpen {
+impl HeldTableInput {
     /// Call only on the actual callback with its original Job/context/P. The
     /// actual central Task is checked before making source/control storage.
+    #[cfg(feature = "test-support")]
     pub fn range_scope(
         &self,
         actual: &LocalLiveReadContext<'_>,
@@ -194,7 +203,7 @@ pub(super) fn admit_joined_range_controls(
         planning.reserve(range_scope_control_parts()?.total)?,
     ))
 }
-impl HeldFixtureProvider {
+impl ReconciledProvider {
     /// Reuse this original constructor's QueryTableReads and P. No new read
     /// account, independent P or descriptor grant is constructed. The only new
     /// owner is explicitly prepaid and keeps the original C through every range
@@ -252,10 +261,12 @@ impl HeldRangeScope {
             execution,
         })
     }
+    #[cfg(feature = "test-support")]
     pub fn snapshot(&self) -> QueryReadSnapshot {
         self.reads.snapshot()
     }
     /// Direct metadata callback probe uses the SAME private concrete P control.
+    #[cfg(feature = "test-support")]
     pub fn metadata_range(
         &self,
         active_index: usize,
@@ -425,6 +436,7 @@ struct Control {
     scope: HeldRangeScope,
     working: Option<QueryWorkingOwner>,
     checkpoint: Option<ScanCheckpoint>,
+    #[cfg(feature = "test-support")]
     before_checkpoint: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 impl Control {
@@ -433,6 +445,7 @@ impl Control {
             scope,
             working: None,
             checkpoint: None,
+            #[cfg(feature = "test-support")]
             before_checkpoint: None,
         }
     }
@@ -441,6 +454,7 @@ impl PhysicalControl for Control {
     type Error = RangeError;
     type Permit = Permit;
     fn checkpoint(&mut self) -> Result<(), RangeError> {
+        #[cfg(feature = "test-support")]
         if let Some(before) = &self.before_checkpoint {
             before();
         }
@@ -482,6 +496,7 @@ pub struct HeldRangePrepared {
     working: Option<QueryWorkingOwner>,
 }
 enum OutputOwnership {
+    #[cfg(feature = "test-support")]
     Generic,
     FlatOwned,
 }
@@ -489,9 +504,11 @@ impl HeldRangePrepared {
     pub fn schema(&self) -> &deltalake_core::parquet::schema::types::SchemaDescriptor {
         self.inner.schema()
     }
+    #[cfg(feature = "test-support")]
     pub fn io_stats(&self) -> RangeIoStats {
         self.inner.io_stats()
     }
+    #[cfg(feature = "test-support")]
     pub fn reader(
         &self,
         selected: &[usize],
@@ -519,12 +536,14 @@ impl HeldRangePrepared {
             selected,
             batch_rows,
             checkpoint,
+            #[cfg(feature = "test-support")]
             None,
             OutputOwnership::FlatOwned,
         )
     }
     /// Explicit fixture observation inside the genuine helper checkpoint.
     /// This hook cannot replace the concrete funding or the SDK checkpoint.
+    #[cfg(feature = "test-support")]
     pub fn reader_with_checkpoint_hook(
         &self,
         selected: &[usize],
@@ -545,7 +564,7 @@ impl HeldRangePrepared {
         selected: &[usize],
         batch_rows: usize,
         checkpoint: ScanCheckpoint,
-        before_checkpoint: Option<Arc<dyn Fn() + Send + Sync>>,
+        #[cfg(feature = "test-support")] before_checkpoint: Option<Arc<dyn Fn() + Send + Sync>>,
         output: OutputOwnership,
     ) -> Result<HeldRangeBatches, PhysicalError<RangeError>> {
         let working =
@@ -558,9 +577,11 @@ impl HeldRangePrepared {
             scope: self.scope.clone(),
             working: Some(working.clone()),
             checkpoint: Some(checkpoint),
+            #[cfg(feature = "test-support")]
             before_checkpoint,
         };
         let inner = match output {
+            #[cfg(feature = "test-support")]
             OutputOwnership::Generic => self.inner.reader(selected, batch_rows, control)?,
             OutputOwnership::FlatOwned => self
                 .inner
@@ -583,6 +604,7 @@ impl HeldRangeBatches {
     pub fn is_complete(&self) -> bool {
         self.inner.is_complete()
     }
+    #[cfg(feature = "test-support")]
     pub fn io_stats(&self) -> RangeIoStats {
         self.inner.io_stats()
     }
@@ -614,9 +636,11 @@ pub struct HeldRangeBatch {
     _lease: RangeBatchLease<HeldRangeSource, Permit, Permit, RangePayment>,
 }
 impl HeldRangeBatch {
+    #[cfg(feature = "test-support")]
     pub fn batch(&self) -> &RecordBatch {
         &self.batch
     }
+    #[cfg(feature = "test-support")]
     pub fn first_physical_row(&self) -> u64 {
         self.first_physical_row
     }

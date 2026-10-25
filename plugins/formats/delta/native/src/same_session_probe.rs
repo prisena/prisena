@@ -1,6 +1,6 @@
 //! Explicit unit-harness contribution: an actual Delta Session/Job/source join.
 //! The generated plugin declaration and every production profile stay unchanged.
-use super::{DeltaAdapter, HeldFixtureOpen, declaration, row_source};
+use super::{DeltaAdapter, HeldTableInput, declaration, row_source};
 use prisena_format_plugin_contract::grpc_wire::OwnerReference;
 use prisena_format_plugin_contract::{OperationClassV1, PlatformIdentity};
 use prisena_format_worker_runtime::{
@@ -41,7 +41,7 @@ pub type SameSessionInputProbe = Arc<
             AdapterJob,
             JobExecutionContext,
             LocalLiveReadContext<'a>,
-            HeldFixtureOpen,
+            HeldTableInput,
         ) -> Result<AdapterResult, AdapterFailure>
         + Send
         + Sync,
@@ -145,7 +145,7 @@ impl DefaultFormatAdapter for SameSessionProbe {
             job,
             context,
             actual,
-            HeldFixtureOpen {
+            HeldTableInput {
                 session,
                 root: Some(self.expected_root.clone()),
             },

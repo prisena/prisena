@@ -5,18 +5,21 @@ use deltalake_core::delta_datafusion::native_layout;
 
 #[derive(Clone, Copy)]
 pub(super) enum ConstructorDiagnostics {
+    #[cfg(any(test, feature = "test-support"))]
     Legacy,
     CurrentNoSubscriber,
 }
 impl ConstructorDiagnostics {
     pub(super) fn admitted(self) -> bool {
         match self {
+            #[cfg(any(test, feature = "test-support"))]
             Self::Legacy => native_layout::direct_constructor_diagnostics_off(),
             Self::CurrentNoSubscriber => current_no_subscriber(),
         }
     }
     pub(super) fn refusal(self) -> &'static str {
         match self {
+            #[cfg(any(test, feature = "test-support"))]
             Self::Legacy => "legacy empty-config V0 diagnostics-off constructor",
             Self::CurrentNoSubscriber => "empty-config V0 current NoSubscriber constructor",
         }

@@ -1,7 +1,7 @@
 //! Input-bound original-P subdivision for the direct reconciled constructor.
 //! No complete logical/physical/execution/framer budget or row grant lives here.
 use super::{
-    ConstructorDiagnostics, FixtureError, HeldFixtureOpen, constructor_candidate_refusal,
+    ConstructorDiagnostics, ConstructorError, HeldTableInput, constructor_candidate_refusal,
     constructor_sum,
 };
 use prisena_plugin_sdk::local_table::query_reads::QueryTableReads;
@@ -11,23 +11,28 @@ use prisena_plugin_sdk::local_table::query_reads::QueryTableReads;
 /// it is not enough for concurrent scans or independently retained old failures.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ConstructorSourcePlanning {
+    #[cfg(feature = "test-support")]
     pub read_controls: usize,
+    #[cfg(feature = "test-support")]
     pub required_attempt: usize,
     pub total: usize,
 }
-impl HeldFixtureOpen {
+impl HeldTableInput {
     /// Borrow the same original covered input; no supplied source dimensions or
     /// prior observer totals select this amount. C is reserved independently.
     /// Every constructor checkpoint is sequential and returns at its first
     /// error. Thus its fresh QueryTableReads has at most one active listing and
     /// one first-error owner, including the post-provider Required checkpoint.
-    pub fn constructor_source_planning(&self) -> Result<ConstructorSourcePlanning, FixtureError> {
+    #[cfg(feature = "test-support")]
+    pub fn constructor_source_planning(
+        &self,
+    ) -> Result<ConstructorSourcePlanning, ConstructorError> {
         self.constructor_source_planning_for(ConstructorDiagnostics::Legacy)
     }
     fn constructor_source_planning_for(
         &self,
         diagnostics: ConstructorDiagnostics,
-    ) -> Result<ConstructorSourcePlanning, FixtureError> {
+    ) -> Result<ConstructorSourcePlanning, ConstructorError> {
         self.constructor_candidate_for(diagnostics)?;
         let read_controls =
             QueryTableReads::control_bytes().map_err(constructor_candidate_refusal)?;
@@ -35,7 +40,9 @@ impl HeldFixtureOpen {
             QueryTableReads::required_verification_attempt_bytes(&self.session.source)
                 .map_err(constructor_candidate_refusal)?;
         Ok(ConstructorSourcePlanning {
+            #[cfg(feature = "test-support")]
             read_controls,
+            #[cfg(feature = "test-support")]
             required_attempt,
             total: constructor_sum([read_controls, required_attempt])?,
         })
@@ -45,7 +52,7 @@ impl HeldFixtureOpen {
 /// Same original C and SDK read activity shared by planning and checked ranges.
 /// This concrete join grants neither an unbudgeted planner nor production rows.
 pub struct FundedQueryInput {
-    pub(super) fixture: super::HeldFixtureProvider,
+    pub(super) fixture: super::ReconciledProvider,
     pub(super) ranges: super::range_reader::HeldRangeScope,
     pub(super) task: std::sync::Weak<deltalake_core::datafusion::execution::TaskContext>,
     pub(super) task_session_id_bytes: usize,
@@ -56,7 +63,7 @@ pub struct FundedQueryInput {
 }
 #[derive(Debug)]
 pub enum QueryInputFailure {
-    Constructor(FixtureError),
+    Constructor(ConstructorError),
     Ranges(super::range_reader::RangeError),
 }
 impl std::fmt::Display for QueryInputFailure {
@@ -75,11 +82,12 @@ impl std::error::Error for QueryInputFailure {
         })
     }
 }
-impl HeldFixtureOpen {
+impl HeldTableInput {
     /// Create the real direct Snapshot/provider and range bridge under the same
     /// submitted Job, original P/C, and one original QueryTableReads. The caller
     /// freezes payload quotas; quotas are not an allocation or Row authority.
     /// Full logical/physical/framer/working funding remains separately payable.
+    #[cfg(feature = "test-support")]
     pub fn funded_query_input(
         &self,
         actual: &prisena_plugin_sdk::adapter::LocalLiveReadContext<'_>,
@@ -101,6 +109,7 @@ impl HeldFixtureOpen {
     /// and tracing/log OFF. It tolerates prior NoSubscriber metadata dispatch,
     /// but rejects foreign/reentrant/unavailable current dispatch. This remains
     /// a finite test-support profile, not complete P/W or native row authority.
+    #[cfg(feature = "test-support")]
     pub fn funded_native_query_input(
         &self,
         actual: &prisena_plugin_sdk::adapter::LocalLiveReadContext<'_>,
@@ -118,6 +127,7 @@ impl HeldFixtureOpen {
             ConstructorDiagnostics::CurrentNoSubscriber,
         )
     }
+    #[cfg(feature = "test-support")]
     fn funded_query_input_for(
         &self,
         actual: &prisena_plugin_sdk::adapter::LocalLiveReadContext<'_>,
@@ -127,7 +137,7 @@ impl HeldFixtureOpen {
         limits: prisena_plugin_sdk::local_table::query_reads::QueryReadLimits,
         diagnostics: ConstructorDiagnostics,
     ) -> Result<FundedQueryInput, QueryInputFailure> {
-        let error = |message| QueryInputFailure::Constructor(FixtureError::Profile(message));
+        let error = |message| QueryInputFailure::Constructor(ConstructorError::Profile(message));
         if limits.total_bytes == 0
             || limits.metadata_bytes > limits.total_bytes
             || limits.data_bytes > limits.total_bytes
@@ -147,7 +157,7 @@ impl HeldFixtureOpen {
         }
         planning
             .validate_resource_context(actual.task_context)
-            .map_err(|cause| QueryInputFailure::Constructor(FixtureError::Funding(cause)))?;
+            .map_err(|cause| QueryInputFailure::Constructor(ConstructorError::Funding(cause)))?;
         let task_session_id_bytes = actual
             .task_session_id_bytes()
             .map_err(|_| error("different original Task identifier origin"))?;
@@ -168,12 +178,12 @@ impl HeldFixtureOpen {
                 planning,
                 job,
                 Some(account),
-                Some(super::ConstructorCandidateSource {
+                super::ConstructorAdmission::Direct(super::ConstructorSource {
                     diagnostics,
                     headroom: source.total,
                     limits,
                 }),
-                None,
+                super::ConstructorObservation::default(),
             )
             .map_err(QueryInputFailure::Constructor)?;
         let ranges = fixture.joined_range_scope(range_admission);
@@ -188,9 +198,11 @@ impl HeldFixtureOpen {
 }
 impl FundedQueryInput {
     /// Geometry of the same genuine process-only seed; no Stats/source grant.
+    #[cfg(feature = "test-support")]
     pub fn reconciled_seed_file_count(&self) -> Option<usize> {
         self.fixture.snapshot.reconciled_seed_file_count()
     }
+    #[cfg(feature = "test-support")]
     pub fn provider(
         &self,
     ) -> std::sync::Arc<dyn deltalake_core::datafusion::catalog::TableProvider> {
@@ -199,17 +211,20 @@ impl FundedQueryInput {
     pub fn ranges(&self) -> &super::range_reader::HeldRangeScope {
         &self.ranges
     }
+    #[cfg(feature = "test-support")]
     pub fn source_snapshot(
         &self,
     ) -> prisena_plugin_sdk::local_table::query_reads::QueryReadSnapshot {
         self.fixture.control.reads.snapshot()
     }
-    pub fn payment_weak(&self) -> std::sync::Weak<super::FixturePayment> {
+    #[cfg(feature = "test-support")]
+    pub fn payment_weak(&self) -> std::sync::Weak<super::ConstructorPayment> {
         self.fixture.payment_weak()
     }
 }
 
 /// Only the joined constructor/source/control subdivision, not full Query P/W.
+#[cfg(feature = "test-support")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct JoinedInputPlanning {
     pub constructor: usize,
@@ -217,15 +232,18 @@ pub struct JoinedInputPlanning {
     pub bridge: super::range_reader::RangeScopeControlParts,
     pub total: usize,
 }
-impl HeldFixtureOpen {
+impl HeldTableInput {
+    #[cfg(feature = "test-support")]
     pub fn joined_input_planning(&self) -> Result<JoinedInputPlanning, QueryInputFailure> {
         self.joined_input_planning_for(ConstructorDiagnostics::Legacy)
     }
     /// Pure current-NoSubscriber companion to funded_native_query_input. The
     /// actual constructor rechecks this same profile before any typed copy.
+    #[cfg(feature = "test-support")]
     pub fn native_joined_input_planning(&self) -> Result<JoinedInputPlanning, QueryInputFailure> {
         self.joined_input_planning_for(ConstructorDiagnostics::CurrentNoSubscriber)
     }
+    #[cfg(feature = "test-support")]
     fn joined_input_planning_for(
         &self,
         diagnostics: ConstructorDiagnostics,
@@ -252,6 +270,7 @@ impl HeldFixtureOpen {
 
 /// Metadata source families only; the full supported planning bill must also
 /// pay native wrappers, the ordinary planner, its errors and all real controls.
+#[cfg(feature = "test-support")]
 #[derive(Clone, Copy, Debug)]
 pub struct MetadataPlanningParts {
     /// Actual inventoried core controls, independently of foreign kernel and
@@ -262,18 +281,23 @@ pub struct MetadataPlanningParts {
     pub arrow: [usize; 2],
     pub datafusion: [usize; 6],
 }
-impl HeldFixtureOpen {
-    pub fn metadata_planning_parts(&self) -> Result<MetadataPlanningParts, FixtureError> {
+impl HeldTableInput {
+    #[cfg(feature = "test-support")]
+    pub fn metadata_planning_parts(&self) -> Result<MetadataPlanningParts, ConstructorError> {
         self.metadata_planning_parts_for(ConstructorDiagnostics::Legacy)
     }
     /// Same finite metadata families with current NoSubscriber diagnostics.
-    pub fn native_metadata_planning_parts(&self) -> Result<MetadataPlanningParts, FixtureError> {
+    #[cfg(feature = "test-support")]
+    pub fn native_metadata_planning_parts(
+        &self,
+    ) -> Result<MetadataPlanningParts, ConstructorError> {
         self.metadata_planning_parts_for(ConstructorDiagnostics::CurrentNoSubscriber)
     }
+    #[cfg(feature = "test-support")]
     fn metadata_planning_parts_for(
         &self,
         diagnostics: ConstructorDiagnostics,
-    ) -> Result<MetadataPlanningParts, FixtureError> {
+    ) -> Result<MetadataPlanningParts, ConstructorError> {
         let input = self.constructor_layout_input_for(diagnostics)?.parts;
         Ok(MetadataPlanningParts {
             core: metadata_core_parts()?,
@@ -290,14 +314,14 @@ impl HeldFixtureOpen {
     }
 }
 
-impl HeldFixtureOpen {
+impl HeldTableInput {
     pub(super) fn funded_ordinary_query_input(
         &self,
         request: &prisena_plugin_sdk::adapter::QueryTableRequest<'_>,
         planning: prisena_plugin_sdk::query_funding::QueryPlanningOwner,
         limits: prisena_plugin_sdk::local_table::query_reads::QueryReadLimits,
     ) -> Result<FundedQueryInput, QueryInputFailure> {
-        let error = |message| QueryInputFailure::Constructor(FixtureError::Profile(message));
+        let error = |message| QueryInputFailure::Constructor(ConstructorError::Profile(message));
         let current = request
             .query_job
             .as_ref()
@@ -333,7 +357,7 @@ impl HeldFixtureOpen {
             .map_err(|_| error("ordinary Query source is not live"))?;
         planning
             .validate_resource_context(request.task_context)
-            .map_err(|cause| QueryInputFailure::Constructor(FixtureError::Funding(cause)))?;
+            .map_err(|cause| QueryInputFailure::Constructor(ConstructorError::Funding(cause)))?;
         let diagnostics = ConstructorDiagnostics::CurrentNoSubscriber;
         let layout = self
             .constructor_layout_input_for(diagnostics)
@@ -349,13 +373,14 @@ impl HeldFixtureOpen {
                 request.task_context,
                 planning,
                 request.context.clone(),
+                #[cfg(feature = "test-support")]
                 None,
-                Some(super::ConstructorCandidateSource {
+                super::ConstructorAdmission::Direct(super::ConstructorSource {
                     diagnostics,
                     headroom: source.total,
                     limits,
                 }),
-                None,
+                super::ConstructorObservation::default(),
             )
             .map_err(QueryInputFailure::Constructor)?;
         let ranges = fixture.joined_range_scope(range_admission);
@@ -373,10 +398,11 @@ impl HeldFixtureOpen {
 /// metadata scan. This is neither full P/W nor authority to start a scan.
 #[derive(Clone, Copy, Debug)]
 pub struct MetadataCoreParts {
+    #[cfg(feature = "test-support")]
     pub layout: deltalake_core::delta_datafusion::native_layout::CoreControls,
     pub before_scan: usize,
 }
-pub(super) fn metadata_core_parts() -> Result<MetadataCoreParts, FixtureError> {
+pub(super) fn metadata_core_parts() -> Result<MetadataCoreParts, ConstructorError> {
     let c = deltalake_core::delta_datafusion::native_layout::core_controls()
         .map_err(constructor_candidate_refusal)?;
     // next::scan_impl (named Box) -> read_engine/KernelScanPlan/DeltaScanExec;
@@ -406,6 +432,7 @@ pub(super) fn metadata_core_parts() -> Result<MetadataCoreParts, FixtureError> {
             .map_err(constructor_candidate_refusal)?,
     ])?;
     Ok(MetadataCoreParts {
+        #[cfg(feature = "test-support")]
         layout: c,
         before_scan,
     })

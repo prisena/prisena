@@ -15,10 +15,7 @@ use prisena_plugin_sdk::{
     plugin_support::declared_contribution,
     session_admission::SessionAdmission,
 };
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::{path::Path, sync::Arc};
 
 pub const FUNCTION: &str = "delta.funded-query";
 const FUNCTIONS: &[DeclaredFunction] = &[DeclaredFunction {
@@ -47,8 +44,9 @@ pub struct FixtureBudget {
     pub native_preparation_bytes: usize,
     pub source_reads: QueryReadLimits,
 }
-/// Setup is owned before Open. No root is reconstructed from observed values,
-/// and the ordinary request never acquires a LocalLiveRead account or runtime.
+/// Compatibility setup path is deliberately unused by binding; Open and the
+/// current delegated-source matcher authenticate the original held Session.
+/// The ordinary request never acquires a LocalLiveRead account or runtime.
 pub fn create(
     admission: Arc<SessionAdmission>,
     expected_root: &Path,
@@ -69,24 +67,27 @@ pub fn create_with_batch_checkpoint_hook(
 }
 fn create_with_hook(
     admission: Arc<SessionAdmission>,
-    expected_root: &Path,
+    _expected_root: &Path,
     budget: FixtureBudget,
     after_checked_batch: Option<Arc<dyn Fn() + Send + Sync>>,
 ) -> Arc<dyn DefaultFormatAdapter> {
     let mut adapter = DeltaAdapter::new(admission);
     adapter.row_source_policy = row_source::RowSourcePolicy::STRICT_CANDIDATE;
+    // Caller-paid setup path is not retained by Query binding. The actual
+    // covered Session/current delegated-source matcher authenticates its root.
+    adapter.checked_query_override = Some(super::checked_query_binding::CheckedQueryPolicy {
+        planning_bytes: budget.planning_bytes,
+        native_preparation_bytes: budget.native_preparation_bytes,
+        source_reads: budget.source_reads,
+        working_bytes: super::checked_query_binding::CheckedQueryPolicy::LOCAL_V1.working_bytes,
+    });
+    adapter.checked_batch_hook = after_checked_batch;
     Arc::new(OrdinaryQueryProbe {
         inner: declaration::DeltaPlugin(adapter),
-        expected_root: Arc::new(expected_root.to_owned()),
-        budget,
-        after_checked_batch,
     })
 }
 struct OrdinaryQueryProbe {
     inner: declaration::DeltaPlugin<DeltaAdapter>,
-    expected_root: Arc<PathBuf>,
-    budget: FixtureBudget,
-    after_checked_batch: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 impl DefaultFormatAdapter for OrdinaryQueryProbe {
     fn contribution(&self, platform: &PlatformIdentity) -> AdapterContribution {
@@ -113,27 +114,9 @@ impl DefaultFormatAdapter for OrdinaryQueryProbe {
         id: &str,
         request: QueryTableRequest<'_>,
     ) -> Result<QueryTable, AdapterFailure> {
-        // Setup-only fixture selection. The real binder takes neither this
-        // path Arc nor a caller assertion as source authority or ownership.
-        if request
-            .source
-            .as_ref()
-            .and_then(|source| source.local_table_root_path())
-            != Some(self.expected_root.as_path())
-        {
-            return Err(AdapterFailure::new("sessionSourceMismatch", "delta-query"));
-        }
-        super::checked_query_binding::bind(
-            &self.inner.0,
-            id,
-            request,
-            super::checked_query_binding::CheckedQueryPolicy {
-                planning_bytes: self.budget.planning_bytes,
-                native_preparation_bytes: self.budget.native_preparation_bytes,
-                source_reads: self.budget.source_reads,
-            },
-            self.after_checked_batch.clone(),
-        )
+        // Exercise the same generated wrapper and concrete binder as the
+        // normal factory; only this test's declared contribution differs.
+        self.inner.table_provider(id, request)
     }
     fn release_session(&self, id: &str) {
         self.inner.release_session(id);

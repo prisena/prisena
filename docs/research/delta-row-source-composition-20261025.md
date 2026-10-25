@@ -864,3 +864,76 @@ tables are one implemented semantic branch, not full table adoption. Production
 None/Open/MetadataPreview remains. Fixed-source C/P/W/caller qualification,
 normal-factory preparation/adoption, multi-file/recipe/DV/mapping/evolution and
 actual local Preview/SQL native acceptance remain explicit follow-on work.
+
+
+## Normal-factory binder preparation (source only)
+
+The next source checkpoint moves the real implementation to private
+`checked_rows`. Test-support `logical_component_fixture` preserves the existing
+opaque aliases/modules for callers; its inbox/root selector, trusted96MiB C,
+trusted range allowance, allocation observers, LocalLiveRead fixtures and
+negative constructors are not compiled into normal builds. Runtime types use
+held-input/constructor/provider names. The genuine one-use constructor reserve
+receipt rejects repeat/unavailable reservation and is checked before provider
+construction; its first static refusals remain in the original C string term.
+
+The declaration generator forwards the existing optional SDK table hook for
+adapters without a declared Engine Function. Its default remains unsupported.
+The normal Delta adapter implements it with a metadata-only policy check and
+then the same concrete ordinary Query binder. Its public contribution remains
+Open/MetadataPreview only and its compiled LiveRead profile remains None. The
+explicit test contribution merely enables strict capture and budget/hook
+controls, then delegates through the same generated wrapper; it cannot select a
+new root inside Query binding. When the full approved row scope is adopted, the
+declared Engine method will call this same binder through the existing Query
+executor; there is no second provider or executor interface.
+
+`CheckedQueryPolicy::LOCAL_V1` fixes P48MiB/preparation8MiB/per-sourceW96MiB and
+metadata4MiB/data8MiB/total12MiB read caps. Preparation checks the actual prefix,
+including original Task identifier and first-error controls. W is passed from
+that policy to the real SDK source instead of a separate literal. These fixed
+caps do not excuse missing prior debits: source-owned requests and all escaped
+buffer/result owners still use their original C/P/W. Ordinary framework SQL,
+optimizer and generic runtime wrappers remain their own ADR0198 bill.
+
+Normal Session retention now keeps and audits source/query revision String
+capacities. Normal adapter creation prewarms only accessible SCAN_ROW_SCHEMA and
+PROTOCOL as ADR0209 permits. No user-dependent value, temporary fake Snapshot or
+private ARROW_HANDLER access moves into bootstrap. Test observation fields and
+callbacks disappear from normal types, so the typed native control quotes must
+be qualified separately for both actual build modes; no old fixture/native
+qualification is inherited.
+
+The same selected kernel0.28.1/url2.5.8/tracing-core0.1.36 identities are ordinary
+edges and bytes uses the existing identity; helper physical is explicit rather
+than borrowed from a wider Worker's feature union. No version, vendor source or
+lock is edited by this preparation author. Controlled resolution must prove the
+actual identities/checksums/features before locked compilation. The source-only
+checks are generator14/0 (262 assertions), all12 generated outputs current,
+narrow rustfmt, diff whitespace and existing vendor inventory. Rust compilation,
+strict checks, the updated actual Host group, normal-feature checks and fresh
+native acceptance have not run at this source checkpoint. Production remains
+metadata-only/None; zero-Add source and all broader approved semantic branches
+still require their exact-source actual gates.
+
+
+The first normal-factory preparation2088 source had an independently identified
+P2: final validation boxed its actual async state after execution without a
+separate original-P debit. The versioned repair prepares that same real Future
+before SQL, reflects the complete instantiated Future/lease wrapper with
+size_of_val, reserves it on the query's original P, then boxes it. It captures
+only the existing Scope Arc; Scope has no Guard/slot back-reference. A private
+one-use Mutex slot is separately prepaid for its cold64B native request and
+warmed before Guard publication, in addition to the actual larger Guard Arc.
+Final validation only takes the existing future. A repeated internal take is an
+invariant failure, with no source reopening, new allocation or fake result.
+Future/source captures drop before their Box lease refunds; result ownership
+still retains only schema/source-free payment. The original stop/join/Required
+and error-category walk are shared without rebuilding a source or Task.
+
+One new native unit is written for exactq/q-minus-one requests, zero-allocation
+refusal/take, actual Box/cold-mutex Layout requests, repeated-take containment,
+Ready-versus-Drop lifetime, future-before-payment destruction and pool0. It has
+not run, nor have the actual revised Host16/16/fresh normal-mode/native gates.
+Old2088 and its review remain preserved; no previous result is relabelled and
+production metadata-only/None/Rows status is unchanged.

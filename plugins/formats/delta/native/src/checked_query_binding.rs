@@ -1,29 +1,47 @@
 //! Native binding over the actual ordinary Query/covered Session resources.
-//! The normal generated factory does not select this test-support route yet.
-use super::{DeltaAdapter, HeldFixtureOpen, query_execution::CheckedQuery};
+//! The generated adapter calls this one binder after its source-policy gate.
+use super::{
+    DeltaAdapter, HeldTableInput,
+    query_execution::CheckedQuery,
+    query_validation::{prepaid_validation, take_validation},
+};
 use prisena_format_worker_runtime::AdapterFailure;
 use prisena_plugin_sdk::{
     adapter::{GuardFuture, QueryResultOwner, QueryTable, QueryTableGuard, QueryTableRequest},
     local_table::query_reads::QueryReadLimits,
     query_funding::QueryPlanningOwner,
 };
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 // These are policy ceilings. Actual format requests still reserve their typed
 // original-ledger subtotal before allocation and may refuse below the ceiling.
 #[derive(Clone, Copy)]
-pub(super) struct CheckedQueryPolicy {
+pub(crate) struct CheckedQueryPolicy {
     pub planning_bytes: usize,
     pub native_preparation_bytes: usize,
     pub source_reads: QueryReadLimits,
+    pub working_bytes: usize,
 }
 
-pub(super) fn bind(
+impl CheckedQueryPolicy {
+    pub(crate) const LOCAL_V1: Self = Self {
+        planning_bytes: 48 * 1024 * 1024,
+        native_preparation_bytes: 8 * 1024 * 1024,
+        source_reads: QueryReadLimits {
+            metadata_bytes: 4 * 1024 * 1024,
+            data_bytes: 8 * 1024 * 1024,
+            total_bytes: 12 * 1024 * 1024,
+        },
+        working_bytes: 96 * 1024 * 1024,
+    };
+}
+
+pub(crate) fn bind(
     adapter: &DeltaAdapter,
     id: &str,
     request: QueryTableRequest<'_>,
     policy: CheckedQueryPolicy,
-    after_checked_batch: Option<Arc<dyn Fn() + Send + Sync>>,
+    #[cfg(feature = "test-support")] after_checked_batch: Option<Arc<dyn Fn() + Send + Sync>>,
 ) -> Result<QueryTable, AdapterFailure> {
     let witness = request
         .query_job
@@ -45,8 +63,9 @@ pub(super) fn bind(
     }
     session.source.bind_current_source(authority)?;
     request.context.authorize_read_attempt()?;
-    let held = HeldFixtureOpen {
+    let held = HeldTableInput {
         session,
+        #[cfg(feature = "test-support")]
         root: None,
     };
     let planning = QueryPlanningOwner::admit(request.task_context, policy.planning_bytes)
@@ -67,6 +86,9 @@ pub(super) fn bind(
             super::constructor_sum([
                 n,
                 deltalake_core::delta_datafusion::native_layout::arc_bytes::<Guard>().ok()?,
+                // Separate selected Darwin OnceBox request for the NEW guard
+                // validation mutex, not Scope's existing three native locks.
+                64,
             ])
             .ok()
         })
@@ -83,12 +105,27 @@ pub(super) fn bind(
         .checked_query_for_task(
             request.task_context,
             policy.native_preparation_bytes,
+            policy.working_bytes,
+            #[cfg(feature = "test-support")]
             after_checked_batch,
         )
         .map_err(|error| binding_failure(&error, "native-preparation"))?;
+    // This is the complete actual future (including all async state), not a
+    // guessed capture Layout or unused policy margin. It is created and paid
+    // before SQL/provider publication. The slot is private one-use ownership.
+    let validation = prepaid_validation(query.validation_planning(), query.validation_future())
+        .map_err(|_| AdapterFailure::new("queryMemoryExhausted", "delta-query-validation"))?;
+    let validation = Mutex::new(Some(validation));
+    // Warm this already-paid cold mutex before publishing the guard.
+    drop(
+        validation
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    );
     let provider = query.provider();
     let guard = Arc::new(Guard {
         query,
+        validation,
         _provenance: provenance,
     });
     Ok(QueryTable {
@@ -102,6 +139,8 @@ pub(super) fn bind(
 }
 struct Guard {
     query: CheckedQuery,
+    // Future and slot drop before their original P-backed shell/mutex fee.
+    validation: Mutex<Option<GuardFuture<'static>>>,
     _provenance: prisena_plugin_sdk::query_funding::PlanningLease,
 }
 impl QueryTableGuard for Guard {
@@ -112,12 +151,8 @@ impl QueryTableGuard for Guard {
         self.query.request_stop();
     }
     fn validate_after_execution(&self) -> GuardFuture<'_> {
-        Box::pin(async {
-            self.query.finish().await.map(|_| ()).map_err(|_| {
-                self.query
-                    .explain_failure("deltaSourceValidationFailed", "delta-query")
-            })
-        })
+        // No late allocation/payment or replacement success/error result.
+        take_validation(&self.validation)
     }
     fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
         self.query.explain_failure(code, subject)
@@ -137,7 +172,7 @@ fn binding_failure(
 ) -> AdapterFailure {
     let mut cause = error;
     loop {
-        if let Some(original) = cause.downcast_ref::<super::FixtureSourceFailure>() {
+        if let Some(original) = cause.downcast_ref::<super::SourceFailure>() {
             return original.0.clone();
         }
         if let Some(read) =

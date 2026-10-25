@@ -3,7 +3,8 @@
 //! denied handler retains its original planning payment independently. The
 //! sealed metadata producer/plan retains the evaluator and its output payment
 //! until its actual cleanup; this is not a general escaping-engine interface.
-use super::{FixtureError, constructor_candidate_refusal, constructor_sum};
+use super::{ConstructorError, constructor_candidate_refusal, constructor_sum};
+use bytes::Bytes;
 use delta_kernel::{
     DeltaResult, DeltaResultIterator, DeltaResultIteratorStatic, Engine, EngineData,
     EvaluationHandler, FileDataReadResultIterator, FileMeta, FileSize, FilteredEngineData,
@@ -11,10 +12,7 @@ use delta_kernel::{
     engine::arrow_expression::ArrowEvaluationHandler, schema::SchemaRef,
 };
 use deltalake_core::delta_datafusion::native_layout;
-use prisena_plugin_sdk::{
-    query_funding::{PlanningLease, QueryPlanningOwner},
-    table_source_test_support::Bytes,
-};
+use prisena_plugin_sdk::query_funding::{PlanningLease, QueryPlanningOwner};
 use std::{ops::Range, sync::Arc};
 use url::Url;
 
@@ -34,7 +32,7 @@ pub(super) struct EvaluationOnly {
     _payment: Arc<Payment>,
 }
 impl EvaluationOnly {
-    pub(super) fn controls() -> Result<usize, FixtureError> {
+    pub(super) fn controls() -> Result<usize, ConstructorError> {
         constructor_sum([
             native_layout::arc_bytes::<Self>().map_err(constructor_candidate_refusal)?,
             native_layout::arc_bytes::<Payment>().map_err(constructor_candidate_refusal)?,
@@ -43,10 +41,10 @@ impl EvaluationOnly {
             native_layout::arc_bytes::<Denied>().map_err(constructor_candidate_refusal)?,
         ])
     }
-    pub(super) fn new(planning: &QueryPlanningOwner) -> Result<Arc<Self>, FixtureError> {
+    pub(super) fn new(planning: &QueryPlanningOwner) -> Result<Arc<Self>, ConstructorError> {
         let lease = planning
             .reserve(Self::controls()?)
-            .map_err(FixtureError::Funding)?;
+            .map_err(ConstructorError::Funding)?;
         let payment = Arc::new(Payment {
             _planning: planning.clone(),
             _lease: lease,

@@ -145,3 +145,20 @@ fn covered_publication_preserves_original_capture_and_admission_failure_categori
         original
     );
 }
+
+#[test]
+fn normal_generated_factory_keeps_metadata_only_source_and_callability() {
+    use prisena_plugin_sdk::adapter::DefaultFormatAdapter;
+    let adapter = DeltaAdapter::new(Arc::new(SessionAdmission::default()));
+    assert!(!adapter.row_source_policy.requested());
+    let generated = declaration::DeltaPlugin(adapter);
+    assert!(
+        generated
+            .local_live_read_profile("delta.query.v1")
+            .is_none()
+    );
+    assert!(declaration::MANIFEST.functions.iter().all(|function| {
+        function.class != prisena_format_plugin_contract::OperationClassV1::EngineExecution
+            && function.class != prisena_format_plugin_contract::OperationClassV1::LiveRead
+    }));
+}

@@ -675,6 +675,18 @@ contribution from the declaration and dispatches each `<function>.v1`
 operation key to its method, so an adapter spells neither. A missing or
 mistyped method is a compile error.
 
+A declaration without an Engine Function also has an optional `table_provider`
+method on that same generated trait. It defaults to the SDK's unsupported Query
+failure, and the existing wrapper forwards to it. This internal preparation seam
+adds no Function, operation, capability, profile or Host callability. A declared
+Engine Function continues to use its one required declared method and the same
+wrapper/Query executor; it does not use the optional hook. The Rust name
+`table_provider` is reserved against declared-Function collisions. Delta's normal
+factory still refuses at its metadata-only source-policy gate. Its test-support
+ordinary Query contribution exercises the same wrapper and checked binder;
+fixture roots, inboxes, allocation observers and trusted constructor entries are
+not part of the normal binder.
+
 The SDK (`crates/prisena-plugin-sdk`) is everything a native crate builds on;
 its modules are named below where they matter. An adapter keeps its retained
 Sessions in a `SessionStore<S>` (`session_store.rs`), built from the
