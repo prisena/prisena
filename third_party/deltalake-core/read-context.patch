@@ -17,7 +17,7 @@
  impl From<DeltaTableError> for DataFusionError {
 --- a/src/delta_datafusion/native_layout.rs
 +++ b/src/delta_datafusion/native_layout.rs
-@@ -0,0 +1,1534 @@
+@@ -0,0 +1,1538 @@
 +//! Pure requested-Layout components for the closed native reconciled profile.
 +//! No pool, constructor, registry, I/O or user-derived global cache lives here.
 +//! Component arithmetic does not itself grant source/provider/row authority.
@@ -688,6 +688,9 @@
 +    /// its own cap4 Vec. It does not enter a root Struct, so sibling stack stays
 +    /// empty. Existing schema/string envelopes do not pay this request family.
 +    pub physical_field_paths: usize,
++    /// The later ScanFile visitor's independent raw partition map and its
++    /// original UTF-8 key/value copies; not borrowed from DF stats or C.
++    pub scan_file_partition_map: usize,
 +}
 +impl ReconciledInputLayout {
 +    /// Sealed native Expr/Scalar-align16 metadata families and independent
@@ -710,6 +713,7 @@
 +                c.dedup_table,
 +            ],
 +            physical_field_paths: mul(self.fields, array::<&str>(4)?)?,
++            scan_file_partition_map: foreign::scan_file_partition_map(&self)?,
 +        })
 +    }
 +}
@@ -2036,7 +2040,7 @@
 +}
 --- a/src/delta_datafusion/native_layout_foreign.rs
 +++ b/src/delta_datafusion/native_layout_foreign.rs
-@@ -0,0 +1,468 @@
+@@ -0,0 +1,497 @@
 +//! Foreign requested-Layout components for the exact same-Version seed route.
 +//!
 +//! This is arithmetic, not a constructor, reader, semantic replay implementation,
@@ -2383,10 +2387,39 @@
 +    }
 +    source_components(input)
 +}
++// Native metadata values are counted from the admitted original UTF-8 bodies,
++// independently of field/partition-name bounds. The legacy64B value profile
++// above remains unchanged. Raw-map materialization and parsed String Scalar
++// already use2*(key_bytes+value_bytes) in source_components; neither assumes
++// value64. The later ScanFile visitor owns its separate raw map below.
++fn native_read_profile(input: &ReconciledInputLayout) -> R<()> {
++    input.validate()?;
++    if align_of::<ColumnName>() > 8
++        || input.partition_columns > 1
++        || input.field_name_bytes > mul(input.fields, 64)?
++        || input.partition_entries != input.partition_columns
++        || input.partition_key_bytes > mul(input.partition_entries, 64)?
++        || input.partition_value_bytes > input.source_string_bytes
++    {
++        return Err(NativeLayoutError::Profile);
++    }
++    Ok(())
++}
++// scan/state.rs:213 -> MapItem::materialize (engine_data.rs:205--213)
++// creates another HashMap/key/value copy after transform parsing. It is not
++// a row transform or the DF partition-statistics scalar family.
++pub(super) fn scan_file_partition_map(input: &ReconciledInputLayout) -> R<usize> {
++    sum([
++        h::<(String, String)>(input.partition_entries)?,
++        input.partition_key_bytes,
++        input.partition_value_bytes,
++    ])
++}
++
 +/// The same source field/variant inventory on the separately qualified native
 +/// Scalar16/Expression16 profile. This does not relax the older/global gate.
 +pub(super) fn native_components(input: &ReconciledInputLayout) -> R<ForeignComponents> {
-+    read_profile(input)?;
++    native_read_profile(input)?;
 +    if !cfg!(all(
 +        target_os = "macos",
 +        target_arch = "aarch64",
