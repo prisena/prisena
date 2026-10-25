@@ -976,7 +976,7 @@ impl Budget {
             a,
         )?;
         let index = plus(
-            plus(times(7, plus(v.size(), 32)?)?, 8 * size_of::<usize>())?,
+            plus(times(7, plus(v.size(), 32)?)?, size_of::<[usize; 8]>())?,
             32,
         )?;
         self.model = plus(self.model, times(3, node.max(index))?)?;

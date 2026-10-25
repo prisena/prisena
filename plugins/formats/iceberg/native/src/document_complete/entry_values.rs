@@ -258,7 +258,7 @@ fn payload(
 fn window(payload: &Payload<'_>, offset: u32) -> Result<(usize, usize), Refusal> {
     let start = offset as usize;
     let length = payload.bytes().len();
-    if start > length || (start == length && start != 0) || start % VALUE_WINDOW != 0 {
+    if start > length || (start == length && start != 0) || !start.is_multiple_of(VALUE_WINDOW) {
         return Err(Refusal::InvalidWindow);
     }
     Ok((start, (start + VALUE_WINDOW).min(length)))
