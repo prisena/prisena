@@ -481,6 +481,10 @@ pub struct HeldRangePrepared {
     scope: HeldRangeScope,
     working: Option<QueryWorkingOwner>,
 }
+enum OutputOwnership {
+    Generic,
+    FlatOwned,
+}
 impl HeldRangePrepared {
     pub fn schema(&self) -> &deltalake_core::parquet::schema::types::SchemaDescriptor {
         self.inner.schema()
@@ -494,7 +498,30 @@ impl HeldRangePrepared {
         batch_rows: usize,
         checkpoint: ScanCheckpoint,
     ) -> Result<HeldRangeBatches, PhysicalError<RangeError>> {
-        self.reader_inner(selected, batch_rows, checkpoint, None)
+        self.reader_inner(
+            selected,
+            batch_rows,
+            checkpoint,
+            None,
+            OutputOwnership::Generic,
+        )
+    }
+    /// Explicit controlled flat-copy outputs on one aggregate helper payment
+    /// per real Row Group. Uses the same held source, original W/checkpoint,
+    /// RangeBatchLease and physical row offsets; no new source or pool exists.
+    pub fn reader_flat_owned(
+        &self,
+        selected: &[usize],
+        batch_rows: usize,
+        checkpoint: ScanCheckpoint,
+    ) -> Result<HeldRangeBatches, PhysicalError<RangeError>> {
+        self.reader_inner(
+            selected,
+            batch_rows,
+            checkpoint,
+            None,
+            OutputOwnership::FlatOwned,
+        )
     }
     /// Explicit fixture observation inside the genuine helper checkpoint.
     /// This hook cannot replace the concrete funding or the SDK checkpoint.
@@ -505,7 +532,13 @@ impl HeldRangePrepared {
         checkpoint: ScanCheckpoint,
         before_checkpoint: Arc<dyn Fn() + Send + Sync>,
     ) -> Result<HeldRangeBatches, PhysicalError<RangeError>> {
-        self.reader_inner(selected, batch_rows, checkpoint, Some(before_checkpoint))
+        self.reader_inner(
+            selected,
+            batch_rows,
+            checkpoint,
+            Some(before_checkpoint),
+            OutputOwnership::Generic,
+        )
     }
     fn reader_inner(
         &self,
@@ -513,6 +546,7 @@ impl HeldRangePrepared {
         batch_rows: usize,
         checkpoint: ScanCheckpoint,
         before_checkpoint: Option<Arc<dyn Fn() + Send + Sync>>,
+        output: OutputOwnership,
     ) -> Result<HeldRangeBatches, PhysicalError<RangeError>> {
         let working =
             self.working
@@ -520,17 +554,20 @@ impl HeldRangePrepared {
                 .ok_or(PhysicalError::Interrupted(RangeError::Invalid(
                     "execution W required",
                 )))?;
+        let control = Control {
+            scope: self.scope.clone(),
+            working: Some(working.clone()),
+            checkpoint: Some(checkpoint),
+            before_checkpoint,
+        };
+        let inner = match output {
+            OutputOwnership::Generic => self.inner.reader(selected, batch_rows, control)?,
+            OutputOwnership::FlatOwned => self
+                .inner
+                .reader_flat_owned(selected, batch_rows, control)?,
+        };
         Ok(HeldRangeBatches {
-            inner: self.inner.reader(
-                selected,
-                batch_rows,
-                Control {
-                    scope: self.scope.clone(),
-                    working: Some(working.clone()),
-                    checkpoint: Some(checkpoint),
-                    before_checkpoint,
-                },
-            )?,
+            inner,
             working,
             origin: self.scope.payment.clone(),
         })

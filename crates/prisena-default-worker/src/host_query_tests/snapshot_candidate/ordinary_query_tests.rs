@@ -11,11 +11,49 @@ use prisena_plugin_delta::logical_component_fixture::ordinary_query_probe;
 // this mechanism test does not qualify that whole batch-size range.
 const ORDINARY_FIXTURE_BATCH_ROWS: i64 = 512;
 
+#[derive(Clone, Copy, Debug)]
+enum OrdinarySettings {
+    MinimumSingle,
+    Defaults,
+}
+impl OrdinarySettings {
+    fn frozen(self) -> (i64, i64) {
+        match self {
+            Self::MinimumSingle => (ORDINARY_FIXTURE_BATCH_ROWS, 1),
+            Self::Defaults => (8_192, 0),
+        }
+    }
+    fn observed_partitions(self) -> usize {
+        match self {
+            Self::MinimumSingle => 1,
+            // Same pinned default constructor used by prepare_query_context.
+            // Caller-paid oracle only, never an executing replacement Session.
+            Self::Defaults => datafusion::prelude::SessionConfig::new().target_partitions(),
+        }
+    }
+}
+
 fn submit_ordinary_query_at_minimum(
     hosted: &HostedPlugin,
     function_id: &str,
     session: &str,
     sql: &str,
+) -> String {
+    submit_ordinary_query_with_settings(
+        hosted,
+        function_id,
+        session,
+        sql,
+        OrdinarySettings::MinimumSingle,
+    )
+}
+
+fn submit_ordinary_query_with_settings(
+    hosted: &HostedPlugin,
+    function_id: &str,
+    session: &str,
+    sql: &str,
+    profile: OrdinarySettings,
 ) -> String {
     assert_eq!(function_id, ordinary_query_probe::FUNCTION);
     let declaration = hosted
@@ -44,7 +82,9 @@ fn submit_ordinary_query_at_minimum(
         })
         .expect("the unchanged ordinary Query declares batchSize");
     assert_eq!(*batch_rows, 8_192);
-    *batch_rows = ORDINARY_FIXTURE_BATCH_ROWS;
+    if matches!(profile, OrdinarySettings::MinimumSingle) {
+        *batch_rows = ORDINARY_FIXTURE_BATCH_ROWS;
+    }
     let partitions = settings
         .values
         .iter_mut()
@@ -58,7 +98,9 @@ fn submit_ordinary_query_at_minimum(
         })
         .expect("ordinary Query declares targetPartitions");
     assert_eq!(*partitions, 0, "unchanged auto default");
-    *partitions = 1; // explicit finite mechanism-fixture Host input
+    if matches!(profile, OrdinarySettings::MinimumSingle) {
+        *partitions = 1; // explicit finite mechanism-fixture Host input
+    }
 
     let prepared = hosted
         .workbench
@@ -86,7 +128,24 @@ fn claim_ordinary_query_at_minimum(
     session: &str,
     sql: &str,
 ) -> ClaimedQuery {
-    let job = submit_ordinary_query_at_minimum(hosted, function_id, session, sql);
+    claim_ordinary_query_with_settings(
+        hosted,
+        function_id,
+        session,
+        sql,
+        OrdinarySettings::MinimumSingle,
+    )
+}
+
+fn claim_ordinary_query_with_settings(
+    hosted: &HostedPlugin,
+    function_id: &str,
+    session: &str,
+    sql: &str,
+    profile: OrdinarySettings,
+) -> ClaimedQuery {
+    let job = submit_ordinary_query_with_settings(hosted, function_id, session, sql, profile);
+    let (batch_rows, frozen_partitions) = profile.frozen();
     let terminal = hosted.wait_terminal(&job);
     if state(&terminal) != JobState::Succeeded {
         let (_, segment) = run_evidence_segment(hosted, &job);
@@ -105,8 +164,8 @@ fn claim_ordinary_query_at_minimum(
             .iter()
             .any(|setting| matches!(
                 setting,
-                QuerySettingValueV1::Integer { key, value: ORDINARY_FIXTURE_BATCH_ROWS }
-                    if key == "queryEngine.batchSize"
+                QuerySettingValueV1::Integer { key, value }
+                    if key == "queryEngine.batchSize" && *value == batch_rows
             ))
     );
     assert!(
@@ -116,7 +175,7 @@ fn claim_ordinary_query_at_minimum(
             .values
             .iter()
             .any(|setting| matches!(setting,
-        QuerySettingValueV1::Integer { key, value: 1 } if key == "queryEngine.targetPartitions"))
+        QuerySettingValueV1::Integer { key, value } if key == "queryEngine.targetPartitions" && *value == frozen_partitions))
     );
     let (header, _, _) = decode_frame(&claimed.frame);
     let observed = header["observedEngineOptions"]
@@ -125,46 +184,72 @@ fn claim_ordinary_query_at_minimum(
         .iter()
         .find(|option| option["key"] == "datafusion.execution.batch_size")
         .expect("the actual executing engine reports its batch size");
-    assert_eq!(observed["value"], "512");
+    assert_eq!(observed["value"], batch_rows.to_string());
     let partitions = header["observedEngineOptions"]
         .as_array()
         .unwrap()
         .iter()
         .find(|option| option["key"] == "datafusion.execution.target_partitions")
         .expect("actual executing engine reports targetPartitions");
-    assert_eq!(partitions["value"], "1");
+    assert_eq!(
+        partitions["value"],
+        profile.observed_partitions().to_string()
+    );
     claimed
 }
 
 #[test]
 fn actual_delta_ordinary_query_service_runs_windows_count_zero_rows_and_recovers_after_error() {
-    // Isolate process-wide tracing history from the legacy diagnostics-off C
-    // fixtures. All six actual Jobs still share this child's Host/File Session.
-    const CHILD: &str = "PRISENA_ORDINARY_DELTA_QUERY_CHILD";
-    if std::env::var(CHILD).as_deref() != Ok("v1") {
-        let full = concat!(
+    run_ordinary_child(
+        concat!(
             module_path!(),
             "::actual_delta_ordinary_query_service_runs_windows_count_zero_rows_and_recovers_after_error"
-        );
+        ),
+        "PRISENA_ORDINARY_DELTA_QUERY_CHILD",
+        OrdinarySettings::MinimumSingle,
+    );
+}
+
+#[test]
+fn actual_delta_ordinary_defaults_run_windows_count_zero_rows_and_recover_after_error() {
+    run_ordinary_child(
+        concat!(
+            module_path!(),
+            "::actual_delta_ordinary_defaults_run_windows_count_zero_rows_and_recover_after_error"
+        ),
+        "PRISENA_ORDINARY_DELTA_DEFAULTS_CHILD",
+        OrdinarySettings::Defaults,
+    );
+}
+
+fn run_ordinary_child(full: &str, child: &str, profile: OrdinarySettings) {
+    // Both complete six-Job cases are distinct exact children. All six actual
+    // submissions still share that child's Host/File Session/Worker. Ordinary
+    // defaults remain8192/auto0; the earlier512/1 fixture remains separate.
+    if std::env::var(child).as_deref() != Ok("v1") {
         let exact = full.split_once("::").unwrap().1;
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args([exact, "--exact", "--nocapture", "--test-threads=1"])
-            .env(CHILD, "v1")
+            .env(child, "v1")
             .output()
             .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(
             output.status.success(),
-            "ordinary Query child failed: {}\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
+            "ordinary Query {profile:?} child failed: {stdout}\n{stderr}"
         );
-        eprintln!(
-            "ordinary Query child stdout={} stderr={}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
+        assert!(
+            stdout.contains("test result: ok. 1 passed; 0 failed; 0 ignored;"),
+            "exact six-Job child must execute one test: {stdout}"
         );
+        eprintln!("ordinary Query {profile:?} child stdout={stdout} stderr={stderr}");
         return;
     }
+    run_ordinary_six_jobs(profile);
+}
+
+fn run_ordinary_six_jobs(profile: OrdinarySettings) {
     let source = Source::new();
     let root = range_fixture(&source);
     let path = root.join("part.parquet");
@@ -197,12 +282,23 @@ fn actual_delta_ordinary_query_service_runs_windows_count_zero_rows_and_recovers
     let document: prisena_model::document::OpenDocumentResultV1 =
         serde_json::from_slice(&document).unwrap();
     assert_eq!(source_descriptor_count::<8>(&path), 1);
-    eprintln!("ordinary Query next statement at line {}", line!());
-    let claimed = claim_ordinary_query_at_minimum(
+    eprintln!(
+        "ordinary Query {profile:?} next statement at line {}",
+        line!()
+    );
+    let claimed = claim_ordinary_query_with_settings(
         &hosted,
         ordinary_query_probe::FUNCTION,
         &session,
-        "SELECT value FROM data LIMIT 7 OFFSET 5",
+        match profile {
+            OrdinarySettings::MinimumSingle => "SELECT value FROM data LIMIT 7 OFFSET 5",
+            // Auto repartition has no unordered row-order promise. This
+            // explicit sort strengthens the deterministic value oracle and
+            // exercises the full default queue, rather than relying on LIMIT
+            // pushdown leaving one lucky first batch.
+            OrdinarySettings::Defaults => "SELECT value FROM data ORDER BY value LIMIT 7 OFFSET 5",
+        },
+        profile,
     );
     let (header, _, batches) = decode_frame(&claimed.frame);
     assert_eq!(rows(&batches), 7);
@@ -226,12 +322,16 @@ fn actual_delta_ordinary_query_service_runs_windows_count_zero_rows_and_recovers
     );
     drop(batches);
     drop(claimed);
-    eprintln!("ordinary Query next statement at line {}", line!());
-    let claimed = claim_ordinary_query_at_minimum(
+    eprintln!(
+        "ordinary Query {profile:?} next statement at line {}",
+        line!()
+    );
+    let claimed = claim_ordinary_query_with_settings(
         &hosted,
         ordinary_query_probe::FUNCTION,
         &session,
         "SELECT COUNT(*) AS n, SUM(value) AS total FROM data",
+        profile,
     );
     let (_, _, batches) = decode_frame(&claimed.frame);
     assert_eq!(rows(&batches), 1);
@@ -258,12 +358,16 @@ fn actual_delta_ordinary_query_service_runs_windows_count_zero_rows_and_recovers
     drop(claimed);
     // COUNT's zero physical projection reads genuine source rows; no Add stats
     // or manufactured empty batch supplies the cardinality.
-    eprintln!("ordinary Query next statement at line {}", line!());
-    let claimed = claim_ordinary_query_at_minimum(
+    eprintln!(
+        "ordinary Query {profile:?} next statement at line {}",
+        line!()
+    );
+    let claimed = claim_ordinary_query_with_settings(
         &hosted,
         ordinary_query_probe::FUNCTION,
         &session,
         "SELECT COUNT(*) AS n FROM data",
+        profile,
     );
     let (_, _, batches) = decode_frame(&claimed.frame);
     assert_eq!(rows(&batches), 1);
@@ -278,12 +382,16 @@ fn actual_delta_ordinary_query_service_runs_windows_count_zero_rows_and_recovers
     );
     drop(batches);
     drop(claimed);
-    eprintln!("ordinary Query next statement at line {}", line!());
-    let claimed = claim_ordinary_query_at_minimum(
+    eprintln!(
+        "ordinary Query {profile:?} next statement at line {}",
+        line!()
+    );
+    let claimed = claim_ordinary_query_with_settings(
         &hosted,
         ordinary_query_probe::FUNCTION,
         &session,
         "SELECT value FROM data LIMIT 0",
+        profile,
     );
     let (_, schema, batches) = decode_frame(&claimed.frame);
     assert_eq!(schema.fields().len(), 1);
@@ -293,11 +401,12 @@ fn actual_delta_ordinary_query_service_runs_windows_count_zero_rows_and_recovers
     drop(claimed);
     // A genuine planning error must not retain a native source/payment or
     // poison the next ordinary Job on the same File Session/Worker.
-    let failed = submit_ordinary_query_at_minimum(
+    let failed = submit_ordinary_query_with_settings(
         &hosted,
         ordinary_query_probe::FUNCTION,
         &session,
         "SELECT missing_column FROM data",
+        profile,
     );
     let terminal = hosted.wait_terminal(&failed);
     assert_eq!(state(&terminal), JobState::Failed, "{terminal:?}");
@@ -305,12 +414,16 @@ fn actual_delta_ordinary_query_service_runs_windows_count_zero_rows_and_recovers
         failure_code(&terminal).as_deref(),
         Some("queryPlanningFailed")
     );
-    eprintln!("ordinary Query next statement at line {}", line!());
-    let claimed = claim_ordinary_query_at_minimum(
+    eprintln!(
+        "ordinary Query {profile:?} next statement at line {}",
+        line!()
+    );
+    let claimed = claim_ordinary_query_with_settings(
         &hosted,
         ordinary_query_probe::FUNCTION,
         &session,
         "SELECT COUNT(*) AS n FROM data",
+        profile,
     );
     let (_, _, batches) = decode_frame(&claimed.frame);
     assert_eq!(
