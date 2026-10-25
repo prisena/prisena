@@ -3464,7 +3464,7 @@
      /// Read only the files that `pruner` keeps. The scan then executes its input when it is
      /// first polled, so that predicates set until then can skip files.
      pub(super) fn with_file_pruner(mut self, pruner: Option<Arc<RuntimeScanFilePruner>>) -> Self {
-@@ -219,6 +228,78 @@
+@@ -219,6 +228,76 @@
              input,
              ..Self::clone(self)
          }
@@ -3507,12 +3507,10 @@
 +        let scalar = |v: &Precision<ScalarValue>| match v {
 +            Precision::Absent => Ok(0),
 +            Precision::Exact(ScalarValue::Utf8(v)) | Precision::Inexact(ScalarValue::Utf8(v)) => {
-+                let n = v.as_ref().map_or(0, String::len);
-+                if n > 64 {
-+                    Err(NativeLayoutError::Profile)
-+                } else {
-+                    Ok(n)
-+                }
++                // String::clone requests its current UTF-8 length. This is
++                // the actual held statistic, counted before Self::clone, not a
++                // field-name bound or a fixed allowance for partition values.
++                Ok(v.as_ref().map_or(0, String::len))
 +            }
 +            _ => Err(NativeLayoutError::Profile),
 +        };
@@ -3543,7 +3541,7 @@
      }
  
      fn has_deletion_vectors(&self) -> bool {
-@@ -275,6 +356,17 @@
+@@ -275,6 +354,17 @@
                      visit(input, expected, sources, file_filter_id, observed)?;
                  }
                  return Ok(());
@@ -3561,7 +3559,7 @@
              }
              let Some(source_exec) = plan.downcast_ref::<DataSourceExec>() else {
                  return plan_err!("DV child contains unsupported node {}", plan.name());
-@@ -402,7 +494,8 @@
+@@ -402,7 +492,8 @@
          }
  
          stats.column_statistics = new_stats;
@@ -3571,7 +3569,7 @@
              // Child statistics describe physical Parquet rows. This node reports conservative
              // bounds unless the DV index contains numRecords.
              stats = stats.to_inexact();
-@@ -486,6 +579,13 @@
+@@ -486,6 +577,13 @@
          if self.has_deletion_vectors() {
              self.validate_dv_child_topology(&input)?;
          }
@@ -3585,7 +3583,7 @@
          match options.children_properties {
              ChildrenPropertiesMode::Keep => {
                  Ok(Arc::new(self.with_new_input_same_properties(input)))
-@@ -517,6 +617,9 @@
+@@ -517,6 +615,9 @@
              return Ok(None);
          }
  
@@ -3595,7 +3593,7 @@
          if let Some(input) = self.input.repartitioned(target_partitions, config)? {
              Ok(Some(Arc::new(self.with_new_input(input))))
          } else {
-@@ -529,6 +632,14 @@
+@@ -529,6 +630,14 @@
          partition: usize,
          context: Arc<TaskContext>,
      ) -> Result<SendableRecordBatchStream> {
@@ -3610,7 +3608,7 @@
          // Normal planning enforces this through EnforceDistribution. Keep this check for
          // callers that build DeltaScanExec directly or replace its child plan.
          let retains_row_index = self.scan_plan.contract.retained_row_index_field().is_some();
-@@ -565,6 +676,8 @@
+@@ -565,6 +674,8 @@
          };
  
          Ok(Box::pin(DeltaScanStream {
@@ -3619,7 +3617,7 @@
              scan_plan: Arc::clone(&self.scan_plan),
              kernel_type: Arc::clone(self.scan_plan.scan.logical_schema()).into(),
              input,
-@@ -611,6 +724,7 @@
+@@ -611,6 +722,7 @@
          if self.has_deletion_vectors() {
              return None;
          }
@@ -3627,7 +3625,7 @@
          let new_input = self.input.with_fetch(limit)?;
          Some(Arc::new(self.with_new_input_same_properties(new_input)))
      }
-@@ -744,10 +858,31 @@
+@@ -744,10 +856,31 @@
      pending: VecDeque<RecordBatch>,
      /// Cached schema adapter for efficient batch adaptation across batches
      schema_adapter: super::SchemaAdapter,
@@ -3659,7 +3657,7 @@
          // Clone the metric so the timer guard does not immutably borrow `self`,
          // which would conflict with the `&mut self` calls below.
          let elapsed = self.baseline_metrics.elapsed_compute().clone();
-@@ -905,6 +1040,9 @@
+@@ -905,6 +1038,9 @@
      type Item = Result<RecordBatch>;
  
      fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
@@ -3669,7 +3667,7 @@
          if let Some(batch) = self.pending.pop_front() {
              return self
                  .baseline_metrics
-@@ -1049,6 +1187,13 @@
+@@ -1049,6 +1185,13 @@
      runs.push((file_id, batch.slice(start, batch.num_rows() - start)));
  
      Ok(runs)
@@ -3683,7 +3681,7 @@
  }
  
  #[cfg(test)]
-@@ -2907,6 +3052,8 @@
+@@ -2907,6 +3050,8 @@
              )
          });
          DeltaScanStream {
