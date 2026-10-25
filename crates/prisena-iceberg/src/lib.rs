@@ -4,6 +4,8 @@
 //! One immutable tree retains every admitted declaration, including unknown
 //! fields. Accessors borrow that tree; projections never clone its collections.
 
+pub mod snapshot_recipe;
+
 use std::fmt;
 use std::mem::size_of;
 

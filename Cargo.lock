@@ -5570,6 +5570,8 @@ name = "prisena-plugin-iceberg"
 version = "0.1.0"
 dependencies = [
  "apache-avro",
+ "arrow-array",
+ "arrow-schema",
  "iceberg",
  "iceberg-datafusion",
  "prisena-capture",

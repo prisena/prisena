@@ -11,6 +11,8 @@ publish = false
 test-support = []
 
 [dependencies]
+arrow-array.workspace = true
+arrow-schema.workspace = true
 iceberg.workspace = true
 iceberg-datafusion.workspace = true
 # Same exact normalizer type family already checked independently.
