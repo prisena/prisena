@@ -1950,3 +1950,6 @@ fn ordinary_projected_null_empty_values_and_raw_alias_survive_final_source_fence
         );
     }
 }
+
+#[path = "iceberg_position_error_tests.rs"]
+mod native_position_errors;

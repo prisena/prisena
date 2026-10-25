@@ -389,3 +389,78 @@ impl CheckedParquetReader for NativeReader {
         )
     }
 }
+
+/// Typed category observation only; this does not admit a reader or source.
+#[cfg(feature = "test-support")]
+pub use iceberg::ErrorKind as PositionParserErrorKind;
+/// Borrowed actual parser cause, original receipt and physical-schema owner.
+/// No Weak/strong alias escapes this view, so observation cannot extend a raw
+/// schema/control header after its original payment refunds.
+#[cfg(feature = "test-support")]
+pub struct PositionParserErrorProbe<'a> {
+    view: super::transform_quote::NativePositionErrorView<'a>,
+    physical_schema: &'a CheckedWorkOwner,
+}
+#[cfg(feature = "test-support")]
+impl PositionParserErrorProbe<'_> {
+    pub fn kind(&self) -> PositionParserErrorKind {
+        self.view.original.kind()
+    }
+    pub fn retryable(&self) -> bool {
+        self.view.original.retryable()
+    }
+    pub fn message(&self) -> &str {
+        self.view.original.message()
+    }
+    pub fn original_address(&self) -> usize {
+        self.view.original as *const iceberg::Error as usize
+    }
+    pub fn schema_payment_address(&self) -> usize {
+        Arc::as_ptr(self.physical_schema) as *const () as usize
+    }
+    pub fn raw_schema_address(&self) -> usize {
+        Arc::as_ptr(self.view.raw_schema) as usize
+    }
+    pub fn paid_owner_counts(&self) -> (usize, usize) {
+        (
+            Arc::strong_count(self.view.payment),
+            Arc::strong_count(self.physical_schema),
+        )
+    }
+    pub fn raw_schema_field_count(&self) -> usize {
+        self.view.raw_schema.fields().len()
+    }
+    pub fn raw_schema_name(&self, index: usize) -> Option<&str> {
+        self.view
+            .raw_schema
+            .fields()
+            .get(index)
+            .map(|field| field.name().as_str())
+    }
+    pub fn raw_schema_id(&self, index: usize) -> Option<&str> {
+        self.view
+            .raw_schema
+            .fields()
+            .get(index)?
+            .metadata()
+            .get(datafusion::parquet::arrow::PARQUET_FIELD_ID_META_KEY)
+            .map(String::as_str)
+    }
+}
+#[cfg(feature = "test-support")]
+impl NativeReader {
+    /// Only the genuine PositionPayment<private ReaderOwner> and actual
+    /// DeleteStreamOwner chain match. It creates no errors, schemas or owners.
+    pub fn probe_position_error<'a>(
+        error: &'a (dyn std::error::Error + 'static),
+    ) -> Option<PositionParserErrorProbe<'a>> {
+        let view = super::transform_quote::native_position_error_view::<ReaderOwner>(error)?;
+        let schema: &'a CheckedWorkOwner = view.schema;
+        let owner = schema.as_ref().downcast_ref::<DeleteStreamOwner>()?;
+        let physical_schema = &owner._schema;
+        Some(PositionParserErrorProbe {
+            view,
+            physical_schema,
+        })
+    }
+}

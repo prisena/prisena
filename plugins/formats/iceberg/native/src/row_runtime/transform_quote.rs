@@ -1271,3 +1271,38 @@ where
         self.own(cause, None, owner)
     }
 }
+
+/// Borrow-only test observation of the actual typed native parser receipt.
+/// No Arc/Schema/owner is cloned or exposed as a new owning value.
+#[cfg(feature = "test-support")]
+pub(super) struct NativePositionErrorView<'a> {
+    pub(super) original: &'a iceberg::Error,
+    pub(super) payment: &'a CheckedWorkOwner,
+    pub(super) schema: &'a CheckedWorkOwner,
+    pub(super) raw_schema: &'a datafusion::arrow::datatypes::SchemaRef,
+}
+#[cfg(feature = "test-support")]
+pub(super) fn native_position_error_view<'a, H: Send + Sync + 'static>(
+    error: &'a (dyn std::error::Error + 'static),
+) -> Option<NativePositionErrorView<'a>> {
+    let mut cause = Some(error);
+    for _ in 0..32 {
+        let current = cause?;
+        if let Some(original) = current.downcast_ref::<PositionError>() {
+            // A supplied-owner generic unit is deliberately not this native
+            // ReaderOwner family; the actual caller fixes H privately.
+            let payment = original
+                ._owner
+                .as_ref()
+                .downcast_ref::<PositionPayment<H>>()?;
+            return Some(NativePositionErrorView {
+                original: &original.cause,
+                payment: &original._owner,
+                schema: payment._schema.as_ref()?,
+                raw_schema: payment._input.as_ref()?.schema_ref(),
+            });
+        }
+        cause = current.source();
+    }
+    None
+}

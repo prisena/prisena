@@ -2504,3 +2504,17 @@ Ready-versus-Drop lifetime, future-before-payment destruction and pool0. It has
 not run, nor have the actual revised Host16/16/fresh normal-mode/native gates.
 Old2088 and its review remain preserved; no previous result is relabelled and
 production metadata-only/None/Rows status is unchanged.
+
+### P6 source checkpoint — actual position-parser failure lifetimes
+
+One additional ordinary Host test family uses real nullable position-delete
+Parquet bodies to reach the official NULL-path, NULL-position and negative-position
+errors. It retains the same typed error and original reader/schema payment
+through actual producer drain and the final alias, then checks source FD,
+account and Session-admission cleanup. A fourth Job on the same Host reads an
+unrelated legal position path and recovers the actual514 rows/SUM65792.
+Borrow-only test observations add no source authority or ownership.
+
+Independent review found no concrete source defect. This checkpoint has not
+been compiled or executed; existing results retain their original source
+identities. Rows/Preview/SQL remain disabled and full P6 acceptance is required.
