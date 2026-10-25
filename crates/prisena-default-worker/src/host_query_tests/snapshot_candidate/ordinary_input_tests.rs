@@ -466,7 +466,22 @@ fn actual_delta_ordinary_evolved_nullable_fields_use_real_rows_and_required_fiel
             failure_code(&terminal).as_deref(),
             Some("queryExecutionFailed")
         );
-        assert!(terminal.result.is_none());
+        // Failed Runs retain real plan/evidence without a Results payload.
+        let reference = terminal
+            .result
+            .expect("failed execution retains its Run evidence");
+        assert_eq!(reference.encoded_bytes, 0);
+        let (envelope, segment) = run_evidence_segment(&hosted, &failed);
+        assert!(envelope.result_coverage.is_none());
+        assert!(
+            segment_records(&segment)
+                .iter()
+                .any(|record| record["record"] == "planPhase")
+        );
+        hosted
+            .workbench
+            .accept_decoded_result(&failed, reference)
+            .unwrap();
         assert!(hosted.connection.is_live());
         release_file(&hosted, &session, &path);
     }
