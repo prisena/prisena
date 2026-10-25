@@ -5,6 +5,33 @@ use prisena_plugin_delta::logical_component_fixture::ordinary_query_probe;
 
 #[test]
 fn actual_delta_ordinary_query_service_runs_windows_count_zero_rows_and_recovers_after_error() {
+    // Isolate process-wide tracing history from the legacy diagnostics-off C
+    // fixtures. All six actual Jobs still share this child's Host/File Session.
+    const CHILD: &str = "PRISENA_ORDINARY_DELTA_QUERY_CHILD";
+    if std::env::var(CHILD).as_deref() != Ok("v1") {
+        let full = concat!(
+            module_path!(),
+            "::actual_delta_ordinary_query_service_runs_windows_count_zero_rows_and_recovers_after_error"
+        );
+        let exact = full.split_once("::").unwrap().1;
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([exact, "--exact", "--nocapture", "--test-threads=1"])
+            .env(CHILD, "v1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "ordinary Query child failed: {}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        eprintln!(
+            "ordinary Query child stdout={} stderr={}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
     let source = Source::new();
     let root = range_fixture(&source);
     let path = root.join("part.parquet");
