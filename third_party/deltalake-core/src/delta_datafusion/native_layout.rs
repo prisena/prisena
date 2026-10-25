@@ -531,6 +531,34 @@ fn seed_control_bytes() -> R<usize> {
     ])
 }
 
+/// Format-owned requests in one actual Delta stream-construction prefix.
+/// This excludes the child DataFusion executor and every decoded row buffer.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct NativeExecutionParts {
+    /// Actual DeltaScanStream Box payload.
+    pub stream_box: usize,
+    /// Clone of this plan's actual synthetic file-ID String.
+    pub file_id_string: usize,
+    /// Six Metric Arcs, four Count/Time Arcs and two Timestamp Arcs.
+    pub metric_records: usize,
+    /// Source-derived shared metric Vec request-history upper.
+    pub metric_slots: usize,
+    /// Default then Delta-specific schema-adapter factory Arc requests.
+    pub schema_factories: usize,
+    /// Checked sum of the independent requests above.
+    pub total: usize,
+}
+
+/// Initial pointer backing requested by the fresh format metric registry.
+/// Its Metric/Gauge controls are separately included in metadata components.
+pub fn native_metadata_metric_slots_bytes() -> R<usize> {
+    datafusion_layout::initial_metric_slots()
+}
+
+pub(crate) fn native_execution_metric_parts(ordinal: usize) -> R<[usize; 2]> {
+    datafusion_layout::execution_metrics(ordinal)
+}
+
 /// Actual core-owned control Layouts. Dynamic Vec/Map/string storage remains
 /// separately dimensioned; fields embedded in these objects are not heap
 /// allocations of their own. Foreign kernel erasure uses a separate upper.

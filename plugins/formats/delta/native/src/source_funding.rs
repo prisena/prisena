@@ -388,6 +388,9 @@ pub(super) fn metadata_core_parts() -> Result<MetadataCoreParts, FixtureError> {
         c.metadata_producer_error_box,
         c.metadata_error_slot_rc,
         c.metadata_transport.total_upper,
+        // Fresh count_files_scanned metric Vec, before its first registration.
+        deltalake_core::delta_datafusion::native_layout::native_metadata_metric_slots_bytes()
+            .map_err(constructor_candidate_refusal)?,
     ])?;
     Ok(MetadataCoreParts {
         layout: c,

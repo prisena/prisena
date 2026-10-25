@@ -20,10 +20,11 @@ final exact-head review/publication.
    exact QueryTableReads; execution accepts only W from that original P. The
    object retains a Weak of the original Task.
 3. `checked_query` attaches a concrete DeltaReadContext to the genuine
-   reconciled NoDV/NoStats provider. It resolves the real paid seed's canonical
-   path against the same canonical root. A decoded leading-space path is never
-   URL-joined. Admission checks the complete URL and size before ObjectMeta
-   loses that URL information.
+   reconciled NoDV/NoStats provider. Native validation borrows the paid Snapshot's
+   original canonical root and encoded seed; it constructs no second URL or
+   decoded object-store key. The raw key is checked against that same held
+   decoded Add. Admission still checks the complete URL, source and size before
+   ObjectMeta loses the URL information.
 4. Metadata replay registers real SDK activity before scheduling. The sealed
    evaluator refuses metadata filesystem/parser fallbacks. Actual producer and
    official plan retain this context through metadata cleanup. This is not a
@@ -65,11 +66,15 @@ query probe supplies 48 MiB beside the input-bound constructor join, retains
 8 MiB in the checked planning context, and gives each producer 96 MiB W. The
 standalone buffer probe uses 64 MiB W. These are trusted fixture payments, not
 source-derived complete P/W bills. Observed totals, unused constructor slack and
-whole-minus-SDK subtraction do not qualify them. Complete ordinary logical/
-physical planning, metadata, decoder, concurrent sources, errors, projected-row
-transforms and framer families still need their source/capacity/first-error
-proofs. The pure SDK execution-control getter is one term, not this aggregate.
-The logical nine Required gates and complete-quote refusal remain unchanged.
+whole-minus-SDK subtraction do not qualify them. The remaining format-owned metadata/schema/decoder, concurrent-source,
+error, projected-row and queued-Arrow families still need their own
+source/capacity/first-error proofs. ADR-0198 leaves ordinary SQL parsing,
+optimizer work and generic runtime/task streams with the framework; those
+opaque framework totals are not part of this format-source bill. The old
+fixed-Preview logical nine Required gates and complete-quote refusal remain
+unchanged; they are not an ordinary Query source-account activation checklist.
+The pure SDK execution-control getter is one source-control term, not the
+complete format bill.
 
 The current narrow C admission does not admit the complete DV/mapping/checkpoint/
 partition/evolution matrix. Final scope remains the approved complete local
@@ -384,3 +389,63 @@ Per-partition baseline metrics, internal file-ID String clones, SchemaAdapter
 requests/cache, native prefix/first-error coverage and the remaining logical/
 physical/framer/W policy are still being closed; these added controls are not
 a complete P/W or Rows qualification.
+
+
+## Format-owned execution prefix — source checkpoint
+
+The next source routes actual `DeltaScanExec::execute` through
+`DeltaReadContext::before_execution` before any child execute. Its legacy
+implementation calls the existing exact-Task handoff, preserving prior
+contexts. The native implementation validates the same original Task and
+serializes each admission in the source-free `PlanningPayment` registry. It
+reserves that actual plan's `native_execution_parts(ordinal).total` from original
+P before constructing format-owned values. This is an execution ordinal,
+never a caller-supplied partition identity or byte allowance.
+
+The independent requests are the actual `DeltaScanStream` Box; the clone of
+that plan's real file-ID String; six Metric Arcs plus four Count/Time and two
+Timestamp Arcs from `BaselineMetrics::new`; shared metric Vec growth; and both
+Arc requests made by `BatchAdapterFactory::new(...).with_adapter_factory(...)`.
+Both factory payloads are zero-sized but their Arc counters still allocate.
+The calculation uses their concrete types. No child executor, ordinary Task
+wrapper or SQL/optimizer allocation is hidden in this subtotal.
+
+Each fresh metadata registry separately pays its first four `Arc<Metric>`
+slots before registering `count_files_scanned`. The six-per-execution metric
+Vec has at most `1 + 6 * ordinal` elements in any one shared plan registry,
+even when multiple rebuilds share it or several registries use one scope.
+The selected Vec growth-history upper is paid at each actual execution; no
+ordering assumption or unrelated family slack funds a later reallocation.
+All receipts stay in the source-free owner through buffer/result last Drop.
+The existing finite handoff bound remains a mechanism limit; arbitrary scan
+fanout is not qualified by this source accounting.
+
+The existing checked-data genuine-seed test now also isolates the same public
+BaselineMetrics constructor for sixteen successive calls. Caller-paid setup
+and fixed TLS observation remain outside each capture. It checks six actual
+Metric requested Layouts, live registry cardinality, the source-derived metric
+subtotal, a zero-allocation prior getter, and zero/overflow refusal. This
+source has not yet run. The new borrowed native geometry test compares original
+URL/key behavior on plain, nested, space and Unicode paths plus sibling and
+unknown-member refusals, without issuing a read or widening leaf path policy.
+
+The earlier exact source `e1147ab0` is independently recorded as all six actual
+command groups passing: native all-targets, two borrowed-runtime identity tests,
+nine Host parents plus nine exact one-test child summaries, five real
+preparation tests, and native/Worker strict checks. It exercises six ordinary
+Jobs and submitted nonempty-batch cancellation, retired account-zero,
+Task/Schema/result-token last Drop, same-Session recovery and source FD cleanup.
+Those tests explicitly freeze legal batch512/targetPartitions1 settings. They
+do not qualify default8192/automatic partitioning or this later execution-prefix
+source. The preserved automatic-partition failure and the helper's independent
+retained-batch repair keep their actual source identities.
+
+The global Scalar/alignment predicate, legacy component calculators,
+constructor diagnostic guard, original manifests/locks, accepted ADR bodies and
+213-line public multipart test remain byte-exact. Four inventoried checked
+hashes and the complete immutable-archive patch are regenerated for the new
+format-owned hook/calculators. Source verification and narrow formatting pass;
+actual compilation, both independent harness modes and caller checks remain
+owned by the new fixed-source execution record. Production remains None and
+Open/MetadataPreview; trusted fixture subdivisions do not become full P/W or
+row authority.

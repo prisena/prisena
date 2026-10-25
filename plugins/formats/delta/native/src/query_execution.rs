@@ -88,8 +88,6 @@ pub(super) struct Scope {
     planning: QueryPlanningOwner,
     actual: Weak<TaskContext>,
     session_id: String,
-    expected: Url,
-    key: Path,
     size: u64,
     // Explicit fixture hook runs only after a genuine decoded helper batch.
     // Its external setup is caller-paid; no result token holds this callback.
@@ -409,6 +407,11 @@ impl FundedQueryInput {
                 "different original Delta constructor Task",
             ));
         }
+        if self.fixture.snapshot.reconciled_seed_path().is_none() {
+            return Err(QueryPreparationFailure::profile(
+                "original one-file seed path is missing",
+            ));
+        }
         let planning = self.fixture._payment._planning.clone();
         planning.validate_resource_context(actual)?;
         // This is only the necessary payment-wrapper floor, not the complete
@@ -436,24 +439,9 @@ impl FundedQueryInput {
         let original_payment = payment.clone();
         let prepare = || -> Result<CheckedQuery> {
             let held = &self.fixture._payment.held;
-            // Reuse the original constructor's genuine paid URL. Reparsing the
-            // held display path would add a second URL construction/history;
-            // it is not needed to bind the seed to its original root.
-            let root = self.fixture.snapshot.table_configuration().table_root();
-            let seed = self
-                .fixture
-                .snapshot
-                .reconciled_seed_path()
-                .ok_or_else(|| {
-                    DataFusionError::Execution("original one-file seed path is missing".into())
-                })?;
-            // Resolve the real paid seed's canonical encoding. Never join a decoded
-            // leading-space path, reconstruct Add semantics, or reopen this URL.
-            let expected = root
-                .join(seed)
-                .map_err(|error| DataFusionError::External(Box::new(error)))?;
-            let key = Path::from_url_path(expected.path())
-                .map_err(|error| DataFusionError::External(Box::new(error)))?;
+            // Geometry stays in the immutable paid Snapshot/held Add; native
+            // binding neither rebuilds a display-path URL nor owns a second
+            // resolved URL/decoded object-store key.
             let size = held.session.inspection.active_files[0].size;
             let engine = EvaluationOnly::new(&planning)
                 .map_err(|error| DataFusionError::External(Box::new(error)))?;
@@ -488,8 +476,6 @@ impl FundedQueryInput {
                 session_id: actual.session_id(),
                 input: self,
                 planning,
-                expected,
-                key,
                 size,
                 after_checked_batch,
                 engine,
@@ -606,6 +592,13 @@ impl Scope {
         self.retain_planning_request(PlanningKind::Scan, bytes)
     }
     fn retain_planning_request(&self, kind: PlanningKind, bytes: usize) -> Result<()> {
+        self.retain_planning_request_with(kind, |_| Ok(bytes))
+    }
+    fn retain_planning_request_with(
+        &self,
+        kind: PlanningKind,
+        quote: impl FnOnce(usize) -> Result<usize>,
+    ) -> Result<()> {
         let mut owners = self
             .payment
             .requests
@@ -615,6 +608,9 @@ impl Scope {
         if count == kind.limit() {
             return Err(self.error("planning mechanism limit"));
         }
+        // Quote and publish the next actual call under the same lock. A
+        // concurrent partition cannot reuse an earlier metric-growth ordinal.
+        let bytes = quote(count + 1)?;
         let fee = self
             .planning
             .reserve(bytes)
@@ -779,13 +775,18 @@ impl DeltaReadContext for Scope {
         if !Weak::ptr_eq(&self.actual, &Arc::downgrade(actual)) {
             return Err(self.error("execution Task Arc changed"));
         }
-        // This callback runs before DeltaScanExec executes its actual child
-        // or boxes its own stream. Partition multiplicity is real execution,
-        // never silently treated as one metadata scan.
-        let stream = native_layout::core_controls()
-            .map_err(|cause| DataFusionError::External(Box::new(cause)))?
-            .exec_stream_box;
-        self.retain_planning_request(PlanningKind::CoreExecution, stream)
+        Ok(())
+    }
+    fn before_execution(&self, plan: &DeltaScanExec, actual: &Arc<TaskContext>) -> Result<()> {
+        self.bind_execution_task(actual)?;
+        // Before child work, pay this exact Delta stream, its actual ID String,
+        // both real schema factories and all six baseline metric owners/slots.
+        // The ordinal is this scope's serialized actual admission count.
+        self.retain_planning_request_with(PlanningKind::CoreExecution, |ordinal| {
+            plan.native_execution_parts(ordinal)
+                .map(|parts| parts.total)
+                .map_err(|cause| DataFusionError::External(Box::new(cause)))
+        })
     }
     fn kernel_engine(&self, session: &dyn Session) -> Result<Arc<dyn Engine>> {
         self.session(session)?;
@@ -881,7 +882,14 @@ impl DeltaReadContext for Scope {
     }
     fn admit_data_file(&self, url: &Url, size: u64) -> Result<()> {
         self.checkpoint()?;
-        if url != &self.expected
+        let root = self
+            .input
+            .fixture
+            .snapshot
+            .table_configuration()
+            .table_root();
+        let seed = self.input.fixture.snapshot.reconciled_seed_path();
+        if !seed.is_some_and(|seed| encoded_member_matches(root, seed, url))
             || size != self.size
             || url.query().is_some()
             || url.fragment().is_some()
@@ -896,6 +904,29 @@ impl DeltaReadContext for Scope {
     }
     fn admit_deletion_vector(&self, _: &Url, _: &DeletionVectorDescriptor) -> Result<()> {
         Err(self.error("this checked source NoDV profile refuses deletion vectors"))
+    }
+}
+
+// The private caller already admitted canonical absolute root and one normal
+// leaf reference. Core seed.path is encode_path(typed Add.path), where the
+// typed Add and leaf each decode the original log spelling once and were
+// checked equal during C. No URI is opened or reconstructed by these checks.
+fn encoded_member_matches(root: &Url, seed: &str, candidate: &Url) -> bool {
+    candidate.as_str().strip_prefix(root.as_str()) == Some(seed)
+}
+fn raw_member_matches(root: &std::path::Path, relative: &str, candidate: &Path) -> bool {
+    let Some(root) = root.to_str() else {
+        return false;
+    };
+    let root = root.trim_start_matches('/');
+    let candidate: &str = candidate.as_ref();
+    if root.is_empty() {
+        candidate == relative
+    } else {
+        candidate
+            .strip_prefix(root)
+            .and_then(|tail| tail.strip_prefix('/'))
+            == Some(relative)
     }
 }
 
@@ -1122,7 +1153,19 @@ impl FileOpener for Opener {
         if file.range.is_some()
             || file.arrow_schema.is_some()
             || !file.extensions.is_empty()
-            || file.object_meta.location != scope.key
+            || !raw_member_matches(
+                scope.input.fixture._payment.held.root.as_path(),
+                &scope
+                    .input
+                    .fixture
+                    ._payment
+                    .held
+                    .session
+                    .inspection
+                    .active_files[0]
+                    .relative_path,
+                &file.object_meta.location,
+            )
             || file.object_meta.size != scope.size
             || file.partition_values.len() != 1
         {
@@ -1320,6 +1363,41 @@ fn factory_callback(
 #[cfg(test)]
 mod value_payment_tests {
     use super::*;
+    #[test]
+    fn borrowed_member_checks_match_old_url_key_geometry_for_admitted_paths() {
+        // Oracle setup is caller-paid. The tested checks only borrow original
+        // C geometry; these tests grant no captured source or row permission.
+        for root in ["/", "/tmp/plain", "/tmp/Table space 列 %2F#?"] {
+            let geometry = super::super::original_input::canonical_root_url(root).unwrap();
+            for (raw, encoded) in [
+                ("part.parquet", "part.parquet"),
+                ("sub/part 列.parquet", "sub/part%20%E5%88%97.parquet"),
+            ] {
+                let url = geometry.get_url().join(encoded).unwrap();
+                let key = Path::from_url_path(url.path()).unwrap();
+                assert!(encoded_member_matches(geometry.get_url(), encoded, &url));
+                assert!(raw_member_matches(std::path::Path::new(root), raw, &key));
+                let other = geometry.get_url().join("other.parquet").unwrap();
+                assert!(!encoded_member_matches(geometry.get_url(), encoded, &other));
+                assert!(!raw_member_matches(
+                    std::path::Path::new(root),
+                    "other.parquet",
+                    &key
+                ));
+            }
+        }
+        assert!(!raw_member_matches(
+            std::path::Path::new("/tmp/a"),
+            "part.parquet",
+            &Path::parse("tmp/ab/part.parquet").unwrap()
+        ));
+        assert!(!encoded_member_matches(
+            &Url::parse("file:///tmp/a/").unwrap(),
+            "part.parquet",
+            &Url::parse("file:///tmp/ab/part.parquet").unwrap()
+        ));
+    }
+
     #[test]
     fn metadata_debits_survive_source_holder_until_result_tokens_last_drop() {
         // Owner mechanics only: caller-paid empty schema and a normal test

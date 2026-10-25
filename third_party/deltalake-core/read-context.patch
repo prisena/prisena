@@ -17,7 +17,7 @@
  impl From<DeltaTableError> for DataFusionError {
 --- a/src/delta_datafusion/native_layout.rs
 +++ b/src/delta_datafusion/native_layout.rs
-@@ -0,0 +1,1538 @@
+@@ -0,0 +1,1566 @@
 +//! Pure requested-Layout components for the closed native reconciled profile.
 +//! No pool, constructor, registry, I/O or user-derived global cache lives here.
 +//! Component arithmetic does not itself grant source/provider/row authority.
@@ -549,6 +549,34 @@
 +        shape.schema_storage()?,
 +        mul(3 * 22, arrow_buffer_control()?)?,
 +    ])
++}
++
++/// Format-owned requests in one actual Delta stream-construction prefix.
++/// This excludes the child DataFusion executor and every decoded row buffer.
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub struct NativeExecutionParts {
++    /// Actual DeltaScanStream Box payload.
++    pub stream_box: usize,
++    /// Clone of this plan's actual synthetic file-ID String.
++    pub file_id_string: usize,
++    /// Six Metric Arcs, four Count/Time Arcs and two Timestamp Arcs.
++    pub metric_records: usize,
++    /// Source-derived shared metric Vec request-history upper.
++    pub metric_slots: usize,
++    /// Default then Delta-specific schema-adapter factory Arc requests.
++    pub schema_factories: usize,
++    /// Checked sum of the independent requests above.
++    pub total: usize,
++}
++
++/// Initial pointer backing requested by the fresh format metric registry.
++/// Its Metric/Gauge controls are separately included in metadata components.
++pub fn native_metadata_metric_slots_bytes() -> R<usize> {
++    datafusion_layout::initial_metric_slots()
++}
++
++pub(crate) fn native_execution_metric_parts(ordinal: usize) -> R<[usize; 2]> {
++    datafusion_layout::execution_metrics(ordinal)
 +}
 +
 +/// Actual core-owned control Layouts. Dynamic Vec/Map/string storage remains
@@ -1558,7 +1586,7 @@
 +}
 --- a/src/delta_datafusion/native_layout_datafusion.rs
 +++ b/src/delta_datafusion/native_layout_datafusion.rs
-@@ -0,0 +1,479 @@
+@@ -0,0 +1,508 @@
 +//! Requested-Layout components of the fixed DF55.1 file/column route.
 +//! This retains official work-stealing/morsel logic. Only unnameable foreign
 +//! controls use complete source-field/variant uppers; public types use Layout.
@@ -1661,6 +1689,35 @@
 +        arc_bytes::<Metric>()?,
 +        arc_bytes::<AtomicUsize>()?.max(arc_bytes::<parking_lot::Mutex<Option<DateTime<Utc>>>>()?),
 +    )
++}
++
++// The sole count_files_scanned Gauge is registered into a fresh Vec. The
++// selected Rust Vec<Arc<Metric>>::push minimum is four pointer slots. Its
++// Metric/value controls are the separately priced metadata metric_record.
++pub(super) fn initial_metric_slots() -> R<usize> {
++    Ok(Layout::array::<Arc<Metric>>(4)
++        .map_err(|_| super::NativeLayoutError::Arithmetic)?
++        .size())
++}
++
++// BaselineMetrics::new registers exactly two Timestamp and four Count/Time
++// values, each in its own Metric Arc. Empty labels and enum metric names own
++// no Strings. The ordinal is the checked caller's actual total execute count;
++// any one Delta plan's shared metrics Vec has at most one initial gauge plus
++// six records per such execution, even when rebuilds share that Vec. Pricing
++// its complete geometric request history at each call covers fresh and shared
++// sets without assuming execution order or borrowing another request family.
++pub(super) fn execution_metrics(ordinal: usize) -> R<[usize; 2]> {
++    if ordinal == 0 {
++        return Err(super::NativeLayoutError::Profile);
++    }
++    let records = sum([
++        mul(6, arc_bytes::<Metric>()?)?,
++        mul(4, arc_bytes::<AtomicUsize>()?)?,
++        mul(2, arc_bytes::<parking_lot::Mutex<Option<DateTime<Utc>>>>()?)?,
++    ])?;
++    let slots = vec_peak::<Arc<Metric>>(0, add(1, mul(6, ordinal)?)?)?;
++    Ok([records, slots])
 +}
 +
 +// Exact source mapping callsites for a <=16 pure-Column native projection:
@@ -2632,7 +2689,7 @@
 +}
 --- a/src/delta_datafusion/read_context.rs
 +++ b/src/delta_datafusion/read_context.rs
-@@ -0,0 +1,407 @@
+@@ -0,0 +1,418 @@
 +//! Caller-owned checked read implementations for the Delta provider.
 +//! This seam is not itself a parser, budget, source authority or executor.
 +use crate::kernel::DeletionVectorDescriptor;
@@ -2782,6 +2839,17 @@
 +    /// Legacy contexts retain their existing validation and need no handoff.
 +    fn bind_execution_task(&self, _actual: &Arc<TaskContext>) -> Result<()> {
 +        Ok(())
++    }
++    /// Admit the format-owned stream-construction prefix before the actual
++    /// child executes. Checked callers quote this exact plan and retain its
++    /// original payment through derived values/errors. Legacy contexts keep
++    /// their existing exact-Task handoff, without gaining budget authority.
++    fn before_execution(
++        &self,
++        _plan: &super::DeltaScanExec,
++        actual: &Arc<TaskContext>,
++    ) -> Result<()> {
++        self.bind_execution_task(actual)
 +    }
 +    /// Create a fresh checked metadata engine for this scan's actual Session.
 +    fn kernel_engine(&self, session: &dyn Session) -> Result<Arc<dyn Engine>>;
@@ -3464,7 +3532,7 @@
      /// Read only the files that `pruner` keeps. The scan then executes its input when it is
      /// first polled, so that predicates set until then can skip files.
      pub(super) fn with_file_pruner(mut self, pruner: Option<Arc<RuntimeScanFilePruner>>) -> Self {
-@@ -219,6 +228,76 @@
+@@ -219,6 +228,128 @@
              input,
              ..Self::clone(self)
          }
@@ -3538,10 +3606,62 @@
 +            // constraints/equality/order collections: no separate allocation.
 +        }
 +        Ok(n)
++    }
++
++    /// Requested storage for this plan's sealed NoDV stream prefix. The
++    /// ordinal comes from the checked caller's actual execution admission,
++    /// not a supplied partition count or a replacement Task. It bounds the
++    /// shared metrics Vec even across optimizer clones of this same plan.
++    pub fn native_execution_parts(
++        &self,
++        ordinal: usize,
++    ) -> std::result::Result<
++        crate::delta_datafusion::native_layout::NativeExecutionParts,
++        crate::delta_datafusion::native_layout::NativeLayoutError,
++    > {
++        use crate::delta_datafusion::native_layout::{
++            NativeExecutionParts, NativeLayoutError, arc_bytes, core_controls,
++            native_execution_metric_parts,
++        };
++        use datafusion_physical_expr_adapter::DefaultPhysicalExprAdapterFactory;
++        if self.has_deletion_vectors()
++            || self.file_pruner.is_some()
++            || self.file_id_column.is_some()
++            || self.scan_plan.contract.retained_row_index_field().is_some()
++        {
++            return Err(NativeLayoutError::Profile);
++        }
++        let [metric_records, metric_slots] = native_execution_metric_parts(ordinal)?;
++        // BatchAdapterFactory::new first allocates its default ZST factory;
++        // with_adapter_factory replaces it with the Delta ZST factory. Both
++        // ArcInner requests exist even though their payload types are empty.
++        let schema_factories = arc_bytes::<DefaultPhysicalExprAdapterFactory>()?
++            .checked_add(arc_bytes::<DeltaPhysicalExprAdapterFactory>()?)
++            .ok_or(NativeLayoutError::Arithmetic)?;
++        let mut parts = NativeExecutionParts {
++            stream_box: core_controls()?.exec_stream_box,
++            file_id_string: self.input_file_id_column.len(),
++            metric_records,
++            metric_slots,
++            schema_factories,
++            total: 0,
++        };
++        parts.total = [
++            parts.stream_box,
++            parts.file_id_string,
++            parts.metric_records,
++            parts.metric_slots,
++            parts.schema_factories,
++        ]
++        .into_iter()
++        .try_fold(0usize, |sum, term| {
++            sum.checked_add(term).ok_or(NativeLayoutError::Arithmetic)
++        })?;
++        Ok(parts)
      }
  
      fn has_deletion_vectors(&self) -> bool {
-@@ -275,6 +354,17 @@
+@@ -275,6 +406,17 @@
                      visit(input, expected, sources, file_filter_id, observed)?;
                  }
                  return Ok(());
@@ -3559,7 +3679,7 @@
              }
              let Some(source_exec) = plan.downcast_ref::<DataSourceExec>() else {
                  return plan_err!("DV child contains unsupported node {}", plan.name());
-@@ -402,7 +492,8 @@
+@@ -402,7 +544,8 @@
          }
  
          stats.column_statistics = new_stats;
@@ -3569,7 +3689,7 @@
              // Child statistics describe physical Parquet rows. This node reports conservative
              // bounds unless the DV index contains numRecords.
              stats = stats.to_inexact();
-@@ -486,6 +577,13 @@
+@@ -486,6 +629,13 @@
          if self.has_deletion_vectors() {
              self.validate_dv_child_topology(&input)?;
          }
@@ -3583,7 +3703,7 @@
          match options.children_properties {
              ChildrenPropertiesMode::Keep => {
                  Ok(Arc::new(self.with_new_input_same_properties(input)))
-@@ -517,6 +615,9 @@
+@@ -517,6 +667,9 @@
              return Ok(None);
          }
  
@@ -3593,14 +3713,14 @@
          if let Some(input) = self.input.repartitioned(target_partitions, config)? {
              Ok(Some(Arc::new(self.with_new_input(input))))
          } else {
-@@ -529,6 +630,14 @@
+@@ -529,6 +682,14 @@
          partition: usize,
          context: Arc<TaskContext>,
      ) -> Result<SendableRecordBatchStream> {
 +        checkpoint(self.read_context.as_ref())?;
 +        if let Some(read_context) = &self.read_context {
 +            read_context.validate_execution(context.as_ref())?;
-+            read_context.bind_execution_task(&context)?;
++            read_context.before_execution(self, &context)?;
 +        }
 +        // The exact actual task, not a replacement from planning Session,
 +        // covers delayed FileOpener callbacks for this complete execution.
@@ -3608,7 +3728,7 @@
          // Normal planning enforces this through EnforceDistribution. Keep this check for
          // callers that build DeltaScanExec directly or replace its child plan.
          let retains_row_index = self.scan_plan.contract.retained_row_index_field().is_some();
-@@ -565,6 +674,8 @@
+@@ -565,6 +726,8 @@
          };
  
          Ok(Box::pin(DeltaScanStream {
@@ -3617,7 +3737,7 @@
              scan_plan: Arc::clone(&self.scan_plan),
              kernel_type: Arc::clone(self.scan_plan.scan.logical_schema()).into(),
              input,
-@@ -611,6 +722,7 @@
+@@ -611,6 +774,7 @@
          if self.has_deletion_vectors() {
              return None;
          }
@@ -3625,7 +3745,7 @@
          let new_input = self.input.with_fetch(limit)?;
          Some(Arc::new(self.with_new_input_same_properties(new_input)))
      }
-@@ -744,10 +856,31 @@
+@@ -744,10 +908,31 @@
      pending: VecDeque<RecordBatch>,
      /// Cached schema adapter for efficient batch adaptation across batches
      schema_adapter: super::SchemaAdapter,
@@ -3657,7 +3777,7 @@
          // Clone the metric so the timer guard does not immutably borrow `self`,
          // which would conflict with the `&mut self` calls below.
          let elapsed = self.baseline_metrics.elapsed_compute().clone();
-@@ -905,6 +1038,9 @@
+@@ -905,6 +1090,9 @@
      type Item = Result<RecordBatch>;
  
      fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
@@ -3667,7 +3787,7 @@
          if let Some(batch) = self.pending.pop_front() {
              return self
                  .baseline_metrics
-@@ -1049,6 +1185,13 @@
+@@ -1049,6 +1237,13 @@
      runs.push((file_id, batch.slice(start, batch.num_rows() - start)));
  
      Ok(runs)
@@ -3681,7 +3801,7 @@
  }
  
  #[cfg(test)]
-@@ -2907,6 +3050,8 @@
+@@ -2907,6 +3102,8 @@
              )
          });
          DeltaScanStream {

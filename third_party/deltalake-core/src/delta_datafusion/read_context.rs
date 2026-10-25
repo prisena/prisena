@@ -148,6 +148,17 @@ pub trait DeltaReadContext: Debug + Send + Sync + 'static {
     fn bind_execution_task(&self, _actual: &Arc<TaskContext>) -> Result<()> {
         Ok(())
     }
+    /// Admit the format-owned stream-construction prefix before the actual
+    /// child executes. Checked callers quote this exact plan and retain its
+    /// original payment through derived values/errors. Legacy contexts keep
+    /// their existing exact-Task handoff, without gaining budget authority.
+    fn before_execution(
+        &self,
+        _plan: &super::DeltaScanExec,
+        actual: &Arc<TaskContext>,
+    ) -> Result<()> {
+        self.bind_execution_task(actual)
+    }
     /// Create a fresh checked metadata engine for this scan's actual Session.
     fn kernel_engine(&self, session: &dyn Session) -> Result<Arc<dyn Engine>>;
     /// Create checked range/metadata readers for this exact store identity.

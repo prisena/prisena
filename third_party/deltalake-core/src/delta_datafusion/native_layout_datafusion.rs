@@ -102,6 +102,35 @@ pub(super) fn metric_record() -> R<usize> {
     )
 }
 
+// The sole count_files_scanned Gauge is registered into a fresh Vec. The
+// selected Rust Vec<Arc<Metric>>::push minimum is four pointer slots. Its
+// Metric/value controls are the separately priced metadata metric_record.
+pub(super) fn initial_metric_slots() -> R<usize> {
+    Ok(Layout::array::<Arc<Metric>>(4)
+        .map_err(|_| super::NativeLayoutError::Arithmetic)?
+        .size())
+}
+
+// BaselineMetrics::new registers exactly two Timestamp and four Count/Time
+// values, each in its own Metric Arc. Empty labels and enum metric names own
+// no Strings. The ordinal is the checked caller's actual total execute count;
+// any one Delta plan's shared metrics Vec has at most one initial gauge plus
+// six records per such execution, even when rebuilds share that Vec. Pricing
+// its complete geometric request history at each call covers fresh and shared
+// sets without assuming execution order or borrowing another request family.
+pub(super) fn execution_metrics(ordinal: usize) -> R<[usize; 2]> {
+    if ordinal == 0 {
+        return Err(super::NativeLayoutError::Profile);
+    }
+    let records = sum([
+        mul(6, arc_bytes::<Metric>()?)?,
+        mul(4, arc_bytes::<AtomicUsize>()?)?,
+        mul(2, arc_bytes::<parking_lot::Mutex<Option<DateTime<Utc>>>>()?)?,
+    ])?;
+    let slots = vec_peak::<Arc<Metric>>(0, add(1, mul(6, ordinal)?)?)?;
+    Ok([records, slots])
+}
+
 // Exact source mapping callsites for a <=16 pure-Column native projection:
 // ProjectionMapping owns an IndexMap<Expr,ProjectionTargets>, then normalize
 // owns a second mapping; EqGroup creates new_classes plus disjoint IndexSets
