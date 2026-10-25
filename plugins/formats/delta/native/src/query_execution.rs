@@ -1534,7 +1534,7 @@ impl FileFactory {
             selected.push(carrier);
         }
         let rows = prepared
-            .reader(&selected, requested.min(256), checkpoint.clone())
+            .reader_flat_owned(&selected, requested.min(256), checkpoint.clone())
             .map_err(|error| scope.input.ranges().execution_error(error))?;
         Ok(Box::new(FileRows {
             rows,
