@@ -238,6 +238,27 @@ impl SnapshotPublicationFailure {
             FailureKind::Owned { payload, .. } => &payload.cause,
         }
     }
+    #[cfg(feature = "test-support")]
+    pub fn source_failure(&self) -> Option<&AdapterFailure> {
+        match self.cause() {
+            Cause::Source(error) => Some(error),
+            _ => None,
+        }
+    }
+    #[cfg(feature = "test-support")]
+    pub fn runtime_failure(&self) -> Option<&CaptureFailure> {
+        match self.cause() {
+            Cause::Runtime(error) => Some(error),
+            _ => None,
+        }
+    }
+    #[cfg(feature = "test-support")]
+    pub fn original_runtime(&self) -> &CaptureRuntime {
+        match &self.inner {
+            FailureKind::Inline { _runtime, .. } => _runtime,
+            FailureKind::Owned { payload, .. } => &payload._runtime,
+        }
+    }
     fn inline(cause: Cause, runtime: CaptureRuntime) -> Self {
         Self {
             inner: FailureKind::Inline {

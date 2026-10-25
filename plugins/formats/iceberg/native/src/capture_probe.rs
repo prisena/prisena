@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use apache_avro::Codec;
 use apache_avro::types::Value;
 use iceberg::spec::{FormatVersion, Manifest, ManifestEntry};
+pub use prisena_capture::CaptureFailure;
 use prisena_capture::{
     CaptureCheckpoint, CaptureLimits, CapturePhase, CaptureReservation, CaptureRuntime,
     ResourceDelta,
@@ -55,6 +56,9 @@ pub struct HeldFailure {
     _alive_payment: Option<CaptureReservation>,
 }
 impl HeldFailure {
+    pub fn publication_failure(&self) -> Option<&SnapshotPublicationFailure> {
+        self._publication.as_ref()
+    }
     pub fn capture_failure(
         &self,
     ) -> Option<&SnapshotCaptureFailure<SourceControlFailure, CaptureReservation>> {
@@ -345,6 +349,8 @@ pub fn write_row_fixture(root: &Path, bytes: &[u8], rows: u64) -> std::io::Resul
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub enum RowFixtureProfile {
     Data,
+    RepeatedParentData,
+    HistoricalSourcesData,
     PositionDelete,
     EqualityDelete,
     ConflictingDeleteRoles,
@@ -356,7 +362,11 @@ pub fn write_row_fixture_profile(
     rows: u64,
     profile: RowFixtureProfile,
 ) -> std::io::Result<()> {
-    write_fixture_inner(root, Some((bytes, rows, profile)))
+    if profile == RowFixtureProfile::HistoricalSourcesData {
+        write_history_row_fixture(root, bytes, rows)
+    } else {
+        write_fixture_inner(root, Some((bytes, rows, profile)))
+    }
 }
 fn write_fixture_inner(
     root: &Path,
@@ -377,7 +387,9 @@ fn write_fixture_inner(
             write(&root.join(format!("data/part-{status}.parquet")), bytes)?;
         }
         match profile {
-            RowFixtureProfile::Data => fixtures::local_data_fixture(bytes, rows),
+            RowFixtureProfile::Data
+            | RowFixtureProfile::RepeatedParentData
+            | RowFixtureProfile::HistoricalSourcesData => fixtures::local_data_fixture(bytes, rows),
             RowFixtureProfile::PositionDelete => {
                 fixtures::local_file_fixture(bytes, rows, [1, 1], false, false)
             }
@@ -439,7 +451,7 @@ fn write_fixture_inner(
             _ => (),
         }
     }
-    if data.is_none() {
+    if data.is_none() || data.is_some_and(|(_, _, p)| p == RowFixtureProfile::RepeatedParentData) {
         list.values.push(second);
     }
     let list = fixtures::body(
@@ -459,4 +471,88 @@ fn write_fixture_inner(
         &root.join("metadata/selected.json"),
         &serde_json::to_vec(&json)?,
     )
+}
+
+/// Fresh current source plus two historical snapshots: one absent Manifest List,
+/// and one real list/Manifest whose data bodies are absent. Capture must select
+/// only current99 and must not acquire historical source authority.
+pub fn write_history_row_fixture(root: &Path, bytes: &[u8], rows: u64) -> std::io::Result<()> {
+    use std::io::Write;
+    fn rewrite(original: &Path, target: &Path, update: impl Fn(&mut Value)) -> std::io::Result<()> {
+        let bytes = std::fs::read(original)?;
+        let reader = apache_avro::Reader::new(bytes.as_slice()).unwrap();
+        let writer = reader.writer_schema().clone();
+        let metadata = reader
+            .user_metadata()
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect::<Vec<_>>();
+        let mut values = reader.collect::<Result<Vec<_>, _>>().unwrap();
+        values.iter_mut().for_each(update);
+        let refs = metadata
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.clone()))
+            .collect::<Vec<_>>();
+        let fixture = fixtures::body(writer, values, &refs, Codec::Null);
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(target)?
+            .write_all(&fixture.bytes)
+    }
+    write_row_fixture(root, bytes, rows)?;
+    rewrite(
+        &root.join("metadata/manifest.avro"),
+        &root.join("metadata/history-manifest.avro"),
+        |value| {
+            let Value::Record(fields) = value else {
+                unreachable!()
+            };
+            let Value::Record(file) = &mut fields
+                .iter_mut()
+                .find(|(name, _)| name == "data_file")
+                .unwrap()
+                .1
+            else {
+                unreachable!()
+            };
+            file.iter_mut()
+                .find(|(name, _)| name == "file_path")
+                .unwrap()
+                .1 = Value::String("data/missing-historical-body.parquet".into());
+        },
+    )?;
+    let extent = std::fs::metadata(root.join("metadata/history-manifest.avro"))?.len();
+    rewrite(
+        &root.join("metadata/list.avro"),
+        &root.join("metadata/history-list.avro"),
+        |value| {
+            let Value::Record(fields) = value else {
+                unreachable!()
+            };
+            for (name, value) in fields {
+                match name.as_str() {
+                    "manifest_path" => {
+                        *value = Value::String("metadata/history-manifest.avro".into())
+                    }
+                    "manifest_length" => *value = Value::Long(i64::try_from(extent).unwrap()),
+                    "added_snapshot_id" => *value = Value::Long(97),
+                    "sequence_number" | "min_sequence_number" => *value = Value::Long(5),
+                    _ => (),
+                }
+            }
+        },
+    )?;
+    let selected = root.join("metadata/selected.json");
+    let mut metadata: serde_json::Value = serde_json::from_slice(&std::fs::read(&selected)?)?;
+    metadata["snapshots"].as_array_mut().unwrap().extend([
+        serde_json::json!({"snapshot-id":97,"sequence-number":5,"timestamp-ms":1735689599998i64,"schema-id":0,"manifest-list":"metadata/history-list.avro","summary":{"operation":"append"}}),
+        serde_json::json!({"snapshot-id":98,"sequence-number":6,"timestamp-ms":1735689599999i64,"schema-id":0,"manifest-list":"metadata/missing-history-list.avro","summary":{"operation":"append"}}),
+    ]);
+    metadata["snapshot-log"] = serde_json::json!([
+        {"timestamp-ms":1735689599998i64,"snapshot-id":97},
+        {"timestamp-ms":1735689599999i64,"snapshot-id":98},
+        {"timestamp-ms":1735689600000i64,"snapshot-id":99},
+    ]);
+    std::fs::write(selected, serde_json::to_vec(&metadata)?)
 }

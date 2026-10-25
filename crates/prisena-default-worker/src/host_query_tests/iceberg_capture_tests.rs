@@ -8,6 +8,7 @@ use prisena_plugin_iceberg::snapshot_capture::{
 use prisena_plugin_sdk::session_admission::SessionAdmission;
 use prisena_plugin_sdk::table_source_test_support::ResourceDelta;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
 
 struct CompleteSource {
     root: PathBuf,
@@ -225,8 +226,11 @@ fn complete_capture_early_carrier_one_less_drops_payload_before_returning_indepe
 #[test]
 fn complete_capture_mid_retained_refusal_preserves_original_work_and_payload_until_error_drop() {
     let source = CompleteSource::new();
-    let observer: Arc<PublicationObserver> = Arc::new(|point, runtime| {
+    let reached = Arc::new(AtomicBool::new(false));
+    let seen = reached.clone();
+    let observer: Arc<PublicationObserver> = Arc::new(move |point, runtime| {
         if point == PublicationPoint::AfterRetainedPrepay {
+            seen.store(true, Ordering::Release);
             assert!(runtime.progress().reserved_retained_bytes > 0);
             runtime.request_cancel();
         }
@@ -237,7 +241,22 @@ fn complete_capture_mid_retained_refusal_preserves_original_work_and_payload_unt
     let hosted = start(probe.clone(), admission.clone());
     let (_, terminal) = submit(&hosted, &source, "complete-retained-cancel");
     assert_failed(&terminal, &probe);
+    assert!(
+        reached.load(Ordering::Acquire),
+        "the targeted actual publication point executed"
+    );
     let error = probe.take_failure().unwrap();
+    let publication = error.publication_failure().unwrap();
+    let original = probe.runtime().unwrap();
+    assert!(
+        std::ptr::eq(publication.original_runtime().limits(), original.limits()),
+        "failure keeps the same original runtime account"
+    );
+    assert!(matches!(
+        publication.runtime_failure(),
+        Some(prisena_plugin_iceberg::capture_probe::CaptureFailure::Canceled)
+    ));
+    assert!(publication.source_failure().is_none());
     let runtime = probe.runtime().unwrap();
     assert!(!runtime.progress().sealed);
     assert!(runtime.progress().working_bytes > 0);
@@ -265,8 +284,11 @@ fn complete_capture_source_mutation_after_actual_covered_prepare_retains_origina
         Arc::new(Mutex::new(std::sync::Weak::new()));
     drop(current.lock().unwrap());
     let actual = current.clone();
+    let reached = Arc::new(AtomicBool::new(false));
+    let seen = reached.clone();
     let observer: Arc<PublicationObserver> = Arc::new(move |point, runtime| {
         if point == PublicationPoint::AfterCoveredPrepare {
+            seen.store(true, Ordering::Release);
             assert!(runtime.progress().working_bytes > 0);
             let probe = actual.lock().unwrap().upgrade().unwrap();
             let p = probe.policy().unwrap();
@@ -285,7 +307,26 @@ fn complete_capture_source_mutation_after_actual_covered_prepare_retains_origina
     let hosted = start(probe.clone(), admission.clone());
     let (_, terminal) = submit(&hosted, &source, "complete-covered-source-change");
     assert_failed(&terminal, &probe);
+    assert!(
+        reached.load(Ordering::Acquire),
+        "the targeted actual publication point executed"
+    );
     let error = probe.take_failure().unwrap();
+    let publication = error.publication_failure().unwrap();
+    let original = probe.runtime().unwrap();
+    assert!(
+        std::ptr::eq(publication.original_runtime().limits(), original.limits()),
+        "failure keeps the same original runtime account"
+    );
+    assert_eq!(publication.source_failure().unwrap().code, "sourceChanged");
+    assert!(publication.runtime_failure().is_none());
+    assert!(
+        admission
+            .retained_headroom(probe.policy().unwrap())
+            .unwrap()
+            < full(&probe),
+        "original covered admission stays deducted while SourceChanged is held"
+    );
     let runtime = probe.runtime().unwrap();
     assert!(!runtime.progress().sealed);
     assert!(runtime.progress().working_bytes > 0);
@@ -516,19 +557,26 @@ fn descriptor_row_fixture(
     prisena_plugin_iceberg::capture_probe::write_row_fixture_profile(&root, &bytes, 2, profile)
         .unwrap();
     let root = root.canonicalize().unwrap();
-    let members = [
+    let mut paths = vec![
         "metadata/selected.json",
         "metadata/list.avro",
         "metadata/manifest.avro",
         "data/part-0.parquet",
         "data/part-1.parquet",
-    ]
-    .into_iter()
-    .map(|path| {
-        let m = std::fs::metadata(root.join(path)).unwrap();
-        (m.dev(), m.ino())
-    })
-    .collect();
+    ];
+    if profile == prisena_plugin_iceberg::capture_probe::RowFixtureProfile::HistoricalSourcesData {
+        paths.extend([
+            "metadata/history-list.avro",
+            "metadata/history-manifest.avro",
+        ]);
+    }
+    let members = paths
+        .into_iter()
+        .map(|path| {
+            let m = std::fs::metadata(root.join(path)).unwrap();
+            (m.dev(), m.ino())
+        })
+        .collect();
     CompleteSource { root, members }
 }
 fn start_rows(probe: Arc<CaptureProbe>, admission: Arc<SessionAdmission>) -> HostedPlugin {
@@ -647,8 +695,11 @@ fn row_capture_final_required_fence_checks_the_real_held_data_member() {
     use std::io::Write;
     let source = descriptor_row_fixture(RowFixtureProfile::Data);
     let path = source.root.join("data/part-0.parquet");
+    let reached = Arc::new(AtomicBool::new(false));
+    let seen = reached.clone();
     let observer: Arc<PublicationObserver> = Arc::new(move |point, _| {
         if point == PublicationPoint::AfterCoveredPrepare {
+            seen.store(true, Ordering::Release);
             std::fs::OpenOptions::new()
                 .append(true)
                 .open(&path)
@@ -663,7 +714,26 @@ fn row_capture_final_required_fence_checks_the_real_held_data_member() {
     let hosted = start_rows(probe.clone(), admission.clone());
     let (_, terminal) = submit(&hosted, &source, "held-data-required-mutation");
     assert_failed(&terminal, &probe);
+    assert!(
+        reached.load(Ordering::Acquire),
+        "the targeted actual publication point executed"
+    );
     let failure = probe.take_failure().unwrap();
+    let publication = failure.publication_failure().unwrap();
+    let original = probe.runtime().unwrap();
+    assert!(
+        std::ptr::eq(publication.original_runtime().limits(), original.limits()),
+        "failure keeps the same original runtime account"
+    );
+    assert_eq!(publication.source_failure().unwrap().code, "sourceChanged");
+    assert!(publication.runtime_failure().is_none());
+    assert!(
+        admission
+            .retained_headroom(probe.policy().unwrap())
+            .unwrap()
+            < full(&probe),
+        "original covered admission stays deducted while SourceChanged is held"
+    );
     assert!(!probe.runtime().unwrap().progress().sealed);
     assert_eq!(
         source.descriptors(),
@@ -683,8 +753,11 @@ fn row_capture_final_required_fence_checks_the_real_held_data_member() {
 fn row_retained_transition_refusal_holds_the_original_reference_vec_and_work_until_last_drop() {
     use prisena_plugin_iceberg::capture_probe::RowFixtureProfile;
     let source = descriptor_row_fixture(RowFixtureProfile::Data);
-    let observer: Arc<PublicationObserver> = Arc::new(|point, runtime| {
+    let reached = Arc::new(AtomicBool::new(false));
+    let seen = reached.clone();
+    let observer: Arc<PublicationObserver> = Arc::new(move |point, runtime| {
         if point == PublicationPoint::AfterRetainedPrepay {
+            seen.store(true, Ordering::Release);
             assert!(runtime.progress().reserved_retained_bytes > 0);
             runtime.request_cancel();
         }
@@ -695,7 +768,22 @@ fn row_retained_transition_refusal_holds_the_original_reference_vec_and_work_unt
     let hosted = start_rows(probe.clone(), admission.clone());
     let (_, terminal) = submit(&hosted, &source, "held-row-retained-transfer-refusal");
     assert_failed(&terminal, &probe);
+    assert!(
+        reached.load(Ordering::Acquire),
+        "the targeted actual publication point executed"
+    );
     let failure = probe.take_failure().unwrap();
+    let publication = failure.publication_failure().unwrap();
+    let original = probe.runtime().unwrap();
+    assert!(
+        std::ptr::eq(publication.original_runtime().limits(), original.limits()),
+        "failure keeps the same original runtime account"
+    );
+    assert!(matches!(
+        publication.runtime_failure(),
+        Some(prisena_plugin_iceberg::capture_probe::CaptureFailure::Canceled)
+    ));
+    assert!(publication.source_failure().is_none());
     let runtime = probe.runtime().unwrap();
     assert!(!runtime.progress().sealed);
     assert!(runtime.progress().working_bytes > 0);
@@ -710,4 +798,182 @@ fn row_retained_transition_refusal_holds_the_original_reference_vec_and_work_unt
     assert_eq!(source.descriptors(), 0);
     assert_eq!(runtime.progress().working_bytes, 0);
     assert_eq!(runtime.progress().outstanding_reservations, 0);
+}
+
+#[test]
+fn row_closure_preserves_both_real_parents_of_one_manifest_and_reuses_two_data_descriptors() {
+    use prisena_plugin_iceberg::capture_probe::RowFixtureProfile;
+    let source = descriptor_row_fixture(RowFixtureProfile::RepeatedParentData);
+    let probe = Arc::new(CaptureProbe::default());
+    let admission = Arc::new(SessionAdmission::default());
+    let hosted = start_rows(probe.clone(), admission.clone());
+    let (job, terminal) = submit(&hosted, &source, "two-actual-row-manifest-parents");
+    assert_eq!(state(&terminal), JobState::Succeeded, "{terminal:?}");
+    let _ = hosted.workbench.fetch_result(&job).unwrap().unwrap();
+    let session = hosted
+        .workbench
+        .accept_decoded_result(&job, terminal.result.unwrap())
+        .unwrap()
+        .attachment
+        .unwrap()
+        .session_handle;
+    let lease = probe.take_lease().unwrap();
+    let snapshot = lease.snapshot();
+    let occurrences = snapshot.occurrences();
+    assert_eq!(occurrences.len(), 2);
+    assert_eq!(occurrences[0].member(), occurrences[1].member());
+    assert_eq!(
+        (occurrences[0].parent_index(), occurrences[1].parent_index()),
+        (0, 1)
+    );
+    assert_eq!(
+        snapshot.parent(&occurrences[0]).unwrap().added_snapshot_id,
+        99
+    );
+    assert_eq!(
+        snapshot.parent(&occurrences[1]).unwrap().added_snapshot_id,
+        98
+    );
+    assert_eq!(
+        (
+            occurrences[0].manifest().entries()[0].snapshot_id,
+            occurrences[1].manifest().entries()[0].snapshot_id
+        ),
+        (Some(99), Some(98))
+    );
+    assert_eq!(
+        (
+            occurrences[0].manifest().entries()[0].sequence_number,
+            occurrences[1].manifest().entries()[0].sequence_number
+        ),
+        (Some(7), Some(6))
+    );
+    let rows = snapshot.row_members().unwrap();
+    assert_eq!(rows.len(), 4);
+    for entry in 0..2 {
+        let a = rows
+            .iter()
+            .find(|v| v.occurrence == 0 && v.entry == entry)
+            .unwrap();
+        let b = rows
+            .iter()
+            .find(|v| v.occurrence == 1 && v.entry == entry)
+            .unwrap();
+        assert_eq!((a.member, a.length, a.role), (b.member, b.length, b.role));
+    }
+    assert_eq!(
+        source.descriptors(),
+        5,
+        "three metadata plus exactly two held data descriptors"
+    );
+    let metadata_bytes: u64 = ["selected.json", "list.avro", "manifest.avro"]
+        .into_iter()
+        .map(|p| {
+            std::fs::metadata(source.root.join("metadata").join(p))
+                .unwrap()
+                .len()
+        })
+        .sum();
+    assert_eq!(
+        probe
+            .runtime()
+            .unwrap()
+            .progress()
+            .metadata_source_read_bytes,
+        metadata_bytes
+    );
+    let (released, received) = std::sync::mpsc::sync_channel(1);
+    probe.after_next_release(move || released.send(()).unwrap());
+    hosted
+        .workbench
+        .release_session_reference(&session, SessionReferenceKind::File)
+        .unwrap();
+    received.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(source.descriptors(), 5);
+    drop(lease);
+    assert_eq!(source.descriptors(), 0);
+    assert_eq!(
+        admission
+            .retained_headroom(probe.policy().unwrap())
+            .unwrap(),
+        full(&probe)
+    );
+}
+#[test]
+fn current_row_capture_does_not_open_missing_historical_lists_or_data() {
+    use prisena_plugin_iceberg::capture_probe::RowFixtureProfile;
+    let source = descriptor_row_fixture(RowFixtureProfile::HistoricalSourcesData);
+    assert!(
+        !source
+            .root
+            .join("metadata/missing-history-list.avro")
+            .exists()
+    );
+    assert!(
+        !source
+            .root
+            .join("data/missing-historical-body.parquet")
+            .exists()
+    );
+    let probe = Arc::new(CaptureProbe::default());
+    let admission = Arc::new(SessionAdmission::default());
+    let hosted = start_rows(probe.clone(), admission.clone());
+    let (job, terminal) = submit(&hosted, &source, "current-with-missing-historical-sources");
+    assert_eq!(state(&terminal), JobState::Succeeded, "{terminal:?}");
+    let _ = hosted.workbench.fetch_result(&job).unwrap().unwrap();
+    let session = hosted
+        .workbench
+        .accept_decoded_result(&job, terminal.result.unwrap())
+        .unwrap()
+        .attachment
+        .unwrap()
+        .session_handle;
+    let lease = probe.take_lease().unwrap();
+    assert_eq!(
+        lease.snapshot().selection(),
+        prisena_plugin_iceberg::snapshot_capture::CapturedSelection::Snapshot(99)
+    );
+    assert_eq!(lease.snapshot().table_metadata().snapshots().count(), 3);
+    assert_eq!(lease.snapshot().occurrences().len(), 1);
+    assert_eq!(lease.snapshot().row_members().unwrap().len(), 2);
+    assert_eq!(source.descriptors(), 5);
+    for &(dev, ino) in &source.members[5..] {
+        assert_eq!(
+            held_metadata_descriptors(dev, ino),
+            0,
+            "unselected actual historical files were never opened"
+        );
+    }
+    let metadata_bytes: u64 = ["selected.json", "list.avro", "manifest.avro"]
+        .into_iter()
+        .map(|p| {
+            std::fs::metadata(source.root.join("metadata").join(p))
+                .unwrap()
+                .len()
+        })
+        .sum();
+    assert_eq!(
+        probe
+            .runtime()
+            .unwrap()
+            .progress()
+            .metadata_source_read_bytes,
+        metadata_bytes,
+        "only the selected current recipe consumed metadata source bytes"
+    );
+    let (released, received) = std::sync::mpsc::sync_channel(1);
+    probe.after_next_release(move || released.send(()).unwrap());
+    hosted
+        .workbench
+        .release_session_reference(&session, SessionReferenceKind::File)
+        .unwrap();
+    received.recv_timeout(Duration::from_secs(5)).unwrap();
+    drop(lease);
+    assert_eq!(source.descriptors(), 0);
+    assert_eq!(
+        admission
+            .retained_headroom(probe.policy().unwrap())
+            .unwrap(),
+        full(&probe)
+    );
 }
