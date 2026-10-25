@@ -455,3 +455,6 @@ fn run_ordinary_six_jobs(profile: OrdinarySettings) {
 
 #[path = "ordinary_cancel_tests.rs"]
 mod ordinary_cancel_tests;
+
+#[path = "ordinary_input_tests.rs"]
+mod ordinary_input_tests;

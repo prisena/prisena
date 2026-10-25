@@ -691,3 +691,23 @@ a foreign RR child of that same genuine source via replace_children. The native
 rebuild must reject it. All value/alias/payment/account/FD assertions remain;
 no extra parent/child count is added. This source is uncompiled until the next
 combined actual run; default parallelism success is not inferred from the fix.
+
+
+## Genuine empty file and ordinary source-revision regression sources
+
+Two additional exact Host children use unchanged8192/auto0 ordinary settings.
+The first writes an actual zero-Row-Group/zero-row Parquet file with its real
+value schema, then admits that held Add with deliberately false numRecords9999
+statistics. Real COUNT+SUM must return0/NULL, empty-projection COUNT0, and a value
+query zero rows with its actual schema. No manufactured empty batch or stock
+Snapshot supplies cardinality.
+
+The other case queries the real source, appends one byte after Open and requires
+sourceChanged. Restoring identical bytes with a changed real mtime must still
+refuse on the old fixed Session. Releasing it must drain its FD; a new Open on
+the same Host/Worker must publish a different genuine source revision and
+recover the real16384-row COUNT. Results are claimed/acknowledged and final File
+references released, with exact FD closure and a live Worker. These two cases
+are unexecuted source coverage, not native acceptance. They make the selected
+Host group twelve parents and twelve exact one-test children; prior passing
+results and expected counts retain their original source identities.
