@@ -107,6 +107,7 @@ pub struct CapturedSnapshot<P> {
     selection: CapturedSelection,
     list: Option<Owned<ManifestList, P>>,
     occurrences: Vec<ManifestOccurrence<P>>,
+    rows: Option<crate::row_runtime::members::CapturedMembers>,
     revision: [u8; 32],
     // Object/vector contents drop before their same original permits/owner.
     _slots: Option<P>,
@@ -157,6 +158,7 @@ enum Cause<E, P> {
     Recipe(SnapshotRecipeError<E>),
     Reference(ReferenceError<E>),
     Import(ocf_import::Failure<E, P, SdkCommittedMetadataOwner>),
+    Rows(crate::row_runtime::members::Error),
     Refused(&'static str),
 }
 struct Partial<P> {
@@ -164,6 +166,7 @@ struct Partial<P> {
     table_metadata: Option<TableMetadata>,
     list: Option<Owned<ManifestList, P>>,
     occurrences: Vec<ManifestOccurrence<P>>,
+    rows: Option<crate::row_runtime::members::CapturedMembers>,
     slots: Option<P>,
     json: Option<P>,
     root: Option<P>,
@@ -175,6 +178,7 @@ impl<P> Default for Partial<P> {
             table_metadata: None,
             list: None,
             occurrences: Vec::new(),
+            rows: None,
             slots: None,
             json: None,
             root: None,
@@ -222,6 +226,7 @@ impl<E: fmt::Display, P> fmt::Display for SnapshotCaptureFailure<E, P> {
             Cause::Recipe(e) => e.fmt(f),
             Cause::Reference(e) => e.fmt(f),
             Cause::Import(e) => e.fmt(f),
+            Cause::Rows(e) => e.fmt(f),
             Cause::Refused(reason) => f.write_str(reason),
         }
     }
@@ -242,6 +247,7 @@ impl<E: std::error::Error + 'static, P: 'static> std::error::Error
             Cause::Recipe(e) => Some(e),
             Cause::Reference(e) => Some(e),
             Cause::Import(e) => Some(e),
+            Cause::Rows(e) => Some(e),
             _ => None,
         }
     }
@@ -305,6 +311,24 @@ pub fn capture_table_snapshot(
     request: CaptureRequest<'_>,
     control: &mut OriginalCaptureControl,
     alive: CompleteCheck<SourceControlFailure>,
+) -> SnapshotCaptureResult {
+    capture_snapshot(request, control, alive, false)
+}
+/// Additionally freeze live data/delete descriptors through the SAME root,
+/// original Open account and final source fence. Bodies are not read here.
+/// The production factory still installs neither this path nor row execution.
+pub fn capture_row_snapshot(
+    request: CaptureRequest<'_>,
+    control: &mut OriginalCaptureControl,
+    alive: CompleteCheck<SourceControlFailure>,
+) -> SnapshotCaptureResult {
+    capture_snapshot(request, control, alive, true)
+}
+fn capture_snapshot(
+    request: CaptureRequest<'_>,
+    control: &mut OriginalCaptureControl,
+    alive: CompleteCheck<SourceControlFailure>,
+    bind_rows: bool,
 ) -> SnapshotCaptureResult {
     let original_runtime = control.runtime().clone();
     let wrapper = match control.reserve_working(size_of::<
@@ -538,6 +562,23 @@ pub fn capture_table_snapshot(
                 });
             }
         }
+        if bind_rows {
+            if matches!(selection, CapturedSelection::NotDeclared) {
+                return Err(Cause::Refused(
+                    "Unknown current snapshot cannot bind row sources",
+                ));
+            }
+            partial.rows = Some(
+                crate::row_runtime::members::capture(
+                    root,
+                    &partial.occurrences,
+                    &mut capture,
+                    control,
+                    &request.context,
+                )
+                .map_err(Cause::Rows)?,
+            );
+        }
         control.checkpoint().map_err(Cause::Current)?;
         alive().map_err(Cause::Current)?;
         let source = capture
@@ -591,6 +632,7 @@ pub fn capture_table_snapshot(
                 selection,
                 list: partial.list,
                 occurrences: partial.occurrences,
+                rows: partial.rows,
                 revision,
                 _slots: partial.slots,
                 _json: partial.json,

@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use bytes::Bytes;
 
 use crate::error::Result;
-use crate::io::FileRead;
+use crate::io::{FileRead, ReadPurpose};
 use crate::scan::ArrowRecordBatchStream;
 
 /// Wraps a [`FileRead`] to count bytes read via a shared atomic counter.
@@ -46,6 +46,13 @@ impl<F: FileRead> FileRead for CountingFileRead<F> {
         self.bytes_read
             .fetch_add(range.end - range.start, Ordering::Relaxed);
         self.inner.read(range).await
+    }
+
+    async fn read_classified(&self, range: Range<u64>, purpose: ReadPurpose) -> Result<Bytes> {
+        debug_assert!(range.end >= range.start);
+        self.bytes_read
+            .fetch_add(range.end - range.start, Ordering::Relaxed);
+        self.inner.read_classified(range, purpose).await
     }
 }
 

@@ -1,3 +1,89 @@
+--- a/crates/iceberg/src/arrow/reader/file_reader.rs
++++ b/crates/iceberg/src/arrow/reader/file_reader.rs
+@@ -24,11 +24,11 @@
+ use futures::future::BoxFuture;
+ use futures::{FutureExt, StreamExt, TryFutureExt, TryStreamExt};
+ use parquet::arrow::arrow_reader::ArrowReaderOptions;
+-use parquet::arrow::async_reader::AsyncFileReader;
++use parquet::arrow::async_reader::{AsyncFileReader, MetadataFetch};
+ use parquet::file::metadata::{PageIndexPolicy, ParquetMetaData, ParquetMetaDataReader};
+ 
+ use super::ParquetReadOptions;
+-use crate::io::{FileMetadata, FileRead};
++use crate::io::{FileMetadata, FileRead, ReadPurpose};
+ 
+ /// ArrowFileReader is a wrapper around a FileRead that impls parquets AsyncFileReader.
+ pub struct ArrowFileReader {
+@@ -58,7 +58,7 @@
+     fn get_bytes(&mut self, range: Range<u64>) -> BoxFuture<'_, parquet::errors::Result<Bytes>> {
+         Box::pin(
+             self.r
+-                .read(range.start..range.end)
++                .read_classified(range.start..range.end, ReadPurpose::Data)
+                 .map_err(|err| parquet::errors::ParquetError::External(Box::new(err))),
+         )
+     }
+@@ -82,7 +82,7 @@
+             // Fetch merged ranges concurrently.
+             let fetched: Vec<Bytes> = futures::stream::iter(fetch_ranges.iter().cloned())
+                 .map(|range| async move {
+-                    r.read(range)
++                    r.read_classified(range, ReadPurpose::Data)
+                         .await
+                         .map_err(|e| parquet::errors::ParquetError::External(Box::new(e)))
+                 })
+@@ -132,11 +132,25 @@
+                 .with_metadata_options(metadata_options)
+                 .with_decryption_properties(decryption_properties);
+             let size = self.meta.size;
+-            let meta = reader.load_and_finish(self, size).await?;
++            let meta = reader
++                .load_and_finish(MetadataRanges(self.r.as_ref()), size)
++                .await?;
+ 
+             Ok(Arc::new(meta))
+         }
+         .boxed()
++    }
++}
++
++struct MetadataRanges<'a>(&'a dyn FileRead);
++
++impl MetadataFetch for MetadataRanges<'_> {
++    fn fetch(&mut self, range: Range<u64>) -> BoxFuture<'_, parquet::errors::Result<Bytes>> {
++        Box::pin(
++            self.0
++                .read_classified(range, ReadPurpose::Metadata)
++                .map_err(|error| parquet::errors::ParquetError::External(Box::new(error))),
++        )
+     }
+ }
+ 
+--- a/crates/iceberg/src/arrow/scan_metrics.rs
++++ b/crates/iceberg/src/arrow/scan_metrics.rs
+@@ -24,7 +24,7 @@
+ use bytes::Bytes;
+ 
+ use crate::error::Result;
+-use crate::io::FileRead;
++use crate::io::{FileRead, ReadPurpose};
+ use crate::scan::ArrowRecordBatchStream;
+ 
+ /// Wraps a [`FileRead`] to count bytes read via a shared atomic counter.
+@@ -46,6 +46,13 @@
+         self.bytes_read
+             .fetch_add(range.end - range.start, Ordering::Relaxed);
+         self.inner.read(range).await
++    }
++
++    async fn read_classified(&self, range: Range<u64>, purpose: ReadPurpose) -> Result<Bytes> {
++        debug_assert!(range.end >= range.start);
++        self.bytes_read
++            .fetch_add(range.end - range.start, Ordering::Relaxed);
++        self.inner.read_classified(range, purpose).await
+     }
+ }
+ 
 --- a/crates/iceberg/src/expr/accessor.rs
 +++ b/crates/iceberg/src/expr/accessor.rs
 @@ -151,3 +151,21 @@
@@ -22,6 +108,46 @@
 +        Ok(())
 +    }
 +}
+--- a/crates/iceberg/src/io/file_io.rs
++++ b/crates/iceberg/src/io/file_io.rs
+@@ -298,6 +298,15 @@
+     pub size: u64,
+ }
+ 
++/// Semantic source-read purpose supplied by the actual reader call site.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum ReadPurpose {
++    /// File framing, footer or Page-index metadata.
++    Metadata,
++    /// Data or delete-file column payload.
++    Data,
++}
++
+ /// Trait for reading file.
+ ///
+ /// # TODO
+@@ -309,12 +318,21 @@
+     ///
+     /// TODO: we can support reading non-contiguous bytes in the future.
+     async fn read(&self, range: Range<u64>) -> Result<Bytes>;
++
++    /// Read with the caller's semantic purpose, preserving legacy readers by default.
++    async fn read_classified(&self, range: Range<u64>, _purpose: ReadPurpose) -> Result<Bytes> {
++        self.read(range).await
++    }
+ }
+ 
+ #[async_trait::async_trait]
+ impl<T: AsRef<dyn FileRead> + Send + Sync + Unpin + 'static> FileRead for T {
+     async fn read(&self, range: Range<u64>) -> Result<Bytes> {
+         self.as_ref().read(range).await
++    }
++
++    async fn read_classified(&self, range: Range<u64>, purpose: ReadPurpose) -> Result<Bytes> {
++        self.as_ref().read_classified(range, purpose).await
+     }
+ }
+ 
 --- a/crates/iceberg/src/scan/context.rs
 +++ b/crates/iceberg/src/scan/context.rs
 @@ -26,7 +26,7 @@

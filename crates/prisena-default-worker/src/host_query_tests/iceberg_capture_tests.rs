@@ -383,3 +383,113 @@ fn complete_capture_cancel_after_real_work_drain_drops_uncallable_retained_paylo
     );
     drop(error);
 }
+
+#[test]
+fn row_capture_freezes_real_live_data_members_without_reading_bodies_or_opening_deleted_paths() {
+    use datafusion::arrow::array::{Int64Array, StringArray};
+    use datafusion::arrow::datatypes::{DataType, Field, Schema};
+    use datafusion::parquet::arrow::{ArrowWriter, PARQUET_FIELD_ID_META_KEY};
+    use prisena_plugin_iceberg::capture_probe::{create_rows, write_row_fixture};
+    use prisena_plugin_iceberg::row_runtime::MemberRole;
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("id", DataType::Int64, true)
+            .with_metadata([(PARQUET_FIELD_ID_META_KEY.to_owned(), "1".to_owned())].into()),
+        Field::new("region", DataType::Utf8, true)
+            .with_metadata([(PARQUET_FIELD_ID_META_KEY.to_owned(), "2".to_owned())].into()),
+    ]));
+    let batch = RecordBatch::try_new(
+        schema.clone(),
+        vec![
+            Arc::new(Int64Array::from(vec![1, 2])),
+            Arc::new(StringArray::from(vec!["east", "west"])),
+        ],
+    )
+    .unwrap();
+    let mut bytes = Vec::new();
+    let mut writer = ArrowWriter::try_new(&mut bytes, schema, None).unwrap();
+    writer.write(&batch).unwrap();
+    writer.close().unwrap();
+    let root = std::env::temp_dir().join(format!(
+        "prisena-iceberg-row-members-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir(&root).unwrap();
+    write_row_fixture(&root, &bytes, 2).unwrap();
+    let root = root.canonicalize().unwrap();
+    let members = [
+        "metadata/selected.json",
+        "metadata/list.avro",
+        "metadata/manifest.avro",
+        "data/part-0.parquet",
+        "data/part-1.parquet",
+    ]
+    .into_iter()
+    .map(|path| {
+        let m = std::fs::metadata(root.join(path)).unwrap();
+        (m.dev(), m.ino())
+    })
+    .collect();
+    let source = CompleteSource { root, members };
+    assert!(!source.root.join("data/part-2.parquet").exists());
+    let probe = Arc::new(CaptureProbe::default());
+    let admission = Arc::new(SessionAdmission::default());
+    let actual = probe.clone();
+    let ledger = admission.clone();
+    let hosted = HostedPlugin::start_with_adapter("iceberg", move |_| create_rows(ledger, actual));
+    let (job, terminal) = submit(&hosted, &source, "actual-live-row-member-closure");
+    assert_eq!(state(&terminal), JobState::Succeeded, "{terminal:?}");
+    let _ = hosted.workbench.fetch_result(&job).unwrap().unwrap();
+    let session = hosted
+        .workbench
+        .accept_decoded_result(&job, terminal.result.unwrap())
+        .unwrap()
+        .attachment
+        .unwrap()
+        .session_handle;
+    let runtime = probe.runtime().unwrap();
+    let lease = probe.take_lease().unwrap();
+    let snapshot = lease.snapshot();
+    let rows = snapshot.row_members().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(
+        rows.iter()
+            .all(|v| v.role == MemberRole::Data && v.length == bytes.len() as u64)
+    );
+    assert_eq!(source.descriptors(), 5);
+    for row in rows {
+        let entry = &snapshot.occurrences()[row.occurrence].manifest().entries()[row.entry];
+        assert!(entry.is_alive());
+        assert_eq!(
+            snapshot.source().member_size(row.member).unwrap(),
+            entry.file_size_in_bytes()
+        );
+        assert_eq!(entry.record_count(), 2);
+    }
+    let metadata_bytes: [u64; 3] = ["selected.json", "list.avro", "manifest.avro"].map(|v| {
+        std::fs::metadata(source.root.join("metadata").join(v))
+            .unwrap()
+            .len()
+    });
+    assert_eq!(
+        runtime.progress().metadata_source_read_bytes,
+        metadata_bytes.into_iter().sum(),
+        "only metadata bodies were captured; data files were observed/held"
+    );
+    let (released, received) = std::sync::mpsc::sync_channel(1);
+    probe.after_next_release(move || released.send(()).unwrap());
+    hosted
+        .workbench
+        .release_session_reference(&session, SessionReferenceKind::File)
+        .unwrap();
+    received.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(source.descriptors(), 5);
+    drop(lease);
+    assert_eq!(source.descriptors(), 0);
+    assert_eq!(
+        admission
+            .retained_headroom(probe.policy().unwrap())
+            .unwrap(),
+        full(&probe)
+    );
+}

@@ -34,6 +34,7 @@ mod document;
 pub mod local_reference;
 pub mod ocf_import;
 pub mod official_quote;
+pub mod row_runtime;
 mod schema_cache;
 pub mod snapshot_capture;
 pub mod source_control;

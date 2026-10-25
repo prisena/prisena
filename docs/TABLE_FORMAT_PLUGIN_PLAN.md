@@ -2176,3 +2176,37 @@ or mark this goal complete while a required native gate remains outstanding.
   qualification, independent actual retained-capacity audit and original covered
   Session transition, real Host capture and native acceptance remain required.
   P5–P8, Rows/Preview/SQL and full local read-only migration are unfinished.
+
+### P6 execution and held-row sources — unqualified implementation
+
+- The additive SDK Fn4 entrance receives the actual execution TaskContext Arc
+  alongside the same original W, retaining it only through real queued/running
+  producer cleanup. Pure declaration/execution getters use the actual typed
+  layouts and create no credit. Focused exact/one-less/real-Arc/queue tests are
+  implemented; current source and both Tokio artifact profiles are unverified.
+- A separate `capture_row_snapshot` now prepays at most4,096 live reference
+  records on the original Open account, binds only live data/position-delete/
+  equality-delete declarations through SDK Required descriptor observations,
+  and checks real extents and role conflicts. Deleted paths are not opened.
+  Final facts distinguish an absent row closure from a present empty closure;
+  neither becomes an invented row count. The reference Vec joins the same
+  independent retained audit and covered transfer. The metadata-only capture
+  entrance and ordinary generated factory still read metadata only.
+- A new explicit Host probe writes genuine Parquet data files, holds two live
+  data members and leaves a deleted path absent. Its source-only test checks
+  actual IDs/extents/FD lifetime and that only JSON/list/Manifest body bytes were
+  captured. It has not compiled/run; observing a data descriptor admits no
+  physical decoder. Position/equality-delete execution tests remain required.
+- Official `FileRead` now has explicit call-site Metadata/Data propagation with
+  a legacy-compatible default; real Parquet metadata fetching uses a separate
+  metadata adapter and column/coalesced reads use Data. Boxed and counting
+  wrappers forward the purpose. Independent real-writer routing/error/default
+  tests are source only. Source/cohort scripts pass on the22-path exact patch;
+  compiled API/source/allocator/independent gates remain outstanding.
+- This does not admit the stock async Parquet materializer. The native actual-
+  task metadata factory, complete original P/W bills, checked physical handoff,
+  metadata/data lease closure, official delete/field-ID/partition semantics,
+  register-before-scheduling task guards, actual stop/drain and final Required
+  fence remain required. V1-list/metadata, nested/partitioned/evolved-bound
+  compatibility and P7/P8/native acceptance are unchanged obligations. No
+  production factory, Some/Rows, Preview or SQL capability is activated.

@@ -45,6 +45,7 @@ struct SnapshotFacts {
     selection: CapturedSelection,
     list: Option<ManifestList>,
     occurrences: Vec<RetainedManifestOccurrence>,
+    rows: Option<Vec<crate::row_runtime::BoundMember>>,
     revision: [u8; 32],
 }
 pub struct RetainedSnapshot {
@@ -75,6 +76,9 @@ impl RetainedSnapshot {
     pub fn occurrences(&self) -> &[RetainedManifestOccurrence] {
         &self.facts.occurrences
     }
+    pub fn row_members(&self) -> Option<&[crate::row_runtime::BoundMember]> {
+        self.facts.rows.as_deref()
+    }
     pub fn revision(&self) -> [u8; 32] {
         self.facts.revision
     }
@@ -103,6 +107,7 @@ impl RetainedSnapshot {
             &self.facts.table_metadata,
             self.facts.list.as_ref(),
             self.facts.occurrences.capacity(),
+            self.facts.rows.as_ref().map_or(0, Vec::capacity),
             self.facts.occurrences.iter().map(|v| &v.manifest),
         )
     }
@@ -123,6 +128,7 @@ fn audit<'a>(
     metadata: &TableMetadata,
     list: Option<&ManifestList>,
     capacity: usize,
+    row_capacity: usize,
     manifests: impl Iterator<Item = &'a Manifest>,
 ) -> Result<RetainedAudit, retained_storage::Refusal> {
     let mut out = source.retained_audit();
@@ -156,6 +162,10 @@ fn audit<'a>(
         .checked_mul(size_of::<RetainedManifestOccurrence>())
         .ok_or(retained_storage::Refusal::Arithmetic)?;
     out.retained_bytes = plus(out.retained_bytes, slots as u64)?;
+    let row_slots = row_capacity
+        .checked_mul(size_of::<crate::row_runtime::BoundMember>())
+        .ok_or(retained_storage::Refusal::Arithmetic)?;
+    out.retained_bytes = plus(out.retained_bytes, row_slots as u64)?;
     for manifest in manifests {
         out.retained_bytes = plus(
             out.retained_bytes,
@@ -173,6 +183,7 @@ struct WorkingOwners {
     _list: Option<ImportWorkingOwners<CaptureReservation>>,
     _occurrences: Vec<ImportWorkingOwners<CaptureReservation>>,
     _slots: Option<CaptureReservation>,
+    _rows: Option<CaptureReservation>,
     _json: Option<CaptureReservation>,
     _root: Option<CaptureReservation>,
     // The destination remains working-covered if its retained commit refuses.
@@ -421,6 +432,7 @@ fn prepare(
         &captured.table_metadata,
         captured.list.as_ref().map(|v| v.get()),
         captured.occurrences.len(),
+        captured.rows.as_ref().map_or(0, |v| v.capacity()),
         captured.occurrences.iter().map(|v| v.manifest.get()),
     )
     .map_err(Cause::Audit)?;
@@ -470,6 +482,7 @@ fn prepare(
         selection,
         list,
         occurrences: original,
+        rows,
         revision,
         _slots,
         _json,
@@ -495,6 +508,13 @@ fn prepare(
         });
         owners.push(owner);
     }
+    let (rows, rows_payment) = match rows {
+        Some(v) => {
+            let (entries, payment) = v.into_retained(&retained);
+            (Some(entries), Some(payment))
+        }
+        None => (None, None),
+    };
     state.session = Some(RetainedSnapshot {
         facts: Box::new(SnapshotFacts {
             source,
@@ -504,6 +524,7 @@ fn prepare(
             selection,
             list,
             occurrences,
+            rows,
             revision,
         }),
     });
@@ -511,6 +532,7 @@ fn prepare(
         _list: list_owner,
         _occurrences: owners,
         _slots,
+        _rows: rows_payment,
         _json,
         _root,
         _transition: transition,

@@ -669,7 +669,10 @@ TaskContext Arc alongside the same original W. The queued/running producer
 holds that Arc only through its actual cleanup, before dropping W/P and source
 registrations; factory/declaration and driver quotes use their actual concrete
 Layouts. It adds no second executor or owner and leaves Fn3 interfaces intact.
-Exact task forwarding does not replace native Session/Job/source checks, and
+The pure typed `funded_source_execution_control_bytes()` exposes that same
+SDK execution-control contribution before any W registration; decoder/alias/
+error payloads remain separate original charges. Exact task forwarding does
+not replace native Session/Job/source checks, and
 no current task, runtime or deadline may enter an Inspection Session. Source
 implementation and focused exact/one-less/queue tests are not yet compiled or
 qualified for either selected Tokio profile.

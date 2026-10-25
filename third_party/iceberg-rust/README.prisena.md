@@ -284,6 +284,42 @@ alone does not register or join them, prove cancellation, or establish a final
 revision fence. Runtime lifetime and source activity/value lifetime/account-zero
 are separate native gates.
 
+## Native held-row source closure — unverified implementation
+
+The owning native crate has a separate row-source capture entrance that binds
+live Data/PositionDelete/EqualityDelete declarations through the same original
+Open SDK input before its final fence. It prepays exact reference storage, keeps
+actual parent/entry indices, checks observed extents and conflicting roles, and
+never opens Deleted declarations or reads data bodies. The references are
+independently included in the actual retained transfer; absent closure remains
+distinct from a present empty closure. An explicit Host test uses genuine
+Parquet files and verifies metadata-only body-read counters and held FD/alias
+lifetime. This changed source is not compiled/run and installs no factory.
+Native metadata TaskContext/P/W binding, checked physical/delete processing,
+source task registration/drain/final Required and wider compatibility remain
+required. No stock FileIO/materializer or unknown-member fallback is admitted.
+
+## Classified physical-reader call sites — unverified implementation
+
+`FileRead::read_classified` now receives explicit Metadata/Data purpose, with a
+legacy default that calls the original `read`. Its boxed forwarding and real
+CountingFileRead wrapper preserve that purpose. ArrowFileReader's actual
+Parquet metadata fetch adapter passes Metadata; column/range/coalesced reads
+pass Data. There is no mutable mode that can remain set after cancellation or
+error. Independent tests use real trusted Parquet bytes and reject every
+unclassified call, including boxed forwarding, metadata failure followed by
+data and the legacy default. They are source only, not compiled/run.
+
+This plumbing admits no raw Parquet materializer or physical decoder. Native
+metadata must first use the shared checked footer/physical helper under original
+P; data/delete payloads require its actual execution W and alias owners. The
+current stock asynchronous Arrow path, encryption and auxiliary reads need
+separate review or explicit refusal. No native physical reader is installed,
+no FileIO fallback is allowed, and the source/cohort/compiled/alias/drain/native
+gates remain required. The exact core patch now covers22 paths; original456
+entries/manifests/licenses/modes and the provider snapshot remain unchanged.
+Public API regeneration and independent locked tests/strict remain pending.
+
 ## Allocation and lifetime boundary
 
 There is no new SDK or accounting dependency in either upstream source.

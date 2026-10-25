@@ -39,3 +39,6 @@ mod checked_record_values;
 
 #[cfg(test)]
 mod ocf_bridge;
+
+#[cfg(test)]
+mod classified_file_reads;

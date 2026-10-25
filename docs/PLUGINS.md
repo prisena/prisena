@@ -875,6 +875,10 @@ The additive `funded_task_table_blocking_batch_source` passes its four-argument
 factory `(batch_size, checkpoint, original_W, &actual_TaskContext_Arc)` only
 inside the actual funded blocking execution. Its pure
 `funded_task_source_declaration_bytes<F>()` uses that concrete factory's Layout.
+The pure `funded_source_execution_control_bytes()` quotes the same actual
+SDK driver plus fixed W controls used by admission, returning typed
+`FundingError` before any registration. Native W bills add their separately
+proved decoder/alias/error storage; this getter supplies no total W policy.
 The one producer keeps the actual Arc while queued/running and drops it before
 its working owner and source registrations. Driver controls use the actual
 `SourceProducer` Layout, including this hold; no fixed extra scratch amount is

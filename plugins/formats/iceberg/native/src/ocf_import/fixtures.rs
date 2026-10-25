@@ -488,3 +488,44 @@ pub(crate) fn list_fixture(version: FormatVersion, null_first: bool, codec: Code
         codec,
     )
 }
+
+/// Reuse the original trusted writer with genuine caller-generated Parquet
+/// extents; this is test-only fixture production, not datum admission.
+#[cfg(feature = "test-support")]
+pub(crate) fn local_data_fixture(bytes: &[u8], rows: u64) -> Fixture {
+    let (mut fixture, _) = empty_partition_fixture(FormatVersion::V2, true, Codec::Null);
+    for value in &mut fixture.values {
+        let Value::Record(fields) = value else {
+            unreachable!()
+        };
+        let Value::Int(status) = fields.iter().find(|(key, _)| key == "status").unwrap().1 else {
+            unreachable!()
+        };
+        let Value::Record(data) = &mut fields
+            .iter_mut()
+            .find(|(key, _)| key == "data_file")
+            .unwrap()
+            .1
+        else {
+            unreachable!()
+        };
+        for (name, value) in data {
+            match name.as_str() {
+                "file_path" => *value = Value::String(format!("data/part-{status}.parquet")),
+                "file_size_in_bytes" => *value = Value::Long(i64::try_from(bytes.len()).unwrap()),
+                "record_count" => *value = Value::Long(i64::try_from(rows).unwrap()),
+                "column_sizes" | "value_counts" | "null_value_counts" | "nan_value_counts"
+                | "lower_bounds" | "upper_bounds" | "split_offsets" => {
+                    *value = Value::Union(0, Box::new(Value::Null))
+                }
+                _ => (),
+            }
+        }
+    }
+    body(
+        fixture.writer,
+        fixture.values,
+        &table_metadata(FormatVersion::V2, false),
+        Codec::Null,
+    )
+}

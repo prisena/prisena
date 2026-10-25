@@ -27,7 +27,7 @@ use crate::declaration::{IcebergFunctions, IcebergPlugin};
 use crate::ocf_import::fixtures;
 use crate::snapshot_capture::{
     CaptureRequest, PublicationObserver, RetainedSnapshot, SnapshotCaptureFailure,
-    SnapshotPublicationFailure, capture_table_snapshot,
+    SnapshotPublicationFailure, capture_row_snapshot, capture_table_snapshot,
 };
 use crate::source_control::{OriginalCaptureControl, SourceControlFailure};
 
@@ -139,6 +139,7 @@ impl EntryLease {
 struct CaptureAdapter {
     sessions: SessionStore<CoveredSession<RetainedSnapshot>>,
     probe: Arc<CaptureProbe>,
+    rows: bool,
 }
 pub fn create(
     admission: Arc<SessionAdmission>,
@@ -147,6 +148,18 @@ pub fn create(
     Arc::new(IcebergPlugin(CaptureAdapter {
         sessions: SessionStore::new(admission),
         probe,
+        rows: false,
+    }))
+}
+/// Explicit source-closure probe; the generated factory never constructs it.
+pub fn create_rows(
+    admission: Arc<SessionAdmission>,
+    probe: Arc<CaptureProbe>,
+) -> Arc<dyn DefaultFormatAdapter> {
+    Arc::new(IcebergPlugin(CaptureAdapter {
+        sessions: SessionStore::new(admission),
+        probe,
+        rows: true,
     }))
 }
 impl PluginSessions for CaptureAdapter {
@@ -231,7 +244,12 @@ impl IcebergFunctions for CaptureAdapter {
             .map_err(|_| refused())?;
         let alive: CompleteCheck<SourceControlFailure> = Arc::new(alive);
         let mut control = OriginalCaptureControl::new(runtime.clone(), context.clone());
-        let captured = match capture_table_snapshot(
+        let capture = if self.rows {
+            capture_row_snapshot
+        } else {
+            capture_table_snapshot
+        };
+        let captured = match capture(
             CaptureRequest {
                 job: &job,
                 context: context.clone(),
@@ -308,6 +326,14 @@ impl IcebergFunctions for CaptureAdapter {
 /// Apache Writer, two parent occurrences of one actual physical Manifest. No
 /// data/delete file is created or opened; their paths remain declarations.
 pub fn write_fixture(root: &Path) -> std::io::Result<()> {
+    write_fixture_inner(root, None)
+}
+/// Fresh data closure fixture: actual caller-written Parquet bodies/extents,
+/// one physical Manifest and two live data files plus an absent deleted file.
+pub fn write_row_fixture(root: &Path, bytes: &[u8], rows: u64) -> std::io::Result<()> {
+    write_fixture_inner(root, Some((bytes, rows)))
+}
+fn write_fixture_inner(root: &Path, data: Option<(&[u8], u64)>) -> std::io::Result<()> {
     use std::io::Write;
     fn write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         std::fs::OpenOptions::new()
@@ -317,7 +343,15 @@ pub fn write_fixture(root: &Path) -> std::io::Result<()> {
             .write_all(bytes)
     }
     std::fs::create_dir_all(root.join("metadata"))?;
-    let (manifest, _) = fixtures::empty_partition_fixture(FormatVersion::V2, true, Codec::Null);
+    let manifest = if let Some((bytes, rows)) = data {
+        std::fs::create_dir(root.join("data"))?;
+        for status in [0, 1] {
+            write(&root.join(format!("data/part-{status}.parquet")), bytes)?;
+        }
+        fixtures::local_data_fixture(bytes, rows)
+    } else {
+        fixtures::empty_partition_fixture(FormatVersion::V2, true, Codec::Null).0
+    };
     let actual = Manifest::parse_avro(&manifest.bytes).unwrap();
     let metadata = actual.metadata();
     let mut list = fixtures::list_fixture(FormatVersion::V2, true, Codec::Null);
@@ -330,6 +364,11 @@ pub fn write_fixture(root: &Path) -> std::io::Result<()> {
                 "manifest_path" => *value = Value::String("metadata/manifest.avro".into()),
                 "manifest_length" => *value = Value::Long(manifest.bytes.len() as i64),
                 "partitions" => *value = Value::Union(0, Box::new(Value::Null)),
+                "added_rows_count" | "existing_rows_count" | "deleted_rows_count"
+                    if data.is_some() =>
+                {
+                    *value = Value::Long(i64::try_from(data.unwrap().1).unwrap())
+                }
                 _ => (),
             }
         }
@@ -346,7 +385,9 @@ pub fn write_fixture(root: &Path) -> std::io::Result<()> {
             _ => (),
         }
     }
-    list.values.push(second);
+    if data.is_none() {
+        list.values.push(second);
+    }
     let list = fixtures::body(
         list.writer,
         list.values,

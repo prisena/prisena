@@ -1,0 +1,137 @@
+//! Real official Parquet reader call-site purposes. Trusted writer fixtures
+//! exercise routing only; this is no native metadata/decoder/budget authority.
+use std::ops::Range;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+use arrow_array::{Int64Array, RecordBatch};
+use arrow_schema::{DataType, Field, Schema};
+use async_trait::async_trait;
+use bytes::Bytes;
+use iceberg::arrow::ArrowFileReader;
+use iceberg::io::{FileMetadata, FileRead, ReadPurpose};
+use iceberg::{Error, ErrorKind};
+use parquet::arrow::ArrowWriter;
+use parquet::arrow::async_reader::AsyncFileReader;
+
+struct Classified {
+    bytes: Bytes,
+    calls: Arc<Mutex<Vec<(ReadPurpose, Range<u64>)>>>,
+    unclassified: Arc<AtomicUsize>,
+    fail_metadata: Arc<AtomicBool>,
+}
+#[async_trait]
+impl FileRead for Classified {
+    async fn read(&self, _: Range<u64>) -> iceberg::Result<Bytes> {
+        self.unclassified.fetch_add(1, Ordering::Relaxed);
+        Err(Error::new(
+            ErrorKind::DataInvalid,
+            "unclassified fixture route",
+        ))
+    }
+    async fn read_classified(
+        &self,
+        range: Range<u64>,
+        purpose: ReadPurpose,
+    ) -> iceberg::Result<Bytes> {
+        self.calls.lock().unwrap().push((purpose, range.clone()));
+        if purpose == ReadPurpose::Metadata && self.fail_metadata.load(Ordering::Relaxed) {
+            return Err(Error::new(
+                ErrorKind::DataInvalid,
+                "imposed metadata fixture refusal",
+            ));
+        }
+        Ok(self.bytes.slice(range.start as usize..range.end as usize))
+    }
+}
+fn bytes() -> Bytes {
+    let schema = Arc::new(Schema::new(vec![Field::new("id", DataType::Int64, false)]));
+    let batch =
+        RecordBatch::try_new(schema.clone(), vec![Arc::new(Int64Array::from(vec![1, 2]))]).unwrap();
+    let mut bytes = Vec::new();
+    let mut writer = ArrowWriter::try_new(&mut bytes, schema, None).unwrap();
+    writer.write(&batch).unwrap();
+    writer.close().unwrap();
+    bytes.into()
+}
+#[tokio::test]
+async fn real_metadata_fetch_and_column_ranges_keep_explicit_purpose_through_boxed_reader() {
+    let bytes = bytes();
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let unclassified = Arc::new(AtomicUsize::new(0));
+    let fail = Arc::new(AtomicBool::new(false));
+    let source: Box<dyn FileRead> = Box::new(Classified {
+        bytes: bytes.clone(),
+        calls: calls.clone(),
+        unclassified: unclassified.clone(),
+        fail_metadata: fail.clone(),
+    });
+    let mut reader = ArrowFileReader::new(
+        FileMetadata {
+            size: bytes.len() as u64,
+        },
+        Box::new(source),
+    );
+    let metadata = reader.get_metadata(None).await.unwrap();
+    assert_eq!(metadata.file_metadata().num_rows(), 2);
+    assert!(!calls.lock().unwrap().is_empty());
+    assert!(
+        calls
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|(purpose, _)| *purpose == ReadPurpose::Metadata)
+    );
+    calls.lock().unwrap().clear();
+    assert_eq!(reader.get_bytes(0..4).await.unwrap().as_ref(), b"PAR1");
+    let ranges = reader.get_byte_ranges(vec![4..8, 8..12]).await.unwrap();
+    assert_eq!(ranges, vec![bytes.slice(4..8), bytes.slice(8..12)]);
+    assert!(
+        calls
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|(purpose, _)| *purpose == ReadPurpose::Data)
+    );
+    calls.lock().unwrap().clear();
+    fail.store(true, Ordering::Relaxed);
+    assert!(reader.get_metadata(None).await.is_err());
+    assert!(
+        calls
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|(purpose, _)| *purpose == ReadPurpose::Metadata)
+    );
+    calls.lock().unwrap().clear();
+    assert_eq!(reader.get_bytes(0..4).await.unwrap().as_ref(), b"PAR1");
+    assert!(
+        calls
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|(purpose, _)| *purpose == ReadPurpose::Data)
+    );
+    assert_eq!(unclassified.load(Ordering::Relaxed), 0);
+}
+struct Legacy(Bytes);
+#[async_trait]
+impl FileRead for Legacy {
+    async fn read(&self, range: Range<u64>) -> iceberg::Result<Bytes> {
+        Ok(self.0.slice(range.start as usize..range.end as usize))
+    }
+}
+#[tokio::test]
+async fn default_classified_method_preserves_original_reader_bytes() {
+    let legacy: Box<dyn FileRead> = Box::new(Legacy(Bytes::from_static(b"original")));
+    for purpose in [ReadPurpose::Metadata, ReadPurpose::Data] {
+        assert_eq!(
+            legacy
+                .read_classified(1..4, purpose)
+                .await
+                .unwrap()
+                .as_ref(),
+            b"rig"
+        );
+    }
+}
