@@ -83,7 +83,7 @@ fn selected_wide_snapshot_metadata_has_actual_positive_prior_q_and_zero_alloc_on
 #[test]
 fn metadata_schema_maximum_flat_primitive_and_identifier_owners_are_paid() {
     let mut v = declaration();
-    v["schemas"][0]["fields"]=serde_json::Value::Array((1..=16).map(|id|serde_json::json!({"id":id,"name":format!("column_{id}"),"required":true,"type":["long","boolean","int","float","double","string","binary"][(id as usize-1)%7],"doc":"original field documentation"})).collect());
+    v["schemas"][0]["fields"]=serde_json::Value::Array((1..=16).map(|id|serde_json::json!({"id":id,"name":format!("column_{id}"),"required":true,"type":(["long","boolean","int","float","double","string","binary"][(id as usize-1)%7]),"doc":"original field documentation"})).collect());
     v["last-column-id"] = 16.into();
     actual(&v);
 }
