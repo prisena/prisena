@@ -946,8 +946,15 @@ fn exact_source_quote_runtime(bytes: u64) -> CaptureRuntime {
         },
     )
     .unwrap();
-    // Same original runtime, initialized before the input constructor scope.
-    let _ = runtime.progress();
+    // Same original runtime: legitimate initial control-plane checkpoint
+    // initializes both the state mutex and Notify's own mutex before input.
+    runtime
+        .checkpoint(prisena_capture::CaptureCheckpoint {
+            phase: prisena_capture::CapturePhase::BindingRevision,
+            completed_units: 0,
+            total_units: None,
+        })
+        .unwrap();
     runtime
 }
 #[test]
@@ -1023,11 +1030,29 @@ fn original_account_cold_control_plane_mutex_is_observed_separately_from_input_q
     )
     .unwrap();
     let (cold, first) = observed(|| runtime.progress());
+    let checkpoint = prisena_capture::CaptureCheckpoint {
+        phase: prisena_capture::CapturePhase::BindingRevision,
+        completed_units: 0,
+        total_units: None,
+    };
+    let (first_notification, notification) = observed(|| runtime.checkpoint(checkpoint));
+    first_notification.unwrap();
+    let (second_notification, notification_repeat) = observed(|| runtime.checkpoint(checkpoint));
+    second_notification.unwrap();
     let (warm, repeated) = observed(|| runtime.progress());
     eprintln!(
         "I1 original account control-plane setup: first requested={} calls={}, repeated requested={} calls={}",
         first.requested, first.count, repeated.requested, repeated.count
     );
+    eprintln!(
+        "I1 original account first notification requested={} calls={}, repeat requested={} calls={}",
+        notification.requested,
+        notification.count,
+        notification_repeat.requested,
+        notification_repeat.count
+    );
+    assert_eq!(notification_repeat.requested, 0);
+    assert_eq!(notification_repeat.count, 0);
     // Rust1.98.1 Darwin pthread::Mutex::get uses OnceBox<Box::pin<pal::Mutex>>.
     // This is one fixed-source mutex construction, not input storage or a
     // maximum concurrent-bootstrap theorem. Preserve its actual observations.
