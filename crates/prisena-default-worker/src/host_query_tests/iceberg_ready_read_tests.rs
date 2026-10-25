@@ -100,6 +100,139 @@ fn fixture_regions(rows: usize, regions: Arc<StringArray>) -> CompleteSource {
     .collect();
     CompleteSource { root, members }
 }
+fn fixture_positions(rows: usize, regions: Arc<StringArray>, empty: bool) -> CompleteSource {
+    // All disposable writer/Value work precedes Open and every observation.
+    fn physical_body(batch: RecordBatch, row_group_rows: Option<usize>) -> Vec<u8> {
+        let options = ArrowWriterOptions::new()
+            .with_skip_arrow_metadata(true)
+            .with_properties(
+                WriterProperties::builder()
+                    .set_compression(Compression::UNCOMPRESSED)
+                    .set_dictionary_enabled(false)
+                    .set_encoding(Encoding::PLAIN)
+                    .set_statistics_enabled(EnabledStatistics::None)
+                    .set_max_row_group_row_count(row_group_rows)
+                    .build(),
+            );
+        let mut bytes = Vec::new();
+        let mut writer =
+            ArrowWriter::try_new_with_options(&mut bytes, batch.schema(), options).unwrap();
+        writer.write(&batch).unwrap();
+        writer.close().unwrap();
+        bytes
+    }
+    fn body(paths: Vec<&str>, positions: Vec<i64>) -> Vec<u8> {
+        let schema = Arc::new(Schema::new(vec![
+            Field::new("file_path", DataType::Utf8, true).with_metadata(
+                [(
+                    PARQUET_FIELD_ID_META_KEY.to_owned(),
+                    "2147483546".to_owned(),
+                )]
+                .into(),
+            ),
+            Field::new("pos", DataType::Int64, true).with_metadata(
+                [(
+                    PARQUET_FIELD_ID_META_KEY.to_owned(),
+                    "2147483545".to_owned(),
+                )]
+                .into(),
+            ),
+        ]));
+        physical_body(
+            RecordBatch::try_new(
+                schema,
+                vec![
+                    Arc::new(StringArray::from_iter_values(paths)),
+                    Arc::new(Int64Array::from_iter_values(positions)),
+                ],
+            )
+            .unwrap(),
+            None,
+        )
+    }
+    let mut fixture = fixture_regions(rows, regions.clone());
+    let data_schema = Arc::new(Schema::new(vec![
+        Field::new("id", DataType::Int64, true)
+            .with_metadata([(PARQUET_FIELD_ID_META_KEY.to_owned(), "1".to_owned())].into()),
+        Field::new("region", DataType::Utf8, true)
+            .with_metadata([(PARQUET_FIELD_ID_META_KEY.to_owned(), "2".to_owned())].into()),
+    ]));
+    let data_bytes = physical_body(
+        RecordBatch::try_new(
+            data_schema,
+            vec![
+                Arc::new(Int64Array::from_iter_values((0..rows).map(|id| id as i64))),
+                regions,
+            ],
+        )
+        .unwrap(),
+        Some(129),
+    );
+    // Data has TWO physical Row Groups129+128; a global position256 lies in
+    // the second group. The separate260-row delete body crosses batch256.
+    for index in 0..2 {
+        std::fs::write(
+            fixture.root.join(format!("data/part-{index}.parquet")),
+            &data_bytes,
+        )
+        .unwrap();
+    }
+    // Existing5 applies to old data0/seq5, NOT later data1/seq7. It contains a
+    // data1 position deliberately, so a leaked shared path index changes the
+    // real SQL oracle when the original planner reads old data0 first.
+    let older = if empty {
+        body(Vec::new(), Vec::new())
+    } else {
+        body(
+            vec!["data/part-0.parquet", "data/part-1.parquet"],
+            vec![1, 2],
+        )
+    };
+    let mut paths = vec![
+        "data/part-0.parquet",
+        "data/part-1.parquet",
+        "data/part-0.parquet",
+        "data/part-1.parquet",
+    ];
+    let mut positions = vec![0, 0, 256, 256];
+    for n in 0..256 {
+        paths.push(if n % 2 == 0 {
+            "data/part-0.parquet"
+        } else {
+            "data/part-1.parquet"
+        });
+        positions.push(3); // duplicates and alternating runs across batch256
+    }
+    let newer = if empty {
+        body(Vec::new(), Vec::new())
+    } else {
+        body(paths, positions)
+    };
+    prisena_plugin_iceberg::capture_probe::add_position_delete_row_fixture(
+        &fixture.root,
+        &data_bytes,
+        rows as u64,
+        [
+            (&older, if empty { 0 } else { 2 }),
+            (&newer, if empty { 0 } else { 260 }),
+        ],
+    )
+    .unwrap();
+    fixture.members.extend(
+        [
+            "metadata/positions-manifest.avro",
+            "delete/positions-0.parquet",
+            "delete/positions-1.parquet",
+        ]
+        .into_iter()
+        .map(|path| {
+            let metadata = std::fs::metadata(fixture.root.join(path)).unwrap();
+            (metadata.dev(), metadata.ino())
+        }),
+    );
+    fixture
+}
+
 fn start_ready(
     read: ReadCallback,
     query: QueryCallback,
@@ -1269,9 +1402,31 @@ fn ordinary_projected_null_empty_values_and_raw_alias_survive_final_source_fence
         std::sync::Weak<dyn QueryResultOwner>,
         std::sync::Weak<datafusion::execution::TaskContext>,
     );
-    for renamed in [false, true] {
+    for case in 0..4 {
+        let renamed = case == 1;
+        let positions = case >= 2;
+        let applies = case == 2;
         let target_name = if renamed { "region_renamed" } else { "region" };
-        let fixture = fixture_regions(257, Arc::new(StringArray::from_iter((0..257).map(region))));
+        let regions = Arc::new(StringArray::from_iter((0..257).map(region)));
+        let fixture = if positions {
+            fixture_positions(257, regions, !applies)
+        } else {
+            fixture_regions(257, regions)
+        };
+        let expected_ids = (0..257)
+            .flat_map(|id| {
+                (0..2).filter_map(move |file| {
+                    let deleted = applies
+                        && if file == 0 {
+                            matches!(id, 0 | 1 | 3 | 256)
+                        } else {
+                            matches!(id, 0 | 3 | 256)
+                        };
+                    (!deleted).then_some(id)
+                })
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(expected_ids.len(), if applies { 507 } else { 514 });
         if renamed {
             // Fresh disposable fixture BEFORE Open. Keep immutable schema0 and
             // its manifest/physical old names, add schema1 with the SAME IDs/types,
@@ -1349,6 +1504,27 @@ fn ordinary_projected_null_empty_values_and_raw_alias_survive_final_source_fence
             let held = sessions
                 .owned(id, Some(&request.window_id), "rename-oracle")
                 .unwrap();
+            if positions {
+                use prisena_plugin_iceberg::row_runtime::MemberRole;
+                let members = held.row_members().unwrap();
+                assert_eq!(members.len(), 4);
+                assert_eq!(
+                    members
+                        .iter()
+                        .filter(|m| m.role == MemberRole::Data)
+                        .count(),
+                    2
+                );
+                assert_eq!(
+                    members
+                        .iter()
+                        .filter(|m| m.role == MemberRole::PositionDelete)
+                        .count(),
+                    2
+                );
+                assert_eq!(held.occurrences().len(), 2);
+                assert!(members.iter().all(|m| m.length > 0));
+            }
             let metadata = held.table_metadata();
             assert_eq!(
                 metadata
@@ -1527,8 +1703,8 @@ fn ordinary_projected_null_empty_values_and_raw_alias_survive_final_source_fence
                 .collect::<Vec<_>>(),
             vec![(target_name, &DataType::Utf8), ("id", &DataType::Int64)]
         );
-        // The original frozen Results window retains500 of514 executed rows.
-        assert_eq!(header["coverage"]["totalRows"], 514);
+        // Original Results cap500 is unchanged; all514 or507 real rows execute.
+        assert_eq!(header["coverage"]["totalRows"], expected_ids.len());
         assert_eq!(header["coverage"]["retainedRows"], 500);
         assert_eq!(rows(&batches), 500);
         let mut ordinal = 0usize;
@@ -1544,7 +1720,7 @@ fn ordinary_projected_null_empty_values_and_raw_alias_survive_final_source_fence
                 .downcast_ref::<Int64Array>()
                 .unwrap();
             for row in 0..batch.num_rows() {
-                let id = ordinal / 2; // each actual file contains the same id range
+                let id = expected_ids[ordinal]; // real file/sequence/physical-position oracle
                 assert!(!ids.is_null(row));
                 assert_eq!(ids.value(row), id as i64);
                 let expected = region(id);
@@ -1573,8 +1749,9 @@ fn ordinary_projected_null_empty_values_and_raw_alias_survive_final_source_fence
                 .unwrap()
                 .contains("format=iceberg")
         );
-        if renamed {
-            // Full same-order projection reaches official NameChangesOnly; values
+        if renamed || positions {
+            // Full same-order projection reaches official NameChangesOnly for a
+            // rename, and actual same-Task positional filtering for deletes. Values
             // still belong to physical region/id field IDs, not name coincidence.
             let full = hosted.claim_function_query(
                 ready_read::QUERY,
@@ -1604,7 +1781,7 @@ fn ordinary_projected_null_empty_values_and_raw_alias_survive_final_source_fence
                     .downcast_ref::<StringArray>()
                     .unwrap();
                 for row in 0..batch.num_rows() {
-                    let id = ordinal / 2;
+                    let id = expected_ids[ordinal];
                     assert!(!ids.is_null(row));
                     assert_eq!(ids.value(row), id as i64);
                     let expected = region(id);
@@ -1629,8 +1806,71 @@ fn ordinary_projected_null_empty_values_and_raw_alias_survive_final_source_fence
                     .downcast_ref::<Int64Array>()
                     .unwrap()
                     .value(0),
-                514
+                expected_ids.len() as i64
             );
+            if positions {
+                let sum = hosted.claim_function_query(
+                    ready_read::QUERY,
+                    &session,
+                    "SELECT COUNT(*) AS n, SUM(id) AS sum_id FROM data",
+                );
+                let (_, _, batches) = decode_frame(&sum.frame);
+                assert_eq!(rows(&batches), 1);
+                let values = &batches[0];
+                assert_eq!(
+                    values
+                        .column(0)
+                        .as_any()
+                        .downcast_ref::<Int64Array>()
+                        .unwrap()
+                        .value(0),
+                    if applies { 507 } else { 514 }
+                );
+                assert_eq!(
+                    values
+                        .column(1)
+                        .as_any()
+                        .downcast_ref::<Int64Array>()
+                        .unwrap()
+                        .value(0),
+                    if applies { 65273 } else { 65792 }
+                );
+                let grouped = hosted.claim_function_query(
+                    ready_read::QUERY, &session,
+                    "SELECT id, COUNT(*) AS n FROM data WHERE id IN (1, 2, 3, 256) GROUP BY id ORDER BY id",
+                );
+                let (_, _, batches) = decode_frame(&grouped.frame);
+                assert_eq!(rows(&batches), if applies { 2 } else { 4 });
+                let actual = batches
+                    .iter()
+                    .flat_map(|batch| {
+                        let ids = batch
+                            .column(0)
+                            .as_any()
+                            .downcast_ref::<Int64Array>()
+                            .unwrap();
+                        let counts = batch
+                            .column(1)
+                            .as_any()
+                            .downcast_ref::<Int64Array>()
+                            .unwrap();
+                        (0..batch.num_rows())
+                            .map(|row| (ids.value(row), counts.value(row)))
+                            .collect::<Vec<_>>()
+                    })
+                    .collect::<Vec<_>>();
+                assert_eq!(
+                    actual,
+                    if applies {
+                        vec![(1, 1), (2, 2)]
+                    } else {
+                        vec![(1, 2), (2, 2), (3, 2), (256, 2)]
+                    },
+                    "old5 position for later data1/seq7 is inapplicable; physical256 is deleted across batches"
+                );
+            }
+        }
+        if renamed {
             let old = hosted.submit_function_query(
                 ready_read::QUERY,
                 &session,
@@ -1665,7 +1905,7 @@ fn ordinary_projected_null_empty_values_and_raw_alias_survive_final_source_fence
                 .downcast_ref::<Int64Array>()
                 .unwrap()
                 .value(0),
-            384
+            if applies { 381 } else { 384 }
         );
         assert!(
             fence_seen.load(Ordering::Acquire),
@@ -1676,7 +1916,13 @@ fn ordinary_projected_null_empty_values_and_raw_alias_survive_final_source_fence
         let recorded = accounts.lock().unwrap();
         assert_eq!(
             recorded.len(),
-            if renamed { 5 } else { 2 },
+            if positions {
+                6
+            } else if renamed {
+                5
+            } else {
+                2
+            },
             "all genuine ordinary bindings ran"
         );
         for (account, job, result_owner, task) in recorded.iter() {

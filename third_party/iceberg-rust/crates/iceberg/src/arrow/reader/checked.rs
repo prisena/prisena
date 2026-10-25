@@ -300,6 +300,18 @@ pub trait CheckedParquetReader: Debug + Send + Sync {
         key_metadata: Option<&[u8]>,
         metrics: &ScanMetrics,
     ) -> Result<CheckedParquetFile>;
+    /// Before the checked delete loader boxes its actual map combinator. The
+    /// default preserves trusted source callers. A native implementation must
+    /// reserve the actual Box plus its owning shell on original P FIRST, and
+    /// return an owner retaining this exact private file schema to last use.
+    /// The enclosing SchemaOwnedStream drops the inner Box before this owner.
+    fn before_delete_stream(
+        &self,
+        _inner: Layout,
+        schema_owner: CheckedWorkOwner,
+    ) -> Result<CheckedWorkOwner> {
+        Ok(schema_owner)
+    }
     /// Optional original-account processing callbacks. None retains the source
     /// fixture API only; it cannot qualify native row/working authority.
     fn processing_control(&self) -> Option<Arc<dyn CheckedProcessingControl>> {
@@ -743,6 +755,17 @@ mod positions {
             &self,
             batch: &arrow_array::RecordBatch,
         ) -> Result<CheckedWorkOwner>;
+        /// A closed checked reader additionally supplies the actual file-schema
+        /// owner. Native error receipts must retain it beside any cloned raw
+        /// batch; a naked batch or decoder-buffer lease cannot cover schema P.
+        /// Existing trusted controls retain their original callback by default.
+        fn before_position_batch_with_schema(
+            &self,
+            batch: &arrow_array::RecordBatch,
+            _schema_owner: &CheckedWorkOwner,
+        ) -> Result<CheckedWorkOwner> {
+            self.before_position_batch(batch)
+        }
         /// Reuse the official Arrow position filter with prior original W and
         /// complete output-buffer forwarding. Every new value/NULL/empty alias
         /// must retain its covering receipt, not merely this reader or index.

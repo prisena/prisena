@@ -380,6 +380,136 @@ pub fn write_fixture(root: &Path) -> std::io::Result<()> {
 pub fn write_row_fixture(root: &Path, bytes: &[u8], rows: u64) -> std::io::Result<()> {
     write_fixture_inner(root, Some((bytes, rows, RowFixtureProfile::Data)))
 }
+/// Augment a fresh unopened real V2 row fixture with position deletes. Caller
+/// supplies physical bodies; this writer retains existing5 and newly-added7
+/// sequence coordinates and actual data/delete Manifests. No reader authority.
+pub fn add_position_delete_row_fixture(
+    root: &Path,
+    data_bytes: &[u8],
+    data_rows: u64,
+    deletes: [(&[u8], u64); 2],
+) -> std::io::Result<()> {
+    fn status(value: &Value) -> i32 {
+        let Value::Record(fields) = value else {
+            unreachable!()
+        };
+        let Value::Int(status) = fields.iter().find(|(name, _)| name == "status").unwrap().1 else {
+            unreachable!()
+        };
+        status
+    }
+    fn materialize(
+        mut fixture: fixtures::Fixture,
+        update: impl Fn(&mut Value),
+    ) -> fixtures::Fixture {
+        let reader = apache_avro::Reader::new(fixture.bytes.as_slice()).unwrap();
+        let metadata = reader
+            .user_metadata()
+            .iter()
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect::<Vec<_>>();
+        drop(reader);
+        fixture.values.iter_mut().for_each(update);
+        let refs = metadata
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.clone()))
+            .collect::<Vec<_>>();
+        fixtures::body(fixture.writer, fixture.values, &refs, Codec::Null)
+    }
+    std::fs::create_dir(root.join("delete"))?;
+    for (index, (bytes, _)) in deletes.iter().enumerate() {
+        std::fs::write(
+            root.join(format!("delete/positions-{index}.parquet")),
+            bytes,
+        )?;
+    }
+    let mut data = fixtures::local_data_fixture(data_bytes, data_rows);
+    // Exercise the critical earlier-task then later-task order. The original
+    // planner must NOT apply old5 deletes to the later7 data declaration.
+    data.values.sort_by_key(status);
+    let data = materialize(data, |_| {});
+    let positions = materialize(
+        fixtures::local_file_fixture(deletes[0].0, deletes[0].1, [1, 1], false, false),
+        |value| {
+            let index = status(value) as usize;
+            let Value::Record(fields) = value else {
+                unreachable!()
+            };
+            let Value::Record(file) = &mut fields
+                .iter_mut()
+                .find(|(name, _)| name == "data_file")
+                .unwrap()
+                .1
+            else {
+                unreachable!()
+            };
+            for (name, value) in file {
+                match name.as_str() {
+                    "file_path" => {
+                        *value = Value::String(format!("delete/positions-{index}.parquet"))
+                    }
+                    "file_size_in_bytes" if index < deletes.len() => {
+                        *value = Value::Long(i64::try_from(deletes[index].0.len()).unwrap())
+                    }
+                    "record_count" if index < deletes.len() => {
+                        *value = Value::Long(i64::try_from(deletes[index].1).unwrap())
+                    }
+                    _ => (),
+                }
+            }
+        },
+    );
+    std::fs::write(root.join("metadata/manifest.avro"), &data.bytes)?;
+    std::fs::write(
+        root.join("metadata/positions-manifest.avro"),
+        &positions.bytes,
+    )?;
+    let list_path = root.join("metadata/list.avro");
+    let list_bytes = std::fs::read(&list_path)?;
+    let reader = apache_avro::Reader::new(list_bytes.as_slice()).unwrap();
+    let writer = reader.writer_schema().clone();
+    let metadata = reader
+        .user_metadata()
+        .iter()
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect::<Vec<_>>();
+    let mut values = reader.collect::<Result<Vec<_>, _>>().unwrap();
+    assert_eq!(values.len(), 1);
+    let Value::Record(fields) = &mut values[0] else {
+        unreachable!()
+    };
+    for (name, value) in fields {
+        if name == "manifest_length" {
+            *value = Value::Long(i64::try_from(data.bytes.len()).unwrap());
+        }
+    }
+    let mut entry = values[0].clone();
+    let Value::Record(fields) = &mut entry else {
+        unreachable!()
+    };
+    for (name, value) in fields {
+        match name.as_str() {
+            "manifest_path" => *value = Value::String("metadata/positions-manifest.avro".into()),
+            "manifest_length" => {
+                *value = Value::Long(i64::try_from(positions.bytes.len()).unwrap())
+            }
+            "content" => *value = Value::Int(1),
+            "added_rows_count" => *value = Value::Long(i64::try_from(deletes[1].1).unwrap()),
+            "existing_rows_count" | "deleted_rows_count" => {
+                *value = Value::Long(i64::try_from(deletes[0].1).unwrap())
+            }
+            _ => (),
+        }
+    }
+    values.push(entry);
+    let refs = metadata
+        .iter()
+        .map(|(key, value)| (key.as_str(), value.clone()))
+        .collect::<Vec<_>>();
+    let list = fixtures::body(writer, values, &refs, Codec::Null);
+    std::fs::write(list_path, list.bytes)
+}
+
 /// Descriptor-only test inputs. A role declaration is not proof that the body
 /// has the delete-file schema or that any delete was applied.
 #[derive(Clone, Copy, Eq, PartialEq)]

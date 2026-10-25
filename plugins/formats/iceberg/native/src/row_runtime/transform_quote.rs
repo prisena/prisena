@@ -1,8 +1,9 @@
 //! Source-qualified scalar forwarding after the official processing stage.
 //!
-//! This pays only NEW forwarding controls. The actual processing receipt in H
-//! must already cover DeleteFilter, equality compilation and Arrow kernels.
-//! It never converts this subtotal into a whole-W production qualification.
+//! Forwarding pays only NEW controls; the original task and position receipts
+//! separately prepay schema conversion, index/parser, mask, actual Arrow filter
+//! buffers and owning failures. Equality compilation remains unqualified.
+//! None of these stage subtotals is a whole-W production qualification.
 use std::alloc::Layout;
 use std::panic::RefUnwindSafe;
 use std::ptr::NonNull;
@@ -295,6 +296,9 @@ pub fn forward<H: Send + Sync + 'static>(
 use iceberg::arrow::{CheckedPositionControl, CheckedPositionRequest, CheckedWorkOwner};
 struct PositionPayment<H> {
     _input: Option<RecordBatch>,
+    // A parser error can retain a private raw file Schema beyond stream EOF.
+    // Keep that actual closed-reader P owner before the original W is refunded.
+    _schema: Option<CheckedWorkOwner>,
     _hold: Arc<H>,
     _payment: WorkingLease,
 }
@@ -387,19 +391,20 @@ where
         let payment = self.original.reserve(q).map_err(&self.refuse)?;
         Ok(Arc::new(PositionPayment {
             _input: None,
+            _schema: None,
             _hold: self.hold.clone(),
             _payment: payment,
         }))
     }
     fn before_position_batch(&self, batch: &RecordBatch) -> iceberg::Result<CheckedWorkOwner> {
-        let q = position_batch_bytes::<H>(batch)
-            .map_err(|_| (self.refuse)(FundingError::Arithmetic))?;
-        let payment = self.original.reserve(q).map_err(&self.refuse)?;
-        Ok(Arc::new(PositionPayment {
-            _input: Some(batch.clone()),
-            _hold: self.hold.clone(),
-            _payment: payment,
-        }))
+        self.batch_owner(batch, None)
+    }
+    fn before_position_batch_with_schema(
+        &self,
+        batch: &RecordBatch,
+        schema_owner: &CheckedWorkOwner,
+    ) -> iceberg::Result<CheckedWorkOwner> {
+        self.batch_owner(batch, Some(schema_owner))
     }
     fn filter_positions(
         &self,
@@ -574,6 +579,21 @@ impl<H: Send + Sync + 'static, R> PositionControl<H, R>
 where
     R: Fn(FundingError) -> iceberg::Error + Send + Sync,
 {
+    fn batch_owner(
+        &self,
+        batch: &RecordBatch,
+        schema_owner: Option<&CheckedWorkOwner>,
+    ) -> iceberg::Result<CheckedWorkOwner> {
+        let q = position_batch_bytes::<H>(batch)
+            .map_err(|_| (self.refuse)(FundingError::Arithmetic))?;
+        let payment = self.original.reserve(q).map_err(&self.refuse)?;
+        Ok(Arc::new(PositionPayment {
+            _input: Some(batch.clone()),
+            _schema: schema_owner.cloned(),
+            _hold: self.hold.clone(),
+            _payment: payment,
+        }))
+    }
     /// Reuse the official Arrow filter. Physical ordinals and membership are
     /// supplied by the shared official parse path; SQL residuals stay outside.
     pub fn filter_position_batch(
@@ -800,7 +820,8 @@ pub enum IdentityRefusal {
     Owner,
     Repeated,
 }
-/// Concrete original-W controller for the FIRST exact identity family only.
+/// Concrete original-W identity/registered flat controller. Only NativeReader
+/// additionally selects its same-Arc position view with sealed source/schema.
 /// H is the native private execution + Arc<ProjectedExpected> + actual planner
 /// payment owner; it must contain no Reader, Control, metrics or strong Task.
 /// The constructor creates no executor, account, source grant or admission.
@@ -812,6 +833,9 @@ pub struct IdentityControl<H, R> {
     // Sealed true prior insertion into the actual current Query P escrow.
     // No generic H or naked SchemaRef can fabricate the row-only branch.
     registered: Option<super::schema_escrow::RegisteredExpected>,
+    // Selected only by the concrete NativeReader's SAME-Arc dual trait view.
+    // The existing public generic/registered constructors retain no delete grant.
+    registered_positions: bool,
     reader_started: std::sync::atomic::AtomicBool,
     initial: std::sync::OnceLock<Arc<IdentityReceipt<H>>>,
     _payment: WorkingLease,
@@ -822,6 +846,7 @@ struct IdentityReceipt<H> {
     _input: Option<RecordBatch>,
     input_schema: Option<datafusion::arrow::datatypes::SchemaRef>,
     projection_columns: usize,
+    position_deletes: bool,
     _schema: Option<CheckedWorkOwner>,
     _parent: Option<CheckedWorkOwner>,
     origin: Option<Arc<IdentityReceipt<H>>>,
@@ -878,7 +903,7 @@ where
         if expected.fields().is_empty() {
             return Err(FundingError::ResourceContext);
         }
-        Self::construct(original, expected, None, hold, refuse)
+        Self::construct(original, expected, None, false, hold, refuse)
     }
     /// A zero-column output additionally needs this sealed current-Query
     /// registration. Read the schema ONLY from the token, validate its actual
@@ -886,6 +911,26 @@ where
     pub fn new_registered(
         execution: &super::ranges::ExecutionSource,
         registered: super::schema_escrow::RegisteredExpected,
+        hold: Arc<H>,
+        refuse: R,
+    ) -> Result<Arc<Self>, FundingError> {
+        Self::registered(execution, registered, false, hold, refuse)
+    }
+    /// Concrete NativeReader only: both processing/position trait views refer
+    /// to this same prior-paid Arc, so a preflighted position task cannot enter
+    /// a stock membership/filter route. A generic H/Schema or bool is no grant.
+    pub(super) fn new_registered_positions(
+        execution: &super::ranges::ExecutionSource,
+        registered: super::schema_escrow::RegisteredExpected,
+        hold: Arc<H>,
+        refuse: R,
+    ) -> Result<Arc<Self>, FundingError> {
+        Self::registered(execution, registered, true, hold, refuse)
+    }
+    fn registered(
+        execution: &super::ranges::ExecutionSource,
+        registered: super::schema_escrow::RegisteredExpected,
+        registered_positions: bool,
         hold: Arc<H>,
         refuse: R,
     ) -> Result<Arc<Self>, FundingError> {
@@ -897,6 +942,7 @@ where
             execution.working_owner(),
             expected,
             Some(registered),
+            registered_positions,
             hold,
             refuse,
         )
@@ -905,6 +951,7 @@ where
         original: QueryWorkingOwner,
         expected: datafusion::arrow::datatypes::SchemaRef,
         registered: Option<super::schema_escrow::RegisteredExpected>,
+        registered_positions: bool,
         hold: Arc<H>,
         refuse: R,
     ) -> Result<Arc<Self>, FundingError> {
@@ -916,6 +963,7 @@ where
             hold,
             refuse,
             registered,
+            registered_positions,
             reader_started: std::sync::atomic::AtomicBool::new(false),
             initial: std::sync::OnceLock::new(),
             _payment: payment,
@@ -939,7 +987,8 @@ where
         parent: Option<CheckedWorkOwner>,
         schema: Option<CheckedWorkOwner>,
         input_schema: Option<datafusion::arrow::datatypes::SchemaRef>,
-        projection_columns: usize,
+        // (selected columns, this actual task has checked position deletes)
+        projection: (usize, bool),
         input: Option<&RecordBatch>,
     ) -> iceberg::Result<Arc<IdentityReceipt<H>>> {
         let q = add(
@@ -954,11 +1003,13 @@ where
             .map_err(|e| (self.refuse)(IdentityRefusal::Funding(e)))?;
         // A clone allocates its columns Vec only AFTER q has reserved that
         // exact request. All remaining Arc clones allocate no new storage.
+        let (projection_columns, position_deletes) = projection;
         let input = input.cloned();
         Ok(Arc::new(IdentityReceipt {
             _input: input,
             input_schema,
             projection_columns,
+            position_deletes,
             _schema: schema,
             _parent: parent,
             origin: self.initial.get().cloned(),
@@ -1000,6 +1051,64 @@ where
         .with_retryable(retryable)
     }
 }
+impl<H: Send + Sync + 'static, R> IdentityControl<H, R>
+where
+    R: Fn(IdentityRefusal) -> iceberg::Error + Send + Sync + 'static,
+{
+    fn positions(&self) -> PositionControl<H, impl Fn(FundingError) -> iceberg::Error + '_> {
+        PositionControl::new(self.original.clone(), self.hold.clone(), |reason| {
+            (self.refuse)(IdentityRefusal::Funding(reason))
+        })
+    }
+    fn checked_positions_ready(&self) -> iceberg::Result<()> {
+        if !self.registered_positions || self.registered.is_none() || self.initial.get().is_none() {
+            return Err((self.refuse)(IdentityRefusal::Owner));
+        }
+        Ok(())
+    }
+}
+impl<H: Send + Sync + 'static, R> CheckedPositionControl for IdentityControl<H, R>
+where
+    R: Fn(IdentityRefusal) -> iceberg::Error + Send + Sync + 'static,
+{
+    fn before_positions(
+        &self,
+        request: CheckedPositionRequest<'_>,
+    ) -> iceberg::Result<CheckedWorkOwner> {
+        self.checked_positions_ready()?;
+        self.positions().before_positions(request)
+    }
+    fn before_position_batch(&self, _batch: &RecordBatch) -> iceberg::Result<CheckedWorkOwner> {
+        // A native closed reader MUST transfer the actual file-schema owner.
+        Err((self.refuse)(IdentityRefusal::Owner))
+    }
+    fn before_position_batch_with_schema(
+        &self,
+        batch: &RecordBatch,
+        schema_owner: &CheckedWorkOwner,
+    ) -> iceberg::Result<CheckedWorkOwner> {
+        self.checked_positions_ready()?;
+        self.positions()
+            .before_position_batch_with_schema(batch, schema_owner)
+    }
+    fn filter_positions(
+        &self,
+        input: RecordBatch,
+        first_physical_row: u64,
+        positions: Arc<iceberg::arrow::CheckedPositions>,
+        schema_owner: CheckedWorkOwner,
+    ) -> iceberg::Result<RecordBatch> {
+        self.checked_positions_ready()?;
+        self.positions()
+            .filter_positions(input, first_physical_row, positions, schema_owner)
+    }
+    fn own_position_error(&self, cause: iceberg::Error, owner: CheckedWorkOwner) -> iceberg::Error {
+        self.positions().own_position_error(cause, owner)
+    }
+    fn position_refusal(&self) -> iceberg::Error {
+        (self.refuse)(IdentityRefusal::Profile)
+    }
+}
 impl<H: Send + Sync + 'static, R> iceberg::arrow::CheckedProcessingControl for IdentityControl<H, R>
 where
     R: Fn(IdentityRefusal) -> iceberg::Error + Send + Sync + 'static,
@@ -1028,7 +1137,7 @@ where
         }
         let q = reader_startup_bytes(layouts)
             .map_err(|_| (self.refuse)(IdentityRefusal::Funding(FundingError::Arithmetic)))?;
-        let initial = self.scope(q, None, None, None, 0, None)?;
+        let initial = self.scope(q, None, None, None, (0, false), None)?;
         if self.initial.set(initial.clone()).is_err() {
             return Err((self.refuse)(IdentityRefusal::Repeated));
         }
@@ -1045,13 +1154,16 @@ where
         }
         let source = stream_boxes_bytes(inner, wrapper)
             .map_err(|_| (self.refuse)(IdentityRefusal::Funding(FundingError::Arithmetic)))?;
-        Ok(self.scope(source, Some(owner.clone()), None, None, 0, None)?)
+        Ok(self.scope(source, Some(owner.clone()), None, None, (0, false), None)?)
     }
     fn before_task(
         &self,
         task: &iceberg::scan::FileScanTask,
         file: &iceberg::arrow::CheckedParquetFile,
     ) -> iceberg::Result<CheckedWorkOwner> {
+        if !task.deletes().is_empty() && !self.registered_positions {
+            return Err((self.refuse)(IdentityRefusal::Profile));
+        }
         let (source, projection_columns) =
             if identity_task_source_bytes(task, file, &self.expected).is_ok() {
                 (0, 0)
@@ -1072,7 +1184,7 @@ where
             Some(initial.clone()),
             Some(file.schema_owner.clone()),
             Some(file.arrow_schema.clone()),
-            projection_columns,
+            (projection_columns, !task.deletes().is_empty()),
             None,
         )?)
     }
@@ -1105,7 +1217,7 @@ where
             Some(task.clone()),
             None,
             None,
-            receipt.projection_columns,
+            (receipt.projection_columns, receipt.position_deletes),
             Some(input),
         )?)
     }
@@ -1120,13 +1232,18 @@ where
         if !Arc::ptr_eq(output.schema_ref(), &self.expected) {
             return Err(self.own((self.refuse)(IdentityRefusal::Profile), Some(output), owner));
         }
-        let Some(input) = owner
-            .downcast_ref::<IdentityReceipt<H>>()
-            .and_then(|receipt| receipt._input.as_ref())
-        else {
+        let Some(receipt) = owner.downcast_ref::<IdentityReceipt<H>>() else {
             return Err(self.own((self.refuse)(IdentityRefusal::Owner), Some(output), owner));
         };
-        if output.num_rows() != input.num_rows() {
+        let Some(input) = receipt._input.as_ref() else {
+            return Err(self.own((self.refuse)(IdentityRefusal::Owner), Some(output), owner));
+        };
+        // A decrease is possible ONLY for a preflighted task with the mandatory
+        // same-control positional callback. The original filter uses physical
+        // ordinals; ordinary projection/rename must preserve exact row count.
+        if output.num_rows() > input.num_rows()
+            || (!receipt.position_deletes && output.num_rows() != input.num_rows())
+        {
             return Err(self.own((self.refuse)(IdentityRefusal::Profile), Some(output), owner));
         }
         if self.expected.fields().is_empty() {

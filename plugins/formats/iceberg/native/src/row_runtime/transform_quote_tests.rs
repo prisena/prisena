@@ -911,3 +911,285 @@ async fn flat_projection_field_hash_pays_real_large_metadata_key_sort_on_origina
     // This isolates the actual public Field::hash request family. It does not
     // claim that this fixture itself executes/adopts the native provider.
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn position_error_receipt_keeps_supplied_schema_owner_and_original_w_to_last_drop() {
+    for short in [true, false] {
+        let dropped = Arc::new(AtomicUsize::new(0));
+        // Supplied-owner lifetime MECHANISM only. This external probe is not
+        // a physical schema/P grant or an execution of the official parser.
+        // Real NativeReader -> checked loader passes its original paid owner.
+        let raw_schema_owner: CheckedWorkOwner = Arc::new(DropProbe(dropped.clone()));
+        let raw = fixture(4, true);
+        let quote = position_batch_bytes::<()>(&raw).unwrap();
+        let cause = iceberg::Error::new(iceberg::ErrorKind::DataInvalid, "original parser cause");
+        let refusals = refusal_table();
+        let hold = Arc::new(());
+        let slot = Mutex::new(Some((raw, raw_schema_owner, cause, hold)));
+        let ((result, sample), pool, total) =
+            in_original_w(quote - usize::from(short), move |original| {
+                let (raw, schema_owner, cause, hold) = slot.lock().unwrap().take().unwrap();
+                let control = PositionControl::new(original.clone(), hold, |reason| {
+                    iceberg::Error::from_shared_source(
+                        iceberg::ErrorKind::PreconditionFailed,
+                        refusals[refusal_index(IdentityRefusal::Funding(reason))].clone(),
+                    )
+                });
+                let result = observed(|| {
+                    control
+                        .before_position_batch_with_schema(&raw, &schema_owner)
+                        .map(|owner| control.own_position_error(cause, owner))
+                });
+                drop(schema_owner);
+                drop(raw);
+                result
+            })
+            .await;
+        if short {
+            assert!(result.is_err());
+            assert_eq!((sample.count, sample.requested), (0, 0));
+            assert_eq!(dropped.load(Ordering::Acquire), 1);
+            assert_eq!(pool.reserved(), 0);
+        } else {
+            let error = result.unwrap();
+            assert_eq!(error.kind(), iceberg::ErrorKind::DataInvalid);
+            assert!(std::error::Error::source(&error).is_some());
+            assert!(sample.requested <= quote);
+            assert_eq!(dropped.load(Ordering::Acquire), 0);
+            assert_eq!(pool.reserved(), total);
+            drop(error);
+            assert_eq!(dropped.load(Ordering::Acquire), 1);
+            assert_eq!(pool.reserved(), 0);
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn position_task_source_quotes_actual_fresh_filter_state_before_original_w_and_refuses_eq_dv_or_encrypted_files()
+ {
+    use crate::official_quote::layout_math as m;
+    use crate::row_runtime::projection_source::task_bytes;
+    use iceberg::scan::FileScanTaskDeleteFile;
+    use iceberg::spec::{DataContentType, DataFileFormat};
+    let (task, file, _) = identity_fixture();
+    let expected = file.arrow_schema.project(&[4, 1]).unwrap();
+    let task_for = |deletes| {
+        iceberg::scan::FileScanTask::builder()
+            .with_file_size_in_bytes(100)
+            .with_start(0)
+            .with_length(100)
+            .with_data_file_path("data/identity.parquet".to_owned())
+            .with_data_file_format(DataFileFormat::Parquet)
+            .with_schema(task.schema_ref())
+            .with_project_field_ids(vec![5, 2])
+            .with_case_sensitive(true)
+            .with_deletes(deletes)
+            .build()
+            .unwrap()
+    };
+    let delete = FileScanTaskDeleteFile::builder()
+        .with_file_path("delete/positions.parquet".to_owned())
+        .with_file_size_in_bytes(100)
+        .with_file_type(DataContentType::PositionDeletes)
+        .with_file_format(DataFileFormat::Parquet)
+        .with_partition_spec_id(0)
+        .build()
+        .unwrap();
+    let plain = task_for(Vec::new());
+    let positional = task_for(vec![delete]);
+    let plain_quote = task_bytes(&plain, &file, &expected).unwrap();
+    let (quote, sample) = observed(|| task_bytes(&positional, &file, &expected));
+    let quote = quote.unwrap();
+    assert_eq!((sample.count, sample.requested), (0, 0));
+    assert_eq!(
+        quote - plain_quote,
+        m::arc(iceberg::arrow::checked_reader_layouts().filter_state()).unwrap()
+    );
+    for short in [true, false] {
+        let ((payment, sample), pool, total) =
+            in_original_w(quote - usize::from(short), move |original| {
+                observed(|| original.reserve(quote))
+            })
+            .await;
+        assert_eq!((sample.count, sample.requested), (0, 0));
+        if short {
+            assert!(matches!(payment, Err(FundingError::Capacity)));
+            assert_eq!(pool.reserved(), 0);
+        } else {
+            let payment = payment.unwrap();
+            assert_eq!(pool.reserved(), total);
+            drop(payment);
+            assert_eq!(pool.reserved(), 0);
+        }
+    }
+    for (format, kind, equality, reference, key, offset, size) in [
+        (
+            DataFileFormat::Parquet,
+            DataContentType::EqualityDeletes,
+            Some(vec![1]),
+            None,
+            None,
+            None,
+            None,
+        ),
+        (
+            DataFileFormat::Avro,
+            DataContentType::PositionDeletes,
+            None,
+            None,
+            None,
+            None,
+            None,
+        ),
+        (
+            DataFileFormat::Parquet,
+            DataContentType::PositionDeletes,
+            None,
+            Some("data/identity.parquet".to_owned()),
+            None,
+            None,
+            None,
+        ),
+        (
+            DataFileFormat::Parquet,
+            DataContentType::PositionDeletes,
+            None,
+            None,
+            Some(vec![1]),
+            None,
+            None,
+        ),
+        (
+            DataFileFormat::Parquet,
+            DataContentType::PositionDeletes,
+            None,
+            None,
+            None,
+            Some(1),
+            Some(2),
+        ),
+    ] {
+        let unsupported = FileScanTaskDeleteFile::builder()
+            .with_file_path("delete/unsupported".to_owned())
+            .with_file_size_in_bytes(100)
+            .with_file_type(kind)
+            .with_file_format(format)
+            .with_partition_spec_id(0)
+            .with_equality_ids(equality)
+            .with_referenced_data_file(reference)
+            .with_key_metadata(key)
+            .with_content_offset(offset)
+            .with_content_size_in_bytes(size)
+            .build()
+            .unwrap();
+        let actual = task_for(vec![unsupported]);
+        let (answer, sample) = observed(|| task_bytes(&actual, &file, &expected));
+        assert_eq!(answer, Err(Refusal::ScalarProfile));
+        assert_eq!((sample.count, sample.requested), (0, 0));
+    }
+    // This pure task-stage quote excludes the per-run checked index, actual
+    // parser/raw-schema/error receipt, mask/filter/new-buffer/alias payments
+    // and physical reads. Their existing focused W scopes remain mandatory.
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn generic_identity_control_cannot_be_used_as_a_native_position_grant() {
+    let expected = schema();
+    let hold = Arc::new(());
+    let refusals = refusal_table();
+    let refuse = move |reason| {
+        iceberg::Error::from_shared_source(
+            iceberg::ErrorKind::PreconditionFailed,
+            refusals[refusal_index(reason)].clone(),
+        )
+    };
+    let layouts = iceberg::arrow::checked_reader_layouts();
+    let quote = identity_quote(&hold, &refuse)
+        + reader_startup_bytes(layouts).unwrap()
+        + identity_receipt_bytes::<()>().unwrap();
+    let slot = Mutex::new(Some((expected, hold, refuse)));
+    let ((answer, sample), pool, _) = in_original_w(quote, move |original| {
+        let (expected, hold, refuse) = slot.lock().unwrap().take().unwrap();
+        let control = IdentityControl::new(original.clone(), expected, hold, refuse).unwrap();
+        let initial = control.before_reader(layouts).unwrap();
+        let answer = observed(|| control.before_positions(CheckedPositionRequest::Empty));
+        drop(initial);
+        drop(control);
+        answer
+    })
+    .await;
+    assert!(answer.is_err());
+    assert_eq!((sample.count, sample.requested), (0, 0));
+    assert_eq!(pool.reserved(), 0);
+}
+
+#[test]
+fn position_physical_schema_preflight_requires_reserved_canonical_ids_types_names_and_descriptor_without_allocating()
+ {
+    use crate::row_runtime::reader::position_schema;
+    let key = datafusion::parquet::arrow::PARQUET_FIELD_ID_META_KEY;
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("file_path", DataType::Utf8, true)
+            .with_metadata([(key.to_owned(), "2147483546".to_owned())].into()),
+        Field::new("pos", DataType::Int64, true)
+            .with_metadata([(key.to_owned(), "2147483545".to_owned())].into()),
+    ]));
+    let descriptor = Arc::new(datafusion::parquet::schema::types::SchemaDescriptor::new(Arc::new(
+        datafusion::parquet::schema::parser::parse_message_type("message positions { OPTIONAL BYTE_ARRAY file_path (UTF8) = 2147483546; OPTIONAL INT64 pos = 2147483545; }").unwrap(),
+    )));
+    let mut file = iceberg::arrow::CheckedParquetFile::from_iterator(
+        descriptor.clone(),
+        schema.clone(),
+        Arc::new(()),
+        std::iter::empty::<iceberg::Result<iceberg::arrow::CheckedPhysicalBatch>>(),
+    );
+    let (valid, sample) = observed(|| position_schema(&file));
+    assert!(valid);
+    assert_eq!((sample.count, sample.requested), (0, 0));
+    // These synthetic borrowed shapes exercise admission only, never mint
+    // held-member, physical-schema P, a reader or a decoder reservation.
+    let cases = [
+        vec![
+            schema.field(0).clone().with_name("unrelated"),
+            schema.field(1).clone(),
+        ],
+        vec![
+            schema.field(0).clone(),
+            schema
+                .field(1)
+                .clone()
+                .with_metadata([(key.to_owned(), "2147483546".to_owned())].into()),
+        ],
+        vec![
+            schema.field(0).clone(),
+            schema
+                .field(1)
+                .clone()
+                .with_metadata([(key.to_owned(), "02147483545".to_owned())].into()),
+        ],
+        vec![
+            schema.field(0).clone(),
+            Field::new("pos", DataType::Float64, true)
+                .with_metadata(schema.field(1).metadata().clone()),
+        ],
+        vec![schema.field(1).clone(), schema.field(0).clone()],
+        vec![
+            schema.field(0).clone(),
+            schema.field(1).clone(),
+            Field::new("row", DataType::Binary, true),
+        ],
+    ];
+    for fields in cases {
+        file.arrow_schema = Arc::new(Schema::new(fields));
+        let (valid, sample) = observed(|| position_schema(&file));
+        assert!(!valid);
+        assert_eq!((sample.count, sample.requested), (0, 0));
+    }
+    file.arrow_schema = schema;
+    file.parquet_schema = Arc::new(datafusion::parquet::schema::types::SchemaDescriptor::new(Arc::new(
+        datafusion::parquet::schema::parser::parse_message_type("message positions { OPTIONAL BYTE_ARRAY file_path (UTF8) = 2147483546; OPTIONAL INT64 pos = 2147483544; }").unwrap(),
+    )));
+    let (valid, sample) = observed(|| position_schema(&file));
+    assert!(!valid);
+    assert_eq!((sample.count, sample.requested), (0, 0));
+}

@@ -74,6 +74,21 @@ impl BasicDeleteFileLoader {
         &self,
         task: &FileScanTaskDeleteFile,
     ) -> Result<ArrowRecordBatchStream> {
+        self.read_task_with_schema(task)
+            .await
+            .map(|(stream, _)| stream)
+    }
+
+    /// Keep the actual checked file-schema owner available to a positional
+    /// parser's owning error. The stock route and ordinary read_task retain
+    /// their original behavior; no source or account is synthesized here.
+    pub(crate) async fn read_task_with_schema(
+        &self,
+        task: &FileScanTaskDeleteFile,
+    ) -> Result<(
+        ArrowRecordBatchStream,
+        Option<crate::arrow::CheckedWorkOwner>,
+    )> {
         if let Some(reader) = &self.checked_reader {
             if task.file_format() != crate::spec::DataFileFormat::Parquet
                 || task.key_metadata().is_some()
@@ -87,9 +102,14 @@ impl BasicDeleteFileLoader {
                 task.key_metadata(),
                 &self.scan_metrics,
             )?;
-            return Ok(super::reader::retain_schema(
-                Box::pin(file.batches.map_ok(|physical| physical.batch)),
-                file.schema_owner,
+            let mapped = file.batches.map_ok(|physical| physical.batch);
+            // The actual combinator is stack-only so its concrete Layout is
+            // available BEFORE the Box. Native P also covers its typed owner.
+            let owner = reader
+                .before_delete_stream(std::alloc::Layout::for_value(&mapped), file.schema_owner)?;
+            return Ok((
+                super::reader::retain_schema(Box::pin(mapped), owner.clone()),
+                Some(owner),
             ));
         }
         self.parquet_to_batch_stream(
@@ -98,6 +118,7 @@ impl BasicDeleteFileLoader {
             task.key_metadata(),
         )
         .await
+        .map(|stream| (stream, None))
     }
 
     pub(crate) fn file_io(&self) -> &FileIO {

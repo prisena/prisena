@@ -135,7 +135,21 @@ impl CachingDeleteFileLoader {
         schema: SchemaRef,
         position_control: Option<&dyn crate::arrow::CheckedPositionControl>,
     ) -> Result<DeleteFilter> {
-        let mut filter = self.delete_filter.clone();
+        // The checked index is TASK-LOCAL. The official planner has already
+        // selected deletes by this data file's sequence/partition coordinates;
+        // a globally merged path index could otherwise leak an older delete
+        // loaded for an earlier task into a later task that did not select it.
+        // before_task must prepay this actual state Arc on the original W.
+        // The stock cache and the checked no-position route are unchanged.
+        let mut filter = if position_control.is_some()
+            && tasks
+                .iter()
+                .any(|task| task.file_type() == DataContentType::PositionDeletes)
+        {
+            DeleteFilter::new(self.runtime.clone())
+        } else {
+            self.delete_filter.clone()
+        };
         for task in tasks {
             if task.file_type() == DataContentType::EqualityDeletes {
                 if filter.equality_is_loaded(task.file_path())? {
@@ -163,10 +177,17 @@ impl CachingDeleteFileLoader {
                     Some(index) => index,
                     None => crate::arrow::CheckedPositionIndex::empty(control)?,
                 };
-                let raw = self.basic_delete_file_loader.read_task(task).await?;
-                let index =
-                    Self::parse_checked_positional_deletes_record_batch_stream(raw, index, control)
-                        .await?;
+                let (raw, schema_owner) = self
+                    .basic_delete_file_loader
+                    .read_task_with_schema(task)
+                    .await?;
+                let index = Self::parse_checked_positional_deletes_record_batch_stream_with_schema(
+                    raw,
+                    index,
+                    control,
+                    schema_owner,
+                )
+                .await?;
                 filter.set_checked_position_index(index, control)?;
             } else {
                 let context = Self::load_file_for_task(
@@ -626,14 +647,30 @@ impl CachingDeleteFileLoader {
         Ok(())
     }
 
+    #[cfg(test)]
     async fn parse_checked_positional_deletes_record_batch_stream(
+        stream: ArrowRecordBatchStream,
+        index: Arc<crate::arrow::CheckedPositionIndex>,
+        control: &dyn crate::arrow::CheckedPositionControl,
+    ) -> Result<Arc<crate::arrow::CheckedPositionIndex>> {
+        Self::parse_checked_positional_deletes_record_batch_stream_with_schema(
+            stream, index, control, None,
+        )
+        .await
+    }
+
+    async fn parse_checked_positional_deletes_record_batch_stream_with_schema(
         mut stream: ArrowRecordBatchStream,
         mut index: Arc<crate::arrow::CheckedPositionIndex>,
         control: &dyn crate::arrow::CheckedPositionControl,
+        schema_owner: Option<crate::arrow::CheckedWorkOwner>,
     ) -> Result<Arc<crate::arrow::CheckedPositionIndex>> {
         while let Some(batch) = stream.next().await {
             let batch = batch?; // Original physical owning error moves intact.
-            let owner = control.before_position_batch(&batch)?;
+            let owner = match &schema_owner {
+                Some(schema) => control.before_position_batch_with_schema(&batch, schema)?,
+                None => control.before_position_batch(&batch)?,
+            };
             let mut run_positions = Vec::with_capacity(batch.num_rows());
             let result =
                 Self::parse_position_batch(&batch, &mut run_positions, &mut |path, positions| {

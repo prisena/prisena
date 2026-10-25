@@ -8,10 +8,10 @@ use std::alloc::Layout;
 use std::fmt;
 use std::sync::Arc;
 
-use arrow_schema::SchemaRef;
+use arrow_schema::{DataType, SchemaRef};
 use iceberg::arrow::{
-    CheckedParquetFile, CheckedParquetReader, CheckedProcessingControl, CheckedReadRefusal,
-    ScanMetrics,
+    CheckedParquetFile, CheckedParquetReader, CheckedPositionControl, CheckedProcessingControl,
+    CheckedReadRefusal, CheckedWorkOwner, ScanMetrics,
 };
 use iceberg::spec::DataContentType;
 use prisena_parquet_admission::physical::{PhysicalError, PhysicalLimits};
@@ -109,10 +109,18 @@ impl std::error::Error for OpenFailure {
     }
 }
 
+// The mapped delete stream is consumed inside the original official parser.
+// Its schema and inner Box die before this original-P receipt is refunded.
+struct DeleteStreamOwner {
+    _schema: CheckedWorkOwner,
+    _reader: Arc<ReaderOwner>,
+    _payment: PlanningLease,
+}
 pub struct NativeReader {
     profiles: [Arc<StaticFailure>; PROFILE.len()],
     funding: [Arc<StaticFailure>; FUNDING.len()],
     processing: Arc<dyn CheckedProcessingControl>,
+    positions: Arc<dyn CheckedPositionControl>,
     owner: Arc<ReaderOwner>,
     batch_rows: usize,
 }
@@ -196,7 +204,7 @@ impl NativeReader {
             })
         });
         let refusal_funding = funding.clone();
-        let processing = IdentityControl::new_registered(
+        let processing = IdentityControl::new_registered_positions(
             &owner.execution,
             owner.expected.clone(),
             owner.clone(),
@@ -212,10 +220,14 @@ impl NativeReader {
                 iceberg::Error::from_shared_source(iceberg::ErrorKind::PreconditionFailed, cause)
             },
         )?;
+        // TWO trait views of the SAME prior-paid concrete control Arc. No
+        // second controller/account/receipt registry is allocated here.
+        let positions = processing.clone();
         Ok(Arc::new(Self {
             profiles,
             funding,
             processing,
+            positions,
             owner,
             batch_rows: requested_batch_rows.min(PhysicalLimits::default().max_batch_rows),
         }))
@@ -247,11 +259,70 @@ fn funding_index(error: FundingError) -> usize {
         FundingError::Platform => 5,
     }
 }
+/// Borrowed admission of the concrete two-column position family. Metadata
+/// content alone cannot reinterpret an arbitrary same-type data payload. The
+/// official parser still owns NULL/negative/path/run semantics; no decoder or
+/// name/position fallback is introduced. Optional row/nested payload is later.
+pub(crate) fn position_schema(file: &CheckedParquetFile) -> bool {
+    if file.arrow_schema.fields().len() != 2 || file.parquet_schema.num_columns() != 2 {
+        return false;
+    }
+    let key = datafusion::parquet::arrow::PARQUET_FIELD_ID_META_KEY;
+    for (index, (name, datatype, id)) in [
+        ("file_path", DataType::Utf8, 2147483546),
+        ("pos", DataType::Int64, 2147483545),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let field = file.arrow_schema.field(index);
+        let leaf = file.parquet_schema.column(index);
+        let basic = leaf.self_type().get_basic_info();
+        if field.name() != name
+            || field.data_type() != &datatype
+            || !super::projection_source::canonical_id(field.metadata().get(key), id)
+            || leaf.path().parts().len() != 1
+            || leaf.path().parts()[0] != name
+            || !basic.has_id()
+            || basic.id() != id
+        {
+            return false;
+        }
+    }
+    true
+}
 impl CheckedParquetReader for NativeReader {
     fn processing_control(&self) -> Option<Arc<dyn CheckedProcessingControl>> {
         // Mandatory for this concrete native reader. Default None in the
         // inventoried source remains solely for its trusted source callers.
         Some(self.processing.clone())
+    }
+    fn position_control(&self) -> Option<Arc<dyn CheckedPositionControl>> {
+        Some(self.positions.clone())
+    }
+    fn before_delete_stream(
+        &self,
+        inner: Layout,
+        schema_owner: CheckedWorkOwner,
+    ) -> iceberg::Result<CheckedWorkOwner> {
+        let bytes = m::sum(&[
+            inner.size(),
+            m::arc(Layout::new::<DeleteStreamOwner>())
+                .map_err(|_| self.funding(FundingError::Arithmetic))?,
+        ])
+        .map_err(|_| self.funding(FundingError::Arithmetic))?;
+        let payment = self
+            .owner
+            .execution
+            .query_source()
+            .planning()
+            .reserve(bytes)
+            .map_err(|cause| self.funding(cause))?;
+        Ok(Arc::new(DeleteStreamOwner {
+            _schema: schema_owner,
+            _reader: self.owner.clone(),
+            _payment: payment,
+        }))
     }
     fn open(
         &self,
@@ -282,7 +353,8 @@ impl CheckedParquetReader for NativeReader {
             .planning()
             .reserve(bytes)
             .map_err(|cause| self.funding(cause))?;
-        self.owner
+        let file = self
+            .owner
             .execution
             .open_declared_with_metrics(path, extent, role, self.batch_rows, metrics)
             .map_err(|cause| {
@@ -294,7 +366,11 @@ impl CheckedParquetReader for NativeReader {
                         _payment: payment,
                     }),
                 )
-            })
+            })?;
+        if role == MemberRole::PositionDelete && !position_schema(&file) {
+            return Err(self.refusal(CheckedReadRefusal::DeleteProfile));
+        }
+        Ok(file)
     }
     fn expected_schema(&self) -> &SchemaRef {
         self.owner.expected.schema()

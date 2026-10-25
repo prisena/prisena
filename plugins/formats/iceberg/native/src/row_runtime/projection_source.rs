@@ -11,7 +11,7 @@ use arrow_array::ArrayRef;
 use arrow_schema::{DataType, Field, Schema};
 use iceberg::arrow::CheckedParquetFile;
 use iceberg::scan::FileScanTask;
-use iceberg::spec::{DataFileFormat, NestedField, PrimitiveType, Type};
+use iceberg::spec::{DataContentType, DataFileFormat, NestedField, PrimitiveType, Type};
 
 use super::transform_quote::Refusal;
 use crate::official_quote::layout_math as m;
@@ -29,7 +29,7 @@ fn same_scalar(ice: &Type, arrow: &DataType) -> bool {
             | (Type::Primitive(PrimitiveType::String), DataType::Utf8)
     )
 }
-fn canonical_id(value: Option<&String>, id: i32) -> bool {
+pub(super) fn canonical_id(value: Option<&String>, id: i32) -> bool {
     value.is_some_and(|text| {
         id > 0
             && text.as_bytes().first().is_some_and(|b| *b != b'0')
@@ -37,12 +37,30 @@ fn canonical_id(value: Option<&String>, id: i32) -> bool {
             && text.parse::<i32>() == Ok(id)
     })
 }
+/// V2 ordinary Parquet position deletes only. The ORIGINAL planner chooses
+/// which files apply to this actual task, including sequence/partition rules.
+/// Exact held role/path/extent remains the concrete NativeReader's authority;
+/// no path here may open another member. Puffin/DV, encryption and EQ are later.
+fn position_deletes(task: &FileScanTask) -> bool {
+    task.deletes().iter().all(|delete| {
+        delete.file_type() == DataContentType::PositionDeletes
+            && delete.file_format() == DataFileFormat::Parquet
+            && !delete.file_path().is_empty()
+            && delete.file_size_in_bytes() != 0
+            && delete.key_metadata().is_none()
+            && delete.equality_ids().is_none()
+            && delete.referenced_data_file().is_none()
+            && delete.content_offset().is_none()
+            && delete.content_size_in_bytes().is_none()
+    })
+}
 /// Concrete source envelope only. The existing official projection and
 /// RecordBatchTransformer execute the actual semantics; this preflight limits
 /// the source families to same-ID, same-type fields already physically present.
 /// Field-ID rename is covered: physical Arrow names stay bound to their exact
 /// Parquet descriptor; logical names come from the captured selected schema.
-/// Casts/defaults/partitions/deletes/name mapping require later bills.
+/// Existing checked position parsing/filtering has its own prior W receipts.
+/// Casts/defaults/partitions/EQ deletes/name mapping require later bills.
 fn profile(task: &FileScanTask, file: &CheckedParquetFile, expected: &Schema) -> bool {
     let fields = task.schema().as_struct().fields();
     let ids = task.project_field_ids();
@@ -55,7 +73,7 @@ fn profile(task: &FileScanTask, file: &CheckedParquetFile, expected: &Schema) ->
         || file.arrow_schema.fields().len() != fields.len()
         || file.parquet_schema.num_columns() != fields.len()
         || task.predicate().is_some()
-        || !task.deletes().is_empty()
+        || !position_deletes(task)
         || task.name_mapping().is_some()
         || task.data_file_format() != DataFileFormat::Parquet
         || task.key_metadata().is_some()
@@ -237,6 +255,15 @@ pub(crate) fn task_bytes(
     let layouts = iceberg::arrow::checked_reader_layouts();
     let arrow_fields = Layout::new::<(i32, (Arc<Field>, usize))>();
     let q = math(m::sum(&[
+        // The checked native index must stay task-local: only the deletes
+        // associated by the official sequence/partition planner may contribute.
+        // This is the actual fresh DeleteFilter state, BEFORE its Arc. The
+        // existing reader's initial shared empty state remains separately paid.
+        if task.deletes().is_empty() {
+            0
+        } else {
+            math(m::arc(layouts.filter_state()))?
+        },
         math(m::vector(selected, Layout::new::<i32>()))?, // leaf_field_ids push
         math(m::hash(selected, Layout::new::<i32>()))?,   // selected-ID set
         math(m::hash(all, Layout::new::<(Arc<Field>, i32)>()))?,
