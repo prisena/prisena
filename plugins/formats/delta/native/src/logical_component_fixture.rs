@@ -28,6 +28,8 @@ mod constructor_diagnostics;
 use constructor_diagnostics::ConstructorDiagnostics;
 #[path = "checked_evaluation.rs"]
 mod checked_evaluation;
+#[path = "checked_query_binding.rs"]
+mod checked_query_binding;
 #[path = "ordinary_query_probe.rs"]
 pub mod ordinary_query_probe;
 #[path = "logical_fixture_inputs.rs"]
@@ -62,7 +64,9 @@ struct Inbox {
 #[derive(Clone)]
 pub struct HeldFixtureOpen {
     session: Arc<CoveredSession<DeltaSession>>,
-    root: Arc<PathBuf>,
+    // Only older caller-paid fixture entry points keep a setup path Arc.
+    // Real ordinary binding borrows the original held native label instead.
+    root: Option<Arc<PathBuf>>,
 }
 impl FixtureInbox {
     pub fn take(&self) -> Result<HeldFixtureOpen, AdapterFailure> {
@@ -96,7 +100,7 @@ impl FixtureInbox {
         }
         *slot = Some(HeldFixtureOpen {
             session,
-            root: self.0.expected_root.clone(),
+            root: Some(self.0.expected_root.clone()),
         });
         Ok(())
     }
@@ -380,6 +384,12 @@ fn config() -> DeltaScanConfig {
     }
 }
 impl HeldFixtureOpen {
+    fn root_label(&self) -> Option<&Path> {
+        self.root
+            .as_deref()
+            .map(PathBuf::as_path)
+            .or_else(|| self.session.source.native_table_root_label())
+    }
     /// Actual current-task original P must predate this call. It needs C plus
     /// source-verification/control headroom; no second pool/account is made.
     pub fn reconciled_no_stats(
@@ -433,9 +443,12 @@ impl HeldFixtureOpen {
             .validate_resource_context(actual)
             .map_err(FixtureError::Funding)?;
         let inspection = &self.session.inspection;
-        let canonical_root = original_input::canonical_root_text(self.root.as_path()).ok_or(
-            FixtureError::Profile("held absolute canonical root profile"),
-        )?;
+        let canonical_root = self
+            .root_label()
+            .and_then(original_input::canonical_root_text)
+            .ok_or(FixtureError::Profile(
+                "held absolute canonical root profile",
+            ))?;
         original_input::borrowed_profile(inspection).map_err(FixtureError::Profile)?;
         // Candidate mode changes only this explicit test-support entry. Normal
         // generated factories and the old trusted fixture retain their policy.
@@ -666,7 +679,9 @@ impl HeldFixtureOpen {
         original_input::borrowed_profile(&self.session.inspection)
             .map_err(FixtureError::Profile)?;
         let i = &self.session.inspection;
-        let root = original_input::canonical_root_text(self.root.as_path())
+        let root = self
+            .root_label()
+            .and_then(original_input::canonical_root_text)
             .ok_or(FixtureError::Profile("original canonical root"))?;
         // Deliberately narrower than the existing trusted fixture: no feature
         // vectors or TableProperties unknown-property strings are admitted.

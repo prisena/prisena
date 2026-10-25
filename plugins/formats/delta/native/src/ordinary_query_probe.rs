@@ -1,8 +1,6 @@
 //! Explicit test-support ordinary Query factory over the actual held Session.
 //! The generated metadata-only declaration and production None stay unchanged.
-use super::{
-    DeltaAdapter, HeldFixtureOpen, declaration, query_execution::CheckedQuery, row_source,
-};
+use super::{DeltaAdapter, declaration, row_source};
 use prisena_format_plugin_contract::{
     OperationClassV1, PlatformIdentity, grpc_wire::OwnerReference,
 };
@@ -10,15 +8,11 @@ use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext,
 };
 use prisena_plugin_sdk::{
-    adapter::{
-        DefaultFormatAdapter, GuardFuture, QueryResultOwner, QueryTable, QueryTableGuard,
-        QueryTableRequest,
-    },
+    adapter::{DefaultFormatAdapter, QueryTable, QueryTableRequest},
     catalog::AdapterContribution,
     local_table::query_reads::QueryReadLimits,
     plugin::{DeclaredFunction, PluginManifest},
     plugin_support::declared_contribution,
-    query_funding::QueryPlanningOwner,
     session_admission::SessionAdmission,
 };
 use std::{
@@ -119,85 +113,27 @@ impl DefaultFormatAdapter for OrdinaryQueryProbe {
         id: &str,
         request: QueryTableRequest<'_>,
     ) -> Result<QueryTable, AdapterFailure> {
-        let witness = request
-            .query_job
-            .as_ref()
-            .ok_or_else(|| AdapterFailure::new("queryAccountInvalid", "delta-query"))?;
-        witness.validate(request.task_context, &request.context)?;
-        if witness.session_id() != id || witness.window_id() != request.window_id {
-            return Err(AdapterFailure::new("sessionOwnerMismatch", "delta-query"));
-        }
-        let session = self
-            .inner
-            .0
-            .sessions
-            .owned(id, Some(&request.window_id), "delta-query")?;
-        let authority = request
+        // Setup-only fixture selection. The real binder takes neither this
+        // path Arc nor a caller assertion as source authority or ownership.
+        if request
             .source
             .as_ref()
-            .ok_or_else(|| AdapterFailure::new("sourceUnavailable", "delta-query"))?;
-        if authority.is_remote()
-            || authority.source_reference() != session.source_reference
-            || authority.local_table_root_path() != Some(self.expected_root.as_path())
+            .and_then(|source| source.local_table_root_path())
+            != Some(self.expected_root.as_path())
         {
             return Err(AdapterFailure::new("sessionSourceMismatch", "delta-query"));
         }
-        session.source.bind_current_source(authority)?;
-        request.context.authorize_read_attempt()?;
-        let held = HeldFixtureOpen {
-            session,
-            root: self.expected_root.clone(),
-        };
-        let planning = QueryPlanningOwner::admit(request.task_context, self.budget.planning_bytes)
-            .map_err(|_| AdapterFailure::new("queryMemoryExhausted", "delta-query-planning"))?;
-        // Only these native QueryTable provenance clones and the guard Arc are
-        // priced here; the Worker's later independent Run-fact/envelope copies
-        // remain its existing framework bill. QueryTable drops these Strings
-        // before its last guard/payment field.
-        // Frame provenance clones and the guard Arc are real native requests,
-        // separately prepaid before their first allocation. They are not an
-        // unexplained subtraction from the fixture subdivision.
-        let provenance_bytes = held
-            .session
-            .source_revision
-            .len()
-            .checked_add(held.session.query_revision.len())
-            .and_then(|n| {
-                super::constructor_sum([
-                    n,
-                    deltalake_core::delta_datafusion::native_layout::arc_bytes::<Guard>().ok()?,
-                ])
-                .ok()
-            })
-            .ok_or_else(|| AdapterFailure::new("queryBudgetOverflow", "delta-query"))?;
-        let provenance = planning
-            .reserve(provenance_bytes)
-            .map_err(|_| AdapterFailure::new("queryMemoryExhausted", "delta-query-provenance"))?;
-        let revision_id = held.session.query_revision.clone();
-        let source_revision = held.session.source_revision.clone();
-        let input = held
-            .funded_ordinary_query_input(&request, planning, self.budget.source_reads)
-            .map_err(|error| binding_failure(&error, "original-input"))?;
-        let query = input
-            .checked_query_for_task(
-                request.task_context,
-                self.budget.native_preparation_bytes,
-                self.after_checked_batch.clone(),
-            )
-            .map_err(|error| binding_failure(&error, "native-preparation"))?;
-        let provider = query.provider();
-        let guard = Arc::new(Guard {
-            query,
-            _provenance: provenance,
-        });
-        Ok(QueryTable {
-            provider,
-            metadata: Vec::new(),
-            source_revision,
-            revision_id,
-            binding_profile_id: "target.delta.session.v1",
-            guard,
-        })
+        super::checked_query_binding::bind(
+            &self.inner.0,
+            id,
+            request,
+            super::checked_query_binding::CheckedQueryPolicy {
+                planning_bytes: self.budget.planning_bytes,
+                native_preparation_bytes: self.budget.native_preparation_bytes,
+                source_reads: self.budget.source_reads,
+            },
+            self.after_checked_batch.clone(),
+        )
     }
     fn release_session(&self, id: &str) {
         self.inner.release_session(id);
@@ -205,63 +141,4 @@ impl DefaultFormatAdapter for OrdinaryQueryProbe {
     fn release_owner(&self, owner: &OwnerReference) {
         self.inner.release_owner(owner);
     }
-}
-struct Guard {
-    query: CheckedQuery,
-    _provenance: prisena_plugin_sdk::query_funding::PlanningLease,
-}
-impl QueryTableGuard for Guard {
-    fn result_owner(&self) -> Option<Arc<dyn QueryResultOwner>> {
-        Some(self.query.result_owner())
-    }
-    fn request_stop(&self) {
-        self.query.request_stop();
-    }
-    fn validate_after_execution(&self) -> GuardFuture<'_> {
-        Box::pin(async {
-            self.query.finish().await.map(|_| ()).map_err(|_| {
-                self.query
-                    .explain_failure("deltaSourceValidationFailed", "delta-query")
-            })
-        })
-    }
-    fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
-        self.query.explain_failure(code, subject)
-    }
-}
-impl Drop for Guard {
-    fn drop(&mut self) {
-        self.query.request_stop();
-    }
-}
-
-// Preserve the original bounded source/Job category while converting to the
-// runtime DTO. This walk borrows paid causes; it never renders a path or SQL.
-fn binding_failure(
-    error: &(dyn std::error::Error + 'static),
-    subject: &'static str,
-) -> AdapterFailure {
-    let mut cause = error;
-    loop {
-        if let Some(original) = cause.downcast_ref::<super::FixtureSourceFailure>() {
-            return original.0.clone();
-        }
-        if let Some(read) =
-            cause.downcast_ref::<prisena_plugin_sdk::local_table::query_reads::TableReadError>()
-        {
-            if let Some(original) = read.adapter_failure() {
-                return original.clone();
-            }
-            if read.refusal()
-                == Some(
-                    prisena_plugin_sdk::local_table::query_reads::TableReadRefusal::SourceChanged,
-                )
-            {
-                return AdapterFailure::new("sourceChanged", "delta-query");
-            }
-        }
-        let Some(next) = cause.source() else { break };
-        cause = next;
-    }
-    AdapterFailure::new("deltaCheckedQueryRefused", subject)
 }

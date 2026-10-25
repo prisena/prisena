@@ -711,3 +711,26 @@ references released, with exact FD closure and a live Worker. These two cases
 are unexecuted source coverage, not native acceptance. They make the selected
 Host group twelve parents and twelve exact one-test children; prior passing
 results and expected counts retain their original source identities.
+
+
+## Native binding without a setup-owned root copy
+
+The ordinary probe now delegates to one private checked-query binder. It validates
+the actual ordinary Job/account/Task, Session/window, opaque source reference and
+original native-root FD matcher, then follows the same original C/P/W constructor,
+provider, error owner and result token path. The test adapter's expected-root Arc
+remains only a setup selector; the binder never accepts or clones that Arc.
+
+The held input instead borrows the root provenance label from the original
+FrozenTableInput's native authority. This is pure URL/extent matching geometry,
+never a path reopen, descriptor, source grant or caller boolean. Synthetic access
+has no native label. Legacy explicit fixture entry points retain their previous
+caller-paid path Arc, represented as Some; ordinary binding uses None and borrows
+the same covered Session's label. Option<Arc<PathBuf>> has the same inline size as
+the prior Arc, and no new root String/PathBuf/control request is introduced.
+
+The same QueryTable provenance clones and guard Arc are prepaid by original P
+before allocation. Source-free schema/result ownership remains separate from
+readable source quiescence. This refactoring is unexecuted source until Root's
+combined checks. The private module is still behind test-support; normal factory,
+generated declarations and all production None/Open/MetadataPreview are unchanged.

@@ -957,7 +957,9 @@ path that now names a different directory is refused. Synthetic access grants
 no native binding; the native-listing observer forwards the same matcher.
 Actual current Query account/task, Session/window ownership, Job gates and final
 Required revisions remain independent. The matcher supplies no table-factory
-or row capability by itself.
+or row capability by itself. `native_table_root_label` only borrows the original
+native grant's provenance label for pure URL geometry; it clones no path/grant,
+opens no member and supplies no read authority. Synthetic inputs return None.
 
 [ADR-0201](decisions/0201-fence-query-table-source-activity-before-final-verification.md)
 adds `verify_required` on original P and the same private verifier as legacy

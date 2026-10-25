@@ -1446,7 +1446,13 @@ impl FileOpener for Opener {
             || file.arrow_schema.is_some()
             || !file.extensions.is_empty()
             || !raw_member_matches(
-                scope.input.fixture._payment.held.root.as_path(),
+                scope
+                    .input
+                    .fixture
+                    ._payment
+                    .held
+                    .root_label()
+                    .ok_or_else(|| scope.error("original native table-root label is absent"))?,
                 &scope
                     .input
                     .fixture
