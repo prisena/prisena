@@ -99,7 +99,7 @@ impl DefaultFormatAdapter for ReleaseNotifiedAdapter {
 }
 struct RequiredPrefixAdapter {
     delegate: LocalAdapter,
-    held: HeldFixtureOpen,
+    held: Mutex<Option<HeldFixtureOpen>>,
     mode: RequiredInterruption,
     signal: Arc<RequiredPrefixSignal>,
     completed: AtomicBool,
@@ -145,7 +145,15 @@ impl DefaultFormatAdapter for RequiredPrefixAdapter {
             observed.task = Some(Arc::downgrade(actual.task_context));
             observed.pool = Some(Arc::downgrade(actual.task_context.memory_pool()));
         }
-        let (quoted, getter) = trace::capture(|| self.held.constructor_candidate_c());
+        // The live Host retains this adapter. Transfer its single opaque hold
+        // into this callback so it cannot retain a source FD after completion.
+        let held = self
+            .held
+            .lock()
+            .unwrap()
+            .take()
+            .expect("one actual constructor callback");
+        let (quoted, getter) = trace::capture(|| held.constructor_candidate_c());
         let quoted = quoted.unwrap();
         assert_eq!(getter.count, 0);
         assert_eq!(
@@ -174,7 +182,7 @@ impl DefaultFormatAdapter for RequiredPrefixAdapter {
         });
         let ((result, requests), domains) = trace::capture_constructor(|| {
             trace::capture(|| {
-                self.held.reconciled_no_stats_with_constructor_observer(
+                held.reconciled_no_stats_with_constructor_observer(
                     &actual,
                     p.clone(),
                     context.clone(),
@@ -258,6 +266,7 @@ impl DefaultFormatAdapter for RequiredPrefixAdapter {
         drop(observer);
         drop(observer_lease);
         drop(p);
+        drop(held);
         self.completed.store(true, Ordering::Release);
         if self.mode == RequiredInterruption::CanceledBeforeSeed {
             context.check_cancelled().map(|_| unreachable!())
@@ -298,7 +307,7 @@ fn original_required_first_errors_before_inside_and_after_direct_constructor_kee
         let probe = native_probe(Mode::Rows, 256 * 1024 * 1024, 1, false);
         let adapter = Arc::new(RequiredPrefixAdapter {
             delegate: LocalAdapter(probe.clone()),
-            held: held.clone(),
+            held: Mutex::new(Some(held.clone())),
             mode,
             signal: signal.clone(),
             completed: AtomicBool::new(false),
@@ -389,8 +398,16 @@ fn original_required_first_errors_before_inside_and_after_direct_constructor_kee
             );
             wait_flag(&released);
         }
-        drop(adapter);
+        assert!(
+            adapter.held.lock().unwrap().is_none(),
+            "callback consumed the adapter hold"
+        );
         drop(held);
         wait_source_closed(&data);
+        assert!(
+            hosted.connection.is_live() && metadata_host.connection.is_live(),
+            "source FD retirement does not depend on either Host shutting down"
+        );
+        drop(adapter);
     }
 }
