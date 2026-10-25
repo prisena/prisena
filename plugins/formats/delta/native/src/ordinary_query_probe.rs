@@ -60,18 +60,39 @@ pub fn create(
     expected_root: &Path,
     budget: FixtureBudget,
 ) -> Arc<dyn DefaultFormatAdapter> {
+    create_with_hook(admission, expected_root, budget, None)
+}
+/// A caller-paid unit harness hook inside the actual row producer, after one
+/// real checked batch/data read and before its original SDK checkpoint. This
+/// is not BindCancel, a replacement executor, timeout or source capability.
+pub fn create_with_batch_checkpoint_hook(
+    admission: Arc<SessionAdmission>,
+    expected_root: &Path,
+    budget: FixtureBudget,
+    hook: Arc<dyn Fn() + Send + Sync>,
+) -> Arc<dyn DefaultFormatAdapter> {
+    create_with_hook(admission, expected_root, budget, Some(hook))
+}
+fn create_with_hook(
+    admission: Arc<SessionAdmission>,
+    expected_root: &Path,
+    budget: FixtureBudget,
+    after_checked_batch: Option<Arc<dyn Fn() + Send + Sync>>,
+) -> Arc<dyn DefaultFormatAdapter> {
     let mut adapter = DeltaAdapter::new(admission);
     adapter.row_source_policy = row_source::RowSourcePolicy::STRICT_CANDIDATE;
     Arc::new(OrdinaryQueryProbe {
         inner: declaration::DeltaPlugin(adapter),
         expected_root: Arc::new(expected_root.to_owned()),
         budget,
+        after_checked_batch,
     })
 }
 struct OrdinaryQueryProbe {
     inner: declaration::DeltaPlugin<DeltaAdapter>,
     expected_root: Arc<PathBuf>,
     budget: FixtureBudget,
+    after_checked_batch: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 impl DefaultFormatAdapter for OrdinaryQueryProbe {
     fn contribution(&self, platform: &PlatformIdentity) -> AdapterContribution {
@@ -158,7 +179,11 @@ impl DefaultFormatAdapter for OrdinaryQueryProbe {
             .funded_ordinary_query_input(&request, planning, self.budget.source_reads)
             .map_err(|error| binding_failure(&error, "original-input"))?;
         let query = input
-            .checked_query_for_task(request.task_context, self.budget.native_preparation_bytes)
+            .checked_query_for_task(
+                request.task_context,
+                self.budget.native_preparation_bytes,
+                self.after_checked_batch.clone(),
+            )
             .map_err(|error| binding_failure(&error, "native-preparation"))?;
         let provider = query.provider();
         let guard = Arc::new(Guard {
