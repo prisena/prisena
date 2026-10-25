@@ -90,6 +90,9 @@ pub(super) struct Scope {
     expected: Url,
     key: Path,
     size: u64,
+    // Explicit fixture hook runs only after a genuine decoded helper batch.
+    // Its external setup is caller-paid; no result token holds this callback.
+    after_checked_batch: Option<Arc<dyn Fn() + Send + Sync>>,
     engine: Arc<EvaluationOnly>,
     drains: Mutex<Vec<SourceDrain>>,
     tokens: Mutex<Vec<super::range_reader::BatchToken>>,
@@ -391,13 +394,14 @@ impl FundedQueryInput {
         actual: &LocalLiveReadContext<'_>,
         planning_storage: usize,
     ) -> std::result::Result<CheckedQuery, QueryPreparationFailure> {
-        self.checked_query_for_task(actual.task_context, planning_storage)
+        self.checked_query_for_task(actual.task_context, planning_storage, None)
     }
 
     pub(super) fn checked_query_for_task(
         self,
         actual: &Arc<TaskContext>,
         planning_storage: usize,
+        after_checked_batch: Option<Arc<dyn Fn() + Send + Sync>>,
     ) -> std::result::Result<CheckedQuery, QueryPreparationFailure> {
         if !Weak::ptr_eq(&self.task, &Arc::downgrade(actual)) {
             return Err(QueryPreparationFailure::profile(
@@ -484,6 +488,7 @@ impl FundedQueryInput {
                 expected,
                 key,
                 size,
+                after_checked_batch,
                 engine,
                 drains: Mutex::new(Vec::with_capacity(MAX_HANDOFFS)),
                 tokens: Mutex::new(Vec::with_capacity(slots)),
@@ -1218,7 +1223,7 @@ impl FileFactory {
             selected.push(carrier);
         }
         let rows = prepared
-            .reader(&selected, requested.min(256), checkpoint)
+            .reader(&selected, requested.min(256), checkpoint.clone())
             .map_err(|error| scope.input.ranges().execution_error(error))?;
         Ok(Box::new(FileRows {
             rows,
@@ -1226,6 +1231,7 @@ impl FileFactory {
             id: id.clone(),
             stopped: false,
             errors: self.errors.clone(),
+            checkpoint,
             _controls: controls,
         }))
     }
@@ -1236,6 +1242,7 @@ struct FileRows {
     id: String,
     stopped: bool,
     errors: Arc<FileErrorPayment>,
+    checkpoint: ScanCheckpoint,
     // The actual iterator/payload fields drop before this original W receipt.
     _controls: WorkingLease,
 }
@@ -1248,6 +1255,15 @@ impl Iterator for FileRows {
         let result = match self.rows.next() {
             Some(Ok(batch)) => {
                 let scope = &self.source.scope;
+                if batch.batch().num_rows() != 0
+                    && let Some(after) = &scope.after_checked_batch
+                {
+                    after();
+                    if let Err(cause) = (self.checkpoint)() {
+                        self.stopped = true;
+                        return Some(Err(self.errors.retain(cause)));
+                    }
+                }
                 scope
                     .input
                     .ranges()

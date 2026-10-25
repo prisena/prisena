@@ -337,3 +337,24 @@ genuine paid Snapshot root rather than constructing a second display-path URL.
 These additions are source-only and unexecuted at author delivery; full native
 preparation URL/key/error coverage, whole logical/physical/framer P, W policy
 qualification and all production Rows/Some remain open.
+
+
+The submitted-Query cancellation test source pauses after the first nonempty
+real helper batch, before the original SDK checkpoint in the actual Fn4 row
+producer. It observes the original scheduler account and only Weak Task,
+schema and prepaid result-token identities. Cancel must wait for that producer,
+then retire the account with zero reservation and no surviving Task/schema/
+result-owner strong aliases; a second real Query reuses the same File Session
+and Worker. No BindCancel, artificial engine, extra Task/account, timeout or
+new budget stands in for this path. This new source has not executed yet.
+
+These ordinary mechanism fixtures explicitly freeze the unchanged legal Query
+settings to batchSize512 and targetPartitions1 through Host preparation,
+checking both the frozen envelope and effective options. They do not change
+the catalog (batch default8192, range512..65536, target auto default0). Root's
+real8192 and512/auto-partition failures remain recorded: aggregate execution
+retained conservative whole-Row-Group helper leases across an actual
+RoundRobinBatch(12) queue, exceeding its unchanged64-MiB joint ceiling. The
+reported physical plan has no CoalesceBatchesExec; the earlier coalescing
+hypothesis was incomplete. Supporting ordinary default parallel settings still
+requires the separately owned helper/source solution, with its own validation.

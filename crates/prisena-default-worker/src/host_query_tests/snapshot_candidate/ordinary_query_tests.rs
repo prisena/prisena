@@ -45,6 +45,21 @@ fn submit_ordinary_query_at_minimum(
         .expect("the unchanged ordinary Query declares batchSize");
     assert_eq!(*batch_rows, 8_192);
     *batch_rows = ORDINARY_FIXTURE_BATCH_ROWS;
+    let partitions = settings
+        .values
+        .iter_mut()
+        .find_map(|setting| match setting {
+            QuerySettingValueV1::Integer { key, value }
+                if key == "queryEngine.targetPartitions" =>
+            {
+                Some(value)
+            }
+            _ => None,
+        })
+        .expect("ordinary Query declares targetPartitions");
+    assert_eq!(*partitions, 0, "unchanged auto default");
+    *partitions = 1; // explicit finite mechanism-fixture Host input
+
     let prepared = hosted
         .workbench
         .prepare_session_query_with_settings(
@@ -94,6 +109,15 @@ fn claim_ordinary_query_at_minimum(
                     if key == "queryEngine.batchSize"
             ))
     );
+    assert!(
+        claimed
+            .envelope
+            .settings
+            .values
+            .iter()
+            .any(|setting| matches!(setting,
+        QuerySettingValueV1::Integer { key, value: 1 } if key == "queryEngine.targetPartitions"))
+    );
     let (header, _, _) = decode_frame(&claimed.frame);
     let observed = header["observedEngineOptions"]
         .as_array()
@@ -102,6 +126,13 @@ fn claim_ordinary_query_at_minimum(
         .find(|option| option["key"] == "datafusion.execution.batch_size")
         .expect("the actual executing engine reports its batch size");
     assert_eq!(observed["value"], "512");
+    let partitions = header["observedEngineOptions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|option| option["key"] == "datafusion.execution.target_partitions")
+        .expect("actual executing engine reports targetPartitions");
+    assert_eq!(partitions["value"], "1");
     claimed
 }
 
@@ -308,3 +339,6 @@ fn actual_delta_ordinary_query_service_runs_windows_count_zero_rows_and_recovers
         0
     );
 }
+
+#[path = "ordinary_cancel_tests.rs"]
+mod ordinary_cancel_tests;
