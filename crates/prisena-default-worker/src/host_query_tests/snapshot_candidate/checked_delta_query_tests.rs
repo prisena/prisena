@@ -1,0 +1,214 @@
+//! Actual ordinary Preview/SQL planning and official Delta execution over one
+//! strict held source. Explicit source fixture P/W is not full native funding.
+use super::*;
+use prisena_plugin_delta::logical_component_fixture::same_session_probe;
+
+impl JoinedInputAdapter {
+    fn run_checked_query(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+        actual: LocalLiveReadContext<'_>,
+        held: HeldFixtureOpen,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        let account = job.local_execution.as_ref().unwrap();
+        assert!(account.belongs_to(&job.job_id, &job.worker_group_id, &job.process_epoch));
+        self.delegate.0.constructors.fetch_add(1, Ordering::AcqRel);
+        {
+            let mut observed = self.delegate.0.observed.lock().unwrap();
+            observed.handles.push(account.clone());
+            observed.task = Some(Arc::downgrade(actual.task_context));
+            observed.pool = Some(Arc::downgrade(actual.task_context.memory_pool()));
+        }
+        let quote = held.joined_input_planning().unwrap();
+        let parts = trace::capture_inspect(
+            || held.metadata_planning_parts(),
+            |_, trace, _| assert_eq!(trace.count, 0),
+        )
+        .unwrap();
+        assert!(parts.kernel.physical_field_paths > 0);
+        let total_p = QueryPlanningOwner::control_bytes().unwrap() + quote.total + 48 * 1024 * 1024;
+        let p = QueryPlanningOwner::admit(actual.task_context, total_p).unwrap();
+        let input = held
+            .funded_query_input(
+                &actual,
+                &job,
+                context,
+                p.clone(),
+                QueryReadLimits {
+                    metadata_bytes: 4 * 1024 * 1024,
+                    data_bytes: 8 * 1024 * 1024,
+                    total_bytes: 12 * 1024 * 1024,
+                },
+            )
+            .unwrap();
+        let payment = input.payment_weak();
+        let query = input.checked_query(&actual, 8 * 1024 * 1024).unwrap();
+        // This uses the same centrally constructed Session. Physical collection
+        // explicitly passes its original Arc<TaskContext>; DataFrame::collect
+        // would manufacture another TaskContext and is deliberately not used.
+        let frame = actual.session.read_table(query.provider()).unwrap();
+        let preview = frame.limit(5, Some(7)).unwrap();
+        let plan = actual
+            .runtime
+            .block_on(preview.create_physical_plan())
+            .unwrap();
+        let batches = actual
+            .runtime
+            .block_on(datafusion::physical_plan::collect(
+                plan.clone(),
+                actual.task_context.clone(),
+            ))
+            .unwrap();
+        let mut expected = 5i64;
+        for batch in &batches {
+            let values = batch
+                .column(0)
+                .as_any()
+                .downcast_ref::<datafusion::arrow::array::Int64Array>()
+                .unwrap();
+            for index in 0..values.len() {
+                assert_eq!(values.value(index), expected);
+                expected += 1;
+            }
+        }
+        assert_eq!(expected, 12);
+        let alias = batches.last().unwrap().column(0).clone();
+        drop(batches);
+        drop(plan);
+        drop(preview);
+        actual
+            .session
+            .register_table("data", query.provider())
+            .unwrap();
+        let sql = actual
+            .runtime
+            .block_on(
+                actual
+                    .session
+                    .sql("SELECT COUNT(*) AS n, SUM(value) AS total FROM data"),
+            )
+            .unwrap();
+        let plan = actual.runtime.block_on(sql.create_physical_plan()).unwrap();
+        let rows = actual
+            .runtime
+            .block_on(datafusion::physical_plan::collect(
+                plan.clone(),
+                actual.task_context.clone(),
+            ))
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].num_rows(), 1);
+        let count = rows[0]
+            .column(0)
+            .as_any()
+            .downcast_ref::<datafusion::arrow::array::Int64Array>()
+            .unwrap();
+        let sum = rows[0]
+            .column(1)
+            .as_any()
+            .downcast_ref::<datafusion::arrow::array::Int64Array>()
+            .unwrap();
+        assert_eq!(count.value(0), 16_384);
+        assert_eq!(sum.value(0), 134_209_536);
+        drop(rows);
+        drop(plan);
+        drop(sql);
+        actual.session.deregister_table("data").unwrap();
+        let fence = actual.runtime.block_on(query.finish()).unwrap();
+        assert!(fence.metadata_delivered > 0);
+        assert!(fence.data_delivered > 2 * 65536);
+        drop(query);
+        drop(p);
+        drop(held);
+        assert!(
+            actual.task_context.memory_pool().reserved() > total_p,
+            "retained ordinary Preview ArrayRef still keeps original helper W after producer join/final fence"
+        );
+        drop(alias);
+        assert_eq!(
+            actual.task_context.memory_pool().reserved(),
+            total_p,
+            "ordinary plans/readers have dropped; only actual Job original C/P escrow remains"
+        );
+        *self.payment.lock().unwrap() = Some(payment);
+        self.completed.store(true, Ordering::Release);
+        Err(AdapterFailure::new(
+            "checkedDeltaQueryComplete",
+            "mechanism-only",
+        ))
+    }
+}
+
+#[test]
+fn actual_same_delta_session_preview_and_sql_execute_official_provider_over_funded_fn4() {
+    prisena_plugin_delta::logical_component_fixture::prepare_fixed_constructor_bootstrap();
+    let source = Source::new();
+    let root = range_fixture(&source);
+    let path = root.join("part.parquet");
+    let mut probe = native_probe(Mode::Rows, 256 * 1024 * 1024, 1, false);
+    Arc::get_mut(&mut probe)
+        .unwrap()
+        .profile
+        .execution
+        .batch_size = 256;
+    let recorded = Arc::new(JoinedInputAdapter {
+        delegate: LocalAdapter(probe.clone()),
+        held: Mutex::new(None),
+        one_less: false,
+        completed: AtomicBool::new(false),
+        payment: Mutex::new(None),
+    });
+    let callback_record = recorded.clone();
+    let callback: same_session_probe::SameSessionInputProbe =
+        Arc::new(move |job, context, actual, held| {
+            callback_record.run_checked_query(job, context, actual, held)
+        });
+    let adapter = same_session_probe::create(
+        Arc::new(prisena_plugin_sdk::session_admission::SessionAdmission::default()),
+        &root,
+        probe.profile,
+        callback,
+    );
+    let hosted = HostedPlugin::start_with_adapter("delta", move |_| adapter);
+    let (session, _) = open_table(&hosted, &root, "original-preview-query-open", b"{}").unwrap();
+    let job = hosted
+        .workbench
+        .submit_job(
+            same_session_probe::OPERATION,
+            &prisena_core::FormatJobTarget::Session {
+                session_handle: session.clone(),
+            },
+            prisena_core::PrivateFormatPayload::new(b"{}".to_vec()).unwrap(),
+            HostedPlugin::policy(),
+        )
+        .unwrap();
+    let terminal = hosted.wait_terminal(&job);
+    assert_eq!(state(&terminal), JobState::Failed, "{terminal:?}");
+    assert_eq!(
+        failure_code(&terminal).as_deref(),
+        Some("checkedDeltaQueryComplete")
+    );
+    assert!(recorded.completed.load(Ordering::Acquire));
+    assert_eq!(probe.constructors.load(Ordering::Acquire), 1);
+    assert_zero(&probe);
+    assert!(
+        recorded
+            .payment
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .upgrade()
+            .is_none()
+    );
+    assert_eq!(source_descriptor_count::<8>(&path), 1);
+    assert!(
+        hosted
+            .workbench
+            .release_session_reference(&session, prisena_core::SessionReferenceKind::File)
+            .unwrap()
+    );
+    wait_source_closed(&path);
+    assert!(hosted.connection.is_live());
+}

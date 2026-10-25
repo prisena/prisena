@@ -23,10 +23,18 @@ use prisena_plugin_sdk::session_admission::SessionAdmission;
 use prisena_plugin_sdk::session_store::CoveredSession;
 
 use super::{DeltaAdapter, DeltaSession, declaration, row_source};
+#[path = "checked_evaluation.rs"]
+mod checked_evaluation;
 #[path = "logical_fixture_inputs.rs"]
 mod original_input;
+#[path = "query_execution.rs"]
+pub mod query_execution;
 #[path = "range_reader.rs"]
 pub mod range_reader;
+#[path = "same_session_probe.rs"]
+pub mod same_session_probe;
+#[path = "source_funding.rs"]
+pub mod source_funding;
 
 /// ADR-0209: force only this inventoried accessible fixed schema/name set.
 /// Private ARROW_HANDLER is not forceable here; no fake Snapshot/data is built.
@@ -208,6 +216,23 @@ impl Drop for SdkAllocationScope<'_> {
         }
     }
 }
+#[derive(Clone, Copy)]
+struct ConstructorCandidateSource {
+    headroom: usize,
+    limits: QueryReadLimits,
+}
+impl ConstructorCandidateSource {
+    fn metadata(headroom: usize) -> Self {
+        Self {
+            headroom,
+            limits: QueryReadLimits {
+                metadata_bytes: 1024 * 1024,
+                data_bytes: 0,
+                total_bytes: 1024 * 1024,
+            },
+        }
+    }
+}
 struct Control {
     reads: QueryTableReads,
     job: JobExecutionContext,
@@ -380,7 +405,7 @@ impl HeldFixtureOpen {
         planning: QueryPlanningOwner,
         job: JobExecutionContext,
         unwind_payment: Option<&LocalExecutionHandle>,
-        constructor_candidate: Option<usize>,
+        constructor_candidate: Option<ConstructorCandidateSource>,
         observer: Option<Arc<dyn ConstructorAllocationObserver>>,
     ) -> Result<HeldFixtureProvider, FixtureError> {
         planning
@@ -398,7 +423,11 @@ impl HeldFixtureOpen {
             None => TRUSTED_FIXTURE_C,
         };
         let source_headroom = constructor_candidate
-            .map(|bytes| planning.reserve(bytes).map_err(FixtureError::Funding))
+            .map(|source| {
+                planning
+                    .reserve(source.headroom)
+                    .map_err(FixtureError::Funding)
+            })
             .transpose()?;
         let constructor = planning
             .reserve(constructor_bytes)
@@ -424,11 +453,10 @@ impl HeldFixtureOpen {
                 &self.session.source,
                 planning,
                 actual.task_context,
-                QueryReadLimits {
-                    metadata_bytes: 1024 * 1024,
-                    data_bytes: 0,
-                    total_bytes: 1024 * 1024,
-                },
+                constructor_candidate.map_or_else(
+                    || ConstructorCandidateSource::metadata(0).limits,
+                    |source| source.limits,
+                ),
             )
         }
         .map_err(|e| paid(e, &payment))?;
@@ -595,11 +623,16 @@ fn map_strings(
         )
     })
 }
+struct ConstructorInputLayout {
+    parts: deltalake_core::delta_datafusion::native_layout::ReconciledInputLayout,
+    root_bytes: usize,
+    log_bytes: usize,
+}
 impl HeldFixtureOpen {
     /// Reads only the private original covered replay/root. The same borrowed
     /// checks run again in the actual current-Job constructor. Caller-provided
     /// dimensions/booleans cannot manufacture this private source binding.
-    pub fn constructor_candidate_c(&self) -> Result<CandidateConstructorC, FixtureError> {
+    fn constructor_layout_input(&self) -> Result<ConstructorInputLayout, FixtureError> {
         use deltalake_core::delta_datafusion::native_layout as layout;
         original_input::borrowed_profile(&self.session.inspection)
             .map_err(FixtureError::Profile)?;
@@ -687,11 +720,26 @@ impl HeldFixtureOpen {
             root_url_bytes: encoded_root,
             recipe_path_bytes: i.captured_logs[0].relative_path.len(),
         };
+        Ok(ConstructorInputLayout {
+            parts: d,
+            root_bytes: root.len(),
+            log_bytes: i.captured_logs[0].bytes.len(),
+        })
+    }
+    /// Derive C from the private original input before every constructor copy.
+    /// Source/Job/admission and actual source/backend qualification stay separate.
+    pub fn constructor_candidate_c(&self) -> Result<CandidateConstructorC, FixtureError> {
+        use deltalake_core::delta_datafusion::native_layout as layout;
+        let ConstructorInputLayout {
+            parts: d,
+            root_bytes,
+            log_bytes,
+        } = self.constructor_layout_input()?;
         let old = d
             .constructor_components()
             .map_err(constructor_candidate_refusal)?;
         let extra = d
-            .direct_constructor_additions(root.len(), i.captured_logs[0].bytes.len())
+            .direct_constructor_additions(root_bytes, log_bytes)
             .map_err(constructor_candidate_refusal)?;
         let native_controls = constructor_sum([
             layout::arc_bytes::<FixturePayment>().map_err(constructor_candidate_refusal)?,
@@ -799,7 +847,7 @@ impl HeldFixtureOpen {
             planning,
             job,
             Some(account),
-            Some(source_headroom),
+            Some(ConstructorCandidateSource::metadata(source_headroom)),
             None,
         )
     }
@@ -834,7 +882,7 @@ impl HeldFixtureOpen {
             planning,
             job,
             Some(account),
-            Some(source_headroom),
+            Some(ConstructorCandidateSource::metadata(source_headroom)),
             Some(observer),
         )
     }

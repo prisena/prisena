@@ -64,6 +64,15 @@ this getter or native row admission. Final-head review/publication remain pendin
 
 ## Direct constructor candidate — scoped verification
 
+The row-funding work also separates a strict native Expression16 metadata
+component path from the older `kernel_components` alignment<=8 path. It uses
+the same complete source field/variant inventory and adds independent cap4
+borrowed-path vectors for StateInfo's per-field MakePhysical calls. The global
+Scalar<=8 predicate and legacy component behavior remain unchanged. These are
+metadata parts only: native context/first errors, ordinary planning/execution,
+source controls, all aliases and final drain/fence still need their own payment
+and actual combined-cohort qualification before any production row activation.
+
 The next [source qualification ledger](../../docs/research/delta-direct-constructor-c-source-ledger-20261025.md)
 connects the complete finite call tree to the original payment and independent
 request families, including configuration membership, physical/default visitor

@@ -985,7 +985,17 @@ impl SourceProducer {
 
 // Filled from the exact selected DF/Tokio driver source audit, not a scratch
 // margin. Only the opt-in funded adapter calls it; legacy allowances stay intact.
+/// Exact selected SDK execution controls for either funded Fn3/Fn4 path.
+/// This pure quote reserves nothing and excludes all caller decoder, metadata,
+/// buffer, alias and dynamic-error storage. Unknown control layouts refuse.
+pub fn funded_source_execution_control_bytes() -> std::result::Result<usize, FundingError> {
+    crate::query_funding::working_control_bytes(funded_driver_control_layout()?)
+}
+
 fn funded_driver_controls() -> Result<usize> {
+    funded_driver_control_layout().map_err(FundingError::execution_error)
+}
+fn funded_driver_control_layout() -> std::result::Result<usize, FundingError> {
     let error_bytes = arc_layout::<DataFusionError>()
         .and_then(|n| {
             n.checked_add(std::mem::size_of::<FundedSourceError>())
@@ -1008,14 +1018,12 @@ fn funded_driver_controls() -> Result<usize> {
                     .max(PANIC_ERROR.len()),
             )
             .ok_or(FundingError::ControlStorage)
-        })
-        .map_err(FundingError::execution_error)?;
+        })?;
     super::query_funding_driver::driver_controls::<
         SourceProducer,
         FundedCheckpoint,
         RecordBatchStreamAdapter<OwnerStream<QueryWorkingOwner>>,
     >(error_bytes)
-    .map_err(FundingError::execution_error)
 }
 
 #[cfg(test)]

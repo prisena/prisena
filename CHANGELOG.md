@@ -5,6 +5,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add an unverified Delta test-support whole-file composition using its original
+  Session/Job/P/C/W, official provider, checked FileSource and SDK Fn4, with
+  per-buffer lease ownership and ordinary Preview/SQL lifecycle probes.
+  Production stays metadata-only; complete P/W and row acceptance remain open.
+
 - Add a finite direct-constructor C source ledger and add independently
   paid configuration/visitor/canonical-field/validation-type/encoded-path request
   families. Source-separated real-Job observations, actual Required-prefix

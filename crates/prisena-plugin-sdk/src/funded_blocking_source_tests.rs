@@ -146,8 +146,7 @@ async fn actual_execute_joint_refusal_precedes_the_funded_factory() {
 #[cfg(all(target_os = "macos", target_pointer_width = "64"))]
 #[tokio::test]
 async fn exact_fixed_w_runs_empty_factory_and_one_less_refuses_before_sdk_driver_construction() {
-    let required =
-        crate::query_funding::working_control_bytes(funded_driver_controls().unwrap()).unwrap();
+    let required = funded_source_execution_control_bytes().unwrap();
     for w in [required - 1, required] {
         let (pool, current) = context(64 * 1024);
         let planning = QueryPlanningOwner::admit(&current.task_ctx(), 16 * 1024).unwrap();
@@ -802,8 +801,7 @@ fn exact_task_factory_declaration_quote_is_allocation_free_and_one_less_precedes
 #[cfg(all(target_os = "macos", target_pointer_width = "64"))]
 #[tokio::test]
 async fn task_factory_receives_the_exact_executing_arc_and_original_w_only_after_exact_admission() {
-    let required =
-        crate::query_funding::working_control_bytes(funded_driver_controls().unwrap()).unwrap();
+    let required = funded_source_execution_control_bytes().unwrap();
     for w in [required - 1, required] {
         let (pool, current) = context(64 * 1024);
         let task = current.task_ctx();
@@ -894,5 +892,17 @@ async fn queued_task_factory_holds_actual_context_until_its_real_blocking_cleanu
     assert!(weak.upgrade().is_none());
     drop(source);
     drop(planning);
+    assert_eq!(pool.reserved(), 0);
+}
+
+#[cfg(all(target_os = "macos", target_pointer_width = "64"))]
+#[test]
+fn execution_control_prior_quote_allocates_nothing_and_creates_no_registration() {
+    let (pool, _) = context(64 * 1024);
+    let quote: fn() -> std::result::Result<usize, FundingError> =
+        funded_source_execution_control_bytes;
+    let (bytes, observed) = crate::funding_test_alloc::measure(quote);
+    assert!(bytes.unwrap() > 0);
+    assert_eq!(observed.calls, 0);
     assert_eq!(pool.reserved(), 0);
 }

@@ -1,7 +1,10 @@
 //! Finite test-support bridge from the original held Add to the checked reader.
 //! No source grant, production budget, provider, or row capability is created.
-use super::HeldFixtureOpen;
+#[path = "range_aliases.rs"]
+mod range_aliases;
+use super::{FixturePayment, HeldFixtureOpen, HeldFixtureProvider};
 use deltalake_core::datafusion::arrow::record_batch::RecordBatch;
+use deltalake_core::datafusion::catalog::TableProvider;
 use deltalake_core::datafusion::error::DataFusionError;
 use prisena_format_worker_runtime::{AdapterJob, JobExecutionContext};
 use prisena_parquet_admission::FooterError;
@@ -20,6 +23,7 @@ use prisena_plugin_sdk::query_funding::{
     FundingError, PlanningLease, QueryPlanningOwner, QueryWorkingOwner, WorkingLease,
 };
 use prisena_plugin_sdk::table_source_test_support::Bytes;
+pub use range_aliases::{ForwardedBatchWitness, ForwardedRangeBatch};
 use std::{fmt, ops::Range, sync::Arc};
 
 // Explicit finite mechanism-fixture payment, not an inferred C/P/W upper.
@@ -28,6 +32,9 @@ const TRUSTED_BRIDGE_STORAGE: usize = 1024 * 1024;
 struct Payment {
     held: HeldFixtureOpen,
     planning: QueryPlanningOwner,
+    schema: Option<deltalake_core::datafusion::arrow::datatypes::SchemaRef>,
+    // A joined source retains the same original direct-C payment, not another C.
+    _constructor: Option<Arc<FixturePayment>>,
     _storage: PlanningLease,
 }
 #[derive(Debug)]
@@ -124,11 +131,87 @@ impl HeldFixtureOpen {
             payment: RangePayment(Arc::new(Payment {
                 held: self.clone(),
                 planning,
+                schema: None,
+                _constructor: None,
                 _storage: storage,
             })),
             reads,
             job,
         })
+    }
+}
+/// Fixed bridge controls and the first terminal error wrappers, independently
+/// of SDK read controls/Bytes and the helper's paid P/W requests. The concrete
+/// source stops at its first error; arbitrary repeated failed API calls are not
+/// covered by this one-error subdivision.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RangeScopeControlParts {
+    pub payment_arc: usize,
+    pub job_error_box: usize,
+    pub canceled_strings: usize,
+    pub physical_error_box: usize,
+    pub engine_error_box: usize,
+    pub total: usize,
+}
+pub fn range_scope_control_parts() -> Result<RangeScopeControlParts, RangeError> {
+    use deltalake_core::delta_datafusion::native_layout;
+    use std::mem::size_of;
+    let payment_arc = native_layout::arc_bytes::<Payment>()
+        .map_err(|_| RangeError::Invalid("range control Layout"))?;
+    let job_error_box = size_of::<JobFailure>();
+    let canceled_strings = "canceled".len() + "job".len();
+    // PhysicalError/FooterError have fixed classifications; only Interrupted
+    // owns a cause. Preserve that actual cause, including nested JobFailure,
+    // before the final External(Box<RangeError>) ownership adapter.
+    let physical_error_box = size_of::<PhysicalError<RangeError>>();
+    let engine_error_box = size_of::<RangeError>();
+    let total = [
+        payment_arc,
+        job_error_box,
+        canceled_strings,
+        physical_error_box,
+        engine_error_box,
+    ]
+    .into_iter()
+    .try_fold(0usize, |n, next| n.checked_add(next))
+    .ok_or(RangeError::Invalid("range control arithmetic"))?;
+    Ok(RangeScopeControlParts {
+        payment_arc,
+        job_error_box,
+        canceled_strings,
+        physical_error_box,
+        engine_error_box,
+        total,
+    })
+}
+/// Internal one-use receipt; only this module can manufacture it from P.
+pub(super) struct JoinedRangeAdmission(PlanningLease);
+pub(super) fn admit_joined_range_controls(
+    planning: &QueryPlanningOwner,
+) -> Result<JoinedRangeAdmission, RangeError> {
+    Ok(JoinedRangeAdmission(
+        planning.reserve(range_scope_control_parts()?.total)?,
+    ))
+}
+impl HeldFixtureProvider {
+    /// Reuse this original constructor's QueryTableReads and P. No new read
+    /// account, independent P or descriptor grant is constructed. The only new
+    /// owner is explicitly prepaid and keeps the original C through every range
+    /// lease/stream/error that retains this scope.
+    pub(super) fn joined_range_scope(&self, admission: JoinedRangeAdmission) -> HeldRangeScope {
+        let planning = self._payment._planning.clone();
+        let JoinedRangeAdmission(storage) = admission;
+        HeldRangeScope {
+            payment: RangePayment(Arc::new(Payment {
+                held: self._payment.held.clone(),
+                planning,
+                schema: Some(self.provider.schema()),
+                _constructor: Some(self._payment.clone()),
+                _storage: storage,
+            })),
+            reads: self.control.reads.clone(),
+            job: self.control.job.clone(),
+        }
     }
 }
 impl HeldRangeScope {
@@ -442,17 +525,21 @@ impl HeldRangePrepared {
                 batch_rows,
                 Control {
                     scope: self.scope.clone(),
-                    working: Some(working),
+                    working: Some(working.clone()),
                     checkpoint: Some(checkpoint),
                     before_checkpoint,
                 },
             )?,
+            working,
+            origin: self.scope.payment.clone(),
         })
     }
 }
 type Batches = RangeBatches<HeldRangeSource, Control, Permit, RangePayment>;
 pub struct HeldRangeBatches {
     inner: Batches,
+    working: QueryWorkingOwner,
+    origin: RangePayment,
 }
 impl HeldRangeBatches {
     pub fn is_complete(&self) -> bool {
@@ -471,6 +558,8 @@ impl Iterator for HeldRangeBatches {
                 HeldRangeBatch {
                     batch,
                     first_physical_row,
+                    working: self.working.clone(),
+                    origin: self.origin.clone(),
                     _lease: lease,
                 }
             })
@@ -482,6 +571,8 @@ impl Iterator for HeldRangeBatches {
 pub struct HeldRangeBatch {
     batch: RecordBatch,
     first_physical_row: u64,
+    working: QueryWorkingOwner,
+    origin: RangePayment,
     _lease: RangeBatchLease<HeldRangeSource, Permit, Permit, RangePayment>,
 }
 impl HeldRangeBatch {

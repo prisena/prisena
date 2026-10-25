@@ -918,6 +918,13 @@ Busy refuses before another listing. A bounded whole listing/member witness
 pair is one current-Job dispatched request: attempt before it, completion gates
 inside/after it, including after stop. No per-syscall expiry or payload-byte
 count is invented. Original typed errors retain their prepaid overlap.
+`required_verification_attempt_bytes` borrows the original sealed input and
+prices one sequential Required attempt: its existing first-error grant plus
+the largest original Required directory-listing/scratch grant. Discovery-only
+namespaces contribute no published verification listing. This excludes read
+controls, concurrent attempts, prior independently retained failures and Bytes;
+callers pay those separately. It creates no source/Job/admission authority.
+
 
 Move-only activity registers before scheduling and drops after actual queued/
 running cleanup. `funded_table_blocking_batch_source` registers in real execute
@@ -3449,3 +3456,12 @@ Runs; closing the Runs drains sampled source descriptors before normal Quit.
 The [verification record](research/value-key-guards-verification-20261024.md) binds
 these facts and their limits. Earlier native records retain their original sources.
 This follow-up grants no native table-row authority.
+
+The Delta test-support whole-file composition binds the original strict native
+Session/held Add, submitted Job, central Task Arc and constructor payment before
+attaching its official provider to a custom FileSource. Its SDK Fn4 source shares
+original P/read scope and receives actual W/Task; individual Arrow data, offset
+and validity buffers retain original helper leases through aliases. Source
+join/final Required, value last Drop and Job account-zero remain separate. Current
+fixture grants and source-only tests do not qualify whole P/W or production Rows;
+see the [composition record](research/delta-row-source-composition-20261025.md).

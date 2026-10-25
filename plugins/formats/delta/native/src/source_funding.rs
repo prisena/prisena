@@ -1,0 +1,198 @@
+//! Input-bound original-P subdivision for the direct reconciled constructor.
+//! No complete logical/physical/execution/framer budget or row grant lives here.
+use super::{FixtureError, HeldFixtureOpen, constructor_candidate_refusal, constructor_sum};
+use prisena_plugin_sdk::local_table::query_reads::QueryTableReads;
+
+/// Source-owned SDK requests beside C, all from one original planning owner.
+/// This describes a newly created read scope and sequential first-error exit;
+/// it is not enough for concurrent scans or independently retained old failures.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ConstructorSourcePlanning {
+    pub read_controls: usize,
+    pub required_attempt: usize,
+    pub total: usize,
+}
+impl HeldFixtureOpen {
+    /// Borrow the same original covered input; no supplied source dimensions or
+    /// prior observer totals select this amount. C is reserved independently.
+    /// Every constructor checkpoint is sequential and returns at its first
+    /// error. Thus its fresh QueryTableReads has at most one active listing and
+    /// one first-error owner, including the post-provider Required checkpoint.
+    pub fn constructor_source_planning(&self) -> Result<ConstructorSourcePlanning, FixtureError> {
+        self.constructor_candidate_c()?;
+        let read_controls =
+            QueryTableReads::control_bytes().map_err(constructor_candidate_refusal)?;
+        let required_attempt =
+            QueryTableReads::required_verification_attempt_bytes(&self.session.source)
+                .map_err(constructor_candidate_refusal)?;
+        Ok(ConstructorSourcePlanning {
+            read_controls,
+            required_attempt,
+            total: constructor_sum([read_controls, required_attempt])?,
+        })
+    }
+}
+
+/// Same original C and SDK read activity shared by planning and checked ranges.
+/// This concrete join grants neither an unbudgeted planner nor production rows.
+pub struct FundedQueryInput {
+    pub(super) fixture: super::HeldFixtureProvider,
+    pub(super) ranges: super::range_reader::HeldRangeScope,
+    pub(super) task: std::sync::Weak<deltalake_core::datafusion::execution::TaskContext>,
+}
+#[derive(Debug)]
+pub enum QueryInputFailure {
+    Constructor(FixtureError),
+    Ranges(super::range_reader::RangeError),
+}
+impl std::fmt::Display for QueryInputFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Constructor(error) => std::fmt::Display::fmt(error, f),
+            Self::Ranges(error) => std::fmt::Display::fmt(error, f),
+        }
+    }
+}
+impl std::error::Error for QueryInputFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(match self {
+            Self::Constructor(error) => error,
+            Self::Ranges(error) => error,
+        })
+    }
+}
+impl HeldFixtureOpen {
+    /// Create the real direct Snapshot/provider and range bridge under the same
+    /// submitted Job, original P/C, and one original QueryTableReads. The caller
+    /// freezes payload quotas; quotas are not an allocation or Row authority.
+    /// Full logical/physical/framer/working funding remains separately payable.
+    pub fn funded_query_input(
+        &self,
+        actual: &prisena_plugin_sdk::adapter::LocalLiveReadContext<'_>,
+        current: &prisena_format_worker_runtime::AdapterJob,
+        job: prisena_format_worker_runtime::JobExecutionContext,
+        planning: prisena_plugin_sdk::query_funding::QueryPlanningOwner,
+        limits: prisena_plugin_sdk::local_table::query_reads::QueryReadLimits,
+    ) -> Result<FundedQueryInput, QueryInputFailure> {
+        let error = |message| QueryInputFailure::Constructor(FixtureError::Profile(message));
+        if limits.total_bytes == 0
+            || limits.metadata_bytes > limits.total_bytes
+            || limits.data_bytes > limits.total_bytes
+        {
+            return Err(error("invalid joined source quotas"));
+        }
+        let account = current
+            .local_execution
+            .as_ref()
+            .ok_or_else(|| error("current local Job account required"))?;
+        if !account.belongs_to(
+            &current.job_id,
+            &current.worker_group_id,
+            &current.process_epoch,
+        ) {
+            return Err(error("different local Job account"));
+        }
+        planning
+            .validate_resource_context(actual.task_context)
+            .map_err(|cause| QueryInputFailure::Constructor(FixtureError::Funding(cause)))?;
+        let source = self
+            .constructor_source_planning()
+            .map_err(QueryInputFailure::Constructor)?;
+        // Withhold all future bridge controls before C/source construction;
+        // their unused capacity cannot mask a missing original C prepayment.
+        let range_admission = super::range_reader::admit_joined_range_controls(&planning)
+            .map_err(QueryInputFailure::Ranges)?;
+        let fixture = self
+            .reconciled_no_stats_impl(
+                actual,
+                planning,
+                job,
+                Some(account),
+                Some(super::ConstructorCandidateSource {
+                    headroom: source.total,
+                    limits,
+                }),
+                None,
+            )
+            .map_err(QueryInputFailure::Constructor)?;
+        let ranges = fixture.joined_range_scope(range_admission);
+        Ok(FundedQueryInput {
+            fixture,
+            ranges,
+            task: std::sync::Arc::downgrade(actual.task_context),
+        })
+    }
+}
+impl FundedQueryInput {
+    pub fn provider(
+        &self,
+    ) -> std::sync::Arc<dyn deltalake_core::datafusion::catalog::TableProvider> {
+        self.fixture.provider()
+    }
+    pub fn ranges(&self) -> &super::range_reader::HeldRangeScope {
+        &self.ranges
+    }
+    pub fn source_snapshot(
+        &self,
+    ) -> prisena_plugin_sdk::local_table::query_reads::QueryReadSnapshot {
+        self.fixture.control.reads.snapshot()
+    }
+    pub fn payment_weak(&self) -> std::sync::Weak<super::FixturePayment> {
+        self.fixture.payment_weak()
+    }
+}
+
+/// Only the joined constructor/source/control subdivision, not full Query P/W.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct JoinedInputPlanning {
+    pub constructor: usize,
+    pub source: ConstructorSourcePlanning,
+    pub bridge: super::range_reader::RangeScopeControlParts,
+    pub total: usize,
+}
+impl HeldFixtureOpen {
+    pub fn joined_input_planning(&self) -> Result<JoinedInputPlanning, QueryInputFailure> {
+        let constructor = self
+            .constructor_candidate_c()
+            .map_err(QueryInputFailure::Constructor)?
+            .constructor_bytes;
+        let source = self
+            .constructor_source_planning()
+            .map_err(QueryInputFailure::Constructor)?;
+        let bridge =
+            super::range_reader::range_scope_control_parts().map_err(QueryInputFailure::Ranges)?;
+        let total = constructor_sum([constructor, source.total, bridge.total])
+            .map_err(QueryInputFailure::Constructor)?;
+        Ok(JoinedInputPlanning {
+            constructor,
+            source,
+            bridge,
+            total,
+        })
+    }
+}
+
+/// Metadata source families only; the full supported planning bill must also
+/// pay native wrappers, the ordinary planner, its errors and all real controls.
+#[derive(Clone, Copy, Debug)]
+pub struct MetadataPlanningParts {
+    pub kernel: deltalake_core::delta_datafusion::native_layout::NativeMetadataKernelParts,
+    pub arrow: [usize; 2],
+    pub datafusion: [usize; 6],
+}
+impl HeldFixtureOpen {
+    pub fn metadata_planning_parts(&self) -> Result<MetadataPlanningParts, FixtureError> {
+        let input = self.constructor_layout_input()?.parts;
+        Ok(MetadataPlanningParts {
+            kernel: input
+                .native_metadata_kernel_components()
+                .map_err(constructor_candidate_refusal)?,
+            arrow: input
+                .arrow_components()
+                .map_err(constructor_candidate_refusal)?,
+            datafusion: input
+                .datafusion_components()
+                .map_err(constructor_candidate_refusal)?,
+        })
+    }
+}

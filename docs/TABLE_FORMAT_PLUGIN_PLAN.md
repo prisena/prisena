@@ -2083,3 +2083,22 @@ or mark this goal complete while a required native gate remains outstanding.
   one qualification outcome. Full Query P/W, nine logical Required families,
   global Scalar refusal, production None/metadata-only and Rows remain separate.
   [Call tree, capacities and first-error ledger](research/delta-direct-constructor-c-source-ledger-20261025.md).
+
+### P4 implementation checkpoint — original-P/C/W checked whole-file source
+
+- The test-support source composes the same strict Delta Session/held Add,
+  submitted Job/Task, constructor C and original P-backed SDK reads with an
+  official DeltaReadContext/custom FileSource/SDK Fn4 producer. Framing/footer
+  and column reads retain original P/Metadata and W/Data roles. Individual
+  Arrow buffers and synthetic file-id keep the original physical lease; COUNT
+  still reads a real row carrier.
+- New source tests cover ordinary Preview/SQL with original Task, producer
+  join/final Required, alias last Drop, account-zero and FD lifetime. These
+  tests have not run at this checkpoint. Input-bound source/control parts
+  replace the old 128-MiB constructor-side allowance in this join; separate
+  finite planning/execution fixture grants remain explicitly unqualified.
+- The [composition record](research/delta-row-source-composition-20261025.md)
+  owns the call tree, fixture grants and remaining complete P/W/correctness
+  matrix. This does not close the nine logical Required gates, enable a
+  production profile/Rows, or shrink approved DV/mapping/checkpoint/partition/
+  evolution scope.

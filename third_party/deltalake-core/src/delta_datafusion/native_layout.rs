@@ -655,6 +655,41 @@ impl ReconciledInputLayout {
     }
 }
 
+/// Sealed NoDV/NoStats metadata source parts on the actual native align16
+/// cohort. These parts still exclude native context/engine, physical planning,
+/// source/producer controls, first errors and the caller's full P/W bill.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct NativeMetadataKernelParts {
+    pub kernel: [usize; 12],
+    /// StateInfo independently calls StructField::make_physical for each
+    /// ordinary flat field. Each fresh MakePhysical pushes one &str path into
+    /// its own cap4 Vec. It does not enter a root Struct, so sibling stack stays
+    /// empty. Existing schema/string envelopes do not pay this request family.
+    pub physical_field_paths: usize,
+}
+impl ReconciledInputLayout {
+    pub fn native_metadata_kernel_components(self) -> R<NativeMetadataKernelParts> {
+        let c = foreign::native_components(&self)?;
+        Ok(NativeMetadataKernelParts {
+            kernel: [
+                c.kernel_scan_arc,
+                c.opaque_iterator_box,
+                c.state_info_arc,
+                c.transform_spec_arc_and_vec,
+                c.evaluator_arcs,
+                c.metrics_arc,
+                c.schema_payload,
+                c.expression_payload,
+                c.map_payload,
+                c.string_payload,
+                c.row_metadata_payload,
+                c.dedup_table,
+            ],
+            physical_field_paths: mul(self.fields, array::<&str>(4)?)?,
+        })
+    }
+}
+
 impl ReconciledInputLayout {
     /// Concrete DF55.1 components in this order: per-scan control/dynamic,
     /// per-execution control/dynamic, one metrics set, one metric record/value.

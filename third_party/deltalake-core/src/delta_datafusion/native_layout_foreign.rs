@@ -323,10 +323,9 @@ fn patch_builder_pair() -> R<Layout> {
     foreign_fields([Layout::new::<String>(), node])
 }
 
-pub(super) fn components(input: &ReconciledInputLayout) -> R<ForeignComponents> {
+fn read_profile(input: &ReconciledInputLayout) -> R<()> {
     input.validate()?;
-    if align_of::<Expression>() > 8
-        || align_of::<ColumnName>() > 8
+    if align_of::<ColumnName>() > 8
         || input.partition_columns > 1
         || input.field_name_bytes > mul(input.fields, 64)?
         || input.partition_entries > input.active_adds
@@ -335,6 +334,39 @@ pub(super) fn components(input: &ReconciledInputLayout) -> R<ForeignComponents> 
     {
         return Err(NativeLayoutError::Profile);
     }
+    Ok(())
+}
+pub(super) fn components(input: &ReconciledInputLayout) -> R<ForeignComponents> {
+    read_profile(input)?;
+    // Preserve the old public component's narrower alignment gate.
+    if align_of::<Expression>() > 8 {
+        return Err(NativeLayoutError::Profile);
+    }
+    source_components(input)
+}
+/// The same source field/variant inventory on the separately qualified native
+/// Scalar16/Expression16 profile. This does not relax the older/global gate.
+pub(super) fn native_components(input: &ReconciledInputLayout) -> R<ForeignComponents> {
+    read_profile(input)?;
+    if !cfg!(all(
+        target_os = "macos",
+        target_arch = "aarch64",
+        target_pointer_width = "64"
+    )) || align_of::<Expression>() != 16
+        || align_of::<Scalar>() != 16
+        || !(1..=16).contains(&input.fields)
+        || input.active_adds != 1
+        || input.recipe_members != 1
+        || input.schema_json_bytes > 8192
+    {
+        return Err(NativeLayoutError::Profile);
+    }
+    // foreign_fields rounds every complete field to its actual maximum
+    // alignment; foreign_variants adds the source tag and rounds again. Public
+    // Scalar-containing Expression Arc/tuple Layouts already retain align16.
+    source_components(input)
+}
+fn source_components(input: &ReconciledInputLayout) -> R<ForeignComponents> {
     let a = input.active_adds;
     let f = input.fields;
     let p = input.partition_columns;

@@ -193,9 +193,10 @@ impl DefaultFormatAdapter for ConstructorQuoteAdapter {
         assert!(quoted.constructor_bytes > quoted.native_controls + quoted.required_error_box);
         self.quoted
             .store(quoted.constructor_bytes, Ordering::Release);
-        // This remains an explicitly trusted SDK/source P fixture allowance,
-        // not a proof of complete original P or an unexplained C multiplier.
-        let source_headroom = 128 * 1024 * 1024;
+        // Fresh source controls and sequential Required attempts borrow their
+        // limits from the same sealed input; no fixed128MiB fixture headroom.
+        // This subdivision still does not supply full Query planning/W.
+        let source_headroom = self.held.constructor_source_planning().unwrap().total;
         let observer_bytes = if !self.one_less
             && matches!(
                 self.trace_mode,
@@ -651,7 +652,7 @@ impl DefaultFormatAdapter for ConstructorRecipeErrorAdapter {
         self.quoted
             .store(quoted.constructor_bytes, Ordering::Release);
         let one_less = self.outcome == RecipeErrorOutcome::OneLess;
-        let source_headroom = 128 * 1024 * 1024;
+        let source_headroom = self.held.constructor_source_planning().unwrap().total;
         let total_p = QueryPlanningOwner::control_bytes()
             .unwrap()
             .checked_add(source_headroom)
