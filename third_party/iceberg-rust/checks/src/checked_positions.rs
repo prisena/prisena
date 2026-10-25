@@ -148,7 +148,7 @@ fn physical(
             file.arrow_schema
                 .fields()
                 .iter()
-                .any(|f| f.name() == "region")
+                .any(|f| f.name() == "region_before_rename")
         })
         .unwrap();
     let delete = template
