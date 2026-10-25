@@ -75,7 +75,7 @@ fn input(with_deletes: bool) -> (TableMetadata, iceberg::spec::ManifestList, Vec
     }
     let mut writer = apache_avro::Writer::new(&fixture.writer, Vec::new()).unwrap();
     for record in records {
-        writer.append(record).unwrap();
+        writer.append_value(record).unwrap();
     }
     let list = iceberg::spec::ManifestList::parse_with_version(
         &writer.into_inner().unwrap(),

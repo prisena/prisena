@@ -392,6 +392,13 @@ fn columns(s: Section) -> &'static [&'static str] {
         Section::Members => &["Occurrence", "Entry", "Held role", "Observed extent"],
     }
 }
+fn column_kind(section: Section, index: usize) -> ValueKind {
+    match (section, index) {
+        (Section::ManifestList, 8 | 9)
+        | (Section::ManifestEntries { .. } | Section::DeleteEntries { .. }, 9) => ValueKind::Link,
+        _ => ValueKind::Text,
+    }
+}
 fn title(s: Section) -> &'static str {
     match s {
         Section::Overview => TITLE,
@@ -1063,7 +1070,7 @@ fn page_view(e: &impl Evidence, r: Request) -> Result<Page, Refusal> {
             cs.push(TableColumn {
                 id: format!("c{index}"),
                 label: (*label).into(),
-                kind: ValueKind::Text,
+                kind: column_kind(r.complete_section, index),
                 tone: None,
                 level: None,
             });
