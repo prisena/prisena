@@ -923,6 +923,16 @@ fn ordinary_sql_uses_original_datasource_fn4_count_and_result_schema_owner_throu
             revision.push(HEX[(byte & 15) as usize] as char);
         }
         let source_revision = revision.clone();
+        // The evidence label keeps its real hash provenance; the Run target
+        // uses the same digest in the contract's opaque identifier alphabet.
+        assert!(!prisena_format_plugin_contract::grpc::valid_wire_id(
+            &revision, 160
+        ));
+        revision.replace_range(prefix.len() - 1..prefix.len(), "-");
+        assert!(prisena_format_plugin_contract::grpc::valid_wire_id(
+            &revision, 160
+        ));
+        assert_eq!(revision.capacity(), length);
         Ok(QueryTable {
             provider: native_provider,
             metadata: Vec::new(),
