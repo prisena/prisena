@@ -459,8 +459,10 @@ impl<S: ExactRangeSource, P, O> RangePreparedParquet<S, P, O> {
 /// Schema-aware reader of the same checked columns. It retains the original
 /// schema product and counts its full prior reservation in every joint helper
 /// fence, without changing the ordinary range/captured reader profile.
+type SchemaCursor<S, C, P, O, SP> = Cursor<RangeData<S>, C, P, O, SchemaLoader<S, P, O, SP>>;
+
 pub struct SchemaRangeBatches<S, C: PhysicalControl, P, O, SP> {
-    inner: Cursor<RangeData<S>, C, P, O, SchemaLoader<S, P, O, SP>>,
+    inner: SchemaCursor<S, C, P, O, SP>,
 }
 struct SchemaLoader<S, P, O, SP> {
     base: RangeLoader,
