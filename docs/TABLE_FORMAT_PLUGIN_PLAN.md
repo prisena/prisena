@@ -2052,8 +2052,12 @@ or mark this goal complete while a required native gate remains outstanding.
   all output batches/leases. At `345c8cc8`, the bounded stream-consumption repair
   passes all four actual Host cases (4/0/0, 10.087 s) and selected all-target
   strict Clippy (18.145 s), without increasing helper or P/W limits. The first
-  real RED and executable remain preserved. Broader gates/final review remain
-  pending; these mechanism checks claim no native GUI acceptance.
+  real RED and executable remain preserved. At `421c69ff`, workspace tests pass
+  1,585/0/24 existing ignored; workspace strict passes after an idle-cache cleanup
+  and same-source rerun of a disk-guard stop. Format, registration and import
+  checks pass; independent Standards/Spec reviews have zero findings. The PR
+  records final status-only checks and merge. These mechanism checks claim no
+  new native GUI acceptance.
 - Bridge/setup allowances remain explicit trusted fixture payments. Decoder
   limits are unchanged, new bridge/control/artifact Layout remains unqualified,
   and this is not the official provider physical handoff or a whole P/W bound.

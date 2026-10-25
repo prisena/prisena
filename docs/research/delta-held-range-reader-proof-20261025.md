@@ -3,8 +3,10 @@
 Status: test-support candidate. Source `40d080dc`, rebased over merged #732
 main `41c7ac40`, passes its 40 native-crate units; its first Host run records
 3 passes/1 failure. The bounded-consumption repair at `345c8cc8` passes all
-four actual Host cases and selected all-target strict Clippy. Broader
-application verification and final review remain pending.
+four actual Host cases and selected all-target strict Clippy. At `421c69ff`,
+workspace tests and full all-target strict Clippy pass; independent Standards
+and Spec reviews have zero findings. The PR records final status-only
+verification/publication separately.
 The original base is merged #730 main `4b01f4ba58137103c069570cee36f23b8c90bd0e`.
 
 The native logical fixture declares one small child module, `range_reader.rs`.
@@ -78,9 +80,24 @@ admitted by this mechanism.
   `2190b080bc7a9c5589f14b522ce958df5371892e26564e594b30f6448818b21d`. At the same source, selected all-target
   strict Clippy passes in 18.145 s with result SHA256
   `af1b2ec7394961cef0298136c237a8c05405eb19a64a1fba2a07b31f30582b36`. Source, inputs and preserved-pair
-  guards pass. Broader application gates and final exact-head review remain
-  pending. No target/profile/flag or shared-cache override was introduced;
+  guards pass. No target/profile/flag or shared-cache override was introduced;
   these unit/Host results are not native GUI acceptance.
+- At `421c69ff`/source inventory `7b8055ba…`, full workspace tests pass
+  1,585/0/24 existing ignored in 191.331 s. Initial workspace strict Clippy is
+  stopped by the 8-GiB disk guard, not a semantic failure; that log remains.
+  After only idle ignored incremental cache is reclaimed (5,060 files,
+  2,548,562,213 apparent bytes), the same-source strict rerun passes in
+  48.466 s with 802 compiler-artifact events and result SHA256
+  `cb00b963d9e24913d3f27410dda41ba9d1ac2a8114a1c4cad02bd7db794ffa29`.
+  Cleanup excludes the protected metadata inode alias and preserves all 680
+  protected original/archive file identities. The rerun independently verifies
+  all 266 archived hashes, inputs, ten native pairs and fixed source.
+- Workspace rustfmt, the full PR diff, generated registration and plugin-import
+  boundaries pass at the same fixed source. Independent Standards at `345c8cc8`
+  and Spec at `421c69ff` report zero findings; all executable/manifest paths are
+  byte-equal to the repaired actual Host source. Final status-only documentation
+  is checked separately. No production declaration, wire/bridge behavior or UI
+  changes; a new GUI acceptance is not claimed by this test-support mechanism.
 - The pull-request record owns final exact-head review/publication.
 
 Independent draft review found the original20,000-row fixture exceeded the
