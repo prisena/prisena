@@ -673,3 +673,322 @@ fn actual_cold_and_alias_audit_refusals_are_zero_allocation_and_warmed_capacitie
     drop(payment);
     assert_eq!(current.runtime.progress().working_bytes, 0);
 }
+
+#[test]
+fn source_header_quotes_accept_actual_canonical_writer_and_unpartitioned_metadata() {
+    for version in [FormatVersion::V1, FormatVersion::V2] {
+        for null_first in [true, false] {
+            let list_fixture = fixtures::list_fixture(version, null_first, Codec::Null);
+            let (manifest_fixture, _) =
+                fixtures::empty_partition_fixture(version, null_first, Codec::Null);
+            for (fixture, is_manifest) in [(list_fixture, false), (manifest_fixture, true)] {
+                let inspection = prisena_ocf::inspect(
+                    &mut std::io::Cursor::new(&fixture.bytes),
+                    fixture.bytes.len() as u64,
+                    &prisena_ocf::OcfOpenBudget::default(),
+                    &mut || Ok(()),
+                )
+                .unwrap();
+                let (quote, requests) =
+                    observed(|| super::super::official_quote::writer_header::quote(&inspection));
+                let quote = quote.unwrap();
+                assert_eq!(requests.requested, 0);
+                assert_eq!(requests.count, 0);
+                assert!(quote.total > 0);
+                // Trusted fixed validators may have already initialized while writing the
+                // fixture. This observes input-owned constructors only; a fresh-Worker
+                // bootstrap/process-global qualification remains separately required.
+                let original = exact_source_quote_runtime(quote.total as u64);
+                let mut source_control =
+                    super::super::source_control::OriginalCaptureControl::fixture(original.clone());
+                let payment = source_control
+                    .reserve_official(OfficialInput::WriterSchema {
+                        header: &inspection,
+                    })
+                    .unwrap();
+                let (writer, actual) = observed(|| Schema::parse_str(&inspection.writer_schema));
+                let writer = writer.unwrap();
+                assert_eq!(writer, fixture.writer);
+                assert!(
+                    actual.requested <= quote.total,
+                    "writer {} > source q {}",
+                    actual.requested,
+                    quote.total
+                );
+                assert_eq!(original.progress().working_bytes, quote.total as u64);
+                drop(writer);
+                drop(payment);
+                assert_eq!(original.progress().working_bytes, 0);
+                if is_manifest {
+                    let (q, requests) = observed(|| {
+                        super::super::official_quote::manifest_metadata::quote(&inspection)
+                    });
+                    let q = q.unwrap();
+                    assert_eq!(requests.requested, 0);
+                    assert_eq!(requests.count, 0);
+                    let original = exact_source_quote_runtime(q.total as u64);
+                    let mut current = super::super::source_control::OriginalCaptureControl::fixture(
+                        original.clone(),
+                    );
+                    let payment = current
+                        .reserve_official(OfficialInput::ManifestMetadata {
+                            header: &inspection,
+                        })
+                        .unwrap();
+                    let live = original.clone();
+                    let alive: CompleteCheck<super::super::source_control::SourceControlFailure> =
+                        Arc::new(move || {
+                            live.check_live().map_err(
+                                super::super::source_control::SourceControlFailure::Runtime,
+                            )
+                        });
+                    let ((metadata, prewarm), actual) = observed(|| {
+                        let copied: HashMap<String, Vec<u8>> = inspection
+                            .metadata
+                            .iter()
+                            .map(|e| (e.key.clone(), e.value.clone()))
+                            .collect();
+                        let metadata = ManifestMetadata::parse(&copied).unwrap();
+                        for key in ["schema", "partition-spec"] {
+                            let entry = inspection.metadata.iter().find(|e| e.key == key).unwrap();
+                            super::json(&entry.value, &mut current).unwrap();
+                        }
+                        let warm = super::super::schema_cache::schema(
+                            &metadata.schema,
+                            &mut current,
+                            &alive,
+                        );
+                        (metadata, warm)
+                    });
+                    prewarm.unwrap();
+                    assert_eq!(metadata.partition_spec.fields().len(), 0);
+                    assert!(
+                        actual.requested <= q.total,
+                        "metadata {} > source q {}",
+                        actual.requested,
+                        q.total
+                    );
+                    assert_eq!(original.progress().working_bytes, q.total as u64);
+                    drop(metadata);
+                    drop(payment);
+                    assert_eq!(original.progress().working_bytes, 0);
+                }
+            }
+        }
+    }
+}
+#[test]
+fn source_metadata_profile_refuses_invalid_numeric_ids_and_nonempty_partitions_before_official_errors()
+ {
+    let (fixture, _) = fixtures::empty_partition_fixture(FormatVersion::V2, true, Codec::Null);
+    let original = prisena_ocf::inspect(
+        &mut std::io::Cursor::new(&fixture.bytes),
+        fixture.bytes.len() as u64,
+        &prisena_ocf::OcfOpenBudget::default(),
+        &mut || Ok(()),
+    )
+    .unwrap();
+    for (key, bytes) in [
+        ("schema-id", b" 0 ".as_slice()),
+        ("partition-spec-id", b"1".as_slice()),
+        ("format-version", b"3".as_slice()),
+        ("partition-spec", b"[{}]".as_slice()),
+    ] {
+        let mut header = original.clone();
+        header
+            .metadata
+            .iter_mut()
+            .find(|e| e.key == key)
+            .unwrap()
+            .value = bytes.to_vec();
+        let (result, requests) =
+            observed(|| super::super::official_quote::manifest_metadata::quote(&header));
+        assert!(result.is_err());
+        assert_eq!(requests.requested, 0);
+        assert_eq!(requests.count, 0);
+    }
+}
+
+#[test]
+fn source_list_v2_q_is_positive_allocation_free_and_covers_actual_official_requests() {
+    for null_first in [true, false] {
+        let fixture = fixtures::list_fixture(FormatVersion::V2, null_first, Codec::Null);
+        let oracle = ManifestList::parse_with_version(&fixture.bytes, FormatVersion::V2).unwrap();
+        let (q, quote_requests) = observed(|| {
+            super::super::official_quote::list_v2::quote(
+                &fixture.writer,
+                &fixture.values,
+                FormatVersion::V2,
+            )
+        });
+        let q = q.unwrap();
+        assert!(q.total > 0);
+        assert_eq!(quote_requests.requested, 0);
+        assert_eq!(quote_requests.count, 0);
+        // The actual borrowed input already exists outside this isolated
+        // constructor probe. This is a stage qualification, not native source
+        // admission or a claim that the original Value forest is free.
+        let limits = CaptureLimits {
+            retained_bytes: 1,
+            accounted_high_water_bytes: q.total as u64,
+            metadata_source_read_bytes: 1,
+            witnessed_subjects: 1,
+            provider_paths: 1,
+            opaque_handles: 1,
+            deadline_millis: 60_000,
+            max_blocking_tasks: 1,
+            max_open_subjects: 1,
+        };
+        let current = CaptureRuntime::new("iceberg-v2-list-source-q", limits).unwrap();
+        let permit = current
+            .reserve(ResourceDelta::default().working_bytes(q.total as u64))
+            .unwrap();
+        let (actual, requests) = observed(|| {
+            checked_records::manifest_list(&fixture.writer, fixture.values, FormatVersion::V2)
+        });
+        let actual = actual.unwrap();
+        assert_eq!(actual, oracle);
+        assert!(requests.count > 0);
+        assert!(
+            requests.requested <= q.total,
+            "actual requests {} > source q {}",
+            requests.requested,
+            q.total
+        );
+        assert!(current.progress().working_bytes > 0);
+        drop(actual);
+        drop(permit);
+        assert_eq!(current.progress().working_bytes, 0);
+    }
+}
+#[test]
+fn source_list_v2_q_minus_one_refuses_before_the_actual_normalizer() {
+    let fixture = fixtures::list_fixture(FormatVersion::V2, true, Codec::Null);
+    let q = super::super::official_quote::list_v2::quote(
+        &fixture.writer,
+        &fixture.values,
+        FormatVersion::V2,
+    )
+    .unwrap()
+    .total as u64;
+    assert!(q > 1);
+    let current = CaptureRuntime::new(
+        "iceberg-v2-list-source-q-minus-one",
+        CaptureLimits {
+            retained_bytes: 1,
+            accounted_high_water_bytes: q - 1,
+            metadata_source_read_bytes: 1,
+            witnessed_subjects: 1,
+            provider_paths: 1,
+            opaque_handles: 1,
+            deadline_millis: 60_000,
+            max_blocking_tasks: 1,
+            max_open_subjects: 1,
+        },
+    )
+    .unwrap();
+    let (actual, requests) =
+        observed(|| current.reserve(ResourceDelta::default().working_bytes(q)));
+    assert!(actual.is_err());
+    assert_eq!(requests.requested, 0);
+    assert_eq!(requests.count, 0);
+    assert_eq!(current.progress().working_bytes, 0);
+    // No checked_records::manifest_list call occurs on this branch.
+}
+#[test]
+fn source_list_v2_profile_refuses_semantic_failure_before_allocating_typed_official_errors() {
+    for (field, replacement) in [
+        ("added_files_count", Value::Int(-1)),
+        ("added_files_count", Value::Long(i64::from(i32::MAX) + 1)),
+        ("content", Value::Int(2)),
+        ("key_metadata", Value::Bytes(vec![1])),
+    ] {
+        let mut fixture = fixtures::list_fixture(FormatVersion::V2, true, Codec::Null);
+        let Value::Record(fields) = &mut fixture.values[0] else {
+            panic!("trusted fixture root")
+        };
+        fields.iter_mut().find(|(key, _)| key == field).unwrap().1 = replacement;
+        let (result, requests) = observed(|| {
+            super::super::official_quote::list_v2::quote(
+                &fixture.writer,
+                &fixture.values,
+                FormatVersion::V2,
+            )
+        });
+        assert!(result.is_err());
+        assert_eq!(requests.requested, 0);
+        assert_eq!(requests.count, 0);
+    }
+}
+
+fn exact_source_quote_runtime(bytes: u64) -> CaptureRuntime {
+    CaptureRuntime::new(
+        "iceberg-actual-source-quote-stage",
+        CaptureLimits {
+            retained_bytes: 1,
+            accounted_high_water_bytes: bytes,
+            metadata_source_read_bytes: 1,
+            witnessed_subjects: 1,
+            provider_paths: 1,
+            opaque_handles: 1,
+            deadline_millis: 60_000,
+            max_blocking_tasks: 1,
+            max_open_subjects: 1,
+        },
+    )
+    .unwrap()
+}
+#[test]
+fn concrete_original_control_reserves_each_actual_stage_q_and_refuses_one_less_without_allocating()
+{
+    use super::super::official_quote::{list_v2, manifest_metadata, writer_header};
+    use super::super::source_control::OriginalCaptureControl;
+    let (fixture, _) = fixtures::empty_partition_fixture(FormatVersion::V2, true, Codec::Null);
+    let header = prisena_ocf::inspect(
+        &mut std::io::Cursor::new(&fixture.bytes),
+        fixture.bytes.len() as u64,
+        &prisena_ocf::OcfOpenBudget::default(),
+        &mut || Ok(()),
+    )
+    .unwrap();
+    let list = fixtures::list_fixture(FormatVersion::V2, true, Codec::Null);
+    for (input, q) in [
+        (
+            OfficialInput::WriterSchema { header: &header },
+            writer_header::quote(&header).unwrap().total,
+        ),
+        (
+            OfficialInput::ManifestMetadata { header: &header },
+            manifest_metadata::quote(&header).unwrap().total,
+        ),
+        (
+            OfficialInput::ManifestList {
+                writer: &list.writer,
+                values: &list.values,
+                version: FormatVersion::V2,
+            },
+            list_v2::quote(&list.writer, &list.values, FormatVersion::V2)
+                .unwrap()
+                .total,
+        ),
+    ] {
+        assert!(q > 1);
+        let original = exact_source_quote_runtime(q as u64);
+        let mut current = OriginalCaptureControl::fixture(original.clone());
+        let (payment, sample) = observed(|| current.reserve_official(input));
+        let payment = payment.unwrap();
+        assert_eq!(sample.requested, 0);
+        assert_eq!(sample.count, 0);
+        assert_eq!(original.progress().working_bytes, q as u64);
+        drop(payment);
+        assert_eq!(original.progress().working_bytes, 0);
+        let short = exact_source_quote_runtime(q as u64 - 1);
+        let mut current = OriginalCaptureControl::fixture(short.clone());
+        let (refused, sample) = observed(|| current.reserve_official(input));
+        assert!(refused.is_err());
+        assert_eq!(sample.requested, 0);
+        assert_eq!(sample.count, 0);
+        assert_eq!(short.progress().working_bytes, 0);
+        assert_eq!(short.progress().outstanding_reservations, 0);
+    }
+}

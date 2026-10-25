@@ -1673,8 +1673,8 @@
     "upstream": null
   },
   "crates/iceberg/src/spec/manifest/checked_records/requested_layouts.rs": {
-    "bytes": 3229,
-    "checked": "c24bd5368644994435d3f356ba4eb5cc7f8fcf990cc9d36a5e5b10209bc2d42e",
+    "bytes": 3249,
+    "checked": "9f9757d118e05d721a663f911b90f8756574f45da73e61caa75b1b9796023fec",
     "kind": "file",
     "mode": "100644",
     "upstream": null
@@ -1813,8 +1813,8 @@
     "upstream": "6fb19a6ab084126dc7c528acfc3b8a7cf3342842dd6c0d71c1a89bc62cdef0c0"
   },
   "crates/iceberg/src/spec/schema/mod.rs": {
-    "bytes": 59169,
-    "checked": "e2eebe0140f7139ab69abfbc973c6eebdcb78e80440fab5fc1d47210e1df0981",
+    "bytes": 59240,
+    "checked": "60186edcc24082d2f4cfb1031dc884b3ba662c5da9f383aa1dcca10a7ce326e3",
     "kind": "file",
     "mode": "100644",
     "upstream": "ae3eb8468b4e235012a8f4a9bd68d49a93801e33c8042a290f32141fb17d032c"

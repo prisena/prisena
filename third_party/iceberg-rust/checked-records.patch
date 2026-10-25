@@ -706,8 +706,8 @@
 +    pub manifest_dtos: [NamedLayout; 5],
 +    /// Private V1/V2 manifest-list and manifest-file DTO layouts.
 +    pub manifest_list_dtos: [NamedLayout; 4],
-+    /// Private schema serde/builder and accessor layouts.
-+    pub schema: [NamedLayout; 5],
++    /// Private schema serde/builder, accessor and accessor-map entry layouts.
++    pub schema: [NamedLayout; 6],
 +    /// Private versioned table-metadata serde DTO layouts.
 +    pub table_metadata_dtos: [NamedLayout; 5],
 +    /// Private raw-literal enum and collection-element layouts.
@@ -1404,13 +1404,13 @@
 +}
 --- a/crates/iceberg/src/spec/schema/mod.rs
 +++ b/crates/iceberg/src/spec/schema/mod.rs
-@@ -1629,3 +1629,56 @@
+@@ -1629,3 +1629,57 @@
          }
      }
  }
 +
 +pub(crate) fn requested_constructor_layouts()
-+-> [crate::spec::checked_records::requested_layouts::NamedLayout; 5] {
++-> [crate::spec::checked_records::requested_layouts::NamedLayout; 6] {
 +    use crate::spec::checked_records::requested_layouts::NamedLayout as N;
 +    [
 +        N::of::<SchemaEnum>("SchemaEnum"),
@@ -1418,6 +1418,7 @@
 +        N::of::<_serde::SchemaV2>("SchemaV2"),
 +        N::of::<SchemaBuilder>("SchemaBuilder"),
 +        N::of::<StructAccessor>("StructAccessor"),
++        N::of::<(i32, Arc<StructAccessor>)>("StructAccessorMapEntry"),
 +    ]
 +}
 +

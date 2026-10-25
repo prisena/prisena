@@ -2112,7 +2112,7 @@ or mark this goal complete while a required native gate remains outstanding.
   behavior, EOF/current refusals, small blocks, nested-cache repeat lookup and
   explicit official-entry owner last-Drop. These remain finite trusted-fixture
   tests; their payments/System observations are not production bounds.
-- The subsequent checked-source helpers read27 compiled private Layouts and
+- The subsequent checked-source helpers read28 compiled private Layouts and
   independently audit immutable official capacities, including private maps,
   Vecs/accessors/caches. Their exact core patch now covers19 source files;
   original456 archive entries, manifests, licenses and modes remain. Archive
@@ -2120,11 +2120,25 @@ or mark this goal complete while a required native gate remains outstanding.
   actual live requested-Layout retention tests are implemented but not yet
   successfully compiled/executed;47d9 results do not verify this changed source.
   The actual81bb runtime attempt exited101 during compilation:43 result-type/
-  qualification diagnostics, no test execution. Its isolated repair uses the
-  intended inline Refusal result directly, without upstream Error conversion;
-  repeat verification is pending. The source guide records required direct-
+  qualification diagnostics, no test execution. Isolated repairs use the
+  intended inline Refusal result directly, without upstream Error conversion,
+  and add the required field docs. At `3edf75a7`, real native-crate runtime
+  tests passed27/0/0 in31.281s (460artifacts, minimumfree9.485GB), including
+  pure-helper cold/warmed/alias refusals and retained-capacity coverage. That
+  result predates the additional28th map-entry Layout and source-q modules. The source guide records required direct-
   serde/no-removal history and external compiler/allocator/cohort proof; target
   cfg is insufficient.
+- The following input-owned source quotes and concrete original-runtime Control
+  are implemented but not yet compiled/executed: actual Writer Header, the
+  unpartitioned flat primitive ManifestMetadata family (at most16 fields), and
+  actual already-funded V2 list Values. Each requests its returned source q
+  before its real constructor; Header/metadata tests now actually reserve that
+  q, and q−1 tests exercise the same concrete Control. TableMetadata and Manifest
+  quotes, partitioned/nested family widening and complete capture remain
+  unfinished; no16MiB fixture fallback exists in this Control. The two existing
+  fixed Apache validator regexes have a separate process/bootstrap review;
+  forcing an empty match proves neither maximum cache capacity nor concurrency
+  payment. No first Job may silently pay a permanent static as input storage.
 - Production factory/declaration, Document and capabilities stay selected-JSON
   only. Complete source-derived official constructor/error/cold-bootstrap
   qualification, independent actual retained-capacity audit and original covered

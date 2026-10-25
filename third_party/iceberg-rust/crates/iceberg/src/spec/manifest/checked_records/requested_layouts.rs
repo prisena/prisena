@@ -48,8 +48,8 @@ pub struct ConstructorLayouts {
     pub manifest_dtos: [NamedLayout; 5],
     /// Private V1/V2 manifest-list and manifest-file DTO layouts.
     pub manifest_list_dtos: [NamedLayout; 4],
-    /// Private schema serde/builder and accessor layouts.
-    pub schema: [NamedLayout; 5],
+    /// Private schema serde/builder, accessor and accessor-map entry layouts.
+    pub schema: [NamedLayout; 6],
     /// Private versioned table-metadata serde DTO layouts.
     pub table_metadata_dtos: [NamedLayout; 5],
     /// Private raw-literal enum and collection-element layouts.

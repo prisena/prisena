@@ -1631,7 +1631,7 @@ table {
 }
 
 pub(crate) fn requested_constructor_layouts()
--> [crate::spec::checked_records::requested_layouts::NamedLayout; 5] {
+-> [crate::spec::checked_records::requested_layouts::NamedLayout; 6] {
     use crate::spec::checked_records::requested_layouts::NamedLayout as N;
     [
         N::of::<SchemaEnum>("SchemaEnum"),
@@ -1639,6 +1639,7 @@ pub(crate) fn requested_constructor_layouts()
         N::of::<_serde::SchemaV2>("SchemaV2"),
         N::of::<SchemaBuilder>("SchemaBuilder"),
         N::of::<StructAccessor>("StructAccessor"),
+        N::of::<(i32, Arc<StructAccessor>)>("StructAccessorMapEntry"),
     ]
 }
 

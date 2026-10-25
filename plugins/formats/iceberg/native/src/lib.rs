@@ -31,8 +31,10 @@ mod declaration;
 mod document;
 pub mod local_reference;
 pub mod ocf_import;
+pub mod official_quote;
 mod schema_cache;
 pub mod snapshot_capture;
+pub mod source_control;
 pub use declaration::{MANIFEST, create};
 
 const MIB: u64 = 1024 * 1024;
