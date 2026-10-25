@@ -162,8 +162,8 @@ impl DefaultFormatAdapter for RequiredPrefixAdapter {
         );
         let source_headroom = 128 * 1024 * 1024;
         // These two fixture owners are separate caller-paid scaffolding, not C.
-        let observer_bytes = arc_bytes::<RequiredPrefixObserver>();
-        let alias_bytes = arc_bytes::<FixtureError>();
+        let observer_bytes = arc_bytes::<RequiredPrefixObserver>().unwrap();
+        let alias_bytes = arc_bytes::<FixtureError>().unwrap();
         let total_p = QueryPlanningOwner::control_bytes()
             .unwrap()
             .checked_add(source_headroom)

@@ -197,7 +197,7 @@ impl DefaultFormatAdapter for ConstructorQuoteAdapter {
                 self.trace_mode,
                 ConstructorTraceMode::SourceSeparated { .. }
             ) {
-            arc_bytes::<SourceConstructorObserver>()
+            arc_bytes::<SourceConstructorObserver>().unwrap()
         } else {
             0
         };
