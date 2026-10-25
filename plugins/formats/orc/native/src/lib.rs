@@ -101,7 +101,7 @@ struct StreamRequest {
 
 fn result(private_result: Vec<u8>) -> AdapterResult {
     AdapterResult {
-        private_result,
+        private_result: private_result.into(),
         published_session_id: None,
         query_run: None,
         generation_result: None,
@@ -323,7 +323,7 @@ impl OrcFunctions for OrcAdapter {
             .publish(&id, owner, retained, job.read_policy, session)?;
         context.report_progress("publish", 1, Some(1));
         Ok(AdapterResult {
-            private_result,
+            private_result: private_result.into(),
             published_session_id: Some(id),
             query_run: None,
             generation_result: None,

@@ -1,3 +1,4 @@
+use crate::payload::{AdapterPayload, SharedResultBytes};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::File;
 use std::sync::{
@@ -252,7 +253,7 @@ pub struct AdapterReadPolicy {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AdapterResult {
-    pub private_result: Vec<u8>,
+    pub private_result: AdapterPayload,
     pub published_session_id: Option<String>,
     pub query_run: Option<QueryRunEnvelopeV1>,
     pub generation_result: Option<GenerationResultEnvelopeV1>,
@@ -267,7 +268,7 @@ pub struct AdapterResult {
 /// still checked under the lock. Envelope byte bounds use this prepared JSON
 /// rather than serializing the same immutable envelope again.
 struct PreparedResult {
-    private_result: Vec<u8>,
+    private_result: AdapterPayload,
     object_sha256: Vec<u8>,
     published_session_id: Option<String>,
     query_run: Option<PreparedEnvelope<QueryRunEnvelopeV1>>,
@@ -790,7 +791,7 @@ struct ClaimedPrivateRequest {
 
 struct ResultData {
     result_id: String,
-    bytes: Option<Arc<Vec<u8>>>,
+    bytes: Option<SharedResultBytes>,
     encoded_bytes: u64,
     object_sha256: Vec<u8>,
     /// False for an interrupted Query's evidence-only result, whose Results
@@ -2048,7 +2049,7 @@ impl JobRuntime {
     pub(crate) fn result_reference(
         &self,
         reference: &ResultReference,
-    ) -> Result<Arc<Vec<u8>>, Status> {
+    ) -> Result<SharedResultBytes, Status> {
         self.result_object(reference, ResultObject::Results)
     }
 
@@ -2059,7 +2060,7 @@ impl JobRuntime {
         &self,
         reference: &ResultReference,
         object: ResultObject,
-    ) -> Result<Arc<Vec<u8>>, Status> {
+    ) -> Result<SharedResultBytes, Status> {
         let policy = {
             let state = self.lock()?;
             AcceptedCallPolicy {
@@ -2075,7 +2076,7 @@ impl JobRuntime {
         &self,
         reference: &ResultReference,
         policy: Option<&CallPolicySnapshot>,
-    ) -> Result<Arc<Vec<u8>>, Status> {
+    ) -> Result<SharedResultBytes, Status> {
         self.result_object_with_policy(reference, policy, ResultObject::Results)
     }
 
@@ -2090,7 +2091,7 @@ impl JobRuntime {
         reference: &ResultReference,
         policy: Option<&CallPolicySnapshot>,
         object: ResultObject,
-    ) -> Result<Arc<Vec<u8>>, Status> {
+    ) -> Result<SharedResultBytes, Status> {
         self.result_object_with_accepted_policy(reference, validate_call_policy(policy)?, object)
     }
 
@@ -2099,7 +2100,7 @@ impl JobRuntime {
         reference: &ResultReference,
         policy: AcceptedCallPolicy,
         object: ResultObject,
-    ) -> Result<Arc<Vec<u8>>, Status> {
+    ) -> Result<SharedResultBytes, Status> {
         let job_id = reference
             .job
             .as_ref()
@@ -2160,7 +2161,7 @@ impl JobRuntime {
             ResultObject::Results => result
                 .bytes
                 .as_ref()
-                .map(Arc::clone)
+                .cloned()
                 .ok_or_else(|| Status::failed_precondition("result bytes were released"))?,
             ResultObject::EvidenceChunk(ordinal) => {
                 let evidence = result
@@ -2191,6 +2192,7 @@ impl JobRuntime {
                     .staged
                     .as_ref()
                     .and_then(|segment| segment.chunk(ordinal))
+                    .map(SharedResultBytes::Bytes)
                     .ok_or_else(|| Status::failed_precondition("evidence was released"))?
             }
         };
@@ -2604,7 +2606,7 @@ impl JobRuntime {
     pub(crate) fn project_retained(
         self: &Arc<Self>,
         request: ProjectRetainedRequest,
-    ) -> Result<Vec<u8>, Status> {
+    ) -> Result<AdapterPayload, Status> {
         let session_id = request
             .session
             .as_ref()
@@ -3999,7 +4001,7 @@ impl JobRuntime {
         job.result = Some(ResultData {
             result_id,
             encoded_bytes: private_result.len() as u64,
-            bytes: Some(Arc::new(private_result)),
+            bytes: Some(private_result.into_shared()),
             object_sha256,
             results_frame: true,
             results_fetched: false,
@@ -4070,7 +4072,7 @@ impl JobRuntime {
         job.result_disposition = ResultDisposition::Available;
         job.result = Some(ResultData {
             result_id: format!("result-{}", job.id),
-            bytes: Some(Arc::new(Vec::new())),
+            bytes: Some(SharedResultBytes::Bytes(Arc::new(Vec::new()))),
             encoded_bytes: 0,
             object_sha256: Sha256::digest(b"").to_vec(),
             results_frame: false,
@@ -5480,6 +5482,7 @@ mod tests {
         stated_envelope: Mutex<Option<GenerationResultEnvelopeV1>>,
         /// What evidence Queries saw: refused metric lines and stages.
         evidence_events: Mutex<Vec<String>>,
+        owned_payload: Mutex<Option<AdapterPayload>>,
     }
 
     impl TestAdapter {
@@ -5494,6 +5497,7 @@ mod tests {
                 cleanup_delay_millis: AtomicUsize::new(0),
                 stated_envelope: Mutex::new(None),
                 evidence_events: Mutex::new(Vec::new()),
+                owned_payload: Mutex::new(None),
             })
         }
 
@@ -5585,7 +5589,7 @@ mod tests {
                 b"-cancel" => Err(AdapterFailure::canceled()),
                 _ => Ok(AdapterResult {
                     query_run: Some(test_query_run(&job, staged)),
-                    private_result: job.private_request,
+                    private_result: job.private_request.into(),
                     published_session_id: None,
                     generation_result: None,
                 }),
@@ -5745,8 +5749,14 @@ mod tests {
             } else {
                 None
             };
+            let private_result = self
+                .owned_payload
+                .lock()
+                .unwrap()
+                .take()
+                .unwrap_or_else(|| job.private_request.into());
             Ok(AdapterResult {
-                private_result: job.private_request,
+                private_result,
                 published_session_id,
                 query_run,
                 generation_result: None,
@@ -5762,8 +5772,14 @@ mod tests {
                     std::thread::sleep(Duration::from_millis(2));
                 }
             }
+            let private_result = self
+                .owned_payload
+                .lock()
+                .unwrap()
+                .take()
+                .unwrap_or_else(|| request.private_request.into());
             Ok(AdapterResult {
-                private_result: request.private_request,
+                private_result,
                 published_session_id: None,
                 query_run: None,
                 generation_result: None,
@@ -8645,6 +8661,118 @@ mod tests {
         wait_for_state(&runtime, &other, JobState::Succeeded).await;
     }
 
+    struct OriginalResultOwner {
+        bytes: Vec<u8>,
+        drops: Arc<AtomicUsize>,
+    }
+    impl AsRef<[u8]> for OriginalResultOwner {
+        fn as_ref(&self) -> &[u8] {
+            &self.bytes
+        }
+    }
+    impl Drop for OriginalResultOwner {
+        fn drop(&mut self) {
+            self.drops.fetch_add(1, Ordering::AcqRel);
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn owned_result_survives_preparation_retention_discard_and_last_actual_transfer_alias() {
+        let adapter = TestAdapter::new();
+        let drops = Arc::new(AtomicUsize::new(0));
+        let original = Arc::new(OriginalResultOwner {
+            bytes: b"original funded result".to_vec(),
+            drops: drops.clone(),
+        });
+        let ptr = original.bytes.as_ptr();
+        let weak = Arc::downgrade(&original);
+        *adapter.owned_payload.lock().unwrap() = Some(AdapterPayload::from_shared_owner(original));
+        let (runtime, shutdown, catalog) = runtime(JobRuntimePolicy::default(), adapter);
+        let id = submit(
+            &runtime,
+            request(
+                &catalog,
+                1,
+                "lifecycle.open",
+                owner(OwnerKind::Open, "window-1", "owned-open"),
+                None,
+                b"request",
+            ),
+        )
+        .unwrap();
+        wait_for_state(&runtime, &id, JobState::Succeeded).await;
+        let reference = snapshot(&runtime, &id).result.unwrap();
+        assert_eq!(
+            reference.object_sha256,
+            Sha256::digest(b"original funded result").to_vec()
+        );
+        let first = runtime.result_reference(&reference).unwrap();
+        let second = runtime.result_reference(&reference).unwrap();
+        assert_eq!(first.as_slice().as_ptr(), ptr);
+        assert_eq!(second.as_slice().as_ptr(), ptr);
+        runtime.discard_result(reference.clone()).unwrap();
+        assert!(weak.upgrade().is_some());
+        runtime.finish_result_transfer(
+            &id,
+            reference.result_id.as_deref().unwrap(),
+            ResultObject::Results,
+            false,
+        );
+        drop(first);
+        assert_eq!(drops.load(Ordering::Acquire), 0);
+        runtime.finish_result_transfer(
+            &id,
+            reference.result_id.as_deref().unwrap(),
+            ResultObject::Results,
+            false,
+        );
+        assert_eq!(runtime.lock().unwrap().result_reserved_bytes, 0);
+        assert!(
+            weak.upgrade().is_some(),
+            "the last transfer value still owns its original payment"
+        );
+        assert_eq!(second.as_slice(), b"original funded result");
+        drop(second);
+        assert!(weak.upgrade().is_none());
+        assert_eq!(drops.load(Ordering::Acquire), 1);
+        assert!(!shutdown.is_cancelled());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn retained_projection_returns_the_original_owner_without_vec_extraction() {
+        let adapter = TestAdapter::new();
+        let (runtime, shutdown, catalog) = runtime(JobRuntimePolicy::default(), adapter.clone());
+        let session_id = open_session(&runtime, &catalog, 1, "window-1").await;
+        let drops = Arc::new(AtomicUsize::new(0));
+        let original = Arc::new(OriginalResultOwner {
+            bytes: b"original projection".to_vec(),
+            drops: drops.clone(),
+        });
+        let ptr = original.bytes.as_ptr();
+        let weak = Arc::downgrade(&original);
+        *adapter.owned_payload.lock().unwrap() = Some(AdapterPayload::from_shared_owner(original));
+        let result = runtime
+            .project_retained(ProjectRetainedRequest {
+                context: None,
+                session: Some(SessionReference {
+                    session_id: Some(session_id),
+                }),
+                operation_key: Some("lifecycle.project".into()),
+                inline_private_json: b"{}".to_vec(),
+                staged_input: None,
+                transfer_id: Some("owned-projection".into()),
+            })
+            .unwrap();
+        assert_eq!(runtime.lock().unwrap().retained_projection_active, 0);
+        assert_eq!(result.as_slice().as_ptr(), ptr);
+        assert!(weak.upgrade().is_some());
+        assert_eq!(drops.load(Ordering::Acquire), 0);
+        drop(result);
+        assert!(weak.upgrade().is_none());
+        assert_eq!(drops.load(Ordering::Acquire), 1);
+        assert!(!shutdown.is_cancelled());
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn result_fetch_is_repeatable_and_receipt_is_idempotent() {
         let adapter = TestAdapter::new();
@@ -10157,7 +10285,7 @@ mod tests {
         runtime: &JobRuntime,
         reference: &ResultReference,
         object: ResultObject,
-    ) -> Result<Arc<Vec<u8>>, Status> {
+    ) -> Result<SharedResultBytes, Status> {
         let bytes = runtime.result_object(reference, object)?;
         runtime.finish_result_transfer(
             reference
@@ -10215,11 +10343,11 @@ mod tests {
             .flat_map(|ordinal| {
                 transfer(runtime, reference, ResultObject::EvidenceChunk(ordinal))
                     .unwrap()
-                    .as_ref()
-                    .clone()
+                    .as_slice()
+                    .to_vec()
             })
             .collect();
-        (results.as_ref().clone(), segment)
+        (results.as_slice().to_vec(), segment)
     }
 
     /// A successful Query's result is its Results object and its evidence
@@ -10747,7 +10875,7 @@ mod tests {
         );
         assert_eq!(staged_evidence_usage(&runtime), (kept + plan, Some(MIB)));
         let results = transfer(&runtime, &absent, ResultObject::Results).unwrap();
-        assert_eq!(results.as_ref().as_slice(), b"evidence");
+        assert_eq!(results.as_slice(), b"evidence");
         assert_eq!(
             refusal(&runtime, &absent, ResultObject::EvidenceChunk(0)).1,
             "result has no evidence segment"
@@ -11130,7 +11258,7 @@ mod tests {
                 let private_result = vec![b' '; bytes];
                 *self.returned.lock().unwrap() = Some(Instant::now());
                 Ok(AdapterResult {
-                    private_result,
+                    private_result: private_result.into(),
                     published_session_id: Some(format!("session-{}", job.job_id)),
                     query_run: None,
                     generation_result: None,

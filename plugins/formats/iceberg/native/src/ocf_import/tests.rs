@@ -1089,3 +1089,10 @@ mod scan_return_future_tests;
 
 #[path = "../row_runtime/query_execution_tests.rs"]
 mod ordinary_query_finalization_tests;
+
+// Crate-local tests may reuse this same allocation-free TLS observer. No new
+// allocator, production API or accounting policy is introduced.
+pub(super) fn observe_requested<T>(action: impl FnOnce() -> T) -> (T, usize, usize) {
+    let (result, requests) = observed(action);
+    (result, requests.requested, requests.count)
+}

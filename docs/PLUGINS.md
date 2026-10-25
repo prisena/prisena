@@ -575,6 +575,19 @@ it (`page-introspect` is `page_introspect`), whose signature its class decides:
 | `engineExecution` | `fn <name>(&self, session_id: &str, request: QueryTableRequest<'_>) -> Result<QueryTable, AdapterFailure>` | Bind one retained Session as a DataFusion table for one Query Job (below) |
 | `control` | none | `recognize` is the Host's |
 
+`AdapterResult.private_result` is an immutable `AdapterPayload`. Existing Vec
+producers move their bytes with `.into()`. A producer that must retain an
+original payment or another owner supplies its already paid `Arc<T>` through
+`AdapterPayload::from_shared_owner`, where `T: AsRef<[u8]> + Send + Sync`.
+The producer pays for constructing that Arc before allocation; the carrier's
+unsizing, result retention and transfer aliases allocate no new owner control.
+No owned variant exposes a naked Vec. Digesting and result/projection framing
+borrow the exact bytes while retaining the same original owner. Existing bounded
+wire-chunk copies keep the transport's current ownership and bounds; they are
+separate copies, with no alias into the source payload. This carrier grants no
+source authority, funding, working-to-retained transfer, Open seal or projection
+account. Those remain the producing operation's separate obligations.
+
 `PluginSessions` adds the methods every plugin implements beside its Functions:
 
 | Method | Contract |

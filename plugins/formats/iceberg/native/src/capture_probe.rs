@@ -347,7 +347,7 @@ impl IcebergFunctions for CaptureAdapter {
         // This probe intentionally returns no Document payload. Host tests
         // inspect the actual retained Rust facts; ordinary UI uses its factory.
         Ok(AdapterResult {
-            private_result: Vec::new(),
+            private_result: Vec::new().into(),
             published_session_id: Some(job.job_id),
             query_run: None,
             generation_result: None,

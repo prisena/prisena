@@ -759,3 +759,8 @@ fn current_failure<E, P, O>(
         wrapper,
     )
 }
+
+#[cfg(test)]
+pub(crate) fn observe_test_requests<T>(action: impl FnOnce() -> T) -> (T, usize, usize) {
+    tests::observe_requested(action)
+}

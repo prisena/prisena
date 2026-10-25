@@ -146,6 +146,98 @@ impl<P> Encoded<P> {
         &self.bytes
     }
 }
+/// Allocation-free quote for the original shared response owner. The two
+/// counters/header/padding match this toolchain's ArcInner<T> allocation, using
+/// the same checked Layout construction as the native capture controls.
+fn response_owner_layout<P, H>() -> Result<Layout, Refusal> {
+    Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
+        .extend(Layout::new::<ResponseOwner<P, H>>())
+        .map(|(layout, _)| layout.pad_to_align())
+        .map_err(|_| Refusal::Arithmetic)
+}
+/// Bytes drop before the original encoding and shared-control payments refund.
+struct ResponseOwner<P, H> {
+    encoded: Encoded<P>,
+    _handoff: H,
+}
+impl<P, H> AsRef<[u8]> for ResponseOwner<P, H> {
+    fn as_ref(&self) -> &[u8] {
+        self.encoded.bytes()
+    }
+}
+/// A refused handoff still owns the original encoded bytes and their payment.
+pub struct HandoffFailure<P, E> {
+    cause: ProjectionFailure<E>,
+    encoded: Encoded<P>,
+}
+impl<P, E> HandoffFailure<P, E> {
+    pub fn cause(&self) -> &ProjectionFailure<E> {
+        &self.cause
+    }
+    pub fn bytes(&self) -> &[u8] {
+        self.encoded.bytes()
+    }
+}
+impl<P, E: fmt::Debug> fmt::Debug for HandoffFailure<P, E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("IcebergDocumentHandoffFailure")
+            .field("cause", &self.cause)
+            .finish_non_exhaustive()
+    }
+}
+impl<P> Encoded<P> {
+    /// Pure quote for the one new shared owner allocation. This is additional
+    /// to the original model/encoding quote and must use a live current control.
+    pub fn response_owner_bytes<H>() -> Result<usize, Refusal> {
+        response_owner_layout::<P, H>().map(|layout| layout.size())
+    }
+
+    /// Move the exact encoded allocation into AdapterResult's immutable carrier.
+    /// Its same original encoding permit survives digesting, result retention
+    /// and every transfer alias. Reserve the actual shared-control Layout before
+    /// Arc::new; type erasure and runtime handoffs create no further owner heap.
+    ///
+    /// This does not transfer working credit to a retained account or seal an
+    /// Open. The producer must separately arrange its legitimate receiver and
+    /// publication funding; a historical sealed Open control cannot fund this.
+    pub fn into_payload<C>(
+        self,
+        control: &mut C,
+    ) -> Result<prisena_format_worker_runtime::AdapterPayload, HandoffFailure<P, C::Error>>
+    where
+        C: CompleteControl,
+        P: Send + Sync + 'static,
+        C::Permit: Send + Sync + 'static,
+    {
+        let reserve = (|| {
+            let bytes =
+                Self::response_owner_bytes::<C::Permit>().map_err(ProjectionFailure::Refused)?;
+            let bytes = u64::try_from(bytes)
+                .map_err(|_| ProjectionFailure::Refused(Refusal::Arithmetic))?;
+            control.checkpoint().map_err(ProjectionFailure::Current)?;
+            let payment = control
+                .reserve_working(bytes)
+                .map_err(ProjectionFailure::Current)?;
+            control.checkpoint().map_err(ProjectionFailure::Current)?;
+            Ok(payment)
+        })();
+        match reserve {
+            Ok(payment) => Ok(
+                prisena_format_worker_runtime::AdapterPayload::from_shared_owner(
+                    std::sync::Arc::new(ResponseOwner {
+                        encoded: self,
+                        _handoff: payment,
+                    }),
+                ),
+            ),
+            Err(cause) => Err(HandoffFailure {
+                encoded: self,
+                cause,
+            }),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum EncodingCause {
     Allocation,
@@ -1588,3 +1680,6 @@ pub fn page<C: CompleteControl>(
 }
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod handoff_tests;

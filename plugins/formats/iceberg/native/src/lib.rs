@@ -220,7 +220,7 @@ fn leaf_failure(error: IcebergError<AdapterFailure>) -> AdapterFailure {
 }
 fn result(private_result: Vec<u8>) -> AdapterResult {
     AdapterResult {
-        private_result,
+        private_result: private_result.into(),
         published_session_id: None,
         query_run: None,
         generation_result: None,
@@ -423,7 +423,7 @@ impl IcebergFunctions for IcebergAdapter {
                 Some(self.sessions.get(&id, "iceberg-probe")?);
         }
         Ok(AdapterResult {
-            private_result,
+            private_result: private_result.into(),
             published_session_id: Some(id),
             query_run: None,
             generation_result: None,

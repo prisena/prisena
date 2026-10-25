@@ -466,7 +466,7 @@ pub(crate) fn execute_query_job(
     }
     context.report_progress("complete", 2, Some(2));
     Ok(AdapterResult {
-        private_result: frame.bytes,
+        private_result: frame.bytes.into(),
         published_session_id: None,
         query_run: Some(query_run),
         generation_result: None,

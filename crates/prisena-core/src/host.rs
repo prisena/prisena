@@ -5628,7 +5628,8 @@ mod tests {
                         "revision": format!("revision-{}", job.job_id),
                         "overview": "complete",
                     }))
-                    .unwrap(),
+                    .unwrap()
+                    .into(),
                     published_session_id: Some(session_id),
                     query_run: None,
                     generation_result: None,
@@ -5673,7 +5674,7 @@ mod tests {
                 None
             };
             Ok(AdapterResult {
-                private_result: br#"{"result":"complete"}"#.to_vec(),
+                private_result: br#"{"result":"complete"}"#.to_vec().into(),
                 published_session_id: None,
                 query_run,
                 generation_result: None,
@@ -5697,7 +5698,8 @@ mod tests {
                     "kind": "structure",
                     "items": ["retained"],
                 }))
-                .unwrap(),
+                .unwrap()
+                .into(),
                 published_session_id: None,
                 query_run: None,
                 generation_result: None,
@@ -5761,7 +5763,7 @@ mod tests {
         })?;
         match outcome {
             "succeed" => Ok(AdapterResult {
-                private_result: br#"{"result":"complete"}"#.to_vec(),
+                private_result: br#"{"result":"complete"}"#.to_vec().into(),
                 published_session_id: None,
                 query_run: Some(run),
                 generation_result: None,
