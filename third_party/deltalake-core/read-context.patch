@@ -16,7 +16,7 @@
  impl From<DeltaTableError> for DataFusionError {
 --- a/src/delta_datafusion/native_layout.rs
 +++ b/src/delta_datafusion/native_layout.rs
-@@ -0,0 +1,1504 @@
+@@ -0,0 +1,1520 @@
 +//! Pure requested-Layout components for the closed native reconciled profile.
 +//! No pool, constructor, registry, I/O or user-derived global cache lives here.
 +//! Component arithmetic does not itself grant source/provider/row authority.
@@ -679,6 +679,7 @@
 +/// source/producer controls, first errors and the caller's full P/W bill.
 +#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 +pub struct NativeMetadataKernelParts {
++    /// The twelve source-owned kernel families, in the legacy documented order.
 +    pub kernel: [usize; 12],
 +    /// StateInfo independently calls StructField::make_physical for each
 +    /// ordinary flat field. Each fresh MakePhysical pushes one &str path into
@@ -687,6 +688,7 @@
 +    pub physical_field_paths: usize,
 +}
 +impl ReconciledInputLayout {
++    /// Native Scalar/Expression16 kernel metadata parts; not a complete P/W bill.
 +    pub fn native_metadata_kernel_components(self) -> R<NativeMetadataKernelParts> {
 +        let c = foreign::native_components(&self)?;
 +        Ok(NativeMetadataKernelParts {
@@ -717,6 +719,20 @@
 +    pub fn datafusion_components(self) -> R<[usize; 6]> {
 +        self.validate()?;
 +        let c = datafusion_layout::components(&self, &core_controls()?)?;
++        Ok([
++            c.scan_controls,
++            c.scan_dynamic,
++            c.execution_controls,
++            c.execution_dynamic,
++            c.metric_set,
++            c.metric_record,
++        ])
++    }
++    /// Native DF ScalarValue/EquivalenceClass-align16 projection components.
++    /// This narrow one-Add recipe grants no complete caller or row authority.
++    pub fn native_metadata_datafusion_components(self) -> R<[usize; 6]> {
++        self.validate()?;
++        let c = datafusion_layout::native_components(&self, &core_controls()?)?;
 +        Ok([
 +            c.scan_controls,
 +            c.scan_dynamic,
@@ -1523,7 +1539,7 @@
 +}
 --- a/src/delta_datafusion/native_layout_datafusion.rs
 +++ b/src/delta_datafusion/native_layout_datafusion.rs
-@@ -0,0 +1,403 @@
+@@ -0,0 +1,479 @@
 +//! Requested-Layout components of the fixed DF55.1 file/column route.
 +//! This retains official work-stealing/morsel logic. Only unnameable foreign
 +//! controls use complete source-field/variant uppers; public types use Layout.
@@ -1635,11 +1651,10 @@
 +// enters: DeltaScanExec constructs empty EquivalenceProperties. Consequently
 +// projected_orderings/dependency-map remain empty, constants are absent and
 +// each target belongs to one disjoint class (no bridge allocation expansion).
-+fn projection(fields: usize, names: usize) -> R<usize> {
++fn projection(fields: usize, names: usize, classes: usize) -> R<usize> {
 +    type E = Arc<dyn PhysicalExpr>;
 +    let mapping = index_map::<E, ProjectionTargets>(fields)?;
 +    let targets = mul(fields, vec_peak::<(E, usize)>(0, fields)?)?;
-+    let classes = index_map::<E, EquivalenceClass>(fields)?;
 +    let class_sets = mul(fields, index_map::<E, ()>(fields)?)?;
 +    sum([
 +        arc_bytes::<ProjectionExec>()?,
@@ -1665,6 +1680,83 @@
 +    core: &super::CoreControls,
 +) -> R<Components> {
 +    input.validate()?;
++    components_with_classes(
++        input,
++        core,
++        index_map::<Arc<dyn PhysicalExpr>, EquivalenceClass>(input.fields)?,
++    )
++}
++
++pub(super) fn native_components(
++    input: &ReconciledInputLayout,
++    core: &super::CoreControls,
++) -> R<Components> {
++    input.validate()?;
++    if !cfg!(all(
++        target_os = "macos",
++        target_arch = "aarch64",
++        target_pointer_width = "64"
++    )) || std::mem::align_of::<datafusion::scalar::ScalarValue>() != 16
++        || std::mem::align_of::<EquivalenceClass>() != 16
++        || input.active_adds != 1
++        || input.recipe_members != 1
++    {
++        return Err(super::NativeLayoutError::Platform);
++    }
++    components_with_classes(input, core, native_equivalence_map(input.fields)?)
++}
++
++fn native_equivalence_map(count: usize) -> R<usize> {
++    // IndexMap2.14 IndexMapCore owns HashTable<usize> plus Vec<Bucket<K,V>>.
++    // Bucket has precisely hash:usize, key:E, value:EquivalenceClass. The
++    // latter contains Option<AcrossPartitions::Uniform(Option<ScalarValue>)>,
++    // so Decimal128 keeps alignment16 even when constants are actually None.
++    // Pay the complete field-permutation upper and real alignment, separately
++    // from the older helper's unchanged alignment<=8 source profile.
++    let bucket = foreign_fields([
++        Layout::new::<usize>(),
++        Layout::new::<Arc<dyn PhysicalExpr>>(),
++        Layout::new::<EquivalenceClass>(),
++    ])?;
++    if count == 0 {
++        return Ok(0);
++    }
++    let buckets = if count < 4 {
++        4
++    } else if count < 8 {
++        8
++    } else if count < 15 {
++        16
++    } else {
++        count
++            .checked_mul(8)
++            .and_then(|n| n.checked_div(7))
++            .and_then(usize::checked_next_power_of_two)
++            .ok_or(super::NativeLayoutError::Arithmetic)?
++    };
++    let usable = if buckets < 8 {
++        buckets - 1
++    } else {
++        buckets / 8 * 7
++    };
++    let entries = mul(count.max(usable), bucket.size())?;
++    // As in the existing IndexMap source family, old/new table and entry
++    // storage may overlap on growth. There is no borrowed unrelated margin.
++    mul(
++        2,
++        add(
++            super::hash_bytes(count, size_of::<usize>(), std::mem::align_of::<usize>())?,
++            entries,
++        )?,
++    )
++}
++
++fn components_with_classes(
++    input: &ReconciledInputLayout,
++    core: &super::CoreControls,
++    classes: usize,
++) -> R<Components> {
++    input.validate()?;
 +    let a = input.active_adds;
 +    let f = input.fields;
 +    let width = add(f, 1)?;
@@ -1684,7 +1776,7 @@
 +        mul(3, arc_bytes::<PlanProperties>()?)?,
 +        arc_bytes::<OnceLock<Option<Arc<dyn Any + Send + Sync>>>>()?,
 +        mul(a, arc_bytes::<Statistics>()?)?,
-+        projection(f, input.field_name_bytes)?,
++        projection(f, input.field_name_bytes, classes)?,
 +    ])?;
 +    let replay_map = growing_hash::<(
 +        url::Url,

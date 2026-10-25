@@ -191,7 +191,7 @@ impl HeldFixtureOpen {
                 .arrow_components()
                 .map_err(constructor_candidate_refusal)?,
             datafusion: input
-                .datafusion_components()
+                .native_metadata_datafusion_components()
                 .map_err(constructor_candidate_refusal)?,
         })
     }
