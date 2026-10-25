@@ -16,9 +16,9 @@ use prisena_plugin_sdk::session_admission::SessionAdmission;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-pub const OPERATION: &str = "delta.funded_input_probe.v1";
+pub const OPERATION: &str = "delta.funded-input-probe.v1";
 const FUNCTIONS: &[DeclaredFunction] = &[DeclaredFunction {
-    id: "delta.funded_input_probe",
+    id: "delta.funded-input-probe",
     class: OperationClassV1::LiveRead,
 }];
 // This test-only manifest is complete: retain_compiled and normal catalog
