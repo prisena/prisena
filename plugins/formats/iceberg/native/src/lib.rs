@@ -26,6 +26,8 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 use declaration::IcebergFunctions;
+#[cfg(feature = "test-support")]
+pub mod capture_probe;
 #[path = "declaration.generated.rs"]
 mod declaration;
 mod document;

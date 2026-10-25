@@ -39,6 +39,7 @@ impl RetainedManifestOccurrence {
 /// A caller cloning a bare official Arc must also retain that covered owner.
 struct SnapshotFacts {
     source: FrozenTableInput,
+    metadata_member: TableMemberId,
     inspection: IcebergInspection,
     table_metadata: TableMetadata,
     selection: CapturedSelection,
@@ -52,6 +53,12 @@ pub struct RetainedSnapshot {
 impl RetainedSnapshot {
     pub fn source(&self) -> &FrozenTableInput {
         &self.facts.source
+    }
+    pub fn captured_metadata(&self) -> Result<&[u8], AdapterFailure> {
+        self.facts
+            .source
+            .metadata_bytes(self.facts.metadata_member)
+            .map(AsRef::as_ref)
     }
     pub fn inspection(&self) -> &IcebergInspection {
         &self.facts.inspection
@@ -209,6 +216,11 @@ pub struct SnapshotPublicationFailure {
     inner: FailureKind,
 }
 impl SnapshotPublicationFailure {
+    /// Actual typed carrier Layout for submitted-Job q−1 refusal tests only.
+    #[cfg(feature = "test-support")]
+    pub fn carrier_working_bytes() -> u64 {
+        size_of::<BeforeSeal>() as u64
+    }
     fn cause(&self) -> &Cause {
         match &self.inner {
             FailureKind::Inline { cause, .. } => cause,
@@ -256,6 +268,24 @@ impl std::error::Error for SnapshotPublicationFailure {
         }
     }
 }
+/// Explicit caller-paid test observation points; no observer enters facts.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PublicationPoint {
+    BeforeFailureCarrier,
+    AfterRetainedPrepay,
+    AfterCoveredPrepare,
+    AfterWorkDrain,
+    AfterSeal,
+}
+pub type PublicationObserver =
+    dyn Fn(PublicationPoint, &CaptureRuntime) -> Result<(), AdapterFailure> + Send + Sync;
+fn observe(
+    observer: Option<&PublicationObserver>,
+    point: PublicationPoint,
+    runtime: &CaptureRuntime,
+) -> Result<(), Cause> {
+    observer.map_or(Ok(()), |f| f(point, runtime).map_err(Cause::Source))
+}
 impl CapturedSnapshot<CaptureReservation> {
     /// Transfers one actual capture through the SDK's original admission. The
     /// factory remains unchanged. This is neither row authority nor complete
@@ -268,7 +298,35 @@ impl CapturedSnapshot<CaptureReservation> {
         job: &AdapterJob,
         context: &JobExecutionContext,
     ) -> Result<(), SnapshotPublicationFailure> {
+        self.publish_inner(store, session_id, job, context, None)
+    }
+    /// Caller-owned submitted-Job observation. AfterSeal may only observe or
+    /// cancel; it must not allocate an error or source-derived object. Ordinary
+    /// factories do not install this observer and facts retain no callback.
+    #[cfg(feature = "test-support")]
+    pub fn publish_observed(
+        self,
+        store: &SessionStore<CoveredSession<RetainedSnapshot>>,
+        session_id: &str,
+        job: &AdapterJob,
+        context: &JobExecutionContext,
+        observer: &PublicationObserver,
+    ) -> Result<(), SnapshotPublicationFailure> {
+        self.publish_inner(store, session_id, job, context, Some(observer))
+    }
+    fn publish_inner(
+        self,
+        store: &SessionStore<CoveredSession<RetainedSnapshot>>,
+        session_id: &str,
+        job: &AdapterJob,
+        context: &JobExecutionContext,
+        observer: Option<&PublicationObserver>,
+    ) -> Result<(), SnapshotPublicationFailure> {
         let runtime = self._runtime.clone();
+        if let Err(cause) = observe(observer, PublicationPoint::BeforeFailureCarrier, &runtime) {
+            drop(self);
+            return Err(SnapshotPublicationFailure::inline(cause, runtime));
+        }
         let wrapper = match runtime
             .reserve(ResourceDelta::default().working_bytes(size_of::<BeforeSeal>() as u64))
         {
@@ -292,7 +350,9 @@ impl CapturedSnapshot<CaptureReservation> {
             retained: None,
             _runtime: runtime.clone(),
         });
-        let run = prepare(&mut state, store, session_id, job, context, &runtime);
+        let run = prepare(
+            &mut state, store, session_id, job, context, &runtime, observer,
+        );
         let publication = match run {
             Ok(v) => v,
             Err(cause) => {
@@ -319,6 +379,7 @@ impl CapturedSnapshot<CaptureReservation> {
                 )
                 .map_err(Cause::Source)?;
             runtime.seal(measured).map_err(Cause::Runtime)?;
+            observe(observer, PublicationPoint::AfterSeal, &runtime)?;
             runtime.check_live().map_err(Cause::Runtime)?;
             context.admit_read_completion().map_err(Cause::Source)
         })();
@@ -342,6 +403,7 @@ fn prepare(
     job: &AdapterJob,
     context: &JobExecutionContext,
     runtime: &CaptureRuntime,
+    observer: Option<&PublicationObserver>,
 ) -> Result<CoveredSessionPublication<RetainedSnapshot>, Cause> {
     let window = job
         .owner
@@ -389,6 +451,8 @@ fn prepare(
             .reserve(ResourceDelta::default().retained_bytes(extra))
             .map_err(Cause::Runtime)?,
     };
+    observe(observer, PublicationPoint::AfterRetainedPrepay, runtime)?;
+    runtime.check_live().map_err(Cause::Runtime)?;
     let mut owners = Vec::new();
     let mut occurrences = Vec::new();
     if owners.try_reserve_exact(n).is_err()
@@ -400,6 +464,7 @@ fn prepare(
     }
     let CapturedSnapshot {
         source,
+        metadata_member,
         inspection,
         table_metadata,
         selection,
@@ -433,6 +498,7 @@ fn prepare(
     state.session = Some(RetainedSnapshot {
         facts: Box::new(SnapshotFacts {
             source,
+            metadata_member,
             inspection,
             table_metadata,
             selection,
@@ -483,6 +549,7 @@ fn prepare(
             )
             .map_err(Cause::Admission)?,
     );
+    observe(observer, PublicationPoint::AfterCoveredPrepare, runtime)?;
     let publication = state
         .publication
         .as_ref()
@@ -504,6 +571,7 @@ fn prepare(
     // Keep every old permit through the actual SDK preparation, independent
     // audit and final source fence. Final retained credit is already committed.
     drop(state.working.take());
+    observe(observer, PublicationPoint::AfterWorkDrain, runtime)?;
     state
         .publication
         .take()

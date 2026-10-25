@@ -652,3 +652,6 @@ fn iceberg_spawned_worker_preserves_literal_del_and_c1_bytes_across_raw_windows(
     assert_eq!(recovered, bytes);
     release_spawned_session(&hosted, &session);
 }
+
+#[path = "iceberg_capture_tests.rs"]
+mod complete_capture;

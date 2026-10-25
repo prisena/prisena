@@ -1,0 +1,367 @@
+//! Explicit submitted-Job tests of complete source capture and publication.
+//! The normal generated factory never constructs this adapter. It returns no
+//! fabricated Document/row evidence and adds no product source capability.
+use std::alloc::Layout;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use apache_avro::Codec;
+use apache_avro::types::Value;
+use iceberg::spec::{FormatVersion, Manifest, ManifestEntry};
+use prisena_capture::{
+    CaptureCheckpoint, CaptureLimits, CapturePhase, CaptureReservation, CaptureRuntime,
+    ResourceDelta,
+};
+use prisena_format_plugin_contract::grpc_wire::OwnerReference;
+use prisena_format_worker_runtime::{
+    AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, RetainedProjectionRequest,
+};
+use prisena_ocf::complete::{CompleteCheck, CompleteCodec};
+use prisena_plugin_sdk::adapter::DefaultFormatAdapter;
+use prisena_plugin_sdk::local_table::TableInputLimits;
+use prisena_plugin_sdk::plugin::PluginSessions;
+use prisena_plugin_sdk::session_admission::SessionAdmission;
+use prisena_plugin_sdk::session_store::{CoveredSession, SessionStore};
+
+use crate::declaration::{IcebergFunctions, IcebergPlugin};
+use crate::ocf_import::fixtures;
+use crate::snapshot_capture::{
+    CaptureRequest, PublicationObserver, RetainedSnapshot, SnapshotCaptureFailure,
+    SnapshotPublicationFailure, capture_table_snapshot,
+};
+use crate::source_control::{OriginalCaptureControl, SourceControlFailure};
+
+const MIB: u64 = 1024 * 1024;
+/// Caller constructs/owns this storage before submitting a Job. It creates no
+/// source or Job authority; callbacks never enter a retained Session.
+pub struct CaptureProbe {
+    observer: Option<Arc<PublicationObserver>>,
+    runtime: Mutex<
+        Option<(
+            CaptureRuntime,
+            prisena_format_worker_runtime::AdapterReadPolicy,
+        )>,
+    >,
+    held: Mutex<Option<Arc<CoveredSession<RetainedSnapshot>>>>,
+    failure: Mutex<Option<HeldFailure>>,
+    after_release: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+}
+/// Actual original typed failure plus any callback owner that it may retain.
+/// Dropping it, rather than formatting/converting it, resolves original work.
+pub struct HeldFailure {
+    _capture: Option<SnapshotCaptureFailure<SourceControlFailure, CaptureReservation>>,
+    _publication: Option<SnapshotPublicationFailure>,
+    _alive: Option<CompleteCheck<SourceControlFailure>>,
+    _alive_payment: Option<CaptureReservation>,
+}
+impl CaptureProbe {
+    pub fn new(observer: Option<Arc<PublicationObserver>>) -> Self {
+        let out = Self {
+            observer,
+            runtime: Mutex::new(None),
+            held: Mutex::new(None),
+            failure: Mutex::new(None),
+            after_release: Mutex::new(None),
+        };
+        // Trusted caller setup warms only these fixed observer mutexes, not
+        // input constructors or a source/Schema. No first input pays them.
+        drop(out.runtime.lock().unwrap());
+        drop(out.held.lock().unwrap());
+        drop(out.failure.lock().unwrap());
+        drop(out.after_release.lock().unwrap());
+        out
+    }
+    pub fn runtime(&self) -> Option<CaptureRuntime> {
+        self.runtime.lock().unwrap().as_ref().map(|v| v.0.clone())
+    }
+    pub fn policy(&self) -> Option<prisena_format_worker_runtime::AdapterReadPolicy> {
+        self.runtime.lock().unwrap().as_ref().map(|v| v.1)
+    }
+    pub fn take_failure(&self) -> Option<HeldFailure> {
+        self.failure.lock().unwrap().take()
+    }
+    pub fn take_lease(&self) -> Option<CaptureLease> {
+        self.held
+            .lock()
+            .unwrap()
+            .take()
+            .map(|session| CaptureLease { session })
+    }
+    pub fn after_next_release(&self, action: impl FnOnce() + Send + 'static) {
+        *self.after_release.lock().unwrap() = Some(Box::new(action));
+    }
+    fn failed(&self, failure: HeldFailure) {
+        let previous = self.failure.lock().unwrap().replace(failure);
+        drop(previous);
+    }
+}
+impl Default for CaptureProbe {
+    fn default() -> Self {
+        Self::new(None)
+    }
+}
+pub struct CaptureLease {
+    session: Arc<CoveredSession<RetainedSnapshot>>,
+}
+impl CaptureLease {
+    pub fn snapshot(&self) -> &RetainedSnapshot {
+        &self.session
+    }
+    pub fn strong_count(&self) -> usize {
+        Arc::strong_count(&self.session)
+    }
+    pub fn entry(&self, occurrence: usize, entry: usize) -> Option<EntryLease> {
+        let value = self
+            .session
+            .occurrences()
+            .get(occurrence)?
+            .manifest()
+            .entries()
+            .get(entry)?
+            .clone();
+        Some(EntryLease {
+            entry: value,
+            _session: self.session.clone(),
+        })
+    }
+}
+/// A stock official entry alias and its SAME actual covered Session owner.
+/// The entry drops before the last field can return the original admission.
+pub struct EntryLease {
+    entry: Arc<ManifestEntry>,
+    _session: Arc<CoveredSession<RetainedSnapshot>>,
+}
+impl EntryLease {
+    pub fn entry(&self) -> &ManifestEntry {
+        &self.entry
+    }
+}
+struct CaptureAdapter {
+    sessions: SessionStore<CoveredSession<RetainedSnapshot>>,
+    probe: Arc<CaptureProbe>,
+}
+pub fn create(
+    admission: Arc<SessionAdmission>,
+    probe: Arc<CaptureProbe>,
+) -> Arc<dyn DefaultFormatAdapter> {
+    Arc::new(IcebergPlugin(CaptureAdapter {
+        sessions: SessionStore::new(admission),
+        probe,
+    }))
+}
+impl PluginSessions for CaptureAdapter {
+    fn release_session(&self, id: &str) {
+        self.sessions.release_session(id);
+        let action = self.probe.after_release.lock().unwrap().take();
+        if let Some(action) = action {
+            action();
+        }
+    }
+    fn release_owner(&self, owner: &OwnerReference) {
+        self.sessions.release_owner(owner);
+    }
+}
+fn refused() -> AdapterFailure {
+    AdapterFailure::new("icebergCaptureProbeRefused", "probe")
+}
+impl IcebergFunctions for CaptureAdapter {
+    fn open(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        // Independent framework error is prepared before capture/seal; no
+        // source-derived Error formatting/allocation is used after seal.
+        let refused_outcome = refused();
+        let retained = (16 * MIB)
+            .min(
+                job.read_policy
+                    .session_retained_mib
+                    .checked_mul(MIB)
+                    .ok_or_else(refused)?,
+            )
+            .min(self.sessions.retained_headroom(job.read_policy)?);
+        let runtime = CaptureRuntime::new(
+            "iceberg-complete-capture-probe",
+            CaptureLimits {
+                retained_bytes: retained,
+                accounted_high_water_bytes: retained + 32 * MIB,
+                metadata_source_read_bytes: 8 * MIB,
+                witnessed_subjects: 130,
+                provider_paths: 130,
+                opaque_handles: 131,
+                deadline_millis: job
+                    .read_policy
+                    .open_deadline_seconds
+                    .checked_mul(1000)
+                    .ok_or_else(refused)?,
+                max_blocking_tasks: 1,
+                max_open_subjects: 1,
+            },
+        )
+        .map_err(|_| refused())?;
+        runtime
+            .checkpoint(CaptureCheckpoint {
+                phase: CapturePhase::BindingRevision,
+                completed_units: 0,
+                total_units: None,
+            })
+            .map_err(|_| refused())?;
+        *self.probe.runtime.lock().unwrap() = Some((runtime.clone(), job.read_policy));
+        let alive = {
+            let runtime = runtime.clone();
+            let current = context.clone();
+            move || {
+                runtime
+                    .check_live()
+                    .map_err(SourceControlFailure::Runtime)?;
+                current
+                    .authorize_read_attempt()
+                    .map_err(SourceControlFailure::Current)
+            }
+        };
+        // Actual closure Layout + ArcInner header/padding, before Arc creation.
+        let layout = Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
+            .extend(Layout::for_value(&alive))
+            .map_err(|_| refused())?
+            .0
+            .pad_to_align();
+        let alive_payment = runtime
+            .reserve(ResourceDelta::default().working_bytes(layout.size() as u64))
+            .map_err(|_| refused())?;
+        let alive: CompleteCheck<SourceControlFailure> = Arc::new(alive);
+        let mut control = OriginalCaptureControl::new(runtime.clone(), context.clone());
+        let captured = match capture_table_snapshot(
+            CaptureRequest {
+                job: &job,
+                context: context.clone(),
+                input_limits: TableInputLimits {
+                    max_members: 130,
+                    max_descriptors: 133,
+                    max_listings: 1,
+                    ..TableInputLimits::default()
+                },
+                snapshot: prisena_iceberg::snapshot_recipe::SnapshotChoice::Current,
+                codec: CompleteCodec::Null,
+            },
+            &mut control,
+            alive.clone(),
+        ) {
+            Ok(v) => v,
+            Err(error) => {
+                self.probe.failed(HeldFailure {
+                    _capture: Some(error),
+                    _publication: None,
+                    _alive: Some(alive),
+                    _alive_payment: Some(alive_payment),
+                });
+                return Err(refused_outcome);
+            }
+        };
+        drop(alive);
+        drop(alive_payment);
+        drop(control);
+        let publication = match self.probe.observer.as_deref() {
+            Some(observer) => {
+                captured.publish_observed(&self.sessions, &job.job_id, &job, &context, observer)
+            }
+            None => captured.publish(&self.sessions, &job.job_id, &job, &context),
+        };
+        if let Err(error) = publication {
+            self.probe.failed(HeldFailure {
+                _capture: None,
+                _publication: Some(error),
+                _alive: None,
+                _alive_payment: None,
+            });
+            return Err(refused_outcome);
+        }
+        let lease = self.sessions.get(&job.job_id, "capture-probe")?;
+        let previous = self.probe.held.lock().unwrap().replace(lease);
+        drop(previous);
+        // This probe intentionally returns no Document payload. Host tests
+        // inspect the actual retained Rust facts; ordinary UI uses its factory.
+        Ok(AdapterResult {
+            private_result: Vec::new(),
+            published_session_id: Some(job.job_id),
+            query_run: None,
+            generation_result: None,
+        })
+    }
+    fn history(&self, _: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure> {
+        Err(refused())
+    }
+    fn metadata(&self, _: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure> {
+        Err(refused())
+    }
+    fn raw(&self, _: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure> {
+        Err(refused())
+    }
+    fn schema(&self, _: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure> {
+        Err(refused())
+    }
+    fn snapshots(&self, _: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure> {
+        Err(refused())
+    }
+}
+/// Only a trusted fixture producer: fresh caller-owned temporary root, original
+/// Apache Writer, two parent occurrences of one actual physical Manifest. No
+/// data/delete file is created or opened; their paths remain declarations.
+pub fn write_fixture(root: &Path) -> std::io::Result<()> {
+    use std::io::Write;
+    fn write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)?
+            .write_all(bytes)
+    }
+    std::fs::create_dir_all(root.join("metadata"))?;
+    let (manifest, _) = fixtures::empty_partition_fixture(FormatVersion::V2, true, Codec::Null);
+    let actual = Manifest::parse_avro(&manifest.bytes).unwrap();
+    let metadata = actual.metadata();
+    let mut list = fixtures::list_fixture(FormatVersion::V2, true, Codec::Null);
+    for value in &mut list.values {
+        let Value::Record(fields) = value else {
+            unreachable!()
+        };
+        for (name, value) in fields {
+            match name.as_str() {
+                "manifest_path" => *value = Value::String("metadata/manifest.avro".into()),
+                "manifest_length" => *value = Value::Long(manifest.bytes.len() as i64),
+                "partitions" => *value = Value::Union(0, Box::new(Value::Null)),
+                _ => (),
+            }
+        }
+    }
+    let mut second = list.values[0].clone();
+    let Value::Record(fields) = &mut second else {
+        unreachable!()
+    };
+    for (name, value) in fields {
+        match name.as_str() {
+            "added_snapshot_id" => *value = Value::Long(98),
+            "sequence_number" => *value = Value::Long(6),
+            "min_sequence_number" => *value = Value::Long(4),
+            _ => (),
+        }
+    }
+    list.values.push(second);
+    let list = fixtures::body(
+        list.writer,
+        list.values,
+        &[
+            ("snapshot-id", b"99".to_vec()),
+            ("format-version", b"2".to_vec()),
+            ("sequence-number", b"7".to_vec()),
+        ],
+        Codec::Null,
+    );
+    let json = serde_json::json!({"format-version":2,"table-uuid":"8fb646c9-52cc-4a98-a567-4851e949c884","location":"local-declaration-only","last-sequence-number":7,"last-updated-ms":1735689600000i64,"last-column-id":2,"schemas":[serde_json::to_value(&metadata.schema).unwrap()],"current-schema-id":0,"partition-specs":[{"spec-id":0,"fields":[]}],"default-spec-id":0,"last-partition-id":999,"sort-orders":[{"order-id":0,"fields":[]}],"default-sort-order-id":0,"properties":{},"current-snapshot-id":99,"snapshots":[{"snapshot-id":99,"sequence-number":7,"timestamp-ms":1735689600000i64,"schema-id":0,"manifest-list":"metadata/list.avro","summary":{"operation":"append"}}],"refs":{"main":{"snapshot-id":99,"type":"branch"}},"snapshot-log":[],"metadata-log":[]});
+    write(&root.join("metadata/manifest.avro"), &manifest.bytes)?;
+    write(&root.join("metadata/list.avro"), &list.bytes)?;
+    write(
+        &root.join("metadata/selected.json"),
+        &serde_json::to_vec(&json)?,
+    )
+}

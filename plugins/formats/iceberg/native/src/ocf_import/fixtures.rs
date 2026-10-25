@@ -11,13 +11,13 @@ use iceberg::spec::{
 };
 use serde_json::{Value as JsonValue, json};
 
-pub(super) struct Fixture {
+pub(crate) struct Fixture {
     pub writer: ApacheSchema,
     pub values: Vec<Value>,
     pub bytes: Vec<u8>,
 }
 
-pub(super) fn body(
+pub(crate) fn body(
     writer: ApacheSchema,
     values: Vec<Value>,
     metadata: &[(&str, Vec<u8>)],
@@ -348,6 +348,7 @@ fn manifest_with_partition(
     (fixture, parent)
 }
 
+#[cfg(test)]
 pub(super) fn manifest_fixture(
     version: FormatVersion,
     null_first: bool,
@@ -356,7 +357,7 @@ pub(super) fn manifest_fixture(
     manifest_with_partition(version, null_first, codec, true)
 }
 
-pub(super) fn empty_partition_fixture(
+pub(crate) fn empty_partition_fixture(
     version: FormatVersion,
     null_first: bool,
     codec: Codec,
@@ -364,7 +365,7 @@ pub(super) fn empty_partition_fixture(
     manifest_with_partition(version, null_first, codec, false)
 }
 
-pub(super) fn list_fixture(version: FormatVersion, null_first: bool, codec: Codec) -> Fixture {
+pub(crate) fn list_fixture(version: FormatVersion, null_first: bool, codec: Codec) -> Fixture {
     assert!(matches!(version, FormatVersion::V1 | FormatVersion::V2));
     let mut fields = vec![
         field("manifest_path", json!("string"), 500),

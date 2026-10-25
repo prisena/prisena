@@ -30,6 +30,8 @@ use super::source_control::{OriginalCaptureControl, SourceControlFailure};
 
 mod publication;
 pub(super) use publication::RetainedTransfer;
+#[cfg(feature = "test-support")]
+pub use publication::{PublicationObserver, PublicationPoint};
 pub use publication::{RetainedManifestOccurrence, RetainedSnapshot, SnapshotPublicationFailure};
 
 /// This is only an owner of the SAME already committed SDK account. Its clone
@@ -99,6 +101,7 @@ impl<P> ManifestOccurrence<P> {
 /// object does not silently turn outstanding working permits into a Session bill.
 pub struct CapturedSnapshot<P> {
     source: FrozenTableInput,
+    metadata_member: TableMemberId,
     inspection: IcebergInspection,
     table_metadata: TableMetadata,
     selection: CapturedSelection,
@@ -554,10 +557,15 @@ pub fn capture_table_snapshot(
                 "SDK input audit differs from original committed resources",
             ));
         }
-        Ok((source, selection, <[u8; 32]>::from(hash.finalize())))
+        Ok((
+            source,
+            metadata,
+            selection,
+            <[u8; 32]>::from(hash.finalize()),
+        ))
     })();
     match run {
-        Ok((source, selection, revision)) => {
+        Ok((source, metadata_member, selection, revision)) => {
             let Some(inspection) = partial.inspection.take() else {
                 return Err(captured_failure(
                     Cause::Refused("Admitted metadata was not retained"),
@@ -577,6 +585,7 @@ pub fn capture_table_snapshot(
             drop(wrapper);
             Ok(CapturedSnapshot {
                 source,
+                metadata_member,
                 inspection,
                 table_metadata,
                 selection,

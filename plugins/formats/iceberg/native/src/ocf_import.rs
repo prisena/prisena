@@ -4,8 +4,8 @@
 //! or alternate normalizer. Every caller must provide its original account and
 //! a source-derived official constructor allowance before header construction.
 //! This module supplies no production quota/profile or source authority.
-#[cfg(test)]
-mod fixtures;
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) mod fixtures;
 #[cfg(test)]
 mod tests;
 mod values;

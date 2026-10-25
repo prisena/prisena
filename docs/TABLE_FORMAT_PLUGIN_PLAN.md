@@ -2161,6 +2161,16 @@ or mark this goal complete while a required native gate remains outstanding.
   owner; no late failure Box or extracted SDK payload is used. This changed
   source is not compiled/executed yet; early/mid/post-seal owning-failure,
   admission/alias lifetime and actual Host capture gates remain required.
+- An explicit test-support adapter now submits the same complete capture and
+  covered-publication code through actual Host-delivered root/metadata Jobs.
+  Its fresh temporary fixture uses the existing official Apache writers, two
+  distinct parent occurrences of one physical Manifest, and no data-file reads.
+  Six new Host tests cover actual source/parent preservation and entry aliases,
+  exact original carrier q−1, retained prepay cancellation, changed source after
+  covered prepare, work-drained seal refusal and post-seal cancellation.
+  Caller-owned observers stay outside facts; no Document or row evidence is
+  fabricated. These tests are source only, not compiled/run or native GUI
+  acceptance; ordinary factory/declaration wiring is unchanged.
 - Production factory/declaration, Document and capabilities stay selected-JSON
   only. Complete source-derived official constructor/error/cold-bootstrap
   qualification, independent actual retained-capacity audit and original covered

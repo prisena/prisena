@@ -163,6 +163,16 @@ refusals before official deep errors. New source-q/q−1 tests for both stages a
 implemented but not compiled/run. They establish no source, bootstrap, compiled
 Worker, full C, covered-publication or Rows qualification.
 
+An explicit native test-support adapter and fresh official-writer fixture now
+exercise the same complete capture through actual submitted Host source grants.
+The fixture contains two actual parent occurrences of a single physical member.
+Source-only Host tests cover prior carrier q−1, retained/prepared/source-change
+and post-drain/post-seal refusals, original covered entry aliases and last-Drop
+admission/descriptor release. Neither observers nor old Job/runtime scopes enter
+final facts; the ordinary factory stays unchanged and the probe returns no
+fabricated Document. These tests still need compilation/execution and do not
+satisfy cold/bootstrap, final Worker/native or full capture qualification.
+
 The existing two Apache default name/field validator regex statics are separate
 source-only process state. Their force helper names the actual trait-default
 statics and constructs no dummy Schema/Name or custom validator; an empty search
