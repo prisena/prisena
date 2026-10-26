@@ -15,13 +15,15 @@ fn zero_default(o: &Map<String, Value>, key: &str) -> Result<(), Error> {
     }
     Ok(())
 }
-fn empty_spec(value: &Value) -> Result<(), Error> {
+fn identity_spec(value: &Value, schemas: &[Value]) -> Result<usize, Error> {
     let o = object(value)?;
     keys(o, &["spec-id", "fields"])?;
-    if number(o, "spec-id")? != 0 || !array(o, "fields")?.is_empty() {
+    if number(o, "spec-id")? != 0 {
         return Err(Error::Profile);
     }
-    Ok(())
+    let d = super::super::identity_partition::json_fields(array(o, "fields")?, schemas)
+        .map_err(|_| Error::Profile)?;
+    super::super::identity_partition::table_stores(d).map_err(|_| Error::Arithmetic)
 }
 fn history<'a>(o: &'a Map<String, Value>, schemas: &[Value]) -> Result<&'a [Value], Error> {
     let values = optional_array(o, "snapshots")?;
@@ -156,11 +158,12 @@ pub(super) fn quote(source: &[u8], inspection: &IcebergInspection) -> Result<Quo
         return Err(Error::Profile);
     }
     let specs = optional_array(o, "partition-specs")?;
+    let mut partition_stores = 0;
     if optional(o, "partition-specs").is_some() {
         if specs.len() != 1 {
             return Err(Error::Profile);
         }
-        empty_spec(&specs[0])?;
+        partition_stores = identity_spec(&specs[0], schemas)?;
     }
     zero_default(o, "default-spec-id")?;
     let sorts = optional_array(o, "sort-orders")?;
@@ -234,6 +237,7 @@ pub(super) fn quote(source: &[u8], inspection: &IcebergInspection) -> Result<Quo
     let dto = named(&reflected.schema, "SchemaV1")?;
     let snapshot_dto = named(&reflected.table_metadata_dtos, "SnapshotV1")?;
     out.metadata_collections = m::sum(&[
+        partition_stores,
         m::mul(
             if plural { 2 } else { 1 },
             m::vector(declared_schemas.len(), dto)?,

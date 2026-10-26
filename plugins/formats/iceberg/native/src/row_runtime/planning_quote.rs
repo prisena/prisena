@@ -1,8 +1,8 @@
 //! Source-derived P envelope for the pinned official same-task planner.
 //!
 //! Positive slice: V1/V2, no official predicate, direct flat primitive columns,
-//! truly empty partition specs, no default name mapping, Parquet data/position/
-//! equality delete entries. Required variants are explicit; no numeric fallback.
+//! truly empty specs or one stable scalar Identity spec (without deletes), no
+//! default name mapping, Parquet data/position/equality delete entries. Required variants are explicit; no numeric fallback.
 //! This buys neither Table/FileIO construction, physical/deletes decoding nor
 //! generic async planning. Production remains None until source/cohort/owner
 //! gates and the actual closed Fn4 construction route are qualified.
@@ -523,14 +523,19 @@ where
     {
         return Err(Required::NameMapping);
     }
-    if table.partition_specs_iter().any(|s| !s.fields().is_empty()) {
-        return Err(Required::Partition);
-    }
     let selected = table.snapshot_by_id(id).ok_or(Required::Snapshot)?;
     let schema = match selected.schema_id() {
         Some(id) => table.schema_by_id(id).ok_or(Required::Snapshot)?,
         None => table.current_schema(),
     };
+    let partitioned = table.partition_specs_iter().any(|s| !s.fields().is_empty());
+    if partitioned && table.partition_specs_iter().len() > 1 {
+        return Err(Required::Partition);
+    }
+    for spec in table.partition_specs_iter() {
+        crate::official_quote::identity_partition::spec(spec, schema)
+            .map_err(|_| Required::Partition)?;
+    }
     let fields = schema.as_struct().fields();
     if fields.len() > 16
         || fields
@@ -584,12 +589,32 @@ where
         }
         if header.partition_spec.spec_id() != parent.partition_spec_id
             || header.content != parent.content
-            || !header.partition_spec.fields().is_empty()
             || table
                 .partition_spec_by_id(parent.partition_spec_id)
-                .is_none()
+                .is_none_or(|s| s.as_ref() != &header.partition_spec)
         {
             return Err(Required::Partition);
+        }
+        let partition =
+            crate::official_quote::identity_partition::spec(&header.partition_spec, &header.schema)
+                .map_err(|_| Required::Partition)?;
+        for p in header.partition_spec.fields() {
+            let actual = header
+                .schema
+                .as_struct()
+                .fields()
+                .iter()
+                .find(|f| f.id == p.source_id)
+                .ok_or(Required::Partition)?;
+            let target = schema
+                .as_struct()
+                .fields()
+                .iter()
+                .find(|f| f.id == p.source_id)
+                .ok_or(Required::Partition)?;
+            if actual.field_type != target.field_type {
+                return Err(Required::Partition);
+            }
         }
         add(&mut all_entries, manifest.entries().len())?;
         for entry in manifest.entries() {
@@ -602,14 +627,26 @@ where
             if file.file_format() != DataFileFormat::Parquet {
                 return Err(Required::FileFormat);
             }
-            if !file.partition().fields().is_empty() {
-                return Err(Required::Partition);
-            }
+            let partition_clone = crate::official_quote::identity_partition::partition(
+                file.partition(),
+                &header.partition_spec,
+                &header.schema,
+            )
+            .map_err(|_| Required::Partition)?;
             let borrowed = file.checked_inline_planning_fields();
             match (parent.content, entry.content_type()) {
                 (ManifestContentType::Data, DataContentType::Data) => {
                     add(&mut data, 1)?;
                     add(&mut data_payload, string(file.file_path().len())?)?;
+                    // Context clones the actual DataFile partition into THIS
+                    // task. Its builder validate() independently creates and
+                    // drops partition_type, a separate real request family.
+                    add(&mut data_payload, partition_clone)?;
+                    add(
+                        &mut data_payload,
+                        crate::official_quote::identity_partition::derived_type(partition, false)
+                            .map_err(|_| Required::Arithmetic)?,
+                    )?;
                     add(
                         &mut data_payload,
                         copied_slice(project, Layout::new::<i32>())?,
@@ -660,6 +697,10 @@ where
                 _ => return Err(Required::EntryContent),
             }
         }
+    }
+
+    if partitioned && deletes != 0 {
+        return Err(Required::Partition);
     }
 
     // These are genuine private layouts returned by the inventoried source;

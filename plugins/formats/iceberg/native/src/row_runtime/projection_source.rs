@@ -49,8 +49,9 @@ fn selected_deletes(task: &FileScanTask) -> bool {
 /// ID association, nullable missing-field fill and legal Int32->Int64 promotion.
 /// No field values are generated here. Physical names remain descriptor-bound;
 /// logical names/type/nullability remain the captured selected schema's facts.
-/// This first evolving family is unpartitioned, has no explicit defaults/name
-/// mapping, and has no deletes. Existing same-schema position/EQ profiles keep
+/// The evolving family remains unpartitioned. The separate finite Identity
+/// partition profile has no spec/type evolution or deletes. Explicit defaults
+/// and name mapping stay unsupported. Existing same-schema position/EQ profiles keep
 /// their own prior W. Evolution combined with deletes remains required work.
 fn profile(task: &FileScanTask, file: &CheckedParquetFile, expected: &Schema) -> bool {
     let fields = task.schema().as_struct().fields();
@@ -71,13 +72,17 @@ fn profile(task: &FileScanTask, file: &CheckedParquetFile, expected: &Schema) ->
         || task.key_metadata().is_some()
         || task.start() != 0
         || (task.length() != 0 && task.length() != task.file_size_in_bytes())
-        || task
-            .partition_spec()
-            .is_some_and(|spec| !spec.fields().is_empty())
-        || task
-            .partition()
-            .is_some_and(|partition| !partition.fields().is_empty())
     {
+        return false;
+    }
+    let partition = match super::partition_source::task_quote(task, file, expected) {
+        Ok(value) => value,
+        Err(_) => return false,
+    };
+    let partitioned = task
+        .partition_spec()
+        .is_some_and(|s| !s.fields().is_empty());
+    if partitioned && fields.iter().any(|f| f.initial_default.is_some()) {
         return false;
     }
     let key = datafusion::parquet::arrow::PARQUET_FIELD_ID_META_KEY;
@@ -124,6 +129,9 @@ fn profile(task: &FileScanTask, file: &CheckedParquetFile, expected: &Schema) ->
         {
             return false;
         }
+        if partitioned && promoted {
+            return false;
+        }
         evolved |= promoted;
     }
     for (i, id) in ids.iter().enumerate() {
@@ -148,7 +156,18 @@ fn profile(task: &FileScanTask, file: &CheckedParquetFile, expected: &Schema) ->
             .fields()
             .iter()
             .any(|field| canonical_id(field.metadata().get(key), *id));
-        if !present && (ice.required || ice.initial_default.is_some()) {
+        if !present
+            && partitioned
+            && !task
+                .partition_spec()
+                .is_some_and(|s| s.fields().iter().any(|p| p.source_id == *id))
+        {
+            return false;
+        }
+        if !present
+            && (ice.required || ice.initial_default.is_some())
+            && !partition.materializers.fills(i)
+        {
             return false;
         }
     }

@@ -681,7 +681,13 @@ fn source_header_quotes_accept_actual_canonical_writer_and_unpartitioned_metadat
             let list_fixture = fixtures::list_fixture(version, null_first, Codec::Null);
             let (manifest_fixture, _) =
                 fixtures::empty_partition_fixture(version, null_first, Codec::Null);
-            for (fixture, is_manifest) in [(list_fixture, false), (manifest_fixture, true)] {
+            let (identity_fixture, _) =
+                fixtures::manifest_fixture(version, null_first, Codec::Null);
+            for (fixture, is_manifest, partition_fields) in [
+                (list_fixture, false, 0),
+                (manifest_fixture, true, 0),
+                (identity_fixture, true, 1),
+            ] {
                 let inspection = prisena_ocf::inspect(
                     &mut std::io::Cursor::new(&fixture.bytes),
                     fixture.bytes.len() as u64,
@@ -766,7 +772,7 @@ fn source_header_quotes_accept_actual_canonical_writer_and_unpartitioned_metadat
                         (metadata, warm)
                     });
                     prewarm.unwrap();
-                    assert_eq!(metadata.partition_spec.fields().len(), 0);
+                    assert_eq!(metadata.partition_spec.fields().len(), partition_fields);
                     assert!(
                         actual.requested <= q.total,
                         "metadata {} > source q {}",
@@ -777,6 +783,19 @@ fn source_header_quotes_accept_actual_canonical_writer_and_unpartitioned_metadat
                     drop(metadata);
                     drop(payment);
                     assert_eq!(original.progress().working_bytes, 0);
+                    let short = exact_source_quote_runtime(q.total as u64 - 1);
+                    let mut current = super::super::source_control::OriginalCaptureControl::fixture(
+                        short.clone(),
+                    );
+                    let (refused, requests) = observed(|| {
+                        current.reserve_official(OfficialInput::ManifestMetadata {
+                            header: &inspection,
+                        })
+                    });
+                    assert!(refused.is_err());
+                    assert_eq!((requests.count, requests.requested), (0, 0));
+                    assert_eq!(short.progress().working_bytes, 0);
+                    assert_eq!(short.progress().outstanding_reservations, 0);
                 }
             }
         }
@@ -798,6 +817,9 @@ fn source_metadata_profile_refuses_invalid_numeric_ids_and_nonempty_partitions_b
         ("partition-spec-id", b"1".as_slice()),
         ("format-version", b"3".as_slice()),
         ("partition-spec", b"[{}]".as_slice()),
+        ("partition-spec",br#"[{"source-id":99,"field-id":1000,"name":"part_region","transform":"identity"}]"#.as_slice()),
+        ("partition-spec",br#"[{"source-id":2,"field-id":1000,"name":"part_region","transform":"truncate[3]"}]"#.as_slice()),
+        ("partition-spec",br#"[{"source-id":2,"field-id":1000,"name":"part_region","transform":"identity","source-id":2}]"#.as_slice()),
     ] {
         let mut header = original.clone();
         header

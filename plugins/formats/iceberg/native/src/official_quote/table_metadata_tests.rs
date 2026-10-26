@@ -404,3 +404,50 @@ fn v2_late_version_pays_real_failed_v3_snapshot_prefix_and_keeps_v3_payloads_in_
         );
     }
 }
+
+#[test]
+fn actual_v1_v2_identity_specs_pay_fields_default_clone_partition_type_and_warmed_maps_before_construction()
+ {
+    for mut v in [declaration(), v1_declaration()] {
+        v["partition-specs"] = serde_json::json!([{"spec-id":0,"fields":[{"source-id":2,"field-id":1000,"name":"part_region","transform":"identity"}]}]);
+        v["default-spec-id"] = 0.into();
+        v["last-partition-id"] = 1000.into();
+        actual(&v);
+    }
+}
+
+#[test]
+fn identity_declarations_reject_foreign_source_transform_duplicate_ids_and_source_type_evolution_without_allocating()
+ {
+    let mut valid = declaration();
+    valid["partition-specs"] = serde_json::json!([{"spec-id":0,"fields":[{"source-id":2,"field-id":1000,"name":"part_region","transform":"identity"}]}]);
+    valid["last-partition-id"] = 1000.into();
+    for case in 0..5 {
+        let mut v = valid.clone();
+        match case {
+            0 => v["partition-specs"][0]["fields"][0]["source-id"] = 99.into(),
+            1 => v["partition-specs"][0]["fields"][0]["transform"] = "truncate[3]".into(),
+            2 => {
+                let mut p = v["partition-specs"][0]["fields"][0].clone();
+                p["field-id"] = 1001.into();
+                v["last-partition-id"] = 1001.into();
+                v["partition-specs"][0]["fields"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(p)
+            }
+            3 => v["partition-specs"][0]["fields"][0]["name"] = "id".into(),
+            _ => {
+                let mut old = v["schemas"][0].clone();
+                old["schema-id"] = 1.into();
+                old["fields"][1]["type"] = "long".into();
+                v["schemas"].as_array_mut().unwrap().push(old)
+            }
+        }
+        let source = serde_json::to_vec(&v).unwrap();
+        let inspection = inspect(&source);
+        let (answer, sample) = observed(|| table_q::quote(&source, &inspection));
+        assert!(answer.is_err(), "case{case}");
+        assert_eq!((sample.count, sample.requested), (0, 0));
+    }
+}

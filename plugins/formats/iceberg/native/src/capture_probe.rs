@@ -1054,3 +1054,6 @@ pub use v1_metadata::{V1MetadataFixture, write_v1_metadata_fixture};
 #[path = "capture_probe/evolution_fixture.rs"]
 mod evolution_fixture;
 pub use evolution_fixture::{FlatEvolutionFixture, write_flat_evolution_row_fixture};
+
+mod identity_fixture;
+pub use identity_fixture::{IdentityPartitionFixture, write_identity_partition_row_fixture};

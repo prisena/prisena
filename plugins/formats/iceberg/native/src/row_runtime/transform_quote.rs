@@ -853,6 +853,7 @@ struct IdentityReceipt<H> {
     input_schema: Option<datafusion::arrow::datatypes::SchemaRef>,
     _equality: Option<CheckedWorkOwner>,
     projection_columns: usize,
+    partition_materializers: super::partition_source::Materializers,
     filtering_deletes: bool,
     _schema: Option<CheckedWorkOwner>,
     _parent: Option<CheckedWorkOwner>,
@@ -1012,6 +1013,12 @@ where
         // exact request. All remaining Arc clones allocate no new storage.
         let (projection_columns, filtering_deletes) = projection;
         let input = input.cloned();
+        let partition_materializers = parent
+            .as_ref()
+            .and_then(|p| p.downcast_ref::<IdentityReceipt<H>>())
+            .map_or_else(super::partition_source::Materializers::default, |p| {
+                p.partition_materializers
+            });
         let equality = parent
             .as_ref()
             .and_then(|parent| parent.downcast_ref::<IdentityReceipt<H>>())
@@ -1021,6 +1028,7 @@ where
             input_schema,
             _equality: equality,
             projection_columns,
+            partition_materializers,
             filtering_deletes,
             _schema: schema,
             _parent: parent,
@@ -1262,17 +1270,25 @@ where
             } else {
                 return Err((self.refuse)(IdentityRefusal::Profile));
             };
+        let partition = super::partition_source::task_quote(task, file, &self.expected)
+            .map_err(|_| (self.refuse)(IdentityRefusal::Profile))?;
+        let source = add(source, partition.total)
+            .map_err(|_| (self.refuse)(IdentityRefusal::Funding(FundingError::Arithmetic)))?;
         let Some(initial) = self.initial.get() else {
             return Err((self.refuse)(IdentityRefusal::Owner));
         };
-        Ok(self.scope(
+        let mut receipt = self.scope(
             source,
             Some(initial.clone()),
             Some(file.schema_owner.clone()),
             Some(file.arrow_schema.clone()),
             (projection_columns, !task.deletes().is_empty()),
             None,
-        )?)
+        )?;
+        Arc::get_mut(&mut receipt)
+            .expect("new unpublished task receipt")
+            .partition_materializers = partition.materializers;
+        Ok(receipt)
     }
     fn retain_equality(
         &self,
@@ -1326,13 +1342,24 @@ where
         let evolution = if receipt.projection_columns == 0 {
             0
         } else {
-            super::evolution_source::batch_bytes(&self.expected, input).map_err(|reason| {
+            super::evolution_source::batch_bytes_with_identity(
+                &self.expected,
+                input,
+                &receipt.partition_materializers,
+            )
+            .map_err(|reason| {
                 (self.refuse)(match reason {
                     Refusal::Arithmetic => IdentityRefusal::Funding(FundingError::Arithmetic),
                     _ => IdentityRefusal::Profile,
                 })
             })?
         };
+        let constants = receipt
+            .partition_materializers
+            .batch_bytes(input.num_rows())
+            .map_err(|_| (self.refuse)(IdentityRefusal::Funding(FundingError::Arithmetic)))?;
+        let evolution = add(evolution, constants)
+            .map_err(|_| (self.refuse)(IdentityRefusal::Funding(FundingError::Arithmetic)))?;
         let equality = match receipt._equality.as_ref() {
             Some(owner) => super::equality_source::batch_bytes::<H>(owner, input)
                 .map_err(|_| (self.refuse)(IdentityRefusal::Profile))?,

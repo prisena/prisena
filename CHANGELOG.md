@@ -2889,3 +2889,5 @@ interfaces are still experimental.
   first frontend page.
 - Result UI no longer claims the limited JSON result window is Arrow IPC.
 - Result and Arrow summaries distinguish retained items from true totals.
+
+- Iceberg source preparation adds a finite stable scalar Identity partition route through original Manifest normalization, actual planner tasks and official transformation, with distinct original C/P/W invoices and real ordinary SQL/NULL/empty/Unicode/physical-precedence/COUNT/last-alias/source-mutation test source. All new runtime/native qualification remains pending; normal Rows stays unavailable and wider partition/deletion/evolution combinations remain required.

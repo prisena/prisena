@@ -34,3 +34,5 @@ pub(crate) mod evolution_source;
 pub(crate) mod projection_source;
 
 pub(crate) mod equality_source;
+
+pub(crate) mod partition_source;

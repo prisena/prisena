@@ -1959,3 +1959,6 @@ mod equality_read_tests;
 
 #[path = "iceberg_evolution_read_tests.rs"]
 mod flat_evolution_read_tests;
+
+#[path = "iceberg_identity_partition_tests.rs"]
+mod identity_partition_read_tests;

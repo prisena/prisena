@@ -2910,3 +2910,9 @@ inside the original Job, then releases ReaderOwner/W before terminal. Required
 missing fields, reverse promotion and foreign physical IDs refuse. Exact C/P/W,
 requested-Layout/artifact/cohort, unit/Host/full/native gates remain mandatory;
 normal factory Rows/Preview/SQL is not activated and full P6 is not complete.
+
+### 2026-10-26: finite Identity partition source implementation (uncompiled)
+
+The Iceberg source adds one spec0 with up to16 sequential partition field IDs and stable flat Boolean/Int/Long/Double/String Identity source IDs/types, without delete/spec/type-evolution cross-products. Real Manifest slots reach actual FileScanTask and the unchanged official transformer. A present physical ID, including NULL, wins; an absent required source needs a real typed nonNULL Identity constant. Paths never supply partition facts. Wider transforms, spec evolution and partition×delete/evolution remain required; this first family does not finish P6. Normal Rows/Preview/SQL remains unavailable.
+
+Original C prices actual spec/builder/default-clone/derived-type/cache and raw-to-typed partition stores. Original P prices each task's partition clone and validation's temporary partition type. Original W prices both constant maps, literal clones, real metadata-query errors, and each row-count-specific repeated array before its original constructor. The existing prior-paid receipt stores inline invoice dimensions and its output aliases keep original W/schema P. A pure Layout getter in already-allowlisted checked.rs reflects the private constant-map entry. Six new native functions, one extended Header constructor test and four real ordinary Host functions are written but UNRUN. See [the source invoice](research/iceberg-identity-partition-source-20261026.md); no C/ABI/backend/cohort/P/W/native qualification is claimed.

@@ -219,7 +219,10 @@ fn check_positive(fixture: fixtures::Fixture, parent: ManifestFile) {
             observed(|| manifest_q::quote(&fixture.writer, &metadata, &values, &parent));
         let q = q.unwrap();
         assert!(q.total > 1);
-        assert_eq!(q.new_schema_cache_bytes, 0);
+        assert_eq!(
+            q.new_schema_cache_bytes == 0,
+            metadata.partition_spec.fields().is_empty()
+        );
         assert_eq!(requests.requested, 0);
         assert_eq!(requests.count, 0);
         let original = exact_source_quote_runtime(q.total as u64);
@@ -420,4 +423,30 @@ fn unknown_count_ids_remain_evolution_without_entering_reserved_bound_caches() {
     let fixture = fixtures::body(original.writer, original.values, &metadata, Codec::Null);
     parent.manifest_length = fixture.bytes.len() as i64;
     check_positive(fixture, parent);
+}
+
+#[test]
+fn actual_v1_v2_identity_partition_normalizers_pay_derived_type_typed_struct_and_original_q_minus_one()
+ {
+    for version in [FormatVersion::V1, FormatVersion::V2] {
+        let (fixture, parent) = fixtures::manifest_fixture(version, true, Codec::Null);
+        let metadata = metadata_from(&fixture);
+        let quote =
+            manifest_q::quote(&fixture.writer, &metadata, &fixture.values, &parent).unwrap();
+        assert!(quote.new_schema_cache_bytes > 0 && quote.typed_partition_stores > 0);
+        let short = exact_source_quote_runtime(quote.total as u64 - 1);
+        let mut control = OriginalCaptureControl::fixture(short.clone());
+        let (refused, sample) = observed(|| {
+            control.reserve_official(OfficialInput::Manifest {
+                writer: &fixture.writer,
+                metadata: &metadata,
+                values: &fixture.values,
+                parent: &parent,
+            })
+        });
+        assert!(refused.is_err());
+        assert_eq!((sample.count, sample.requested), (0, 0));
+        assert_eq!(short.progress().working_bytes, 0);
+        check_positive(fixture, parent);
+    }
 }

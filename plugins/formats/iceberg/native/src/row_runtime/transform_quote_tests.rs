@@ -1366,3 +1366,6 @@ fn mixed_projection_keeps_one_state_and_union_fee_but_refuses_seventeenth_delete
 
 #[path = "evolution_source_tests.rs"]
 mod evolution_kernel_source_tests;
+
+#[path = "partition_source_tests.rs"]
+mod identity_partition_source_tests;

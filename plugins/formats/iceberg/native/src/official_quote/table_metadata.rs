@@ -508,15 +508,30 @@ pub fn quote(source: &[u8], inspection: &IcebergInspection) -> Result<Quote, Err
         out.temporary_errors = m::add(out.temporary_errors, errors)?;
     }
     let specs = array(o, "partition-specs")?;
+    let mut partition_stores = 0;
     if specs.len() > 1 || i32_value(get(o, "default-spec-id")?)? != 0 {
         return Err(Error::Profile);
     }
     for v in specs {
         let v = object(v)?;
         keys(v, &["spec-id", "fields"])?;
-        if i32_value(get(v, "spec-id")?)? != 0 || !array(v, "fields")?.is_empty() {
+        if i32_value(get(v, "spec-id")?)? != 0 {
             return Err(Error::Profile);
         }
+        let dimensions = super::identity_partition::json_fields(array(v, "fields")?, schemas)
+            .map_err(|_| Error::Profile)?;
+        if array(v, "fields")?
+            .iter()
+            .filter_map(|f| f.get("field-id").and_then(Value::as_i64))
+            .max()
+            .is_some_and(|id| number(o, "last-partition-id").is_ok_and(|last| last < id))
+        {
+            return Err(Error::Profile);
+        }
+        partition_stores = m::add(
+            partition_stores,
+            super::identity_partition::table_stores(dimensions).map_err(|_| Error::Arithmetic)?,
+        )?;
     }
     let sorts = array(o, "sort-orders")?;
     if sorts.len() > 1 || number(o, "default-sort-order-id")? != 0 {
@@ -602,7 +617,7 @@ pub fn quote(source: &[u8], inspection: &IcebergInspection) -> Result<Quote, Err
             m::hash(summary.len(), Layout::new::<(String, String)>())?,
         )?;
     }
-    out.metadata_collections = collections;
+    out.metadata_collections = m::add(collections, partition_stores)?;
     // Every recognized DTO String is bounded by all decoded input strings;
     // location normalization is an additional real clone. The possible main
     // branch is a separate literal allocation, not inferred input storage.

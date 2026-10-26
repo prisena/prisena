@@ -73,11 +73,23 @@ pub(crate) fn promote_int32_bytes(rows: usize) -> Result<usize, Refusal> {
 /// Pure invoice based on the actual physical batch and selected-schema IDs.
 /// before_task already checked descriptors/IDs/types and forbids unsupported
 /// defaults/deletes/evolution. This function repeats no semantic transformation.
+#[cfg(test)]
 pub(crate) fn batch_bytes(expected: &Schema, input: &RecordBatch) -> Result<usize, Refusal> {
+    batch_bytes_with_identity(
+        expected,
+        input,
+        &super::partition_source::Materializers::default(),
+    )
+}
+pub(super) fn batch_bytes_with_identity(
+    expected: &Schema,
+    input: &RecordBatch,
+    identity: &super::partition_source::Materializers,
+) -> Result<usize, Refusal> {
     let key = datafusion::parquet::arrow::PARQUET_FIELD_ID_META_KEY;
     let schema = input.schema_ref();
     let mut q = 0;
-    for target in expected.fields() {
+    for (target_index, target) in expected.fields().iter().enumerate() {
         let id = target
             .metadata()
             .get(key)
@@ -88,6 +100,9 @@ pub(crate) fn batch_bytes(expected: &Schema, input: &RecordBatch) -> Result<usiz
             super::projection_source::canonical_id(field.metadata().get(key), id)
         });
         let extra = match physical {
+            // Invoice the real nonNULL constant on its separate source kernel
+            // branch. Do not turn an absent required field into nullable.
+            None if identity.fills(target_index) => 0,
             None if target.is_nullable() => {
                 null_column_bytes(target.data_type(), input.num_rows())?
             }

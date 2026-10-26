@@ -112,6 +112,7 @@ pub struct CheckedReaderLayouts {
     filter_state: Layout,
     counter: Layout,
     column_source: Layout,
+    identity_constant_entry: Layout,
     accessor: Layout,
     accessor_entry: Layout,
 }
@@ -128,6 +129,11 @@ impl CheckedReaderLayouts {
     pub fn column_source(self) -> Layout {
         self.column_source
     }
+    /// Actual HashMap entry used by the existing Identity constant builder.
+    /// Deep Datum/literal payload and each map growth are separate obligations.
+    pub fn identity_constant_entry(self) -> Layout {
+        self.identity_constant_entry
+    }
     /// Actual flat schema builder accessor Arc payload. Deep storage is extra.
     pub fn accessor(self) -> Layout {
         self.accessor
@@ -143,6 +149,10 @@ pub fn checked_reader_layouts() -> CheckedReaderLayouts {
         filter_state: crate::arrow::delete_filter::DeleteFilter::checked_state_layout(),
         counter: Layout::new::<std::sync::atomic::AtomicU64>(),
         column_source: Layout::new::<crate::arrow::record_batch_transformer::ColumnSource>(),
+        identity_constant_entry: Layout::new::<(
+            i32,
+            crate::arrow::record_batch_transformer::ColumnConstant,
+        )>(),
         accessor: Layout::new::<crate::expr::accessor::StructAccessor>(),
         accessor_entry: Layout::new::<(i32, Arc<crate::expr::accessor::StructAccessor>)>(),
     }

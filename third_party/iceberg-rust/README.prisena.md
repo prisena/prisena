@@ -721,3 +721,7 @@ The source Layout getter additionally exposes the actual SnapshotV3 DTO so a
 native TableMetadata quote can pay failed untagged V3/V2 snapshot prefixes in
 original JSON key order. This is a pure Layout fact in the existing allowlist;
 it does not grant V3 metadata semantics or a new source/constructor policy.
+
+## Finite Identity consumer invoice (source only)
+
+The native source prepares stable scalar spec0 Identity partitions through existing FileScanTask.partition and RecordBatchTransformerBuilder::with_partition. New pure CheckedReaderLayouts::identity_constant_entry reflects actual `(i32, ColumnConstant)` Layout in the existing checked.rs allowlist; it constructs no values, cache, source or payment. Normalizer, planner and transformer are unchanged. Source invoices add both constant maps, literal clones, selected non-metadata probe errors, derived partition types/name caches and actual repeated arrays on original C/P/W. Only inline fee dimensions enter the receipt; physical NULLs are never filled by metadata. No dependency/pin/manifest/license/allowlist/authority changes. All new source/tests remain uncompiled/unrun; exact application ABI/artifact/Complete/backend/cohort/runtime/native gates remain required. This finite no-delete/no-spec/type-evolution family does not finish partition semantics.

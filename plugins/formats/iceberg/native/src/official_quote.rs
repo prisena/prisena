@@ -7,3 +7,5 @@ pub mod manifest;
 pub mod manifest_metadata;
 pub mod table_metadata;
 pub mod writer_header;
+
+pub(crate) mod identity_partition;

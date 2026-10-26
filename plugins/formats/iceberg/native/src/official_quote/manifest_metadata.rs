@@ -19,7 +19,10 @@ impl From<m::Overflow> for Error {
     }
 }
 #[derive(Clone, Copy, Debug, Default)]
-struct Flat {
+struct Flat<'a> {
+    source_ids: [i32; 16],
+    source_names: [&'a str; 16],
+    source_types: [&'a str; 16],
     fields: usize,
     names: usize,
     docs: usize,
@@ -115,7 +118,7 @@ fn primitive(s: &str) -> bool {
         "boolean" | "int" | "long" | "float" | "double" | "string" | "binary"
     )
 }
-fn flat_schema(bytes: &[u8]) -> Result<Flat, Error> {
+fn flat_schema(bytes: &[u8]) -> Result<Flat<'_>, Error> {
     if bytes.len() > 8192 {
         return Err(Error::Profile);
     }
@@ -158,6 +161,7 @@ fn flat_schema(bytes: &[u8]) -> Result<Flat, Error> {
                         let mut fseen = 0u8;
                         let mut id = 0;
                         let mut name = "";
+                        let mut ty = "";
                         c.take(b'{')?;
                         loop {
                             let k = c.text()?;
@@ -192,7 +196,8 @@ fn flat_schema(bytes: &[u8]) -> Result<Flat, Error> {
                                         return Err(Error::Profile);
                                     }
                                     fseen |= 8;
-                                    if !primitive(c.text()?) {
+                                    ty = c.text()?;
+                                    if !primitive(ty) {
                                         return Err(Error::Profile);
                                     }
                                 }
@@ -223,6 +228,9 @@ fn flat_schema(bytes: &[u8]) -> Result<Flat, Error> {
                         }
                         ids[out.fields] = id;
                         names[out.fields] = name;
+                        out.source_ids[out.fields] = id;
+                        out.source_names[out.fields] = name;
+                        out.source_types[out.fields] = ty;
                         out.fields += 1;
                         out.names = m::add(out.names, name.len())?;
                         match c.peek() {
@@ -251,11 +259,95 @@ fn flat_schema(bytes: &[u8]) -> Result<Flat, Error> {
     c.end()?;
     Ok(out)
 }
-fn empty_spec(bytes: &[u8]) -> Result<(), Error> {
+/// Header's real partition JSON is guarded without a Value/PartitionField
+/// construction. The schema cursor's borrowed ID/type facts are the source.
+fn identity_spec(
+    bytes: &[u8],
+    schema: &Flat<'_>,
+) -> Result<super::identity_partition::Dimensions, Error> {
     let mut c = Cursor { bytes, at: 0 };
+    let mut out = super::identity_partition::Dimensions::default();
+    let mut sources = [0i32; 16];
+    let mut names = [""; 16];
     c.take(b'[')?;
+    if c.peek() != Some(b']') {
+        loop {
+            if out.fields == 16 {
+                return Err(Error::Profile);
+            }
+            let mut seen = 0u8;
+            let mut source = 0;
+            let mut id = 0;
+            let mut name = "";
+            c.take(b'{')?;
+            loop {
+                let key = c.text()?;
+                c.take(b':')?;
+                match key {
+                    "source-id" if seen & 1 == 0 => {
+                        seen |= 1;
+                        source = c.int()?;
+                    }
+                    "field-id" if seen & 2 == 0 => {
+                        seen |= 2;
+                        id = c.int()?;
+                    }
+                    "name" if seen & 4 == 0 => {
+                        seen |= 4;
+                        name = c.text()?;
+                    }
+                    "transform" if seen & 8 == 0 => {
+                        seen |= 8;
+                        if c.text()? != "identity" {
+                            return Err(Error::Profile);
+                        }
+                    }
+                    _ => return Err(Error::Profile),
+                }
+                match c.peek() {
+                    Some(b',') => c.take(b',')?,
+                    Some(b'}') => {
+                        c.take(b'}')?;
+                        break;
+                    }
+                    _ => return Err(Error::Profile),
+                }
+            }
+            let index = schema.source_ids[..schema.fields]
+                .iter()
+                .position(|&v| v == source)
+                .ok_or(Error::Profile)?;
+            if seen != 15
+                || !super::identity_partition::data_id(source)
+                || id != 1000 + out.fields as i32
+                || !identifier(name)
+                || sources[..out.fields].contains(&source)
+                || names[..out.fields].contains(&name)
+                || !matches!(
+                    schema.source_types[index],
+                    "boolean" | "int" | "long" | "double" | "string"
+                )
+                || schema.source_names[..schema.fields]
+                    .iter()
+                    .enumerate()
+                    .any(|(i, &n)| n == name && schema.source_ids[i] != source)
+            {
+                return Err(Error::Profile);
+            }
+            sources[out.fields] = source;
+            names[out.fields] = name;
+            out.fields += 1;
+            out.names = m::add(out.names, name.len())?;
+            match c.peek() {
+                Some(b',') => c.take(b',')?,
+                Some(b']') => break,
+                _ => return Err(Error::Profile),
+            }
+        }
+    }
     c.take(b']')?;
-    c.end()
+    c.end()?;
+    Ok(out)
 }
 fn exact_integer(bytes: &[u8]) -> Result<i32, Error> {
     let mut c = Cursor { bytes, at: 0 };
@@ -299,7 +391,7 @@ fn named(
 /// JSON preflights, official ManifestMetadata::parse and flat cache prewarming.
 /// Actual canonical unpartitioned v1/v2 manifest fixtures are supported. Flat
 /// primitive fields (0..16), explicit schema-id, ASCII unique names/positive
-/// IDs, optional plain UTF8 doc, no defaults/IDs/aliases/nested types, empty
+/// IDs, optional plain UTF8 doc, no defaults/IDs/aliases/nested types, empty or finite sequential-ID Identity
 /// partition spec, spec-id0, exact numeric1/2 format, data/deletes content.
 ///
 /// Raw guard proves official parsing/binding/cache construction cannot return
@@ -314,7 +406,8 @@ pub fn quote(h: &OcfInspection) -> Result<Quote, Error> {
     }
     let bytes = get(h, "schema")?.ok_or(Error::Profile)?;
     let flat = flat_schema(bytes)?;
-    empty_spec(get(h, "partition-spec")?.ok_or(Error::Profile)?)?;
+    let partition_bytes = get(h, "partition-spec")?.ok_or(Error::Profile)?;
+    let partition = identity_spec(partition_bytes, &flat)?;
     if let Some(v) = get(h, "schema-id")?
         && std::str::from_utf8(v)
             .map_err(|_| Error::Profile)?
@@ -344,6 +437,7 @@ pub fn quote(h: &OcfInspection) -> Result<Quote, Error> {
         return Err(Error::Profile);
     }
     let j: Raw = raw(bytes).map_err(|_| Error::Profile)?;
+    let p: Raw = raw(partition_bytes).map_err(|_| Error::Profile)?;
     let payload = h.metadata.iter().try_fold(0usize, |n, e| {
         m::add(n, m::add(e.key.len(), e.value.len())?)
     })?;
@@ -352,8 +446,11 @@ pub fn quote(h: &OcfInspection) -> Result<Quote, Error> {
         payload,
     )?;
     // Each admitted preflight key has one String + doubling key-index slots.
-    // Empty partition[] has no keys/strings and allocates no preflight heap.
+    // Partition JSON has its OWN preflight key-index and String histories.
+    // The direct PartitionField DTO has no serde Content/untagged forest.
     let json_preflight = m::sum(&[
+        m::mul(p.entries, m::mul(4, Layout::new::<String>().size())?)?,
+        m::mul(p.bytes, 4)?,
         m::mul(j.entries, m::mul(4, Layout::new::<String>().size())?)?,
         m::mul(j.bytes, 4)?,
     ])?;
@@ -392,6 +489,7 @@ pub fn quote(h: &OcfInspection) -> Result<Quote, Error> {
     // builder refs overlap. Each real field
     // has a Type Box and NestedField Arc, not merely an inline public Schema.
     let field_owners = m::sum(&[
+        super::identity_partition::header_stores(partition).map_err(|_| Error::Arithmetic)?,
         m::mul(2, m::vector(n, Layout::new::<Arc<NestedField>>())?)?,
         m::mul(n, Layout::new::<Type>().size())?,
         m::mul(n, m::arc(Layout::new::<NestedField>())?)?,

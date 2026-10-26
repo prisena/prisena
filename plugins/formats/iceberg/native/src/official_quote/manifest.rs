@@ -67,10 +67,11 @@ pub struct Quote {
     pub datum_payload: usize,
     pub key_metadata_copy: usize,
     pub format_lowercase: usize,
-    /// The only new partition StructType has zero fields. No lazy lookup or
-    /// schema clone is reachable; existing input-schema caches stay covered by
-    /// the earlier real metadata constructor/cache owner.
+    /// Actual local partition StructType construction plus its name cache used
+    /// by RawLiteral conversion; the legacy field name is preserved for callers.
+    /// Existing input-schema caches have their earlier constructor payment.
     pub new_schema_cache_bytes: usize,
+    pub typed_partition_stores: usize,
     pub total: usize,
 }
 fn unsupported<T>(why: Unsupported) -> Result<T, Error> {
@@ -283,6 +284,7 @@ struct Terms {
     datum_payload: usize,
     key_copy: usize,
     lowercase: usize,
+    partition: usize,
 }
 fn metric(
     values: &[(String, Value)],
@@ -387,11 +389,63 @@ fn entry(
         }
     }
     match required(values, "partition")? {
-        Value::Null => (),
+        Value::Null if metadata.partition_spec.fields().is_empty() => (),
         Value::Record(fields) => {
-            // Empty target spec drops all unknown writer partition fields via
-            // the REAL RawLiteral project_by_name map. Empty->empty skips it.
+            // The REAL RawLiteral project_by_name preserves target field order,
+            // drops unknown writer names and fills missing optional slots NULL.
+            // Its slow path owns a map + output raw-entry Vec + cloned target
+            // names. Charging these even on the exact-order fast path is an
+            // explicit source branch upper, not an unrelated envelope.
             terms.projection = m::add(terms.projection, m::hash(fields.len(), raw_record)?)?;
+            let n = metadata.partition_spec.fields().len();
+            terms.projection = m::add(terms.projection, m::vector(n, raw_record)?)?;
+            let typed = Layout::new::<Option<iceberg::spec::Literal>>();
+            // Result's GenericShunt preserves SourceIter/InPlaceIterable.
+            // Locked std can reuse this raw entry Vec ONLY for equal alignments
+            // and source-size>=destination-size (one-to-one Map). That branch
+            // may request shrink<=its source backing; otherwise a new typed Vec
+            // is allocated. Price that real branch independently of raw DTO and
+            // projection stores. The final unadvanced Vec IntoIter->Struct
+            // then reuses the completed Vec with no second request.
+            let converted =
+                if raw_record.align() == typed.align() && raw_record.size() >= typed.size() {
+                    m::vector(n, raw_record)?
+                } else {
+                    m::vector(n, typed)?
+                };
+            terms.partition = m::add(terms.partition, converted)?;
+            for p in metadata.partition_spec.fields() {
+                terms.projection = m::add(terms.projection, p.name.len())?;
+                let source = metadata
+                    .schema
+                    .as_struct()
+                    .fields()
+                    .iter()
+                    .find(|f| f.id == p.source_id)
+                    .ok_or(Error::Unsupported(Unsupported::Partition))?;
+                let value = field(fields, &p.name).map(unwrapped);
+                let valid = matches!(
+                    (source.field_type.as_ref(), value),
+                    (_, None | Some(Value::Null))
+                        | (
+                            Type::Primitive(PrimitiveType::Boolean),
+                            Some(Value::Boolean(_))
+                        )
+                        | (Type::Primitive(PrimitiveType::Int), Some(Value::Int(_)))
+                        | (Type::Primitive(PrimitiveType::Long), Some(Value::Long(_)))
+                        | (
+                            Type::Primitive(PrimitiveType::Double),
+                            Some(Value::Double(_))
+                        )
+                        | (
+                            Type::Primitive(PrimitiveType::String),
+                            Some(Value::String(_))
+                        )
+                );
+                if !valid {
+                    return unsupported(Unsupported::Partition);
+                }
+            }
         }
         _ => return unsupported(Unsupported::Partition),
     }
@@ -442,15 +496,16 @@ fn entry(
 /// have their independent original payments; no additional body copy is made.
 ///
 /// Both v1/v2, either nullable order, actual parent occurrence inheritance,
-/// unpartitioned target, flat0..16 primitive schema, all six bounded metric
+/// unpartitioned or admitted finite Identity target, flat0..16 primitive schema, all six bounded metric
 /// arrays and typed Datum conversions, optional keys/offsets/equality/ref-path
 /// fields and dropped writer partition fields are supported. The fixed-error
 /// borrowed guards exclude every reachable official typed Err branch before
-/// constructing it. Unknown bound IDs, nonempty specs, V3 lineage and wider
+/// constructing it. Unknown bound IDs, other nonempty specs, V3 lineage and wider
 /// representations remain explicit intermediate unsupported inputs.
 ///
-/// No metadata_columns Lazy, V1-list resolver, Schema/Datum error/backtrace,
-/// formatter, FileIO/cache or new StructType lazy map is reachable here.
+/// The admitted Identity path separately pays its typed Struct conversion and
+/// first StructType name lookup. No metadata_columns Lazy, V1-list resolver,
+/// Schema/Datum error/backtrace, formatter or FileIO/cache is reachable here.
 pub fn quote(
     writer_schema: &WriterSchema,
     metadata: &ManifestMetadata,
@@ -474,9 +529,12 @@ pub fn quote(
     {
         return unsupported(Unsupported::Parent);
     }
-    if !metadata.partition_spec.fields().is_empty() {
-        return unsupported(Unsupported::Partition);
-    }
+    let partition = super::identity_partition::spec(&metadata.partition_spec, &metadata.schema)
+        .map_err(|_| Error::Unsupported(Unsupported::Partition))?;
+    let partition_type_stores = m::add(
+        super::identity_partition::derived_type(partition, false).map_err(|_| Error::Arithmetic)?,
+        super::identity_partition::name_cache(partition).map_err(|_| Error::Arithmetic)?,
+    )?;
     schema(metadata)?;
     if !matches!(writer_schema, WriterSchema::Record(_)) {
         return unsupported(Unsupported::Writer);
@@ -524,6 +582,8 @@ pub fn quote(
         terms.datum_payload,
         terms.key_copy,
         terms.lowercase,
+        terms.partition,
+        partition_type_stores,
     ])?;
     Ok(Quote {
         entry_vector,
@@ -538,7 +598,8 @@ pub fn quote(
         datum_payload: terms.datum_payload,
         key_metadata_copy: terms.key_copy,
         format_lowercase: terms.lowercase,
-        new_schema_cache_bytes: 0,
+        new_schema_cache_bytes: partition_type_stores,
+        typed_partition_stores: terms.partition,
         total,
     })
 }
