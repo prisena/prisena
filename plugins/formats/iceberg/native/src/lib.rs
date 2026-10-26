@@ -1,6 +1,7 @@
 //! Normal selected local metadata: finite Complete current-Snapshot capture
 //! with labelled JSON compatibility. Source implementation is unverified;
-//! no ordinary row/provider/Preview/Query authority is installed.
+//! the candidate normal Query/Preview uses its same original captured closure.
+//! Full native/source/ABI qualification is still required before adoption.
 use std::mem::size_of;
 use std::sync::Arc;
 
@@ -37,6 +38,8 @@ pub mod local_reference;
 mod metadata_adapter;
 pub mod ocf_import;
 pub mod official_quote;
+mod ordinary_preview;
+mod ordinary_rows;
 mod projection_request;
 pub mod row_runtime;
 mod schema_cache;
@@ -243,6 +246,60 @@ fn result(private_result: Vec<u8>) -> AdapterResult {
 }
 
 impl IcebergFunctions for IcebergAdapter {
+    fn local_live_read_profile(
+        &self,
+        operation_key: &str,
+    ) -> Option<prisena_plugin_sdk::adapter::LocalLiveReadProfile> {
+        if operation_key != "iceberg.preview.v1" {
+            return None;
+        }
+        Some(prisena_plugin_sdk::adapter::LocalLiveReadProfile {
+            // Aggregate enforcement ceiling for independently derived P,
+            // physical-source W and shared encoding W. This is not an invoice.
+            resources: prisena_format_worker_runtime::LocalExecutionResourceProfile::new(
+                2 * 1024 * MIB,
+                1,
+            )
+            .ok()?,
+            execution: prisena_plugin_sdk::adapter::LocalExecutionOptions {
+                executor_threads: 1,
+                target_partitions: 1,
+                batch_size: 8192,
+                enforce_batch_size_in_joins: true,
+            },
+        })
+    }
+    fn execute_local_live_read(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+        actual: prisena_plugin_sdk::adapter::LocalLiveReadContext<'_>,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        if job.operation_key != "iceberg.preview.v1" {
+            return Err(AdapterFailure::new("unsupported", "local-live-read"));
+        }
+        ordinary_preview::execute(self, job, context, actual)
+    }
+    fn preview(
+        &self,
+        _: AdapterJob,
+        _: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        // The normal SDK dispatch invokes execute_local_live_read with the
+        // actual central context. No fallback/private runtime is created here.
+        Err(AdapterFailure::new(
+            "localExecutionRequired",
+            "iceberg-preview",
+        ))
+    }
+    fn query(
+        &self,
+        session_id: &str,
+        request: prisena_plugin_sdk::adapter::QueryTableRequest<'_>,
+    ) -> Result<prisena_plugin_sdk::adapter::QueryTable, AdapterFailure> {
+        ordinary_rows::bind(self, session_id, request, ordinary_rows::Policy::LOCAL_V1)
+    }
+
     fn open(
         &self,
         job: AdapterJob,

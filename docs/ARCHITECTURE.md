@@ -23,8 +23,7 @@ Native Delta now selects exact inventoried deltalake-core 1.1.2, defaults false,
 explicit datafusion/rustls, through the root patch under ADR-0209/0211. Whole-app
 and ten affected engine-dependent packages require Rust 1.95, tested 1.98.1;
 [BUILD](BUILD.md) owns prerequisites, lock identity and verification sources.
-The metadata adapter does not invoke the provider. All six production local
-profiles remain None and Delta remains Open+MetadataPreview only.
+The accepted native metadata adapter did not invoke the provider. The new [ordinary Delta source candidate](research/delta-ordinary-row-factory-source-20261026.md) invokes the checked binder and opts only `delta.preview.v1` into an actual LocalLiveRead account; it is uncompiled/unqualified. The other ordinary local profiles remain None.
 The SDK adds a pure source-declaration quote and admits only its two known
 Notify/Semaphore native-lock Layout branches; original P/W ownership and unknown-
 shape refusal remain. [PLUGINS](PLUGINS.md) owns that contract. SDK control/
@@ -594,8 +593,7 @@ focused10 and standard13 observations retain their identities. Fresh89f3befd
 on main586a724a repeats Snapshot18/focused10 and passes five-format existing-
 caller native compatibility, including retained Runs, source FD0 on the same
 live Workers before normal Quit and process reaping. Current-parent13 standard
-gates also pass at89f; the historical638 totals are not relabelled. All production adapters remain None; this
-native regression does not activate a Some profile. The test-only partial quote
+gates also pass at89f; the historical638 totals are not relabelled. At that historical checkpoint all production adapters remained None; that native regression does not qualify the later ordinary Delta Some source candidate. The test-only partial quote
 retains4 required evidence items and supplies no complete Preview allocation
 or provider-row admission. ADR-0206 remains Proposed. The
 [plugin contract](PLUGINS.md#optional-local-liveread-resource-accounts),
@@ -2117,3 +2115,19 @@ or callback context. The source arrays/model still drain/drop under original
 accounts before engine join and local zero/seal. Open/Query behavior, permissions,
 wire and production profile selection are unchanged; new tests/native acceptance
 remain unrun.
+
+The ordinary Delta candidate preserves the executing Task/central Snapshot identity, original Direct C/P/W, stop/drain/final Required and value last-Drop. A pure LiveRead result receiver owns final encoded bytes after account-zero; actual Rows scratch has a separate same-Task original-W invoice. Open transfers its originally paid Vec into an independently paid receiver before dropping working at seal. See the [source record](research/delta-ordinary-row-factory-source-20261026.md) for exact160/165 member/descriptor and Preview100/payload2MiB caps and unrun gates.
+
+
+The ordinary Iceberg row activation candidate reuses its one original Open
+capture/retained publication and stores only descriptor-bound facts plus a typed
+unavailable reason. Its generated SQL hook forwards the actual ordinary witness
+to the existing paid provider/checked guard; its finite Local Preview uses the
+same executed PlanArc and actual central Task, original physical source W and a
+separately derived shared encoding W. Offset slices occur after that prior
+encoding lease. The typed LiveRead result receiver owns final bytes without
+source P/W; native stop/drain/final Required and original Arrow/plan/schema owners
+finish before runtime join/account-zero/seal. No private engine, fixture store or
+Task/runtime enters retained state. These activation sources and real factory
+fixtures are uncompiled/unrun; full combined/native qualification and remaining
+P6 families are not replaced by this finite candidate.

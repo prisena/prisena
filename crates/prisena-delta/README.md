@@ -273,9 +273,7 @@ All original inspection coverage and feature-mode commands above remain.
 The native internal strict strategy and original-capture/covered-Session
 source binding are owned by
 [ADR-0205](../../docs/decisions/0205-bind-gated-delta-active-data-source-closure-at-open.md)
-and the [table ledger](../../docs/TABLE_FORMAT_PLUGIN_PLAN.md). Current native
-Open remains metadata-only; strict production code is exercised only by the
-explicit test-support factory until actual row activation passes its gates.
+and the [table ledger](../../docs/TABLE_FORMAT_PLUGIN_PLAN.md). Accepted native Open evidence remains metadata-only. The later [ordinary factory source candidate](../../docs/research/delta-ordinary-row-factory-source-20261026.md) selects the finite original native profile before data descriptor acquisition; its Preview/SQL/Document path remains uncompiled/unqualified. Explicit test-support factories retain their separate mechanism scope.
 [Scoped verification at fa33a003](../../docs/research/delta-held-data-native-acceptance-20261024.md)
 records those in-process source tests and the separate normal metadata binary's
 native regression, retained Runs, source-FD release and normal Quit. This grants
@@ -310,4 +308,4 @@ execution family and unrun tests are documented in the
 none of these source declarations constitutes completed local row acceptance.
 
 
-`classify_local_source_candidate` additionally recognizes a closed flat mapped NoDV inventory candidate while the old NoDV/DV classifiers retain their previous refusals. It checks original qualified protocols/id/physical-name metadata and physical partition keys; it grants no reader/row/source authority. The native [source continuation](../../docs/research/delta-flat-mapping-evolution-source-20261026.md) retains raw history-mode proof and current-schema interpretation. It remains uncompiled/unrun, and nested/DV intersections and normal row activation remain pending.
+`classify_local_source_candidate` additionally recognizes a closed flat mapped NoDV inventory candidate while the old NoDV/DV classifiers retain their previous refusals. It checks original qualified protocols/id/physical-name metadata and physical partition keys; it grants no reader/row/source authority. The native [source continuation](../../docs/research/delta-flat-mapping-evolution-source-20261026.md) retains raw history-mode proof and current-schema interpretation. It remains uncompiled/unrun, and nested/DV intersections remain pending. The later ordinary factory candidate wires the finite family while keeping actual runtime/native qualification pending.

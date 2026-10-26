@@ -53,27 +53,31 @@ describe("build selection and the Query test controls", () => {
     expect(workerFeatures(defaults, PLUGIN_MANIFESTS)).not.toContain("plugin-avro");
   });
 
-  test("Delta metadata is an explicit development selection with Parquet retaining Query and Generate", () => {
+  test("Delta ordinary rows remain an explicit development selection with Parquet retaining Generate", () => {
     const selection = parseBuildSelection(config("delta-development.json"), PLUGIN_MANIFESTS);
     expect(selection.plugins).toEqual(["parquet", "delta"]);
     expect(workerFeatures(selection, PLUGIN_MANIFESTS))
       .toEqual(["generate", "plugin-delta", "plugin-parquet", "query", "query-test-controls"]);
     expect(selection.generate).toEqual(["parquet"]);
     const delta = PLUGIN_MANIFESTS.find((plugin) => plugin.id === "delta");
-    expect(delta?.capabilities).toEqual(["open", "metadataPreview"]);
+    expect(delta?.capabilities).toEqual(["open", "metadataPreview", "dataPreview", "query"]);
+    expect(delta?.functions).toContain("delta.preview");
+    expect(delta?.functions).toContain("delta.query");
     expect(parseBuildSelection(config("default.json"), PLUGIN_MANIFESTS).plugins).toEqual(["parquet"]);
   });
 
-  test("Iceberg metadata selects an explicit metadata picker and admits no row or engine capability", () => {
+  test("Iceberg candidate selects one explicit metadata picker with normal readonly Rows and Query", () => {
     const selection = parseBuildSelection(config("iceberg-development.json"), PLUGIN_MANIFESTS);
     expect(selection.plugins).toEqual(["parquet", "iceberg"]);
     expect(workerFeatures(selection, PLUGIN_MANIFESTS))
       .toEqual(["generate", "plugin-iceberg", "plugin-parquet", "query", "query-test-controls"]);
     expect(selection.generate).toEqual(["parquet"]);
     const iceberg = PLUGIN_MANIFESTS.find((plugin) => plugin.id === "iceberg");
-    expect(iceberg?.capabilities).toEqual(["open", "metadataPreview"]);
+    expect(iceberg?.capabilities).toEqual(["open", "metadataPreview", "dataPreview", "query"]);
     expect(iceberg?.open.picker).toBe("tableWithMetadata");
-    expect(iceberg?.functions.some((id) => /\.(query|preview|generate)$/.test(id))).toBe(false);
+    expect(iceberg?.functions).toContain("iceberg.query");
+    expect(iceberg?.functions).toContain("iceberg.preview");
+    expect(iceberg?.functions).not.toContain("iceberg.generate");
     expect(parseBuildSelection(config("default.json"), PLUGIN_MANIFESTS).plugins).toEqual(["parquet"]);
   });
 

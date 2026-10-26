@@ -6,7 +6,9 @@
   "targetShape": "directory",
   "capabilities": [
     "open",
-    "metadataPreview"
+    "metadataPreview",
+    "dataPreview",
+    "query"
   ],
   "functions": {
     "delta.bytes": "retainedProjection",
@@ -15,6 +17,8 @@
     "delta.history": "retainedProjection",
     "delta.metadata": "retainedProjection",
     "delta.open": "open",
+    "delta.preview": "liveRead",
+    "delta.query": "engineExecution",
     "delta.raw": "retainedProjection",
     "delta.recognize": "control",
     "delta.schema": "retainedProjection",

@@ -108,8 +108,8 @@ capabilities from native acceptance. The default product remains Parquet.
 | CSV (`.csv`, `.tsv`) | Development configuration only: Open under `csv-standard-v1`, Overview, Schema and sample rows pages, and SQL; no generation |
 | ORC (`.orc`) | `orc-development.json`: bounded local inspection, Schema, Stripe/Column/Stream pages, Row Index/Bloom details, raw Stream Bytes, Preview and read-only SQL through the checked reader; no generation or remote reading |
 | Avro OCF (`.avro`) | `avro-development.json`: bounded Header, Writer Schema and Data Block inspection, stored/decoded Block Bytes, Preview and read-only SQL; local only, no generation |
-| Delta Lake (local table directory) | `delta-development.json`: bounded JSON or complete checked checkpoint/base-plus-tail replay; Overview, Schema, History, Files, Metadata, checkpoint members/Bytes and retained state; metadata only. Preview and SQL remain migration stages |
-| Iceberg (local root and selected metadata JSON) | `iceberg-development.json`: the normal factory source now selects current-Snapshot list/manifest metadata (Null/raw-Deflate policy) for its supported V1/V2 profiles and retains labelled v1/v2 JSON compatibility. This ordinary-Open change is implemented but uncompiled/unverified; [C/bootstrap/native gates](docs/TABLE_FORMAT_PLUGIN_PLAN.md) precede adoption. Existing native acceptance covers selected JSON only. Data/delete bodies, Preview and SQL remain migration stages |
+| Delta Lake (local table directory) | `delta-development.json`: bounded metadata is natively accepted; the source candidate adds finite ordinary Preview/SQL/Document rows and remains uncompiled/unverified; [scope and gates](docs/research/delta-ordinary-row-factory-source-20261026.md) |
+| Iceberg (local root and selected metadata JSON) | `iceberg-development.json`: the normal factory source now selects current-Snapshot list/manifest metadata (Null/raw-Deflate policy) for its supported V1/V2 profiles and retains labelled v1/v2 JSON compatibility. This ordinary-Open change is implemented but uncompiled/unverified; [C/bootstrap/native gates](docs/TABLE_FORMAT_PLUGIN_PLAN.md) precede adoption. Existing native acceptance covers selected JSON only. A separate same-capture/ordinary Preview+SQL source candidate is prepared, uncompiled/unrun; full read-only/native acceptance remains a migration stage |
 
 Six plugins are declared under `plugins/formats/`: the default `parquet`
 plugin (all five capabilities) and development `csv`, `orc`, `avro`, `delta` and `iceberg` plugins.
@@ -127,11 +127,11 @@ PRISENA_BUILD_CONFIG=build-configs/format-development.json bun run dev
 
 Choose the format on Start. Their local development acceptance and current
 limits are recorded in the [execution ledger](docs/FORMAT_REINTRODUCTION_PLAN.md).
-For the intermediate Delta metadata plugin, use
+For the Delta development plugin, use
 `PRISENA_BUILD_CONFIG=build-configs/delta-development.json bun run dev` and
 choose **Delta Lake table** on Start. The
 [table migration ledger](docs/TABLE_FORMAT_PLUGIN_PLAN.md) separates delivered
-metadata from remaining row and Iceberg work; it records native checkpoint verification separately.
+accepted metadata from the unverified ordinary row source and remaining semantics; it records native checkpoint verification separately.
 For the intermediate Iceberg metadata plugin, use
 `PRISENA_BUILD_CONFIG=build-configs/iceberg-development.json bun run dev`,
 choose **Iceberg table**, then select the table root and exact metadata JSON
@@ -158,7 +158,11 @@ new smoke does not reassign the earlier full/minimum observations to its source.
 The [scoped record](docs/research/iceberg-json-native-verification-20261024.md)
 separates these selected-JSON observations and historical automated runs; they
 do not accept the newer Complete factory source. Full read-only Iceberg support
-remains unfinished.
+remains unfinished. A separate source-only ordinary activation candidate now
+connects same-Open finite row descriptors, generic Rows, registered SQL and
+central-Task Preview. Its new declarations/profiles and shared encoding/result
+handoffs remain uncompiled/unrun and require combined/native qualification
+before adoption; they are not covered by historical selected-JSON acceptance.
 
 ## Requirements
 
@@ -319,4 +323,4 @@ redistribution and an open-source release require an explicit license decision
 from the repository owner. Third-party material retains its own licenses.
 
 
-The next Delta source checkpoint adds finite flat Name/Id mapping and current NoDV nullable-add/stable-ID rename through the original official provider/read plan. It is uncompiled/unverified; normal Delta remains metadata-only. [Scope and source gates](docs/research/delta-flat-mapping-evolution-source-20261026.md) distinguish this implementation from completed local acceptance.
+The next Delta source checkpoint adds finite flat Name/Id mapping and current NoDV nullable-add/stable-ID rename through the original official provider/read plan. It is uncompiled/unverified. The [ordinary factory candidate](docs/research/delta-ordinary-row-factory-source-20261026.md) connects its finite rows without claiming native acceptance. [Scope and source gates](docs/research/delta-flat-mapping-evolution-source-20261026.md) distinguish this implementation from completed local acceptance.

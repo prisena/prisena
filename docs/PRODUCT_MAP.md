@@ -26,11 +26,19 @@ The plan records completed local development acceptance, tested revisions and
 remaining verification/release limits.
 The default product remains Parquet.
 
+An ordinary Iceberg activation source candidate adds finite same-Open row
+closure, generic Rows/query hints, ordinary registered SQL and actual central-
+Task Preview. Shared original-account encoding W and the source-free typed
+result receiver are separate from physical source W. All new Rust/tests are
+uncompiled/unrun; independent source pricing/ownership and the full combined/
+native gates precede adoption. Wider P6/P7 and remote/catalog/generation scope
+remain unchanged; historical selected-JSON acceptance does not verify this path.
+
+
 On 2026-10-22 the owner approved local read-only Delta Lake and Iceberg
 development plugins through the same generic path
 ([ADR-0188](decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md)).
-Delta has a bounded metadata implementation with JSON and checked checkpoint
-replay. Iceberg native acceptance covers the intermediate selected-JSON slice.
+Delta has accepted bounded metadata with JSON and checked checkpoint replay. Its [ordinary row source candidate](research/delta-ordinary-row-factory-source-20261026.md) now declares finite Preview/SQL and a genuine Rows Document through the existing checked source; it is uncompiled/unverified and not completed local acceptance. Iceberg native acceptance covers the intermediate selected-JSON slice.
 Its normal factory source now selects current-Snapshot list/manifest metadata
 for its supported V1/V2 profiles, with explicit Null/raw-Deflate admission and
 labelled unqualified-V1/V2 JSON compatibility. Other compiled codecs still
@@ -302,8 +310,8 @@ Parquet writer's controls and output semantics.
 | `csv` | Open, Metadata Preview, Data Preview, Query | Development only (`csv-development.json`); no frontend module |
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream/index detail and Bytes | Local read-only development (`orc-development.json`); no frontend module |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes/detail | Local read-only OCF development (`avro-development.json`); no frontend module |
-| `delta` | Open and Metadata Preview: Version-bound Schema, History, Files, Metadata, checkpoint members/Bytes and retained state | Local metadata-only development (`delta-development.json`); complete JSON from 0 or a checked base plus contiguous tail is required; Preview and Query remain in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) |
-| `iceberg` | Open and Metadata Preview: normal factory source selects current-Snapshot list/manifest metadata with explicit Null/raw-Deflate admission for its supported V1/V2 profiles; labelled v1/v2 JSON compatibility and original raw JSON remain | Local metadata development (`iceberg-development.json`); the Complete ordinary-Open path is implemented but uncompiled/unverified, pending [C/bootstrap/ABI/closed-Worker/native gates](TABLE_FORMAT_PLUGIN_PLAN.md). Historical selected-JSON acceptance retains its original bindings. No latest discovery, data/delete bodies, rows, Preview or Query; full P5/P6 remains unfinished |
+| `delta` | Accepted bounded metadata; ordinary source candidate additionally wires finite Preview/SQL and Document Rows | Local development (`delta-development.json`); row implementation remains uncompiled/unverified, with [source bounds](research/delta-ordinary-row-factory-source-20261026.md) and full gates pending |
+| `iceberg` | Open and Metadata Preview: normal factory source selects current-Snapshot list/manifest metadata with explicit Null/raw-Deflate admission for its supported V1/V2 profiles; labelled v1/v2 JSON compatibility and original raw JSON remain | Local metadata development (`iceberg-development.json`); the Complete ordinary-Open path is implemented but uncompiled/unverified, pending [C/bootstrap/ABI/closed-Worker/native gates](TABLE_FORMAT_PLUGIN_PLAN.md). Historical selected-JSON acceptance retains its original bindings. No latest discovery. A separate same-capture/ordinary Rows+SQL+Preview source candidate is prepared and uncompiled/unrun; full P5/P6 and native acceptance remain unfinished |
 
 New independent Open/Generate for a format uses the format's Settings choice
 when it names a plugin the Worker described, otherwise the format's described
@@ -442,4 +450,4 @@ block-to-block variance exceeds any capture effect they could resolve. Native GU
 fixed a WebKit state-update defect and nullable export fields ([#606](https://github.com/prisena/prisena/pull/606), [#607](https://github.com/prisena/prisena/pull/607)).
 
 
-The source-only Delta flat mapping/evolution family uses original field IDs/physical names and current schema over genuine held files, with prior C/P/W and last-alias ownership. It has not been compiled or natively accepted and does not activate production Rows. Nested/DV intersections, broader evolution, CDF/child-file reconciliation and complete P4/P7/P8 remain pending; see [its source record](research/delta-flat-mapping-evolution-source-20261026.md).
+The source-only Delta flat mapping/evolution family uses original field IDs/physical names and current schema over genuine held files, with prior C/P/W and last-alias ownership. It has not been compiled or natively accepted and does not qualify native Rows. The ordinary source candidate now wires its finite family; Nested/DV intersections, broader evolution, CDF/child-file reconciliation and complete P4/P7/P8 remain pending; see [its source record](research/delta-flat-mapping-evolution-source-20261026.md).

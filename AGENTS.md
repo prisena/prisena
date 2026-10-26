@@ -66,11 +66,12 @@ build contracts; consult the ledger when reviewing that migration.
   (`build-configs/csv-development.json`); `orc`, a local read-only
   development plugin (`build-configs/orc-development.json`); `avro` is the
   corresponding local read-only OCF plugin (`build-configs/avro-development.json`);
-  `delta` is an intermediate local metadata-only table plugin
-  (`build-configs/delta-development.json`); `iceberg` is the intermediate
-  table metadata plugin (`build-configs/iceberg-development.json`), with finite
-  Complete current-Snapshot capture and labelled selected-JSON compatibility.
-  This ordinary-Open source implementation is not yet natively accepted.
+  `delta` has accepted local table metadata and an uncompiled ordinary
+  Preview/SQL/Document row candidate (`build-configs/delta-development.json`);
+  `iceberg` has accepted selected-JSON metadata and an uncompiled ordinary
+  Complete/Preview/SQL source candidate (`build-configs/iceberg-development.json`).
+  Read the table plan and plugin guide before changing their activation; neither
+  ordinary row candidate is natively accepted.
   Capability subsets and several plugins of one format are unit-tested with
   synthetic declarations, not with extra repository plugins. Nothing else
   enumerates formats; a new format is one declaration with its native crate
@@ -138,8 +139,11 @@ build contracts; consult the ledger when reviewing that migration.
   its finite fixture allowance is not a production constructor bound.
   Preserve original manifests/licenses, complete inventory and exact patch.
   The [table plan](docs/TABLE_FORMAT_PLUGIN_PLAN.md) separates dependency/SDK
-  adoption from row admission. Delta remains Open+MetadataPreview only and all
-  six production local profiles remain None; fixture hooks grant no row authority.
+  adoption from row admission. Accepted Delta native evidence covers metadata.
+  Its unqualified ordinary candidate adds the checked Query binder and only
+  `delta.preview.v1` as LocalLiveRead. Before changing activation, Rows funding
+  or result ownership, read [the source scope and gates](docs/research/delta-ordinary-row-factory-source-20261026.md).
+  This source remains uncompiled/unqualified; fixture hooks grant no row authority.
 - **Iceberg source/dependency policy (ADR-0208/0212):** root Git-source patches
   select the complete official core/provider inventories under
   `third_party/iceberg-rust` and `third_party/datafusion-iceberg`. Read their
@@ -148,10 +152,12 @@ build contracts; consult the ledger when reviewing that migration.
   Preserve exact Git archives, full source/mode inventories, original manifests/
   licenses and exact patches; run source/cohort/locked test/strict gates.
   Independent fixture results do not qualify the application feature/artifact
-  cohort, Complete provenance, P/W or rows. Ordinary Iceberg Open now has a
-  finite Complete metadata source path; its full C/bootstrap/ABI/closed-Worker
-  and native gates remain required before adoption. The accepted JSON-only
-  native evidence does not verify that path.
+  cohort, Complete provenance, P/W or rows. Ordinary Iceberg Open has finite
+  Complete capture and an uncompiled same-capture Rows/Preview/SQL candidate.
+  Before changing its activation or result ownership, read the table plan and
+  Query funding/source section of the plugin guide. Full C/bootstrap/ABI/
+  closed-Worker and native gates remain required; accepted JSON-only native
+  evidence does not verify either new path.
 - **Query-funded table sources (ADR-0200–0203):** read the Query funding/source
   section of `docs/PLUGINS.md` before changing Required verification, original
   P/W ownership, covered Session publication, input-wide temporary FD limits
@@ -187,10 +193,11 @@ controls, and `build-configs/csv-development.json` adds the development `csv`
 plugin. ORC and Avro OCF have explicit local read-only development selections
 (`orc-development.json`, `avro-development.json`); `format-development.json`
 selects both beside Parquet. Their completed local acceptance and remaining
-limits are in `docs/FORMAT_REINTRODUCTION_PLAN.md`. Delta metadata has its own
-`delta-development.json` selection. Iceberg table metadata has an intermediate
-`iceberg-development.json` selection. Its implemented but unverified Complete
-source path, labelled JSON compatibility, completed scoped JSON native acceptance,
+limits are in `docs/FORMAT_REINTRODUCTION_PLAN.md`. Delta development has its own
+`delta-development.json` selection; its accepted metadata and unqualified ordinary
+row source are distinguished in the table plan. Iceberg has its own
+`iceberg-development.json` selection. Its uncompiled Complete/ordinary row
+candidates, labelled JSON compatibility, completed scoped JSON native acceptance,
 source-bound automated checks and remaining read-only stages are recorded in
 `docs/TABLE_FORMAT_PLUGIN_PLAN.md`. Read that plan
 for bounded JSON/checkpoint admission, unfinished row stages and native gates.

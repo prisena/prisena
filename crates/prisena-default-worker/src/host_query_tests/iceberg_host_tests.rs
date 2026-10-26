@@ -459,9 +459,9 @@ fn iceberg_spawned_worker_binds_only_explicit_metadata_and_recovers_after_refusa
     let _serialized = super::spawned_worker::one_spawned_worker_at_a_time();
     let source = Source::new();
     let hosted = HostedPlugin::spawn("iceberg");
-    assert!(hosted.live_reads.is_empty());
-    assert!(!hosted.describes_function("iceberg.preview"));
-    assert!(!hosted.describes_function("iceberg.query"));
+    assert_eq!(hosted.live_reads, ["iceberg.preview"]);
+    assert!(hosted.describes_function("iceberg.preview"));
+    assert!(hosted.describes_function("iceberg.query"));
 
     let root_only = open(&hosted, &source.root, None, "spawned-root-only").unwrap_err();
     assert_eq!(state(&root_only), JobState::Failed);

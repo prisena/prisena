@@ -47,6 +47,7 @@ struct SnapshotFacts {
     list: Option<ManifestList>,
     occurrences: Vec<RetainedManifestOccurrence>,
     rows: Option<Vec<crate::row_runtime::BoundMember>>,
+    rows_unavailable: Option<crate::ordinary_rows::Unavailable>,
     revision: [u8; 32],
 }
 pub struct RetainedSnapshot {
@@ -79,6 +80,9 @@ impl RetainedSnapshot {
     }
     pub fn row_members(&self) -> Option<&[crate::row_runtime::BoundMember]> {
         self.facts.rows.as_deref()
+    }
+    pub(crate) fn rows_unavailable(&self) -> Option<crate::ordinary_rows::Unavailable> {
+        self.facts.rows_unavailable
     }
     pub fn revision(&self) -> [u8; 32] {
         self.facts.revision
@@ -519,6 +523,7 @@ fn prepare(
         list,
         occurrences: original,
         rows,
+        rows_unavailable,
         revision,
         _slots,
         _json,
@@ -561,6 +566,7 @@ fn prepare(
             list,
             occurrences,
             rows,
+            rows_unavailable,
             revision,
         }),
     });

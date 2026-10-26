@@ -145,16 +145,11 @@ fn path_bytes<E>(reference: &str) -> Result<Decoded<'_>, ReferenceError<E>> {
     }
 }
 
-/// Two bounded borrowed passes precede one exact path allocation. Absolute
-/// references compare the original root byte-for-byte and at a segment boundary;
-/// a prefix sibling, dot traversal, NUL, backslash or repeated separator refuses.
-/// URI percent escapes decode exactly once. No data is read by this function.
-pub fn local_member_path<E, P>(
+fn checked_relative<E>(
     root: &Path,
     reference: &str,
-    mut checkpoint: impl FnMut() -> Result<(), E>,
-    mut reserve: impl FnMut(usize) -> Result<P, E>,
-) -> Result<LocalMemberPath<P>, ReferenceError<E>> {
+    checkpoint: &mut impl FnMut() -> Result<(), E>,
+) -> Result<(usize, usize), ReferenceError<E>> {
     checkpoint().map_err(ReferenceError::Current)?;
     let root = root.as_os_str().as_encoded_bytes();
     if root.first() != Some(&b'/') || root.contains(&0) {
@@ -223,6 +218,25 @@ pub fn local_member_path<E, P>(
     }
     let relative_len = length - skip;
     checkpoint().map_err(ReferenceError::Current)?;
+    Ok((skip, relative_len))
+}
+/// Pure lexical capability decision from the same checked mapping pass. No
+/// path allocation, descriptor/source authority or filesystem I/O is created.
+pub(crate) fn local_member_profile(root: &Path, reference: &str) -> bool {
+    checked_relative::<std::convert::Infallible>(root, reference, &mut || Ok(())).is_ok()
+}
+
+/// Two bounded borrowed passes precede one exact path allocation. Absolute
+/// references compare the original root byte-for-byte and at a segment boundary;
+/// a prefix sibling, dot traversal, NUL, backslash or repeated separator refuses.
+/// URI percent escapes decode exactly once. No data is read by this function.
+pub fn local_member_path<E, P>(
+    root: &Path,
+    reference: &str,
+    mut checkpoint: impl FnMut() -> Result<(), E>,
+    mut reserve: impl FnMut(usize) -> Result<P, E>,
+) -> Result<LocalMemberPath<P>, ReferenceError<E>> {
+    let (skip, relative_len) = checked_relative(root, reference, &mut checkpoint)?;
     let permit = reserve(relative_len).map_err(ReferenceError::Current)?;
     // A reservation callback may cancel or wait; recheck immediately before
     // the first output allocation while retaining the same original permit.

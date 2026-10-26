@@ -10,13 +10,31 @@ use sha2::{Digest, Sha256};
 #[derive(Clone, Copy)]
 pub(super) struct RowSourcePolicy {
     enabled: bool,
+    normal_profile: bool,
 }
 impl RowSourcePolicy {
-    pub const METADATA_ONLY: Self = Self { enabled: false };
+    #[cfg(test)]
+    pub const METADATA_ONLY: Self = Self {
+        enabled: false,
+        normal_profile: false,
+    };
+    pub const LOCAL_ROWS: Self = Self {
+        enabled: true,
+        normal_profile: true,
+    };
     #[cfg(feature = "test-support")]
-    pub const STRICT_CANDIDATE: Self = Self { enabled: true };
+    pub const STRICT_CANDIDATE: Self = Self {
+        enabled: true,
+        normal_profile: false,
+    };
     pub fn requested(self) -> bool {
         self.enabled
+    }
+    pub fn normal_profile(self) -> bool {
+        self.normal_profile
+    }
+    pub fn max_row_members(self) -> usize {
+        if self.normal_profile { 32 } else { 0 }
     }
 }
 
@@ -49,6 +67,7 @@ pub(super) enum RowSources {
     Unadmitted {
         _reason: DeltaSourceCandidateRefusal,
     },
+    NativeUnadmitted(&'static str),
     Bound(BoundSources),
 }
 
@@ -146,6 +165,19 @@ impl PreparedSources {
     }
 }
 impl RowSources {
+    pub fn admitted(&self) -> bool {
+        matches!(self, Self::Bound(_))
+    }
+    pub fn refusal(&self) -> Option<&'static str> {
+        match self {
+            Self::Bound(_) => None,
+            Self::NotRequested => Some("This factory has no row-source policy."),
+            Self::Unadmitted { .. } => {
+                Some("The retained source is outside the bounded local Delta row profile.")
+            }
+            Self::NativeUnadmitted(reason) => Some(reason),
+        }
+    }
     /// Already committed original-capture contribution; final semantic payment
     /// subtracts this same independently measured extent, avoiding double charge.
     pub fn retained_dynamic_bytes(&self) -> Result<u64, AdapterFailure> {

@@ -45,8 +45,8 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `csv` | Open, Metadata Preview, Data Preview, Query; no frontend module | Development only (`build-configs/csv-development.json`) |
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream Bytes; no frontend module | Development only (`build-configs/orc-development.json`) |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes; no frontend module | Development only (`build-configs/avro-development.json`) |
-| `delta` | Open, Metadata Preview; no frontend module | Metadata-only local development (`build-configs/delta-development.json`) |
-| `iceberg` | Open, Metadata Preview; no frontend module | Local metadata development (`build-configs/iceberg-development.json`); normal Complete factory source is implemented but uncompiled/unverified, with unqualified-V1/V2 JSON compatibility. Existing confined/functional/minimum/native smoke records accept selected JSON only; [migration gates](TABLE_FORMAT_PLUGIN_PLAN.md) precede adoption |
+| `delta` | Open, Metadata Preview, finite source candidate Preview/Query; no frontend module | Local development (`build-configs/delta-development.json`); ordinary rows implemented but uncompiled/unqualified |
+| `iceberg` | Open, Metadata Preview, finite source candidate Preview/Query; no frontend module | Local development (`iceberg-development.json`); Complete/ordinary row sources are implemented but uncompiled/unqualified. Labelled JSON compatibility remains. Existing confined/functional/minimum/native acceptance covers selected JSON only; [migration gates](TABLE_FORMAT_PLUGIN_PLAN.md) precede adoption, and the full read-only plugin remains unfinished |
 
 These are the only declarations. Capability subsets and several plugins of one
 format are unit-tested with synthetic declarations (`tests/sourceOnlyPlugin.ts`,
@@ -202,7 +202,7 @@ source/cohort/format pass). This independent
 source mechanism uses existing merged APIs; runtime/source-closure and actual-
 context mechanisms remain separate and supply no native authority here. Production
 constructor/physical P/W, application dependency adoption and native rows remain
-required. The application Delta plugin remains metadata-only.
+required. The accepted application evidence covers metadata only; the later ordinary Delta row source remains unqualified.
 
 The later [excluded execution-controls proof](research/delta-execution-controls-proof-20261024.md)
 at f4724337 on actual main6fa21acf validates and lends the actual execution Arc
@@ -3734,4 +3734,47 @@ this stage quote authorizes no new read or ordinary callable. Its real ordinary
 Job tests still require execution and the full table migration gates.
 
 
-The unverified Delta mapped-source continuation retains original typed current Metadata and true Add provenance, resolves real physical ID/name evidence with the official plan/fixer inside original Fn4, and retains the original helper/normalization W through all forwarded Buffer aliases. The footer metadata view is metadata-only and prior P-paid; it is not a default reader/source grant. Normal declarations and six local profiles stay None. See [source scope and gates](research/delta-flat-mapping-evolution-source-20261026.md).
+The unverified Delta mapped-source continuation retains original typed current Metadata and true Add provenance, resolves real physical ID/name evidence with the official plan/fixer inside original Fn4, and retains the original helper/normalization W through all forwarded Buffer aliases. The footer metadata view is metadata-only and prior P-paid; it is not a default reader/source grant. The later [ordinary factory candidate](research/delta-ordinary-row-factory-source-20261026.md) adds Preview/Query declarations and only the `delta.preview.v1` local profile; all new runtime/native gates remain pending. See [source scope and gates](research/delta-flat-mapping-evolution-source-20261026.md).
+
+The ordinary Delta candidate uses only the runtime-issued local LiveRead result receiver for source-free encoded output, never the Open receiver or a projection context. Original checked source P/W and all Arrow aliases drain before minting; the shared encoding scope funds source scratch independently of the receiver's exact durable Vec/control quote. No plain Vec is extracted. Its Open response likewise retains the actual capacity/owner permit across AdapterResult/framing last aliases. [Source scope and unverified gates](research/delta-ordinary-row-factory-source-20261026.md).
+
+
+### Ordinary Iceberg rows source candidate — not verified
+
+The generated Iceberg factory candidate now declares one `iceberg.query`
+EngineExecution route and `iceberg.preview` LiveRead. Open reuses its ONE selected
+JSON/current-Snapshot capture and publication: a borrowed finite flat/local
+profile decision precedes data/delete descriptor closure; unsupported families
+keep labelled Complete metadata and a reason, without a Rows pointer. Once a row
+closure is selected, actual member/source failures propagate and cannot fall back
+to JSON. The same original capture pays the closure and retained facts; no Job,
+Task/runtime or fixture callback enters a Session. Eligible Documents name the
+actual selected schema columns and generic Rows operation, while counts remain
+declarations until execution. JSON-only compatibility still has no row closure.
+
+The ordinary SQL binder validates the actual ordinary Job/account/Task/source
+witness and calls the original `QuerySource::new_ordinary`, `PaidProvider` and
+`CheckedQuery::into_guard`. It registers `data` through the existing Query
+executor and preserves the same executed DataSourceExec/metrics/result-schema
+owner. Native source P48MiB and physical W96MiB are enforcement ceilings; each
+existing source-derived stage invoice still reserves before construction. The
+normal binder has no ReadyRead callbacks or fixture allowance/alternate runtime.
+
+Only `iceberg.preview.v1` has a compiled local profile: one real central Task,
+one partition/default8192 batch and a2GiB aggregate enforcement ceiling. It
+borrows the current actual default state and scans the same paid provider/PlanArc.
+Offset slicing happens only inside the shared funded encoder's iterator. The
+shared flat Rows quote derives a SEPARATE original-account encoding W amount;
+it does not borrow96MiB or reinterpret the character cap as bytes. The original
+RowRetainer/default IPC direct sink preserves100-row/character/byte-shortfall
+semantics. The actual typed LiveRead receiver independently pays final encoded
+bytes, which keep no source P/W. Stop/drain and the one-use original final
+Required run on success/error before mint; source/Arrow/plan/provider/P/W die
+before the local runtime's join/account-zero/seal and terminal framing.
+
+This is source-only activation preparation. New Rust/tests are uncompiled/unrun;
+shared receiver/scope decision, independent source invoices, actual combined
+source/ABI/artifact/closed-Worker, regular generated-factory/Preview/SQL/error/
+alias/cleanup and native acceptance gates precede adoption. Existing selected-JSON
+native evidence does not qualify it, and finite flat/stable Identity/deletion
+families do not complete the wider P6 partition/type/spec/evolution scope.

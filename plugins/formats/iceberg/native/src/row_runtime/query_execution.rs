@@ -1,8 +1,9 @@
 //! Current-Query integration in the original official DataSourceExec.
 //!
-//! This explicit constructor is not installed by the normal factory. It uses
-//! the already bound original source/P and the actual SDK Fn4 Task/W. General
-//! transforms/deletes still refuse at their existing checked source boundary.
+//! The ordinary activation candidate reuses this same constructor with its
+//! bound original source/P and actual SDK Fn4 Task/W. Unsupported transform/
+//! delete families still refuse at their checked boundary; source/native
+//! qualification remains required before adoption.
 use std::alloc::Layout;
 use std::fmt;
 use std::future::Future;

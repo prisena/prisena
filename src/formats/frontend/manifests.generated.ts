@@ -240,7 +240,9 @@ export const PLUGIN_MANIFEST_DELTA = Object.freeze({
   "targetShape": "directory",
   "capabilities": [
     "open",
-    "metadataPreview"
+    "metadataPreview",
+    "dataPreview",
+    "query"
   ],
   "functions": [
     "delta.bytes",
@@ -249,6 +251,8 @@ export const PLUGIN_MANIFEST_DELTA = Object.freeze({
     "delta.history",
     "delta.metadata",
     "delta.open",
+    "delta.preview",
+    "delta.query",
     "delta.raw",
     "delta.recognize",
     "delta.schema",
@@ -278,12 +282,16 @@ export const PLUGIN_MANIFEST_ICEBERG = Object.freeze({
   "targetShape": "directory",
   "capabilities": [
     "open",
-    "metadataPreview"
+    "metadataPreview",
+    "dataPreview",
+    "query"
   ],
   "functions": [
     "iceberg.history",
     "iceberg.metadata",
     "iceberg.open",
+    "iceberg.preview",
+    "iceberg.query",
     "iceberg.raw",
     "iceberg.recognize",
     "iceberg.schema",

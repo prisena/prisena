@@ -1,5 +1,6 @@
 //! Normal metadata adapter wiring. Source/C qualification and native acceptance
-//! remain separate; no row, provider, Preview or SQL callback is installed.
+//! remain separate. The candidate ordinary finite row closure reuses this same
+//! capture/publication, never an alternate JSON Open or a fixture store.
 use std::error::Error;
 
 use prisena_capture::CaptureFailure;
@@ -168,6 +169,27 @@ pub(crate) fn complete_codec_policy() -> prisena_ocf::complete::CompleteCodec {
 }
 
 const COMPLETE_WARNING: &str = "The exact selected JSON is captured. Manifest metadata is captured only for an explicitly selected current Snapshot; other references remain declarations. Manifest counts and records remain declarations. Data/delete bodies, applied deletes, Preview and Query are unavailable; no historical or latest discovery is performed.";
+const ROWS_WARNING: &str = "The exact selected JSON and current Snapshot manifests are captured. Row descriptors are closed for the finite local read-only profile. Preview and Query verify the captured current Snapshot; manifest record counts remain declarations. No historical/latest discovery or remote writes are performed.";
+fn query_columns<P>(snapshot: &crate::snapshot_capture::CapturedSnapshot<P>) -> Vec<String> {
+    if snapshot.row_members().is_none() {
+        return Vec::new();
+    }
+    crate::ordinary_rows::selected_schema(snapshot.table_metadata(), snapshot.selection())
+        .map(|schema| {
+            schema
+                .as_struct()
+                .fields()
+                .iter()
+                .filter(|field| {
+                    !field.name.is_empty()
+                        && field.name.len() <= prisena_model::document::MAX_LABEL_BYTES
+                        && !field.name.chars().any(char::is_control)
+                })
+                .map(|field| field.name.clone())
+                .collect()
+        })
+        .unwrap_or_default()
+}
 fn payload_result(
     private_result: prisena_format_worker_runtime::AdapterPayload,
 ) -> prisena_format_worker_runtime::AdapterResult {
@@ -206,7 +228,11 @@ fn memory_error(error: prisena_format_worker_runtime::PayloadMemoryError) -> Ada
         }
     }
 }
-fn overview_quote(root: &std::path::Path, job_id: &str) -> Result<u64, AdapterFailure> {
+fn overview_quote<P>(
+    root: &std::path::Path,
+    job_id: &str,
+    snapshot: &crate::snapshot_capture::CapturedSnapshot<P>,
+) -> Result<u64, AdapterFailure> {
     let root_bytes = root.as_os_str().len();
     // Lossy path/name UTF8 uses at most3 bytes per original byte. The Job
     // ID clone and revision prefix+64 hex digits have separate source terms.
@@ -216,11 +242,43 @@ fn overview_quote(root: &std::path::Path, job_id: &str) -> Result<u64, AdapterFa
         .and_then(|n| n.checked_add(job_id.len().checked_mul(3)?))
         .and_then(|n| n.checked_add("Iceberg table".len()))
         .and_then(|n| n.checked_add(2 * ("iceberg-captured-sha256:".len() + 64)))
-        .and_then(|n| n.checked_add(COMPLETE_WARNING.len()))
+        .and_then(|n| n.checked_add(COMPLETE_WARNING.len().max(ROWS_WARNING.len())))
+        .and_then(|n| {
+            n.checked_add(
+                snapshot
+                    .rows_unavailable()
+                    .map_or(0, |reason| reason.message().len()),
+            )
+        })
         .and_then(|n| n.checked_mul(4))
-        .and_then(|n| n.checked_add(std::mem::size_of::<String>()))
+        .and_then(|n| n.checked_add(2 * std::mem::size_of::<String>()))
         .ok_or_else(|| FailureClass::Budget.outcome())?;
-    u64::try_from(text).map_err(|_| FailureClass::Budget.outcome())
+    let columns = if snapshot.row_members().is_some() {
+        crate::ordinary_rows::selected_schema(snapshot.table_metadata(), snapshot.selection())
+            .map(|schema| -> Result<usize, AdapterFailure> {
+                let fields = schema.as_struct().fields();
+                let mut bytes = crate::official_quote::layout_math::vector(
+                    fields.len(),
+                    std::alloc::Layout::new::<String>(),
+                )
+                .map_err(|_| FailureClass::Budget.outcome())?;
+                for field in fields {
+                    bytes = bytes
+                        .checked_add(field.name.len())
+                        .ok_or_else(|| FailureClass::Budget.outcome())?;
+                }
+                Ok(bytes)
+            })
+            .transpose()?
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    u64::try_from(
+        text.checked_add(columns)
+            .ok_or_else(|| FailureClass::Budget.outcome())?,
+    )
+    .map_err(|_| FailureClass::Budget.outcome())
 }
 impl crate::IcebergAdapter {
     pub(crate) fn open_complete<'a>(
@@ -270,7 +328,11 @@ impl crate::IcebergAdapter {
         )
         .map_err(|error| error.classification().outcome())?;
         let overview_payment = runtime
-            .reserve(ResourceDelta::default().working_bytes(overview_quote(root, &job.job_id)?))
+            .reserve(ResourceDelta::default().working_bytes(overview_quote(
+                root,
+                &job.job_id,
+                &captured,
+            )?))
             .map_err(|error| FailureClass::Capture(&error).outcome())?;
         let id = &job.job_id;
         let overview = DocumentOverviewV1 {
@@ -286,8 +348,14 @@ impl crate::IcebergAdapter {
             ),
             file_size: None,
             modified_at: None,
-            warnings: vec![COMPLETE_WARNING.into()],
-            query_columns: Vec::new(),
+            warnings: if captured.row_members().is_some() {
+                vec![ROWS_WARNING.into()]
+            } else if let Some(reason) = captured.rows_unavailable() {
+                vec![COMPLETE_WARNING.into(), reason.message().into()]
+            } else {
+                vec![COMPLETE_WARNING.into()]
+            },
+            query_columns: query_columns(&captured),
             query_tables: Vec::new(),
         };
         let projection = crate::document_complete::open_captured(

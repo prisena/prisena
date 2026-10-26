@@ -529,13 +529,17 @@ fn absent_declarations_are_unknown_and_explicit_empty_arrays_are_zero_retained_d
 }
 
 #[test]
-fn declarations_contain_no_row_query_generate_or_live_source_operations() {
-    assert!(MANIFEST.functions.iter().all(|f| matches!(
-        f.class,
-        prisena_format_plugin_contract::OperationClassV1::Open
-            | prisena_format_plugin_contract::OperationClassV1::Control
-            | prisena_format_plugin_contract::OperationClassV1::RetainedProjection
-    )));
+fn declarations_keep_one_readonly_query_preview_route_and_no_generate() {
+    assert!(MANIFEST.functions.iter().any(|f| f.id == "iceberg.query"
+        && f.class == prisena_format_plugin_contract::OperationClassV1::EngineExecution));
+    assert!(MANIFEST.functions.iter().any(|f| f.id == "iceberg.preview"
+        && f.class == prisena_format_plugin_contract::OperationClassV1::LiveRead));
+    assert!(
+        MANIFEST
+            .functions
+            .iter()
+            .all(|f| f.class != prisena_format_plugin_contract::OperationClassV1::Generation)
+    );
     assert_eq!(MANIFEST.recognition.directory_markers[0].path, "metadata");
     assert!(document::open_working_quote(4096, 4096, 256).unwrap() < WORKING_CEILING);
     assert!(document::open_working_quote(usize::MAX, 0, 0).is_err());

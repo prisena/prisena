@@ -108,6 +108,7 @@ impl<'a> NativeInput<'a> {
         runtime: &'a CaptureRuntime,
         root: &'a Path,
         budget: &DeltaOpenBudget,
+        max_members: usize,
     ) -> Result<Self, AdapterFailure> {
         let working_limit = Self::working_allowance(budget)?;
         let working = runtime
@@ -130,7 +131,7 @@ impl<'a> NativeInput<'a> {
                 max_entries: budget.max_log_entries,
                 max_name_bytes: budget.max_name_bytes,
             },
-            max_members: budget.max_metadata_members,
+            max_members,
             max_path_bytes: budget.max_path_bytes,
             observed,
             log_directory: None,
@@ -199,6 +200,12 @@ impl<'a> NativeInput<'a> {
         })?;
         if let DeltaSourceCandidate::Unsupported(reason) = eligibility {
             return Ok(RowSources::Unadmitted { _reason: reason });
+        }
+        if policy.normal_profile() {
+            if let Err(reason) = super::checked_rows::ordinary_source_profile(inspection, self.root)
+            {
+                return Ok(RowSources::NativeUnadmitted(reason));
+            }
         }
         let metadata_count = self
             .selected

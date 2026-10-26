@@ -44,6 +44,14 @@ pub const MANIFEST: PluginManifest = PluginManifest {
             class: OperationClassV1::Open,
         },
         DeclaredFunction {
+            id: "iceberg.preview",
+            class: OperationClassV1::LiveRead,
+        },
+        DeclaredFunction {
+            id: "iceberg.query",
+            class: OperationClassV1::EngineExecution,
+        },
+        DeclaredFunction {
             id: "iceberg.raw",
             class: OperationClassV1::RetainedProjection,
         },
@@ -94,16 +102,6 @@ pub(crate) trait IcebergFunctions: PluginSessions {
         Err(AdapterFailure::new("unsupported", "local-live-read"))
     }
 
-    /// Optional Session table hook; no Query Function/capability is declared here.
-    fn table_provider(
-        &self,
-        session_id: &str,
-        request: QueryTableRequest<'_>,
-    ) -> Result<QueryTable, AdapterFailure> {
-        let _ = (session_id, request);
-        Err(AdapterFailure::new("unsupported", "query"))
-    }
-
     /// `iceberg.history`: a projection of one retained Session; no source read.
     fn history(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>;
 
@@ -117,6 +115,21 @@ pub(crate) trait IcebergFunctions: PluginSessions {
         job: AdapterJob,
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure>;
+
+    /// `iceberg.preview`: a live read of one owned Session's source.
+    fn preview(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure>;
+
+    /// `iceberg.query`: bind one owned Session as the Query table `data`;
+    /// the runtime's Query service runs the SQL.
+    fn query(
+        &self,
+        session_id: &str,
+        request: QueryTableRequest<'_>,
+    ) -> Result<QueryTable, AdapterFailure>;
 
     /// `iceberg.raw`: a projection of one retained Session; no source read.
     fn raw(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>;
@@ -164,6 +177,7 @@ impl<T: IcebergFunctions> DefaultFormatAdapter for IcebergPlugin<T> {
     ) -> Result<AdapterResult, AdapterFailure> {
         match job.operation_key.as_str() {
             "iceberg.open.v1" => self.0.open(job, context),
+            "iceberg.preview.v1" => self.0.preview(job, context),
             _ => Err(AdapterFailure::new("unsupported", "operation")),
         }
     }
@@ -173,7 +187,7 @@ impl<T: IcebergFunctions> DefaultFormatAdapter for IcebergPlugin<T> {
         session_id: &str,
         request: QueryTableRequest<'_>,
     ) -> Result<QueryTable, AdapterFailure> {
-        self.0.table_provider(session_id, request)
+        self.0.query(session_id, request)
     }
 
     fn project_retained(

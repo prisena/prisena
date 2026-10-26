@@ -244,6 +244,21 @@ fn refused() -> AdapterFailure {
     AdapterFailure::new("icebergCaptureProbeRefused", "probe")
 }
 impl IcebergFunctions for CaptureAdapter {
+    fn preview(
+        &self,
+        _: AdapterJob,
+        _: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        Err(refused())
+    }
+    fn query(
+        &self,
+        _: &str,
+        _: prisena_plugin_sdk::adapter::QueryTableRequest<'_>,
+    ) -> Result<prisena_plugin_sdk::adapter::QueryTable, AdapterFailure> {
+        Err(refused())
+    }
+
     fn open(
         &self,
         job: AdapterJob,

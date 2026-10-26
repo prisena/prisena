@@ -54,6 +54,9 @@ pub(crate) fn bind(
     let session = adapter
         .sessions
         .owned(id, Some(&request.window_id), "delta-query")?;
+    if let Some(reason) = session.row_sources.refusal() {
+        return Err(AdapterFailure::new("deltaRowsUnsupported", reason));
+    }
     let authority = request
         .source
         .as_ref()
@@ -166,7 +169,7 @@ impl Drop for Guard {
 
 // Preserve the original bounded source/Job category while converting to the
 // runtime DTO. This walk borrows paid causes; it never renders a path or SQL.
-fn binding_failure(
+pub(super) fn binding_failure(
     error: &(dyn std::error::Error + 'static),
     subject: &'static str,
 ) -> AdapterFailure {

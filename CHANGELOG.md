@@ -5,6 +5,14 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Prepare normal Iceberg same-capture row descriptors, generic Document Rows and
+  selected-schema hints, ordinary registered read-only SQL and actual central-
+  Task bounded Preview. Reuse the original provider/Plan/source P/W/guard/final
+  Required and shared funded direct Rows/result-receiver paths. New source and
+  genuine generated-factory/row/null/count/recovery/cleanup tests are uncompiled/
+  unrun; full combined/native qualification and wider P6 remain required before
+  adopting this activation candidate.
+
 - Prepare bounded original Delta DV execution through the official decoder and
   same held source/Task/P/C/W, with structural preflight, real physical ordinals
   and last-buffer payment. Add source-only inline/external, refusal, recovery,

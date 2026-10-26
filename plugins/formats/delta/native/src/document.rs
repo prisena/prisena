@@ -782,7 +782,7 @@ pub(super) fn file(i: &DeltaInspection, ordinal: u32) -> Result<Page, AdapterFai
         blocks.push(warning("The first 100 declared partition values are shown here. The declared-values page provides every partition and tag with complete decoded name/value access.", "Partition representation"));
     }
     blocks.push(dv(f));
-    blocks.push(warning("These are retained Add declarations with their actual JSON or checkpoint origin. No physical data-file Open, DV decode, row filtering or logical snapshot count is performed here. Complete partition/tag strings and the original source member remain available.", "Declared metadata"));
+    blocks.push(warning("These are retained Add declarations with their actual JSON or checkpoint origin. No data payload decode, DV decode, row filtering or logical snapshot count is performed by this retained projection. Complete partition/tag strings and the original source member remain available.", "Declared metadata"));
     let mut p = page(
         format!("file-{ordinal}"),
         format!("File #{ordinal}"),

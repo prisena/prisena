@@ -34,6 +34,7 @@ mod checked_rows;
 #[path = "declaration.generated.rs"]
 mod declaration;
 mod document;
+mod document_rows;
 mod input;
 mod log_version;
 #[cfg(feature = "test-support")]
@@ -45,7 +46,7 @@ const MIB: u64 = 1024 * 1024;
 const SEMANTIC_WORKING: u64 = 64 * MIB;
 const TRANSIENT_WORKING: u64 = 8 * MIB;
 const RETAINED_CEILING: u64 = 64 * MIB;
-const WARNING: &str = "Local metadata only: bounded checkpoint state and complete JSON tail replay, or JSON action replay from Version 0. Data-file, deletion-vector and CDF payloads are not read; Preview and Query are not admitted.";
+const WARNING: &str = "Open captures bounded checkpoint state and complete JSON tail replay, or JSON action replay from Version 0. Eligible local sources expose bounded Preview and read-only SQL on demand. CDF payloads and child-file detail are unavailable.";
 
 pub(crate) struct DeltaAdapter {
     sessions: SessionStore<CoveredSession<DeltaSession>>,
@@ -117,7 +118,7 @@ impl DeltaAdapter {
         checked_rows::prepare_fixed_constructor_bootstrap();
         Self {
             sessions: SessionStore::new(admission),
-            row_source_policy: row_source::RowSourcePolicy::METADATA_ONLY,
+            row_source_policy: row_source::RowSourcePolicy::LOCAL_ROWS,
             #[cfg(feature = "test-support")]
             checked_query_override: None,
             #[cfg(feature = "test-support")]
@@ -299,13 +300,13 @@ fn leaf_failure(error: DeltaError<input::InputError>) -> AdapterFailure {
 }
 
 impl DeltaFunctions for DeltaAdapter {
-    fn table_provider(
+    fn query(
         &self,
         id: &str,
         request: prisena_plugin_sdk::adapter::QueryTableRequest<'_>,
     ) -> Result<prisena_plugin_sdk::adapter::QueryTable, AdapterFailure> {
-        // This internal preparation hook is not a declared Query Function.
-        // Metadata-only factories cannot acquire row/source authority here.
+        // Declaration and the real held source closure must both admit rows.
+        // This is the original ordinary Query binder, with its actual Job/P/C.
         if !self.row_source_policy.requested() {
             return Err(AdapterFailure::new("unsupported", "query"));
         }
@@ -324,6 +325,34 @@ impl DeltaFunctions for DeltaAdapter {
         )
     }
 
+    fn local_live_read_profile(
+        &self,
+        operation_key: &str,
+    ) -> Option<prisena_plugin_sdk::adapter::LocalLiveReadProfile> {
+        (operation_key == "delta.preview.v1" && self.row_source_policy.requested())
+            .then(checked_rows::preview::profile)
+            .flatten()
+    }
+    fn execute_local_live_read(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+        actual: prisena_plugin_sdk::adapter::LocalLiveReadContext<'_>,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        checked_rows::preview::execute(self, job, context, actual)
+    }
+    fn preview(
+        &self,
+        _job: AdapterJob,
+        _context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        // Only the runtime's compiled local callback supplies an actual Task,
+        // account and typed result receiver. There is no alternate executor.
+        Err(AdapterFailure::new(
+            "localExecutionRequired",
+            "delta-preview",
+        ))
+    }
     fn open(
         &self,
         job: AdapterJob,
@@ -376,7 +405,12 @@ impl DeltaFunctions for DeltaAdapter {
             .max_log_entries
             .checked_add(2)
             .ok_or_else(|| budget_failure("log-entries", "Delta listing allowance overflowed."))?;
-        let max_members = budget.max_metadata_members;
+        // Metadata retains its original 128-member cap. The same capture can
+        // additionally hold at most 16 active data +16 external DV members.
+        let max_members = budget
+            .max_metadata_members
+            .checked_add(self.row_source_policy.max_row_members())
+            .ok_or_else(|| budget_failure("source-members", "Delta member bound overflowed."))?;
         if input::NativeInput::working_allowance(&budget)? > TRANSIENT_WORKING {
             return Err(budget_failure(
                 "native-input-storage",
@@ -414,8 +448,14 @@ impl DeltaFunctions for DeltaAdapter {
         let semantic_working = capture_runtime
             .reserve(ResourceDelta::default().working_bytes(SEMANTIC_WORKING))
             .map_err(capture_failure)?;
-        let mut input =
-            input::NativeInput::new(capture, &context, &capture_runtime, root, &budget)?;
+        let mut input = input::NativeInput::new(
+            capture,
+            &context,
+            &capture_runtime,
+            root,
+            &budget,
+            max_members,
+        )?;
         context.report_timing(WorkerTimingStage::OpenSource, source_started.elapsed());
         context.report_progress("capture", 0, None);
         let read_started = Instant::now();
@@ -438,7 +478,7 @@ impl DeltaFunctions for DeltaAdapter {
             .reserve(ResourceDelta::default().working_bytes(TRANSIENT_WORKING))
             .map_err(capture_failure)?;
         let id = format!("session-{}", job.job_id);
-        let overview = DocumentOverviewV1 {
+        let mut overview = DocumentOverviewV1 {
             session_id: id.clone(),
             source_name: root
                 .file_name()
@@ -452,8 +492,16 @@ impl DeltaFunctions for DeltaAdapter {
             query_columns: Vec::new(),
             query_tables: Vec::new(),
         };
-        let private_result =
-            encode_open_document(overview.clone(), document::open(&inspection, &overview))?;
+        let mut document = document::open(&inspection, &overview);
+        let row_document_working = document_rows::install(
+            &inspection,
+            &row_sources,
+            &mut overview,
+            &mut document,
+            &capture_runtime,
+            self.row_source_policy.normal_profile(),
+        )?;
+        let private_result = encode_open_document(overview.clone(), document)?;
         let source_revision = {
             let mut overview = overview;
             std::mem::take(&mut overview.source_revision)
@@ -461,6 +509,7 @@ impl DeltaFunctions for DeltaAdapter {
         if private_result.len() as u64 > job.result_policy.payload_bytes {
             return Err(AdapterFailure::new("resultTooLarge", "delta-document"));
         }
+        let private_result = document_rows::receive(private_result, &context)?;
         // Encode retained evidence first; ALL discovery and required inputs must
         // still agree at the final native fence before any Session can publish.
         let source = capture.finish(&mut || context.authorize_read_attempt())?;
@@ -503,6 +552,7 @@ impl DeltaFunctions for DeltaAdapter {
             )
             .map_err(publication_failure)?;
         let audit = publication.retained_audit(publication.session().retained_audit()?)?;
+        drop(row_document_working);
         drop(document_working);
         drop(semantic_working);
         capture_runtime.seal(audit).map_err(capture_failure)?;
@@ -523,7 +573,7 @@ impl DeltaFunctions for DeltaAdapter {
         context.report_timing(WorkerTimingStage::OpenDocument, document_started.elapsed());
         context.report_progress("publish", 1, Some(1));
         Ok(AdapterResult {
-            private_result: private_result.into(),
+            private_result,
             published_session_id: Some(id),
             query_run: None,
             generation_result: None,

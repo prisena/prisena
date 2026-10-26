@@ -1,4 +1,4 @@
-//! Finite local row-source implementation work. No factory installs this path.
+//! Finite local row source; the ordinary activation candidate reuses this path.
 //! Checked decoding/deletes, original P/W and actual task/drain/final Required
 //! qualification remain required before Preview/SQL can be admitted.
 pub(super) mod members;

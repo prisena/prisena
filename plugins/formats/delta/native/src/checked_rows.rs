@@ -17,9 +17,10 @@ use deltalake_core::kernel::{
     ReconciledSnapshotControl, ReconciledSnapshotLayout, ReconciledSnapshotReservation, Snapshot,
 };
 use deltalake_core::{DeltaResult, DeltaTableError};
-use prisena_format_worker_runtime::{AdapterFailure, JobExecutionContext};
 #[cfg(feature = "test-support")]
-use prisena_format_worker_runtime::{AdapterJob, LocalExecutionError, LocalExecutionHandle};
+use prisena_format_worker_runtime::AdapterJob;
+use prisena_format_worker_runtime::{AdapterFailure, JobExecutionContext};
+use prisena_format_worker_runtime::{LocalExecutionError, LocalExecutionHandle};
 #[cfg(feature = "test-support")]
 use prisena_plugin_sdk::adapter::{DefaultFormatAdapter, LocalLiveReadContext};
 use prisena_plugin_sdk::local_table::query_reads::{QueryReadLimits, QueryTableReads};
@@ -57,6 +58,8 @@ pub(crate) mod checked_query_binding;
 pub mod ordinary_query_probe;
 #[path = "logical_fixture_inputs.rs"]
 mod original_input;
+#[path = "preview.rs"]
+pub(super) mod preview;
 #[path = "query_execution.rs"]
 pub mod query_execution;
 #[path = "query_validation.rs"]
@@ -174,7 +177,6 @@ impl fmt::Debug for ConstructorPayment {
 pub enum ConstructorError {
     Profile(&'static str),
     Funding(FundingError),
-    #[cfg(feature = "test-support")]
     Escrow(LocalExecutionError),
     Paid {
         cause: DeltaTableError,
@@ -186,7 +188,6 @@ impl fmt::Display for ConstructorError {
         match self {
             Self::Profile(s) => write!(f, "Delta constructor profile: {s}"),
             Self::Funding(e) => fmt::Display::fmt(e, f),
-            #[cfg(feature = "test-support")]
             Self::Escrow(e) => write!(f, "Delta constructor escrow: {e:?}"),
             Self::Paid { cause, .. } => fmt::Display::fmt(cause, f),
         }
@@ -609,7 +610,7 @@ impl HeldTableInput {
         actual: &Arc<deltalake_core::datafusion::execution::TaskContext>,
         planning: QueryPlanningOwner,
         job: JobExecutionContext,
-        #[cfg(feature = "test-support")] unwind_payment: Option<&LocalExecutionHandle>,
+        unwind_payment: Option<&LocalExecutionHandle>,
         admission: ConstructorAdmission,
         observation: ConstructorObservation,
     ) -> Result<ReconciledProvider, ConstructorError> {
@@ -660,7 +661,6 @@ impl HeldTableInput {
             }),
             _planning: planning.clone(),
         });
-        #[cfg(feature = "test-support")]
         if let Some(account) = unwind_payment {
             // C and this exact Arc precede QueryTableReads and every typed copy.
             account
@@ -919,9 +919,16 @@ impl HeldTableInput {
         Option<deltalake_core::delta_datafusion::native_layout::CheckpointRecipeLayout>,
         ConstructorError,
     > {
+        Self::checkpoint_recipe_layout_for(&self.session.inspection)
+    }
+    fn checkpoint_recipe_layout_for(
+        i: &prisena_delta::DeltaInspection,
+    ) -> Result<
+        Option<deltalake_core::delta_datafusion::native_layout::CheckpointRecipeLayout>,
+        ConstructorError,
+    > {
         use deltalake_core::delta_datafusion::native_layout::CheckpointRecipeLayout;
         use prisena_delta::{DeltaActionOrigin, DeltaCheckpointEncoding, DeltaCheckpointInstance};
-        let i = &self.session.inspection;
         original_input::recipe_shape(i).map_err(ConstructorError::Profile)?;
         let Some(base) = &i.recipe.base else {
             return Ok(None);
@@ -961,14 +968,22 @@ impl HeldTableInput {
         &self,
         diagnostics: ConstructorDiagnostics,
     ) -> Result<ConstructorInputLayout, ConstructorError> {
-        original_input::borrowed_profile(&self.session.inspection)
-            .map_err(ConstructorError::Profile)?;
-        let i = &self.session.inspection;
-        let root = self
-            .root_label()
-            .and_then(original_input::canonical_root_text)
+        Self::constructor_layout_input_from(
+            &self.session.inspection,
+            self.root_label()
+                .ok_or(ConstructorError::Profile("original canonical root"))?,
+            Some(diagnostics),
+        )
+    }
+    fn constructor_layout_input_from(
+        i: &prisena_delta::DeltaInspection,
+        root: &Path,
+        diagnostics: Option<ConstructorDiagnostics>,
+    ) -> Result<ConstructorInputLayout, ConstructorError> {
+        original_input::borrowed_profile(i).map_err(ConstructorError::Profile)?;
+        let root = original_input::canonical_root_text(root)
             .ok_or(ConstructorError::Profile("original canonical root"))?;
-        let checkpoint = self.checkpoint_recipe_layout()?;
+        let checkpoint = Self::checkpoint_recipe_layout_for(i)?;
         let dv = if matches!(
             prisena_delta::classify_local_dv_source_candidate(i, || Ok::<
                 _,
@@ -1044,9 +1059,12 @@ impl HeldTableInput {
             });
         if !(legacy || v2 || dv.is_some() || mapping.is_some())
             || (!i.metadata.configuration.is_empty() && !configuration)
-            || !diagnostics.admitted()
+            || diagnostics.is_some_and(|diagnostics| !diagnostics.admitted())
         {
-            return Err(ConstructorError::Profile(diagnostics.refusal()));
+            return Err(ConstructorError::Profile(diagnostics.map_or(
+                "original finite protocol/configuration profile",
+                ConstructorDiagnostics::refusal,
+            )));
         }
         let partition_key_bytes = i
             .active_files
@@ -1185,6 +1203,15 @@ impl HeldTableInput {
         &self,
         diagnostics: ConstructorDiagnostics,
     ) -> Result<DirectConstructorQuote, ConstructorError> {
+        Self::constructor_candidate_from(
+            &self.session.inspection,
+            self.constructor_layout_input_for(diagnostics)?,
+        )
+    }
+    fn constructor_candidate_from(
+        inspection: &prisena_delta::DeltaInspection,
+        input: ConstructorInputLayout,
+    ) -> Result<DirectConstructorQuote, ConstructorError> {
         use deltalake_core::delta_datafusion::native_layout as layout;
         let ConstructorInputLayout {
             parts: d,
@@ -1193,7 +1220,7 @@ impl HeldTableInput {
             checkpoint,
             dv,
             mapping,
-        } = self.constructor_layout_input_for(diagnostics)?;
+        } = input;
         let old = match dv {
             Some(dv) => d.execution_dv_constructor_components(checkpoint, dv),
             None => match checkpoint {
@@ -1287,7 +1314,7 @@ impl HeldTableInput {
             .map(|m| d.mapped_constructor_parts(m))
             .transpose()
             .map_err(constructor_candidate_refusal)?;
-        let metadata_mode_checks = mapping_source::history_quote(&self.session.inspection)?;
+        let metadata_mode_checks = mapping_source::history_quote(inspection)?;
         let constructor_bytes = constructor_sum([
             mapped_parts.map_or(0, |m| m.total),
             metadata_mode_checks,
@@ -1416,6 +1443,46 @@ impl HeldTableInput {
             },
         )
     }
+}
+/// Borrow-only normal Open eligibility before any data descriptor is acquired.
+/// This runs the same original source dimensions and checked native getters;
+/// it performs no parse, typed seed construction, source read or payment. The
+/// current execution-thread diagnostics are checked later by the real Job.
+pub(super) fn ordinary_source_profile(
+    inspection: &prisena_delta::DeltaInspection,
+    root: &Path,
+) -> Result<(), &'static str> {
+    let check = || -> Result<(), ConstructorError> {
+        let input = HeldTableInput::constructor_layout_input_from(inspection, root, None)?;
+        match input.checkpoint {
+            None => {
+                input
+                    .parts
+                    .native_metadata_kernel_components()
+                    .map_err(constructor_candidate_refusal)?;
+                input
+                    .parts
+                    .native_metadata_datafusion_components()
+                    .map_err(constructor_candidate_refusal)?;
+            }
+            Some(recipe) => {
+                input
+                    .parts
+                    .checkpoint_metadata_kernel_components(recipe)
+                    .map_err(constructor_candidate_refusal)?;
+                input
+                    .parts
+                    .checkpoint_metadata_datafusion_components(recipe)
+                    .map_err(constructor_candidate_refusal)?;
+            }
+        }
+        HeldTableInput::constructor_candidate_from(inspection, input)?;
+        Ok(())
+    };
+    check().map_err(|error| match error {
+        ConstructorError::Profile(reason) => reason,
+        _ => "original finite constructor source/Layout profile",
+    })
 }
 /// Test-support type reflection; logical lengths are distinct from requests.
 #[cfg(feature = "test-support")]

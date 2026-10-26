@@ -42,6 +42,9 @@ pub(crate) enum Error {
     Refused(&'static str),
 }
 impl CapturedMembers {
+    pub(crate) fn as_slice(&self) -> &[BoundMember] {
+        &self.entries
+    }
     pub(crate) fn capacity(&self) -> usize {
         self.entries.capacity()
     }

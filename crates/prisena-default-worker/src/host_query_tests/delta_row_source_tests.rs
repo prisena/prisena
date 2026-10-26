@@ -19,8 +19,8 @@ fn open(hosted: &HostedPlugin, source: &Source, id: &str) -> (String, OpenDocume
     let document: OpenDocumentResultV1 = serde_json::from_slice(&bytes).unwrap();
     document.validate().unwrap();
     assert!(document.overview.query_tables.is_empty());
-    assert!(!hosted.describes_function("delta.query"));
-    assert!(!hosted.describes_function("delta.preview"));
+    assert!(hosted.describes_function("delta.query"));
+    assert!(hosted.describes_function("delta.preview"));
     (session, document)
 }
 fn release(hosted: &HostedPlugin, session: &str) {
@@ -280,7 +280,7 @@ fn delta_strict_actual_job_cancel_after_bound_prefix_releases_sources_and_recove
 
 /// Separate finite stack inventory for the native128-member policy proof.
 /// Existing smaller descriptor probes and their32-entry assertions stay intact.
-fn source_descriptor_count<const N: usize>(root: &Path) -> usize {
+pub(super) fn source_descriptor_count<const N: usize>(root: &Path) -> usize {
     use std::os::unix::ffi::OsStrExt;
     let mut descriptors = [libc::proc_fdinfo {
         proc_fd: -1,

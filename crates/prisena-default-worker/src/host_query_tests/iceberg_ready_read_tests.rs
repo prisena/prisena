@@ -1965,3 +1965,7 @@ mod identity_partition_read_tests;
 
 #[path = "iceberg_combination_read_tests.rs"]
 mod evolution_delete_combination_tests;
+
+#[cfg(feature = "query")]
+#[path = "iceberg_ordinary_read_tests.rs"]
+mod ordinary_generated;

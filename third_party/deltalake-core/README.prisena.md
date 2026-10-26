@@ -32,8 +32,7 @@ gate remains false with kernel Scalar alignment16. A new46d4 paired app passes
 confined and scoped existing-caller/table-metadata GUI compatibility. That slice
 merged in [#724](https://github.com/prisena/prisena/pull/724) as b761d52a; its original test/native sources remain separate.
 These finite source/native results grant no
-total constructor/P/W, native Some profile or row admission. Six production local profiles
-stay None; Delta remains Open+MetadataPreview, with no new row/remote authority.
+total constructor/P/W, native Some profile or row admission. At that dependency checkpoint six production local profiles stayed None and Delta retained Open+MetadataPreview; it granted no row/remote authority.
 
 ## Fixed Preview Limit source components
 
@@ -407,7 +406,7 @@ provides an alternative to a second complete metadata replay Engine only after
 private native replay/source admission; it grants no authority by itself.
 Application dependency/MSRV policy, actual Preview/Query resource binding,
 production finite budgets, fixed-cache bootstrap policy and confined/native row
-acceptance remain gates. Current Delta remains metadata-only; Iceberg and
+acceptance remain gates. Accepted Delta native evidence covers metadata only; Iceberg and
 remaining P4–P8 work are required.
 
 The row-source implementation additionally prepays the actual official
@@ -559,3 +558,5 @@ normal row declarations and policy stay None/metadata-only.
 
 
 The uncompiled [flat mapping/evolution continuation](../../docs/research/delta-flat-mapping-evolution-source-20261026.md) adds a separate original mapped NoDV typed import, additive CM source terms and one physical Arrow schema owned by the actual replay stream. Existing source policy, legacy calculators, NoStats/DV routes and production None profiles stay unchanged. The new source/Layout requires fresh locked default/checked-data/strict/cohort and actual application qualification; old PASS evidence does not qualify it.
+
+The later [ordinary Delta factory source candidate](../../docs/research/delta-ordinary-row-factory-source-20261026.md) connects this existing checked provider through real Query and LocalLiveRead resources. It changes no inventoried source, legacy calculators, pin, default engine or manifest. Its generated activation, source-funded Rows encoder and pure encoded-result owners remain uncompiled/unqualified and require complete current-source/closed-Worker/native gates. Historical production-None statements above describe their original checkpoints.

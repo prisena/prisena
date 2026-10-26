@@ -11,9 +11,10 @@ use iceberg::spec::{
 };
 use prisena_iceberg::{CurrentSnapshotDeclaration, IcebergInspection};
 use prisena_model::document::{
-    Block, BlockProvenance, Breadcrumb, DocumentError, DocumentOverviewV1, DocumentPageResultV1,
-    InspectionDocumentV1, KeyValueRow, LinkTarget, MAX_TEXT_BYTES, OpenDocumentResultV1,
-    OperationRef, OutlineNode, Page, PageDescriptor, TableColumn, Value, ValueKind,
+    Block, BlockProvenance, BlockTool, Breadcrumb, DocumentError, DocumentOverviewV1,
+    DocumentPageResultV1, InspectionDocumentV1, KeyValueRow, LinkTarget, MAX_TEXT_BYTES,
+    OpenDocumentResultV1, OperationRef, OutlineNode, Page, PageDescriptor, TableColumn, Value,
+    ValueKind,
 };
 use prisena_ocf::complete::CompleteControl;
 use serde::{Deserialize, Serialize};
@@ -34,7 +35,7 @@ pub const CELL_BYTES: usize = 512;
 pub const MAX_ENCODED_BYTES: usize = 2 * 1024 * 1024;
 const OMITTED: &str =
     "Source value omitted from this 512-byte cell; original captured evidence is retained";
-const CAVEAT: &str = "Manifest counts and entry records are source declarations, not executed rows. Descriptor closure does not qualify physical decoding, delete application, Preview or SQL.";
+const CAVEAT: &str = "Manifest counts and entry records are source declarations, not executed rows. Descriptor closure alone does not prove decoded rows or applied deletes; Preview and Query validate the same held source while executing.";
 const TITLE: &str = "Captured Iceberg snapshot";
 const ROOT_SECTIONS: [Section; 7] = [
     Section::Overview,
@@ -515,10 +516,9 @@ impl Evidence for RetainedSnapshot {
         })
     }
 }
-// Only the closed metadata-capture entry below uses this implementation. A
-// row-source capture is rejected before quoting/building, so no held-member
-// count is inferred from an absent row closure. These getters borrow the same
-// actual working-covered capture; there is no parsed-fixture substitute.
+// The same working-covered capture supplies actual optional row membership;
+// None stays unknown and Some(empty) stays a complete empty closure. No count
+// is inferred, and no source or ownership is supplied by these borrowed facts.
 impl Evidence for CapturedSnapshot<prisena_capture::CaptureReservation> {
     fn inspection(&self) -> &IcebergInspection {
         self.inspection()
@@ -544,10 +544,17 @@ impl Evidence for CapturedSnapshot<prisena_capture::CaptureReservation> {
         })
     }
     fn member_count(&self) -> Option<usize> {
-        None
+        self.row_members()
+            .map(<[crate::row_runtime::BoundMember]>::len)
     }
-    fn member(&self, _: usize) -> Option<Member> {
-        None
+    fn member(&self, index: usize) -> Option<Member> {
+        let value = self.row_members()?.get(index)?;
+        Some(Member {
+            occurrence: value.occurrence,
+            entry: value.entry,
+            role: value.role,
+            length: value.length,
+        })
     }
 }
 #[derive(Clone, Copy)]
@@ -1334,6 +1341,11 @@ fn budget_page(e: &impl Evidence, r: Request) -> Result<Budget, Refusal> {
         }
         let _ = o.parent_index;
     }
+    if r.complete_section == Section::Overview && e.member_count().is_some() {
+        b.text("Rows".len())?;
+        b.text("preview".len())?;
+        b.operation()?;
+    }
     let columns = columns(r.complete_section);
     let mut failure = None;
     let mut rows = 0usize;
@@ -1448,6 +1460,17 @@ fn page_view(e: &impl Evidence, r: Request) -> Result<Page, Refusal> {
                 ),
             ],
         ));
+    }
+    if r.complete_section == Section::Overview && e.member_count().is_some() {
+        blocks.push(Block::Rows {
+            title: Some("Rows".into()),
+            operation: OperationRef::new("iceberg.preview"),
+            columns_hint: None,
+            tool: Some(BlockTool::Preview),
+            icon: Some("preview".into()),
+            tone: None,
+            provenance: None,
+        });
     }
     let next = r.offset as usize + rows.len();
     if available {
@@ -1743,16 +1766,13 @@ pub fn open_captured_working_quote(
     snapshot: &CapturedSnapshot<prisena_capture::CaptureReservation>,
     overview: &DocumentOverviewV1,
 ) -> Result<WorkingQuote, Refusal> {
-    if !snapshot.metadata_only() {
-        return Err(Refusal::InconsistentCapture);
-    }
     quote_open(snapshot, overview)
 }
 /// Build under THIS capture's actual original Open account, before its final
 /// source fence/retained transfer/seal. Encode/validate while the returned
 /// original permit is live; no naked result extraction or publication occurs.
 /// The normal adapter/result handoff and process/bootstrap qualification remain
-/// separate. A bound-row capture is deliberately outside this metadata seam.
+/// separate. Descriptor-bound row facts use the same original capture owner.
 pub fn open_captured(
     snapshot: &CapturedSnapshot<prisena_capture::CaptureReservation>,
     overview: &DocumentOverviewV1,
@@ -1761,7 +1781,7 @@ pub fn open_captured(
     Projection<OpenDocumentResultV1, prisena_capture::CaptureReservation>,
     ProjectionFailure<SourceControlFailure>,
 > {
-    if !snapshot.metadata_only() || !snapshot.same_runtime(control.runtime()) {
+    if !snapshot.same_runtime(control.runtime()) {
         return Err(ProjectionFailure::Refused(Refusal::InconsistentCapture));
     }
     project_open(snapshot, overview, control)

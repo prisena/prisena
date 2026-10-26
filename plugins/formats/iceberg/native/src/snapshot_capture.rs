@@ -1,5 +1,6 @@
 //! Finite actual held-member metadata capture, using the one Complete/official
-//! importer. No FileIO/cache/raw-reader fallback or data-file opening exists.
+//! importer. Optional row closure observes held descriptors, without reading
+//! data/delete bodies. No FileIO/cache/raw-reader fallback exists.
 //!
 //! The concrete caller must qualify `Control::reserve_official` against the
 //! same original account before using this with untrusted input. No fixture
@@ -110,6 +111,7 @@ pub struct CapturedSnapshot<P> {
     list: Option<Owned<ManifestList, P>>,
     occurrences: Vec<ManifestOccurrence<P>>,
     rows: Option<crate::row_runtime::members::CapturedMembers>,
+    rows_unavailable: Option<crate::ordinary_rows::Unavailable>,
     revision: [u8; 32],
     // Object/vector contents drop before their same original permits/owner.
     _slots: Option<P>,
@@ -121,8 +123,11 @@ impl<P> CapturedSnapshot<P> {
     // Closed pre-publication Document seam. Neither observation supplies a
     // source grant, constructor credit or a new account. The actual capture's
     // original runtime identity remains required before Document reservation.
-    pub(crate) fn metadata_only(&self) -> bool {
-        self.rows.is_none()
+    /// Same original working-covered descriptor closure, borrowed before seal.
+    pub(crate) fn row_members(&self) -> Option<&[crate::row_runtime::BoundMember]> {
+        self.rows
+            .as_ref()
+            .map(crate::row_runtime::members::CapturedMembers::as_slice)
     }
     pub(crate) fn same_runtime(&self, runtime: &CaptureRuntime) -> bool {
         std::ptr::eq(self._runtime.limits(), runtime.limits())
@@ -154,6 +159,9 @@ impl<P> CapturedSnapshot<P> {
             return None;
         }
         self.manifest_list()?.entries().get(occurrence.parent_index)
+    }
+    pub(crate) fn rows_unavailable(&self) -> Option<crate::ordinary_rows::Unavailable> {
+        self.rows_unavailable
     }
     pub fn revision(&self) -> [u8; 32] {
         self.revision
@@ -257,6 +265,7 @@ struct Partial<P> {
     list: Option<Owned<ManifestList, P>>,
     occurrences: Vec<ManifestOccurrence<P>>,
     rows: Option<crate::row_runtime::members::CapturedMembers>,
+    rows_unavailable: Option<crate::ordinary_rows::Unavailable>,
     slots: Option<P>,
     json: Option<P>,
     root: Option<P>,
@@ -269,6 +278,7 @@ impl<P> Default for Partial<P> {
             list: None,
             occurrences: Vec::new(),
             rows: None,
+            rows_unavailable: Some(crate::ordinary_rows::Unavailable::NotCaptured),
             slots: None,
             json: None,
             root: None,
@@ -426,17 +436,18 @@ pub fn capture_table_snapshot(
     control: &mut OriginalCaptureControl,
     alive: CompleteCheck<SourceControlFailure>,
 ) -> SnapshotCaptureResult {
-    capture_snapshot(request, control, alive, false, None)
+    capture_snapshot(request, control, alive, RowCapture::Metadata, None)
 }
 /// Additionally freeze live data/delete descriptors through the SAME root,
 /// original Open account and final source fence. Bodies are not read here.
-/// The normal metadata factory never calls this row path or row execution.
+/// Explicit strict descriptor entrance. Normal Open uses its same once-captured
+/// seed with the separate borrowed ordinary eligibility decision below.
 pub fn capture_row_snapshot(
     request: CaptureRequest<'_>,
     control: &mut OriginalCaptureControl,
     alive: CompleteCheck<SourceControlFailure>,
 ) -> SnapshotCaptureResult {
-    capture_snapshot(request, control, alive, true, None)
+    capture_snapshot(request, control, alive, RowCapture::Strict, None)
 }
 /// Consume the exact once-captured selected JSON. A Complete failure never
 /// returns this seed for a JSON fallback or starts a second source capture.
@@ -446,13 +457,25 @@ pub(crate) fn capture_selected_snapshot<'a>(
     alive: CompleteCheck<SourceControlFailure>,
     selected: SelectedMetadata<'a>,
 ) -> SnapshotCaptureResult {
-    capture_snapshot(request, control, alive, false, Some(selected))
+    capture_snapshot(
+        request,
+        control,
+        alive,
+        RowCapture::Ordinary,
+        Some(selected),
+    )
+}
+#[derive(Clone, Copy)]
+enum RowCapture {
+    Metadata,
+    Strict,
+    Ordinary,
 }
 fn capture_snapshot<'a>(
     request: CaptureRequest<'a>,
     control: &mut OriginalCaptureControl,
     alive: CompleteCheck<SourceControlFailure>,
-    bind_rows: bool,
+    row_capture: RowCapture,
     selected: Option<SelectedMetadata<'a>>,
 ) -> SnapshotCaptureResult {
     let original_runtime = control.runtime().clone();
@@ -722,12 +745,34 @@ fn capture_snapshot<'a>(
                 });
             }
         }
+        let bind_rows = match row_capture {
+            RowCapture::Metadata => false,
+            RowCapture::Strict => true,
+            RowCapture::Ordinary => match crate::ordinary_rows::capture_eligible(
+                root,
+                partial
+                    .table_metadata
+                    .as_ref()
+                    .ok_or(Cause::Refused("Missing captured official metadata"))?,
+                selection,
+                &partial.occurrences,
+                original_runtime.progress().witnessed_subjects,
+                request.input_limits,
+            ) {
+                Ok(()) => true,
+                Err(reason) => {
+                    partial.rows_unavailable = Some(reason);
+                    false
+                }
+            },
+        };
         if bind_rows {
             if matches!(selection, CapturedSelection::NotDeclared) {
                 return Err(Cause::Refused(
                     "Unknown current snapshot cannot bind row sources",
                 ));
             }
+            partial.rows_unavailable = None;
             partial.rows = Some(
                 crate::row_runtime::members::capture(
                     root,
@@ -793,6 +838,7 @@ fn capture_snapshot<'a>(
                 list: partial.list,
                 occurrences: partial.occurrences,
                 rows: partial.rows,
+                rows_unavailable: partial.rows_unavailable,
                 revision,
                 _slots: partial.slots,
                 _json: partial.json,

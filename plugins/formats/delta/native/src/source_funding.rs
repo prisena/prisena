@@ -105,6 +105,25 @@ impl HeldTableInput {
             ConstructorDiagnostics::Legacy,
         )
     }
+    /// Normal bounded Preview uses the real current LiveRead Task/account,
+    /// original Direct C and source controls; it is never a fixture allowance.
+    pub(super) fn funded_preview_input(
+        &self,
+        actual: &prisena_plugin_sdk::adapter::LocalLiveReadContext<'_>,
+        current: &prisena_format_worker_runtime::AdapterJob,
+        job: prisena_format_worker_runtime::JobExecutionContext,
+        planning: prisena_plugin_sdk::query_funding::QueryPlanningOwner,
+        limits: prisena_plugin_sdk::local_table::query_reads::QueryReadLimits,
+    ) -> Result<FundedQueryInput, QueryInputFailure> {
+        self.funded_query_input_for(
+            actual,
+            current,
+            job,
+            planning,
+            limits,
+            ConstructorDiagnostics::CurrentNoSubscriber,
+        )
+    }
     /// Same original input/Job/P/C path, requiring an actual current NoSubscriber
     /// and tracing/log OFF. It tolerates prior NoSubscriber metadata dispatch,
     /// but rejects foreign/reentrant/unavailable current dispatch. This remains
@@ -127,8 +146,7 @@ impl HeldTableInput {
             ConstructorDiagnostics::CurrentNoSubscriber,
         )
     }
-    #[cfg(feature = "test-support")]
-    fn funded_query_input_for(
+    pub(super) fn funded_query_input_for(
         &self,
         actual: &prisena_plugin_sdk::adapter::LocalLiveReadContext<'_>,
         current: &prisena_format_worker_runtime::AdapterJob,
@@ -439,7 +457,6 @@ impl HeldTableInput {
                 request.task_context,
                 planning,
                 request.context.clone(),
-                #[cfg(feature = "test-support")]
                 None,
                 super::ConstructorAdmission::Direct(super::ConstructorSource {
                     diagnostics,

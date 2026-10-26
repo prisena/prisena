@@ -56,6 +56,14 @@ pub const MANIFEST: PluginManifest = PluginManifest {
             class: OperationClassV1::Open,
         },
         DeclaredFunction {
+            id: "delta.preview",
+            class: OperationClassV1::LiveRead,
+        },
+        DeclaredFunction {
+            id: "delta.query",
+            class: OperationClassV1::EngineExecution,
+        },
+        DeclaredFunction {
             id: "delta.raw",
             class: OperationClassV1::RetainedProjection,
         },
@@ -110,16 +118,6 @@ pub(crate) trait DeltaFunctions: PluginSessions {
         Err(AdapterFailure::new("unsupported", "local-live-read"))
     }
 
-    /// Optional Session table hook; no Query Function/capability is declared here.
-    fn table_provider(
-        &self,
-        session_id: &str,
-        request: QueryTableRequest<'_>,
-    ) -> Result<QueryTable, AdapterFailure> {
-        let _ = (session_id, request);
-        Err(AdapterFailure::new("unsupported", "query"))
-    }
-
     /// `delta.bytes`: a projection of one retained Session; no source read.
     fn bytes(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>;
 
@@ -145,6 +143,21 @@ pub(crate) trait DeltaFunctions: PluginSessions {
         job: AdapterJob,
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure>;
+
+    /// `delta.preview`: a live read of one owned Session's source.
+    fn preview(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure>;
+
+    /// `delta.query`: bind one owned Session as the Query table `data`;
+    /// the runtime's Query service runs the SQL.
+    fn query(
+        &self,
+        session_id: &str,
+        request: QueryTableRequest<'_>,
+    ) -> Result<QueryTable, AdapterFailure>;
 
     /// `delta.raw`: a projection of one retained Session; no source read.
     fn raw(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>;
@@ -192,6 +205,7 @@ impl<T: DeltaFunctions> DefaultFormatAdapter for DeltaPlugin<T> {
     ) -> Result<AdapterResult, AdapterFailure> {
         match job.operation_key.as_str() {
             "delta.open.v1" => self.0.open(job, context),
+            "delta.preview.v1" => self.0.preview(job, context),
             _ => Err(AdapterFailure::new("unsupported", "operation")),
         }
     }
@@ -201,7 +215,7 @@ impl<T: DeltaFunctions> DefaultFormatAdapter for DeltaPlugin<T> {
         session_id: &str,
         request: QueryTableRequest<'_>,
     ) -> Result<QueryTable, AdapterFailure> {
-        self.0.table_provider(session_id, request)
+        self.0.query(session_id, request)
     }
 
     fn project_retained(

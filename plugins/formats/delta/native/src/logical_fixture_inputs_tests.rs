@@ -543,3 +543,33 @@ mod json_tail;
 
 #[path = "logical_checkpoint_tests.rs"]
 mod checkpoint_recipe_layouts;
+
+#[test]
+fn ordinary_open_eligibility_borrows_the_same_finite_source_and_rejects_unknown_configuration() {
+    let (mut inspection, _) = replay(false, None, None, json!({}));
+    assert!(
+        crate::checked_rows::ordinary_source_profile(
+            &inspection,
+            std::path::Path::new("/selected/original-table")
+        )
+        .is_ok()
+    );
+    inspection
+        .metadata
+        .configuration
+        .insert("unadmitted.property".into(), Some("retained".into()));
+    assert!(
+        crate::checked_rows::ordinary_source_profile(
+            &inspection,
+            std::path::Path::new("/selected/original-table")
+        )
+        .is_err()
+    );
+    assert!(
+        crate::checked_rows::ordinary_source_profile(
+            &inspection,
+            std::path::Path::new("relative/table")
+        )
+        .is_err()
+    );
+}

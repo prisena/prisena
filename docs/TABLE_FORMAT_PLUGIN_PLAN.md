@@ -7,6 +7,24 @@ owns scope; [PLUGINS.md](PLUGINS.md) owns the current plugin contracts.
 
 ## Current integration status — 2026-10-26
 
+**Ordinary Delta source candidate update:** generated Preview/Query, finite source eligibility, real Rows/query-column Document and actual LocalLiveRead execution are implemented in the [source candidate](research/delta-ordinary-row-factory-source-20261026.md), all UNCOMPILED_UNRUN. It changes normal factory behavior; it cannot be adopted/published as verified until the combined exact-source tests, closed-Worker/artifact and native gates pass. The accepted metadata native evidence and historical Rows=None statements below retain their original scopes. Shared source-funded Rows scratch and typed source-free result receiver are required combined inputs, not qualification from policy capacities.
+
+
+A separate **uncompiled/unrun ordinary Iceberg activation candidate** now wires
+same-Open finite row descriptor closure, retained Document Rows/query hints,
+normal registered SQL and actual central-Task Preview. It reuses original paid
+provider/guard/source fences and a shared same-Task encoding W plus typed pure
+result receiver. Its declarations/profiles are proposed source changes, not
+completed local/native acceptance. Independent pricing/ownership, all actual
+combined C/ABI/artifact/closed-Worker and normal factory/Preview/SQL/cancel/source-
+change/last-alias/native gates precede adoption; the existing selected-JSON
+acceptance and other executing fixture evidence keep their original source
+bindings. Remote/catalog/generation and wider partition/spec/type combinations
+are not promoted. The approved local read-only goal and remaining P6/P7 gates
+remain unchanged.
+
+
+
 The active source integration is [#738](https://github.com/prisena/prisena/pull/738),
 at code checkpoint `fd76c983`. Independent source review and static checks cover
 Delta checkpoint/JSON-tail reconciliation, multi-file DV masks, finite flat
@@ -14,9 +32,10 @@ Name/Id mapping/evolution, and Iceberg position/EQ/mixed deletes, flat evolution
 stable Identity partitions and typed missing Identity equality keys. The shared
 source-free local result receiver and actual-Task/original-P encoding scope are
 also integrated. All these new Rust paths/tests still need actual compilation
-and runtime qualification. Ordinary Delta and Iceberg Open/Preview/SQL activation
-is being prepared in separate candidates; production table Rows/Preview/SQL
-remain disabled. Source integration is not completed local acceptance.
+and runtime qualification. Before the ordinary activation combination above, production table
+Rows/Preview/SQL remained disabled. The combined candidates change their normal
+source declarations/profiles and remain UNCOMPILED_UNRUN; source integration is
+not completed local acceptance.
 
 The dependency prerequisite [#731](https://github.com/prisena/prisena/pull/731)
 completed compiler/artifact and fresh scoped native compatibility at frozen
@@ -2999,3 +3018,7 @@ The checked compiler now has an original-account route for real physically absen
 The source change adds one official path, expr/visitors/expression_evaluator.rs, for crate-only eval_partition(&Struct); stock eval delegates to exactly the same original visitor. Original archives/manifests/licenses stay pinned. Full inventory/exact patch/verifier now describe36 core paths, and the provider remains5. This is new source requiring fresh actual artifact/ABI/closed-Worker/C/P/W/native gates, not reuse of previous35-path qualification.
 
 Additional original W separately prepays both partition-type/builder field Vecs, real new fields/types/names, Schema/maps/accessors/name histories, new fold tree Boxes, actual logical/projected reference and literal clones, and each actual typed partition String clone. Native/source tests include q/q−1/zero-allocation denial and real registered nonNULL/empty/NULL-equal-sequence/required combinations plus raw Buffer last-alias release after final Required inside the Job. All new Rust/tests remain uncompiled/unrun. This closes only the finite missing Identity EQ-key branch in source; spec/source-type evolution, wider transforms/types/defaults/nesting and complete P6/native adoption remain unfinished. Normal Rows is still None.
+
+### Ordinary Delta factory continuation (source only)
+
+The declaration and normal source policy now connect finite eligible held sources to `delta.query` and `delta.preview.v1`, with genuine Document Rows and logical completion columns. Unsupported families retain inspectable metadata with explicit refusal; once selected, missing/changed/canceled sources never fall back. The Preview uses actual central Task/plan, original Direct C/P/W, independent source-funded encoding and pure result ownership; Open transfers its paid encoded Vec into the actual receiver before seal. Five parent-generated fresh-child ordinary Host test functions plus focused profile/model/source units are written, not compiled/run. Exact bounds and mandatory gates are in the [source record](research/delta-ordinary-row-factory-source-20261026.md). This does not close nested/DV×mapping/broader schema/partition evolution, CDF/child detail reconciliation, P4/P7/P8 or the complete migration.

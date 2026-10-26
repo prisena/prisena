@@ -1196,3 +1196,61 @@ fn original_add_tag_declaration_and_retained_audit_distinguish_none_from_some_em
     let nullable = file(&i, 0).unwrap();
     assert_eq!(row_value(&nullable, "Declared tags"), &Value::count(1));
 }
+
+#[test]
+fn ordinary_rows_document_additions_are_prior_paid_and_q_minus_one_keeps_original_model() {
+    use crate::row_source::{BoundSources, RowSources};
+    use prisena_capture::{CaptureLimits, CaptureRuntime};
+    let runtime = |bytes| {
+        CaptureRuntime::new(
+            "rows-document-model",
+            CaptureLimits {
+                retained_bytes: 1,
+                accounted_high_water_bytes: bytes,
+                metadata_source_read_bytes: 1,
+                witnessed_subjects: 1,
+                provider_paths: 1,
+                opaque_handles: 1,
+                deadline_millis: 10000,
+                max_blocking_tasks: 1,
+                max_open_subjects: 1,
+            },
+        )
+        .unwrap()
+    };
+    let i = fixture();
+    let rows = RowSources::Bound(BoundSources {
+        adds: vec![],
+        metadata: vec![],
+        deletion_vectors: vec![],
+    });
+    let mut described = overview();
+    let mut document = open(&i, &described);
+    let funding = runtime(1024 * 1024);
+    let payment =
+        crate::document_rows::install(&i, &rows, &mut described, &mut document, &funding, true)
+            .unwrap();
+    let q = funding.progress().working_bytes;
+    assert!(q > 0);
+    assert_eq!(described.query_columns, ["id"]);
+    assert!(
+        document.pages[0].blocks.iter().any(
+            |b| matches!(b,Block::Rows{operation,..}if operation.function_id=="delta.preview")
+        )
+    );
+    drop(document);
+    drop(described);
+    drop(payment);
+    assert_eq!(funding.progress().working_bytes, 0);
+    let mut original = overview();
+    let mut document = open(&i, &original);
+    let unchanged = document.clone();
+    let short = runtime(q - 1);
+    assert!(
+        crate::document_rows::install(&i, &rows, &mut original, &mut document, &short, true)
+            .is_err()
+    );
+    assert_eq!(document, unchanged);
+    assert!(original.query_columns.is_empty());
+    assert_eq!(short.progress().working_bytes, 0);
+}

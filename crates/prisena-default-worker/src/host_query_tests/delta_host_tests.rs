@@ -26,6 +26,9 @@ pub(super) mod checkpoint_fixtures;
 mod checkpoint_tests;
 #[path = "delta_large_version_tests.rs"]
 mod large_version_tests;
+#[cfg(all(feature = "query", target_os = "macos"))]
+#[path = "delta_normal_rows_tests.rs"]
+mod normal_rows_tests;
 #[path = "delta_row_source_tests.rs"]
 mod row_source_tests;
 
@@ -308,22 +311,55 @@ fn delta_host_opens_a_real_directory_recipe_and_every_retained_function() {
         value(landing, "Captured log bytes"),
         &Value::bytes(source.log_bytes())
     );
-    assert!(!hosted.describes_function("delta.query"));
-    assert!(!hosted.describes_function("delta.preview"));
-    assert!(hosted.live_reads.is_empty());
-    let no_query = hosted
-        .workbench
-        .submit_session_query(
-            "delta.query",
-            &session,
-            PrivateFormatPayload::new(br#"{"sql":"SELECT * FROM data"}"#.to_vec()).unwrap(),
-            HostedPlugin::policy(),
-        )
-        .unwrap_err();
-    assert_eq!(
-        no_query.code,
-        prisena_core::SelectedHostErrorCode::UnknownOperation
+    assert!(hosted.describes_function("delta.query"));
+    assert!(hosted.describes_function("delta.preview"));
+    assert_eq!(hosted.live_reads, ["delta.preview"]);
+    assert!(open.overview.query_columns.is_empty());
+    assert!(
+        !open
+            .document
+            .pages
+            .iter()
+            .flat_map(|page| &page.blocks)
+            .any(|block| matches!(block, Block::Rows { .. }))
     );
+    let active = source.root.join("region=west/part-00001.parquet");
+    let retired = source.root.join("region=east/part-00000.parquet");
+    assert_eq!(row_source_tests::source_descriptor_count::<8>(&active), 0);
+    assert_eq!(row_source_tests::source_descriptor_count::<8>(&retired), 0);
+    // Query is now declared. This fixture's unadmitted configuration is a
+    // native Session refusal, not an absent Host operation. In a Query build,
+    // observe that precise first cause at the real Worker's terminal boundary.
+    #[cfg(feature = "query")]
+    for sql in ["SELECT * FROM data", "SELECT COUNT(*) FROM data"] {
+        let query = hosted
+            .workbench
+            .submit_session_query(
+                "delta.query",
+                &session,
+                PrivateFormatPayload::new(serde_json::to_vec(&json!({"sql":sql})).unwrap())
+                    .unwrap(),
+                HostedPlugin::policy(),
+            )
+            .unwrap();
+        let failed = hosted.wait_terminal(&query);
+        assert_eq!(state(&failed), JobState::Failed, "{failed:?}");
+        assert_eq!(
+            failure_code(&failed).as_deref(),
+            Some("deltaRowsUnsupported"),
+            "{failed:?}"
+        );
+        assert!(
+            failed.result.is_none(),
+            "a refused Session publishes no rows"
+        );
+        assert!(
+            hosted.connection.is_live(),
+            "native refusal preserves this Worker"
+        );
+        assert_eq!(row_source_tests::source_descriptor_count::<8>(&active), 0);
+        assert_eq!(row_source_tests::source_descriptor_count::<8>(&retired), 0);
+    }
     let schema = projected(&hosted, &session, "delta.schema.v1", json!({}));
     assert!(
         matches!(&schema.blocks[0],Block::TreeTable { total:Some(5),rows,.. } if rows.iter().any(|r| r.cells[0]==Value::text("score")))
@@ -370,6 +406,24 @@ fn delta_host_opens_a_real_directory_recipe_and_every_retained_function() {
             .unwrap_err();
         assert_eq!(error.operation_failure.unwrap().code, "invalidWindow");
     }
+    assert!(hosted.connection.is_live());
+    assert!(
+        hosted
+            .workbench
+            .release_session_reference(&session, prisena_core::SessionReferenceKind::File,)
+            .unwrap()
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while row_source_tests::source_descriptor_count::<16>(&source.root) != 0
+        && Instant::now() < deadline
+    {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(
+        row_source_tests::source_descriptor_count::<16>(&source.root),
+        0,
+        "metadata/source descriptors drain before Worker shutdown"
+    );
 }
 
 #[test]
@@ -727,7 +781,7 @@ fn real_delta_covered_open_cancel_after_seal_reclaims_original_admission_and_ret
     let document: OpenDocumentResultV1 = serde_json::from_slice(&document).unwrap();
     assert!(
         document.overview.query_tables.is_empty(),
-        "Delta remains metadata-only"
+        "CDF and child tables remain unregistered"
     );
     assert!(admission.retained_headroom(policy).unwrap() < full);
     assert!(
