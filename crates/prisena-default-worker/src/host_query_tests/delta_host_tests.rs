@@ -812,3 +812,7 @@ fn real_delta_covered_open_cancel_after_seal_reclaims_original_admission_and_ret
 pub(super) fn ordinary_source_descriptors(root: &Path) -> usize {
     row_source_tests::source_descriptor_count::<64>(root)
 }
+
+#[cfg(all(feature = "query", target_os = "macos"))]
+#[path = "delta_spawned_rows_tests.rs"]
+mod spawned_rows;

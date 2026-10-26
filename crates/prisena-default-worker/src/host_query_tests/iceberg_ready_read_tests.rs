@@ -2138,3 +2138,7 @@ mod evolution_delete_combination_tests;
 #[cfg(feature = "query")]
 #[path = "iceberg_ordinary_read_tests.rs"]
 mod ordinary_generated;
+
+#[cfg(all(feature = "query", target_os = "macos"))]
+#[path = "iceberg_spawned_rows_tests.rs"]
+mod spawned_rows;

@@ -3358,3 +3358,21 @@ combined runtime, native Document/Run/theme/minimum-window and resource gates
 remain required. Unsupported cannot become empty rows, fabricated counts,
 source changes or a broad source grant. No remote/catalog/Generate/default
 promotion boundary changes.
+
+
+### 2026-10-27: source for actual confined ordinary rows/footer regression
+
+Two explicit ignored tests now use the existing supervised selected Worker,
+Seatbelt, generated factories and original601-row Delta/two257-row Iceberg
+fixtures. They check bounded Preview, actual read-only SQL/Results/four-phase
+same-instance Plan/Profile, footer Metadata>0/Data0, held-source change refusal
+and new-Open recovery, named-child sourceFD0 and clean lane Shutdown Ack/reap.
+They require a current qualified Worker path and independently bound binary SHA.
+Resource readings are refreshed by the existing same-revision/same-policy RPC,
+not the registry's cached registration zero. LocalLiveRead has no cross-process
+numeric account field; its mandatory pre-terminal seal and separate in-process
+number/last-alias tests remain distinct. Shutdown Ack/reap does not establish
+startup Stopped or exit-code0; final normal native Quit remains separate.
+Independent review closed two P2 source defects before adoption. Format and
+exact append checks pass; these tests remain UNCOMPILED_UNRUN. All current Iceberg
+footer/canonical/conformance changes are preserved.
