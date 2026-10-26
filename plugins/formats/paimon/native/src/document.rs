@@ -1,0 +1,2105 @@
+//! Pure bounded projections of retained Paimon metadata. No filesystem access.
+
+use super::input::{Inspection, ListRole, MemberKind};
+use prisena_format_worker_runtime::AdapterFailure;
+use prisena_model::document::{
+    Block, BlockProvenance, BlockTool, Breadcrumb, DocumentOverviewV1, InspectionDocumentV1,
+    KeyValueRow, KeyValuesLayout, LinkTarget, MAX_CODE_BYTES, MAX_EXACT_INTEGER, OperationRef,
+    OutlineNode, Page, PageDescriptor, TableColumn, Value, ValueKind, hex_of,
+};
+use prisena_paimon::json::{LogicalType, Schema};
+use prisena_paimon::manifest::{BinaryTableStats, FileKind, ManifestEntry};
+use prisena_paimon::normalize::IndexManifestEntry;
+use prisena_plugin_paimon_wire::{PageRequest, Section};
+use serde::ser::{Serialize, SerializeSeq, Serializer};
+use serde_json::json;
+use std::{borrow::Cow, io::Write};
+
+pub(super) const WINDOW: usize = 100;
+const CELL_BYTES: usize = 256;
+const RAW_BYTES: usize = 8 * 1024;
+const _: () = assert!(RAW_BYTES * 2 <= MAX_CODE_BYTES);
+pub(super) const LIMITATION: &str = "Metadata inspection only. Data files and deletion-vector bodies were not read. Declared physical record counts are not logical table rows. Preview and Query are not admitted.";
+const FOLDER: &str = "folder";
+const FILE: &str = "dataFile";
+const SCHEMA: &str = "schema";
+const BYTES: &str = "bytes";
+
+fn failure(subject: &'static str) -> AdapterFailure {
+    AdapterFailure::new("invalidWindow", subject)
+}
+fn key(label: &str, value: Value) -> KeyValueRow {
+    KeyValueRow::new(label, value)
+}
+fn representable(text: &str) -> bool {
+    text.chars()
+        .all(|c| !c.is_control() || matches!(c, '\n' | '\r' | '\t'))
+}
+fn cell(text: &str) -> Value {
+    if text.len() <= CELL_BYTES && representable(text) {
+        Value::text(text)
+    } else {
+        Value::absent(
+            "Complete original value is available in its field or captured metadata window",
+        )
+    }
+}
+fn exact(value: i64) -> Value {
+    Value::text(value.to_string())
+}
+fn optional(value: Option<i64>) -> Value {
+    value.map_or_else(|| Value::absent("not declared"), exact)
+}
+fn bytes(value: u64) -> Value {
+    if value <= MAX_EXACT_INTEGER {
+        Value::bytes(value)
+    } else {
+        Value::text(format!("{value} bytes"))
+    }
+}
+fn role(role: ListRole) -> &'static str {
+    match role {
+        ListRole::Base => "Base",
+        ListRole::Delta => "Delta",
+        ListRole::Changelog => "Changelog",
+    }
+}
+fn kind(kind: FileKind) -> &'static str {
+    match kind {
+        FileKind::Add => "ADD",
+        FileKind::Delete => "DELETE",
+    }
+}
+fn section(section: Section) -> (&'static str, &'static str, &'static str) {
+    match section {
+        Section::Overview => ("overview", "Overview", FOLDER),
+        Section::Schema => ("schema", "Declared schemas", SCHEMA),
+        Section::Snapshot => ("snapshot", "Selected Snapshot", FOLDER),
+        Section::Manifests => ("manifests", "Manifest lists and records", FILE),
+        Section::Files => ("files", "Active file declarations", FILE),
+        Section::Index => ("index", "Index declarations", FILE),
+        Section::Raw => ("raw", "Captured metadata", BYTES),
+    }
+}
+fn request(section: Section) -> PageRequest {
+    PageRequest {
+        section,
+        ..Default::default()
+    }
+}
+fn operation(request: &PageRequest) -> OperationRef {
+    OperationRef::with_request("paimon.page", json!(request))
+}
+fn identity(request: &PageRequest) -> String {
+    let (key, _, _) = section(request.section);
+    let mut id = if request.section == Section::Overview {
+        "overview".into()
+    } else {
+        format!("paimon-{key}")
+    };
+    if let Some(member) = request.member {
+        id.push_str(&format!("-member-{member}"));
+    }
+    if let Some(item) = request.item {
+        id.push_str(&format!("-item-{item}"));
+    }
+    if let Some(field) = &request.field {
+        id.push_str(&format!("-field-{field}"));
+    }
+    if request.field.is_some() || (request.section == Section::Raw && request.member.is_some()) {
+        id.push_str(&format!("-byte-{}", request.raw_offset));
+    }
+    id
+}
+fn title(request: &PageRequest) -> String {
+    let (_, title, _) = section(request.section);
+    if request.field.is_some() {
+        return format!("{title} · complete field value");
+    }
+    match (request.member, request.item) {
+        (Some(member), Some(item)) => format!("{title} · member #{member} · item #{item}"),
+        (Some(member), None) => format!("{title} · member #{member}"),
+        (None, Some(item)) => format!("{title} · item #{item}"),
+        _ => title.into(),
+    }
+}
+fn descriptor(request: &PageRequest) -> PageDescriptor {
+    let (_, parent, icon) = section(request.section);
+    let title = title(request);
+    let mut breadcrumbs = vec![Breadcrumb::with_icon(parent, icon)];
+    if request.member.is_some() || request.item.is_some() || request.field.is_some() {
+        breadcrumbs.push(Breadcrumb::with_icon(&title, icon));
+    }
+    PageDescriptor {
+        id: identity(request),
+        title,
+        icon: Some(icon.into()),
+        kind: Some("Paimon metadata".into()),
+        breadcrumbs,
+        load: operation(request),
+    }
+}
+fn page(request: &PageRequest, blocks: Vec<Block>) -> Page {
+    let descriptor = descriptor(request);
+    Page {
+        id: descriptor.id,
+        title: descriptor.title,
+        icon: descriptor.icon,
+        kind: descriptor.kind,
+        breadcrumbs: descriptor.breadcrumbs,
+        tags: vec![],
+        actions: vec![],
+        blocks,
+        load: None,
+        detail: None,
+    }
+}
+fn link(request: &PageRequest, label: impl Into<String>) -> Value {
+    let icon = section(request.section).2;
+    Value::icon_link(
+        label,
+        LinkTarget::DeferredPage {
+            page: Box::new(descriptor(request)),
+        },
+        icon,
+    )
+}
+fn deferred(request: &PageRequest) -> Page {
+    let descriptor = descriptor(request);
+    Page {
+        id: descriptor.id,
+        title: descriptor.title,
+        icon: descriptor.icon,
+        kind: descriptor.kind,
+        breadcrumbs: descriptor.breadcrumbs,
+        tags: vec![],
+        actions: vec![],
+        blocks: vec![],
+        load: Some(descriptor.load),
+        detail: None,
+    }
+}
+fn facts(title: &str, rows: Vec<KeyValueRow>, metrics: bool, provenance: BlockProvenance) -> Block {
+    Block::KeyValues {
+        title: Some(title.into()),
+        rows,
+        layout: metrics.then_some(KeyValuesLayout::Metrics),
+        tool: None,
+        icon: Some(FOLDER.into()),
+        tone: None,
+        provenance: Some(provenance),
+    }
+}
+fn properties(title: &str, rows: Vec<KeyValueRow>) -> Block {
+    let mut block = facts(title, rows, false, BlockProvenance::DecoderNative);
+    if let Block::KeyValues {
+        tool, provenance, ..
+    } = &mut block
+    {
+        *tool = Some(BlockTool::Properties);
+        *provenance = Some(BlockProvenance::ObservedRead);
+    }
+    block
+}
+fn warning(text: &str) -> Block {
+    Block::Warnings {
+        items: vec![text.into()],
+        scope: Some("Paimon metadata capture".into()),
+        tool: None,
+        icon: None,
+        tone: None,
+        provenance: None,
+    }
+}
+fn column(id: &str, label: &str, kind: ValueKind) -> TableColumn {
+    TableColumn {
+        id: id.into(),
+        label: label.into(),
+        kind,
+        tone: None,
+        level: None,
+    }
+}
+fn start(offset: u32, total: usize) -> Result<usize, AdapterFailure> {
+    let offset = offset as usize;
+    if offset > total || (offset == total && total != 0) {
+        Err(failure("paimon-window"))
+    } else {
+        Ok(offset)
+    }
+}
+fn table(
+    title: &str,
+    columns: Vec<TableColumn>,
+    rows: Vec<Vec<Value>>,
+    total: usize,
+    request: &PageRequest,
+) -> Block {
+    let offset = request.offset as usize;
+    let next = offset + rows.len();
+    let mut previous = request.clone();
+    previous.offset = offset.saturating_sub(WINDOW) as u32;
+    let mut more = request.clone();
+    more.offset = next as u32;
+    Block::Table {
+        title: Some(title.into()),
+        columns,
+        rows,
+        offset: Some(offset as u64),
+        total: Some(total as u64),
+        more: (next < total).then(|| operation(&more)),
+        previous: (offset > 0).then(|| operation(&previous)),
+        tool: None,
+        icon: Some(FILE.into()),
+        tone: None,
+        provenance: Some(BlockProvenance::DecoderNative),
+    }
+}
+fn field_request(request: &PageRequest, field: &str) -> PageRequest {
+    let mut result = request.clone();
+    result.field = Some(field.into());
+    result.offset = 0;
+    result.raw_offset = 0;
+    result.outline = false;
+    result
+}
+fn raw_request(member: usize) -> PageRequest {
+    PageRequest {
+        section: Section::Raw,
+        member: Some(member as u32),
+        ..Default::default()
+    }
+}
+const MAX_DECODED_PROJECTION_BYTES: usize = 256 * 1024;
+struct BoundedWriter(Vec<u8>);
+impl Write for BoundedWriter {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if self
+            .0
+            .len()
+            .checked_add(bytes.len())
+            .is_none_or(|length| length > MAX_DECODED_PROJECTION_BYTES)
+        {
+            return Err(std::io::Error::other(
+                "decoded field projection limit; use captured original metadata",
+            ));
+        }
+        self.0
+            .try_reserve_exact(bytes.len())
+            .map_err(|_| std::io::Error::other("field allocation refused"))?;
+        self.0.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+fn json_bytes(value: &impl serde::Serialize) -> Result<Vec<u8>, AdapterFailure> {
+    let mut writer = BoundedWriter(Vec::new());
+    serde_json::to_writer(&mut writer, value).map_err(|_| {
+        AdapterFailure::new(
+            "fieldProjectionTooLarge",
+            "paimon-use-captured-original-metadata",
+        )
+    })?;
+    Ok(writer.0)
+}
+
+/// One source/decoded field window. Original bytes are never rewritten as JSON.
+fn code_window(
+    request: &PageRequest,
+    original: &[u8],
+    label: &str,
+    provenance: BlockProvenance,
+) -> Result<Page, AdapterFailure> {
+    let offset = request.raw_offset as usize;
+    if offset > original.len() || (offset == original.len() && offset != 0) {
+        return Err(failure("paimon-raw-window"));
+    }
+    let utf8 = std::str::from_utf8(original)
+        .ok()
+        .filter(|text| representable(text));
+    let mut end = offset.saturating_add(RAW_BYTES).min(original.len());
+    if let Some(text) = utf8 {
+        if !text.is_char_boundary(offset) {
+            return Err(failure("paimon-utf8-window"));
+        }
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+    }
+    let selected = original
+        .get(offset..end)
+        .ok_or_else(|| failure("paimon-raw-window"))?;
+    let (language, text, representation) = match utf8 {
+        Some(_) => (
+            if matches!(
+                original.iter().find(|byte| !byte.is_ascii_whitespace()),
+                Some(b'{' | b'[')
+            ) {
+                "json"
+            } else {
+                "text"
+            },
+            std::str::from_utf8(selected)
+                .map_err(|_| failure("paimon-utf8-window"))?
+                .to_owned(),
+            if provenance == BlockProvenance::SourceArtifact {
+                "Captured original source UTF-8 bytes"
+            } else {
+                "Decoded field UTF-8 bytes or encoded decoded declaration"
+            },
+        ),
+        None => (
+            "text",
+            hex_of(selected),
+            if provenance == BlockProvenance::SourceArtifact {
+                "Continuous hexadecimal of captured source bytes"
+            } else {
+                "Continuous hexadecimal of decoded field bytes"
+            },
+        ),
+    };
+    let mut blocks = vec![
+        facts(
+            "Window",
+            vec![
+                key("Byte offset", Value::count(offset as u64)),
+                key("Returned bytes", bytes(selected.len() as u64)),
+                key("Complete value bytes", bytes(original.len() as u64)),
+                key("Representation", Value::text(representation)),
+            ],
+            true,
+            BlockProvenance::DecoderNative,
+        ),
+        Block::Code {
+            title: Some(label.into()),
+            language: language.into(),
+            text,
+            tool: None,
+            icon: Some(BYTES.into()),
+            tone: None,
+            provenance: Some(provenance),
+        },
+    ];
+    let mut navigation = Vec::new();
+    if offset > 0 {
+        let mut previous = request.clone();
+        let mut previous_offset = offset.saturating_sub(RAW_BYTES);
+        if let Some(text) = utf8 {
+            while !text.is_char_boundary(previous_offset) {
+                previous_offset -= 1;
+            }
+        }
+        previous.raw_offset = previous_offset as u32;
+        navigation.push(key(
+            "Previous window",
+            link(&previous, format!("Byte {previous_offset}")),
+        ));
+    }
+    if end < original.len() {
+        let mut more = request.clone();
+        more.raw_offset = end as u32;
+        navigation.push(key("Next window", link(&more, format!("Byte {end}"))));
+    }
+    if !navigation.is_empty() {
+        blocks.push(facts(
+            "Complete value windows",
+            navigation,
+            false,
+            BlockProvenance::DecoderNative,
+        ));
+    }
+    Ok(page(request, blocks))
+}
+
+pub(super) fn overview(i: &Inspection, overview: &DocumentOverviewV1) -> Page {
+    let r = request(Section::Overview);
+    let metadata_bytes = i
+        .members
+        .iter()
+        .map(|member| member.bytes.len() as u64)
+        .sum();
+    page(
+        &r,
+        vec![
+            facts(
+                "Captured metadata",
+                vec![
+                    key(
+                        "Selected Snapshot",
+                        i.snapshot.as_ref().map_or_else(
+                            || Value::absent("No Snapshot was present at capture"),
+                            |snapshot| exact(snapshot.id),
+                        ),
+                    ),
+                    key("Selected Schema", exact(i.schema().id)),
+                    key("Captured members", Value::count(i.members.len() as u64)),
+                    key(
+                        "Active file identities",
+                        Value::count(i.files.active_indices.len() as u64),
+                    ),
+                    key("Original metadata bytes", bytes(metadata_bytes)),
+                ],
+                true,
+                BlockProvenance::DecoderNative,
+            ),
+            facts(
+                "Observed manifest records",
+                vec![
+                    key(
+                        "ADD declarations",
+                        Value::count(i.files.observed_adds as u64),
+                    ),
+                    key(
+                        "DELETE declarations",
+                        Value::count(i.files.observed_deletes as u64),
+                    ),
+                    key(
+                        "Decoded metadata block bytes",
+                        bytes(i.decoded_bytes as u64),
+                    ),
+                    key(
+                        "Logical table rows",
+                        Value::absent(
+                            "Not measured; data and deletion-vector bodies were not read",
+                        ),
+                    ),
+                ],
+                false,
+                BlockProvenance::DecoderNative,
+            ),
+            properties(
+                "Source",
+                vec![
+                    key("Table root", Value::path(&overview.source_path)),
+                    key("Revision", Value::revision(&overview.source_revision)),
+                ],
+            ),
+            warning(LIMITATION),
+        ],
+    )
+}
+
+pub(super) fn open(
+    i: &Inspection,
+    overview: &DocumentOverviewV1,
+) -> Result<InspectionDocumentV1, AdapterFailure> {
+    let mut pages = vec![self::overview(i, overview)];
+    let mut nodes = vec![OutlineNode {
+        id: "paimon-overview-node".into(),
+        label: "Overview".into(),
+        icon: Some(FOLDER.into()),
+        page_id: Some("overview".into()),
+        ..Default::default()
+    }];
+    for section in [
+        Section::Schema,
+        Section::Snapshot,
+        Section::Manifests,
+        Section::Files,
+        Section::Index,
+        Section::Raw,
+    ] {
+        let r = request(section);
+        pages.push(deferred(&r));
+        let total = population(i, section);
+        let lazy = !matches!(section, Section::Snapshot) && total > 0;
+        let (_, label, icon) = self::section(section);
+        nodes.push(OutlineNode {
+            id: format!("{}-node", identity(&r)),
+            label: label.into(),
+            icon: Some(icon.into()),
+            deferred_page: Some(descriptor(&r)),
+            count: Some(total as u64),
+            more: lazy.then(|| {
+                let mut next = r.clone();
+                next.outline = true;
+                operation(&next)
+            }),
+            ..Default::default()
+        });
+    }
+    let document = InspectionDocumentV1::new("Paimon table", nodes, pages);
+    document
+        .validate()
+        .map_err(|error| AdapterFailure::new("invalidDocument", error.code))?;
+    Ok(document)
+}
+
+fn population(i: &Inspection, section: Section) -> usize {
+    match section {
+        Section::Overview => 1,
+        Section::Schema => i.schemas.len(),
+        Section::Snapshot => usize::from(i.snapshot.is_some()),
+        Section::Manifests => i.manifests.len(),
+        Section::Files => i.files.active_indices.len(),
+        Section::Index => i.indexes.len(),
+        Section::Raw => i.members.len(),
+    }
+}
+
+pub(super) fn outline(
+    i: &Inspection,
+    request: &PageRequest,
+) -> Result<(Vec<OutlineNode>, Option<OperationRef>), AdapterFailure> {
+    if !request.outline
+        || request.member.is_some()
+        || request.item.is_some()
+        || request.field.is_some()
+        || request.raw_offset != 0
+    {
+        return Err(failure("paimon-outline-request"));
+    }
+    let total = population(i, request.section);
+    let begin = start(request.offset, total)?;
+    let end = (begin + WINDOW).min(total);
+    let mut nodes = Vec::new();
+    for ordinal in begin..end {
+        let mut child = request.clone();
+        child.outline = false;
+        child.offset = 0;
+        let label = match request.section {
+            Section::Schema => {
+                child.member = Some(i.schemas[ordinal].member as u32);
+                format!("Schema {}", i.schemas[ordinal].schema.id)
+            }
+            Section::Manifests => {
+                child.member = Some(i.manifests[ordinal].member as u32);
+                format!("{} manifest #{}", role(i.manifests[ordinal].role), ordinal)
+            }
+            Section::Files => {
+                child.item = Some(i.files.active_indices[ordinal] as u32);
+                format!("Active file #{ordinal}")
+            }
+            Section::Index => {
+                child.member = Some(i.indexes[ordinal].member as u32);
+                format!("Index manifest #{ordinal}")
+            }
+            Section::Raw => {
+                child.member = Some(ordinal as u32);
+                format!("Metadata member #{ordinal}")
+            }
+            _ => return Err(failure("paimon-outline-section")),
+        };
+        nodes.push(OutlineNode {
+            id: format!("{}-node", identity(&child)),
+            label,
+            icon: Some(section(request.section).2.into()),
+            deferred_page: Some(descriptor(&child)),
+            ..Default::default()
+        });
+    }
+    let more = (end < total).then(|| {
+        let mut next = request.clone();
+        next.offset = end as u32;
+        operation(&next)
+    });
+    Ok((nodes, more))
+}
+
+pub(super) fn project(
+    i: &Inspection,
+    overview: &DocumentOverviewV1,
+    request: &PageRequest,
+) -> Result<Page, AdapterFailure> {
+    if request.outline {
+        return Err(failure("paimon-page-request"));
+    }
+    let result = match request.section {
+        Section::Overview => {
+            if request.member.is_some()
+                || request.item.is_some()
+                || request.field.is_some()
+                || request.offset != 0
+                || request.raw_offset != 0
+            {
+                return Err(failure("paimon-overview-request"));
+            }
+            Ok(self::overview(i, overview))
+        }
+        Section::Schema => schema_page(i, request),
+        Section::Snapshot => snapshot_page(i, request),
+        Section::Manifests => manifests_page(i, request),
+        Section::Files => files_page(i, request),
+        Section::Index => index_page(i, request),
+        Section::Raw => raw_page(i, request),
+    }?;
+    result
+        .validate()
+        .map_err(|error| AdapterFailure::new("invalidDocument", error.code))?;
+    Ok(result)
+}
+
+fn schema_capture(
+    i: &Inspection,
+    member: u32,
+) -> Result<&super::input::SchemaCapture, AdapterFailure> {
+    i.schemas
+        .iter()
+        .find(|schema| schema.member == member as usize)
+        .ok_or_else(|| failure("paimon-schema-member"))
+}
+fn field_table(request: &PageRequest, fields: &[(&str, &str)]) -> Block {
+    let rows = fields
+        .iter()
+        .map(|(field, label)| {
+            vec![
+                Value::text(*label),
+                link(&field_request(request, field), "Complete value"),
+            ]
+        })
+        .collect();
+    table(
+        "Complete retained field values",
+        vec![
+            column("field", "Field", ValueKind::Text),
+            column("value", "Read", ValueKind::Link),
+        ],
+        rows,
+        fields.len(),
+        &PageRequest {
+            offset: 0,
+            ..request.clone()
+        },
+    )
+}
+fn schema_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFailure> {
+    let Some(member) = request.member else {
+        if request.item.is_some() || request.field.is_some() || request.raw_offset != 0 {
+            return Err(failure("paimon-schema-request"));
+        }
+        let begin = start(request.offset, i.schemas.len())?;
+        let rows = i
+            .schemas
+            .iter()
+            .skip(begin)
+            .take(WINDOW)
+            .map(|captured| {
+                let mut next = self::request(Section::Schema);
+                next.member = Some(captured.member as u32);
+                vec![
+                    link(&next, format!("Schema {}", captured.schema.id)),
+                    exact(captured.schema.id),
+                    exact(i64::from(captured.schema.version)),
+                    Value::count(captured.schema.fields.len() as u64),
+                    link(&raw_request(captured.member), "Captured JSON"),
+                ]
+            })
+            .collect();
+        return Ok(page(
+            request,
+            vec![table(
+                "Captured schema declarations",
+                vec![
+                    column("schema", "Schema", ValueKind::Link),
+                    column("id", "Schema ID", ValueKind::Text),
+                    column("version", "JSON version", ValueKind::Text),
+                    column("fields", "Top-level fields", ValueKind::Number),
+                    column("raw", "Source", ValueKind::Link),
+                ],
+                rows,
+                i.schemas.len(),
+                request,
+            )],
+        ));
+    };
+    let capture = schema_capture(i, member)?;
+    let schema = &capture.schema;
+    if let Some(field) = request.field.as_deref() {
+        let value: Cow<'_, [u8]> = match field {
+            "comment" => Cow::Borrowed(
+                schema
+                    .comment
+                    .as_deref()
+                    .ok_or_else(|| failure("paimon-schema-comment"))?
+                    .as_bytes(),
+            ),
+            "partitionKeys" => Cow::Owned(json_bytes(&schema.partition_keys)?),
+            "primaryKeys" => Cow::Owned(json_bytes(&schema.primary_keys)?),
+            "options" => return schema_options(schema, request),
+            "option" => {
+                let ordinal = request.item.ok_or_else(|| failure("paimon-option"))? as usize;
+                let (_, value) = schema
+                    .options
+                    .iter()
+                    .nth(ordinal)
+                    .ok_or_else(|| failure("paimon-option"))?;
+                Cow::Borrowed(value.as_bytes())
+            }
+            "fieldType" | "fieldDescription" => {
+                let field = schema
+                    .fields
+                    .get(request.item.ok_or_else(|| failure("paimon-schema-field"))? as usize)
+                    .ok_or_else(|| failure("paimon-schema-field"))?;
+                match request.field.as_deref() {
+                    Some("fieldDescription") => Cow::Borrowed(
+                        field
+                            .description
+                            .as_deref()
+                            .ok_or_else(|| failure("paimon-field-description"))?
+                            .as_bytes(),
+                    ),
+                    _ => match &field.logical_type {
+                        LogicalType::Scalar(text) => Cow::Borrowed(text.as_bytes()),
+                        LogicalType::Constructed(value) => Cow::Owned(json_bytes(&value)?),
+                    },
+                }
+            }
+            _ => return Err(failure("paimon-schema-field-window")),
+        };
+        return code_window(
+            request,
+            &value,
+            "Decoded schema declaration value; captured source JSON is available separately",
+            BlockProvenance::DecoderNative,
+        );
+    }
+    if request.raw_offset != 0 {
+        return Err(failure("paimon-schema-window"));
+    }
+    if let Some(item) = request.item {
+        if request.offset != 0 {
+            return Err(failure("paimon-schema-field-window"));
+        }
+        let field = schema
+            .fields
+            .get(item as usize)
+            .ok_or_else(|| failure("paimon-schema-field"))?;
+        let mut rows = vec![
+            key("Schema ID", exact(schema.id)),
+            key("Field ID", exact(i64::from(field.id))),
+            key("Name", cell(&field.name)),
+            key(
+                "Declared type",
+                link(
+                    &field_request(request, "fieldType"),
+                    "Complete type declaration",
+                ),
+            ),
+        ];
+        rows.push(key(
+            "Description",
+            if field.description.is_some() {
+                link(
+                    &field_request(request, "fieldDescription"),
+                    "Complete declared description",
+                )
+            } else {
+                Value::absent("not declared")
+            },
+        ));
+        let mut result = page(
+            request,
+            vec![facts(
+                "Field declaration",
+                rows,
+                false,
+                BlockProvenance::DecoderNative,
+            )],
+        );
+        result
+            .actions
+            .push(link(&raw_request(capture.member), "Captured schema JSON"));
+        return Ok(result);
+    }
+    let begin = start(request.offset, schema.fields.len())?;
+    let rows = schema
+        .fields
+        .iter()
+        .enumerate()
+        .skip(begin)
+        .take(WINDOW)
+        .map(|(ordinal, field)| {
+            let mut detail = request.clone();
+            detail.offset = 0;
+            detail.item = Some(ordinal as u32);
+            let ty = match &field.logical_type {
+                LogicalType::Scalar(value) => cell(value.as_str()),
+                LogicalType::Constructed(_) => {
+                    Value::text("Constructed declaration; read complete field")
+                }
+            };
+            vec![
+                link(&detail, format!("Field #{ordinal}")),
+                exact(i64::from(field.id)),
+                cell(&field.name),
+                ty,
+            ]
+        })
+        .collect();
+    let mut options = request.clone();
+    options.offset = 0;
+    options.field = Some("options".into());
+    let mut result = page(
+        request,
+        vec![
+            facts(
+                "Schema",
+                vec![
+                    key("Schema ID", exact(schema.id)),
+                    key("JSON version", exact(i64::from(schema.version))),
+                    key(
+                        "Declared schema timestamp (Unix milliseconds)",
+                        exact(schema.time_millis),
+                    ),
+                    key(
+                        "Highest field ID",
+                        exact(i64::from(schema.highest_field_id)),
+                    ),
+                    key("Top-level fields", Value::count(schema.fields.len() as u64)),
+                ],
+                true,
+                BlockProvenance::DecoderNative,
+            ),
+            table(
+                "Field declarations",
+                vec![
+                    column("field", "Field", ValueKind::Link),
+                    column("id", "Field ID", ValueKind::Text),
+                    column("name", "Name", ValueKind::Text),
+                    column("type", "Declared type", ValueKind::Text),
+                ],
+                rows,
+                schema.fields.len(),
+                request,
+            ),
+            facts(
+                "Table declarations",
+                vec![
+                    key(
+                        "Partition keys",
+                        link(
+                            &field_request(request, "partitionKeys"),
+                            "Complete declared key order",
+                        ),
+                    ),
+                    key(
+                        "Primary keys",
+                        link(
+                            &field_request(request, "primaryKeys"),
+                            "Complete declared key order",
+                        ),
+                    ),
+                    key("Options", link(&options, "Declared option values")),
+                    key(
+                        "Comment",
+                        if schema.comment.is_some() {
+                            link(&field_request(request, "comment"), "Complete comment")
+                        } else {
+                            Value::absent("not declared")
+                        },
+                    ),
+                ],
+                false,
+                BlockProvenance::DecoderNative,
+            ),
+            warning(
+                "Schema declarations are metadata. Partition BinaryRow values, data layouts, merge engines and row support are not admitted by this page.",
+            ),
+        ],
+    );
+    result
+        .actions
+        .push(link(&raw_request(capture.member), "Captured schema JSON"));
+    Ok(result)
+}
+fn schema_options(schema: &Schema, request: &PageRequest) -> Result<Page, AdapterFailure> {
+    if request.item.is_some() || request.raw_offset != 0 {
+        return Err(failure("paimon-schema-options-window"));
+    }
+    let begin = start(request.offset, schema.options.len())?;
+    let rows = schema
+        .options
+        .iter()
+        .enumerate()
+        .skip(begin)
+        .take(WINDOW)
+        .map(|(ordinal, (name, value))| {
+            let mut detail = request.clone();
+            detail.offset = 0;
+            detail.item = Some(ordinal as u32);
+            detail.field = Some("option".into());
+            vec![
+                cell(name),
+                cell(value),
+                link(&detail, "Complete decoded value"),
+            ]
+        })
+        .collect();
+    Ok(page(
+        request,
+        vec![
+            table(
+                "Declared schema options",
+                vec![
+                    column("option", "Option", ValueKind::Text),
+                    column("value", "Declared value", ValueKind::Text),
+                    column("full", "Read", ValueKind::Link),
+                ],
+                rows,
+                schema.options.len(),
+                request,
+            ),
+            warning(
+                "Options are retained declarations. Unsupported or unknown options do not grant row reading or access to their paths.",
+            ),
+        ],
+    ))
+}
+
+fn snapshot_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFailure> {
+    if request.member.is_some() || request.item.is_some() || request.offset != 0 {
+        return Err(failure("paimon-snapshot-request"));
+    }
+    let Some(snapshot) = &i.snapshot else {
+        if request.field.is_some() || request.raw_offset != 0 {
+            return Err(failure("paimon-no-snapshot"));
+        }
+        return Ok(page(
+            request,
+            vec![
+                facts(
+                    "Snapshot selection",
+                    vec![
+                        key(
+                            "Snapshot",
+                            Value::absent("No Snapshot was present at capture"),
+                        ),
+                        key("Selected Schema", exact(i.schema().id)),
+                    ],
+                    false,
+                    BlockProvenance::ObservedRead,
+                ),
+                warning(LIMITATION),
+            ],
+        ));
+    };
+    if let Some(field) = request.field.as_deref() {
+        let value: Cow<'_, [u8]> = match field {
+            "commitUser" => Cow::Borrowed(snapshot.commit_user.as_bytes()),
+            "commitKind" => Cow::Borrowed(snapshot.commit_kind.as_bytes()),
+            "properties" => Cow::Owned(json_bytes(&snapshot.properties)?),
+            "logOffsets" => Cow::Owned(json_bytes(&snapshot.log_offsets)?),
+            "uuid" => Cow::Borrowed(
+                snapshot
+                    .uuid
+                    .as_deref()
+                    .ok_or_else(|| failure("paimon-snapshot-uuid"))?
+                    .as_bytes(),
+            ),
+            "writerVersion" => Cow::Borrowed(
+                snapshot
+                    .writer_version
+                    .as_deref()
+                    .ok_or_else(|| failure("paimon-snapshot-writer"))?
+                    .as_bytes(),
+            ),
+            _ => return Err(failure("paimon-snapshot-field")),
+        };
+        return code_window(
+            request,
+            &value,
+            "Decoded Snapshot declaration value; original JSON is captured separately",
+            BlockProvenance::DecoderNative,
+        );
+    }
+    if request.raw_offset != 0 {
+        return Err(failure("paimon-snapshot-window"));
+    }
+    let mut rows = vec![
+        key("Snapshot ID", exact(snapshot.id)),
+        key("Schema ID", exact(snapshot.schema_id)),
+        key("JSON version", exact(i64::from(snapshot.version))),
+        key("Commit kind", cell(&snapshot.commit_kind)),
+        key("Commit user", cell(&snapshot.commit_user)),
+        key("Commit identifier", exact(snapshot.commit_identifier)),
+        key(
+            "Declared timestamp (Unix milliseconds)",
+            exact(snapshot.time_millis),
+        ),
+        key(
+            "Declared physical total records",
+            optional(snapshot.total_record_count),
+        ),
+        key(
+            "Declared physical delta records (signed)",
+            optional(snapshot.delta_record_count),
+        ),
+        key(
+            "Declared changelog records",
+            optional(snapshot.changelog_record_count),
+        ),
+        key("Next row ID", optional(snapshot.next_row_id)),
+        key("Watermark", optional(snapshot.watermark)),
+        key(
+            "Logical table rows",
+            Value::absent("Not measured; no data or deletion-vector body reads"),
+        ),
+        key(
+            "Base manifest list",
+            cell(&snapshot.base_manifest_list.name),
+        ),
+        key(
+            "Declared base-list bytes",
+            optional(snapshot.base_manifest_list.declared_size),
+        ),
+        key(
+            "Delta manifest list",
+            cell(&snapshot.delta_manifest_list.name),
+        ),
+        key(
+            "Declared delta-list bytes",
+            optional(snapshot.delta_manifest_list.declared_size),
+        ),
+        key(
+            "Changelog manifest list",
+            snapshot
+                .changelog_manifest_list
+                .as_ref()
+                .map_or_else(|| Value::absent("not declared"), |value| cell(&value.name)),
+        ),
+        key(
+            "Index manifest",
+            snapshot
+                .index_manifest
+                .as_deref()
+                .map_or_else(|| Value::absent("not declared"), cell),
+        ),
+        key(
+            "Statistics reference",
+            snapshot
+                .statistics
+                .as_deref()
+                .map_or_else(|| Value::absent("not declared or not captured"), cell),
+        ),
+    ];
+    rows.push(key(
+        "Snapshot UUID",
+        snapshot
+            .uuid
+            .as_deref()
+            .map_or_else(|| Value::absent("not declared"), cell),
+    ));
+    rows.push(key(
+        "Declared changelog-list bytes",
+        snapshot.changelog_manifest_list.as_ref().map_or_else(
+            || Value::absent("not declared"),
+            |reference| optional(reference.declared_size),
+        ),
+    ));
+    rows.push(key(
+        "Writer version",
+        snapshot
+            .writer_version
+            .as_deref()
+            .map_or_else(|| Value::absent("not declared"), cell),
+    ));
+    let mut result = page(
+        request,
+        vec![
+            facts(
+                "Selected Snapshot declarations",
+                rows,
+                false,
+                BlockProvenance::DecoderNative,
+            ),
+            field_table(
+                request,
+                &[
+                    ("commitUser", "Commit user"),
+                    ("commitKind", "Commit kind"),
+                    ("properties", "Properties"),
+                    ("logOffsets", "Log offsets"),
+                ],
+            ),
+            warning(
+                "These are the selected Snapshot's declarations. Signed physical deltas can be negative; they do not state a logical row count or a history of uncaptured Snapshots.",
+            ),
+        ],
+    );
+    if let Some(member) = i.snapshot_member {
+        result
+            .actions
+            .push(link(&raw_request(member), "Captured Snapshot JSON"));
+    }
+    Ok(result)
+}
+
+fn manifest_capture(
+    i: &Inspection,
+    member: u32,
+) -> Result<&super::input::ManifestCapture, AdapterFailure> {
+    let mut captures = i
+        .manifests
+        .iter()
+        .filter(|capture| capture.member == member as usize);
+    let capture = captures
+        .next()
+        .ok_or_else(|| failure("paimon-manifest-member"))?;
+    if captures.next().is_some() {
+        return Err(failure("paimon-ambiguous-manifest-member"));
+    }
+    Ok(capture)
+}
+fn manifest_records<'a>(
+    i: &'a Inspection,
+    capture: &super::input::ManifestCapture,
+) -> Result<&'a [ManifestEntry], AdapterFailure> {
+    let records = if capture.role == ListRole::Changelog {
+        &i.changelog_entries
+    } else {
+        &i.entries
+    };
+    records
+        .get(capture.entries.clone())
+        .ok_or_else(|| failure("paimon-manifest-record-range"))
+}
+fn entry_columns() -> Vec<TableColumn> {
+    vec![
+        column("entry", "Record", ValueKind::Link),
+        column("kind", "Kind", ValueKind::Text),
+        column("file", "Declared file", ValueKind::Text),
+        column("schema", "File Schema ID", ValueKind::Text),
+        column("level", "Level", ValueKind::Text),
+        column("rows", "Declared physical records", ValueKind::Text),
+        column("minSeq", "Min sequence", ValueKind::Text),
+        column("maxSeq", "Max sequence", ValueKind::Text),
+    ]
+}
+fn entry_row(entry: &ManifestEntry, detail: &PageRequest, ordinal: usize) -> Vec<Value> {
+    vec![
+        link(detail, format!("Record #{ordinal}")),
+        Value::text(kind(entry.kind)),
+        cell(&entry.file.file_name),
+        exact(entry.file.schema_id),
+        exact(i64::from(entry.file.level)),
+        exact(entry.file.row_count),
+        exact(entry.file.min_sequence_number),
+        exact(entry.file.max_sequence_number),
+    ]
+}
+fn manifests_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFailure> {
+    let Some(member) = request.member else {
+        if request.item.is_some() || request.field.is_some() || request.raw_offset != 0 {
+            return Err(failure("paimon-manifests-request"));
+        }
+        let total = i.lists.iter().map(|list| list.entries.len()).sum();
+        let begin = start(request.offset, total)?;
+        let rows = i
+            .lists
+            .iter()
+            .enumerate()
+            .flat_map(|(list_ordinal, list)| {
+                list.entries
+                    .iter()
+                    .enumerate()
+                    .map(move |(entry_ordinal, entry)| (list_ordinal, list, entry_ordinal, entry))
+            })
+            .skip(begin)
+            .take(WINDOW)
+            .map(|(list_ordinal, list, entry_ordinal, entry)| {
+                let captured = i.manifests.iter().find(|capture| {
+                    capture.list == list_ordinal && capture.list_entry == entry_ordinal
+                });
+                let target = captured.map(|capture| PageRequest {
+                    section: Section::Manifests,
+                    member: Some(capture.member as u32),
+                    ..Default::default()
+                });
+                let detail = PageRequest {
+                    section: Section::Manifests,
+                    member: Some(list.member as u32),
+                    item: Some(entry_ordinal as u32),
+                    ..Default::default()
+                };
+                vec![
+                    link(&detail, "Complete list record"),
+                    target.as_ref().map_or_else(
+                        || Value::absent("Referenced body not captured"),
+                        |target| link(target, "Manifest records"),
+                    ),
+                    Value::text(role(list.role)),
+                    cell(&entry.file_name),
+                    exact(entry.file_size),
+                    exact(entry.num_added_files),
+                    exact(entry.num_deleted_files),
+                    exact(entry.schema_id),
+                    link(&raw_request(list.member), "Captured manifest list"),
+                ]
+            })
+            .collect();
+        return Ok(page(
+            request,
+            vec![
+                table(
+                    "Manifest-list declarations",
+                    vec![
+                        column("declaration", "Declaration", ValueKind::Link),
+                        column("records", "Body", ValueKind::Link),
+                        column("role", "List role", ValueKind::Text),
+                        column("name", "Declared manifest", ValueKind::Text),
+                        column("size", "Declared bytes", ValueKind::Text),
+                        column("adds", "Declared ADDs", ValueKind::Text),
+                        column("deletes", "Declared DELETEs", ValueKind::Text),
+                        column("schema", "Schema ID", ValueKind::Text),
+                        column("source", "Source", ValueKind::Link),
+                    ],
+                    rows,
+                    total,
+                    request,
+                ),
+                warning(
+                    "Base and delta manifest records determine the captured active-file identities together. Changelog declarations remain a separate collection; no physical file union is a logical table scan.",
+                ),
+            ],
+        ));
+    };
+    if let Some((ordinal, list)) = i
+        .lists
+        .iter()
+        .enumerate()
+        .find(|(_, list)| list.member == member as usize)
+    {
+        return list_capture_page(i, ordinal, list, request);
+    }
+    let capture = manifest_capture(i, member)?;
+    let records = manifest_records(i, capture)?;
+    if let Some(item) = request.item {
+        let entry = records
+            .get(item as usize)
+            .ok_or_else(|| failure("paimon-manifest-item"))?;
+        return entry_page(
+            entry,
+            request,
+            Some(capture.member),
+            capture.role == ListRole::Changelog,
+        );
+    }
+    if request.field.is_some() || request.raw_offset != 0 {
+        return Err(failure("paimon-manifest-window"));
+    }
+    let begin = start(request.offset, records.len())?;
+    let rows = records
+        .iter()
+        .enumerate()
+        .skip(begin)
+        .take(WINDOW)
+        .map(|(ordinal, entry)| {
+            let mut detail = request.clone();
+            detail.item = Some(ordinal as u32);
+            detail.offset = 0;
+            entry_row(entry, &detail, ordinal)
+        })
+        .collect();
+    let mut result = page(
+        request,
+        vec![
+            facts(
+                "Captured manifest",
+                vec![
+                    key("Role", Value::text(role(capture.role))),
+                    key("Retained records", Value::count(records.len() as u64)),
+                ],
+                true,
+                BlockProvenance::DecoderNative,
+            ),
+            table(
+                "Manifest records",
+                entry_columns(),
+                rows,
+                records.len(),
+                request,
+            ),
+            warning(LIMITATION),
+        ],
+    );
+    result
+        .actions
+        .push(link(&raw_request(capture.member), "Captured original OCF"));
+    Ok(result)
+}
+fn files_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFailure> {
+    if request.member.is_some() {
+        return Err(failure("paimon-files-request"));
+    }
+    if let Some(item) = request.item {
+        if !i.files.active_indices.contains(&(item as usize)) {
+            return Err(failure("paimon-active-file"));
+        }
+        let entry = i
+            .entries
+            .get(item as usize)
+            .ok_or_else(|| failure("paimon-active-file"))?;
+        let member = i
+            .manifests
+            .iter()
+            .find(|capture| {
+                capture.role != ListRole::Changelog && capture.entries.contains(&(item as usize))
+            })
+            .map(|capture| capture.member);
+        return entry_page(entry, request, member, false);
+    }
+    if request.field.is_some() || request.raw_offset != 0 {
+        return Err(failure("paimon-files-window"));
+    }
+    let begin = start(request.offset, i.files.active_indices.len())?;
+    let mut rows = Vec::new();
+    for &ordinal in i.files.active_indices.iter().skip(begin).take(WINDOW) {
+        let entry = i
+            .entries
+            .get(ordinal)
+            .ok_or_else(|| failure("paimon-active-file-index"))?;
+        let mut detail = request.clone();
+        detail.offset = 0;
+        detail.item = Some(ordinal as u32);
+        rows.push(entry_row(entry, &detail, ordinal));
+    }
+    Ok(page(
+        request,
+        vec![
+            facts(
+                "Metadata reconciliation",
+                vec![
+                    key(
+                        "Active identities",
+                        Value::count(i.files.active_indices.len() as u64),
+                    ),
+                    key("Observed ADDs", Value::count(i.files.observed_adds as u64)),
+                    key(
+                        "Observed DELETEs",
+                        Value::count(i.files.observed_deletes as u64),
+                    ),
+                    key("Logical rows", Value::absent("Not measured")),
+                ],
+                true,
+                BlockProvenance::DecoderNative,
+            ),
+            table(
+                "Active data-file declarations",
+                entry_columns(),
+                rows,
+                i.files.active_indices.len(),
+                request,
+            ),
+            warning(LIMITATION),
+        ],
+    ))
+}
+
+fn stats_field<'a>(
+    stats: Option<&'a BinaryTableStats>,
+    which: &str,
+) -> Result<Cow<'a, [u8]>, AdapterFailure> {
+    let stats = stats.ok_or_else(|| failure("paimon-statistics-not-declared"))?;
+    match which {
+        "Min" => Ok(Cow::Borrowed(&stats.min_values)),
+        "Max" => Ok(Cow::Borrowed(&stats.max_values)),
+        "NullCounts" => Ok(Cow::Owned(json_bytes(&stats.null_counts)?)),
+        _ => Err(failure("paimon-statistics-field")),
+    }
+}
+fn entry_field<'a>(entry: &'a ManifestEntry, field: &str) -> Result<Cow<'a, [u8]>, AdapterFailure> {
+    let file = &entry.file;
+    match field {
+        "partition" => Ok(Cow::Borrowed(&entry.partition)),
+        "fileName" => Ok(Cow::Borrowed(file.file_name.as_bytes())),
+        "minKey" => Ok(Cow::Borrowed(&file.min_key)),
+        "maxKey" => Ok(Cow::Borrowed(&file.max_key)),
+        "keyStatsMin" | "keyStatsMax" | "keyStatsNullCounts" => stats_field(
+            file.key_stats.as_ref(),
+            field
+                .strip_prefix("keyStats")
+                .ok_or_else(|| failure("paimon-statistics-field"))?,
+        ),
+        "valueStatsMin" | "valueStatsMax" | "valueStatsNullCounts" => stats_field(
+            file.value_stats.as_ref(),
+            field
+                .strip_prefix("valueStats")
+                .ok_or_else(|| failure("paimon-statistics-field"))?,
+        ),
+        "extraFiles" => Ok(Cow::Owned(json_bytes(&file.extra_files)?)),
+        "embeddedIndex" => {
+            Ok(Cow::Borrowed(file.embedded_index.as_deref().ok_or_else(
+                || failure("paimon-embedded-index-not-declared"),
+            )?))
+        }
+        "externalPath" => Ok(Cow::Borrowed(
+            file.external_path
+                .as_deref()
+                .ok_or_else(|| failure("paimon-external-path-not-declared"))?
+                .as_bytes(),
+        )),
+        "valueStatsCols" => Ok(Cow::Owned(json_bytes(&file.value_stats_cols)?)),
+        "writeCols" => Ok(Cow::Owned(json_bytes(&file.write_cols)?)),
+        "writeColsSequences" => Ok(Cow::Owned(json_bytes(&file.write_cols_sequences)?)),
+        _ => Err(failure("paimon-file-field")),
+    }
+}
+fn entry_page(
+    entry: &ManifestEntry,
+    request: &PageRequest,
+    member: Option<usize>,
+    changelog: bool,
+) -> Result<Page, AdapterFailure> {
+    if request.offset != 0 {
+        return Err(failure("paimon-file-detail-window"));
+    }
+    if let Some(field) = request.field.as_deref() {
+        let value = entry_field(entry, field)?;
+        return code_window(
+            request,
+            &value,
+            "Complete decoded manifest field; opaque BinaryRow/index bytes are not decoded values",
+            BlockProvenance::DecoderNative,
+        );
+    }
+    if request.raw_offset != 0 {
+        return Err(failure("paimon-file-detail-window"));
+    }
+    let file = &entry.file;
+    let mut fields = vec![
+        ("partition", "Partition BinaryRow bytes"),
+        ("fileName", "Declared file name"),
+        ("minKey", "Minimum key BinaryRow bytes"),
+        ("maxKey", "Maximum key BinaryRow bytes"),
+        ("extraFiles", "Extra-file identity array"),
+    ];
+    if file.key_stats.is_some() {
+        fields.extend([
+            ("keyStatsMin", "Key statistics minimum BinaryRow bytes"),
+            ("keyStatsMax", "Key statistics maximum BinaryRow bytes"),
+            (
+                "keyStatsNullCounts",
+                "Key statistics null-count declarations",
+            ),
+        ]);
+    }
+    if file.value_stats.is_some() {
+        fields.extend([
+            ("valueStatsMin", "Value statistics minimum BinaryRow bytes"),
+            ("valueStatsMax", "Value statistics maximum BinaryRow bytes"),
+            (
+                "valueStatsNullCounts",
+                "Value statistics null-count declarations",
+            ),
+        ]);
+    }
+    if file.embedded_index.is_some() {
+        fields.push(("embeddedIndex", "Embedded index bytes"));
+    }
+    if file.external_path.is_some() {
+        fields.push(("externalPath", "External path declaration"));
+    }
+    if file.value_stats_cols.is_some() {
+        fields.push(("valueStatsCols", "Value-statistics column declarations"));
+    }
+    if file.write_cols.is_some() {
+        fields.push(("writeCols", "Write-column declarations"));
+    }
+    if file.write_cols_sequences.is_some() {
+        fields.push(("writeColsSequences", "Per-column sequence declarations"));
+    }
+    let mut result = page(
+        request,
+        vec![
+            facts(
+                "Manifest data-file declaration",
+                vec![
+                    key("Record version", exact(i64::from(entry.version))),
+                    key("Kind", Value::text(kind(entry.kind))),
+                    key(
+                        "Collection",
+                        Value::text(if changelog {
+                            "Changelog"
+                        } else {
+                            "Snapshot base/delta"
+                        }),
+                    ),
+                    key("Bucket", exact(i64::from(entry.bucket))),
+                    key(
+                        "Declared total buckets",
+                        exact(i64::from(entry.total_buckets)),
+                    ),
+                    key("File Schema ID", exact(file.schema_id)),
+                    key("Level", exact(i64::from(file.level))),
+                    key("Declared bytes", exact(file.file_size)),
+                    key("Raw physical-record declaration", exact(file.row_count)),
+                    key("Declared delete records", optional(file.delete_row_count)),
+                    key("Minimum sequence", exact(file.min_sequence_number)),
+                    key("Maximum sequence", exact(file.max_sequence_number)),
+                    key(
+                        "Creation time (Unix milliseconds)",
+                        optional(file.creation_time_millis),
+                    ),
+                    key(
+                        "File source code",
+                        file.file_source.map_or_else(
+                            || Value::absent("not declared"),
+                            |value| exact(i64::from(value)),
+                        ),
+                    ),
+                    key("First row ID", optional(file.first_row_id)),
+                    key("Partition bytes", bytes(entry.partition.len() as u64)),
+                ],
+                false,
+                BlockProvenance::DecoderNative,
+            ),
+            field_table(request, &fields),
+            warning(
+                "The full seven-part identity includes original partition bytes, bucket, level, filename, ordered extra files, optional embedded index and optional external path. A row-count sentinel of -1 means unknown. No data file, deletion-vector body, key or statistics BinaryRow value was decoded by this page.",
+            ),
+        ],
+    );
+    if let Some(member) = member {
+        result
+            .actions
+            .push(link(&raw_request(member), "Captured original manifest OCF"));
+    }
+    Ok(result)
+}
+
+fn index_capture(
+    i: &Inspection,
+    member: u32,
+) -> Result<&super::input::IndexCapture, AdapterFailure> {
+    i.indexes
+        .iter()
+        .find(|capture| capture.member == member as usize)
+        .ok_or_else(|| failure("paimon-index-member"))
+}
+fn index_fields<'a>(
+    entry: &'a IndexManifestEntry,
+    field: &str,
+) -> Result<Cow<'a, [u8]>, AdapterFailure> {
+    match field {
+        "partition" => Ok(Cow::Borrowed(&entry.partition)),
+        "fileName" => Ok(Cow::Borrowed(entry.file_name.as_bytes())),
+        "indexType" => Ok(Cow::Borrowed(entry.index_type.as_bytes())),
+        "externalPath" => Ok(Cow::Borrowed(
+            entry
+                .external_path
+                .as_deref()
+                .ok_or_else(|| failure("paimon-index-external-path"))?
+                .as_bytes(),
+        )),
+        "dvRanges" => {
+            let ranges = entry
+                .deletion_vector_ranges
+                .as_ref()
+                .map(|ranges| DvRanges(ranges));
+            Ok(Cow::Owned(json_bytes(&ranges)?))
+        }
+        "globalFieldIds" => Ok(Cow::Owned(json_bytes(
+            &entry
+                .global_index
+                .as_ref()
+                .ok_or_else(|| failure("paimon-global-index"))?
+                .extra_field_ids,
+        )?)),
+        "globalIndexMeta" => Ok(Cow::Borrowed(
+            entry
+                .global_index
+                .as_ref()
+                .and_then(|global| global.index_meta.as_deref())
+                .ok_or_else(|| failure("paimon-global-index-meta"))?,
+        )),
+        "globalSourceMeta" => Ok(Cow::Borrowed(
+            entry
+                .global_index
+                .as_ref()
+                .and_then(|global| global.source_meta.as_deref())
+                .ok_or_else(|| failure("paimon-global-source-meta"))?,
+        )),
+        _ => Err(failure("paimon-index-field")),
+    }
+}
+fn index_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFailure> {
+    let Some(member) = request.member else {
+        if request.item.is_some() || request.field.is_some() || request.raw_offset != 0 {
+            return Err(failure("paimon-index-request"));
+        }
+        let begin = start(request.offset, i.indexes.len())?;
+        let rows = i
+            .indexes
+            .iter()
+            .enumerate()
+            .skip(begin)
+            .take(WINDOW)
+            .map(|(ordinal, capture)| {
+                let mut detail = self::request(Section::Index);
+                detail.member = Some(capture.member as u32);
+                vec![
+                    link(&detail, format!("Index manifest #{ordinal}")),
+                    Value::count(capture.entries.len() as u64),
+                    link(&raw_request(capture.member), "Captured OCF"),
+                ]
+            })
+            .collect();
+        return Ok(page(
+            request,
+            vec![
+                table(
+                    "Captured index manifests",
+                    vec![
+                        column("index", "Index manifest", ValueKind::Link),
+                        column("records", "Retained records", ValueKind::Number),
+                        column("source", "Source", ValueKind::Link),
+                    ],
+                    rows,
+                    i.indexes.len(),
+                    request,
+                ),
+                warning(
+                    "Index declarations are metadata. Index and deletion-vector payload files were not read or applied.",
+                ),
+            ],
+        ));
+    };
+    let capture = index_capture(i, member)?;
+    let Some(item) = request.item else {
+        if request.field.is_some() || request.raw_offset != 0 {
+            return Err(failure("paimon-index-window"));
+        }
+        let begin = start(request.offset, capture.entries.len())?;
+        let rows = capture
+            .entries
+            .iter()
+            .enumerate()
+            .skip(begin)
+            .take(WINDOW)
+            .map(|(ordinal, entry)| {
+                let mut detail = request.clone();
+                detail.offset = 0;
+                detail.item = Some(ordinal as u32);
+                vec![
+                    link(&detail, format!("Index record #{ordinal}")),
+                    Value::text(kind(entry.kind)),
+                    cell(&entry.index_type),
+                    cell(&entry.file_name),
+                    exact(entry.file_size),
+                    exact(entry.row_count),
+                ]
+            })
+            .collect();
+        let mut result = page(
+            request,
+            vec![table(
+                "Index records",
+                vec![
+                    column("entry", "Record", ValueKind::Link),
+                    column("kind", "Kind", ValueKind::Text),
+                    column("type", "Declared index type", ValueKind::Text),
+                    column("name", "Declared file", ValueKind::Text),
+                    column("bytes", "Declared bytes", ValueKind::Text),
+                    column("rows", "Declared records", ValueKind::Text),
+                ],
+                rows,
+                capture.entries.len(),
+                request,
+            )],
+        );
+        result.actions.push(link(
+            &raw_request(capture.member),
+            "Captured index manifest OCF",
+        ));
+        return Ok(result);
+    };
+    let entry = capture
+        .entries
+        .get(item as usize)
+        .ok_or_else(|| failure("paimon-index-item"))?;
+    if let Some(field) = request.field.as_deref() {
+        if request.offset != 0 {
+            return Err(failure("paimon-index-field-window"));
+        }
+        let value = index_fields(entry, field)?;
+        return code_window(
+            request,
+            &value,
+            "Complete decoded index declaration field; binary values remain opaque",
+            BlockProvenance::DecoderNative,
+        );
+    }
+    if request.raw_offset != 0 {
+        return Err(failure("paimon-index-item-window"));
+    }
+    let mut facts_rows = vec![
+        key("Record version", exact(i64::from(entry.version))),
+        key("Kind", Value::text(kind(entry.kind))),
+        key("Bucket", exact(i64::from(entry.bucket))),
+        key("Index type", cell(&entry.index_type)),
+        key("Declared file bytes", exact(entry.file_size)),
+        key("Declared record count", exact(entry.row_count)),
+        key(
+            "DV range slots",
+            entry.deletion_vector_ranges.as_ref().map_or_else(
+                || Value::absent("not declared"),
+                |ranges| Value::count(ranges.len() as u64),
+            ),
+        ),
+    ];
+    if let Some(global) = &entry.global_index {
+        facts_rows.extend([
+            key("Global row-range start", exact(global.row_range_start)),
+            key("Global row-range end", exact(global.row_range_end)),
+            key(
+                "Global index field ID",
+                exact(i64::from(global.index_field_id)),
+            ),
+        ]);
+    }
+    let mut fields = vec![
+        ("partition", "Partition BinaryRow bytes"),
+        ("fileName", "Declared index file name"),
+        ("indexType", "Declared index type"),
+        ("dvRanges", "Complete DV range declarations"),
+    ];
+    if entry.external_path.is_some() {
+        fields.push(("externalPath", "External path declaration"));
+    }
+    if let Some(global) = &entry.global_index {
+        fields.push(("globalFieldIds", "Global extra field-ID declarations"));
+        if global.index_meta.is_some() {
+            fields.push(("globalIndexMeta", "Opaque global index metadata"));
+        }
+        if global.source_meta.is_some() {
+            fields.push(("globalSourceMeta", "Opaque global source metadata"));
+        }
+    }
+    let mut blocks = vec![facts(
+        "Index-file declaration",
+        facts_rows,
+        false,
+        BlockProvenance::DecoderNative,
+    )];
+    if let Some(ranges) = &entry.deletion_vector_ranges {
+        let begin = start(request.offset, ranges.len())?;
+        let rows = ranges
+            .iter()
+            .enumerate()
+            .skip(begin)
+            .take(WINDOW)
+            .map(|(ordinal, range)| match range {
+                None => vec![
+                    Value::count(ordinal as u64),
+                    Value::absent("null range item"),
+                    Value::absent("null range item"),
+                    Value::absent("null range item"),
+                    Value::absent("null range item"),
+                ],
+                Some(range) => vec![
+                    Value::count(ordinal as u64),
+                    cell(&range.data_file_name),
+                    Value::number(range.offset),
+                    Value::number(range.length),
+                    optional(range.cardinality),
+                ],
+            })
+            .collect();
+        blocks.push(table(
+            "Declared deletion-vector ranges",
+            vec![
+                column("ordinal", "Slot", ValueKind::Number),
+                column("file", "Declared data file", ValueKind::Text),
+                column("offset", "Declared byte offset", ValueKind::Number),
+                column("length", "Declared bytes", ValueKind::Number),
+                column("cardinality", "Declared deleted positions", ValueKind::Text),
+            ],
+            rows,
+            ranges.len(),
+            request,
+        ));
+    } else if request.offset != 0 {
+        return Err(failure("paimon-index-range-window"));
+    }
+    blocks.push(field_table(request, &fields));
+    blocks.push(warning("DV offsets, extents and cardinalities are declarations from the index manifest. No index payload was opened, range-checked against its file, decoded or applied to data rows."));
+    let mut result = page(request, blocks);
+    result.actions.push(link(
+        &raw_request(capture.member),
+        "Captured original index manifest OCF",
+    ));
+    Ok(result)
+}
+
+fn member_kind(kind: &MemberKind) -> &'static str {
+    match kind {
+        MemberKind::LatestHint => "Discovery hint",
+        MemberKind::Snapshot => "Snapshot JSON",
+        MemberKind::Schema => "Schema JSON",
+        MemberKind::ManifestList => "Manifest-list OCF",
+        MemberKind::Manifest => "Manifest OCF",
+        MemberKind::IndexManifest => "Index-manifest OCF",
+    }
+}
+fn raw_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFailure> {
+    if request.item.is_some() || request.field.is_some() {
+        return Err(failure("paimon-raw-request"));
+    }
+    let Some(member) = request.member else {
+        if request.raw_offset != 0 {
+            return Err(failure("paimon-raw-list-window"));
+        }
+        let begin = start(request.offset, i.members.len())?;
+        let rows = i
+            .members
+            .iter()
+            .enumerate()
+            .skip(begin)
+            .take(WINDOW)
+            .map(|(ordinal, member)| {
+                vec![
+                    link(&raw_request(ordinal), format!("Metadata member #{ordinal}")),
+                    cell(&member.relative),
+                    Value::text(member_kind(&member.kind)),
+                    Value::bytes(member.bytes.len() as u64),
+                ]
+            })
+            .collect();
+        return Ok(page(
+            request,
+            vec![
+                table(
+                    "Original captured metadata members",
+                    vec![
+                        column("member", "Read", ValueKind::Link),
+                        column("relative", "Relative source member", ValueKind::Text),
+                        column("role", "Captured role", ValueKind::Text),
+                        column("bytes", "Captured bytes", ValueKind::Bytes),
+                    ],
+                    rows,
+                    i.members.len(),
+                    request,
+                ),
+                warning(
+                    "Only captured metadata bytes are exposed here. Data files and deletion-vector bodies have no fabricated raw view.",
+                ),
+            ],
+        ));
+    };
+    if request.offset != 0 {
+        return Err(failure("paimon-raw-member-window"));
+    }
+    let member = i
+        .members
+        .get(member as usize)
+        .ok_or_else(|| failure("paimon-raw-member"))?;
+    let mut result = code_window(
+        request,
+        &member.bytes,
+        "Original captured metadata bytes",
+        BlockProvenance::SourceArtifact,
+    )?;
+    result.blocks.push(properties(
+        "Captured member",
+        vec![
+            key("Relative member", Value::path(&member.relative)),
+            key("Role", Value::text(member_kind(&member.kind))),
+            key("Captured bytes", bytes(member.bytes.len() as u64)),
+            key("Observed file bytes", bytes(member.witness.length)),
+            key(
+                "Observed device",
+                Value::text(member.witness.device.to_string()),
+            ),
+            key(
+                "Observed inode",
+                Value::text(member.witness.inode.to_string()),
+            ),
+        ],
+    ));
+    Ok(result)
+}
+
+#[cfg(test)]
+#[path = "document_tests.rs"]
+mod tests;
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DvRange<'a> {
+    data_file_name: &'a str,
+    offset: i32,
+    length: i32,
+    cardinality: Option<i64>,
+}
+struct DvRanges<'a>(&'a [Option<prisena_paimon::normalize::DeletionVectorRange>]);
+impl Serialize for DvRanges<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut sequence = serializer.serialize_seq(Some(self.0.len()))?;
+        for range in self.0 {
+            let value = range.as_ref().map(|range| DvRange {
+                data_file_name: &range.data_file_name,
+                offset: range.offset,
+                length: range.length,
+                cardinality: range.cardinality,
+            });
+            sequence.serialize_element(&value)?;
+        }
+        sequence.end()
+    }
+}
+
+fn list_capture_page(
+    i: &Inspection,
+    ordinal: usize,
+    list: &super::input::ListCapture,
+    request: &PageRequest,
+) -> Result<Page, AdapterFailure> {
+    let Some(item) = request.item else {
+        if request.field.is_some() || request.raw_offset != 0 {
+            return Err(failure("paimon-list-request"));
+        }
+        let begin = start(request.offset, list.entries.len())?;
+        let rows = list
+            .entries
+            .iter()
+            .enumerate()
+            .skip(begin)
+            .take(WINDOW)
+            .map(|(item, entry)| {
+                let mut detail = request.clone();
+                detail.item = Some(item as u32);
+                detail.offset = 0;
+                vec![
+                    link(&detail, format!("List record #{item}")),
+                    cell(&entry.file_name),
+                    exact(entry.file_size),
+                    exact(entry.num_added_files),
+                    exact(entry.num_deleted_files),
+                    exact(entry.schema_id),
+                ]
+            })
+            .collect();
+        return Ok(page(
+            request,
+            vec![table(
+                "Complete manifest-list declarations",
+                vec![
+                    column("record", "Record", ValueKind::Link),
+                    column("name", "Declared manifest", ValueKind::Text),
+                    column("bytes", "Declared bytes", ValueKind::Text),
+                    column("adds", "Declared ADDs", ValueKind::Text),
+                    column("deletes", "Declared DELETEs", ValueKind::Text),
+                    column("schema", "Schema ID", ValueKind::Text),
+                ],
+                rows,
+                list.entries.len(),
+                request,
+            )],
+        ));
+    };
+    if request.offset != 0 {
+        return Err(failure("paimon-list-detail-window"));
+    }
+    let entry = list
+        .entries
+        .get(item as usize)
+        .ok_or_else(|| failure("paimon-list-item"))?;
+    if let Some(field) = request.field.as_deref() {
+        let bytes = match field {
+            "listFileName" => Cow::Borrowed(entry.file_name.as_bytes()),
+            "listExtraFiles" => Cow::Owned(json_bytes(&entry.extra_files)?),
+            "listStatsMin" | "listStatsMax" | "listStatsNullCounts" => stats_field(
+                entry.partition_stats.as_ref(),
+                field
+                    .strip_prefix("listStats")
+                    .ok_or_else(|| failure("paimon-list-statistics"))?,
+            )?,
+            _ => return Err(failure("paimon-list-field")),
+        };
+        return code_window(
+            request,
+            &bytes,
+            "Complete decoded manifest-list field; captured source is available separately",
+            BlockProvenance::DecoderNative,
+        );
+    }
+    if request.raw_offset != 0 {
+        return Err(failure("paimon-list-detail-window"));
+    }
+    let mut fields = vec![("listFileName", "Declared manifest filename")];
+    if entry.extra_files.is_some() {
+        fields.push(("listExtraFiles", "Extra-file declarations"));
+    }
+    if entry.partition_stats.is_some() {
+        fields.extend([
+            (
+                "listStatsMin",
+                "Partition-statistics minimum BinaryRow bytes",
+            ),
+            (
+                "listStatsMax",
+                "Partition-statistics maximum BinaryRow bytes",
+            ),
+            (
+                "listStatsNullCounts",
+                "Partition-statistics null-count declarations",
+            ),
+        ]);
+    }
+    let rows = vec![
+        key("Record version", exact(i64::from(entry.version))),
+        key("List role", Value::text(role(list.role))),
+        key("Declared manifest bytes", exact(entry.file_size)),
+        key("Declared added files", exact(entry.num_added_files)),
+        key("Declared deleted files", exact(entry.num_deleted_files)),
+        key("Manifest Schema ID", exact(entry.schema_id)),
+        key("Minimum bucket", optional(entry.min_bucket.map(i64::from))),
+        key("Maximum bucket", optional(entry.max_bucket.map(i64::from))),
+        key("Minimum level", optional(entry.min_level.map(i64::from))),
+        key("Maximum level", optional(entry.max_level.map(i64::from))),
+        key("Minimum row ID", optional(entry.min_row_id)),
+        key("Maximum row ID", optional(entry.max_row_id)),
+        key(
+            "Declared total buckets",
+            optional(entry.total_buckets.map(i64::from)),
+        ),
+        key(
+            "Partition statistics",
+            if entry.partition_stats.is_some() {
+                Value::text("Opaque original BinaryRow bytes and declared null counts retained")
+            } else {
+                Value::absent("not declared")
+            },
+        ),
+        key(
+            "Extra files",
+            entry.extra_files.as_ref().map_or_else(
+                || Value::absent("not declared"),
+                |files| Value::count(files.len() as u64),
+            ),
+        ),
+    ];
+    let mut result = page(
+        request,
+        vec![
+            facts(
+                "Complete manifest-list record",
+                rows,
+                false,
+                BlockProvenance::DecoderNative,
+            ),
+            field_table(request, &fields),
+        ],
+    );
+    result.actions.push(link(
+        &raw_request(list.member),
+        "Captured manifest-list OCF",
+    ));
+    if let Some(manifest) = i
+        .manifests
+        .iter()
+        .find(|manifest| manifest.list == ordinal && manifest.list_entry == item as usize)
+    {
+        let detail = PageRequest {
+            section: Section::Manifests,
+            member: Some(manifest.member as u32),
+            ..Default::default()
+        };
+        result
+            .actions
+            .push(link(&detail, "Captured manifest records"));
+    }
+    Ok(result)
+}

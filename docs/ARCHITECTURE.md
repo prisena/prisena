@@ -19,6 +19,14 @@ alternative execution path.
 
 ## Composition and ownership
 
+The intermediate Paimon development plugin uses its own bounded metadata leaf,
+the SDK's descriptor-relative `TableInputCapture` and covered Session publication.
+Open fixes a Snapshot and exact referenced schemas; retained Document projections
+read no source and retain no Open Job context or deadline. The engine-free wire
+crate owns its request types. Data/deletion-vector payloads, Preview and Query
+are not admitted; [the plan](PAIMON_PLUGIN_PLAN.md) tracks native acceptance and
+the remaining logical-table implementation.
+
 Native Delta now selects exact inventoried deltalake-core 1.1.2, defaults false,
 explicit datafusion/rustls, through the root patch under ADR-0209/0211. Whole-app
 and ten affected engine-dependent packages require Rust 1.95, tested 1.98.1;
