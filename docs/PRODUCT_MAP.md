@@ -48,6 +48,12 @@ is source-bound; the [migration plan](TABLE_FORMAT_PLUGIN_PLAN.md) retains the
 unfinished Preview/SQL, Iceberg and combined stages. Remote stores, catalogs,
 Generate and default inclusion are deferred.
 
+On 2026-10-26 the owner approved local read-only DuckDB inspection and Query
+through the generic plugin path. [ADR-0210](decisions/0210-add-local-readonly-duckdb-plugin.md)
+and the [execution plan](DUCKDB_PLUGIN_PLAN.md) define the staged development
+scope and prerequisites. No DuckDB application dependency, plugin or native
+support is implemented at the plan stage; Parquet remains the default product.
+
 ## Product focus
 
 Help a technically experienced data engineer answer three questions without
