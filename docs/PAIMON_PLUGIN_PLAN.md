@@ -379,3 +379,17 @@ source/artifact bindings and unchanged original inputs are recorded in the
 [prefix verification record](research/paimon-bitmap32-prefix-geometry-20261027.md).
 Open DV association, actual EOF masking, original Query funding and native
 acceptance remain separate P5 work. This prerequisite activates no rows.
+
+
+## P5 selected-DV association prerequisite — 2026-10-27
+
+A pure borrowed association now distinguishes complete/absent/uncaptured roles,
+checks the finite seven-option profile and ADD-only lifecycle identities, binds
+unique ranges to original active entries, and checks conditional Bitmap32
+coverage. Active DV Level 0 refuses according to the verified default batch
+visibility rule; no implicit merge-on-read is enabled. It owns no source or
+second PK recipe. Both pure feature suites 143/162 and both strict modes pass;
+the [verification record](research/paimon-dv-association-verification-20261027.md)
+keeps actual bindings, the first strict failure/static quote repair and fixed
+source identities separate. Native source/DV masking, actual EOF and original
+funding/aliases remain incomplete. This prerequisite activates no rows.

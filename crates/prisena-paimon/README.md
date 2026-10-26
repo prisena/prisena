@@ -634,3 +634,109 @@ cargo clippy -p prisena-paimon --all-targets --no-default-features --locked --of
 cargo test -p prisena-paimon --lib --no-default-features --features metadata-zstd --locked --offline --jobs=1 -- --test-threads=1
 cargo clippy -p prisena-paimon --all-targets --no-default-features --features metadata-zstd --locked --offline --jobs=1 -- -D warnings
 ```
+
+
+## Pure selected-DV association prerequisite
+
+`deletion_association::associate(Input, Limits, charge)` relates complete typed
+selected-index evidence to the **original matching** `manifest::SnapshotFiles`
+result. The caller must first capture every selected base+delta record, run the
+existing reconciliation once over that complete slice, and supply its unchanged
+result and complete selected-index role. This module does not reconcile again.
+Public `SnapshotFiles` can be handmade; defensive bounds, ADD-kind and duplicate
+checks cannot prove capture completeness or source authority. Future
+`pk::plan_primary_key` may delegate its DV branch here and keep one PK recipe;
+there is no second recipe, owned path, SDK source/token, namespace or ledger.
+
+The finite profile requires the seven exact standard-DV options listed in the
+[source inventory](../../docs/research/paimon-dv-association-source-identities-20261027.json).
+All net-active Level-0 files refuse, whether referenced by an index or not:
+ordinary upstream DV batch scans hide them unless separately configured for
+merge-on-read. The existing Snapshots2/4/6/8 contain only active levels5/4/3;
+their successful association would not qualify Level-0 visibility. Other option
+values, unknown controls and index types, DELETE index entries, external/global
+metadata and alternate index paths refuse. The wider P5/read-only scope remains
+pending; this prerequisite does not silently enable those profiles.
+
+The selected index manifest is already the finalized ADD set under the fixed
+upstream writer/reader path. Prior-Snapshot index DELETE replay is unnecessary
+for this profile; complete data-manifest reconciliation remains required.
+Bucketed index lifecycle keys are raw partition bytes + bucket + index type.
+Duplicate lifecycle keys/payload names/range targets refuse even if identical;
+Java map replacement order is not imported as authority. Each range must name
+exactly one active file in the same raw partition/bucket, preserving its full
+original entry index. Same-name level aliases refuse.
+
+A Snapshot with no index reference plus no supplied role is `KnownAbsent`
+(including the real seven-option Snapshot2). A referenced but uncaptured role
+refuses. A completely decoded empty manifest is `Complete` with zero payloads.
+A payload with `dvRanges=Some([])` instead remains a payload: declared
+`rowCount=0`, `fileSize=1`, and Query still owes its actual version byte1.
+Null ranges/items/cardinality never become an empty mask. Within the active
+ordinal domain, a missing range is known-unmapped; an out-of-domain lookup is a
+separate `OutOfRange` error.
+
+Results contain only fixed arrays of at most16 borrowed payload declarations and
+16 per-file scalar ranges. Names are normal `index-` basenames and expose only
+the requested `index/` + basename byte count. No path is allocated or resolved.
+The independent caller still admits Schema/PK/partition/evolution semantics,
+physical files, local containment/inode aliases and the original source members.
+
+Metadata geometry is explicitly **conditional Bitmap32**: declarations must be
+non-overlapping and tightly cover `[1,declaredFileSize)` if each body uses the
+Bitmap32 convention. No confirmed stored span is exposed. Query must actually
+read every payload's version byte, read each eight-byte prefix through the same
+funded source, call `deletion_vector::inspect_bitmap32_prefix`, and only then use
+its returned span for the full frame. CRC, portable bitmap/cardinality and
+ordinal bounds still require complete `admit` with actual measured per-file EOF.
+Metadata `row_count`, the16384 raw-row ceiling and prefix success are not EOF
+measurements. Bitmap64/unknown encoding must refuse at the actual prefix.
+
+| Association axis | Hard ceiling; limits may only narrow |
+| --- | --- |
+| Active files / selected payloads / total ranges | 16 each |
+| Name / raw partition identity | 255 B / 64 KiB |
+| Conditional Bitmap32 stored frame / declared cardinality | 65559 B / 16384 |
+| Requested fixed result+scalar workspace Layout | 4 KiB; `working_storage_bytes()` gives the selected quote |
+| Local deterministic work cap | 64 Mi steps |
+
+The local checked counter is a finite algorithm policy and audit, never funding.
+Before each bounded comparison, scalar loop or fixed copy, it first checks that
+cap, then calls `charge(steps)`, then performs the work. The callback must debit
+and checkpoint the **same original cumulative Work**; no per-file reset or
+refill. `charged_work_steps` reports steps already debited, so callers must not
+charge them a second time. Original callback causes survive as `Interrupted(E)`.
+The original W quote must cover the concrete callback/error/return overlap,
+retained metadata, funded frame, mask and native wrappers before constructors;
+the inline Layout quote is not native stack, allocator/RSS or full P/W proof.
+
+`working_storage_bytes()` now uses a private concrete `FixedStorage` inventory:
+result, Input/Limits/Budget control, actual iterator types (including the owned
+seven-option pair array), named scalar/reference/helper values, and one
+Range/Payload constructor overlap. It sums mutually exclusive phases without
+assuming compiler slot reuse. The4096 value is only the unchanged policy ceiling;
+an excessive actual selected Layout refuses. No arbitrary byte allowance remains.
+Callback capture/generic error/caller return overlap, hidden compiler/ABI
+transients, machine frames/spills and std/intrinsic frames still need the original
+caller's separate quote/qualification; these types cannot price them.
+
+This source candidate adds malformed/role/identity/conditional-coverage,
+exact/one-less limits, same-account, every-callback and zero-allocation tests.
+The metadata-Zstd test decodes all selected actual base+delta/index manifests for
+Snapshots2/4/6/8 and compares the independent Java metadata oracle; actual prefix
+bytes remain separate from conditional metadata.
+
+The first source freeze (`282e0a39...`) passed the engine-free tree and
+143 no-default unit tests with zero failures/ignores, bound to its actual
+executable/dep-info/fingerprint. Its no-default strict check then exited101 on
+`clippy::collapsible_if`; both metadata-Zstd stages were unrun. A separate source
+review found that the original `+256` quote lacked a typed composition. That was
+a static finding, not a runtime test failure. The current follow-up replaces the
+quote with the concrete inventory and applies the equivalent conditional fold;
+its own actual checks now pass:143 no-default and162 metadata-Zstd units, with
+zero failures/ignores/filtered, plus warnings-denied all-target Clippy in both
+modes. Actual executable/depfile/fingerprint bindings, unchanged original inputs
+and the source-bound history are in the
+[verification record](../../docs/research/paimon-dv-association-verification-20261027.md).
+No native activation or row acceptance is claimed. Original-Open/current-Job DV
+source/masking/EOF/account-zero and native qualification remain separate work.
