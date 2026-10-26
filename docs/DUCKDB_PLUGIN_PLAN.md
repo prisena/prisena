@@ -149,7 +149,7 @@ qualify an application feature or a native path.
 | P2a | Connection-bound Submit-owned descriptors, early refusal guards and Host-owned Worker scratch | Ownership/error/channel/drop/poison/reap tests, strict checks and paired native regression | Complete; integrated 30-selection matrix and scoped native Query/Quit pass; [#748](https://github.com/prisena/prisena/pull/748) merged as `384515e6` |
 | P2b | Declarative standalone OFD lease/negative-sibling admission | Exact source-policy decision; no-follow, lock, identity, bounded prepared ownership, refusal and cleanup tests; generated declaration contracts and native regression | Complete generic mechanism; current workspace/strict, 30 selections and scoped native/spawned gates pass; all seven policies None; [#765](https://github.com/prisena/prisena/pull/765) merged as `3b216dc4` |
 | P2c | Exact published native reader dependency and application selection | Dependency decision, unchanged engine cohort, locked application/feature/artifact and native compatibility gates | Planned; no application DuckDB dependency yet |
-| P3 | Neutral bounded database catalog Query bindings | Rust-owned wire/generated changes, actual registered-table evidence and frontend completion; schema/name/collision/empty-catalog tests; old plugin regression and native Query smoke | Complete neutral component under accepted ADR-0219; current workspace/strict, 34-selection matrix and frontend gates pass; 12-case browser evidence and fresh current-source legacy native Query/retention/Quit regression pass at their recorded scopes; PR #777 awaits final merge review |
+| P3 | Neutral bounded database catalog Query bindings | Rust-owned wire/generated changes, actual registered-table evidence and frontend completion; schema/name/collision/empty-catalog tests; old plugin regression and native Query smoke | Complete neutral component under accepted ADR-0219; source-bound workspace/strict, 34-selection matrix, frontend/browser and legacy native Query/retention/Quit gates pass; later main integration has a shared-source byte audit and affected Hudi checks; PR #777 awaits final merge review |
 | P4 | DuckDB leaf and metadata-only generic plugin | Declaration/registration/selection/conformance; bounded catalog/Document and malformed-file tests; native Open and table navigation | Planned, depends on P2 |
 | P5 | Selected-table Preview and guarded multi-table Query | Exact values/types, projection, JOIN, NULL/empty/zero-column, huge cell, LIMIT/early-drop, interrupt/drain/source-change tests; bounded frame and owner/account cleanup; native Preview/Query | Planned, depends on P3/P4 |
 | P6 | Complete development acceptance and reconciled docs | Full automated matrix, confined Worker and paired native workflows; three themes/minimum window; real Browser Mock recordings, Run retention and FD/scratch/normal-Quit cleanup | Planned, depends on P5 |
@@ -327,6 +327,19 @@ bit-identical to the older selected Worker; the new GUI/process observations
 remain independently recorded. ADR-0219 is accepted on 2026-10-27. P3 is complete
 as a neutral component, without a DuckDB row capability; publication is tracked
 in [#777](https://github.com/prisena/prisena/pull/777).
+
+The same `08fc484f` signed pair additionally passes actual native 400×270-point
+System/Light/Dark legacy Parquet binding help, visible focus/Escape, real JOIN,
+retained Run, same-process FD 1→0 and ordinary Quit/exact scratch checks. Its
+28-file record remains distinct from the synthetic dynamic-catalog browser.
+Later fixed-main `4ba666f0` adds only HDFS documentation/excluded proofs and
+Hudi-owned active metadata relative to this shared source. A byte audit
+preserves 5,454 shared shipping/build/wire/dependency inputs. The inherited
+Hudi timeline test initially fails compilation for its missing Overview field;
+the test-only `query_catalog: None` fix at `2cd76563` passes Hudi 25 units,
+selected Worker 11/one ignored and both all-target strict checks, alongside
+affected frontend/build/generated gates. Full workspace/matrix/native evidence
+stays bound to `08fc484f`; the verification record states each source scope.
 
 - 2026-10-26: P0 starts from clean remote `main` at `21ed0d918a7777f78e4bc76eec1809847a4bef29`
   in the isolated `duckdb-readonly` managed worktree. GitHub API confirms that

@@ -107,7 +107,7 @@ noticed before Open and corrected by verifying the intended disposable path;
 it is not counted as a successful Open. Independent Standards and Spec reviews
 of this cohort report zero actionable findings.
 
-## Current Paimon coexistence integration
+## Paimon coexistence integration
 
 The candidate is now rebased onto main `2e3697e8`, which adds the independent
 Paimon metadata work [#749](https://github.com/prisena/prisena/pull/749) and
@@ -125,7 +125,7 @@ recorded below, together with the new paired native regression. ADR-0219 is
 Accepted on 2026-10-27. No result in this record establishes application DuckDB
 rows or a SchemaQualified native reader.
 
-## Current automated qualification, 2026-10-27
+## Qualified 08fc automated cohort, 2026-10-27
 
 Clean `08fc484f40370f30cd7f920430cba92a191781a9` passes locked/offline jobs-1
 workspace tests: 1,861 passed, zero failed and 28 ignored across 75 suites.
@@ -153,7 +153,7 @@ cohort; it is not relabelled as a new browser run. The current-source native
 regression below closes that gate. Final publication/merge review remains in
 [PR #777](https://github.com/prisena/prisena/pull/777).
 
-## Current paired native regression, 2026-10-27
+## Qualified 08fc paired native regression, 2026-10-27
 
 A freshly built and signed pair at clean
 `08fc484f40370f30cd7f920430cba92a191781a9` runs on macOS 27 ARM, with a debug
@@ -190,3 +190,59 @@ existing-caller native regression gates. ADR-0219 is accepted on 2026-10-27.
 No new native appearance/cancel/loss/Retry matrix is claimed from this run.
 Actual native SchemaQualified DuckDB rows, reader allocation/source authority
 and DuckDB Open/Preview/Query remain separate later stages.
+
+## Additional 08fc native minimum-window evidence
+
+The same signed `08fc484f` pair has a further native 400×270-point window
+run (800×540 screenshot pixels at 2×). The existing Parquet binding popover
+stays bounded with visible keyboard focus and Escape returning to its button
+in System, Light and Dark. Actual minimum-window CROSS JOIN COUNT is 72,000,
+with four plan phases and 270 metric observations. Closing File retains the
+result and one source FD; closing the final Run leaves the same Host 23767
+and Worker 25337 alive with zero source FDs. Ordinary Cmd+Q removes both
+processes and the exact scratch (dev 16777232, ino 538281283), identified through
+the actual Host directory descriptor. The 28-file local evidence manifest is
+`.scratch/p3-native-20261026/current08fc/native-min/files.json`.
+
+This extends only the recorded legacy Parquet presentation and lifetime scope.
+It does not qualify a native dynamic database catalog or DuckDB reader.
+
+## Later main coexistence and affected Hudi checks
+
+The final integration preserves fixed main
+`4ba666f055c4be41321dc9b07d97349639033490`: HDFS documentation and excluded
+proofs, canonical ADR-0222 identity, and Hudi's independently introduced active
+metadata capture/Document. Hudi's source authority, capabilities and upstream
+[native acceptance](hudi-active-metadata-native-verification-20261027.md) stay
+at their own scope. Its native manifest change is descriptive only; root
+manifests, lockfiles, selection/features and shared Query/Host/runtime/wire
+inputs are unchanged from the qualified `08fc484f` source. A recorded byte
+audit verifies 5,454 shared shipping/build/wire/dependency entries. Accepted
+ADR-0216/0217/0219 and main ADR-0220/0221/0222 remain byte-identical.
+
+The first inherited Hudi unit build at `683f1dd0` fails with E0063: its newly
+added timeline test Overview omitted `query_catalog`. No test suite runs in
+that nonpass. The single test-only `query_catalog: None` addition freezes clean
+source `2cd765635664ee84962a5b51c9962dbef94e54bd`; it adds no catalog authority.
+The original failure remains in
+`.scratch/p3-hudi-inherited-gate/first-nonpass-hudi-unit.log`.
+
+Four sequential locked/offline jobs-1 commands then pass on that exact source:
+Hudi native unit tests (25 passed, zero ignored), Hudi all-target strict Clippy,
+selected `plugin-hudi` Worker `hudi_documents` tests (11 passed, one ignored,
+40 filtered), and selected Worker all-target strict Clippy. The ignored test
+requires a separately built exact spawned Worker and is not claimed here.
+`MACOSX_DEPLOYMENT_TARGET=26.0`, dev/test debug 0 and incremental 0 are explicit;
+Rust flags and wrappers are unset. All local compiler-artifact manifest and
+target paths resolve to this worktree; none is a DuckDB artifact. The 16 GiB
+prelaunch/8 GiB running guards do not trigger and no artifacts are removed.
+Logs, artifact inventories and hashes are sealed in
+`.scratch/p3-hudi-inherited-gate/summary.json`.
+
+Affected frontend checks separately pass four Hudi tests/61 assertions, the
+frontend build/typecheck/no-recordings check, 14 plugin outputs and the two
+TypeScript outputs against existing Rust schemas. These narrow checks and the
+shared-source audit qualify the inherited integration. The complete workspace,
+34-selection matrix and paired native results above remain explicitly bound
+to `08fc484f`; they are not described as new runs at `2cd76563`. No further
+moving-main rebase, native reader or DuckDB row claim is included.

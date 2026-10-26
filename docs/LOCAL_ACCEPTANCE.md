@@ -1669,10 +1669,33 @@ removes the exact scratch (dev 16777232, ino 538189474), with no terminal kill.
 The earlier stale accessibility-helper failure occurred before SQL dispatch
 and is excluded from SQL evidence.
 
-Current workspace 1,861/28 ignored, strict checks, the full 34-selection Worker
-matrix (2,303/319 ignored), frontend 2,417/37,709 assertions, 18 selections and
-generated/graph checks pass. The unchanged presentation has a separate actual
-400×270/1280×720 System/Light/Dark 12-case browser record. ADR-0219 accepts only
+At clean `08fc484f`, workspace 1,861/28 ignored, strict checks, the full
+34-selection Worker matrix (2,303/319 ignored), frontend 2,417/37,709 assertions,
+18 selections and generated/graph checks pass. The unchanged presentation has
+a separate actual 400×270/1280×720 System/Light/Dark 12-case browser record. ADR-0219 accepts only
 the neutral component. This run adds no native SchemaQualified DuckDB reader,
-source/allocation profile, DuckDB rows, or new native appearance/cancel/loss/
-Retry coverage; later DuckDB stages remain required.
+source/allocation profile or DuckDB rows. Cancel/loss/Retry coverage remains
+separate; later DuckDB stages remain required.
+
+The same `08fc484f` pair also passes a real 400×270-point native window run
+(800×540 pixels at 2×): System/Light/Dark Parquet binding help stays bounded,
+keyboard focus is visible and Escape returns to the button. Native minimum-size
+CROSS JOIN COUNT is 72,000 with four phases/270 observations. File closure
+retains the result and source FD 1; final Run closure leaves the same live Host
+23767/Worker 25337 at FD 0. Native Cmd+Q removes both and the exact scratch
+(dev 16777232, ino 538281283), observed through its actual Host directory FD.
+The 28-file evidence manifest is
+`.scratch/p3-native-20261026/current08fc/native-min/files.json`. This qualifies
+legacy Parquet presentation only, not a dynamic native DuckDB catalog.
+
+Later integration of fixed main `4ba666f0` preserves HDFS documentation/excluded
+proofs and Hudi active metadata. The recorded audit finds 5,454 shared
+shipping/build/wire/dependency entries unchanged from `08fc484f`; their full
+suite and native evidence remain bound to that source. The new Hudi test
+Overview needs only `query_catalog: None`. At clean `2cd76563`, affected Hudi
+unit tests pass 25, selected Worker Hudi tests pass 11 with one explicitly
+ignored spawned-Worker gate, and both all-target strict checks pass. Affected
+frontend/build/generated checks pass separately. The
+[verification record](research/session-query-catalog-verification-20261026.md#later-main-coexistence-and-affected-hudi-checks)
+preserves the initial compile nonpass, exact commands and audit scopes; this
+integration is not labelled as a new full matrix or paired native run.
