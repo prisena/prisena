@@ -137,6 +137,7 @@ enum PreparedFile {
 }
 
 struct ReadyDescriptor {
+    // Error paths must close the physical right before returning capacity too.
     resource: PreparedFile,
     _reservation: PreparedRightReservation,
 }
@@ -146,7 +147,11 @@ struct ReadyDescriptors {
     output: Option<ReadyDescriptor>,
 }
 
-struct PreparedRightReservation(Arc<AtomicUsize>);
+struct PreparedRightReservation {
+    budget: Arc<AtomicUsize>,
+    #[cfg(test)]
+    on_refund: Option<Box<dyn FnOnce() + Send>>,
+}
 
 impl PreparedDescriptor {
     fn reserve(
@@ -162,7 +167,11 @@ impl PreparedDescriptor {
             .map_err(|_| WorkerConnectionError::CapacityExceeded)?;
         Ok(Self {
             resource,
-            _reservation: PreparedRightReservation(Arc::clone(budget)),
+            _reservation: PreparedRightReservation {
+                budget: Arc::clone(budget),
+                #[cfg(test)]
+                on_refund: None,
+            },
         })
     }
 
@@ -171,11 +180,11 @@ impl PreparedDescriptor {
         expected: Option<&prisena_format_plugin_contract::LocalFileReadLeasePolicyV1>,
         deadline: Instant,
     ) -> Result<ReadyDescriptor, WorkerConnectionError> {
-        let Self {
-            resource,
-            _reservation,
-        } = self;
-        match (&resource, expected) {
+        let ready = ReadyDescriptor {
+            resource: self.resource,
+            _reservation: self._reservation,
+        };
+        match (&ready.resource, expected) {
             (PreparedFile::Plain(_), None) => {}
             (PreparedFile::Leased(lease), Some(policy)) if lease.matches_declaration(policy) => {
                 lease
@@ -184,10 +193,7 @@ impl PreparedDescriptor {
             }
             _ => return Err(WorkerConnectionError::InvalidRequest),
         }
-        Ok(ReadyDescriptor {
-            resource,
-            _reservation,
-        })
+        Ok(ready)
     }
 }
 
@@ -196,10 +202,14 @@ impl Drop for PreparedRightReservation {
         // A private invariant fault closes future admission rather than
         // manufacturing credit; this pure counter owns no Worker/runtime.
         let _ = self
-            .0
+            .budget
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
                 Some(count.checked_sub(1).unwrap_or(usize::MAX))
             });
+        #[cfg(test)]
+        if let Some(observe) = self.on_refund.take() {
+            observe();
+        }
     }
 }
 
@@ -3948,6 +3958,83 @@ mod tests {
         assert!(owner.is_live() && foreign.is_live());
         drop(prepared);
         assert_eq!(std::io::Read::read(&mut peer, &mut [0_u8]).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_failed_ready_closes_the_right_before_refunding_capacity() {
+        let budget = Arc::new(AtomicUsize::new(0));
+        let (held, mut peer) = StdUnixStream::pair().unwrap();
+        peer.set_nonblocking(true).unwrap();
+        let mut prepared = PreparedDescriptor::reserve(
+            PreparedFile::Plain(File::from(std::os::fd::OwnedFd::from(held))),
+            &budget,
+        )
+        .unwrap();
+        let closed_at_refund = Arc::new(AtomicBool::new(false));
+        let observed = Arc::clone(&closed_at_refund);
+        let returned = Arc::clone(&budget);
+        prepared._reservation.on_refund = Some(Box::new(move || {
+            assert_eq!(returned.load(Ordering::Acquire), 0);
+            observed.store(
+                matches!(std::io::Read::read(&mut peer, &mut [0]), Ok(0)),
+                Ordering::Release,
+            );
+        }));
+        let policy = prisena_format_plugin_contract::LocalFileReadLeasePolicyV1 {
+            mode: prisena_format_plugin_contract::LocalFileReadLeaseModeV1::SharedOfdWholeFile,
+            maximum_source_bytes: 1024,
+            absent_suffixes: Vec::new(),
+        };
+        assert_eq!(
+            prepared
+                .ready(Some(&policy), Instant::now() + Duration::from_secs(1))
+                .err(),
+            Some(WorkerConnectionError::InvalidRequest)
+        );
+        assert!(
+            closed_at_refund.load(Ordering::Acquire),
+            "capacity was visible before the physical right closed"
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_expired_ready_releases_its_real_ofd_lease_before_refunding_capacity() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().canonicalize().unwrap().join("source.db");
+        std::fs::write(&path, b"original").unwrap();
+        let writer = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        let declaration = prisena_format_plugin_contract::LocalFileReadLeasePolicyV1 {
+            mode: prisena_format_plugin_contract::LocalFileReadLeaseModeV1::SharedOfdWholeFile,
+            maximum_source_bytes: 1024,
+            absent_suffixes: Vec::new(),
+        };
+        let policy = crate::FileReadLeasePolicy::from_declaration(&declaration).unwrap();
+        let lease =
+            FileReadLease::open(&path, &policy, Instant::now() + Duration::from_secs(30)).unwrap();
+        let budget = Arc::new(AtomicUsize::new(0));
+        let mut prepared =
+            PreparedDescriptor::reserve(PreparedFile::Leased(Box::new(lease)), &budget).unwrap();
+        let released_at_refund = Arc::new(AtomicBool::new(false));
+        let observed = Arc::clone(&released_at_refund);
+        let returned = Arc::clone(&budget);
+        prepared._reservation.on_refund = Some(Box::new(move || {
+            assert_eq!(returned.load(Ordering::Acquire), 0);
+            let mut lock: libc::flock = unsafe { std::mem::zeroed() };
+            lock.l_type = libc::F_WRLCK;
+            lock.l_whence = libc::SEEK_SET as i16;
+            // Darwin's F_OFD_SETLK, matching the admitted primitive.
+            let result = unsafe { libc::fcntl(writer.as_raw_fd(), 90, &mut lock) };
+            observed.store(result == 0, Ordering::Release);
+        }));
+        assert!(matches!(
+            prepared.ready(Some(&declaration), Instant::now()).err(),
+            Some(WorkerConnectionError::FileReadLease(_))
+        ));
+        assert!(
+            released_at_refund.load(Ordering::Acquire),
+            "capacity was visible while the original OFD still excluded a writer"
+        );
     }
 
     #[test]

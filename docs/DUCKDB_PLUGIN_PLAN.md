@@ -519,3 +519,28 @@ retaining its two-second bound, no-right/ticket delivery and post-drain recovery
 assertions. The real focused case passes and the complete Host suite passes
 118 tests/8 ignored. Both original integration attempts remain preserved; these
 are test-only integration repairs, not a change to delivery or lease policy.
+
+### P2b final descriptor-owner review
+
+The integrated source `85062661` passes the full workspace (1,774 tests/28
+ignored), strict workspace Clippy, frontend 2,404 tests/build, wire/Host graph
+and all 30 Worker selections. These remain the recorded pre-review cohort.
+Independent Spec review reports zero findings. Standards review found one P2:
+`PreparedDescriptor::ready` destructured resource and quota into locals, whose
+reverse drop order refunded capacity before closing a refused source.
+
+Two refund-boundary regressions first failed against that implementation:
+the Unix socket peer still read WouldBlock at counter zero, and a fresh actual
+OFD writer was still excluded at counter zero after expired lease validation.
+The fix creates an ordered `ReadyDescriptor` before all fallible checks. Both
+regressions turn green; Host 120 tests/8 ignored and strict Clippy pass. A
+test-only observer runs after the real counter refund and changes no production
+release. Independent closure review confirms the P2 is closed, with no remaining
+concrete issue. Logs are `.scratch/p2b-ready-refund-{red,green,host-tests,clippy}.log`.
+
+Native UI acceptance of the earlier `85062661` pair was not completed: the
+computer was locked. After the owner's manual unlock the stale isolated app
+was normally quit before rebuilding. A fresh pair from the repaired source and
+its new native regression remain separate gates; no DuckDB row acceptance is
+inferred. The current generic plugin/source code and Worker feature composition
+are unchanged by this Host-only close-order repair.
