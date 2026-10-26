@@ -144,14 +144,37 @@ pub(crate) enum MetadataMode {
     CompleteCurrent,
 }
 /// Decide from the same already admitted bytes/tree before referenced I/O.
-/// JSON compatibility remains explicit for unqualified V1/V2 families.
+/// JSON compatibility remains explicit for unqualified V1/V2 families and a
+/// current manifest-list outside the selected local root profile. The same
+/// borrowed lexical check allocates no path and performs no filesystem I/O.
 /// Once CompleteCurrent is selected, no later failure can select JSON again.
 pub(crate) fn mode(
+    root: &std::path::Path,
     bytes: &[u8],
     inspection: &prisena_iceberg::IcebergInspection,
 ) -> Result<MetadataMode, AdapterFailure> {
     match crate::official_quote::table_metadata::quote(bytes, inspection) {
-        Ok(_) => Ok(MetadataMode::CompleteCurrent),
+        Ok(_) => {
+            use prisena_iceberg::snapshot_recipe::{
+                SnapshotChoice, SnapshotRecipe, select_snapshot_recipe,
+            };
+            let local = match select_snapshot_recipe(inspection, SnapshotChoice::Current, || {
+                Ok::<_, std::convert::Infallible>(())
+            }) {
+                Ok(SnapshotRecipe::ManifestList { location, .. }) => {
+                    crate::local_reference::local_member_profile(root, location)
+                }
+                // This repair narrows only a known manifest-list reference.
+                // Every other recipe/error retains the original quote-accepted
+                // Complete selection and its later original refusal.
+                Ok(_) | Err(_) => true,
+            };
+            Ok(if local {
+                MetadataMode::CompleteCurrent
+            } else {
+                MetadataMode::JsonDeclarations
+            })
+        }
         Err(crate::official_quote::table_metadata::Error::Profile) => {
             Ok(MetadataMode::JsonDeclarations)
         }
@@ -520,9 +543,103 @@ mod tests {
             let inspection =
                 prisena_iceberg::inspect(&raw, || Ok::<_, std::convert::Infallible>(())).unwrap();
             let (selected, requested, allocations) =
-                crate::ocf_import::observe_test_requests(|| mode(&raw, &inspection));
+                crate::ocf_import::observe_test_requests(|| {
+                    mode(std::path::Path::new("/selected/table"), &raw, &inspection)
+                });
             assert_eq!(selected.unwrap(), MetadataMode::JsonDeclarations);
             assert_eq!((requested, allocations), (0, 0));
         }
+    }
+
+    #[test]
+    fn complete_selection_requires_a_local_current_reference_before_any_referenced_io() {
+        let original =
+            include_bytes!("../../../../../test-data/iceberg-json-v2/metadata/00001.metadata.json");
+        let mut value: serde_json::Value = serde_json::from_slice(original).unwrap();
+        let root = std::path::Path::new("/selected/table");
+        for (reference, expected) in [
+            (
+                "s3://display-only-bucket/unopened-list.avro",
+                MetadataMode::JsonDeclarations,
+            ),
+            (
+                "file:///outside/unopened-list.avro",
+                MetadataMode::JsonDeclarations,
+            ),
+            ("../unopened-list.avro", MetadataMode::JsonDeclarations),
+            ("metadata/missing-list.avro", MetadataMode::CompleteCurrent),
+            (
+                "/selected/table/metadata/missing-list.avro",
+                MetadataMode::CompleteCurrent,
+            ),
+            (
+                "file:///selected/table/metadata/missing-list.avro",
+                MetadataMode::CompleteCurrent,
+            ),
+        ] {
+            value["snapshots"][0]["manifest-list"] = reference.into();
+            let raw = serde_json::to_vec(&value).unwrap();
+            let inspection =
+                prisena_iceberg::inspect(&raw, || Ok::<_, std::convert::Infallible>(())).unwrap();
+            assert!(crate::official_quote::table_metadata::quote(&raw, &inspection).is_ok());
+            let (selected, requested, allocations) =
+                crate::ocf_import::observe_test_requests(|| mode(root, &raw, &inspection));
+            assert_eq!(selected.unwrap(), expected, "{reference}");
+            assert_eq!(
+                (requested, allocations),
+                (0, 0),
+                "borrowed local profile decision"
+            );
+        }
+    }
+
+    #[test]
+    fn an_invalid_current_recipe_after_a_successful_quote_still_selects_complete() {
+        let mut value: serde_json::Value = serde_json::from_slice(include_bytes!(
+            "../../../../../test-data/iceberg-json-v2/metadata/00001.metadata.json"
+        ))
+        .unwrap();
+        value["snapshots"][0]["manifest-list"] = "".into();
+        let raw = serde_json::to_vec(&value).unwrap();
+        let inspection =
+            prisena_iceberg::inspect(&raw, || Ok::<_, std::convert::Infallible>(())).unwrap();
+        assert!(crate::official_quote::table_metadata::quote(&raw, &inspection).is_ok());
+        assert!(
+            prisena_iceberg::snapshot_recipe::select_snapshot_recipe(
+                &inspection,
+                prisena_iceberg::snapshot_recipe::SnapshotChoice::Current,
+                || Ok::<_, std::convert::Infallible>(()),
+            )
+            .is_err()
+        );
+        let (selected, requested, allocations) = crate::ocf_import::observe_test_requests(|| {
+            mode(std::path::Path::new("/selected/table"), &raw, &inspection)
+        });
+        assert_eq!(selected.unwrap(), MetadataMode::CompleteCurrent);
+        assert_eq!((requested, allocations), (0, 0));
+    }
+    #[test]
+    fn a_legacy_manifest_array_keeps_the_original_quote_profile_decision() {
+        let raw = br#"{"format-version":1,"schema":{"type":"struct","fields":[{"id":1,"name":"id","required":true,"type":"long"}]},"partition-spec":[],"current-snapshot-id":10,"snapshots":[{"snapshot-id":10,"timestamp-ms":1,"manifests":["metadata/manifest.avro"]}]}"#;
+        let inspection =
+            prisena_iceberg::inspect(raw, || Ok::<_, std::convert::Infallible>(())).unwrap();
+        assert!(matches!(
+            prisena_iceberg::snapshot_recipe::select_snapshot_recipe(
+                &inspection,
+                prisena_iceberg::snapshot_recipe::SnapshotChoice::Current,
+                || Ok::<_, std::convert::Infallible>(()),
+            )
+            .unwrap(),
+            prisena_iceberg::snapshot_recipe::SnapshotRecipe::LegacyManifestArray { .. }
+        ));
+        assert!(matches!(
+            crate::official_quote::table_metadata::quote(raw, &inspection),
+            Err(crate::official_quote::table_metadata::Error::Profile)
+        ));
+        let (selected, requested, allocations) = crate::ocf_import::observe_test_requests(|| {
+            mode(std::path::Path::new("/selected/table"), raw, &inspection)
+        });
+        assert_eq!(selected.unwrap(), MetadataMode::JsonDeclarations);
+        assert_eq!((requested, allocations), (0, 0));
     }
 }

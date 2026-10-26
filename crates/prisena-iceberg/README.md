@@ -10,8 +10,14 @@ and inspection in a finite Complete metadata path for the supported V1/V2
 source-quote profiles. It follows only current-Snapshot local list/manifests with
 explicit Null/raw-Deflate Complete admission; compiled codec features do not
 qualify that policy or admit other codecs. The existing original-control
-prepass/checked-reader bounds remain unchanged. Unqualified V1/V2 retain labelled JSON compatibility. Any later Complete
-source/codec/constructor/publication failure refuses without fallback. This
+prepass/checked-reader bounds remain unchanged. Complete selection additionally
+requires the current manifest-list reference to match the selected local root's
+bounded lexical profile, before referenced I/O. Remote and outside-root references
+remain display-only JSON declarations. This decision borrows the admitted tree
+and performs no path allocation or filesystem access; a contained local reference
+does not need to exist to select Complete. Unqualified V1/V2 retain labelled JSON
+compatibility. Any later Complete source/codec/constructor/publication failure,
+including a missing local manifest, refuses without fallback. This
 changes ordinary Open behavior in source, but remains uncompiled/unverified:
 full C/bootstrap/ABI/closed-Worker and native gates precede adoption. Existing
 native acceptance below still covers selected JSON only. This leaf itself

@@ -3386,3 +3386,20 @@ helper restricted to tests, and two uncalled test-only compatibility shims.
 Actual64KiB DV read quantum,32KiB payload,16384-row bounds, production scans/
 invoices and all original test assertions remain. Independent narrow source
 review and format checks pass; no lint suppression or runtime pass is claimed.
+
+
+### Runtime follow-up — Iceberg pre-source local reference selection
+
+The first ordinary Rows/metadata Worker unit run at bf9d36dc exposed that a
+supported official JSON constructor shape alone selected Complete even for the
+tracked selected-JSON fixture's display-only S3 manifest-list declaration. A
+fresh exact test reproduced `icebergUnsupported`; the legacy final-source hook
+test timed out because this earlier refusal never reached its hook. The source
+repair adds the existing bounded borrowed local-reference profile check before
+Complete selection. Remote/outside-root declarations remain labelled JSON;
+contained missing local references still select Complete and retain the original
+source failure without fallback. No descriptor, path allocation, source grant,
+read allowance or remote I/O is added. The new pure mode regression checks zero
+requested allocations and preserves all existing actual Host source-authority
+and no-fallback assertions. The repair is source-reviewed/static only until its
+new compiled/native cohort is executed; prior failures remain recorded.

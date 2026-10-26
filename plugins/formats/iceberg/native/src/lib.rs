@@ -389,6 +389,7 @@ impl IcebergFunctions for IcebergAdapter {
         };
         let selected = snapshot_capture::SelectedMetadata::capture(&capture_request, &mut control)?;
         let mode = metadata_adapter::mode(
+            root,
             selected.capture.metadata_bytes(selected.member)?,
             &selected.inspection,
         )?;
