@@ -118,8 +118,10 @@ current selected official field inventory, including statistics bytes, sequence
 ranges, per-file Schema ID, level, extra files, optional embedded index/external
 path, row IDs, write columns and their sequence declarations. Nullable arrays
 and unknown statistic items remain distinct from known empty/zero values.
-`row_count == -1` preserves the official unknown sentinel. Partition and key
-BinaryRow bytes stay opaque; this leaf does not turn them into values or paths.
+`row_count == -1` preserves the official unknown sentinel. Reconciliation keeps
+partition and key BinaryRow identity bytes opaque. The separate finite
+partition protocol below interprets partition bytes only when supplied with the
+exact selected Schema; key rows and merge semantics remain unimplemented.
 
 `validate_manifest_list` checks the complete selected list records and refuses
 repeated manifest names. `reconcile` receives **all base and delta entries
@@ -168,6 +170,86 @@ a fallible merge-sort checkpoints comparisons and stops on the original cause.
 These checks do not retroactively prepay input records already constructed by
 the caller. Normal relative names are not native containment, and opaque
 external declarations never become readable paths here.
+
+## Partition BinaryRow and path prerequisite
+
+`partition::decode(schema, serialized, options, limits, checkpoint)` resolves
+`schema.partition_keys` in their declared order against the exact selected full
+Schema. It consumes the **partition-only projected** BinaryRow, not the original
+full table row. It returns original typed values (STRING borrows the original
+row) and an escaped relative `key=value/` prefix. Empty partition keys require a
+real arity0 row and produce an empty prefix. This module performs no filesystem
+work and grants no descriptor, source, append/PK row or native containment
+admission. Native callers must reject unsupported table options and path aliases
+before binding every selected data member through their delivered root.
+
+The selected Java 2.1 little-endian profile is the **byte-array**
+`SerializationUtils.serializeBinaryRow` representation: BE i32 arity followed by
+BinaryRow memory. The `DataOutputView` overload adds a length prefix and is not
+accepted here. The null bitmap is `ceil((arity + 8) / 64) * 8` bytes: the first
+8 **bits** hold RowKind, null flags start at bit8, and bitmap expansion occurs
+at 56/57 fields. Fixed slots are 8 bytes. Inline string bytes are in the slot,
+with its high byte `0x80 | byteLength` for lengths 0–7; other strings use an LE u64
+with high 32-bit offset/low 32-bit length in the variable region. Invalid extents,
+unaligned variable offsets, unused null flags, invalid inline lengths and
+unreferenced trailing variable storage refuse. Null fields do not dereference
+ignored payload bytes. Original valid RowKinds 0–3 remain separate identity
+bytes; the protocol never fabricates or rewrites a manifest identity.
+
+The current scalar subset is exact `INT`, `BIGINT`, `BOOLEAN`, `DATE`, `STRING`
+and their `NOT NULL` declarations. Noncanonical Boolean bytes, constructed/
+other types and invalid string UTF-8 refuse explicitly. Legacy DATE spells the
+original signed epoch-day integer; nonlegacy DATE supports Gregorian
+years 0001–9999 and refuses expanded years instead of guessing Java formatting.
+Options are supplied explicitly from the caller's effective table profile.
+The observed Java 2.1 defaults are `partition.default-name=__DEFAULT_PARTITION__`
+and `partition.legacy-name=true`; values-only layout
+(`format-table.partition-path-only-value`) is not implemented by this entrance.
+
+Null and Java-whitespace-only STRING values fold to the configured default.
+Java 17 `Character.isWhitespace` differs from Rust `trim`: NBSP, U+0085, U+2007
+and U+202F stay literal, while U+001C and Java's admitted spaces fold. Original
+STRING/null/epoch values are retained separately from this path rendering.
+Escaping matches official `PartitionPathUtils`: ASCII 00–1F/7F and
+`"#%'*/:=?\{}[]^` become uppercase `%XX`; other UTF-8 stays unchanged. Percent
+sequences remain **literal filename spelling**, with no URI decoding or
+normalization. A nonempty result has the official trailing slash. The native
+source policy must still apply its smaller path/component/count limits.
+
+| Partition axis | Hard ceiling; callers may narrow |
+| --- | --- |
+| Schema fields / partition fields | 512 / 64 |
+| Original serialized row / one string or default name | 64 KiB / 8 KiB |
+| Schema name / escaped `key=value` component | 255 B / 255 B |
+| Complete escaped relative prefix | 4 KiB |
+| Requested output (inline result, value slots and path capacity) | 16 KiB |
+| Charged work | 16 Mi steps |
+| Fixed source-level preflight/scalar workspace Layout | At most 4 KiB; `working_storage_bytes()` quotes the selected Layout |
+
+Complete geometry, schema/type/null/UTF-8 validation and escaping/output sizing
+precede both fallible heap constructors. Output uses exact requested capacities
+without growth. Geometry/type/output-bound refusals precede heap requests;
+a later cooperative stop or exhausted work budget can drop already-paid output.
+Limits do not pay for prior inputs, checkpoint/error captures,
+allocator controls, machine stack or RSS; original native working/retained P/W
+and all borrowed aliases remain the caller's obligation. The fixed workspace
+Layout quote is not native stack/allocator qualification. Errors preserve the
+original generic interruption and display only static protocol labels.
+
+The independent [Java 2.1 oracle](../../test-data/paimon-partition-binary-v1/README.md)
+records 108 real projection/serializer/partition-computer/path observations and
+two empty-default refusals. The Rust regression selects 104 finite-profile
+vectors, explicitly refuses four expanded DATE observations, and includes
+malformed geometry, exact/one-over bounds, allocation-before-refusal and every
+checkpoint. On 2026-10-26 the independent locked/offline leaf cohort passed
+14 focused partition tests, all 67 no-default and 84 metadata-Zstd leaf tests,
+both warnings-denied Clippy modes and formatting. The initial strict-check
+refusal required only equivalent `as_chunks::<2>()` iteration in the trusted
+hex helper; vectors, limits and assertions are unchanged. Source snapshots,
+commands, complete logs and the retained failure are recorded at
+`/tmp/prisena-paimon-partition-validation-s04ff7p1`. Its Zstd development graph
+is a small unit cohort, not the native artifact/C/ABI qualification. These
+results grant no source authority, full P/W, append or native rows.
 
 ## Failure and integration rules
 

@@ -9,6 +9,7 @@ pub mod json;
 pub mod manifest;
 pub mod normalize;
 pub mod ocf;
+pub mod partition;
 #[cfg(feature = "metadata-zstd")]
 pub mod zstd;
 

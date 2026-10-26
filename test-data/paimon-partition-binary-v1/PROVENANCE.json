@@ -1,0 +1,300 @@
+{
+  "apiClassSha256": {
+    "org.apache.paimon.CoreOptions": "82698595f4d47924fced1b55d53249a748c8ab8fc711aa9c0cf7f5915ca42f67",
+    "org.apache.paimon.data.BinaryRow": "f9875ba4ce7cce4a9663d7475e8d363dc68e07ccd09fca0af75bf7a45990f209",
+    "org.apache.paimon.data.serializer.InternalRowSerializer": "7c82567efa610a69218d900471f0493ef5cad1f29c57e37b158fd2860d980545",
+    "org.apache.paimon.utils.InternalRowPartitionComputer": "d5e00f5d7445d40f677625a72c2ae0a32da2b5206d4b05c8f8f9603d8a1e127d",
+    "org.apache.paimon.utils.PartitionPathUtils": "d0ca3bcd8f1ef9da7c6f93b74e3bba640ef039df968cd6c43ceeb0fa586e47b4",
+    "org.apache.paimon.utils.ProjectedRow": "52505cd6a7aaee721ca764fe119a0d01694554a6264c8149784dc81422038b3c",
+    "org.apache.paimon.utils.SerializationUtils": "23b81a0f76b7e37a1dd9f96cf704939414298e9a2cf0e4028b40fba1e352fabd"
+  },
+  "apiResolution": "javap -c -p against the actual pinned bundle. org.apache.paimon.utils.PathUtils does not exist in this 2.1 bundle; PartitionPathUtils is the real public path API. ProjectedRow.from first argument is the projected output type; its second is the source type.",
+  "apiResourcesMatchActualBundleEntries": true,
+  "archiveV1Restoration": false,
+  "caseSemantics": {
+    "boundedProfile": "Caller proposed Rust profile marker, not an official Java admission claim. Four nonlegacy DATE cases outside0001..9999 are preserved but are not required Rust support.",
+    "negativeCases": "Two empty-default/null-value cases are actual official IllegalArgumentException refusals, separate from successful paths.",
+    "relativePath": "Literal official generatePartitionPath result, including trailing slash for nonempty paths; empty arity path is empty. partitionName is separately observed via generatePartitionName(parts,false).",
+    "schema": "Version3 test declarations derived from official DataField.asSQLString; complete source field order and partition key order are separate. timeMillis0 is a fixture declaration, not a table timestamp.",
+    "values": "Exact internal typed values in partition-key order; DATE is signed epochdays; BIGINT is exact JSON i64 fixture data, not a WebView DTO.",
+    "valuesOnly": "Official option default is recorded; onlyValueInPath=false for every observation. Values-only layout remains deferred.",
+    "wire": "Manifest-style partition projection only; BE arity32 followed by actual BinaryRow memory (qualified runtime is little endian). Full table payload columns are excluded."
+  },
+  "claimsNotMade": [
+    "No Java source-to-published-JAR rebuild or signature-verification claim",
+    "No general DATE formatting beyond the finite bounded profile; official extreme-date oddities remain literal evidence",
+    "No native path containment, storage funding, filesystem source grant, physical table provider or logical-row acceptance"
+  ],
+  "classpathPolicy": "Expanded machine classpaths and absolute executable/command arguments exist only in the temporary run classpath.txt / invocation.json / final-invocation.json. No expanded machine classpath is copied into this fixture.",
+  "coreOptionDefaults": [
+    {
+      "defaultValue": "__DEFAULT_PARTITION__",
+      "key": "partition.default-name"
+    },
+    {
+      "defaultValue": true,
+      "key": "partition.legacy-name"
+    },
+    {
+      "defaultValue": false,
+      "key": "format-table.partition-path-only-value"
+    }
+  ],
+  "coverage": [
+    "empty arity0 with a valid nonpartitioned source payload schema",
+    "INT/BIGINT extrema and nullable values; BOOLEAN true/false; DATE epoch/negative/Gregorian/leap/range boundaries",
+    "both explicit legacyName=false and true",
+    "null/empty/ASCII whitespace/001C/0085/NBSP/2003/2007/202F/nonBMP",
+    "string byte lengths0..9 plus UTF8 exact7/8bytes",
+    "all128 ASCII codes and escaped source key names",
+    "custom escaped default name for null/blank; empty default path errors",
+    "source field IDs/order differ from ordered partition projection",
+    "arity56/57/63/64 and null bits on boundary fields"
+  ],
+  "createdDate": "2026-10-26",
+  "earlierAttempt": {
+    "originalSourceAndClassHashesCaptured": false,
+    "reason": "Initial ProjectedRow.from RowType argument order was reversed. javap bytecode established the correct order; final source/class and final-output are separate. The failed attempt is not counted as an observation pass.",
+    "status": "failed-before-oracle",
+    "stderr": "java.stderr.log",
+    "stdout": "java.stdout.log"
+  },
+  "fixtureKind": "new-official-java-2.1-partition-wire-path-observations",
+  "helper": {
+    "bytes": 18124,
+    "classBytes": 25455,
+    "compileObservation": "Fresh javac release17 compilation after correcting the first failed projection-argument trial; final and repeat Java executions use that unchanged loaded helper class.",
+    "loadedClassSha256": "a6797efbf9581068f2b18d1919086257822af08e15d740cd2bff7bb0c2e9ca76",
+    "sha256": "f78a0203cb9cf66dfe312b67388fc92a812e933ba751984843d6e71946201d4e",
+    "source": "spikes/paimon-reintroduction/java-writer/src/main/java/org/prisena/spike/PaimonPartitionObserver.java"
+  },
+  "javaInvocation": [
+    "${JAVA_HOME}/bin/java",
+    "-Xmx256m",
+    "-cp",
+    "${PARTITION_CLASSPATH}",
+    "org.prisena.spike.PaimonPartitionObserver",
+    "${REPO}/spikes/paimon-reintroduction/java-writer/src/main/java/org/prisena/spike/PaimonPartitionObserver.java",
+    "${REPO}/test-data/paimon-standard-v1/PROVENANCE.json",
+    "${NEW_TMP_OUTPUT}"
+  ],
+  "javaRuntime": {
+    "binaryRowLittleEndian": true,
+    "nativeByteOrder": "LITTLE_ENDIAN",
+    "vendor": "Oracle Corporation",
+    "version": "17.0.12+8-LTS-286"
+  },
+  "officialAPIs": [
+    "ProjectedRow.from(partitionType,sourceType).replaceRow(sourceRow)",
+    "InternalRowSerializer(partitionType).toBinaryRow(projectedRow)",
+    "SerializationUtils.serializeBinaryRow / deserializeBinaryRow",
+    "InternalRowPartitionComputer(defaultName,sourceType,partitionKeys,legacyName).generatePartValues(sourceRow)",
+    "PartitionPathUtils.generatePartitionPath / generatePartitionName(parts,false)",
+    "CoreOptions option.key() / option.defaultValue()"
+  ],
+  "officialRelease": {
+    "coordinate": "org.apache.paimon:paimon-bundle:2.1.0",
+    "referenceSourceCommit": "3a5ffe7870697e2c2605e63413fb5ac5800aae7e",
+    "sourceToJarRebuildClaim": false
+  },
+  "oracle": {
+    "boundedProfileCases": 104,
+    "bytes": 376075,
+    "cases": 108,
+    "file": "oracle.json",
+    "negativePathCases": 2,
+    "outsideBoundedProfileCases": 4,
+    "repeatByteIdentical": true,
+    "sha256": "c3984425db4e90b3491933afc3d713fdfbeb5e8d0c2a11716abd12e96e991d50"
+  },
+  "regeneration": "Run offline Maven and the helper into a new /tmp directory using the README; compare literal case semantics and report/source/jar identities before explicitly replacing this fixture. The helper refuses an existing output directory or output outside /tmp.",
+  "runtimeJars": [
+    {
+      "bytes": 51065260,
+      "file": "paimon-bundle-2.1.0.jar",
+      "sha256": "2ca87657bdb960ee8a8cba7392eba677911abff96a61633446600ea58a6bb03c"
+    },
+    {
+      "bytes": 2445419,
+      "file": "snappy-java-1.1.10.8.jar",
+      "sha256": "50485d06037fea3d6e40c968386feeca6338cc9872e25549593ff3eb352cefcc"
+    },
+    {
+      "bytes": 792420,
+      "file": "lz4-java-1.10.4.jar",
+      "sha256": "cfc173bd3c7c34751ae2100fc084787ebd1ff1f3f5e494c5787b0c2c382cbfbe"
+    },
+    {
+      "bytes": 33015,
+      "file": "jsr305-1.3.9.jar",
+      "sha256": "905721a0eea90a81534abb7ee6ef4ea2e5e645fa1def0a5cd88402df1b46c9ed"
+    },
+    {
+      "bytes": 19458635,
+      "file": "hadoop-client-api-3.3.4.jar",
+      "sha256": "e513d71b78086b5caaa439f4402b43e20df01446d56b66084ad419452878701c"
+    },
+    {
+      "bytes": 30085504,
+      "file": "hadoop-client-runtime-3.3.4.jar",
+      "sha256": "9377a68071137ae5f5c8cdc2ed20d6f904a1df4d06df26b47ed8872a1b0d8d47"
+    },
+    {
+      "bytes": 62050,
+      "file": "commons-logging-1.1.3.jar",
+      "sha256": "70903f6fc82e9908c8da9f20443f61d90f0870a312642991fe8462a0b9391784"
+    },
+    {
+      "bytes": 41125,
+      "file": "slf4j-api-1.7.36.jar",
+      "sha256": "d3ef575e3e4979678dc01bf1dcce51021493b4d11fb7f1be8ad982877c16a1c0"
+    },
+    {
+      "bytes": 15333,
+      "file": "slf4j-simple-1.7.36.jar",
+      "sha256": "2f39bed943d624dfa8f4102d0571283a10870b6aa36f197a8a506f147010c10f"
+    }
+  ],
+  "schemaVersion": "prisena-paimon-partition-binary-provenance-v1",
+  "scope": "Synthetic source DataFields/GenericRows projected and serialized by official Java 2.1 APIs; key=value path literals observed independently of Rust. No table generation, file reading authority, native/provider/Query or row acceptance.",
+  "temporaryRun": {
+    "directory": "/private/tmp/prisena-paimon-partition-oracle.BmaQ6z",
+    "evidence": [
+      {
+        "bytes": 839,
+        "file": "classpath.txt",
+        "sha256": "31ea1630ace9f71b253039591435d455db99fe9784e39e70f51a699bc76a2021",
+        "temporaryOnly": true
+      },
+      {
+        "bytes": 1572,
+        "file": "final-invocation.json",
+        "sha256": "3b18d80aa9f5b8a02b7f0a4cba7b46fca3bf2ab2e0796a08f7da04b43e343ab9",
+        "temporaryOnly": true
+      },
+      {
+        "bytes": 0,
+        "file": "final-java.stderr.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "temporaryOnly": true
+      },
+      {
+        "bytes": 128,
+        "file": "final-java.stdout.log",
+        "sha256": "cd8aa3dc82a257a3d350e85dbe03713135b1aa69983124071ffb4a8d6b53596b",
+        "temporaryOnly": true
+      },
+      {
+        "bytes": 1566,
+        "file": "invocation.json",
+        "sha256": "5a067bcb507978d5f040cca24320eb4b0b2acb1fb779b3071b8c63b29f138802",
+        "temporaryOnly": true
+      },
+      {
+        "bytes": 177,
+        "file": "java-version.log",
+        "sha256": "2d78ec24022eb3bcd0678a459d98f2fa6ca710a3f8343d8f4dc64566cd6c903d",
+        "temporaryOnly": true
+      },
+      {
+        "bytes": 1183,
+        "file": "java.stderr.log",
+        "sha256": "4f167da72a6c01a9ad8c162894a72074969dcdb79a4ba432cd5be53bfe00e812",
+        "temporaryOnly": true
+      },
+      {
+        "bytes": 0,
+        "file": "java.stdout.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "temporaryOnly": true
+      },
+      {
+        "bytes": 49729,
+        "file": "javap-BinaryRow.txt",
+        "sha256": "f11fd76a5e2d943f31282c7f4f71340966acf5cbf73898aff43da307adf0f95c",
+        "temporaryOnly": true
+      },
+      {
+        "bytes": 16998,
+        "file": "javap-InternalRowPartitionComputer.txt",
+        "sha256": "cc38d3434ba8a615dac4f84bb2f26ef6162a8982750c4ece2806ebf0f1a3a2c7",
+        "temporaryOnly": true
+      },
+      {
+        "bytes": 62190,
+        "file": "javap-PartitionPathUtils.txt",
+        "sha256": "e536b812536420ba22b270b3265793bdcb4378eb66cc7dca270a1bb325cc651e",
+        "temporaryOnly": true
+      },
+      {
+        "bytes": 14218,
+        "file": "javap-ProjectedRow.txt",
+        "sha256": "6c5fb61a43c0001eb54ff0eed3a222f4f97c188518f235bf331db24a070f401f",
+        "temporaryOnly": true
+      },
+      {
+        "bytes": 9522,
+        "file": "javap-SerializationUtils.txt",
+        "sha256": "46548b9ad4ea1aa5fcc3f88eb9d98574c5095beeb30c6ce87a89b5f85b7887e1",
+        "temporaryOnly": true
+      },
+      {
+        "bytes": 48454,
+        "file": "javap-StringUtils.txt",
+        "sha256": "9f2cab6458fbf24f2d53fbaaca96c7a733f7780791f6b27ce52e049a0a51cd1d",
+        "temporaryOnly": true
+      },
+      {
+        "bytes": 1130,
+        "file": "maven-retry.log",
+        "sha256": "d6b6d92a02b96b05420ed7dfef75d632a585510a8c84068c6ded75af4bac115e",
+        "temporaryOnly": true
+      },
+      {
+        "bytes": 361,
+        "file": "maven-version.log",
+        "sha256": "8eeba0c5f9e1cbf92058a0ef181a0319235d7d0433809fbf5e5d51ddce0b2bbb",
+        "temporaryOnly": true
+      },
+      {
+        "bytes": 1325,
+        "file": "maven.log",
+        "sha256": "db1a86f74e174cc8cc29954f28c1852f5596a03452861dd0a32131ac702c6c51",
+        "temporaryOnly": true
+      },
+      {
+        "bytes": 0,
+        "file": "repeat-java.stderr.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "temporaryOnly": true
+      },
+      {
+        "bytes": 128,
+        "file": "repeat-java.stdout.log",
+        "sha256": "cd8aa3dc82a257a3d350e85dbe03713135b1aa69983124071ffb4a8d6b53596b",
+        "temporaryOnly": true
+      },
+      {
+        "bytes": 1138,
+        "file": "safety-checks.json",
+        "sha256": "4e634db8a1a70a79713720acd71e0da91343bb2464dd6c5e2ad512065ea5d7f9",
+        "temporaryOnly": true
+      }
+    ],
+    "formalOutput": "final-output/oracle.json",
+    "repeatOutput": "repeat-output/oracle.json",
+    "safetyChecks": "safety-checks.json"
+  },
+  "toolchain": {
+    "cargoInvoked": false,
+    "downloadsPerformed": false,
+    "javaExecutableSha256": "3b8800dfefc213409646bd569c52c58a305ac8ae1d1e0f9dabf3b27d5c9c6026",
+    "javacExecutableSha256": "8315e89eae3fcc2bc8291ce9d05d301090b201c3b03038accf9371ce5ec914a1",
+    "mavenLauncherSha256": "f9381d0cb98abaaf9592dae421eddc497e84ed9bfb723b84c111d1350863c3a2",
+    "mavenPom": "spikes/paimon-reintroduction/java-writer/pom.xml",
+    "mavenPomSha256": "f34a0f3a46c5fe049be7d5dbf89097b7b68969396c1617bd4aadf9c636773d3b",
+    "mavenVersion": "3.9.11",
+    "offline": true,
+    "toolVersionTranscripts": "temporary evidence java-version.log and maven-version.log"
+  }
+}
