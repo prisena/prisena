@@ -368,6 +368,12 @@ admission, source contracts, credential integration/proof and native
 Open/Preview/SQL acceptance remain gated in the
 [HDFS decision map](https://github.com/prisena/prisena/issues/752).
 
+A separately authorized [service-ticket GSSAPI prototype](research/hdfs-service-ticket-gss-verification-20261027.md)
+proved finite protected native range reads with a controlled DataNode patch.
+It explores a replacement for token-only Worker delivery. Stock-server
+compatibility, immutable per-Job configuration, source authority, budgets/drain
+and application adoption remain unresolved; the prototype adds no product capability.
+
 Saved credentials use one application-wide SQLCipher vault. Master password is
 the default. The explicit public-key mode remains labelled weak protection;
 setup, unlock and secret edits use native secure sheets. Current sources are

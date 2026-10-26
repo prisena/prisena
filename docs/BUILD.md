@@ -34,6 +34,10 @@ prerequisites and the empty-environment/confined Worker contract remain unchange
 The [HDFS publication ledger](research/hdfs-foundation-publication-20261026.md)
 links the accepted records, historical research and completed negative-protection
 evidence. No modern token-only native path is qualified by those experiments.
+The standalone [service-ticket GSSAPI proof](../spikes/hdfs-service-ticket-gss-proof/README.md)
+subsequently exercised a controlled client/MIT/DataNode cohort outside the
+workspace. Its source replay and historical native evidence have separate
+identities; neither changes application prerequisites or library packaging.
 
 ### Delta dependency/SDK selection — scoped verification recorded
 
