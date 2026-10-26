@@ -115,8 +115,9 @@ produce contextual bounded failures, without panic or partial publication.
 
 Each row is independently reviewable and may split further. Open draft PRs for
 dependent slices with explicit base/head relationships. The owner's request
-authorizes commits, pushes and PR creation; it does not request merging. Do not
-merge or rewrite another task's branches. A source-only experiment does not
+authorizes commits, pushes and PR creation. The owner's later instruction also
+authorizes merging each completed PR. Do not merge or rewrite another task's
+branches. A source-only experiment does not
 qualify an application feature or a native path.
 
 | Stage | Deliverable | Completion gate | State |
