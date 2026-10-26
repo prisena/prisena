@@ -74,9 +74,10 @@ build contracts; consult the ledger when reviewing that migration.
   `paimon` is the intermediate bounded local metadata plugin
   (`build-configs/paimon-development.json`), with native acceptance tracked
   separately in `docs/PAIMON_PLUGIN_PLAN.md`.
-  `hudi` is a properties-only local Open preparation
-  (`build-configs/hudi-development.json`), with application/native acceptance
-  pending and no timeline, snapshot, Preview or Query admission.
+  `hudi` is a properties-only local Open plugin
+  (`build-configs/hudi-development.json`), with scoped native acceptance
+  recorded in `docs/HUDI_PLUGIN_PLAN.md`; timeline, snapshot, Preview and Query
+  admission remain separate.
   Capability subsets and several plugins of one format are unit-tested with
   synthetic declarations, not with extra repository plugins. Nothing else
   enumerates formats; a new format is one declaration with its native crate
