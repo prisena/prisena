@@ -25,6 +25,19 @@ source/refusal/lifetime and normal-Quit behavior. Automated cohorts and proposed
 ADR-0218's native resource boundary remain separate; Preview and Query are
 undeclared until their actual P5 readers and gates are complete.
 
+The [P5 source candidate](research/duckdb-row-source-candidate-20261027.md) now
+contains projected native scans, bounded selected-table windows and DataFusion
+providers behind test-only adapter modules. It uses the one canonical
+`QueryTableGuard::retained_value_owner` handoff from
+[accepted ADR-0222](https://github.com/prisena/prisena/blob/main/docs/decisions/0222-retain-original-query-value-owners-through-result-encoding.md),
+with no second public retirement callback. The original admitted value-only Arc
+survives planning, retention, encoding and complete bound-Job teardown; wrappers
+forward the same hold. Raw buffer/Array/timezone/weak aliases retain separate
+original covering ownership. Source shutdown/final verification still precedes
+publication, and actual Job account-zero remains the terminal authority. These
+source and metadata checks grant no new declared Preview/Query capability or
+native acceptance.
+
 **Selected, unimplemented HDFS role:** [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](HDFS_READER.md) add a Host-supervised single-Job Reader role in the same selected Worker binary, without another Format Plugin, sidecar package or per-plugin receipt. Existing Format Workers retain one process per plugin, catalog admission, four lanes, Sessions, Query and results. They receive a typed bounded range channel and Host completion receipt, never HDFS tickets/keys/block tokens. The Reader owns the exact credentials, HDFS observations/ranges and native drain under original source/Job/Binding/Generation plus both epochs/readiness. Success requires final NN validation and actual Host-confirmed Reader exit/reap before the receipt/publication; returned aliases remain paid afterwards. The shared HDFS controller includes Host preparation and Format Worker aliases rather than multiplying allowances by Reader count. Role/Host/source/GSS and native application qualification remain pending; current remote transport is S3.
 
 ## What a plugin is

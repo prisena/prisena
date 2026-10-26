@@ -507,6 +507,9 @@ pub(super) fn project(
                     kv(
                         "Row availability",
                         Value::text(match relation.row_availability() {
+                            prisena_duckdb::RowAvailability::Available => {
+                                "Stored-row reader candidate; Preview and Query are not enabled in this stage"
+                            }
                             prisena_duckdb::RowAvailability::View => "View binding is unavailable",
                             prisena_duckdb::RowAvailability::GeneratedColumn => {
                                 "Generated expressions are not executed"

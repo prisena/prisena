@@ -28,7 +28,8 @@ mod native;
 #[cfg(feature = "native")]
 pub use native::{
     CatalogView, ColumnView, ConstraintKind, ConstraintView, Database, ObjectKind,
-    OperationControl, RowAvailability, SchemaView, TableId, TableView,
+    OperationControl, RowAvailability, ScanAccount, ScanCursor, ScanStopHandle,
+    ScanValueRetirement, SchemaView, TableId, TableView,
 };
 
 pub const EXPECTED_NATIVE_VERSION: &str = "v2.0.0-dev88614";

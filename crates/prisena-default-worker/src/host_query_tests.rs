@@ -46,6 +46,15 @@ mod query_shutdown_tests;
 #[path = "query_resource_tests.rs"]
 mod query_resource_tests;
 
+#[cfg(all(
+    feature = "plugin-parquet",
+    feature = "query",
+    target_os = "macos",
+    target_pointer_width = "64"
+))]
+#[path = "host_query_tests/query_value_retirement_tests.rs"]
+mod query_value_retirement_tests;
+
 #[cfg(all(feature = "plugin-parquet", feature = "query"))]
 #[path = "query_preparation_tests.rs"]
 mod query_preparation_tests;

@@ -7,6 +7,8 @@ rust-version = "1.95"
 publish = false
 
 [dependencies]
+async-trait = "0.1"
+datafusion.workspace = true
 prisena-capture = { path = "../../../../crates/prisena-capture" }
 prisena-duckdb = { path = "../../../../crates/prisena-duckdb", features = ["native"] }
 prisena-format-plugin-contract = { path = "../../../../crates/prisena-format-plugin-contract" }
@@ -17,7 +19,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [dev-dependencies]
+futures-util.workspace = true
 libc = "0.2"
 libduckdb-sys = { version = "=1.20000.0", default-features = false, features = ["bundled", "capi-v1"] }
 prisena-plugin-sdk = { path = "../../../../crates/prisena-plugin-sdk", features = ["test-support"] }
 tempfile = "3"
+tokio.workspace = true
