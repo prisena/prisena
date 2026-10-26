@@ -43,7 +43,7 @@ no-automatic-merge statement in ADR-0214 remains its original historical body.
 | P1 | Isolated exact-cohort dependency and semantic probes; historical feature/oracle inventory; choose the checked read implementation | Independent lock; DF55.1/Arrow59.3 identities; append/PK/delete/schema/codec oracle and failure evidence; original sources/licenses; no application dependency change | Initial probes squash-merged [#743](https://github.com/prisena/prisena/pull/743) at `500cb9ec`; bounded metadata route selected in ADR-0215; full row-cohort qualification remains staged |
 | P2 | Pure bounded `prisena-paimon` capture/reconciliation leaf and reproducible fixtures | Snapshot-first/exact schema; complete manifest closure and active identities; JSON/OCF/type/path/extent limits; malformed/one-over/cancellation tests | P2a protocol/fixture prerequisite squash-merged [#746](https://github.com/prisena/prisena/pull/746) at `f4bd8278`; P3 closes finite metadata capture funding and accepting-artifact follow-up; Query/row P/W remains separate |
 | P3 | New generic metadata plugin, local development selection and retained Document pages | Generated registration/wire/selection/conformance gates; no-follow held members; atomic capture/publication; fresh confined/native Open/navigation | Complete; scoped metadata native verification at `aa5f78ce` ([historical record](research/paimon-metadata-native-acceptance-20261026.md)) and fresh main-integration verification at `2af3261e` ([record](research/paimon-metadata-main-integration-acceptance-20261026.md)); [#749](https://github.com/prisena/prisena/pull/749) records publication status |
-| P4 | Admitted fixed-Snapshot ordinary append Preview/Query through the actual shared runtime | Fresh scans, empty/multiple/partitioned data, schema identity, read-only SQL, original P/W funding and source fences; real Host/native Results/Plan/Profile/cancel/recovery | Finite append Query and prerequisites implemented with component/actual Host tests; spawned/native/allocator qualification and Preview remain incomplete |
+| P4 | Admitted fixed-Snapshot ordinary append Preview/Query through the actual shared runtime | Fresh scans, empty/multiple/partitioned data, schema identity, read-only SQL, original P/W funding and source fences; real Host/native Results/Plan/Profile/cancel/recovery | Finite append Query passes scoped component, actual confined Worker and paired native acceptance at `ed2a1203`; Preview remains incomplete (see the appended record) |
 | P5 | Primary-key deduplicate MOR, deletes/DV and admitted schema evolution; reconcile all historical local features | Independent logical oracles across levels, sequence and row kinds; post-merge filters; delete-only/compaction/schema changes; each unsupported profile explicitly refuses rows; native Query acceptance | Planned; required for final milestone |
 | P6 | Complete bounded presentation, combined selection and final acceptance | All affected automated gates, three appearance modes/400×270, native Open/Preview/Query/lifetime and Parquet regression; tested commits and precise limitations recorded | Planned |
 
@@ -283,7 +283,11 @@ ceilings, ownership, completed component/actual Host tests and remaining gates.
 The expanded [component verification](research/paimon-append-query-component-verification-20261026.md)
 passes 56/57 native tests, 51 selected Worker tests (8 explicit ignores), scoped
 source-constructor requested-Layout and actual FD/failure/retirement checks.
-The 9 semantic Query cases remain included. The ignored spawned test, actual
-release/artifact cohort and paired native Query remain unverified. These scoped
-measurements are not whole-process/RSS or universal fixture-peak claims.
+The 9 semantic Query cases remain included. That component checkpoint alone
+does not qualify a spawned Worker or native GUI. The later exact `ed2a1203`
+[append Query native record](research/paimon-append-query-native-acceptance-20261027.md)
+passes ten actual spawned checks and paired native Open/Query, source refusal,
+cancellation/recovery, FD retirement and Quit during execution. Its source/C/ABI/
+Host/Worker binding is explicit; release distribution remains unverified. These
+scoped measurements are not whole-process/RSS or universal fixture-peak claims.
 Preview and all P5 PK/sequence/delete/DV/evolution work remain required.

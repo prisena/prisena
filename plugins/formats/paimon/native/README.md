@@ -6,7 +6,8 @@ metadata acceptance is tracked in the [Paimon plan](../../../../docs/PAIMON_PLUG
 The append Query implementation has component/source-constructor qualification
 and actual in-process Host tests, recorded in the
 [component verification](../../../../docs/research/paimon-append-query-component-verification-20261026.md).
-Spawned confinement and fresh paired native Query acceptance remain gates.
+The later [exact-source native record](../../../../docs/research/paimon-append-query-native-acceptance-20261027.md)
+passes spawned confinement and paired native Query at `ed2a1203`.
 Preview and primary-key logical rows remain required later work.
 
 ## Source and Session
@@ -125,7 +126,8 @@ The initial Query profile requires ordinary append with explicit
 fixed supported bucket/options and unchanged selected data schema. These options
 are not physical-byte evidence: the shared checked helper independently validates
 selected chunks and admits its bounded UNCOMPRESSED/SNAPPY subset. Other selected
-codecs refuse before decoding. Matching native row acceptance remains pending.
+codecs refuse before decoding. Scoped native append acceptance is recorded
+above; other codec/type profiles remain unqualified.
 It has at most 16 active data files and 32 flat Boolean, Int32, Int64 or UTF-8
 columns. Nullability and Parquet field IDs must agree with the exact selected
 Paimon schema. Duplicate rows remain duplicates. No-Snapshot empty tables have
@@ -215,7 +217,10 @@ fences and the old native listing caller. Fresh scoped requested-Layout and
 actual kernel FD witnesses, owning physical-error/account-zero recovery and
 precise measurement limits are recorded in the component verification above.
 
-The new ignored spawned confined Query test is compiled but has not run in this
-record. Native GUI, the actual release/artifact cohort, blocked-I/O cancellation,
-Preview, PK/MOR/DV and admitted evolution remain separate or unfinished gates. Historical metadata acceptance is not row
+The later `ed2a1203` source runs the ignored confined Query test explicitly and
+passes actual source-bound paired native Open/Query, plan/profile, cancellation/
+recovery, source-change refusal, last-Run FD release and Quit during execution.
+Its separate record binds the actual Host/Worker/C cohort. Release distribution,
+blocked-I/O cancellation, Preview, PK/MOR/DV and admitted evolution remain
+separate or unfinished gates. Historical metadata acceptance is not row
 acceptance. No browser mock is used to claim native integration.
