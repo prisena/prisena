@@ -195,7 +195,7 @@ fn delta_checkpoint_host_accepts_actual_classic_multipart_and_all_v2_topologies(
                 "{domain}"
             );
             assert!(result.overview.query_tables.is_empty());
-            assert_eq!(hosted.live_reads, ["delta.preview"]);
+            assert_eq!(hosted.live_reads, ["delta.physical", "delta.preview"]);
             assert!(hosted.describes_function("delta.preview"));
             assert!(hosted.describes_function("delta.query"));
             release(&hosted, &session);

@@ -325,7 +325,7 @@ fn delta_host_opens_a_real_directory_recipe_and_every_retained_function() {
     );
     assert!(hosted.describes_function("delta.query"));
     assert!(hosted.describes_function("delta.preview"));
-    assert_eq!(hosted.live_reads, ["delta.preview"]);
+    assert_eq!(hosted.live_reads, ["delta.physical", "delta.preview"]);
     assert!(open.overview.query_columns.is_empty());
     assert!(
         !open

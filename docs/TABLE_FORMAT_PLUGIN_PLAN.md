@@ -3307,3 +3307,14 @@ compiled runtime Layout/cohort, source-account or native acceptance is claimed.
 The original stopped rounds remain non-passes. Current dependency7c default
 Delta harness separately passes43 actual tests; its strict check is still
 running at this entry. Other independent modes and artifact/native gates remain.
+
+
+A later source audit identified a P2 omitted from the earlier footer review:
+two existing Delta Host tests still expected the preview-only LiveRead catalog.
+The generated catalog now also declares delta.physical, so those exact expected
+arrays are corrected to physical followed by preview. Root independently checked
+the real catalog filter, generated declaration and two-line diff; all per-fixture
+metadata/no-read/unavailable-row assertions remain unchanged. The original review
+and supplemental finding remain preserved. This closes the source discrepancy;
+actual Worker runtime execution is still required. Iceberg's corresponding
+ignored spawned-Worker expectation is tracked in its footer candidate.
