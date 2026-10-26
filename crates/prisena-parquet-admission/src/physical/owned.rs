@@ -83,6 +83,14 @@ impl<P, O> OwnedPreparedParquet<P, O> {
     pub fn schema(&self) -> &SchemaDescriptor {
         self.inner.metadata.file_metadata().schema_descr()
     }
+    /// Construct a value-only schema under the supplied original planning control.
+    /// The returned Arc retains no prepared metadata or source owner.
+    pub fn owned_arrow_schema<C: PhysicalControl>(
+        &self,
+        control: &mut C,
+    ) -> Result<Arc<super::schema::OwnedArrowSchema<C::Permit>>, C> {
+        super::schema::construct(self.inner.view(), control)
+    }
     /// Decode a nonempty physical projection with independently prepaid output leases.
     pub fn reader<C: PhysicalControl>(
         &self,

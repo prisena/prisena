@@ -3,7 +3,8 @@
 This source-neutral leaf parses Java `Properties.load(InputStream)` evidence,
 [active-timeline filename declarations](TIMELINE.md), and bounded
 [v6 commit/replacecommit JSON declarations](COMMIT.md), plus
-[bounded v6 COW selection over caller declarations](COW_SELECTION.md).
+[bounded v6 COW selection over caller declarations](COW_SELECTION.md), and
+[bounded latest-schema declarations](COW_SCHEMA.md).
 It has no filesystem, SDK, Host, Worker, Hudi provider or engine dependency.
 The COW module reduces the supplied completed write declarations to ordinary owned
 locators. It does not validate a captured Hudi table, discover source files,

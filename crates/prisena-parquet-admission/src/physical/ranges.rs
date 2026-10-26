@@ -2,7 +2,7 @@
 //! This source-neutral facade supplies no path, FD, revision or Query authority.
 use super::cursor::{self, BatchLease, ColumnLoader, Cursor, CursorBatch, PreparedOwner};
 use super::pages::{self, CheckedColumn, ColumnScan};
-use super::prepared::{FooterLocation, PreparationWork, prepare_metadata};
+use super::prepared::{FooterLocation, PreparationWork, prepare_metadata_with_options};
 use super::{PhysicalControl, PhysicalError, PhysicalLimits, PhysicalReadStats};
 use arrow_array::RecordBatch;
 use bytes::Bytes;
@@ -337,7 +337,11 @@ where
 {
     control.checkpoint().map_err(PhysicalError::Interrupted)?;
     limits.validate()?;
-    let decode = PhysicalLimits::default();
+    let decode = if options.admits_hudi_v6() {
+        PhysicalLimits::hudi_v6_cow()
+    } else {
+        PhysicalLimits::default()
+    };
     let mut work = PreparationWork::new(decode.max_work_steps);
     work.charge(1, control)?;
     let length = source.length();
@@ -389,7 +393,7 @@ where
         decode.footer.max_input_bytes,
         control,
     )?;
-    let metadata = prepare_metadata(
+    let metadata = prepare_metadata_with_options(
         &footer.bytes,
         FooterLocation {
             source_length: length,
@@ -399,6 +403,7 @@ where
         &mut work,
         cursor::add(footer.bytes.len() as u64, RAW_CONTROL_BYTES)?,
         control,
+        options,
     )?;
     drop(footer);
     let owner_bytes = cursor::add(
@@ -435,6 +440,14 @@ where
 impl<S, P, O> RangePreparedParquet<S, P, O> {
     pub fn schema(&self) -> &SchemaDescriptor {
         self.inner.metadata.file_metadata().schema_descr()
+    }
+    /// Construct a value-only schema under the supplied original planning control.
+    /// This performs no range I/O and retains no source or prepared metadata.
+    pub fn owned_arrow_schema<C: PhysicalControl>(
+        &self,
+        control: &mut C,
+    ) -> Result<Arc<super::schema::OwnedArrowSchema<C::Permit>>, C::Error> {
+        super::schema::construct(self.inner.view(), control)
     }
     pub fn io_stats(&self) -> RangeIoStats {
         self.inner.source.stats()

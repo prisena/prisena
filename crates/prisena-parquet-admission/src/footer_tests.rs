@@ -239,3 +239,24 @@ fn schema_child_count_uses_the_schema_element_ceiling_without_claiming_topology(
         })
     ));
 }
+
+#[test]
+fn neutral_footer_policy_keeps_original256k_64k_256k_ceilings() {
+    for axis in [
+        FooterLimit::InputBytes,
+        FooterLimit::BinaryBytes,
+        FooterLimit::TotalBinaryBytes,
+    ] {
+        let mut limits = FooterLimits::default();
+        match axis {
+            FooterLimit::InputBytes => limits.max_input_bytes += 1,
+            FooterLimit::BinaryBytes => limits.max_binary_bytes += 1,
+            FooterLimit::TotalBinaryBytes => limits.max_total_binary_bytes += 1,
+            _ => unreachable!(),
+        }
+        assert!(
+            matches!(preflight_footer(&[0], &limits, || Ok::<_, Infallible>(())),
+            Err(FooterError::InvalidPolicy { axis: actual }) if actual == axis)
+        );
+    }
+}

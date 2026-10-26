@@ -25,6 +25,7 @@ pub struct PreparedParquet<'a, P> {
 /// Decoder view of admitted metadata, without a source or a synthetic permit.
 /// The caller keeps the real preparation owner alive while using this borrow.
 pub(super) struct PreparedView<'a> {
+    pub(super) options: super::PhysicalOptions,
     pub(super) metadata: &'a ParquetMetaData,
     pub(super) limits: PhysicalLimits,
     pub(super) metadata_allowance: u64,
@@ -49,8 +50,16 @@ impl<P> PreparedParquet<'_, P> {
     pub fn schema(&self) -> &SchemaDescriptor {
         self.metadata.file_metadata().schema_descr()
     }
+    /// A data-only original-P schema owner; no source/metadata reader escapes.
+    pub fn owned_arrow_schema<C: PhysicalControl>(
+        &self,
+        control: &mut C,
+    ) -> Result<Arc<super::schema::OwnedArrowSchema<C::Permit>>, PhysicalError<C::Error>> {
+        super::schema::construct(self.view(), control)
+    }
     pub(super) fn view(&self) -> PreparedView<'_> {
         PreparedView {
+            options: self.options,
             metadata: &self.metadata,
             limits: self.limits,
             metadata_allowance: self.metadata_allowance,
@@ -138,13 +147,24 @@ fn walk_footer<'a, C: PhysicalControl>(
     capture: Option<&mut FooterCapture<'a>>,
     work: &mut PreparationWork,
     control: &mut C,
+    options: super::PhysicalOptions,
 ) -> Result<FooterStats, PhysicalError<C::Error>> {
     let mut narrowed = *limits;
     narrowed.max_work_steps = narrowed.max_work_steps.min(work.remaining());
     // The existing walker checks this clamp before each charged byte/item. Its
     // own bounded checkpoints also cover a failed walk; no partial state escapes.
-    let stats = footer::physical_footer(bytes, &narrowed, capture, || control.checkpoint())
-        .map_err(footer_error)?;
+    let result = if options.admits_hudi_v6() {
+        footer::physical_footer_profile(
+            bytes,
+            &narrowed,
+            capture,
+            || control.checkpoint(),
+            footer::PhysicalFooterProfile::HudiV6,
+        )
+    } else {
+        footer::physical_footer(bytes, &narrowed, capture, || control.checkpoint())
+    };
+    let stats = result.map_err(footer_error)?;
     work.consume(stats.work_steps)?;
     Ok(stats)
 }
@@ -152,6 +172,14 @@ fn walk_footer<'a, C: PhysicalControl>(
 pub fn prepare<'a, C: PhysicalControl>(
     source: &'a [u8],
     limits: PhysicalLimits,
+    control: &mut C,
+) -> Result<PreparedParquet<'a, C::Permit>, PhysicalError<C::Error>> {
+    prepare_source(source, limits, super::PhysicalOptions::default(), control)
+}
+fn prepare_source<'a, C: PhysicalControl>(
+    source: &'a [u8],
+    limits: PhysicalLimits,
+    options: super::PhysicalOptions,
     control: &mut C,
 ) -> Result<PreparedParquet<'a, C::Permit>, PhysicalError<C::Error>> {
     control.checkpoint().map_err(PhysicalError::Interrupted)?;
@@ -177,7 +205,7 @@ pub fn prepare<'a, C: PhysicalControl>(
     if footer_length == 0 {
         return Err(PhysicalError::Invalid("empty footer"));
     }
-    let prepared = prepare_metadata(
+    let prepared = prepare_metadata_with_options(
         &source[footer_start..tail],
         FooterLocation {
             source_length: source.len() as u64,
@@ -187,10 +215,11 @@ pub fn prepare<'a, C: PhysicalControl>(
         &mut work,
         0,
         control,
+        options,
     )?;
     Ok(PreparedParquet {
         source,
-        options: super::PhysicalOptions::default(),
+        options,
         metadata: prepared.metadata,
         limits: prepared.limits,
         metadata_allowance: prepared.metadata_allowance,
@@ -206,13 +235,12 @@ pub fn prepare_with_options<'a, C: PhysicalControl>(
     options: super::PhysicalOptions,
     control: &mut C,
 ) -> Result<PreparedParquet<'a, C::Permit>, PhysicalError<C::Error>> {
-    let mut prepared = prepare(source, limits, control)?;
-    prepared.options = options;
-    Ok(prepared)
+    prepare_source(source, limits, options, control)
 }
 
 /// Construct only from the complete footer body and its absolute file interval.
 /// Framing observation and the work account are supplied by the existing caller.
+#[cfg(test)]
 pub(super) fn prepare_metadata<C: PhysicalControl>(
     bytes: &[u8],
     location: FooterLocation,
@@ -220,6 +248,25 @@ pub(super) fn prepare_metadata<C: PhysicalControl>(
     work: &mut PreparationWork,
     retained_input: u64,
     control: &mut C,
+) -> Result<PreparedMetadata<C::Permit>, PhysicalError<C::Error>> {
+    prepare_metadata_with_options(
+        bytes,
+        location,
+        limits,
+        work,
+        retained_input,
+        control,
+        super::PhysicalOptions::default(),
+    )
+}
+pub(super) fn prepare_metadata_with_options<C: PhysicalControl>(
+    bytes: &[u8],
+    location: FooterLocation,
+    limits: PhysicalLimits,
+    work: &mut PreparationWork,
+    retained_input: u64,
+    control: &mut C,
+    options: super::PhysicalOptions,
 ) -> Result<PreparedMetadata<C::Permit>, PhysicalError<C::Error>> {
     let file_footer_end = location
         .source_length
@@ -237,7 +284,7 @@ pub(super) fn prepare_metadata<C: PhysicalControl>(
     }
     // First pass is the same zero-tree parser in its closed profile. It gives
     // exact capacities before the collecting sink or any upstream tree exists.
-    let stats = walk_footer(bytes, &limits.footer, None, work, control)?;
+    let stats = walk_footer(bytes, &limits.footer, None, work, control, options)?;
     let mut capture_bytes = size_of::<FooterCapture<'_>>() as u64;
     capture_bytes = add(
         capture_bytes,
@@ -275,11 +322,18 @@ pub(super) fn prepare_metadata<C: PhysicalControl>(
         vector(stats.column_chunks)?,
         vector(stats.binary_values)?,
     );
-    let second = walk_footer(bytes, &limits.footer, Some(&mut capture), work, control)?;
+    let second = walk_footer(
+        bytes,
+        &limits.footer,
+        Some(&mut capture),
+        work,
+        control,
+        options,
+    )?;
     if second != stats {
         return Err(PhysicalError::Invalid("footer observation disagreement"));
     }
-    let schema = validate_schema(&capture, limits, work, control)?;
+    let schema = validate_schema(&capture, limits, work, control, options)?;
     validate_chunks(
         &capture,
         &schema,
@@ -305,16 +359,31 @@ pub(super) fn prepare_metadata<C: PhysicalControl>(
         .reserve(metadata_allowance)
         .map_err(PhysicalError::Interrupted)?;
     control.checkpoint().map_err(PhysicalError::Interrupted)?;
-    let options = ParquetMetaDataOptions::new()
+    let metadata_options = ParquetMetaDataOptions::new()
         .with_encoding_stats_policy(ParquetStatisticsPolicy::SkipAll)
         .with_column_stats_policy(ParquetStatisticsPolicy::SkipAll)
         .with_size_stats_policy(ParquetStatisticsPolicy::SkipAll);
-    let metadata = ParquetMetaDataReader::decode_metadata_with_options(bytes, Some(&options))
-        .map_err(|_| {
-            PhysicalError::Invalid("published metadata constructor rejected admitted footer")
-        })?;
+    let metadata =
+        ParquetMetaDataReader::decode_metadata_with_options(bytes, Some(&metadata_options))
+            .map_err(|_| {
+                PhysicalError::Invalid("published metadata constructor rejected admitted footer")
+            })?;
     control.checkpoint().map_err(PhysicalError::Interrupted)?;
     verify_constructed(&metadata, &capture, &schema, work, control)?;
+    if options.admits_hudi_v6() {
+        // Complete source schema, independent of a later physical projection.
+        // This borrows the bounded metadata; no Arrow schema/reader exists yet.
+        let remaining = limits.max_work_steps.saturating_sub(work.used);
+        let mut shape_work = super::payload::Work::new(remaining);
+        super::levels::estimate_all(
+            metadata.file_metadata().schema_descr(),
+            &limits,
+            &mut shape_work,
+            control,
+            options,
+        )?;
+        work.charge(shape_work.steps(), control)?;
+    }
     // The published measure overcounts shared Arcs. It is an independent
     // conservative rejection check, not a substitute for pre-reservation.
     if metadata.memory_size() as u64 > metadata_allowance {
@@ -350,6 +419,7 @@ fn validate_schema<C: PhysicalControl>(
     limits: PhysicalLimits,
     work: &mut PreparationWork,
     control: &mut C,
+    options: super::PhysicalOptions,
 ) -> Result<SchemaProof, PhysicalError<C::Error>> {
     if !matches!(capture.version, 1 | 2) {
         return Err(PhysicalError::Unsupported("Parquet metadata version"));
@@ -480,7 +550,7 @@ fn validate_schema<C: PhysicalControl>(
     {
         return Err(PhysicalError::Invalid("column order/leaf count"));
     }
-    validate_collections(nodes, &proof.parents, work, control)?;
+    validate_collections(nodes, &proof.parents, work, control, options)?;
     Ok(proof)
 }
 
@@ -620,6 +690,7 @@ fn validate_collections<C: PhysicalControl>(
     parents: &[usize],
     work: &mut PreparationWork,
     control: &mut C,
+    options: super::PhysicalOptions,
 ) -> Result<(), PhysicalError<C::Error>> {
     for (index, node) in nodes.iter().enumerate().skip(1) {
         // One bounded collection-shape inspection with at most four nodes and
@@ -650,27 +721,44 @@ fn validate_collections<C: PhysicalControl>(
                 let value = nodes
                     .get(index + 3)
                     .ok_or(PhysicalError::Invalid("Map value"))?;
-                if key.physical != Some(6)
-                    || key.repetition != Some(0)
-                    || value.physical != Some(6)
+                let string = |n: &SchemaRecord<'_>| {
+                    n.physical == Some(6)
+                        && matches!((n.logical, n.converted), (Some(1), _) | (_, Some(0)))
+                };
+                let scalar_value = string(value);
+                let struct_value = options.admits_hudi_v6()
+                    && value.physical.is_none()
+                    && value.children.is_some_and(|count| count > 0)
+                    && value.logical.is_none()
+                    && value.converted.is_none();
+                if key.repetition != Some(0)
+                    || !string(key)
                     || !matches!(value.repetition, Some(0 | 1))
-                    || !matches!((key.logical, key.converted), (Some(1), _) | (_, Some(0)))
-                    || !matches!(
-                        (value.logical, value.converted),
-                        (Some(1), _) | (_, Some(0))
-                    )
+                    || !(scalar_value || struct_value)
                 {
                     return Err(PhysicalError::Unsupported("Map UTF-8 key/value subset"));
                 }
-            } else if wrapper.name != Some("list")
-                || wrapper.children != Some(1)
-                || wrapper.converted.is_some()
-                || wrapper.logical.is_some()
-                || nodes.get(index + 2).is_none_or(|element| {
-                    element.physical.is_none() || !matches!(element.repetition, Some(0 | 1))
-                })
-            {
-                return Err(PhysicalError::Unsupported("canonical scalar List subset"));
+                if struct_value {
+                    flat_struct_fields(nodes, parents, index + 3, work, control)?;
+                }
+            } else {
+                let canonical = wrapper.name == Some("list")
+                    && wrapper.children == Some(1)
+                    && nodes.get(index + 2).is_some_and(|element| {
+                        element.physical.is_some() && matches!(element.repetition, Some(0 | 1))
+                    });
+                let legacy = options.admits_hudi_v6()
+                    && wrapper.name == Some("array")
+                    && wrapper.children.is_some_and(|count| count > 0);
+                if wrapper.converted.is_some()
+                    || wrapper.logical.is_some()
+                    || !(canonical || legacy)
+                {
+                    return Err(PhysicalError::Unsupported("canonical scalar List subset"));
+                }
+                if legacy {
+                    flat_struct_fields(nodes, parents, index + 1, work, control)?;
+                }
             }
         } else if node.repetition == Some(2) {
             let parent = &nodes[parents[index]];
@@ -682,6 +770,34 @@ fn validate_collections<C: PhysicalControl>(
         } else if node.converted == Some(2) {
             return Err(PhysicalError::Unsupported(
                 "Map entry annotation outside Map",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn flat_struct_fields<C: PhysicalControl>(
+    nodes: &[SchemaRecord<'_>],
+    parents: &[usize],
+    index: usize,
+    work: &mut PreparationWork,
+    control: &mut C,
+) -> Result<(), PhysicalError<C::Error>> {
+    let count = nodes[index].children.unwrap_or(0);
+    for offset in 1..=count {
+        work.charge(1, control)?;
+        let child_index = index
+            .checked_add(offset)
+            .ok_or(PhysicalError::Invalid("Struct child extent"))?;
+        let child = nodes
+            .get(child_index)
+            .ok_or(PhysicalError::Invalid("Struct child extent"))?;
+        if parents.get(child_index) != Some(&index)
+            || child.physical.is_none()
+            || !matches!(child.repetition, Some(0 | 1))
+        {
+            return Err(PhysicalError::Unsupported(
+                "direct scalar Struct fields required",
             ));
         }
     }

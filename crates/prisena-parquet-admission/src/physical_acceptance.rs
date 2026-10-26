@@ -848,3 +848,6 @@ fn gzip_opt_in_v1_v2_plain_and_dictionary_rows_match_independent_expected_values
         }
     }
 }
+
+#[path = "physical/hudi_v6_acceptance_tests.rs"]
+mod hudi_v6;

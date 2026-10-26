@@ -2,6 +2,7 @@
 //! no Hudi table, source, snapshot, row-reader or Query authority.
 
 pub mod commit;
+pub mod cow_schema;
 pub mod cow_selection;
 mod properties;
 #[cfg(test)]

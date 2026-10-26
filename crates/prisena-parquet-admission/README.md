@@ -69,7 +69,7 @@ Lists/sets count elements; maps count key/value pairs. Known text bytes also
 participate in binary bytes. `FooterStats` counts protocol declarations,
 including root rows, the sum of Row Group declarations and the sum/max column
 value declarations; it does not establish equality or observed row totals.
-Known text validation operates on at most 64 KiB slices. Other loops check the
+Known text validation operates on at most 64 KiB slices in this default profile. Other loops check the
 caller within 1024 charged steps, plus entry/exit. `FooterError::Interrupted(E)`
 and `into_interrupted` preserve the original failure; limit/syntax errors carry
 fixed classifications and offsets, not source excerpts.
@@ -244,6 +244,86 @@ do not acquire GZIP support through this change.
 ```sh
 python3 crates/prisena-parquet-admission/checks/gzip/verify_fixtures.py --upstream-root /path/to/exact/hudi-rs
 ```
+
+### Explicit inventoried Hudi v6 physical option (source implementation; unbuilt)
+
+`PhysicalOptions::hudi_v6_cow()` adds the exact inventoried v6 COW scalar and
+collection profile plus bounded single-member GZIP. Default options and
+`gzip_pages()` retain their original type/collection subset. The new option
+admits unannotated FLOAT/DOUBLE, DATE on INT32, UTC-adjusted TIMESTAMP_MICROS on
+INT64, and exactly fixed-five-byte DECIMAL(10,5), alongside existing scalars.
+It does not add INT8/INT16, INT96, other timestamp units/local timestamps,
+other decimal widths/parameters, casts or source metadata normalization.
+
+The separate `PhysicalLimits::hudi_v6_cow()` metadata profile raises only footer
+input, one binary/text value and aggregate binary bytes to 512 KiB. The exact
+inventory has 20 large footers (maximum 438,774 bytes), including a 431,380-byte
+`org.apache.hudi.bloomfilter` value; it stays opaque known text. All depth/count/
+row/work and 64 MiB joint limits are unchanged. Borrowed/owned callers must pass
+both named Hudi limits and options. A narrowed caller limit is never upgraded.
+The named range path selects those decoder limits only for the Hudi option;
+default and GZIP-only ranges retain their original metadata profile. Neutral
+`preflight_footer` always retains 256 KiB/64 KiB/256 KiB and rejects wider policy.
+Known-text UTF-8 checking is one bounded atomic call of at most 512 KiB in this
+Hudi profile, following prepaid/checkpointed byte traversal. Metadata constructor
+work/storage uses the same actual `FooterStats` terms, including all KV bytes
+and constructor overlap; the larger cap is not an unpriced allocation margin.
+
+Every PLAIN/dictionary decimal entry is interpreted as signed big-endian fixed5
+and checked within -9,999,999,999 through 9,999,999,999 before Arrow, including
+unused dictionary entries. Float/double and logical scalar physical widths are
+exact; their valid bit patterns are retained. The existing paid scan/Arrow
+allowances cover the fixed-width expansion; no new unbounded decoder is called.
+
+The additional collection forms are the legacy repeated group named `array`
+whose direct scalar fields form List<Struct>, and canonical UTF-8 required Map
+keys with an optional/required direct-scalar Struct value. One repeated ancestor
+remains the maximum. Projection of these repeated subtrees is complete. Sibling
+entry counts, repetition and container-definition clamps must agree. Optional
+Struct presence inside a repeated collection is checked per entry; optional
+Struct presence above repetition retains the root-row reduction. Null/empty
+containers, null Struct values and null scalar fields remain distinct.
+
+The option reaches full metadata topology admission before selection. An
+allocation-free complete-schema walk rejects unsupported scalar/type/collection
+forms before any Arrow schema or reader handoff, so selecting id cannot bypass
+an unadmitted other column. The schema planning seam shares this same walk
+without allocating a temporary all-leaf index vector. Checked Page scans still
+validate all selected payloads/traces before the published Arrow handoff.
+
+[The complete fixture record](checks/hudi_v6/README.md) binds all 23 full Parquet
+members/8,858,682 bytes in the seven inventoried official v6 COW ZIPs. Its light
+source/hash verifier passes. Added Rust source tests cover every full member
+against the locked trusted reader, default/gzip-only refusals, exact/one-less
+work, zero-heap shape measurement, malformed decimal extents/precision,
+unused dictionary entries, complete projections and contradictory sibling
+traces. These new Rust tests and the implementation are **not yet compiled or
+executed**. Matching feature/compiler/original P/W, source fences, schema
+identity/evolution/partition policy, native Preview/Query and semantic snapshot
+acceptance remain separate; this codec/type option grants none of them.
+
+### Originally paid Arrow schema
+
+`PreparedParquet`, `OwnedPreparedParquet` and `RangePreparedParquet` expose
+`owned_arrow_schema(control)`. The caller supplies its current original planning
+control before any Arrow constructor. The method reuses the full checked shape
+walk, quotes source-derived constructor overlap and the two returned Arc
+allocations, and reserves that allowance before conversion. Embedded Arrow hints,
+file key/value metadata and virtual columns do not direct this conversion.
+Range preparation already captured the checked footer; schema construction
+performs no additional source I/O. Empty physical schemas refuse.
+
+The returned `Arc<OwnedArrowSchema<P>>` contains the SchemaRef followed by the
+same original permit. It retains no prepared metadata, source, Session, Task or
+runtime. The caller can erase that same Arc into Query's canonical value owner
+without another wrapper or payment. A bare SchemaRef extracted from it requires
+its covering owner through its last alias. This API does not attach W to raw
+buffers or make generic permits into Query P; the concrete caller must supply
+the original, value-only planning permit and qualify its actual cohort.
+
+This constructor and the explicit v6 subset above are prepared source. Their
+new Rust tests, requested-Layout checks and strict gates remain unrun at this
+checkpoint. They establish no application Hudi Preview/SQL or native acceptance.
 
 ### Physical ceilings and ownership
 

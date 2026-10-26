@@ -38,6 +38,7 @@ pub(super) struct PreparedOwner<S, P, O> {
 impl<S, P, O> PreparedOwner<S, P, O> {
     pub(super) fn view(&self) -> PreparedView<'_> {
         PreparedView {
+            options: self.options,
             metadata: &self.metadata,
             limits: self.limits,
             metadata_allowance: self.metadata_allowance,

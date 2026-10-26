@@ -3,7 +3,7 @@
 use std::convert::Infallible;
 use std::fmt::Write as _;
 use std::mem::size_of;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use prisena_capture::{
@@ -37,6 +37,7 @@ mod cow_capture;
 #[path = "declaration.generated.rs"]
 mod declaration;
 mod document;
+mod row_source;
 #[cfg(test)]
 #[path = "test_alloc.rs"]
 mod test_alloc;
@@ -64,6 +65,26 @@ fn error_working_quote() -> u64 {
         + MAX_OPERATION_DIAGNOSTIC_BYTES)
         + offset_message) as u64
 }
+/// Exact capture/Required-verification limits shared by Open and Query policy.
+fn table_input_limits() -> TableInputLimits {
+    TableInputLimits {
+        max_metadata_file_bytes: MAX_INPUT_BYTES as u64,
+        max_metadata_bytes: (MAX_INPUT_BYTES + timeline_capture::MAX_PAYLOAD_TOTAL) as u64,
+        max_listings: cow_capture::MAX_DIRECTORIES,
+        max_raw_entries: cow_capture::MAX_RAW_ENTRIES,
+        max_members: cow_capture::MAX_MEMBERS,
+        max_descriptors: cow_capture::MAX_DESCRIPTORS,
+        directory: LocalSourceTreeLimits {
+            raw_entries: timeline_capture::MAX_ENTRIES + 2,
+            retained_bytes: 64 * 1024,
+            name_bytes: timeline_capture::MAX_NAME_BYTES,
+            depth: cow_capture::MAX_DEPTH,
+        },
+        max_read_bytes: MAX_INPUT_BYTES,
+        ..TableInputLimits::default()
+    }
+}
+
 const PROPERTIES_MEMBER: &str = ".hoodie/hoodie.properties";
 const ACTIVE_WARNING: &str = "Active metadata only: the exact captured properties, complete bounded active namespace and selected raw instant payloads are inspection evidence. Filename and property values are declarations. Payload semantics, archived history, schemas, file groups, file slices, data and log files are not admitted. No Snapshot, active-file inventory or row counts are established; Preview and Query are not admitted. No declaration grants source authority.";
 const COW_WARNING: &str = "Frozen v6 COW base-member recipe: complete bounded discovery and the empty required archive namespace were observed; selected base files are held as Required members for the captured completed instant. Schema compatibility, checked Parquet values and row results remain unqualified. Preview and Query are not admitted. Later ordinary commits do not advance this recipe; required source changes fail verification.";
@@ -76,6 +97,9 @@ pub(crate) struct HudiAdapter {
 }
 
 struct HudiSession {
+    source_root: PathBuf,
+    source_reference: String,
+    source_revision: String,
     source: FrozenTableInput,
     inspection: PropertiesInspection,
     timeline: timeline_capture::ActiveTimeline,
@@ -97,6 +121,9 @@ impl HudiSession {
         audit.retained_bytes = audit
             .retained_bytes
             .checked_add(semantic)
+            .and_then(|bytes| bytes.checked_add(self.source_root.capacity() as u64))
+            .and_then(|bytes| bytes.checked_add(self.source_reference.capacity() as u64))
+            .and_then(|bytes| bytes.checked_add(self.source_revision.capacity() as u64))
             .and_then(|bytes| bytes.checked_add(self.timeline.heap_bytes()? as u64))
             .and_then(|bytes| bytes.checked_add(self.cow.heap_bytes()? as u64))
             .and_then(|bytes| bytes.checked_add(shell))
@@ -333,6 +360,14 @@ impl HudiFunctions for HudiAdapter {
             .and_then(|bytes| bytes.checked_add(cow_capture::high_water_quote().ok()?))
             .and_then(|bytes| bytes.checked_add(document::cow_working_quote().ok()?))
             .and_then(|bytes| bytes.checked_add(error_working_quote()))
+            // Exact source grant ID (wire<=96) and this revision family's
+            // longest prefix plus one SHA256 hex. The original capture pays
+            // these new Session binding values before either String clone.
+            .and_then(|bytes| {
+                bytes.checked_add(
+                    (root.as_os_str().len() + 96 + "hudi-properties-sha256:".len() + 64) as u64,
+                )
+            })
             .and_then(|bytes| bytes.checked_add(2 * MAX_INPUT_BYTES as u64))
             .and_then(|bytes| {
                 bytes.checked_add(64 * 1024 + LOCAL_TABLE_LISTING_SCRATCH_BYTES as u64)
@@ -358,26 +393,8 @@ impl HudiFunctions for HudiAdapter {
         let error_working = runtime
             .reserve(ResourceDelta::default().working_bytes(error_working_quote()))
             .map_err(capture_failure)?;
-        let mut capture = TableInputCapture::new(
-            authority.clone(),
-            runtime.clone(),
-            TableInputLimits {
-                max_metadata_file_bytes: MAX_INPUT_BYTES as u64,
-                max_metadata_bytes: (MAX_INPUT_BYTES + timeline_capture::MAX_PAYLOAD_TOTAL) as u64,
-                max_listings: cow_capture::MAX_DIRECTORIES,
-                max_raw_entries: cow_capture::MAX_RAW_ENTRIES,
-                max_members: cow_capture::MAX_MEMBERS,
-                max_descriptors: cow_capture::MAX_DESCRIPTORS,
-                directory: LocalSourceTreeLimits {
-                    raw_entries: timeline_capture::MAX_ENTRIES + 2,
-                    retained_bytes: 64 * 1024,
-                    name_bytes: timeline_capture::MAX_NAME_BYTES,
-                    depth: cow_capture::MAX_DEPTH,
-                },
-                max_read_bytes: MAX_INPUT_BYTES,
-                ..TableInputLimits::default()
-            },
-        )?;
+        let mut capture =
+            TableInputCapture::new(authority.clone(), runtime.clone(), table_input_limits())?;
         let member = capture.capture_metadata(
             Path::new(PROPERTIES_MEMBER),
             MAX_INPUT_BYTES as u64,
@@ -442,6 +459,16 @@ impl HudiFunctions for HudiAdapter {
         let properties_revision = revision(root.as_os_str().as_encoded_bytes(), &bytes, witness);
         let source_revision =
             metadata_revision(&properties_revision, &timeline, &captured_cow.scope);
+        let binding_working = runtime
+            .reserve(ResourceDelta::default().working_bytes(
+                (root.as_os_str().len()
+                    + authority.source_reference().len()
+                    + source_revision.len()) as u64,
+            ))
+            .map_err(capture_failure)?;
+        let source_root = root.to_path_buf();
+        let source_reference = authority.source_reference().to_owned();
+        let retained_revision = source_revision.clone();
         let id = format!("session-{}", job.job_id);
         let overview = DocumentOverviewV1 {
             session_id: id.clone(),
@@ -486,6 +513,9 @@ impl HudiFunctions for HudiAdapter {
         let source = capture.finish(&mut || context.authorize_read_attempt())?;
         self.observe(cow_capture::CaptureStage::AfterFinish);
         let session = HudiSession {
+            source_root,
+            source_reference,
+            source_revision: retained_revision,
             source,
             inspection,
             timeline,
@@ -520,6 +550,7 @@ impl HudiFunctions for HudiAdapter {
         drop(captured_cow.working);
         drop(timeline_document_working);
         drop(timeline_working);
+        drop(binding_working);
         drop(document_working);
         drop(parser_working);
         drop(error_working);

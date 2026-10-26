@@ -1,0 +1,288 @@
+{
+  "scope": "Diagnostic only: existing local DuckDB CLI reads KV lengths from checksum-verified immutable official fixtures; no row/native authority, no production parser/dependency selection",
+  "tool_version": "v1.4.4 (Andium) 6ddac802ff",
+  "tool_binary_sha256": "be6010ea3b4eb8fb4b13570678c79e1cab65183c0fec28db907e42988992a95e",
+  "files": [
+    {
+      "file": "v6_complexkeygen_hivestyle-0-0.parquet",
+      "file_sha256": "d632cd7cbb8a5247b191a2448bff84b656e0cc3b18c100487d3bba11b38e3291",
+      "footer_bytes": 438493,
+      "kv_entries": 6,
+      "kv_total_key_bytes": 134,
+      "kv_total_value_bytes": 434306,
+      "max_kv_value_bytes": 431380,
+      "max_kv_value_keys": [
+        "org.apache.hudi.bloomfilter"
+      ]
+    },
+    {
+      "file": "v6_complexkeygen_hivestyle-1-0.parquet",
+      "file_sha256": "d2f47b809cc4382a9c71bbb832565678348d53f1b2c24c92c2d66c6815dca924",
+      "footer_bytes": 438444,
+      "kv_entries": 6,
+      "kv_total_key_bytes": 134,
+      "kv_total_value_bytes": 434306,
+      "max_kv_value_bytes": 431380,
+      "max_kv_value_keys": [
+        "org.apache.hudi.bloomfilter"
+      ]
+    },
+    {
+      "file": "v6_complexkeygen_hivestyle-2-0.parquet",
+      "file_sha256": "d9f6c7e3785495235df8cf7c34f3113d281fa9a27afdd32d90cef72e68f34bba",
+      "footer_bytes": 438559,
+      "kv_entries": 6,
+      "kv_total_key_bytes": 134,
+      "kv_total_value_bytes": 434302,
+      "max_kv_value_bytes": 431380,
+      "max_kv_value_keys": [
+        "org.apache.hudi.bloomfilter"
+      ]
+    },
+    {
+      "file": "v6_complexkeygen_hivestyle-3-0.parquet",
+      "file_sha256": "8c392f168ea15049703eaa258e071dd7602dc37c9cd6488e5688f5b9985c8a96",
+      "footer_bytes": 438581,
+      "kv_entries": 6,
+      "kv_total_key_bytes": 134,
+      "kv_total_value_bytes": 434306,
+      "max_kv_value_bytes": 431380,
+      "max_kv_value_keys": [
+        "org.apache.hudi.bloomfilter"
+      ]
+    },
+    {
+      "file": "v6_nonpartitioned-0-0.parquet",
+      "file_sha256": "4c2ee0df039e38c04854ab13f6e761733b4c22dbf7f728f1ae71be838ba2c9bf",
+      "footer_bytes": 438189,
+      "kv_entries": 6,
+      "kv_total_key_bytes": 134,
+      "kv_total_value_bytes": 434170,
+      "max_kv_value_bytes": 431380,
+      "max_kv_value_keys": [
+        "org.apache.hudi.bloomfilter"
+      ]
+    },
+    {
+      "file": "v6_nonpartitioned-1-0.parquet",
+      "file_sha256": "cc18898bf01dcd707edb8552a7931ddd8809f3b5b99881628f351cb852b9c83e",
+      "footer_bytes": 438161,
+      "kv_entries": 6,
+      "kv_total_key_bytes": 134,
+      "kv_total_value_bytes": 434170,
+      "max_kv_value_bytes": 431380,
+      "max_kv_value_keys": [
+        "org.apache.hudi.bloomfilter"
+      ]
+    },
+    {
+      "file": "v6_simplekeygen_hivestyle_no_metafields-0-0.parquet",
+      "file_sha256": "88a921f773e63d76244dbaf424e136413e4b3fbda7517e11d95338835c858b8d",
+      "footer_bytes": 6811,
+      "kv_entries": 2,
+      "kv_total_key_bytes": 36,
+      "kv_total_value_bytes": 3042,
+      "max_kv_value_bytes": 3038,
+      "max_kv_value_keys": [
+        "parquet.avro.schema"
+      ]
+    },
+    {
+      "file": "v6_simplekeygen_hivestyle_no_metafields-1-0.parquet",
+      "file_sha256": "ef8121fe78d87e5ab11a50f368a09f5575685a88db2da39e1480e10d1df2a7c8",
+      "footer_bytes": 6846,
+      "kv_entries": 2,
+      "kv_total_key_bytes": 36,
+      "kv_total_value_bytes": 3042,
+      "max_kv_value_bytes": 3038,
+      "max_kv_value_keys": [
+        "parquet.avro.schema"
+      ]
+    },
+    {
+      "file": "v6_simplekeygen_hivestyle_no_metafields-2-0.parquet",
+      "file_sha256": "c360d2e202c3e27a7664423253c0f992416d106895fad110978f1ea48793fd21",
+      "footer_bytes": 6856,
+      "kv_entries": 2,
+      "kv_total_key_bytes": 36,
+      "kv_total_value_bytes": 3042,
+      "max_kv_value_bytes": 3038,
+      "max_kv_value_keys": [
+        "parquet.avro.schema"
+      ]
+    },
+    {
+      "file": "v6_simplekeygen_nonhivestyle-0-0.parquet",
+      "file_sha256": "3e0a49d2bd1b9a06599e6dac0932591b0a78387605404f3d65e5a6e8eb35bf4b",
+      "footer_bytes": 438408,
+      "kv_entries": 6,
+      "kv_total_key_bytes": 134,
+      "kv_total_value_bytes": 434302,
+      "max_kv_value_bytes": 431380,
+      "max_kv_value_keys": [
+        "org.apache.hudi.bloomfilter"
+      ]
+    },
+    {
+      "file": "v6_simplekeygen_nonhivestyle-1-0.parquet",
+      "file_sha256": "89fc6e57a1bae8b2c36d903c7645bee85c454087da5c302b6092734fafcd793e",
+      "footer_bytes": 438301,
+      "kv_entries": 6,
+      "kv_total_key_bytes": 134,
+      "kv_total_value_bytes": 434302,
+      "max_kv_value_bytes": 431380,
+      "max_kv_value_keys": [
+        "org.apache.hudi.bloomfilter"
+      ]
+    },
+    {
+      "file": "v6_simplekeygen_nonhivestyle-2-0.parquet",
+      "file_sha256": "451a6ddc60d05f4d021f444446998d974f6fe790b4eccac5aeba8b309370b782",
+      "footer_bytes": 438346,
+      "kv_entries": 6,
+      "kv_total_key_bytes": 134,
+      "kv_total_value_bytes": 434302,
+      "max_kv_value_bytes": 431380,
+      "max_kv_value_keys": [
+        "org.apache.hudi.bloomfilter"
+      ]
+    },
+    {
+      "file": "v6_simplekeygen_nonhivestyle-3-0.parquet",
+      "file_sha256": "fd53ea2ee2d4d49df290acc5b3c8663909e063f9c815b8389d3725b2f72d1471",
+      "footer_bytes": 438422,
+      "kv_entries": 6,
+      "kv_total_key_bytes": 134,
+      "kv_total_value_bytes": 434302,
+      "max_kv_value_bytes": 431380,
+      "max_kv_value_keys": [
+        "org.apache.hudi.bloomfilter"
+      ]
+    },
+    {
+      "file": "v6_simplekeygen_nonhivestyle_overwritetable-0-0.parquet",
+      "file_sha256": "9752b0a1df83ad1c4c0a6ea5bf751f5adfcc465a843a177786842cd8bfb31c5a",
+      "footer_bytes": 438618,
+      "kv_entries": 6,
+      "kv_total_key_bytes": 134,
+      "kv_total_value_bytes": 434482,
+      "max_kv_value_bytes": 431380,
+      "max_kv_value_keys": [
+        "org.apache.hudi.bloomfilter"
+      ]
+    },
+    {
+      "file": "v6_simplekeygen_nonhivestyle_overwritetable-1-0.parquet",
+      "file_sha256": "712c6f1c3f5cc1bb6208defe07299113b0837a479a49f941de3988dfeb6afb77",
+      "footer_bytes": 438507,
+      "kv_entries": 6,
+      "kv_total_key_bytes": 134,
+      "kv_total_value_bytes": 434482,
+      "max_kv_value_bytes": 431380,
+      "max_kv_value_keys": [
+        "org.apache.hudi.bloomfilter"
+      ]
+    },
+    {
+      "file": "v6_simplekeygen_nonhivestyle_overwritetable-2-0.parquet",
+      "file_sha256": "940be0ff3c81a3cd7dc35e2bc1e726f12041d69865f939b51a9c55c17b36f22f",
+      "footer_bytes": 438554,
+      "kv_entries": 6,
+      "kv_total_key_bytes": 134,
+      "kv_total_value_bytes": 434482,
+      "max_kv_value_bytes": 431380,
+      "max_kv_value_keys": [
+        "org.apache.hudi.bloomfilter"
+      ]
+    },
+    {
+      "file": "v6_simplekeygen_nonhivestyle_overwritetable-3-0.parquet",
+      "file_sha256": "22608d42030ddde819bb8af995c74cff6718ebdc8c98f413a7d36fa37ca9cede",
+      "footer_bytes": 438632,
+      "kv_entries": 6,
+      "kv_total_key_bytes": 134,
+      "kv_total_value_bytes": 434482,
+      "max_kv_value_bytes": 431380,
+      "max_kv_value_keys": [
+        "org.apache.hudi.bloomfilter"
+      ]
+    },
+    {
+      "file": "v6_simplekeygen_nonhivestyle_overwritetable-4-0.parquet",
+      "file_sha256": "59f2671ffb3021672dbab455501395f9fa4dfabc358e561d1109838cb3bd1bcc",
+      "footer_bytes": 438628,
+      "kv_entries": 6,
+      "kv_total_key_bytes": 134,
+      "kv_total_value_bytes": 434482,
+      "max_kv_value_bytes": 431380,
+      "max_kv_value_keys": [
+        "org.apache.hudi.bloomfilter"
+      ]
+    },
+    {
+      "file": "v6_timebasedkeygen_nonhivestyle-0-0.parquet",
+      "file_sha256": "61c601cb32a9a6adbb5f4e91938607f86e86026ca595bc2f8d6e21f692a0d612",
+      "footer_bytes": 438774,
+      "kv_entries": 6,
+      "kv_total_key_bytes": 134,
+      "kv_total_value_bytes": 434396,
+      "max_kv_value_bytes": 431380,
+      "max_kv_value_keys": [
+        "org.apache.hudi.bloomfilter"
+      ]
+    },
+    {
+      "file": "v6_timebasedkeygen_nonhivestyle-1-0.parquet",
+      "file_sha256": "a79605308559f7f5416c1c9919093095e71dc9f75300296b052062e6cb905bd0",
+      "footer_bytes": 438749,
+      "kv_entries": 6,
+      "kv_total_key_bytes": 134,
+      "kv_total_value_bytes": 434396,
+      "max_kv_value_bytes": 431380,
+      "max_kv_value_keys": [
+        "org.apache.hudi.bloomfilter"
+      ]
+    },
+    {
+      "file": "v6_timebasedkeygen_nonhivestyle-2-0.parquet",
+      "file_sha256": "0e59cb658d98f604915dfe599efd3b68f55f7c98011d50fe00190d80db0283a4",
+      "footer_bytes": 438740,
+      "kv_entries": 6,
+      "kv_total_key_bytes": 134,
+      "kv_total_value_bytes": 434396,
+      "max_kv_value_bytes": 431380,
+      "max_kv_value_keys": [
+        "org.apache.hudi.bloomfilter"
+      ]
+    },
+    {
+      "file": "v6_timebasedkeygen_nonhivestyle-3-0.parquet",
+      "file_sha256": "0f34e08fa193712ffde8618e02e89039883d32ca7a731717e740f2f1da4e082e",
+      "footer_bytes": 438730,
+      "kv_entries": 6,
+      "kv_total_key_bytes": 134,
+      "kv_total_value_bytes": 434396,
+      "max_kv_value_bytes": 431380,
+      "max_kv_value_keys": [
+        "org.apache.hudi.bloomfilter"
+      ]
+    },
+    {
+      "file": "v6_timebasedkeygen_nonhivestyle-4-0.parquet",
+      "file_sha256": "68f146874d31476f9270af7d2a1abfb4e5284ce07b7bb0f156e5ddeb19a55b15",
+      "footer_bytes": 438730,
+      "kv_entries": 6,
+      "kv_total_key_bytes": 134,
+      "kv_total_value_bytes": 434396,
+      "max_kv_value_bytes": 431380,
+      "max_kv_value_keys": [
+        "org.apache.hudi.bloomfilter"
+      ]
+    }
+  ],
+  "max_footer_bytes": 438774,
+  "large_footers": 20,
+  "max_kv_value_bytes": 431380,
+  "max_kv_binary_sum": 434616,
+  "source": "Exact original sevenZIP/full23-member hashes in FIXTURE_PROVENANCE.json; existing DuckDB CLI diagnostic only, no application dependency or row authority"
+}

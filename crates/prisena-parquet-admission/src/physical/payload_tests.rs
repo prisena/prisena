@@ -376,3 +376,6 @@ fn dictionary_storage_does_not_count_as_referenced_output() {
     .unwrap();
     assert_eq!(lengths, [1]);
 }
+
+#[path = "hudi_v6_payload_tests.rs"]
+mod hudi_v6;

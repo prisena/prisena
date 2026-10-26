@@ -374,12 +374,13 @@ impl<P> ReadState<P> {
             return Err(PhysicalError::Limit("batch-rows"));
         }
         let mut work = Work::new(prepared.limits.max_work_steps);
-        let shape = levels::estimate(
+        let shape = levels::estimate_with_options(
             prepared.schema(),
             selected_leaves,
             &prepared.limits,
             &mut work,
             control,
+            prepared.options,
         )?;
         let scan = scan_size(prepared, selected_leaves, shape, &mut work, control)?;
         let peak = joint(
@@ -391,12 +392,13 @@ impl<P> ReadState<P> {
         let scan_permit = control
             .reserve(scan.allowance)
             .map_err(PhysicalError::Interrupted)?;
-        let projection = levels::build(
+        let projection = levels::build_with_options(
             prepared.schema(),
             selected_leaves,
             shape,
             &mut work,
             control,
+            prepared.options,
         )?;
         Ok(Self {
             work,

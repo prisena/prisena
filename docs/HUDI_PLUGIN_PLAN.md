@@ -39,7 +39,7 @@ each completed and verified stage PR; merge in dependency order after review.
 | H0 | Scope ADR, this plan, current-document routing, persistent goal | Facts, relative links, unchanged historical ADR bodies, diff check and independent review | Merged [#741](https://github.com/prisena/prisena/pull/741), reviewed |
 | H1 | Official-source research, archived capability reconciliation, exact engine-cohort probes and independent oracle fixtures | Locked probes against DF 55.1.0 / Arrow-Parquet 59.3.0; source/feature inventory; explicit supported/refused matrix and failed gates | H1 cohort merged in #744; five fixture/control tests verified; application adoption separate |
 | H2 | Bounded source-neutral Hudi leaf and local metadata plugin, declaration, generated registration, development selection | Properties/timeline/parser limits, actual frozen instant and file-slice recipe, path/revision/cancel tests, Host conformance, generated/selection gates and confined native Open | H2a properties leaf merged in #742; H2b properties-only Open merged in [#747](https://github.com/prisena/prisena/pull/747), with scoped native acceptance at `c64fb874`; H2c timeline names merged in #750; H2d bounded commit declarations merged in #762; H2e active namespace/raw capture has scoped exact-source full automated/confined/native qualification at `4fc02769` ([record](research/hudi-active-metadata-native-verification-20261027.md)); H2f bounded COW declaration selection and owned quote/arena qualified in the [leaf record](research/hudi-cow-selection-verification-20261026.md). H2g native held-member recipe source is implemented and focused/independently reviewed in [#781](https://github.com/prisena/prisena/pull/781), bound by the [component record](research/hudi-frozen-cow-recipe-verification-20261026.md). Frozen source `ffd7350` passes full workspace 1,870/0 (28 ignored), strict workspace/all-targets and format; the remaining Worker matrix, confined/paired native acceptance and row stages remain pending |
-| H3 | Correct COW snapshot source, Preview and shared read-only Query | Checked physical handoff; original source P/W; exact results, partitions/schema/replace/rollback cases, source changes, cancellation, actual drain and native Query/Run smoke | Planned |
+| H3 | Correct COW snapshot source, Preview and shared read-only Query | Checked physical handoff; original source P/W; exact results, partitions/schema/replace/rollback cases, source changes, cancellation, actual drain and native Query/Run smoke | Prepared source: explicit checked GZIP/v6 physical subset and originally paid Arrow schema; private native source/value binding in progress. Static review and exact 23-member fixture checks pass; new Rust, Layout, provider and native row gates remain unrun. No Hudi row capability is enabled |
 | H4 | MOR snapshot reads with admitted log blocks, record merging and deletes | Independent oracle comparison; supported merge/schema/log/codec matrix; malformed/unsupported refusal and original alias/error/source lifetime checks | Planned |
 | H5 | Complete inspection presentation and historical feature reconciliation | Paged Properties/Schema/Timeline/File groups/File slices/metadata/Bytes as supported by real evidence; real Worker recordings; every historical feature accounted for | Planned |
 | H6 | Integrated acceptance and final documentation | Full affected automated/selection checks; fresh confined and native Open/inspection/Preview/SQL/Run/cancel/change/release checks; system/light/dark and minimum window | Planned |
@@ -300,3 +300,49 @@ probe or old acceptance is relabelled as new native evidence.
   binds sources, original quotes/payment and remaining scope. Full current-source,
   confined/paired native acceptance, checked schema/physical, Preview/Query and
   MOR rows remain pending.
+
+- 2026-10-27 H3 source preparation: the reused isolated Hudi worktree combines
+  the reviewed COW recipe and canonical Query interface, then adopts the exact
+  optional GZIP candidate. Existing default/GZIP-only helper profiles retain
+  their earlier type/collection subsets. An explicit `hudi_v6_cow` option adds
+  the inventoried scalar and collection profile, full-schema admission before
+  projection, exact decimal precision checks and repeated-entry alignment.
+  The [helper guide](../crates/prisena-parquet-admission/README.md) and
+  [full-member fixture record](../crates/prisena-parquet-admission/checks/hudi_v6/README.md)
+  own these finite contracts. All 23 original Parquet members in seven bound
+  ZIPs (8,858,682 bytes) pass the bounded source verifier; this is physical
+  fixture provenance, not a logical Hudi snapshot or native row result.
+- Independent source reviews of GZIP, the v6 helper, schema payment, scalar
+  buffer ownership and private read-allocation payment have no remaining
+  actionable findings. The GZIP full-output/empty-block codec defect and local
+  fixture-coverage false success were preserved and repaired; only the Python
+  regression has executed. Actual Rust RED/GREEN, both helper feature modes,
+  requested-Layout/native ownership checks and complete application acceptance
+  remain required. Offline dependency resolution adds only native local edges;
+  all 718 external locked version/source/checksum tuples remain identical.
+- Native source/value wiring is still in progress. Exact Open source root,
+  source reference and Revision are now retained under original C with prior
+  clone payment and actual-capacity audit. Private range facades keep Weak
+  read-state allocation identity and original payment; actual reads borrow the
+  covered Session/current Job through the SDK. No source-capable Session or
+  runtime enters the value-only hold. Provider policy, actual source drain,
+  final Required verification and original P/W/last-alias/native row gates are
+  not yet qualified. The declaration still exposes Open only; H3/H4/H6 and the
+  persistent goal remain incomplete.
+
+- H3 now has a [bounded latest-schema leaf](../crates/prisena-hudi/COW_SCHEMA.md)
+  and a private native comparison of the actual latest captured commit token
+  against all checked physical fields. Sixteen leaf and six comparison tests
+  are uncompiled/unrun; independent static reviews cover their exact sources.
+  Source integration replaces the unconditional schema refusal with this real
+  admission, preserving original-P quotes. Missing schema, evolution, defaults,
+  unsupported fields and incompatible nullability refuse; no virtual Hudi
+  metadata column or Arrow schema normalization is fabricated.
+- The private binder derives fixed P/W and cumulative read limits from the actual
+  Session. One planning and two full scan windows share the same input counters;
+  further scans can refuse without fresh credit. Its final Required verification
+  uses a blocking task on the same actual Query runtime and retains original P
+  through actual task cleanup. SDK receiver/activity stop now precedes native
+  closed state to preserve cooperative cancellation. This is source-only work,
+  not a successful Rust/Layout/Some-profile/native row gate. Preview and ordinary
+  generated-factory routing are still being connected.

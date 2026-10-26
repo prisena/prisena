@@ -55,6 +55,9 @@ fn fail() -> bool {
 
 unsafe impl GlobalAlloc for Measured {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        if crate::row_source::value_alias_tests::observing() {
+            return unsafe { crate::row_source::value_alias_tests::alloc(layout) };
+        }
         if fail() {
             return std::ptr::null_mut();
         }
@@ -66,6 +69,9 @@ unsafe impl GlobalAlloc for Measured {
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        if crate::row_source::value_alias_tests::observing() {
+            return unsafe { crate::row_source::value_alias_tests::alloc_zeroed(layout) };
+        }
         if fail() {
             return std::ptr::null_mut();
         }
@@ -77,11 +83,19 @@ unsafe impl GlobalAlloc for Measured {
     }
 
     unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        if crate::row_source::value_alias_tests::observing() {
+            return unsafe { crate::row_source::value_alias_tests::dealloc(pointer, layout) };
+        }
         remove(layout.size());
         unsafe { System.dealloc(pointer, layout) };
     }
 
     unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, bytes: usize) -> *mut u8 {
+        if crate::row_source::value_alias_tests::observing() {
+            return unsafe {
+                crate::row_source::value_alias_tests::realloc(pointer, layout, bytes)
+            };
+        }
         if fail() {
             return std::ptr::null_mut();
         }
@@ -101,6 +115,10 @@ unsafe impl GlobalAlloc for Measured {
     }
 }
 
+pub(crate) fn is_measuring() -> bool {
+    ACTIVE.try_with(Cell::get).unwrap_or(false)
+}
+
 pub(super) fn measure<T>(operation: impl FnOnce() -> T) -> (T, usize, usize) {
     measure_with_failure(0, operation)
 }
@@ -118,6 +136,11 @@ pub(super) fn measure_with_failure<T>(
             FAIL_AT.with(|at| at.set(0));
         }
     }
+    assert!(
+        !crate::row_source::value_alias_tests::observing(),
+        "overlapping alias allocation observer"
+    );
+    assert!(!is_measuring(), "overlapping native allocation observer");
     REQUESTS.with(|n| n.set(0));
     FAIL_AT.with(|n| n.set(fail_at));
     LIVE.with(|live| live.set(0));

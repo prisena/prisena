@@ -94,7 +94,9 @@ impl ColumnScan {
     ) -> Result<Self, C> {
         control.checkpoint().map_err(PhysicalError::Interrupted)?;
         let physical = chunk.column_descr().physical_type();
-        if !matches!(
+        if options.admits_hudi_v6() {
+            super::levels::scalar::<C::Error>(chunk.column_descr().self_type(), options)?;
+        } else if !matches!(
             physical,
             Type::BOOLEAN | Type::INT32 | Type::INT64 | Type::BYTE_ARRAY
         ) {

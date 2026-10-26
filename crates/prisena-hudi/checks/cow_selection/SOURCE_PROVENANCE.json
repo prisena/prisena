@@ -1,6 +1,6 @@
 {
   "schema": "prisena-hudi-cow-current-source-v1",
-  "scope": "Pure source-neutral v6 COW declaration reduction and requested-Layout/owned arena; no actual native source closure, payment, checked schema/physical or row authority",
+  "scope": "Pure source-neutral v6 COW declaration reduction, bounded latest-schema declarations and requested-Layout owned arenas; no actual native source closure, original payment, checked physical or row authority",
   "baselineCommit": "384515e635da6ba09cb0e1114142a5232b1abc4c",
   "sourceRoots": [
     "crates/prisena-hudi",
@@ -22,23 +22,10 @@
     "bindingSha256": "411ef46518063dce7b389cb73bb1c70886dcc9d9ce566a514970774920136aad",
     "delta": "Crate-relative imports; module documentation; no normal fixtures; test-only exact original input adapter; unit tests with existing requested_layout observer. Isolated reviewed source/RED evidence remains preserved outside this repository."
   },
-  "freshIntegratedResults": {
-    "hudiUnitTests": 84,
-    "unchangedHudiBaselineTests": 56,
-    "newSemanticTests": 20,
-    "newLayoutOwnershipTests": 8,
-    "jsonUnitTests": 21,
-    "strictSelectedClippy": true,
-    "selectedFormat": true,
-    "originalFixtureArchives": 7,
-    "newOriginalPropertiesCopies": 7,
-    "reusedOriginalCompletedPayloads": 12,
-    "copiedParquetFiles": 0
-  },
   "sourceFiles": [
     {
       "path": "Cargo.lock",
-      "sha256": "be9a046b467f80e5f7c6d0676f07ffd0d3b7acd638d3a81d0f04f84c5c43f5c9"
+      "sha256": "b1efb6d83ce693f809ce52d17fcb6a949f5bd4254c9bb65c73c55a1f48c7c0e1"
     },
     {
       "path": "Cargo.toml",
@@ -47,6 +34,10 @@
     {
       "path": "crates/prisena-hudi/COMMIT.md",
       "sha256": "04fdc4d02cb78e00264f6127aff45a3bf5b046d25f2551acecd19a8015fb154b"
+    },
+    {
+      "path": "crates/prisena-hudi/COW_SCHEMA.md",
+      "sha256": "262def02b6fffee0cbf89dfbaa90c1b9535c58e412507e860dd62973b081d0ee"
     },
     {
       "path": "crates/prisena-hudi/COW_SELECTION.md",
@@ -58,7 +49,7 @@
     },
     {
       "path": "crates/prisena-hudi/README.md",
-      "sha256": "13ae44fc8a7289ce026d36652080d0505cbe6e454f61046100b9e90be49b7aca"
+      "sha256": "0ead6b30d29f39037cbf060f84a686af3f94de554021a1fd76528990df189232"
     },
     {
       "path": "crates/prisena-hudi/TIMELINE.md",
@@ -217,6 +208,14 @@
       "sha256": "32866b0e1ec81886c07128b6cd4af747ccee221bda711f2b6376db0dec72f063"
     },
     {
+      "path": "crates/prisena-hudi/src/cow_schema.rs",
+      "sha256": "b18132ba3d78224d89f3171480a0ac59974de54c487a65a0f77abadb8d325c67"
+    },
+    {
+      "path": "crates/prisena-hudi/src/cow_schema_tests.rs",
+      "sha256": "83fb36eec70242f1ea2823bc19d9c65e7a8f59969cff219b54c11c6f505c77e9"
+    },
+    {
       "path": "crates/prisena-hudi/src/cow_selection.rs",
       "sha256": "c400ed4f5261cd8923437d1f5e7bfba6ca6346a318a7a9170f98e9b1107c9f51"
     },
@@ -234,7 +233,7 @@
     },
     {
       "path": "crates/prisena-hudi/src/lib.rs",
-      "sha256": "f9607dde4f97c5ce36849f47973252f998f50ec6e756ea01b863f75dda6568aa"
+      "sha256": "31c26988b0872f7f5b1517b99e635b5a02843351bbf422ce1a5c4ff87be04155"
     },
     {
       "path": "crates/prisena-hudi/src/properties.rs",
@@ -302,21 +301,60 @@
     }
   ],
   "buildInputRequalification": {
-    "previousRecordSha256": "65dde967e0e998e75d50726ddf14a3da68ea4ebb68de0a9d49c2f95ade0f7c70",
-    "previousQualifiedMain": "4ba666f055c4be41321dc9b07d97349639033490",
+    "previousRecordCommit": "b930a28c7df30e93281eca9dc3e224163001db09",
+    "previousRecordSha256": "89a032f578144c7a917fc460562670543f034a26b0891622c492c5d90ab1fb48",
     "changedInputs": [
-      "Cargo.lock"
+      "Cargo.lock",
+      "crates/prisena-hudi/README.md",
+      "crates/prisena-hudi/src/lib.rs"
     ],
-    "change": "Only prisena-parquet-admission adds its optional direct already-locked miniz_oxide dependency edge for explicit GZIP opt-in. External package version/source/checksum tuples and all other current Hudi/JSON inputs remain exact.",
-    "qualification": "Prior Hudi/JSON test/native facts retain their original source labels. CURRENT source/fixture recheck is separate; no new row/native authority.",
+    "addedInputs": [
+      "crates/prisena-hudi/COW_SCHEMA.md",
+      "crates/prisena-hudi/src/cow_schema.rs",
+      "crates/prisena-hudi/src/cow_schema_tests.rs"
+    ],
+    "change": "Add bounded source-neutral latest-schema declaration parser and pending tests/guide. Native Hudi adds direct already-locked dependencies; Tokio moves the same workspace edge from dev to normal. No external version/source/checksum, manifest or dependency-record changes.",
+    "externalFullPackageRecordsUnchanged": 718,
+    "qualification": "Current source/fixture check only. Prior84/21 tests retain their original source; all new Rust/Layout/native gates remain pending.",
     "preservedPreviousRequalification": {
-      "previousRecordSha256": "49fb9876c6390861547edac03053a4405251f66d68bbcd9e4b00ca6ef2c4b999",
-      "previousQualifiedMain": "f13ac7d9520c2e6dd485b5b671cedd3a94fe13ed",
-      "inheritedMain": "2e3697e8e4d78b6420736991531e7c71b2be5e03",
+      "previousRecordSha256": "65dde967e0e998e75d50726ddf14a3da68ea4ebb68de0a9d49c2f95ade0f7c70",
+      "previousQualifiedMain": "4ba666f055c4be41321dc9b07d97349639033490",
       "changedInputs": [
         "Cargo.lock"
       ],
-      "reason": "Inherited Paimon native/wire local packages and edges only; external resolved source/version/checksum tuples and every Hudi/JSON runtime/test/verifier input unchanged. Fresh current tests, source/fixture and combined application gates required; prior record remains preserved at its Git commit."
+      "change": "Only prisena-parquet-admission adds its optional direct already-locked miniz_oxide dependency edge for explicit GZIP opt-in. External package version/source/checksum tuples and all other current Hudi/JSON inputs remain exact.",
+      "qualification": "Prior Hudi/JSON test/native facts retain their original source labels. CURRENT source/fixture recheck is separate; no new row/native authority.",
+      "preservedPreviousRequalification": {
+        "previousRecordSha256": "49fb9876c6390861547edac03053a4405251f66d68bbcd9e4b00ca6ef2c4b999",
+        "previousQualifiedMain": "f13ac7d9520c2e6dd485b5b671cedd3a94fe13ed",
+        "inheritedMain": "2e3697e8e4d78b6420736991531e7c71b2be5e03",
+        "changedInputs": [
+          "Cargo.lock"
+        ],
+        "reason": "Inherited Paimon native/wire local packages and edges only; external resolved source/version/checksum tuples and every Hudi/JSON runtime/test/verifier input unchanged. Fresh current tests, source/fixture and combined application gates required; prior record remains preserved at its Git commit."
+      }
     }
+  },
+  "previousIntegratedResults": {
+    "sourceRecordCommit": "b930a28c7df30e93281eca9dc3e224163001db09",
+    "sourceRecordSha256": "89a032f578144c7a917fc460562670543f034a26b0891622c492c5d90ab1fb48",
+    "scope": "Preserved prior84Hudi/21JSON facts; not execution of the new schema cases",
+    "facts": {
+      "hudiUnitTests": 84,
+      "unchangedHudiBaselineTests": 56,
+      "newSemanticTests": 20,
+      "newLayoutOwnershipTests": 8,
+      "jsonUnitTests": 21,
+      "strictSelectedClippy": true,
+      "selectedFormat": true,
+      "originalFixtureArchives": 7,
+      "newOriginalPropertiesCopies": 7,
+      "reusedOriginalCompletedPayloads": 12,
+      "copiedParquetFiles": 0
+    }
+  },
+  "currentIntegratedResults": {
+    "status": "UNCOMPILED_UNRUN: inventory/fixture verification only; new16schema cases and complete current Rust gates pending",
+    "nativeRowAuthority": false
   }
 }

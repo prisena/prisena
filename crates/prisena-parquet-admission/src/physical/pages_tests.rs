@@ -751,3 +751,76 @@ fn compact_zero_column_preserves_zero_work_and_entry_exit_checkpoints() {
     assert_eq!(actual.owned_bytes, 0);
     assert_eq!((original_control.checks, compact_control.checks), (2, 2));
 }
+
+#[test]
+fn hudi_decimal_dictionary_checks_unused_entries_before_arrow() {
+    use parquet::basic::ConvertedType;
+    let decimal = |value: i64| value.to_be_bytes()[3..].to_vec();
+    let body = [decimal(7), decimal(10_000_000_000)].concat();
+    let dict = PageHeader::new(
+        PageType::DICTIONARY_PAGE,
+        10,
+        10,
+        None,
+        None,
+        None,
+        DictionaryPageHeader::new(2, WireEncoding::PLAIN, false),
+        None,
+    );
+    let data = data_header(1, WireEncoding::RLE_DICTIONARY, 2);
+    let (source, original) = chunk(
+        Type::INT32,
+        0,
+        0,
+        &[(dict, body), (data, vec![0, 2])],
+        1,
+        Compression::UNCOMPRESSED,
+    );
+    let primitive = Arc::new(
+        SchemaType::primitive_type_builder("x", Type::FIXED_LEN_BYTE_ARRAY)
+            .with_repetition(Repetition::REQUIRED)
+            .with_length(5)
+            .with_precision(10)
+            .with_scale(5)
+            .with_converted_type(ConvertedType::DECIMAL)
+            .build()
+            .unwrap(),
+    );
+    let descriptor = Arc::new(ColumnDescriptor::new(
+        primitive,
+        0,
+        0,
+        ColumnPath::new(vec!["x".into()]),
+    ));
+    let metadata = ColumnChunkMetaData::builder(descriptor)
+        .set_num_values(1)
+        .set_compression(Compression::UNCOMPRESSED)
+        .set_data_page_offset(original.data_page_offset())
+        .set_dictionary_page_offset(original.dictionary_page_offset())
+        .set_total_compressed_size(original.compressed_size())
+        .set_total_uncompressed_size(original.uncompressed_size())
+        .build()
+        .unwrap();
+    // Data references only entry0; entry1 still must satisfy DECIMAL(10,5).
+    assert!(matches!(
+        scan_column_with_options(
+            &source,
+            &metadata,
+            false,
+            &PhysicalLimits::default(),
+            super::super::PhysicalOptions::hudi_v6_cow(),
+            &mut Control::default()
+        ),
+        Err(PhysicalError::Invalid("decimal-precision"))
+    ));
+    assert!(matches!(
+        scan_column(
+            &source,
+            &metadata,
+            false,
+            &PhysicalLimits::default(),
+            &mut Control::default()
+        ),
+        Err(PhysicalError::Unsupported("physical-scalar"))
+    ));
+}

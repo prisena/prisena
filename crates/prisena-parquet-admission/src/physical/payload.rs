@@ -210,8 +210,11 @@ pub(super) fn plain<C: PhysicalControl>(
     control.checkpoint().map_err(PhysicalError::Interrupted)?;
     let width = match kind {
         Type::BOOLEAN => Some(0),
-        Type::INT32 => Some(4),
-        Type::INT64 => Some(8),
+        Type::INT32 | Type::FLOAT => Some(4),
+        Type::INT64 | Type::DOUBLE => Some(8),
+        // Only the explicit Hudi profile admits this physical kind, with an
+        // exact fixed5 DECIMAL(10,5) schema before this private payload walk.
+        Type::FIXED_LEN_BYTE_ARRAY => Some(5),
         Type::BYTE_ARRAY => None,
         _ => return Err(PhysicalError::Unsupported("physical-scalar")),
     };
@@ -224,7 +227,19 @@ pub(super) fn plain<C: PhysicalControl>(
         if bytes.len() != expected {
             return Err(invalid("plain-value-extent"));
         }
-        work.bytes(bytes, control)?;
+        if kind == Type::FIXED_LEN_BYTE_ARRAY {
+            for value in bytes.chunks_exact(5) {
+                work.step(5, control)?;
+                let mut signed = [if value[0] & 0x80 == 0 { 0 } else { 255 }; 8];
+                signed[3..].copy_from_slice(value);
+                let value = i64::from_be_bytes(signed);
+                if !(-9_999_999_999..=9_999_999_999).contains(&value) {
+                    return Err(invalid("decimal-precision"));
+                }
+            }
+        } else {
+            work.bytes(bytes, control)?;
+        }
         return Ok(0);
     }
     let mut at = 0usize;
