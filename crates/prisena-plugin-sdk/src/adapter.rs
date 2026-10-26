@@ -37,9 +37,10 @@ pub struct QueryTableRequest<'q> {
     pub source: Option<AdapterSourceAuthority>,
     pub credential: Option<AdapterCredential>,
     pub context: JobExecutionContext,
-    /// The one actual Query task, whose pool and frozen options already exist.
-    /// Borrow only: providers/readers must not retain this context or RuntimeEnv.
-    pub task_context: &'q datafusion::execution::TaskContext,
+    /// Borrow the actual retained executing Arc, whose pool/options exist.
+    /// Binding may derive its Weak allocation identity; providers/readers must
+    /// not retain a strong Task/RuntimeEnv back-reference or create another Task.
+    pub task_context: &'q Arc<datafusion::execution::TaskContext>,
     /// The Query's owned runtime, lent to synchronous binding on its blocking
     /// caller. Async metadata work must use this runtime, never a replacement.
     pub query_runtime: &'q tokio::runtime::Runtime,
@@ -47,8 +48,25 @@ pub struct QueryTableRequest<'q> {
 
 pub type GuardFuture<'a> = Pin<Box<dyn Future<Output = Result<(), AdapterFailure>> + Send + 'a>>;
 
+/// A separately prepaid result owner for immutable schema/value payloads.
+/// Native implementations retain only original P/W owners and covering debits;
+/// cloning grants no new capacity. This is not source, Job/Task/provider/plan/
+/// runtime ownership or an admission capability. The owner, its containers and
+/// all overlapping leases require prior payment; this interface supplies none.
+/// Return an existing paid Arc, without allocating at settlement or encoding.
+pub trait QueryResultOwner: Send + Sync {}
+
 /// The plugin's hold on the source reads of one Query.
 pub trait QueryTableGuard: Send + Sync {
+    /// Optional already-paid payload owner needed until actual Arrow result
+    /// consumption/encoding ends, including zero columns and zero rows. This
+    /// getter only clones an existing Arc and must not retain the active guard,
+    /// source/activity, Task, provider, plan or runtime. Ordinary guards return
+    /// None and keep their existing retirement order.
+    fn result_owner(&self) -> Option<Arc<dyn QueryResultOwner>> {
+        None
+    }
+
     /// Stop registration/new reads on every outcome, including planning failure
     /// and unwind. Idempotent and nonblocking; shutdown still joins actual work.
     /// This must not claim or mint a successful final-verification token.

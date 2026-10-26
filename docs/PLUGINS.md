@@ -789,6 +789,22 @@ existing blocking adapter caller, outside a running Query async future. Native
 preparation uses these resources; the same Session registers tables/plans SQL
 and the exact retained TaskContext Arc drains the plan. Providers retain only
 admitted values/Weak identity, not strong context/runtime back-references.
+The request borrows `&Arc<TaskContext>` from that same retained Arc, so binding
+can derive a Weak allocation identity without cloning or constructing a Task.
+Resource-only consumers still borrow its Task through Deref; this adds no Job,
+Session or source authority.
+
+`QueryTableGuard::result_owner` optionally clones an existing prepaid
+`Arc<dyn QueryResultOwner>` for immutable schema/value payloads. It retains
+original P/W owners and covering leases through actual Arrow result encoding,
+including zero rows or zero columns. The owner and all lease containers must
+be paid before construction; cloning grants no allowance and the getter must
+allocate nothing. It retains no active guard/source/activity, Job/Task, provider,
+plan or runtime. Ordinary guards return None; wrappers forward the getter.
+Worker-private result storage drops Arrow inputs before this separate payment
+on success, encoding failure and unwind, after source/runtime retirement and
+before terminal account-zero. This mechanism grants no format budget, allocator
+qualification, Preview resource policy or native table rows.
 
 `QueryTableGuard::request_stop` synchronously closes new work/wakes checkpoints
 on every outcome; it is idempotent, nonblocking and normally allocation-free.

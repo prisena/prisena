@@ -650,7 +650,19 @@ same context, with the exact TaskContext Arc. An all-outcome synchronous source
 stop precedes runtime cleanup; table Drop is a fallback, and a pre-return native
 binding attempt owns its own stop obligation. Stop/final validation/runtime join
 and last paid value/error release remain distinct fences. No new runtime, pool,
-Query weight or source/RSS account is created.
+Query weight or source/RSS account is created. The borrowed Query task is
+`&Arc<TaskContext>`, allowing a Weak identity for the exact executing allocation;
+this changes neither resource funding nor native Session/source validation.
+
+A guard may expose a separately prepaid `QueryResultOwner` Arc for immutable
+schema/value payloads and their original P/W debits. It contains no active
+source/guard, Job/Task, provider/plan or runtime. Worker-private Results storage
+retains that same payment after source/runtime retirement until the consuming
+Arrow encoder drops every schema/batch input, including empty payloads; payload
+fields drop before payment on early return and unwind. The optional getter only
+clones an existing paid Arc. Native callers still prepay owner/container/alias
+storage and prove full P/W and final fences; this mechanism admits no table rows
+or production budget and leaves ordinary None guards unchanged.
 
 SDK synchronous scans share one producer/account/drain module. The direct
 `blocking_batch_source` variant admits working bytes in the supplied actual

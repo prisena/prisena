@@ -337,12 +337,19 @@ pub(crate) fn execute_query_job(
     let SettledQuery {
         verdict,
         execution,
+        result_owner,
         segment_phases,
         plan_warnings,
         capture,
         observed_engine_options,
         tables,
     } = settled;
+    // Stack-only ownership: every Arrow payload drops before its result token
+    // on error/cancel/unwind. No active provider, plan or runtime is retained.
+    let mut result_rows = ResultRows {
+        execution,
+        _result_owner: result_owner,
+    };
     let evidence = |keep: &dyn Fn() -> bool| {
         write_run_evidence(
             &writer,
@@ -382,7 +389,9 @@ pub(crate) fn execute_query_job(
     // The Results come first: what follows them only ever reports what
     // became of the Run's evidence.
     let output = DataFusionQueryOutput {
-        execution: execution
+        execution: result_rows
+            .execution
+            .take()
             .ok_or_else(|| AdapterFailure::new("queryExecutionFailed", "datafusion"))?,
         observed_engine_options,
         tables,
@@ -406,6 +415,9 @@ pub(crate) fn execute_query_job(
     if let Some(scope) = encoding_scope {
         scope.finish(frame.is_err());
     }
+    // encode_query_frame consumes/drops all Arrow schema/batch aliases on both
+    // success and failure before this separately prepaid token is released.
+    drop(result_rows);
     let frame = frame?;
     // A succeeded Run keeps its runtime metrics only at its capture claim,
     // which the reader's cancel races (ADR-0180 decision 11).
@@ -1049,6 +1061,9 @@ fn settle_query_attempt(
         ..
     } = planned;
     let spill = captured.spill;
+    // Only a separately paid immutable result token crosses source retirement.
+    // Getter is allocation-free; never clone the whole active QueryTableGuard.
+    let result_owner = table.guard.result_owner();
     let output = run.into_output(captured.artifact, spill);
     drop(prepared);
     drop(table);
@@ -1083,15 +1098,28 @@ fn settle_query_attempt(
         );
     }
     drop(diagnostics);
-    SettledQuery::new(verdict, output, capture, observed_engine_options, tables)
+    SettledQuery::new(verdict, output, capture, observed_engine_options, tables).map(
+        |mut settled| {
+            settled.result_owner = result_owner;
+            settled
+        },
+    )
 }
 
+/// Stack-only output retention; Arrow payload drops before its separate
+/// prepaid result token on every early return and unwind.
+struct ResultRows {
+    execution: Option<ExecutionRunOutput>,
+    // Declaration order is part of the payload-before-payment contract.
+    _result_owner: Option<Arc<dyn prisena_plugin_sdk::adapter::QueryResultOwner>>,
+}
 /// One settled attempt: how it ended, the Results of a succeeded one, the
 /// four plan phases its Run Evidence segment keeps while their bounds hold
 /// them, and its terminal capture.
 struct SettledQuery {
     verdict: DrainVerdict,
     execution: Option<ExecutionRunOutput>,
+    result_owner: Option<Arc<dyn prisena_plugin_sdk::adapter::QueryResultOwner>>,
     segment_phases: Vec<RunPlanArtifactV1>,
     /// The plan evidence's own warnings, which the segment's head restates.
     plan_warnings: Vec<String>,
@@ -1128,6 +1156,7 @@ impl SettledQuery {
         Ok(Self {
             verdict,
             execution,
+            result_owner: None,
             segment_phases,
             plan_warnings,
             capture,
@@ -1139,6 +1168,12 @@ impl SettledQuery {
     /// The Results of a succeeded attempt, or how it ended.
     #[cfg(test)]
     fn into_output(self) -> Result<DataFusionQueryOutput, AdapterFailure> {
+        // This convenience helper is only for unpaid engine fixtures. Paid
+        // Results must use ResultRows through the consuming encoder instead.
+        assert!(
+            self.result_owner.is_none(),
+            "paid Results must remain in ResultRows until encoded"
+        );
         match self.verdict {
             DrainVerdict::Succeeded => Ok(DataFusionQueryOutput {
                 execution: self
@@ -2971,5 +3006,674 @@ mod tests {
         );
         assert_eq!(TestControl::of("select 1 /* prisena-test:hold */"), None);
         assert_eq!(TestControl::of("select count(*) from data"), None);
+    }
+    // These are execution-transport ownership tests over trusted engine
+    // fixtures. They prove neither native source admission nor format quotes.
+    struct EncodingOwner {
+        schema: datafusion::arrow::datatypes::SchemaRef,
+        dropped: Arc<std::sync::atomic::AtomicBool>,
+        working: std::sync::OnceLock<prisena_plugin_sdk::query_funding::QueryWorkingOwner>,
+        _payment: prisena_plugin_sdk::query_funding::PlanningLease,
+    }
+    impl prisena_plugin_sdk::adapter::QueryResultOwner for EncodingOwner {}
+    impl Drop for EncodingOwner {
+        fn drop(&mut self) {
+            // Record the order without panicking in Drop during the explicit
+            // unwind case; the caller asserts the witness after catch_unwind.
+            self.dropped.store(
+                Arc::strong_count(&self.schema) == 1,
+                std::sync::atomic::Ordering::SeqCst,
+            );
+        }
+    }
+    fn encoding_owner_rows(
+        mut execution: ExecutionRunOutput,
+        zero_columns: bool,
+    ) -> (
+        ResultRows,
+        prisena_plugin_sdk::query_funding::QueryPlanningOwner,
+        usize,
+        Arc<std::sync::atomic::AtomicBool>,
+    ) {
+        if zero_columns {
+            // Real Arrow/retainer empty-schema shape, not a fabricated native
+            // SQL/plan result. This branch tests transport Drop order only.
+            let retainer = prisena_query::RowRetainer::new(
+                Arc::new(datafusion::arrow::datatypes::Schema::empty()),
+                prisena_query::TabularRetention {
+                    rows: 1,
+                    cell_characters: 1,
+                    bytes: 4096,
+                },
+            )
+            .unwrap();
+            execution.retained = retainer.finish();
+        }
+        let task = TaskContext::default();
+        let layout = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
+            .extend(std::alloc::Layout::new::<EncodingOwner>())
+            .unwrap()
+            .0
+            .pad_to_align();
+        let fee = layout.size();
+        let planning = prisena_plugin_sdk::query_funding::QueryPlanningOwner::admit(
+            &task,
+            prisena_plugin_sdk::query_funding::QueryPlanningOwner::control_bytes().unwrap() + fee,
+        )
+        .unwrap();
+        let dropped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let payment = planning.reserve(fee).unwrap();
+        let owner = Arc::new(EncodingOwner {
+            schema: execution.retained.schema.clone(),
+            dropped: dropped.clone(),
+            working: std::sync::OnceLock::new(),
+            _payment: payment,
+        });
+        (
+            ResultRows {
+                execution: Some(execution),
+                _result_owner: Some(owner),
+            },
+            planning,
+            fee,
+            dropped,
+        )
+    }
+    #[test]
+    fn result_owner_real_empty_rows_and_buffer_free_shape_release_after_payload_on_drop_and_unwind()
+    {
+        for zero_columns in [false, true] {
+            for unwind in [false, true] {
+                let execution = settled_run("select id from data where false")
+                    .into_output()
+                    .unwrap()
+                    .execution;
+                assert_eq!(execution.retained.rows, 0);
+                let (rows, planning, fee, dropped) = encoding_owner_rows(execution, zero_columns);
+                assert!(!dropped.load(std::sync::atomic::Ordering::SeqCst));
+                assert!(
+                    planning.reserve(fee).is_err(),
+                    "same original debit remains live"
+                );
+                if unwind {
+                    let outcome =
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+                            let _rows = rows;
+                            panic!("deliberate transport unwind");
+                        }));
+                    assert!(outcome.is_err());
+                } else {
+                    drop(rows);
+                }
+                assert!(dropped.load(std::sync::atomic::Ordering::SeqCst));
+                assert!(planning.reserve(fee).is_ok());
+            }
+        }
+    }
+    #[test]
+    fn result_owner_survives_real_encoding_success_and_failure_until_all_arrow_inputs_are_consumed()
+    {
+        for payload_limit in [1, 1_048_576] {
+            let execution = settled_run("select id from data where false")
+                .into_output()
+                .unwrap()
+                .execution;
+            let (mut rows, planning, fee, dropped) = encoding_owner_rows(execution, false);
+            let output = DataFusionQueryOutput {
+                execution: rows.execution.take().unwrap(),
+                observed_engine_options: Vec::new(),
+                tables: Vec::new(),
+            };
+            let framed = encode_query_frame(
+                output,
+                QueryFrameFacts {
+                    run_id: "result-owner",
+                    sql: "select id from data where false",
+                    target_revision: "revision-1",
+                    row_limit: 8,
+                    cell_character_limit: 32,
+                    payload_limit_bytes: payload_limit,
+                },
+            );
+            assert_eq!(framed.is_ok(), payload_limit > 1);
+            assert!(!dropped.load(std::sync::atomic::Ordering::SeqCst));
+            assert!(planning.reserve(fee).is_err());
+            drop(rows);
+            assert!(dropped.load(std::sync::atomic::Ordering::SeqCst));
+            assert!(planning.reserve(fee).is_ok());
+        }
+    }
+    struct EncodingProbeGuard {
+        owner: Arc<EncodingOwner>,
+        calls: Arc<std::sync::atomic::AtomicUsize>,
+        dropped: Arc<std::sync::atomic::AtomicBool>,
+        drain: Option<prisena_plugin_sdk::blocking_source::SourceDrain>,
+    }
+    impl Drop for EncodingProbeGuard {
+        fn drop(&mut self) {
+            self.dropped
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+    impl prisena_plugin_sdk::adapter::QueryTableGuard for EncodingProbeGuard {
+        fn result_owner(&self) -> Option<Arc<dyn prisena_plugin_sdk::adapter::QueryResultOwner>> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Some(self.owner.clone())
+        }
+        fn request_stop(&self) {
+            if let Some(drain) = &self.drain {
+                let _ = drain.request_close();
+            }
+        }
+        fn validate_after_execution(&self) -> prisena_plugin_sdk::adapter::GuardFuture<'_> {
+            Box::pin(async {
+                if let Some(drain) = &self.drain {
+                    drain
+                        .close_and_wait()
+                        .await
+                        .map_err(|_| AdapterFailure::new("queryDrainFailed", "test-source"))?;
+                }
+                Ok(())
+            })
+        }
+        fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
+            AdapterFailure::new(code, subject)
+        }
+    }
+    #[test]
+    fn production_settle_transfers_only_prepaid_result_token_after_active_guard_task_and_runtime_retire()
+     {
+        use prisena_plugin_sdk::adapter::QueryTableGuard;
+        for (case, runtime_metrics) in ["empty", "count-zero-columns", "execution-error"]
+            .into_iter()
+            .flat_map(|case| {
+                [RuntimeMetricsCapture::Collect, RuntimeMetricsCapture::Off]
+                    .map(|metrics| (case, metrics))
+            })
+        {
+            let engine = DataFusionSettings::decode(&settings(), &[PUSHDOWN]).unwrap();
+            let runtime = query_runtime(engine.executor_threads).unwrap();
+            let prepared = runtime
+                .block_on(async { prepare_query_context(&engine, None) })
+                .unwrap();
+            let task = Arc::downgrade(&prepared.task_context);
+            let environment = Arc::downgrade(&prepared.task_context.runtime_env());
+            let provider: Arc<dyn TableProvider> = if case == "count-zero-columns" {
+                // Trusted memory table with REAL Arrow zero-column row count.
+                // This proves the generic consumer path, not native admission.
+                let schema = Arc::new(Schema::empty());
+                let batch = RecordBatch::try_new_with_options(
+                    schema.clone(),
+                    Vec::new(),
+                    &datafusion::arrow::record_batch::RecordBatchOptions::new()
+                        .with_row_count(Some(3)),
+                )
+                .unwrap();
+                Arc::new(MemTable::try_new(schema, vec![vec![batch]]).unwrap())
+            } else {
+                numbers(3)
+            };
+            let fee = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
+                .extend(std::alloc::Layout::new::<EncodingOwner>())
+                .unwrap()
+                .0
+                .pad_to_align()
+                .size();
+            let planning = prisena_plugin_sdk::query_funding::QueryPlanningOwner::admit(
+                &prepared.task_context,
+                prisena_plugin_sdk::query_funding::QueryPlanningOwner::control_bytes().unwrap()
+                    + fee,
+            )
+            .unwrap();
+            let payment = planning.reserve(fee).unwrap();
+            let consumed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let active_dropped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let owner = Arc::new(EncodingOwner {
+                schema: provider.schema(),
+                dropped: consumed.clone(),
+                working: std::sync::OnceLock::new(),
+                _payment: payment,
+            });
+            let weak_owner = Arc::downgrade(&owner);
+            let guard = Arc::new(EncodingProbeGuard {
+                owner,
+                calls: calls.clone(),
+                dropped: active_dropped.clone(),
+                drain: None,
+            });
+            let table = QueryTable {
+                provider,
+                metadata: Vec::new(),
+                source_revision: "revision-1".into(),
+                revision_id: "revision-1".into(),
+                binding_profile_id: "target.test.v1",
+                guard,
+            };
+            let sql = match case {
+                "empty" => "select id from data where false",
+                "count-zero-columns" => "select count(*) as n from data",
+                _ => "select cast(label as bigint) from data",
+            };
+            let (planned, verdict) = runtime
+                .block_on(execute_table_query_with_lifecycle(
+                    prepared,
+                    &table,
+                    sql,
+                    "result-owner-production",
+                    engine,
+                    ExecutionRetentionLimits::managed_defaults(8),
+                    QueryExecutionResources {
+                        runtime_metrics,
+                        ..Default::default()
+                    },
+                    None,
+                ))
+                .unwrap();
+            let succeeded = matches!(verdict, DrainVerdict::Succeeded);
+            assert_eq!(succeeded, case != "execution-error");
+            let settled = settle_query_attempt(
+                planned,
+                verdict,
+                BoundQueryTable(table),
+                runtime,
+                &CaptureSettings {
+                    budget_bytes: DEFAULT_RUN_METRICS_BYTES,
+                    cancel_drain: Duration::from_secs(30),
+                    cancellation: None,
+                },
+            )
+            .unwrap();
+            assert_eq!(
+                calls.load(std::sync::atomic::Ordering::SeqCst),
+                1,
+                "production getter must transfer the exact existing owner"
+            );
+            assert!(
+                active_dropped.load(std::sync::atomic::Ordering::SeqCst),
+                "active guard is not retained as result owner"
+            );
+            assert!(task.upgrade().is_none(), "actual original Task has retired");
+            assert!(
+                environment.upgrade().is_none(),
+                "actual original engine runtime resources have retired"
+            );
+            assert!(weak_owner.upgrade().is_some());
+            assert!(planning.reserve(fee).is_err());
+            let SettledQuery {
+                execution,
+                result_owner,
+                observed_engine_options,
+                tables,
+                ..
+            } = settled;
+            let mut rows = ResultRows {
+                execution,
+                _result_owner: result_owner,
+            };
+            if succeeded {
+                let execution = rows.execution.take().unwrap();
+                if case == "empty" {
+                    assert_eq!(execution.retained.rows, 0);
+                } else {
+                    assert_eq!(execution.retained.rows, 1);
+                }
+                let encoded = encode_query_frame(
+                    DataFusionQueryOutput {
+                        execution,
+                        observed_engine_options,
+                        tables,
+                    },
+                    QueryFrameFacts {
+                        run_id: "result-owner-production",
+                        sql,
+                        target_revision: "revision-1",
+                        row_limit: 8,
+                        cell_character_limit: 32,
+                        payload_limit_bytes: 1_048_576,
+                    },
+                );
+                assert!(encoded.is_ok());
+            } else {
+                assert!(rows.execution.is_none());
+            }
+            assert!(weak_owner.upgrade().is_some());
+            drop(rows);
+            assert!(weak_owner.upgrade().is_none());
+            assert!(
+                consumed.load(std::sync::atomic::Ordering::SeqCst),
+                "all input schema aliases die before original P refund"
+            );
+            assert!(planning.reserve(fee).is_ok());
+        }
+        assert!(
+            prisena_plugin_sdk::adapter::UnguardedTable
+                .result_owner()
+                .is_none(),
+            "ordinary guards preserve their old retirement route"
+        );
+    }
+
+    #[test]
+    fn unpaid_output_test_helper_rejects_an_existing_result_owner() {
+        let mut settled = settled_run("select id from data where false");
+        let (rows, planning, fee, dropped) =
+            encoding_owner_rows(settled.execution.take().unwrap(), false);
+        settled.execution = rows.execution;
+        settled.result_owner = rows._result_owner;
+        let refused =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| settled.into_output()));
+        assert!(
+            refused.is_err(),
+            "paid Results may not escape as naked Arrow"
+        );
+        assert!(dropped.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(planning.reserve(fee).is_ok());
+    }
+
+    // This trusted producer composes the real SDK W handoff, retained Results
+    // and consuming encoder. Its finite fixture quotes do not qualify a native
+    // decoder, table source, whole constructor envelope or production ceiling.
+    struct FundedEncodingPartition {
+        schema: datafusion::arrow::datatypes::SchemaRef,
+        source: prisena_plugin_sdk::blocking_source::BlockingBatchSource,
+        expected_task: std::sync::Weak<TaskContext>,
+    }
+    impl std::fmt::Debug for FundedEncodingPartition {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("FundedEncodingPartition")
+        }
+    }
+    impl datafusion::physical_plan::streaming::PartitionStream for FundedEncodingPartition {
+        fn schema(&self) -> &datafusion::arrow::datatypes::SchemaRef {
+            &self.schema
+        }
+        fn execute(
+            &self,
+            actual: Arc<TaskContext>,
+        ) -> datafusion::physical_plan::SendableRecordBatchStream {
+            assert!(std::sync::Weak::ptr_eq(
+                &self.expected_task,
+                &Arc::downgrade(&actual)
+            ));
+            self.source.execute(actual)
+        }
+    }
+    struct EncodingValues {
+        aligned: datafusion::arrow::buffer::Buffer,
+        dropped: Arc<std::sync::atomic::AtomicBool>,
+        _payment: prisena_plugin_sdk::query_funding::WorkingLease,
+    }
+    impl AsRef<[u8]> for EncodingValues {
+        fn as_ref(&self) -> &[u8] {
+            self.aligned.as_slice()
+        }
+    }
+    impl Drop for EncodingValues {
+        fn drop(&mut self) {
+            self.dropped
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+    fn encoding_arc_bytes<T>() -> usize {
+        std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
+            .extend(std::alloc::Layout::new::<T>())
+            .unwrap()
+            .0
+            .pad_to_align()
+            .size()
+    }
+
+    #[test]
+    fn funded_nonempty_buffers_keep_original_p_w_through_settle_encoding_and_last_slice() {
+        use datafusion::arrow::array::{ArrayRef, Int64Array};
+        use datafusion::arrow::buffer::{Buffer, ScalarBuffer};
+        use datafusion::catalog::streaming::StreamingTable;
+        use datafusion::execution::memory_pool::MemoryPool;
+        use prisena_plugin_sdk::blocking_source::funded_blocking_batch_source;
+        use prisena_plugin_sdk::query_funding::QueryPlanningOwner;
+        use prisena_plugin_sdk::table_source_test_support::Bytes;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+        const P: usize = 4 * 1024 * 1024;
+        const W: usize = 8 * 1024 * 1024;
+        for (runtime_metrics, payload_limit) in
+            [RuntimeMetricsCapture::Collect, RuntimeMetricsCapture::Off]
+                .into_iter()
+                .flat_map(|metrics| [1, 1_048_576].map(|limit| (metrics, limit)))
+        {
+            let ledger = Arc::new(prisena_format_worker_runtime::QueryMemoryLedger::default());
+            ledger.activate(Some(16 * 1024 * 1024)).unwrap();
+            let memory = ledger.open("funded-encoding").unwrap();
+            let engine = DataFusionSettings::decode(&settings(), &[PUSHDOWN]).unwrap();
+            let runtime = query_runtime(engine.executor_threads).unwrap();
+            let prepared = runtime
+                .block_on(async { prepare_query_context(&engine, Some(memory.clone())) })
+                .unwrap();
+            let task = Arc::downgrade(&prepared.task_context);
+            let environment = Arc::downgrade(&prepared.task_context.runtime_env());
+            let pool = Arc::clone(prepared.task_context.memory_pool());
+            let planning = QueryPlanningOwner::admit(&prepared.task_context, P).unwrap();
+            let fee = encoding_arc_bytes::<EncodingOwner>();
+            // Existing caller-owned schema fixture; this case measures lifetime,
+            // not a schema constructor/allocator upper bound.
+            let schema = Arc::new(Schema::new(vec![Field::new(
+                "value",
+                DataType::Int64,
+                false,
+            )]));
+            let consumed = Arc::new(AtomicBool::new(false));
+            let owner = Arc::new(EncodingOwner {
+                schema: schema.clone(),
+                dropped: consumed.clone(),
+                working: std::sync::OnceLock::new(),
+                _payment: planning.reserve(fee).unwrap(),
+            });
+            let weak_owner = Arc::downgrade(&owner);
+            let values_dropped = Arc::new(AtomicBool::new(false));
+            let factory_owner = weak_owner.clone();
+            let factory_dropped = values_dropped.clone();
+            let fields = schema.clone();
+            let source = funded_blocking_batch_source(
+                schema.clone(),
+                W,
+                planning.clone(),
+                move |_, checkpoint, working| {
+                    checkpoint()?;
+                    factory_owner
+                        .upgrade()
+                        .unwrap()
+                        .working
+                        .set(working.clone())
+                        .unwrap();
+                    // Cover aligned values, custom Bytes/Arrow controls, array
+                    // and slice wrappers, the column slot and one iterator.
+                    // Arrow's internal Bytes Layout allowance matches the
+                    // independent SDK buffer-lifetime probe, not a native quote.
+                    let arrow_bytes = encoding_arc_bytes::<(
+                        [usize; 6],
+                        std::sync::Mutex<Option<Arc<dyn MemoryPool>>>,
+                    )>();
+                    let owned_bytes = std::alloc::Layout::new::<AtomicUsize>()
+                        .extend(std::alloc::Layout::new::<EncodingValues>())
+                        .unwrap()
+                        .0
+                        .pad_to_align()
+                        .size();
+                    let bytes = 2 * std::mem::size_of::<i64>()
+                        + 2 * arrow_bytes
+                        + owned_bytes
+                        + encoding_arc_bytes::<Bytes>()
+                        + 2 * encoding_arc_bytes::<Int64Array>()
+                        + std::mem::size_of::<ArrayRef>()
+                        + std::mem::size_of::<
+                            std::iter::Once<datafusion::error::Result<RecordBatch>>,
+                        >();
+                    let payment = working.reserve(bytes).unwrap();
+                    let aligned = Buffer::from_vec(vec![11_i64, 22_i64]);
+                    let address = aligned.as_ptr();
+                    let buffer = Buffer::from(Bytes::from_owner(EncodingValues {
+                        aligned,
+                        dropped: factory_dropped.clone(),
+                        _payment: payment,
+                    }));
+                    assert_eq!(
+                        buffer.as_ptr(),
+                        address,
+                        "handoff keeps the original values"
+                    );
+                    let column: ArrayRef =
+                        Arc::new(Int64Array::new(ScalarBuffer::new(buffer, 0, 2), None));
+                    let batch = RecordBatch::try_new(fields.clone(), vec![column])?;
+                    Ok(Box::new(std::iter::once(Ok(batch))))
+                },
+            )
+            .unwrap();
+            let drain = source.drain.clone();
+            let partition = Arc::new(FundedEncodingPartition {
+                schema,
+                source,
+                expected_task: task.clone(),
+            });
+            let provider = Arc::new(
+                StreamingTable::try_new(partition.schema.clone(), vec![partition]).unwrap(),
+            );
+            let active_dropped = Arc::new(AtomicBool::new(false));
+            let calls = Arc::new(AtomicUsize::new(0));
+            let table = QueryTable {
+                provider,
+                metadata: Vec::new(),
+                source_revision: "funded-revision".into(),
+                revision_id: "funded-revision".into(),
+                binding_profile_id: "target.test.funded.v1",
+                guard: Arc::new(EncodingProbeGuard {
+                    owner,
+                    calls: calls.clone(),
+                    dropped: active_dropped.clone(),
+                    drain: Some(drain),
+                }),
+            };
+            let (planned, verdict) = runtime
+                .block_on(execute_table_query_with_lifecycle(
+                    prepared,
+                    &table,
+                    "select value from data",
+                    "funded-encoding",
+                    engine,
+                    ExecutionRetentionLimits::managed_defaults(8),
+                    QueryExecutionResources {
+                        runtime_metrics,
+                        ..Default::default()
+                    },
+                    None,
+                ))
+                .unwrap();
+            assert!(matches!(verdict, DrainVerdict::Succeeded));
+            let settled = settle_query_attempt(
+                planned,
+                verdict,
+                BoundQueryTable(table),
+                runtime,
+                &CaptureSettings {
+                    budget_bytes: DEFAULT_RUN_METRICS_BYTES,
+                    cancel_drain: Duration::from_secs(30),
+                    cancellation: None,
+                },
+            )
+            .unwrap();
+            assert!(active_dropped.load(Ordering::SeqCst));
+            assert!(task.upgrade().is_none());
+            assert!(environment.upgrade().is_none());
+            assert_eq!(calls.load(Ordering::SeqCst), 1);
+            assert_eq!(pool.reserved(), P + W);
+            assert_eq!(ledger.usage().registrations, 2);
+            // Source declarations have retired. Occupy the rest of this same
+            // original P subdivision so the owner's exact fee cannot be paid
+            // a second time while live. This is no additional pool charge.
+            let ballast = planning
+                .reserve(P - QueryPlanningOwner::control_bytes().unwrap() - fee)
+                .unwrap();
+            assert!(planning.reserve(1).is_err());
+            assert!(!values_dropped.load(Ordering::SeqCst));
+            let SettledQuery {
+                execution,
+                result_owner,
+                observed_engine_options,
+                tables,
+                ..
+            } = settled;
+            let mut rows = ResultRows {
+                execution,
+                _result_owner: result_owner,
+            };
+            let execution = rows.execution.take().unwrap();
+            assert_eq!(execution.total_rows, 2);
+            let original = execution.retained.batches[0]
+                .column(0)
+                .as_any()
+                .downcast_ref::<Int64Array>()
+                .unwrap();
+            assert_eq!(original.values().as_ref(), &[11, 22]);
+            let alias = execution.retained.batches[0].column(0).slice(1, 1);
+            let frame = encode_query_frame(
+                DataFusionQueryOutput {
+                    execution,
+                    observed_engine_options,
+                    tables,
+                },
+                QueryFrameFacts {
+                    run_id: "funded-encoding",
+                    sql: "select value from data",
+                    target_revision: "funded-revision",
+                    row_limit: 8,
+                    cell_character_limit: 32,
+                    payload_limit_bytes: payload_limit,
+                },
+            );
+            if payload_limit == 1 {
+                assert_eq!(frame.err().unwrap().code, "resultTooLarge");
+            } else {
+                let frame = frame.unwrap();
+                let (_, _, decoded) = prisena_plugin_sdk::tabular_frame::decode_frame(&frame.bytes);
+                let values = decoded[0]
+                    .column(0)
+                    .as_any()
+                    .downcast_ref::<Int64Array>()
+                    .unwrap();
+                assert_eq!(values.values().as_ref(), &[11, 22]);
+            }
+            assert!(!consumed.load(Ordering::SeqCst));
+            assert!(planning.reserve(fee).is_err());
+            assert_eq!(pool.reserved(), P + W);
+            drop(rows);
+            assert!(consumed.load(Ordering::SeqCst));
+            assert!(weak_owner.upgrade().is_none());
+            assert!(planning.reserve(fee).is_ok());
+            // The escaped Arrow slice has no schema/guard/Task owner, but keeps
+            // its own original W lease and therefore the same P alive.
+            assert_eq!(
+                alias
+                    .as_any()
+                    .downcast_ref::<Int64Array>()
+                    .unwrap()
+                    .values()
+                    .as_ref(),
+                &[22]
+            );
+            assert!(!values_dropped.load(Ordering::SeqCst));
+            assert_eq!(pool.reserved(), P + W);
+            drop(alias);
+            assert!(values_dropped.load(Ordering::SeqCst));
+            assert_eq!(pool.reserved(), P);
+            assert_eq!(ledger.usage().registrations, 1);
+            drop(ballast);
+            drop(planning);
+            assert_eq!(pool.reserved(), 0);
+            assert_eq!(ledger.usage().registrations, 0);
+            memory.verify_zero().unwrap();
+            memory.close().unwrap();
+            assert_eq!(ledger.usage().accounts, 0);
+            assert!(!ledger.usage().fault);
+        }
     }
 }

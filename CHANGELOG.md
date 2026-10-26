@@ -5,6 +5,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Preserve optional prepaid Query result owners through Arrow consumption,
+  including empty payloads, and lend the actual TaskContext Arc for Weak
+  execution identity. Original P/W charges remain separate from source drain
+  and runtime retirement. Paimon Preview/SQL and full native P/W qualification
+  remain gated; this lifecycle slice grants no row capability.
+
 - Add the intermediate local `paimon` metadata plugin through the generic
   declaration, development selection, generated wire requests and retained
   Inspection Document. Snapshot/schema and complete bounded manifest metadata

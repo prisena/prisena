@@ -101,14 +101,14 @@ struct Binding {
     runtime: Weak<RuntimeEnv>,
     pool: Weak<dyn MemoryPool>,
     options: Weak<ConfigOptions>,
-    task_address: usize,
+    task: Weak<TaskContext>,
     planning: QueryPlanningOwner,
     stopped: AtomicBool,
     probe: Arc<Probe>,
     _paid: PlanningLease,
 }
 impl Binding {
-    fn check(&self, actual: &TaskContext, executing: bool) -> EngineResult<()> {
+    fn check(&self, actual: &Arc<TaskContext>, executing: bool) -> EngineResult<()> {
         self.planning
             .validate_resource_context(actual)
             .map_err(|_| DataFusionError::Execution("foreign Query resources".into()))?;
@@ -127,7 +127,7 @@ impl Binding {
             &Arc::downgrade(actual.session_config().options()),
         ));
         if executing {
-            assert_eq!(actual as *const TaskContext as usize, self.task_address);
+            assert!(Weak::ptr_eq(&self.task, &Arc::downgrade(actual)));
         }
         Ok(())
     }
@@ -229,7 +229,7 @@ impl DefaultFormatAdapter for PreparationAdapter {
             runtime: Arc::downgrade(&request.task_context.runtime_env()),
             pool: Arc::downgrade(request.task_context.memory_pool()),
             options: Arc::downgrade(request.task_context.session_config().options()),
-            task_address: request.task_context as *const TaskContext as usize,
+            task: Arc::downgrade(request.task_context),
             planning,
             stopped: AtomicBool::new(false),
             probe: Arc::clone(&self.probe),
@@ -415,6 +415,9 @@ struct PreparationGuard {
     _paid: PlanningLease,
 }
 impl QueryTableGuard for PreparationGuard {
+    fn result_owner(&self) -> Option<Arc<dyn prisena_plugin_sdk::adapter::QueryResultOwner>> {
+        self.inner.result_owner()
+    }
     fn request_stop(&self) {
         self.binding.stop();
         self.inner.request_stop();
