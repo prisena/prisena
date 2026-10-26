@@ -234,26 +234,24 @@ impl AdapterSourceAuthority {
         {
             return Err(AdapterSourceAccessError::OutsideScope);
         }
-        let (
-            AdapterSourceScope::Local(LocalScope::TableRoot {
-                directory: original,
-                ..
-            }),
-            AdapterSourceScope::Local(LocalScope::TableRoot {
-                directory: delegated,
-                ..
-            }),
-        ) = (&self.inner.scope, &current.inner.scope)
-        else {
+        if !matches!(
+            (&self.inner.scope, &current.inner.scope),
+            (
+                AdapterSourceScope::Local(LocalScope::TableRoot { .. }),
+                AdapterSourceScope::Local(LocalScope::TableRoot { .. })
+            )
+        ) {
             return Err(AdapterSourceAccessError::OutsideScope);
-        };
+        }
         if self.explicit_metadata_relative_path() != current.explicit_metadata_relative_path() {
             return Err(AdapterSourceAccessError::OutsideScope);
         }
-        let original = original
+        let original = self
+            .local_descriptor()?
             .metadata()
             .map_err(|_| AdapterSourceAccessError::SourceChanged)?;
-        let delegated = delegated
+        let delegated = current
+            .local_descriptor()?
             .metadata()
             .map_err(|_| AdapterSourceAccessError::SourceChanged)?;
         if !original.is_dir()
@@ -1914,7 +1912,7 @@ mod tests {
             &root,
             Some(&selected),
         );
-        released.inner.released.store(true, Ordering::Release);
+        released.release();
         revoked.inner.revoked.store(true, Ordering::Release);
         let moved = temp.path().join("old-table");
         std::fs::rename(&root, &moved).unwrap();
@@ -1975,6 +1973,17 @@ mod tests {
             original.require_same_local_table_target(&original_again),
             Ok(())
         );
+        // Retiring the real resource owner closes its root FD even while an
+        // authority clone survives. Binding cannot lend that released resource.
+        let stale = original_again.clone();
+        let before_release = held_inode_count(&old_metadata);
+        original_again.release();
+        assert_eq!(held_inode_count(&old_metadata), before_release - 1);
+        assert_eq!(
+            original.require_same_local_table_target(&stale),
+            Err(AdapterSourceAccessError::Released)
+        );
+        assert_eq!(held_inode_count(&old_metadata), before_release - 1);
     }
 }
 
