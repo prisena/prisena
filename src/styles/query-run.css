@@ -117,6 +117,8 @@
 .query-run-sql-popover { width: min(520px, calc(100vw - 32px)); }
 .query-binding-popover .query-source-binding,
 .query-refusal-popover .query-error { margin: 0; }
+.query-source-binding--catalog .query-source-binding__tables > code { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.query-source-binding__pagination { grid-column: 1 / -1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 /* The Run's SQL gives up height before its caption and Use this SQL do. */
 .query-run-sql-popover { display: flex; flex-direction: column; }
 .query-run-sql-popover__caption,

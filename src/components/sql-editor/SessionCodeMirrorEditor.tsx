@@ -22,6 +22,7 @@ import {
 import {
   bracketMatching,
   HighlightStyle,
+  syntaxTree,
   syntaxHighlighting,
 } from "@codemirror/language";
 import {
@@ -51,6 +52,7 @@ import {
 } from "./sqlCompletionModel";
 import { cx } from "../../shared/classNames";
 import { forgetPriorSqlDraft, takePriorSqlDraft } from "./sqlDraftHistory";
+import { catalogDefaultQuery, quoteQueryIdentifier, QUERY_IDENTIFIER_MAX_BYTES } from "../../queryCatalog";
 
 export interface SessionCodeMirrorEditorProps {
   documentId: string;
@@ -125,7 +127,12 @@ export function sqlEditorConfigurationIdentity(
   ariaLabel: string,
   completion: SqlCompletionSchema,
 ): string {
-  return JSON.stringify([ariaLabel, completion.fields, completion.tables]);
+  const catalog = completion.catalog;
+  return JSON.stringify([ariaLabel, catalog ? [
+    "schemas", catalog.tables.map((table) => [table.relation.schema, table.relation.table,
+      table.columns.map((column) => column.segments)]),
+    catalog.defaultTable ? [catalog.defaultTable.schema, catalog.defaultTable.table] : null,
+  ] : ["data", completion.fields, completion.tables]]);
 }
 
 export function releaseCodeMirrorDocument(documentId: string) {
@@ -237,6 +244,7 @@ export function startingEditorState(
 }
 
 function sqlConfiguration(completion: SqlCompletionSchema): SQLConfig {
+  if (completion.catalog) return { dialect: PrisenaSQL, schema: {}, upperCaseKeywords: true };
   const schema: Record<string, string[]> = { [DATA_TABLE]: [...completion.fields] };
   for (const table of completion.tables) schema[table.name] = [...table.columns];
   return {
@@ -252,6 +260,7 @@ function sqlConfiguration(completion: SqlCompletionSchema): SQLConfig {
  * columns complete from the one Session table the draft reads.
  */
 export function sqlSchemaCompletionSource(completion: SqlCompletionSchema): CompletionSource {
+  if (completion.catalog) return catalogCompletionSource(completion.catalog);
   const sqlConfig = sqlConfiguration(completion);
   const tableNames = completion.tables.map((table) => table.name);
   const tableSources = new Map<string, CompletionSource>();
@@ -263,6 +272,103 @@ export function sqlSchemaCompletionSource(completion: SqlCompletionSchema): Comp
       tableSources.set(defaultTable, source);
     }
     return source(context);
+  };
+}
+
+type SqlToken = ReturnType<typeof syntaxTree>["topNode"];
+
+function priorSqlToken(node: SqlToken): SqlToken {
+  const cursor = node.cursor().moveTo(node.from, -1);
+  while (/Comment/u.test(cursor.name)) cursor.moveTo(cursor.from, -1);
+  return cursor.node;
+}
+
+function identifierStart(token: SqlToken): SqlToken | null {
+  if (token.name !== "QuotedIdentifier") return token;
+  let first = token;
+  // The SQL tokenizer represents doubled quotes as adjacent quoted tokens.
+  // Join only contiguous pieces, within the maximum escaped component span.
+  for (;;) {
+    const previous = priorSqlToken(first);
+    if (previous.name !== "QuotedIdentifier" || previous.to !== first.from) return first;
+    if (token.to - previous.from > 2 * QUERY_IDENTIFIER_MAX_BYTES + 2) return null;
+    first = previous;
+  }
+}
+
+function queryIdentifier(state: EditorState, token: SqlToken): string | null {
+  const first = identifierStart(token);
+  if (!first) return null;
+  const text = state.sliceDoc(first.from, token.to);
+  return token.name === "QuotedIdentifier"
+    ? text.slice(1, -1).replaceAll('""', '"')
+    : text.toLowerCase();
+}
+
+/** Database completion follows explicit qualified components and withholds
+ * guesses about unqualified tables, aliases and CTEs. */
+function catalogCompletionSource(catalog: NonNullable<SqlCompletionSchema["catalog"]>): CompletionSource {
+  return (context) => {
+    const token = syntaxTree(context.state).resolveInner(context.pos, -1);
+    if (/Comment|String/u.test(token.name)) return null;
+    const identifier = /^(?:Identifier|QuotedIdentifier|Keyword)$/u.test(token.name);
+    const first = identifier ? identifierStart(token) : token;
+    if (!first) return null;
+    const from = identifier ? first.from : context.pos;
+    if (!identifier && token.name !== "." && !context.explicit) return null;
+    let previous = identifier ? priorSqlToken(first) : token;
+    const parents: string[] = [];
+    const qualifierTokens = new Set<number>();
+    while (previous.name === ".") {
+      const name = priorSqlToken(previous);
+      if (!/^(?:Identifier|QuotedIdentifier)$/u.test(name.name)) return null;
+      const start = identifierStart(name);
+      const value = queryIdentifier(context.state, name);
+      if (!start || value === null) return null;
+      parents.unshift(value);
+      for (let part: SqlToken = name;; part = priorSqlToken(part)) {
+        qualifierTokens.add(part.from);
+        if (part.from === start.from) break;
+      }
+      previous = priorSqlToken(start);
+    }
+    // A bare alias/CTE may shadow a schema. When the simple SQL syntax tree
+    // cannot prove which scope it is, withhold catalog children.
+    if (parents.length > 0) {
+      let statement: SqlToken | null = token;
+      while (statement && statement.name !== "Statement") statement = statement.parent;
+      let shadowed = false;
+      statement?.cursor().iterate((node) => {
+        if (/^(?:Identifier|QuotedIdentifier)$/u.test(node.name)
+          && node.node.parent?.name !== "CompositeIdentifier"
+          && !qualifierTokens.has(node.from)
+          && queryIdentifier(context.state, node.node) === parents[0]) shadowed = true;
+      });
+      if (shadowed) return null;
+    }
+    let names: readonly string[];
+    if (parents.length === 0) {
+      names = catalog.tables.map((table) => table.relation.schema);
+    } else if (parents.length === 1) {
+      const matching = catalog.tables.filter((table) => table.relation.schema === parents[0]);
+      if (matching.length === 0) return null;
+      names = matching.map((table) => table.relation.table);
+    } else {
+      const table = catalog.tables.find((table) => table.relation.schema === parents[0]
+        && table.relation.table === parents[1]);
+      if (!table) return null;
+      const prefix = parents.slice(2);
+      names = table.columns.filter((column) => column.segments.length > prefix.length
+        && prefix.every((segment, index) => column.segments[index] === segment))
+        .map((column) => column.segments[prefix.length]!);
+    }
+    const closingQuote = identifier && token.name === "QuotedIdentifier"
+      && context.state.sliceDoc(context.pos, context.pos + 1) === '"';
+    return {
+      from,
+      ...(closingQuote ? { to: context.pos + 1 } : {}),
+      options: [...new Set(names)].map((label) => ({ label, type: "variable", apply: quoteQueryIdentifier(label) })),
+    };
   };
 }
 
@@ -324,10 +430,11 @@ function sqlKeywords(): ReadonlySet<string> {
  * it, an unquoted name folded to lower case and a quoted one exactly.
  */
 export function sqlWordFinished(completion: SqlCompletionSchema): (typed: string) => boolean {
-  const names = new Set(sqlSchemaNames(completion).flatMap((name) => name.split(".")));
+  const names = new Set(completion.catalog ? sqlSchemaNames(completion)
+    : sqlSchemaNames(completion).flatMap((name) => name.split(".")));
   return (typed) => {
     const quoted = QUOTED.exec(typed)?.[1];
-    if (quoted !== undefined) return names.has(quoted);
+    if (quoted !== undefined) return names.has(quoted.replaceAll('""', '"'));
     const folded = typed.toLowerCase();
     return folded !== "" && (sqlKeywords().has(folded) || names.has(folded));
   };
@@ -447,7 +554,7 @@ function editorExtensions(
     syntaxHighlighting(vscodeSqlHighlightStyle),
     sql(sqlConfig),
     keymap.of([...sqlEditorKeymap]),
-    placeholder("SELECT * FROM data LIMIT 100"),
+    placeholder(completion.catalog ? catalogDefaultQuery(completion.catalog) : "SELECT * FROM data LIMIT 100"),
     EditorView.contentAttributes.of({
       "aria-label": ariaLabel,
       autocapitalize: "off",

@@ -343,6 +343,9 @@
             "$ref": "#/definitions/QuerySourceBindingKindV1"
           },
           "type": "array"
+        },
+        "tableLayout": {
+          "$ref": "#/definitions/QueryTableLayoutV1"
         }
       },
       "required": [
@@ -536,6 +539,14 @@
       "enum": [
         "ownedSessionRevision",
         "namedSource"
+      ],
+      "type": "string"
+    },
+    "QueryTableLayoutV1": {
+      "description": "Closed native registration policy, frozen before creating the actual Query TaskContext. Schema-qualified sources own every schema name, including `information_schema`; DataFusion's virtual schema is disabled in that mode.",
+      "enum": [
+        "dataWithMetadata",
+        "schemaQualified"
       ],
       "type": "string"
     },

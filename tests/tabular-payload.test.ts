@@ -61,6 +61,17 @@ describe("tabular frame decoding", () => {
 });
 
 describe("Query Run payloads", () => {
+  test("keeps schema-qualified table labels opaque with independent count and UTF-8 bounds", () => {
+    const exact = `"${'"'.repeat(2_048)}"."${'"'.repeat(2_048)}"`;
+    expect(exact.length).toBe(4_101);
+    const frame = (tables: string[]) => tabularFrame(queryHeader({ tables }), ids());
+    const labels = Array.from({ length: 256 }, (_, index) => `"schema.${index}"."data"`);
+    labels[0] = exact;
+    expect(decodeQueryRunPayload(frame(labels), null).header.tables).toEqual(labels);
+    expect(() => decodeQueryRunPayload(frame([...labels, '"extra"."table"']), null)).toThrow();
+    expect(() => decodeQueryRunPayload(frame(["界".repeat(1_367) + "x"]), null)).toThrow("UTF-8 byte bound");
+  });
+
   test("the recorded Worker Query frame decodes into the shared Run, its evidence beside it", () => {
     const decoded = decodeQueryRunPayload(recordedQueryBytes(), null);
     expect(decoded.header.coverage.retainedRows).toBe(decoded.table.numRows);

@@ -402,6 +402,7 @@ impl DeltaFunctions for DeltaAdapter {
             warnings: vec![WARNING.into()],
             query_columns: Vec::new(),
             query_tables: Vec::new(),
+            query_catalog: None,
         };
         let private_result =
             encode_open_document(overview.clone(), document::open(&inspection, &overview))?;

@@ -413,6 +413,7 @@ impl HudiFunctions for HudiAdapter {
             ],
             query_columns: Vec::new(),
             query_tables: Vec::new(),
+            query_catalog: None,
         };
         let mut document = document::open(&inspection, &bytes, &overview);
         document::append_timeline(

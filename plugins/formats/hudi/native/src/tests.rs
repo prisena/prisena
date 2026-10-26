@@ -23,6 +23,7 @@ fn overview() -> DocumentOverviewV1 {
         warnings: vec![WARNING.into()],
         query_columns: Vec::new(),
         query_tables: Vec::new(),
+        query_catalog: None,
     }
 }
 

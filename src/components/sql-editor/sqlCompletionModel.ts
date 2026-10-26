@@ -1,3 +1,6 @@
+import type { DocumentQueryCatalogV1 } from "../../generated/wire/types";
+import { quoteQueryRelation } from "../../queryCatalog";
+
 export interface SqlDocumentCompletion {
   label: string;
   type: "variable";
@@ -11,6 +14,8 @@ export interface SqlCompletionTable {
 
 /** What a Session's SQL editor completes. */
 export interface SqlCompletionSchema {
+  /** Present, even empty, for exact schema-qualified database hints. */
+  readonly catalog?: DocumentQueryCatalogV1;
   /** `data`'s field names, struct members as `parent.member`. */
   readonly fields: readonly string[];
   /** The tables the Session's Query reads beside `data`. */
@@ -22,11 +27,20 @@ export const DATA_TABLE = "data";
 
 /** Every name the schema completes: its tables and their columns. */
 export function sqlSchemaNames(schema: SqlCompletionSchema): string[] {
+  if (schema.catalog) return schema.catalog.tables.flatMap((table) => [
+    table.relation.schema, table.relation.table, ...table.columns.flatMap((column) => column.segments),
+  ]);
   return [
     DATA_TABLE,
     ...schema.fields,
     ...schema.tables.flatMap((table) => [table.name, ...table.columns]),
   ];
+}
+
+export function sqlBindingLabels(schema: SqlCompletionSchema): readonly string[] {
+  return schema.catalog
+    ? schema.catalog.tables.map((table) => quoteQueryRelation(table.relation))
+    : [DATA_TABLE, ...schema.tables.map((table) => table.name)];
 }
 
 function withoutCommentsAndStrings(source: string): string {

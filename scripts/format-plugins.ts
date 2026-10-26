@@ -31,6 +31,8 @@ export const FUNCTION_CLASSES = [
   "open", "control", "retainedProjection", "liveRead", "engineExecution", "generation",
 ] as const;
 export type FunctionClass = (typeof FUNCTION_CLASSES)[number];
+export const QUERY_TABLE_LAYOUTS = ["dataWithMetadata", "schemaQualified"] as const;
+export type QueryTableLayout = (typeof QUERY_TABLE_LAYOUTS)[number];
 /** The sources a plugin's Open, live reads and Query may read, in canonical order. */
 export const SOURCE_KINDS = ["localFile", "localDirectory", "remote"] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
@@ -119,6 +121,7 @@ export interface PluginManifest {
   readonly messages: EntryPoint | null;
   /** The Query settings it adds, in declaration order; empty when it adds none. */
   readonly querySettings: readonly PluginQuerySetting[];
+  readonly queryTableLayout: QueryTableLayout;
   /** Its documents' structural levels in palette-slot order; empty when it names none. */
   readonly levels: readonly PluginLevel[];
   /**
@@ -333,6 +336,9 @@ function querySettings(value: unknown, id: string): PluginQuerySetting[] {
     if (typeof raw.default !== "boolean") fail(`${label}.default must be a boolean`);
     const engineKeys = uniqueTexts(raw.engineKeys, `${label}.engineKeys`, ENGINE_KEY, MAX_ENGINE_KEYS);
     if (engineKeys.length === 0) fail(`${label}.engineKeys must name at least one DataFusion key`);
+    if (engineKeys.includes("datafusion.catalog.information_schema")) {
+      fail(`${label}.engineKeys contains an option owned by the Query table layout`);
+    }
     return {
       key,
       displayName: text(raw.displayName, `${label}.displayName`, DISPLAY_NAME),
@@ -378,7 +384,7 @@ export function parseManifest(value: unknown, label = "plugin.json"): PluginMani
   const raw = closedRecord(value, label, [
     "schemaVersion", "id", "formatId", "targetKind", "targetShape", "capabilities", "functions",
     "sources", "recognition", "open", "native",
-  ], ["frontend", "generator", "messages", "querySettings", "levels"]);
+  ], ["frontend", "generator", "messages", "querySettings", "queryTableLayout", "levels"]);
   if (raw.schemaVersion !== PLUGIN_SOURCE_SCHEMA) fail(`${label} must declare ${PLUGIN_SOURCE_SCHEMA}`);
   const id = text(raw.id, `${label} id`, PLUGIN_ID);
   if (id.length > 64) fail(`${label} id exceeds 64 characters`);
@@ -521,6 +527,8 @@ export function parseManifest(value: unknown, label = "plugin.json"): PluginMani
     messages: raw.messages === undefined ? null
       : entryPoint(raw.messages, `${id} messages`, id, MESSAGES_DIRECTORY, [".ts"]),
     querySettings: querySettings(raw.querySettings, id),
+    queryTableLayout: raw.queryTableLayout === undefined ? "dataWithMetadata"
+      : oneOf(raw.queryTableLayout, QUERY_TABLE_LAYOUTS, `${id} queryTableLayout`),
     levels: levels(raw.levels, id, open.icon),
     native: { adapter: text(nativeRaw.adapter, `${id} native.adapter`, RUST_TYPE), fileReadLease },
   };
@@ -605,6 +613,9 @@ function validateCapabilityRules(manifest: PluginManifest): void {
   }
   if (manifest.querySettings.length > 0 && !capabilities.includes("query")) {
     fail(`${id} querySettings require capability query`);
+  }
+  if (manifest.queryTableLayout !== "dataWithMetadata" && !capabilities.includes("query")) {
+    fail(`${id} queryTableLayout requires capability query`);
   }
   if ((manifest.generator !== null) !== capabilities.includes("generate")) {
     fail(`${id} declares generate exactly when it names generator options`);
@@ -1030,7 +1041,7 @@ function rustNames(manifest: PluginManifest) {
 }
 
 /** One Function's trait method, by its class; a Control Function has none. */
-function functionSignature(functionId: string, name: string, functionClass: FunctionClass): string | null {
+function functionSignature(functionId: string, name: string, functionClass: FunctionClass, layout: QueryTableLayout): string | null {
   const method = functionMethod(name);
   const job = "job: AdapterJob, context: JobExecutionContext) -> Result<AdapterResult, AdapterFailure>;";
   switch (functionClass) {
@@ -1047,9 +1058,9 @@ function functionSignature(functionId: string, name: string, functionClass: Func
       return `/// \`${functionId}\`: a projection of one retained Session; no source read.\n`
         + `fn ${method}(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>;`;
     case "engineExecution":
-      return `/// \`${functionId}\`: bind one owned Session as the Query table \`data\`;\n`
+      return `/// \`${functionId}\`: bind one owned Session's declared Query layout;\n`
         + "/// the runtime's Query service runs the SQL.\n"
-        + `fn ${method}(&self, session_id: &str, request: QueryTableRequest<'_>) -> Result<QueryTable, AdapterFailure>;`;
+        + `fn ${method}(&self, session_id: &str, request: QueryTableRequest<'_>) -> Result<${layout === "schemaQualified" ? "QueryBinding" : "QueryTable"}, AdapterFailure>;`;
   }
 }
 
@@ -1069,14 +1080,15 @@ function renderDeclaration(manifest: PluginManifest): string {
   const jobs = ofClass("open", "liveRead", "generation");
   const projections = ofClass("retainedProjection");
   const engine = ofClass("engineExecution")[0];
+  const queryType = manifest.queryTableLayout === "schemaQualified" ? "QueryBinding" : "QueryTable";
   const { magic } = manifest.recognition;
   const optional = (value: string | null) => (value === null ? "None" : `Some(${rustString(magicHex(value))})`);
   let output = `${HEADER}//\n// The \`${manifest.id}\` plugin's declaration, which \`${manifest.native.adapter}\` implements.\n\n`;
   output += "use std::sync::Arc;\n\n";
   output += "use prisena_format_plugin_contract::grpc_wire::OwnerReference;\n";
-  output += `use prisena_format_plugin_contract::{InspectionTargetShapeV1, OperationAuthorityKindV1, OperationClassV1, PlatformIdentity${manifest.native.fileReadLease === null ? "" : ", LocalFileReadLeaseModeV1"}${manifest.recognition.directory === null ? "" : ", RecognitionMarkerKindV1"}};\n`;
+  output += `use prisena_format_plugin_contract::{InspectionTargetShapeV1, OperationAuthorityKindV1, OperationClassV1, PlatformIdentity, QueryTableLayoutV1${manifest.native.fileReadLease === null ? "" : ", LocalFileReadLeaseModeV1"}${manifest.recognition.directory === null ? "" : ", RecognitionMarkerKindV1"}};\n`;
   output += `use prisena_format_worker_runtime::{AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext${projections.length > 0 ? ", RetainedProjectionRequest" : ""}};\n`;
-  output += `use prisena_plugin_sdk::adapter::{DefaultFormatAdapter, LocalLiveReadContext, LocalLiveReadProfile${engine === undefined ? "" : ", QueryTable, QueryTableRequest"}};\n`;
+  output += `use prisena_plugin_sdk::adapter::{DefaultFormatAdapter, LocalLiveReadContext, LocalLiveReadProfile${engine === undefined ? "" : `, ${queryType}, QueryTableRequest`}};\n`;
   output += "use prisena_plugin_sdk::catalog::AdapterContribution;\n";
   output += `use prisena_plugin_sdk::plugin::{DeclaredFunction, ${manifest.native.fileReadLease === null ? "" : "DeclaredFileReadLease, "}${manifest.querySettings.length > 0 ? "DeclaredQuerySetting, " : ""}PluginManifest, PluginRecognition, ${manifest.recognition.directory === null ? "" : "PluginRecognitionMarker, "}PluginSessions};\n`;
   output += "use prisena_plugin_sdk::plugin_support::declared_contribution;\n";
@@ -1088,6 +1100,7 @@ function renderDeclaration(manifest: PluginManifest): string {
     + `target_kind: ${rustString(manifest.targetKind)},\n`
     + `target_shape: InspectionTargetShapeV1::${upperCamel(manifest.targetShape)},\n`
     + `open_order: ${manifest.open.order},\n`
+    + `query_table_layout: QueryTableLayoutV1::${upperCamel(manifest.queryTableLayout)},\n`
     + `functions: &[${declared.map((item) => `DeclaredFunction { id: ${rustString(item.functionId)}, class: OperationClassV1::${upperCamel(item.functionClass)} }`).join(", ")}],\n`
     + `source_authorities: &[${manifest.sources.map((source) => `OperationAuthorityKindV1::${SOURCE_AUTHORITIES[source]}`).join(", ")}],\n`
     + `local_file_read_lease: ${manifest.native.fileReadLease === null ? "None" : `Some(DeclaredFileReadLease { mode: LocalFileReadLeaseModeV1::SharedOfdWholeFile, maximum_source_bytes: ${manifest.native.fileReadLease.maximumSourceBytes}, absent_suffixes: &[${manifest.native.fileReadLease.absentSuffixes.map(rustString).join(", ")}] })`},\n`
@@ -1112,7 +1125,7 @@ function renderDeclaration(manifest: PluginManifest): string {
     + "fn execute_local_live_read(&self, job: AdapterJob, context: JobExecutionContext, actual: LocalLiveReadContext<'_>) -> Result<AdapterResult, AdapterFailure> {\n"
     + "let _ = (job, context, actual);\nErr(AdapterFailure::new(\"unsupported\", \"local-live-read\"))\n}\n\n";
   output += declared
-    .map((item) => functionSignature(item.functionId, item.name, item.functionClass))
+    .map((item) => functionSignature(item.functionId, item.name, item.functionClass, manifest.queryTableLayout))
     .filter((signature) => signature !== null)
     .join("\n\n");
   output += "\n}\n\n";
@@ -1137,7 +1150,7 @@ function renderDeclaration(manifest: PluginManifest): string {
     + jobs.map((item) => arm(item, "job, context")).join("")
     + "_ => Err(AdapterFailure::new(\"unsupported\", \"operation\")),\n}\n}\n";
   if (engine !== undefined) {
-    output += "\nfn table_provider(&self, session_id: &str, request: QueryTableRequest<'_>) -> Result<QueryTable, AdapterFailure> {\n"
+    output += `\nfn ${manifest.queryTableLayout === "schemaQualified" ? "query_binding" : "table_provider"}(&self, session_id: &str, request: QueryTableRequest<'_>) -> Result<${queryType}, AdapterFailure> {\n`
       + `self.0.${functionMethod(engine.name)}(session_id, request)\n}\n`;
   }
   if (projections.length > 0) {
