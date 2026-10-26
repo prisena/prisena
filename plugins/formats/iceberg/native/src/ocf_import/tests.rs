@@ -930,7 +930,7 @@ fn source_list_v2_profile_refuses_semantic_failure_before_allocating_typed_offic
     }
 }
 
-fn exact_source_quote_runtime(bytes: u64) -> CaptureRuntime {
+pub(super) fn exact_source_quote_runtime(bytes: u64) -> CaptureRuntime {
     let runtime = CaptureRuntime::new(
         "iceberg-actual-source-quote-stage",
         CaptureLimits {
@@ -1099,3 +1099,6 @@ pub(super) fn observe_requested<T>(action: impl FnOnce() -> T) -> (T, usize, usi
 
 #[path = "native_codec_tests.rs"]
 mod native_codec_original_tests;
+
+#[path = "v1_gate_tests.rs"]
+mod v1_gate_after_wait_tests;

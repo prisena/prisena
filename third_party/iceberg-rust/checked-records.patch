@@ -4130,7 +4130,7 @@
 +}
 --- a/crates/iceberg/src/spec/manifest/checked_records.rs
 +++ b/crates/iceberg/src/spec/manifest/checked_records.rs
-@@ -0,0 +1,348 @@
+@@ -0,0 +1,362 @@
 +// Licensed to the Apache Software Foundation (ASF) under one
 +// or more contributor license agreements.  See the NOTICE file
 +// distributed with this work for additional information
@@ -4246,6 +4246,20 @@
 +            "checked record writer representation is outside PrimitiveValuesV1",
 +        )),
 +    }
++}
++
++/// Borrow only an already initialized original canonical V1 schema. No parser,
++/// lazy, cache, allocation or source authority is created by this getter.
++pub fn manifest_list_v1_schema_if_initialized() -> Option<&'static AvroSchema> {
++    ManifestList::v1_reader_schema_if_initialized()
++}
++
++/// Force the ORIGINAL canonical schema. An admitting caller must publish its
++/// fixed permanent process payment before this call and serialize it with all
++/// Apache constructors/default regex users. This hook supplies no such payment,
++/// source authority, Complete provenance or row capability by itself.
++pub fn initialize_manifest_list_v1_schema() -> &'static AvroSchema {
++    ManifestList::v1_reader_schema()
 +}
 +
 +/// Normalize an already checked Manifest List with the exact upstream converters.
@@ -4481,7 +4495,7 @@
 +}
 --- a/crates/iceberg/src/spec/manifest/checked_records/requested_layouts.rs
 +++ b/crates/iceberg/src/spec/manifest/checked_records/requested_layouts.rs
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,74 @@
 +// Licensed to the Apache Software Foundation (ASF) under one
 +// or more contributor license agreements.  See the NOTICE file
 +// distributed with this work for additional information
@@ -4534,12 +4548,14 @@
 +    pub manifest_list_dtos: [NamedLayout; 4],
 +    /// Private schema serde/builder, accessor and accessor-map entry layouts.
 +    pub schema: [NamedLayout; 6],
-+    /// Private versioned table-metadata and V2 snapshot serde DTO layouts.
-+    pub table_metadata_dtos: [NamedLayout; 6],
++    /// Private versioned table-metadata and V1/V2/V3 snapshot serde DTO layouts.
++    pub table_metadata_dtos: [NamedLayout; 8],
 +    /// Private raw-literal enum and collection-element layouts.
 +    pub raw_literal: [NamedLayout; 6],
 +    /// Private nested-field and type serde layouts.
 +    pub datatypes: [NamedLayout; 2],
++    /// Actual public Either element used by canonical V1 Avro visitor Vecs.
++    pub v1_process: [NamedLayout; 1],
 +}
 +
 +/// Read only type layouts. No input is accepted or normalized by this helper.
@@ -4551,6 +4567,7 @@
 +        table_metadata_dtos: crate::spec::table_metadata::requested_constructor_layouts(),
 +        raw_literal: crate::spec::RawLiteral::requested_constructor_layouts(),
 +        datatypes: crate::spec::datatypes::requested_constructor_layouts(),
++        v1_process: [NamedLayout::of::<itertools::Either<apache_avro::Schema, apache_avro::schema::RecordField>>("CanonicalV1AvroVisitor")],
 +    }
 +}
 --- a/crates/iceberg/src/spec/manifest/checked_records/retained_storage.rs
@@ -5223,7 +5240,7 @@
 +}
 --- a/crates/iceberg/src/spec/manifest_list/mod.rs
 +++ b/crates/iceberg/src/spec/manifest_list/mod.rs
-@@ -78,6 +78,23 @@
+@@ -78,6 +78,27 @@
                  from_value::<_serde::ManifestListV3>(&values)?.try_into()
              }
          }
@@ -5244,10 +5261,14 @@
 +
 +    pub(crate) fn v1_reader_schema() -> &'static apache_avro::Schema {
 +        &MANIFEST_LIST_AVRO_SCHEMA_V1
++    }
++
++    pub(crate) fn v1_reader_schema_if_initialized() -> Option<&'static apache_avro::Schema> {
++        once_cell::sync::Lazy::get(&MANIFEST_LIST_AVRO_SCHEMA_V1)
      }
  
      /// Get the entries in the manifest list.
-@@ -356,3 +373,13 @@
+@@ -356,3 +377,13 @@
          assert_eq!(manifest_list, parsed_manifest_list);
      }
  }
@@ -5343,13 +5364,13 @@
 +}
 --- a/crates/iceberg/src/spec/table_metadata.rs
 +++ b/crates/iceberg/src/spec/table_metadata.rs
-@@ -4549,3 +4549,16 @@
+@@ -4549,3 +4549,18 @@
          assert_eq!(names, vec!["y", "z"]);
      }
  }
 +
 +pub(crate) fn requested_constructor_layouts()
-+-> [crate::spec::checked_records::requested_layouts::NamedLayout; 6] {
++-> [crate::spec::checked_records::requested_layouts::NamedLayout; 8] {
 +    use crate::spec::checked_records::requested_layouts::NamedLayout as N;
 +    [
 +        N::of::<TableMetadataEnum>("TableMetadataEnum"),
@@ -5358,6 +5379,8 @@
 +        N::of::<_serde::TableMetadataV3>("TableMetadataV3"),
 +        N::of::<_serde::TableMetadataV2V3Shared>("TableMetadataV2V3Shared"),
 +        N::of::<crate::spec::snapshot::_serde::SnapshotV2>("SnapshotV2"),
++        N::of::<crate::spec::snapshot::_serde::SnapshotV1>("SnapshotV1"),
++        N::of::<crate::spec::snapshot::_serde::SnapshotV3>("SnapshotV3"),
 +    ]
 +}
 --- a/crates/iceberg/src/spec/values/map.rs

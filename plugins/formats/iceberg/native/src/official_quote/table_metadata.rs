@@ -1,7 +1,8 @@
 //! Borrowed original selected-JSON guard and source-derived V2 constructor
 //! quote. No parser/Schema/DTO is constructed while deriving the prior split.
 //! This initial positive family includes actual selected/history snapshots,
-//! refs and identifier fields, not just an empty-table prerequisite. V1/V3,
+//! refs and identifier fields, not just an empty-table prerequisite. The V1
+//! child adds a guarded flat/unpartitioned first family; V3 and wider
 //! partitioned/nested/evolving families remain required migration work.
 use std::alloc::Layout;
 use std::sync::Arc;
@@ -42,6 +43,9 @@ pub struct Quote {
     pub metadata_collections: usize,
     pub strings: usize,
     pub temporary_errors: usize,
+    pub failed_snapshot_dtos: usize,
+    pub failed_snapshot_payloads: usize,
+    pub failed_version_errors: usize,
     pub total: usize,
 }
 fn object(v: &Value) -> Result<&Map<String, Value>, Error> {
@@ -102,9 +106,18 @@ fn primitive(s: &str) -> bool {
     )
 }
 fn schema(v: &Value) -> Result<Flat, Error> {
+    schema_fields(v, true)
+}
+fn schema_fields(v: &Value, require_id: bool) -> Result<Flat, Error> {
     let o = object(v)?;
     keys(o, &["schema-id", "identifier-field-ids", "type", "fields"])?;
-    if i32_value(get(o, "schema-id")?)? < 0 || text(get(o, "type")?)? != "struct" {
+    if optional(o, "schema-id")
+        .map(i32_value)
+        .transpose()?
+        .is_some_and(|id| id < 0)
+        || require_id && optional(o, "schema-id").is_none()
+        || text(get(o, "type")?)? != "struct"
+    {
         return Err(Error::Profile);
     }
     let fields = array(o, "fields")?;
@@ -337,6 +350,93 @@ fn schema_quote(f: Flat) -> Result<(usize, usize, usize), Error> {
     let errors = m::mul(m::mul(n, 3)?, error_request(text)?)?;
     Ok((owners, indexes, errors))
 }
+fn serde_content(source: &[u8]) -> Result<usize, Error> {
+    let j = raw(source).map_err(|_| Error::Profile)?;
+    type Content = serde::__private229::de::Content<'static>;
+    let forest = m::sum(&[
+        m::mul(j.array_items, m::mul(4, Layout::new::<Content>().size())?)?,
+        m::mul(
+            j.entries,
+            m::mul(4, Layout::new::<(Content, Content)>().size())?,
+        )?,
+        j.bytes,
+    ])?;
+    let ancestors = m::mul(m::add(j.depth, 1)?, 2)?;
+    Ok(m::sum(&[
+        m::mul(forest, m::add(ancestors, 1)?)?,
+        m::mul(
+            m::mul(
+                j.entries,
+                m::mul(4, Layout::new::<(Option<Content>, Content)>().size())?,
+            )?,
+            ancestors,
+        )?,
+        m::mul(j.bytes, 4)?,
+    ])?)
+}
+
+// serde_derive1.0.229 struct_.rs reads each non-flatten field from the input
+// Content map IN INPUT ORDER. TableMetadataV3/V2.snapshots is such a field;
+// format-version may occur last. The failed variants can therefore deserialize
+// Snapshot DTO Vec prefixes, path Strings and Summary HashMaps before their
+// InvalidVersion / missing sequence-number / missing summary error. These are
+// distinct from serde_content's Content/flatten forests and the successful DTO.
+// The guard has already validated every snapshot's primitive shape; V1 has no
+// sequence-number; V2 may omit it with default0. No key order is imposed on JSON.
+fn failed_snapshot_prefixes(
+    inspection: &IcebergInspection,
+    variants: &[&str],
+) -> Result<(usize, usize, usize), Error> {
+    let snapshots = optional_array(inspection.metadata(), "snapshots")?;
+    let reflected = constructor_layouts();
+    let mut dtos = 0;
+    for variant in variants {
+        // A failed prefix can reserve for the entire input length even if the
+        // first DTO fails. The same source vector envelope covers any prefix.
+        dtos = m::add(
+            dtos,
+            m::vector(
+                snapshots.len(),
+                named(&reflected.table_metadata_dtos, variant)?,
+            )?,
+        )?;
+    }
+    let mut payloads = 0;
+    for snapshot in snapshots {
+        let snapshot = object(snapshot)?;
+        // Every attempted DTO can clone its manifest-list String before error.
+        payloads = m::add(payloads, text(get(snapshot, "manifest-list")?)?.len())?;
+        if let Some(summary) = optional(snapshot, "summary") {
+            let summary = object(summary)?;
+            let properties = summary.iter().filter(|(k, _)| k.as_str() != "operation");
+            let count = summary.keys().filter(|k| k.as_str() != "operation").count();
+            // Summary.operation is an enum; only the flatten additional pairs
+            // own String keys/values. Its Content scratch stays in serde_content.
+            payloads = m::add(payloads, m::hash(count, Layout::new::<(String, String)>())?)?;
+            for (key, value) in properties {
+                payloads = m::sum(&[payloads, key.len(), text(value)?.len()])?;
+            }
+        }
+    }
+    payloads = m::mul(variants.len(), payloads)?;
+    // One failing error per attempted variant. SnapshotV3 may fail on missing
+    // sequence-number, SnapshotV2 on missing summary, or a full DTO vector may
+    // be built before late InvalidVersion. Use the longest actual static text;
+    // line/column suffix is the same source upper used by existing serde errors.
+    let message = "Invalid Version"
+        .len()
+        .max("missing field `sequence-number`".len())
+        .max("missing field `summary`".len());
+    let errors = m::mul(
+        variants.len(),
+        error_request(m::add(
+            message,
+            " at line 18446744073709551615 column 18446744073709551615".len(),
+        )?)?,
+    )?;
+    Ok((dtos, payloads, errors))
+}
+
 /// Same original frozen JSON and its independently paid leaf DOM. Supported:
 /// V2, up to16 unique schemas with at most16 flat ASCII primitive fields each,
 /// original valid identifier IDs, unpartitioned spec0/unsorted order0, actual
@@ -344,6 +444,9 @@ fn schema_quote(f: Flat) -> Result<(usize, usize, usize), Error> {
 /// are excluded by the borrowed guard; retry errors still have explicit terms.
 /// This API supplies no source authority or compiled-cohort/bootstrap proof.
 pub fn quote(source: &[u8], inspection: &IcebergInspection) -> Result<Quote, Error> {
+    if inspection.format_version() == 1 {
+        return quote_v1(source, inspection);
+    }
     if !cfg!(all(target_os = "macos", target_arch = "aarch64"))
         || source.len() != inspection.stats().input_bytes
         || inspection.format_version() != 2
@@ -351,6 +454,12 @@ pub fn quote(source: &[u8], inspection: &IcebergInspection) -> Result<Quote, Err
         return Err(Error::Profile);
     }
     let o = inspection.metadata();
+    // V3-only known fields could otherwise construct a failed V3 prefix before
+    // format-version. They retain original JSON compatibility in this first
+    // V2 Complete family; no source key order is restricted.
+    if o.contains_key("next-row-id") || o.contains_key("encryption-keys") {
+        return Err(Error::Profile);
+    }
     if number(o, "format-version")? != 2 || !uuid(text(get(o, "table-uuid")?)?) {
         return Err(Error::Profile);
     }
@@ -376,6 +485,9 @@ pub fn quote(source: &[u8], inspection: &IcebergInspection) -> Result<Quote, Err
         metadata_collections: 0,
         strings: 0,
         temporary_errors: 0,
+        failed_snapshot_dtos: 0,
+        failed_snapshot_payloads: 0,
+        failed_version_errors: 0,
         total: 0,
     };
     for (i, v) in schemas.iter().enumerate() {
@@ -446,28 +558,7 @@ pub fn quote(source: &[u8], inspection: &IcebergInspection) -> Result<Quote, Err
     let refs = refs(o, snapshots, current)?;
     let snapshot_logs = logs(o, "snapshot-log", last)?;
     let metadata_logs = logs(o, "metadata-log", last)?;
-    let j = raw(source).map_err(|_| Error::Profile)?;
-    type Content = serde::__private229::de::Content<'static>;
-    let forest = m::sum(&[
-        m::mul(j.array_items, m::mul(4, Layout::new::<Content>().size())?)?,
-        m::mul(
-            j.entries,
-            m::mul(4, Layout::new::<(Content, Content)>().size())?,
-        )?,
-        j.bytes,
-    ])?;
-    let ancestors = m::mul(m::add(j.depth, 1)?, 2)?;
-    out.serde_content = m::sum(&[
-        m::mul(forest, m::add(ancestors, 1)?)?,
-        m::mul(
-            m::mul(
-                j.entries,
-                m::mul(4, Layout::new::<(Option<Content>, Content)>().size())?,
-            )?,
-            ancestors,
-        )?,
-        m::mul(j.bytes, 4)?,
-    ])?;
+    out.serde_content = serde_content(source)?;
     let reflected = constructor_layouts();
     let schema_dto = named(&reflected.schema, "SchemaV2")?;
     let snapshot_dto = named(&reflected.table_metadata_dtos, "SnapshotV2")?;
@@ -488,6 +579,8 @@ pub fn quote(source: &[u8], inspection: &IcebergInspection) -> Result<Quote, Err
         m::hash(sorts.len().max(1), Layout::new::<(i64, Arc<SortOrder>)>())?,
         m::mul(sorts.len().max(1), m::arc(Layout::new::<SortOrder>())?)?,
         m::vector(snapshots.len(), snapshot_dto)?,
+        // Both official V1/V2 try_from collect this tuple Vec before HashMap.
+        m::vector(snapshots.len(), Layout::new::<(i64, Arc<Snapshot>)>())?,
         m::hash(snapshots.len(), Layout::new::<(i64, Arc<Snapshot>)>())?,
         m::mul(snapshots.len(), m::arc(Layout::new::<Snapshot>())?)?,
         m::vector(snapshot_logs, Layout::new::<SnapshotLog>())?,
@@ -518,13 +611,11 @@ pub fn quote(source: &[u8], inspection: &IcebergInspection) -> Result<Quote, Err
         location.len(),
         "main".len(),
     ])?;
-    out.temporary_errors = m::add(
-        out.temporary_errors,
-        error_request(m::add(
-            "Invalid Version".len(),
-            " at line 18446744073709551615 column 18446744073709551615".len(),
-        )?)?,
-    )?;
+    (
+        out.failed_snapshot_dtos,
+        out.failed_snapshot_payloads,
+        out.failed_version_errors,
+    ) = failed_snapshot_prefixes(inspection, &["SnapshotV3"])?;
     out.total = m::sum(&[
         out.serde_content,
         out.schema_owners,
@@ -532,7 +623,18 @@ pub fn quote(source: &[u8], inspection: &IcebergInspection) -> Result<Quote, Err
         out.metadata_collections,
         out.strings,
         out.temporary_errors,
+        out.failed_snapshot_dtos,
+        out.failed_snapshot_payloads,
+        out.failed_version_errors,
         Layout::new::<TableMetadata>().size(),
     ])?;
     Ok(out)
+}
+
+mod v1;
+/// Original V1 JSON constructor invoice. It neither initializes the canonical
+/// V1-list Lazy nor admits referenced I/O; the capture path owns that separate
+/// permanent process entry before the first referenced member.
+pub fn quote_v1(source: &[u8], inspection: &IcebergInspection) -> Result<Quote, Error> {
+    v1::quote(source, inspection)
 }

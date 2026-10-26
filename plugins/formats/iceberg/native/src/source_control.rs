@@ -20,11 +20,13 @@ pub enum SourceControlFailure {
     List(list_v2::Error),
     Manifest(manifest::Error),
     Arithmetic,
+    Bootstrap(super::official_quote::bootstrap::BootstrapError),
 }
 impl fmt::Display for SourceControlFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Runtime(error) => error.fmt(f),
+            Self::Bootstrap(error) => error.fmt(f),
             Self::Current(error) => write!(f, "{}: {}", error.code, error.subject),
             Self::Writer(_) => {
                 f.write_str("Writer Header is outside the supported source-quote family")
@@ -33,10 +35,10 @@ impl fmt::Display for SourceControlFailure {
                 f.write_str("Manifest metadata is outside the supported source-quote family")
             }
             Self::List(_) => {
-                f.write_str("Manifest list is outside the supported V2 source-quote family")
+                f.write_str("Manifest list is outside the supported V1/V2 source-quote family")
             }
             Self::Table(_) => {
-                f.write_str("Table metadata is outside the supported V2 source-quote family")
+                f.write_str("Table metadata is outside the supported V1/V2 source-quote family")
             }
             Self::Manifest(_) => {
                 f.write_str("Manifest is outside the supported source-quote family")
@@ -49,6 +51,7 @@ impl std::error::Error for SourceControlFailure {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Runtime(error) => Some(error),
+            Self::Bootstrap(error) => Some(error),
             _ => None,
         }
     }
@@ -64,7 +67,7 @@ enum Current {
 ///
 /// Five explicit intermediate source families below are implemented. Their process
 /// bootstrap/callback/source/cohort gates remain separate. No finite fixture
-/// scope substitutes for wider V1-list/TableMetadata, partitioned/nested or evolved-bound families.
+/// scope substitutes for V1 resolver, wider partitioned/nested or evolved-bound families.
 pub struct OriginalCaptureControl {
     runtime: CaptureRuntime,
     current: Current,
@@ -138,9 +141,17 @@ impl Control for OriginalCaptureControl {
                 values,
                 version,
             } => {
-                list_v2::quote(writer, values, version)
-                    .map_err(SourceControlFailure::List)?
-                    .total
+                if version == iceberg::spec::FormatVersion::V1 {
+                    let canonical = super::official_quote::bootstrap::ensure_v1_schema()
+                        .map_err(SourceControlFailure::Bootstrap)?;
+                    list_v2::quote_v1(writer, values, canonical)
+                        .map_err(SourceControlFailure::List)?
+                        .total
+                } else {
+                    list_v2::quote(writer, values, version)
+                        .map_err(SourceControlFailure::List)?
+                        .total
+                }
             }
             OfficialInput::TableMetadata { source, inspection } => {
                 table_metadata::quote(source, inspection)

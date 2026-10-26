@@ -6,12 +6,11 @@ development adapter binds the exact user-selected regular JSON member below the
 Host-delivered table root. It never discovers a latest metadata file.
 
 The normal native factory source now consumes that same once-captured JSON
-and inspection in a finite Complete metadata path for the supported V2
-source-quote profile. It follows only current-Snapshot local list/manifests with
+and inspection in a finite Complete metadata path for the supported V1/V2
+source-quote profiles. It follows only current-Snapshot local list/manifests with
 explicit Null/raw-Deflate Complete admission; compiled codec features do not
 qualify that policy or admit other codecs. The existing original-control
-prepass/checked-reader bounds remain unchanged. V1
-and unqualified V2 retain labelled JSON compatibility. Any later Complete
+prepass/checked-reader bounds remain unchanged. Unqualified V1/V2 retain labelled JSON compatibility. Any later Complete
 source/codec/constructor/publication failure refuses without fallback. This
 changes ordinary Open behavior in source, but remains uncompiled/unverified:
 full C/bootstrap/ABI/closed-Worker and native gates precede adoption. Existing

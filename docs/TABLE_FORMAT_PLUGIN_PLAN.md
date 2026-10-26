@@ -2790,3 +2790,68 @@ rejection. Partitions, defaults/type evolution, other key families, full P6,
 complete P/W/C/artifact qualification and normal Rows/Preview/SQL/native
 activation remain unfinished. Declarations, policies, dependencies, source
 allowlists, executor/source authority and ordinary Rows None are unchanged.
+
+### First normal V1 Complete family — source preparation, not acceptance
+
+The V1 source candidate rebased onto88552b extends normal metadata classification
+to a
+flat/unpartitioned V1 family: original singular SchemaV1 with absent IDs/defaults,
+or paired plural/current schemas, up to16 schemas/16 primitive fields each,
+current Snapshot manifest-list references and explicit absent/null/-1 current
+states. Null/raw Deflate use the unchanged explicit Complete policy. The same
+once-captured selected JSON, current-only recipe, original C/W, publication,
+retained projection context and response/framing owners remain in place.
+
+Missing UUID/schema/spec/sort IDs and snapshot summary remain missing source
+declarations. The original official constructor may derive nil UUID, schema0,
+unsorted/spec0, main ref, sequence0 or Append internally; no normalized metadata
+is serialized back as original JSON. Snapshot/Refs/Schema/Properties projections
+still borrow the original inspection; parent sequence/content are explicitly
+labelled normalized. A missing historical manifest-list stays display evidence
+and is not read. Legacy V1 direct-manifest arrays remain labelled JSON before
+referenced I/O, matching the official core's refusal rather than creating a fake
+list or parent occurrence. Noncanonical V1 list writers remain Unsupported;
+the resolver family is still required work, not silently enabled.
+
+The original canonical V1 getter has an independent permanent process bill,
+published under the existing constructor-only gate/EntryMark before force.
+Its fixed17 NestedField/Type graph, original12-slot Vec plus separate builder12
+Vec and4-child Vec, Schema indexes/path strings, actual public Either visitor
+and RecordField Vecs,11 unions, lookup/attribute BTree maps and pair-Vec/sort
+work, Array Box,4 Name captures/converter String and default Eq comparator Box
+have named source terms. No dummy schema, measured peak, per-Open ceiling or
+native mirror of a private visitor enum defines this bill. Empty defined_names
+and unnamed union indexes allocate no guessed heap. Original regex ownership
+is still the separate existing31,510-byte bill; canonical Names use that same
+gate, preserving its single-cache concurrency premise. Partial initialization,
+panic or poison never refunds either permanent owner. The pure guard invokes
+upstream's default structural comparison directly without global warming; the
+actual checked normalizer still performs its real first Schema Eq/OnceLock
+under the gate. No new input/source/Job callback is stored in process state.
+
+TableMetadataV1 source quotes include both failed untagged-version attempts,
+actual SchemaV1 clone vectors and SnapshotV1 DTO/temp tuples. The existing V2
+snapshot temporary tuple Vec is now explicit too. Pure Layout additions stay
+inside the current inventoried allowlist and existing dependencies/pins/locks.
+
+All new source, pure-q and real ordinary cold-Host tests are UNCOMPILED/UNRUN.
+Source/inventory/cohort, actual ABI/requested Layout, cold/first-error/lastalias,
+whole C/closed Worker, full repository and fresh confined/native gates remain
+mandatory on the final combined source. This does not complete P5, enable Rows,
+qualify Preview/Query, add remote/catalog/latest discovery, or finish the full
+local read-only migration. Wider V1 resolver/metadata, partition/nested/evolution
+families remain tracked required work.
+
+The same source checkpoint explicitly accounts for untagged V3/V2 failed
+Snapshot DTO prefixes even when `snapshots` precedes `format-version`. Separate
+terms cover actual V3/V2 Vec layouts, manifest-list Strings, Summary additional
+HashMaps/String pairs, and their InvalidVersion/missing-sequence/missing-summary
+errors; input key order is never constrained. V2's failed V3 attempt uses the
+same terms. V3-only `next-row-id`/`encryption-keys` retain original JSON
+compatibility in this first V2 Complete family rather than constructing an
+unpriced failed-V3 key payload. Their wider Complete family remains unadmitted.
+After waiting for the V1 constructor gate, the importer rechecks both original
+control and alive sources before taking Values. Source-only tests hold the
+actual mutex across original runtime cancellation or independent alive refusal,
+then verify original typed cause, unconsumed Values and fee last-Drop. These new
+prefix/wait tests remain UNCOMPILED/UNRUN with this whole packet.

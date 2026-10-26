@@ -637,6 +637,33 @@ pub fn manifest_list<C: Control, O>(
     if let Err(cause) = check(control, &alive) {
         return Err(current_failure(state, cause, wrapper));
     }
+    // Keep the ACTUAL V1 Eq/OnceLock/official normalization under the same
+    // constructor-only gate. All I/O and Complete decoding already finished.
+    let _constructor = if version == FormatVersion::V1 {
+        match super::official_quote::bootstrap::enter_constructor() {
+            Ok(guard) => Some(guard),
+            Err(error) => {
+                return Err(Failure::captured(
+                    FailureContents {
+                        semantic: Some(Semantic::Bootstrap(error)),
+                        complete: None,
+                        _partial: state,
+                    },
+                    wrapper,
+                ));
+            }
+        }
+    } else {
+        None
+    };
+    // The V1 gate can wait while this original Job/alive source is canceled,
+    // expired or revoked. Recheck AFTER acquisition before moving any Values or
+    // entering the genuine normalizer; owning refusal retains the original fee.
+    if version == FormatVersion::V1
+        && let Err(cause) = check(control, &alive)
+    {
+        return Err(current_failure(state, cause, wrapper));
+    }
     let values = std::mem::take(&mut state.values);
     match checked_records::manifest_list(
         state.writer.as_ref().expect("private checked writer"),
@@ -772,4 +799,9 @@ fn current_failure<E, P, O>(
 #[cfg(test)]
 pub(crate) fn observe_test_requests<T>(action: impl FnOnce() -> T) -> (T, usize, usize) {
     tests::observe_requested(action)
+}
+
+#[cfg(test)]
+pub(crate) fn exact_quote_test_runtime(bytes: u64) -> prisena_capture::CaptureRuntime {
+    tests::exact_source_quote_runtime(bytes)
 }

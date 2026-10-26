@@ -320,3 +320,11 @@ pub fn quote(schema: &Schema, values: &[Value], version: FormatVersion) -> Resul
         total,
     })
 }
+
+mod v1;
+/// Canonical V1 source family, using the already funded original canonical
+/// schema. This pure guard uses upstream's default structural comparator and
+/// does not touch Schema PartialEq's permanent OnceLock or initialize a Lazy.
+pub fn quote_v1(schema: &Schema, values: &[Value], canonical: &Schema) -> Result<Quote, Error> {
+    v1::quote(schema, values, canonical)
+}

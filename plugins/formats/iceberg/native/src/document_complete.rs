@@ -625,7 +625,7 @@ fn columns(s: Section) -> &'static [&'static str] {
             "Occurrence",
             "Declared path",
             "Parent snapshot ID",
-            "Parent sequence",
+            "Normalized parent sequence",
             "Declared bytes",
             "Added files",
             "Existing files",
@@ -636,7 +636,7 @@ fn columns(s: Section) -> &'static [&'static str] {
         Section::ManifestEntries { .. } | Section::DeleteEntries { .. } => &[
             "Entry",
             "Status",
-            "Content",
+            "Normalized content",
             "Declared path",
             "Normalized snapshot ID",
             "Normalized data sequence",
@@ -964,7 +964,7 @@ fn visit(
                 Cell::Signed(o.parent.added_snapshot_id),
             ]);
             emit(&[
-                Cell::Text("Actual parent sequence"),
+                Cell::Text("Normalized parent sequence"),
                 Cell::Signed(o.parent.sequence_number),
             ]);
             for (name, n) in [
@@ -1439,7 +1439,7 @@ fn page_view(e: &impl Evidence, r: Request) -> Result<Page, Refusal> {
                     Value::text(o.parent.added_snapshot_id.to_string()),
                 ),
                 KeyValueRow::new(
-                    "Parent sequence",
+                    "Normalized parent sequence",
                     Value::text(o.parent.sequence_number.to_string()),
                 ),
                 KeyValueRow::new(

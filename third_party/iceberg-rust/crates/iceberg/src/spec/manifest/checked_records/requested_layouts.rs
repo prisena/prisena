@@ -50,12 +50,14 @@ pub struct ConstructorLayouts {
     pub manifest_list_dtos: [NamedLayout; 4],
     /// Private schema serde/builder, accessor and accessor-map entry layouts.
     pub schema: [NamedLayout; 6],
-    /// Private versioned table-metadata and V2 snapshot serde DTO layouts.
-    pub table_metadata_dtos: [NamedLayout; 6],
+    /// Private versioned table-metadata and V1/V2/V3 snapshot serde DTO layouts.
+    pub table_metadata_dtos: [NamedLayout; 8],
     /// Private raw-literal enum and collection-element layouts.
     pub raw_literal: [NamedLayout; 6],
     /// Private nested-field and type serde layouts.
     pub datatypes: [NamedLayout; 2],
+    /// Actual public Either element used by canonical V1 Avro visitor Vecs.
+    pub v1_process: [NamedLayout; 1],
 }
 
 /// Read only type layouts. No input is accepted or normalized by this helper.
@@ -67,5 +69,6 @@ pub fn constructor_layouts() -> ConstructorLayouts {
         table_metadata_dtos: crate::spec::table_metadata::requested_constructor_layouts(),
         raw_literal: crate::spec::RawLiteral::requested_constructor_layouts(),
         datatypes: crate::spec::datatypes::requested_constructor_layouts(),
+        v1_process: [NamedLayout::of::<itertools::Either<apache_avro::Schema, apache_avro::schema::RecordField>>("CanonicalV1AvroVisitor")],
     }
 }

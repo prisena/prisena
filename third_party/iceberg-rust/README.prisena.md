@@ -20,7 +20,7 @@ This is dependency selection in progress, not compiled application admission.
 The independent checks keep their own original lock/feature/artifact results.
 New application source/cohort/Complete/Layout/P-C/W and native acceptance remain
 required. The ordinary development factory source now selects finite Complete
-current-Snapshot metadata for its supported V2 family, with labelled JSON
+current-Snapshot metadata for its supported V1/V2 families, with labelled JSON
 compatibility. The ordinary policy now explicitly selects the existing
 `NativeZlibRsDeflateV1` path for Null/raw Deflate from captured Header bytes,
 with original-control prepass/reader/Schema/Value payments unchanged. Other
@@ -705,3 +705,19 @@ bad-file first causes, schema/P/W last aliases, same-Host recovery and account/
 FD drains still need execution. The earlier source checkpoint's pure-EQ limit
 is superseded only for this finite composition. Wider partitions/evolution/key
 families, full P6, C/artifact/backend qualification and Rows remain pending.
+
+The next V1 source candidate uses only existing checked normalization plus
+canonical force/initialized-borrow hooks in the same inventoried files. The
+force hook grants no source/payment authority. Native publishes a separate fixed
+permanent process bill under its existing Apache constructor gate before force;
+actual Schema Eq/OnceLock is not artificially warmed or bypassed. Source guards
+currently admit canonical writer equality only; noncanonical resolver work
+remains Unsupported. SchemaV1/TableMetadataV1/SnapshotV1 Layout and actual public
+Either visitor facts are reflection only, not a constructor invoice or cohort
+certificate. Original manifests/licenses/archive pins and patch allowlist stay
+unchanged. This source packet is uncompiled/unrun and grants no new acceptance.
+
+The source Layout getter additionally exposes the actual SnapshotV3 DTO so a
+native TableMetadata quote can pay failed untagged V3/V2 snapshot prefixes in
+original JSON key order. This is a pure Layout fact in the existing allowlist;
+it does not grant V3 metadata semantics or a new source/constructor policy.

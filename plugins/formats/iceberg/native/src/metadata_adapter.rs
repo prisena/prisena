@@ -46,6 +46,16 @@ pub(crate) fn current(error: &SourceControlFailure) -> FailureClass<'_> {
     match error {
         SourceControlFailure::Runtime(error) => FailureClass::Capture(error),
         SourceControlFailure::Current(error) => FailureClass::Adapter(error),
+        SourceControlFailure::Bootstrap(error) => {
+            if matches!(
+                error,
+                crate::official_quote::bootstrap::BootstrapError::Profile
+            ) {
+                FailureClass::Unsupported
+            } else {
+                FailureClass::Budget
+            }
+        }
         SourceControlFailure::Arithmetic
         | SourceControlFailure::Writer(crate::official_quote::writer_header::Error::Arithmetic)
         | SourceControlFailure::Table(crate::official_quote::table_metadata::Error::Arithmetic)
@@ -133,7 +143,7 @@ pub(crate) enum MetadataMode {
     CompleteCurrent,
 }
 /// Decide from the same already admitted bytes/tree before referenced I/O.
-/// JSON compatibility remains explicit for V1 and unqualified V2 families.
+/// JSON compatibility remains explicit for unqualified V1/V2 families.
 /// Once CompleteCurrent is selected, no later failure can select JSON again.
 pub(crate) fn mode(
     bytes: &[u8],
@@ -157,7 +167,7 @@ pub(crate) fn complete_codec_policy() -> prisena_ocf::complete::CompleteCodec {
     prisena_ocf::complete::CompleteCodec::NativeZlibRsDeflateV1
 }
 
-const COMPLETE_WARNING: &str = "The exact selected JSON and its current Snapshot manifest metadata are captured. Manifest counts and records remain declarations. Data/delete bodies, applied deletes, Preview and Query are unavailable; no historical or latest discovery is performed.";
+const COMPLETE_WARNING: &str = "The exact selected JSON is captured. Manifest metadata is captured only for an explicitly selected current Snapshot; other references remain declarations. Manifest counts and records remain declarations. Data/delete bodies, applied deletes, Preview and Query are unavailable; no historical or latest discovery is performed.";
 fn payload_result(
     private_result: prisena_format_worker_runtime::AdapterPayload,
 ) -> prisena_format_worker_runtime::AdapterResult {
@@ -413,6 +423,19 @@ mod tests {
             current(&SourceControlFailure::Arithmetic).outcome().code,
             "icebergBudgetExceeded"
         );
+        for error in [
+            crate::official_quote::bootstrap::BootstrapError::Profile,
+            crate::official_quote::bootstrap::BootstrapError::Arithmetic,
+            crate::official_quote::bootstrap::BootstrapError::Poisoned,
+            crate::official_quote::bootstrap::BootstrapError::Reentrant,
+            crate::official_quote::bootstrap::BootstrapError::OwnerMismatch,
+        ] {
+            let wrapped = SourceControlFailure::Bootstrap(error);
+            let ((direct, wrapped), requested, count) =
+                crate::ocf_import::observe_test_requests(|| (chain(&error), chain(&wrapped)));
+            assert_eq!((requested, count), (0, 0));
+            assert_eq!(direct.outcome(), wrapped.outcome());
+        }
         assert_eq!(
             memory_error(prisena_format_worker_runtime::PayloadMemoryError::Closed).code,
             "operationUnavailable"

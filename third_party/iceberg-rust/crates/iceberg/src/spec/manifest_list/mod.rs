@@ -97,6 +97,10 @@ impl ManifestList {
         &MANIFEST_LIST_AVRO_SCHEMA_V1
     }
 
+    pub(crate) fn v1_reader_schema_if_initialized() -> Option<&'static apache_avro::Schema> {
+        once_cell::sync::Lazy::get(&MANIFEST_LIST_AVRO_SCHEMA_V1)
+    }
+
     /// Get the entries in the manifest list.
     pub fn entries(&self) -> &[ManifestFile] {
         &self.entries

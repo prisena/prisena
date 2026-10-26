@@ -46,7 +46,7 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream Bytes; no frontend module | Development only (`build-configs/orc-development.json`) |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes; no frontend module | Development only (`build-configs/avro-development.json`) |
 | `delta` | Open, Metadata Preview; no frontend module | Metadata-only local development (`build-configs/delta-development.json`) |
-| `iceberg` | Open, Metadata Preview; no frontend module | Local metadata development (`build-configs/iceberg-development.json`); normal Complete factory source is implemented but uncompiled/unverified, with V1/unqualified-V2 JSON compatibility. Existing confined/functional/minimum/native smoke records accept selected JSON only; [migration gates](TABLE_FORMAT_PLUGIN_PLAN.md) precede adoption |
+| `iceberg` | Open, Metadata Preview; no frontend module | Local metadata development (`build-configs/iceberg-development.json`); normal Complete factory source is implemented but uncompiled/unverified, with unqualified-V1/V2 JSON compatibility. Existing confined/functional/minimum/native smoke records accept selected JSON only; [migration gates](TABLE_FORMAT_PLUGIN_PLAN.md) precede adoption |
 
 These are the only declarations. Capability subsets and several plugins of one
 format are unit-tested with synthetic declarations (`tests/sourceOnlyPlugin.ts`,
@@ -224,9 +224,9 @@ The `iceberg` plugin uses the existing `tableWithMetadata` picker and generic
 TableRoot grant. Recognition checks the literal `metadata` directory; Open
 captures the exact explicitly selected regular JSON member. It performs no
 listing, latest-file discovery or catalog lookup. The same once-captured JSON
-and paid leaf tree choose the mode before referenced I/O: the supported V2
-source-quote profile selects current-Snapshot Complete metadata, while V1 and
-unqualified V2 retain labelled JSON declarations. Once Complete is selected,
+and paid leaf tree choose the mode before referenced I/O: the supported V1/V2
+source-quote profiles select current-Snapshot Complete metadata, while
+unqualified V1/V2 families retain labelled JSON declarations. Once Complete is selected,
 missing/corrupt/unsupported references and admission/publication errors fail
 without JSON fallback. Only its local list/manifest references are followed, using explicit
 `NativeZlibRsDeflateV1` permission for Null and strict raw Deflate from the

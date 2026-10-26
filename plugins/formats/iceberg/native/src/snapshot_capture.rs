@@ -603,6 +603,14 @@ fn capture_snapshot<'a>(
             }
         }
         if let Some(location) = location {
+            if inspection.format_version() == 1 {
+                // Permanent fixed canonical ownership is separate from this
+                // Open. Enter the existing constructor-only gate before any
+                // referenced I/O or possible Apache writer equality.
+                control.checkpoint().map_err(Cause::Current)?;
+                super::official_quote::bootstrap::ensure_v1_schema()
+                    .map_err(|error| Cause::Current(SourceControlFailure::Bootstrap(error)))?;
+            }
             let path = {
                 let cell = RefCell::new(&mut *control);
                 local_member_path(
