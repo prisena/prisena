@@ -1323,6 +1323,16 @@ where
             .map_err(|_| (self.refuse)(IdentityRefusal::Funding(FundingError::Arithmetic)))?;
         let transform = super::projection_source::batch_bytes(receipt.projection_columns)
             .map_err(|_| (self.refuse)(IdentityRefusal::Funding(FundingError::Arithmetic)))?;
+        let evolution = if receipt.projection_columns == 0 {
+            0
+        } else {
+            super::evolution_source::batch_bytes(&self.expected, input).map_err(|reason| {
+                (self.refuse)(match reason {
+                    Refusal::Arithmetic => IdentityRefusal::Funding(FundingError::Arithmetic),
+                    _ => IdentityRefusal::Profile,
+                })
+            })?
+        };
         let equality = match receipt._equality.as_ref() {
             Some(owner) => super::equality_source::batch_bytes::<H>(owner, input)
                 .map_err(|_| (self.refuse)(IdentityRefusal::Profile))?,
@@ -1331,7 +1341,8 @@ where
         let source = add(
             add(clone, transform)
                 .map_err(|_| (self.refuse)(IdentityRefusal::Funding(FundingError::Arithmetic)))?,
-            equality,
+            add(equality, evolution)
+                .map_err(|_| (self.refuse)(IdentityRefusal::Funding(FundingError::Arithmetic)))?,
         )
         .map_err(|_| (self.refuse)(IdentityRefusal::Funding(FundingError::Arithmetic)))?;
         Ok(self.scope(

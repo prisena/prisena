@@ -3672,3 +3672,12 @@ and validity buffers retain original helper leases through aliases. Source
 join/final Required, value last Drop and Job account-zero remain separate. Current
 fixture grants and source-only tests do not qualify whole P/W or production Rows;
 see the [composition record](research/delta-row-source-composition-20261025.md).
+
+
+The uncompiled Iceberg row-source evolution checkpoint adds source-derived
+original-W charges before the official flat missing-optional/Int32-to-Long
+kernels. Replaced values, offsets and validity buffers retain the existing
+receipt through their actual last aliases, including a wholly new NULL output.
+Schema/source authority remains original P and the held-member/actual-Task path;
+this stage quote authorizes no new read or ordinary callable. Its real ordinary
+Job tests still require execution and the full table migration gates.

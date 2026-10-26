@@ -1050,3 +1050,7 @@ pub use equality_fixture::{add_mixed_position_row_fixture, write_equality_row_fi
 
 mod v1_metadata;
 pub use v1_metadata::{V1MetadataFixture, write_v1_metadata_fixture};
+
+#[path = "capture_probe/evolution_fixture.rs"]
+mod evolution_fixture;
+pub use evolution_fixture::{FlatEvolutionFixture, write_flat_evolution_row_fixture};

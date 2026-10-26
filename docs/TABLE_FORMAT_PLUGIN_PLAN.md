@@ -2872,3 +2872,41 @@ same-Host new-Open recovery tests are written but UNCOMPILED/UNRUN. No new nativ
 acceptance or complete C/P/W qualification is recorded. Normal declarations and
 policy remain metadata-only/Rows None; DV, mapping, evolution and complete P4
 and the approved remaining read-only scope are still required.
+
+### P6 source checkpoint — missing nullable fields and lossless Int32 promotion
+
+The next uncompiled source extends the same ID-based official flat transformer
+to an additive nullable field absent from an old physical file and legal
+Int32-to-Int64 promotion. Old Manifest schema0 and real physical field IDs/types
+remain original facts; selected raw JSON explicitly names current/snapshot
+schema1. Native preflight binds by canonical field ID, descriptor/type/name and
+nullability instead of assuming selected and physical ordinal/cardinality match.
+The existing official mask selects real physical row carriers when every
+requested field is new; the original transformer alone supplies optional NULL
+or performs the legal cast. No decoder, converter, plan or FileIO fallback is
+introduced. Existing expected-schema/Query result P and original source fences
+remain in use. Evolution combined with deletes, partitions, explicit literal
+defaults and other type promotions still require their own completed family;
+old unchanged-schema position/EQ/mixed behavior remains.
+
+Before each actual batch's official kernel, the same original W separately
+pays new all-NULL scalar Array/Buffer controls and exact zeroed value/offset/
+validity requests, or new Int64 and validity buffers from default-safe numeric
+cast. The cast validity buffer is a real request even though Int32-to-Int64 is
+lossless. Its builders round capacity to64; all-NULL from_len_zeroed requests
+exact lengths with alignment64. The existing same-source NO-pool Bytes upper
+and post-transform forwarding attach original receipt/W to ALL new payloads.
+This is a new stage subtotal, not a larger ceiling or whole-W qualification.
+The [source ledger](research/iceberg-flat-evolution-source-binding-20261026.md)
+records these paths and the actual5-scalar family.
+
+Three native source tests and three ordinary Host functions are written, all
+UNCOMPILED/UNRUN. Two real files have257 rows and2 Row Groups(256+1) each. An
+independent value-set oracle preserves signed extremes, NULL and empty strings,
+current column names/types, retained500 versus total514, real COUNT/SUM/nonNULL,
+residual WHERE, failed Run evidence and same-Host recovery. A native newly added
+NULL validity Buffer remains the final raw alias after actual source quiescence
+inside the original Job, then releases ReaderOwner/W before terminal. Required
+missing fields, reverse promotion and foreign physical IDs refuse. Exact C/P/W,
+requested-Layout/artifact/cohort, unit/Host/full/native gates remain mandatory;
+normal factory Rows/Preview/SQL is not activated and full P6 is not complete.

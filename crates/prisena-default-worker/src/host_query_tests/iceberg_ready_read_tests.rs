@@ -1956,3 +1956,6 @@ mod native_position_errors;
 
 #[path = "iceberg_equality_read_tests.rs"]
 mod equality_read_tests;
+
+#[path = "iceberg_evolution_read_tests.rs"]
+mod flat_evolution_read_tests;

@@ -2078,3 +2078,15 @@ message; the failed capture acquires no Schema payment. Consumer tests and
 requested-Layout checks, full standard/Worker checks and fresh affected native
 regression pass at their recorded sources. The [verification record](research/value-key-guards-verification-20261024.md)
 binds these stages; historical acceptance retains its original source identities.
+
+
+The next Iceberg flat-evolution source checkpoint retains the original selected
+schema and physical descriptor/field-ID distinction. A physical Int32 field may
+feed the same-ID current Long, and a missing optional scalar without an explicit
+initial default may be filled by the original RecordBatchTransformer. Its actual
+per-batch output buffers receive prior original-W payment and existing immutable
+last-alias receipts; the selected output Schema keeps the separate original P
+escrow through real framing. Actual decoded rows remain the row carrier for
+COUNT and projections containing only added fields. This source is uncompiled/
+unverified and grants no normal factory Rows capability; partition/composite
+delete/default and broader evolution qualification remains required.

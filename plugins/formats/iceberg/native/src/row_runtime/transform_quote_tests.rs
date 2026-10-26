@@ -1363,3 +1363,6 @@ fn mixed_projection_keeps_one_state_and_union_fee_but_refuses_seventeenth_delete
         assert_eq!((sample.count, sample.requested), (0, 0));
     }
 }
+
+#[path = "evolution_source_tests.rs"]
+mod evolution_kernel_source_tests;

@@ -45,14 +45,13 @@ pub(super) fn canonical_id(value: Option<&String>, id: i32) -> bool {
 fn selected_deletes(task: &FileScanTask) -> bool {
     super::equality_source::selected_deletes(task)
 }
-/// Concrete source envelope only. The existing official projection and
-/// RecordBatchTransformer execute the actual semantics; this preflight limits
-/// the source families to same-ID, same-type fields already physically present.
-/// Field-ID rename is covered: physical Arrow names stay bound to their exact
-/// Parquet descriptor; logical names come from the captured selected schema.
-/// Existing checked position parsing/filtering has its own prior W receipts.
-/// Casts/defaults/partitions/name mapping require later bills. EQ parsing,
-/// binding and filtering each require their separate original-W stage bill.
+/// Concrete source envelope only. The original mask and transformer execute
+/// ID association, nullable missing-field fill and legal Int32->Int64 promotion.
+/// No field values are generated here. Physical names remain descriptor-bound;
+/// logical names/type/nullability remain the captured selected schema's facts.
+/// This first evolving family is unpartitioned, has no explicit defaults/name
+/// mapping, and has no deletes. Existing same-schema position/EQ profiles keep
+/// their own prior W. Evolution combined with deletes remains required work.
 fn profile(task: &FileScanTask, file: &CheckedParquetFile, expected: &Schema) -> bool {
     let fields = task.schema().as_struct().fields();
     let ids = task.project_field_ids();
@@ -62,8 +61,9 @@ fn profile(task: &FileScanTask, file: &CheckedParquetFile, expected: &Schema) ->
         || ids.len() != expected.fields().len()
         || expected.metadata().capacity() != 0
         || file.arrow_schema.metadata().capacity() != 0
-        || file.arrow_schema.fields().len() != fields.len()
-        || file.parquet_schema.num_columns() != fields.len()
+        || file.arrow_schema.fields().is_empty()
+        || file.arrow_schema.fields().len() > fields.len()
+        || file.parquet_schema.num_columns() != file.arrow_schema.fields().len()
         || task.predicate().is_some()
         || !selected_deletes(task)
         || task.name_mapping().is_some()
@@ -82,26 +82,40 @@ fn profile(task: &FileScanTask, file: &CheckedParquetFile, expected: &Schema) ->
     }
     let key = datafusion::parquet::arrow::PARQUET_FIELD_ID_META_KEY;
     for (i, ice) in fields.iter().enumerate() {
-        if ice.name.is_empty()
+        if ice.id <= 0
+            || ice.name.is_empty()
             || fields[..i]
                 .iter()
                 .any(|before| before.id == ice.id || before.name == ice.name)
         {
             return false;
         }
-        let arrow = &file.arrow_schema.fields()[i];
+    }
+    let mut evolved = file.arrow_schema.fields().len() != fields.len();
+    for (i, arrow) in file.arrow_schema.fields().iter().enumerate() {
+        let Some(id) = arrow
+            .metadata()
+            .get(key)
+            .and_then(|id| id.parse::<i32>().ok())
+        else {
+            return false;
+        };
+        let Some(ice) = fields.iter().find(|field| field.id == id) else {
+            return false;
+        };
         let leaf = file.parquet_schema.column(i);
         let basic = leaf.self_type().get_basic_info();
-        // Renaming changes ONLY the selected logical name. Continue binding
-        // the admitted physical Arrow schema to its ORIGINAL descriptor and
-        // exact field ID/type/nullability. Physical names must independently
-        // remain nonempty/unique, excluding unquoted converter error branches.
+        let promoted = matches!(
+            (ice.field_type.as_ref(), arrow.data_type()),
+            (Type::Primitive(PrimitiveType::Long), DataType::Int32)
+        );
         if arrow.name().is_empty()
-            || file.arrow_schema.fields()[..i]
-                .iter()
-                .any(|before| before.name() == arrow.name())
+            || file.arrow_schema.fields()[..i].iter().any(|before| {
+                before.name() == arrow.name()
+                    || before.metadata().get(key) == arrow.metadata().get(key)
+            })
             || arrow.is_nullable() == ice.required
-            || !same_scalar(ice.field_type.as_ref(), arrow.data_type())
+            || (!same_scalar(ice.field_type.as_ref(), arrow.data_type()) && !promoted)
             || !canonical_id(arrow.metadata().get(key), ice.id)
             || leaf.path().parts().len() != 1
             || leaf.path().parts()[0].as_str() != arrow.name().as_str()
@@ -110,6 +124,7 @@ fn profile(task: &FileScanTask, file: &CheckedParquetFile, expected: &Schema) ->
         {
             return false;
         }
+        evolved |= promoted;
     }
     for (i, id) in ids.iter().enumerate() {
         if ids[..i].contains(id) {
@@ -119,9 +134,6 @@ fn profile(task: &FileScanTask, file: &CheckedParquetFile, expected: &Schema) ->
             return false;
         };
         let arrow = &expected.fields()[i];
-        // The expected root is the separately-paid actual SourceBuilder schema.
-        // Exact doc/ID metadata guarantees the final with_schema is infallible
-        // after the official transformer rebuilt these same canonical values.
         if arrow.name() != &ice.name
             || arrow.is_nullable() == ice.required
             || !same_scalar(ice.field_type.as_ref(), arrow.data_type())
@@ -131,9 +143,20 @@ fn profile(task: &FileScanTask, file: &CheckedParquetFile, expected: &Schema) ->
         {
             return false;
         }
+        let present = file
+            .arrow_schema
+            .fields()
+            .iter()
+            .any(|field| canonical_id(field.metadata().get(key), *id));
+        if !present && (ice.required || ice.initial_default.is_some()) {
+            return false;
+        }
     }
-    true
+    // The original EQ predicate compilation precedes final projection. Its
+    // cross-evolution parser/kernel invoices are not inferred from this bill.
+    !evolved || task.deletes().is_empty()
 }
+
 fn fields_filter_bytes(fields: usize) -> Result<usize, Refusal> {
     math(m::sum(&[
         // Fields::try_filter_leaves first collects Result<Vec<Option<FieldRef>>>
