@@ -73,14 +73,6 @@ pub(crate) fn promote_int32_bytes(rows: usize) -> Result<usize, Refusal> {
 /// Pure invoice based on the actual physical batch and selected-schema IDs.
 /// before_task already checked descriptors/IDs/types and forbids unsupported
 /// defaults/deletes/evolution. This function repeats no semantic transformation.
-#[cfg(test)]
-pub(crate) fn batch_bytes(expected: &Schema, input: &RecordBatch) -> Result<usize, Refusal> {
-    batch_bytes_with_identity(
-        expected,
-        input,
-        &super::partition_source::Materializers::default(),
-    )
-}
 pub(super) fn batch_bytes_with_identity(
     expected: &Schema,
     input: &RecordBatch,

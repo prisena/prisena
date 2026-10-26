@@ -27,7 +27,6 @@ use url::Url;
 #[path = "dv_preflight.rs"]
 mod preflight;
 
-pub(super) const MAX_FILE_BYTES: u64 = 64 * 1024;
 pub(super) const MAX_PAYLOAD_BYTES: u64 = 32 * 1024;
 pub(super) const MAX_ROWS: u64 = 16384;
 const MAX_DV_TEXT: usize = 32 * 1024;

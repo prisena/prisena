@@ -3376,3 +3376,13 @@ startup Stopped or exit-code0; final normal native Quit remains separate.
 Independent review closed two P2 source defects before adoption. Format and
 exact append checks pass; these tests remain UNCOMPILED_UNRUN. All current Iceberg
 footer/canonical/conformance changes are preserved.
+
+
+The complete c3f5293a footer/finite-limit source passes native/leaf all-target/
+all-feature typecheck in7.070s and the five-format Worker all-target typecheck
+in17.134s, without executing tests. Four actual dead-code warnings are then
+removed for the forthcoming strict gate: one unused DV constant, a JSON fixture
+helper restricted to tests, and two uncalled test-only compatibility shims.
+Actual64KiB DV read quantum,32KiB payload,16384-row bounds, production scans/
+invoices and all original test assertions remain. Independent narrow source
+review and format checks pass; no lint suppression or runtime pass is claimed.

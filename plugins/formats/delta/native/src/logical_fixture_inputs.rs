@@ -582,6 +582,7 @@ pub(super) fn original_inputs_from_recipe<'a>(
 
 /// JSON-only convenience for existing source tests; checkpoint callers must
 /// supply every real recipe member via original_inputs_from_recipe.
+#[cfg(test)]
 pub(super) fn original_inputs_from_logs<'a>(
     i: &DeltaInspection,
     mut log: impl FnMut(usize) -> DeltaResult<&'a [u8]>,
@@ -595,7 +596,7 @@ pub(super) fn original_inputs_from_logs<'a>(
 }
 
 /// V0 conversion-unit convenience only. Production always lends all genuine
-/// held members through original_inputs_from_logs after its complete binding.
+/// held members through original_inputs_from_recipe after its complete binding.
 #[cfg(test)]
 fn original_inputs(i: &DeltaInspection, bytes: &[u8]) -> DeltaResult<OriginalInputs> {
     if i.captured_logs.len() != 1 || bytes != i.captured_logs[0].bytes.as_ref() {

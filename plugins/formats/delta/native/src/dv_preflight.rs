@@ -486,28 +486,6 @@ fn scan_view<C: Control>(
     .scan(expected_cardinality, source_bytes, decoded_capacity)
 }
 
-#[cfg(test)]
-pub fn preflight_roaring<C: Control>(
-    bytes: &[u8],
-    expected_cardinality: u64,
-    allocation_rows_upper_bound: u64,
-    limits: Limits,
-    control: &mut C,
-) -> Result<Summary, Error<C::Error>> {
-    let meter = Meter::new(control, limits.max_work_steps)?;
-    scan_view(
-        View::Bytes(bytes),
-        0,
-        bytes.len(),
-        expected_cardinality,
-        allocation_rows_upper_bound,
-        limits,
-        bytes.len() as u64,
-        0,
-        meter,
-    )
-}
-
 pub fn preflight_inline<C: Control>(
     encoded: &str,
     declared_size: u64,
