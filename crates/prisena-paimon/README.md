@@ -540,3 +540,88 @@ replacement, post-merge filtering, exact/one-less limits and typed cancellation
 supplement those oracles. A thread-local System-allocator witness checks zero
 requests inside success, late refusal and every observed cancellation point;
 fixture/input/buffer/error construction happens outside that measured region.
+
+## Borrowed per-file field-ID mapping
+
+`field_mapping::plan_file_fields(selected, original, limits, checkpoint)` returns
+an allocation-free `FileFields` plan borrowing both caller-paid `json::Schema`
+records. `original` must be the exact captured Schema named by the data file's
+Schema ID; `selected` must be the selected Snapshot's Schema. This pure helper
+neither proves those source associations nor reads or rewrites a file. It does
+not inspect physical Parquet/Arrow descriptors, apply values/casts, execute a
+merge, activate PK rows or supply original P/W/native authority.
+
+The plan exposes target-order `reads()` and `merge::Column` slices, original and
+selected trimmed-key indices, both borrowed Schemas, an optional target user
+sequence index/direction, and successful `charged_work_steps()`. Each original
+logical index must later be translated by the native physical checker; it is
+not an Arrow ordinal or a target position.
+
+| `FieldRead` | Finite interpretation |
+| --- | --- |
+| `Identity { file_field }` | Same field ID and scalar type in the original Schema; value rename/reorder is allowed |
+| `IntToBigInt { file_field }` | Same ID, original INT to selected BIGINT with unchanged logical nullability |
+| `MissingNull` | ID absent from original Schema, selected field nullable, and ID strictly above original `highest_field_id` |
+| `Partition { partition_field }` | Position in the stable declared partition tuple; native callers still admit/decode its original BinaryRow |
+
+A selected field absent from the original declaration but at or below its
+highest ID refuses; this is a finite sufficient rule, not a general lineage
+proof. An original-declared field missing from a physical file **never** becomes
+`MissingNull`: physical ID/name/type validation remains the caller's duty.
+Same-name re-addition uses the new ID, so old `retired` ID 4 cannot supply new
+ID 7. Historical fields dropped from the selected Schema need no target slot.
+The later physical checker must validate against original names/types before
+mapping into selected order; the helper does not rename original evidence.
+
+Both Schemas require v3, bounded unique ordinary field IDs/names and the four
+scalar kinds BOOLEAN/INT/BIGINT/STRING. Original Schema ID and highest-field ID
+cannot exceed selected values. An equal Schema ID cannot change the admitted
+field layout. Primary/partition identities, names, order, types and nullability
+stay stable, with exactly one non-null INT trimmed primary key. All source and
+target option keys/values must be equal; this stability check does not admit
+unknown native options. Other casts and nullability changes refuse.
+
+Configured sequence requires exactly one existing BIGINT value field and an
+explicit `ascending` or `descending`; original/target configuration and field
+identity must agree. No sequence configuration returns `None` for Internal.
+Empty/multiple/missing/wrong-type fields, missing/unknown directions and partial
+configuration refuse. Nullable BIGINT **declarations** can be planned; actual
+NULL sequence values, even retracts, remain the native/merge caller's refusal.
+No default direction, NULL ordering or internal-sequence replacement is inferred.
+The helper supplies no comparator; existing merge semantics retain signed
+internal fallback after the user field. Native callers must also keep partition
+merge groups separate: bare INT32 keys from partitions A and B are not one key.
+
+| Mapping axis | Hard ceiling; callers may narrow |
+| --- | --- |
+| Original / selected value fields, primary keys, partition keys | 32 each |
+| Field/key/option-key name | 255 B |
+| Scalar type text | 1 KiB |
+| Options / one option value | 256 / 8 KiB |
+| Charged work | 16 Mi steps |
+
+IDs remain sparse identities; no array is allocated by the largest ID. Fixed
+inline arrays hold the plan/workspace, and `working_storage_bytes()` quotes the
+complete selected `FixedStorage` data Layout (workspace, result and non-capture
+budget). Its <=4 KiB test is a source-level fixed-data check, not a machine-stack,
+allocator/ABI/RSS or native P/W measurement. Inputs, callback/error captures and
+native wrappers remain caller-paid. String comparisons/loops are precharged,
+checkpoints preserve the original typed interruption, and no partial plan is
+returned. A caller composing files must pass/debit its one remaining cumulative
+work allowance rather than reset these limits per file.
+
+The 13 new tests use all four committed reference tables, 13 selected Snapshots
+and 35 active-file Schema pairs; they also cover ID 4→7, sparse IDs, unsupported
+changes, exact/one-less limits, typed checkpoint interruption and a thread-local
+System-allocator zero-request witness. They exercise logical mapping, not Java
+replay, physical reader binding, row normalization or native PK/evolution support.
+Both leaf `--lib` test modes pass, 125/143 tests including these 13, with no failures
+or ignores; both all-target warnings-denied checks pass. Exact source/artifact
+scope is in the [verification record](../../docs/research/paimon-field-mapping-pure-verification-20261027.md).
+
+```sh
+cargo test -p prisena-paimon --lib --no-default-features --locked --offline --jobs=1 -- --test-threads=1
+cargo clippy -p prisena-paimon --all-targets --no-default-features --locked --offline --jobs=1 -- -D warnings
+cargo test -p prisena-paimon --lib --no-default-features --features metadata-zstd --locked --offline --jobs=1 -- --test-threads=1
+cargo clippy -p prisena-paimon --all-targets --no-default-features --features metadata-zstd --locked --offline --jobs=1 -- -D warnings
+```

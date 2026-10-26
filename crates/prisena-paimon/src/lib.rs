@@ -7,6 +7,7 @@
 pub mod append;
 pub mod avro;
 pub mod deletion_vector;
+pub mod field_mapping;
 pub mod json;
 pub mod manifest;
 pub mod merge;
