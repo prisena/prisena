@@ -177,7 +177,7 @@ impl DefaultFormatAdapter for OutcomePaymentAdapter {
         );
         match self.mode {
             OutcomeMode::Success => Ok(AdapterResult {
-                private_result: frame.unwrap().into(),
+                private_result: local_fixture_payload(&context, &frame.unwrap())?,
                 published_session_id: None,
                 query_run: None,
                 generation_result: None,

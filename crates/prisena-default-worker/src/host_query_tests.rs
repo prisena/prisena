@@ -3172,3 +3172,31 @@ fn projection_domain_failure_survives_the_real_host_protocol() {
     let page = hosted.project("parquet.schema.v1", &session, b"{}");
     assert_eq!(page["schemaVersion"], "prisena-document-page-v1");
 }
+
+/// Explicit fixture migration to the new compiled-local return contract. The
+/// input bytes remain their caller's original paid/test-harness value through
+/// this copy. Production Preview uses the direct funded sink without this copy.
+fn local_fixture_payload(
+    context: &prisena_format_worker_runtime::JobExecutionContext,
+    bytes: &[u8],
+) -> Result<
+    prisena_format_worker_runtime::AdapterPayload,
+    prisena_format_worker_runtime::AdapterFailure,
+> {
+    use prisena_format_worker_runtime::{AdapterFailure, PayloadMemoryError};
+    let failure = |error| match error {
+        PayloadMemoryError::Canceled => AdapterFailure::canceled(),
+        _ => AdapterFailure::new("fixtureResultMemory", "fixture"),
+    };
+    let receiver = context
+        .live_read_result_receiver()
+        .ok_or_else(|| failure(PayloadMemoryError::Foreign))?;
+    let quote = receiver.encoded_bytes_quote(bytes.len()).map_err(failure)?;
+    let permit = receiver.reserve(quote).map_err(failure)?;
+    let mut writer = receiver
+        .writer(context, permit, bytes.len())
+        .map_err(|e| failure(e.error()))?;
+    std::io::Write::write_all(&mut writer, bytes)
+        .map_err(|_| AdapterFailure::new("fixtureResultWrite", "fixture"))?;
+    writer.mint(context).map_err(|e| failure(e.error()))
+}

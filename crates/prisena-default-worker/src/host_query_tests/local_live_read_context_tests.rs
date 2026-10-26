@@ -642,13 +642,17 @@ impl DefaultFormatAdapter for LocalAdapter {
                 observed.escaped_value = Some(batches[0].clone());
             }
         }
+        // Mint this fixture's new output while all original source/Arrow
+        // payments still cover the existing frame and its producing values.
+        let private_result = local_fixture_payload(&context, &frame)?;
+        drop(frame);
         drop(batches);
         drop(stop);
         drop(reads);
         drop(planning);
         drop(session);
         Ok(AdapterResult {
-            private_result: frame.into(),
+            private_result,
             published_session_id: None,
             query_run: None,
             generation_result: None,

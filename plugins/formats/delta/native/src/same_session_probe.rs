@@ -141,7 +141,8 @@ impl DefaultFormatAdapter for SameSessionProbe {
             ));
         }
         context.authorize_read_attempt()?;
-        (self.callback)(
+        let receiver_context = context.clone();
+        let result = (self.callback)(
             job,
             context,
             actual,
@@ -149,7 +150,8 @@ impl DefaultFormatAdapter for SameSessionProbe {
                 session,
                 root: Some(self.expected_root.clone()),
             },
-        )
+        )?;
+        fixture_payload(&receiver_context, result)
     }
     fn release_session(&self, id: &str) {
         self.inner.release_session(id);
@@ -157,4 +159,32 @@ impl DefaultFormatAdapter for SameSessionProbe {
     fn release_owner(&self, owner: &OwnerReference) {
         self.inner.release_owner(owner);
     }
+}
+
+// Test-support only: migrate the known fixture reply while its original bytes
+// remain owned. This deliberate copy is not the production direct encoder and
+// grants no native allocation/source/row qualification.
+fn fixture_payload(
+    context: &JobExecutionContext,
+    mut result: AdapterResult,
+) -> Result<AdapterResult, AdapterFailure> {
+    use prisena_format_worker_runtime::PayloadMemoryError;
+    let failure = |error| match error {
+        PayloadMemoryError::Canceled => AdapterFailure::canceled(),
+        _ => AdapterFailure::new("fixtureResultMemory", "fixture"),
+    };
+    let receiver = context
+        .live_read_result_receiver()
+        .ok_or_else(|| failure(PayloadMemoryError::Foreign))?;
+    let size = result.private_result.len();
+    let quote = receiver.encoded_bytes_quote(size).map_err(failure)?;
+    let permit = receiver.reserve(quote).map_err(failure)?;
+    let mut writer = receiver
+        .writer(context, permit, size)
+        .map_err(|e| failure(e.error()))?;
+    std::io::Write::write_all(&mut writer, result.private_result.as_slice())
+        .map_err(|_| AdapterFailure::new("fixtureResultWrite", "fixture"))?;
+    let payload = writer.mint(context).map_err(|e| failure(e.error()))?;
+    result.private_result = payload;
+    Ok(result)
 }

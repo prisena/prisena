@@ -100,6 +100,13 @@ impl RetainedRows {
     pub fn encode(&self) -> Result<Vec<u8>, String> {
         encode_ipc_stream(&self.schema, &self.batches)
     }
+
+    /// Write the same canonical IPC stream directly to an already funded sink.
+    /// The sink owns output storage; retained Arrow/source aliases remain live
+    /// independently until encoding and the caller's source cleanup complete.
+    pub fn encode_to(&self, sink: &mut impl Write) -> Result<(), String> {
+        write_ipc_stream(&self.schema, &self.batches, sink)
+    }
 }
 
 /// Retains offered batches under [`TabularRetention`].
@@ -202,7 +209,21 @@ impl RowRetainer {
 
 /// Encode `batches` as one Arrow IPC stream with default write options.
 pub fn encode_ipc_stream(schema: &SchemaRef, batches: &[RecordBatch]) -> Result<Vec<u8>, String> {
-    let mut writer = StreamWriter::try_new(Vec::new(), schema.as_ref())
+    let mut bytes = Vec::new();
+    write_ipc_stream(schema, batches, &mut bytes)?;
+    Ok(bytes)
+}
+
+/// Encode once into the caller's existing sink, with the same Arrow options.
+/// No output Vec is constructed here. This utility grants no scratch credit:
+/// a native caller must prepay its input/retention/IPC scratch on the original
+/// account; existing central Query callers retain their framework accounting.
+pub fn write_ipc_stream(
+    schema: &SchemaRef,
+    batches: &[RecordBatch],
+    sink: &mut impl Write,
+) -> Result<(), String> {
+    let mut writer = StreamWriter::try_new(sink, schema.as_ref())
         .map_err(|error| format!("Could not start the Arrow IPC stream: {error}"))?;
     for batch in batches {
         writer
@@ -211,9 +232,6 @@ pub fn encode_ipc_stream(schema: &SchemaRef, batches: &[RecordBatch]) -> Result<
     }
     writer
         .finish()
-        .map_err(|error| format!("Could not finish the Arrow IPC stream: {error}"))?;
-    writer
-        .into_inner()
         .map_err(|error| format!("Could not finish the Arrow IPC stream: {error}"))
 }
 
@@ -366,6 +384,30 @@ mod tests {
     use datafusion::arrow::ipc::reader::StreamReader;
 
     use super::*;
+
+    #[test]
+    fn direct_ipc_sink_matches_vec_bytes_and_reports_writer_refusal() {
+        let schema = Arc::new(Schema::new(vec![Field::new("n", DataType::Int64, false)]));
+        let batch = RecordBatch::try_new(
+            schema.clone(),
+            vec![Arc::new(Int64Array::from(vec![1, 2, 3]))],
+        )
+        .unwrap();
+        let expected = encode_ipc_stream(&schema, std::slice::from_ref(&batch)).unwrap();
+        let mut actual = Vec::new();
+        write_ipc_stream(&schema, &[batch], &mut actual).unwrap();
+        assert_eq!(actual, expected);
+        struct Refuse;
+        impl Write for Refuse {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io::Error::from(io::ErrorKind::WriteZero))
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        assert!(write_ipc_stream(&schema, &[], &mut Refuse).is_err());
+    }
 
     fn batch(rows: std::ops::Range<i64>, text: impl Fn(i64) -> String) -> RecordBatch {
         let schema = Arc::new(Schema::new(vec![

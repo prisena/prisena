@@ -2903,3 +2903,7 @@ interfaces are still experimental.
 - Iceberg checked equality composition now has a source-only paid physical-domain binder view: logical Long keys stored as Int32 use the original Datum/binder AboveMax/BelowMin normalization. New ordinary boundary fixtures and exact original-W builder probes remain uncompiled/unrun; production Rows stays disabled.
 
 - Iceberg checked equality source now folds physically missing nonNULL Identity keys from the actual typed Task partition via original Transform::project, binder and partition evaluator. The evaluator adds only a borrowed crate-only facade; stock DataFile evaluation delegates to the same visitor. Exact original-W schema/leaf/tree fees and real NULL/empty/required/last-Buffer-alias source tests are uncompiled/unrun; normal Rows remains None.
+
+- Source preparation adds a distinct fixed-bound local LiveRead encoded-result receiver and direct Rows/Arrow IPC sink so detached Preview bytes can outlive original source-account cleanup. It preserves actual Job/phase, original P/W/final fences and Open/Query behavior; all new tests remain uncompiled/unrun and no production profile is enabled (proposed ADR-0217).
+
+- The source-only local-result receiver v2 closes independent SP1: actual compiled-local callbacks must return their current issuer's direct minted carrier; opaque Shared/Vec wrappers refuse. Actual cross-Job wrapper/last-alias tests and explicit test-only fixture migrations remain uncompiled/unrun; legacy no-local-core/Open/Query/Generate paths keep their carriers.

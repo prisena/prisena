@@ -637,8 +637,8 @@ memory/checkpoint vocabulary to its CompleteControl, without source I/O.
 
 The Rust-only `JobRuntimePolicy.owned_payload_memory_bytes` and
 `owned_payload_operations` defaults bound one shared pure Worker ledger to
-64 MiB and 64 outstanding operations. Actual retained projections and Open
-response receivers share that aggregate; their nominal contexts/permits remain
+64 MiB and 64 outstanding operations. Actual retained projections, Open response receivers and the proposed compiled-local
+LiveRead result receivers share that aggregate; their nominal contexts/permits remain
 distinct. Active callback concurrency
 remains 4. All outstanding original leases share the same byte total, including
 responses whose callbacks have returned but whose encoding/framing owners still
@@ -672,6 +672,35 @@ projection or Query context. The callback's non-clone runtime owner closes new
 receiver reservations when that actual callback returns/unwinds. Response
 permits retain only the pure ledger/private operation identity/bytes, without a
 Job, source, per-call cancellation token, timing or context back-reference.
+
+The source-only [ADR-0217](decisions/0217-own-local-live-read-encoded-results.md)
+implementation adds a separate `JobExecutionContext::live_read_result_receiver`
+only to the actual declared LiveRead callback with a compiled local resource core.
+It never lends Open receiver authority or creates a Query/second source account.
+Its `frozen_bounds()` is the actual dispatched Job's result policy. Reserve
+`encoded_bytes_quote(capacity)` before `writer(&context, permit, capacity)`
+constructs its fixed durable Vec. Additional native model/retainer/header/encoder/Arrow scratch requests
+retain their own prior original-account bill; this utility grants no new
+framework exclusion. The writer implements `io::Write`,
+never grows/exports its Vec, and any write refusal is sticky. Existing typed Rows
+limits still govern rows/cells/batches; the sink enforces its finite byte capacity
+and the frozen payload bound.
+
+`writer.mint(&context)` moves that exact Vec and typed permit into the private
+source-free `AdapterPayload`, without retaining the context/timing/cancellation,
+source, Task/runtime, old Open account or P/W. Refusals keep the original permit
+or opaque writer. The runtime validates nominal minted output against this actual
+Job/phase before callback close. With an actual compiled-local receiver, only
+that current issuer's direct nominal payload is accepted: Vec and opaque Shared
+wrappers (including Arc<AdapterPayload> or a custom AsRef owner) refuse. This is
+a closed outer-carrier rule, not recursive inspection of arbitrary AsRef contents.
+No-local-core legacy LiveRead/Open/Query/Generate keep their existing carriers;
+a direct nominal LiveRead payload still cannot borrow a different phase. Closed/canceled/shutdown calls cannot grow or mint; existing
+encoded aliases retain the same pure ledger charge until their last Drop.
+Source stop/drain/final Required, Arrow/model last Drop, engine join and actual
+local account-zero/seal still precede terminal success. The Rows/IPC writer variants
+encode directly into the prior-funded sink; legacy Vec APIs and Open/Query remain.
+All new source/tests are uncompiled/unrun; production profiles remain None.
 
 Iceberg `Encoded<CaptureReservation>::into_open_payload` transfers ownership of
 already paid encoding without copying its bytes. Original Open W first covers

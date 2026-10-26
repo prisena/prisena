@@ -11,6 +11,7 @@ impl<T: AsRef<[u8]> + Send + Sync> PayloadOwner for T {}
 enum Storage {
     Bytes(Vec<u8>),
     Shared(Arc<dyn PayloadOwner>),
+    LiveRead(Arc<crate::projection_memory::LiveReadResultPayload>),
 }
 
 /// Exact adapter bytes, optionally inseparable from their original owner.
@@ -29,10 +30,31 @@ impl AdapterPayload {
         Self(Storage::Shared(owner))
     }
 
+    pub(crate) fn from_live_read_result(
+        owner: Arc<crate::projection_memory::LiveReadResultPayload>,
+    ) -> Self {
+        Self(Storage::LiveRead(owner))
+    }
+
+    pub(crate) fn validate_live_read_result(
+        &self,
+        current: Option<&crate::LiveReadResultReceiver>,
+    ) -> Result<(), crate::PayloadMemoryError> {
+        match (current, &self.0) {
+            (Some(receiver), Storage::LiveRead(payload)) => receiver.validate_payload(payload),
+            // A local callback must return this issuer's direct nominal owner.
+            // Arbitrary Shared AsRef wrappers are opaque, so reject rather than
+            // pretending to recursively inspect or authenticate their contents.
+            (Some(_), _) | (None, Storage::LiveRead(_)) => Err(crate::PayloadMemoryError::Foreign),
+            (None, _) => Ok(()), // Open/Query/legacy carriers keep their contract.
+        }
+    }
+
     pub fn as_slice(&self) -> &[u8] {
         match &self.0 {
             Storage::Bytes(bytes) => bytes,
             Storage::Shared(owner) => owner.as_ref().as_ref(),
+            Storage::LiveRead(owner) => owner.as_ref().as_ref(),
         }
     }
 
@@ -40,6 +62,7 @@ impl AdapterPayload {
         match self.0 {
             Storage::Bytes(bytes) => SharedResultBytes::Bytes(Arc::new(bytes)),
             Storage::Shared(owner) => SharedResultBytes::Owned(owner),
+            Storage::LiveRead(owner) => SharedResultBytes::Owned(owner),
         }
     }
 }

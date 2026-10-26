@@ -63,5 +63,7 @@ pub use projection_memory::{
 };
 
 pub use projection_memory::{
-    OpenResultPermit, OpenResultReceiver, PayloadMemoryError, PayloadMemoryUsage,
+    LiveReadMintRefused, LiveReadResultPermit, LiveReadResultReceiver, LiveReadResultWriter,
+    LiveReadWriterRefused, OpenResultPermit, OpenResultReceiver, PayloadMemoryError,
+    PayloadMemoryUsage,
 };

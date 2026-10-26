@@ -484,6 +484,8 @@ pub struct JobExecutionContext {
     capture: Option<Arc<RunCaptureControl>>,
     /// Only this actual Open dispatch may reserve response receiver ownership.
     open_result_receiver: Option<OpenResultReceiver>,
+    /// Distinct issuer only for this actual compiled local LiveRead callback.
+    live_read_result_receiver: Option<crate::LiveReadResultReceiver>,
 }
 
 impl JobExecutionContext {
@@ -499,6 +501,14 @@ impl JobExecutionContext {
     /// the original receiver permit through the response's last alias.
     pub fn open_result_receiver(&self) -> Option<&OpenResultReceiver> {
         self.open_result_receiver
+            .as_ref()
+            .filter(|receiver| receiver.same_execution(&self.timing))
+    }
+
+    /// Source-free encoded output only for the actual compiled local LiveRead.
+    /// None for Open/Query/Generate and legacy LiveReads without a local core.
+    pub fn live_read_result_receiver(&self) -> Option<&crate::LiveReadResultReceiver> {
+        self.live_read_result_receiver
             .as_ref()
             .filter(|receiver| receiver.same_execution(&self.timing))
     }
@@ -3349,11 +3359,18 @@ impl JobRuntime {
             run_evidence: run_evidence.clone(),
             capture: launch.capture.clone(),
             open_result_receiver: None,
+            live_read_result_receiver: None,
         };
         let is_open = self
             .declarations
             .get(&launch.job.operation_key)
             .is_some_and(|resolved| resolved.declaration.class == OperationClassV1::Open);
+        let live_read_result_bounds = self
+            .declarations
+            .get(&launch.job.operation_key)
+            .filter(|resolved| resolved.declaration.class == OperationClassV1::LiveRead)
+            .filter(|_| launch.job.local_execution.is_some())
+            .map(|_| launch.job.result_policy);
         let receiver_ledger = self.payload_memory.clone();
         let receiver_cancellation = launch.cancellation.clone();
         let receiver_origin = phase_timing.clone();
@@ -3375,14 +3392,41 @@ impl JobRuntime {
                     let mut context = context;
                     let receiver_owner = if is_open {
                         let (owner, receiver) = receiver_ledger
-                            .open_result_receiver(receiver_cancellation, receiver_origin)
+                            .open_result_receiver(
+                                receiver_cancellation.clone(),
+                                receiver_origin.clone(),
+                            )
                             .map_err(payload_memory_failure)?;
                         context.open_result_receiver = Some(receiver);
                         Some(owner)
                     } else {
                         None
                     };
-                    let result = adapter.execute(launch.job, context);
+                    let (live_read_owner, live_read_receiver) = match live_read_result_bounds {
+                        Some(bounds) => {
+                            let (owner, receiver) = receiver_ledger
+                                .live_read_result_receiver(
+                                    receiver_cancellation,
+                                    receiver_origin,
+                                    bounds,
+                                )
+                                .map_err(payload_memory_failure)?;
+                            context.live_read_result_receiver = Some(receiver.clone());
+                            (Some(owner), Some(receiver))
+                        }
+                        None => (None, None),
+                    };
+                    let result = adapter.execute(launch.job, context).and_then(|result| {
+                        // Nominal local-result payloads cannot cross Job/phase
+                        // boundaries even when their lengths happen to match.
+                        // Original adapter failures/panics keep their own cause.
+                        result
+                            .private_result
+                            .validate_live_read_result(live_read_receiver.as_ref())
+                            .map_err(payload_memory_failure)?;
+                        Ok(result)
+                    });
+                    drop(live_read_owner);
                     // Close growth immediately on this actual callback outcome;
                     // original returned/panic values retain their own permits.
                     drop(receiver_owner);
@@ -5451,6 +5495,7 @@ fn unix_seconds() -> u64 {
 
 #[cfg(test)]
 mod tests {
+    mod live_read_result_tests;
     mod local_live_read_tests;
 
     use super::*;
@@ -9927,6 +9972,7 @@ mod tests {
             run_evidence: None,
             capture: None,
             open_result_receiver: None,
+            live_read_result_receiver: None,
         };
         let before = worker.counters();
         let stage = prisena_format_plugin_contract::worker_diagnostics::Stage::OpenRead;
@@ -9980,6 +10026,7 @@ mod tests {
             run_evidence: None,
             capture: None,
             open_result_receiver: None,
+            live_read_result_receiver: None,
         };
         let alias = context.clone();
         assert!(context.is_same_execution(&alias));
@@ -10012,6 +10059,7 @@ mod tests {
             run_evidence: None,
             capture: None,
             open_result_receiver: None,
+            live_read_result_receiver: None,
         };
 
         assert!(context.authorize_read_attempt().is_ok());

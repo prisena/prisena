@@ -1,6 +1,12 @@
-//! Source-free memory leases for actual projection and Open response callbacks.
+//! Source-free memory leases for actual projection, Open and local LiveRead results.
 //! Framework setup/bookkeeping is separate from the native allocations which
 //! must obtain their own original prior lease. No Query/Job/source is lent.
+mod live_read_result;
+pub use live_read_result::{
+    LiveReadMintRefused, LiveReadResultPermit, LiveReadResultReceiver, LiveReadResultWriter,
+    LiveReadWriterRefused,
+};
+pub(crate) use live_read_result::{LiveReadResultMemoryOwner, LiveReadResultPayload};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Arc, Mutex};
@@ -43,6 +49,7 @@ pub struct PayloadMemoryUsage {
 enum Kind {
     Projection,
     OpenResult,
+    LiveReadResult,
 }
 struct Operation {
     kind: Kind,
@@ -175,6 +182,20 @@ impl PayloadMemoryLedger {
             origin,
         };
         Ok((OpenResultMemoryOwner { _inner: inner }, receiver))
+    }
+    pub(crate) fn live_read_result_receiver(
+        self: &Arc<Self>,
+        cancellation: CancellationToken,
+        origin: Arc<crate::timing::WorkerStageTiming>,
+        bounds: crate::AdapterResultPolicy,
+    ) -> Result<(LiveReadResultMemoryOwner, LiveReadResultReceiver), PayloadMemoryError> {
+        let inner = self.open_kind(cancellation, Kind::LiveReadResult)?;
+        let receiver = LiveReadResultReceiver {
+            operation: inner.context.clone(),
+            origin,
+            bounds,
+        };
+        Ok((LiveReadResultMemoryOwner { _inner: inner }, receiver))
     }
     pub(crate) fn stop(&self) {
         let _ = self.update(|state| {
