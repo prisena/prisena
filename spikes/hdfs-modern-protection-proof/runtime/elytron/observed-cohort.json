@@ -1,0 +1,292 @@
+{
+  "scope": "added Elytron SCRAM 2.6.0.Final synthetic in-memory provider experiment on exact cached Hadoop/Temurin base; no TLS, HDFS, GSS authentication or application acceptance",
+  "rawRuntimeCohortSha256": "2dfb7461c1dd390c876d8e0e14e9500cbf6c2987b8176325503bc50fabd043ca",
+  "rawScopeLabelCorrection": "The raw controller inherited stock Java/Hadoop wording. This run adds the recorded 21-JAR Elytron dependency closure; it is not a stock-provider result. Raw metadata remains unchanged.",
+  "rawRuntimeCohort": {
+    "startedAtUtc": "2026-10-26T13:08:51.324912+00:00",
+    "scope": "one-shot stock Java/Hadoop SASL mechanism proof; no HDFS services, external network, real credentials or application acceptance",
+    "containerName": "prisena-hdfs-elytron-0fof_gs_",
+    "images": {
+      "sha256:e888589115c85d741614a65db833d4730300023dac61e0d4b1ff925de5fff775": {
+        "Id": "sha256:e888589115c85d741614a65db833d4730300023dac61e0d4b1ff925de5fff775",
+        "Os": "linux",
+        "Architecture": "arm64",
+        "Size": 1459375556,
+        "RepoDigests": []
+      },
+      "sha256:2e8664b532760cc77bd0d4686b691b567a46f8347c0d5c83e4ffbf60f80f5727": {
+        "Id": "sha256:2e8664b532760cc77bd0d4686b691b567a46f8347c0d5c83e4ffbf60f80f5727",
+        "Os": "linux",
+        "Architecture": "arm64",
+        "Size": 1400368496,
+        "RepoDigests": [
+          "ghcr.io/apache/hadoop@sha256:41b5460a5206e469b9e77331500ca574abc4490d3785b42652473a919484c224"
+        ]
+      }
+    },
+    "sourceSha256": {
+      "ElytronScramProbe.java": "21c78d73e9ba4deaf130651e9df743539f1026d2a56826444fdf7fd329ccbec2",
+      "README.md": "a558cd6f75332e48938d8bc97262b0d3121da34427ad92ea5d803ff17a498d11",
+      "run.sh": "b12678e55f758f9fe6f7b6cd179f85334068661fab818c546dfff9d2fd6c5319"
+    },
+    "dummyKrb5Sha256": "5ac8cf5a947dc5ee9c6664fc7249b03bb5145cc1c31ff155a449bb484dc8becd",
+    "dockerCreateArguments": [
+      "create",
+      "--name",
+      "prisena-hdfs-elytron-0fof_gs_",
+      "--label",
+      "org.prisena.proof=prisena-hdfs-elytron-0fof_gs_",
+      "--network",
+      "none",
+      "--read-only",
+      "--cap-drop",
+      "ALL",
+      "--security-opt",
+      "no-new-privileges",
+      "--memory",
+      "768m",
+      "--cpus",
+      "2",
+      "--pids-limit",
+      "128",
+      "--ulimit",
+      "fsize=8388608:8388608",
+      "--user",
+      "501:20",
+      "--tmpfs",
+      "/tmp:rw,nosuid,nodev,size=64m,mode=1777",
+      "--log-driver",
+      "json-file",
+      "--log-opt",
+      "max-size=1m",
+      "--log-opt",
+      "max-file=1",
+      "--env",
+      "JAVA_TOOL_OPTIONS=-Xmx256m -XX:MaxMetaspaceSize=128m -XX:ActiveProcessorCount=2 -Djava.io.tmpdir=/tmp -Duser.home=/tmp -Djava.security.krb5.conf=/probe-krb5.conf -Djava.security.krb5.realm=PRISENA.PROBE -Djava.security.krb5.kdc=127.0.0.1:9",
+      "--env",
+      "KRB5_CONFIG=/probe-krb5.conf",
+      "--mount",
+      "type=bind,source=/Users/xunixhuang/Source/mine_project/prisena/spikes/hdfs-modern-protection-proof/elytron-scram,target=/probe,readonly",
+      "--mount",
+      "type=bind,source=/private/tmp/prisena-hdfs-modern-proof-20261026.0fof_gs_/output,target=/owned-output",
+      "--mount",
+      "type=bind,source=/private/tmp/prisena-hdfs-elytron-deps-20261026.5_yj3ksf/classpath,target=/probe-deps,readonly",
+      "--mount",
+      "type=bind,source=/Users/xunixhuang/Source/mine_project/prisena/spikes/hdfs-modern-protection-proof/runtime/elytron,target=/probe-runtime,readonly",
+      "--mount",
+      "type=bind,source=/private/tmp/prisena-hdfs-modern-proof-20261026.0fof_gs_/dummy-krb5.conf,target=/probe-krb5.conf,readonly",
+      "--entrypoint",
+      "/usr/bin/timeout",
+      "sha256:e888589115c85d741614a65db833d4730300023dac61e0d4b1ff925de5fff775",
+      "90",
+      "/bin/bash",
+      "/probe-runtime/run-in-container.sh"
+    ],
+    "publicDependencyArtifacts": {
+      "entries": [
+        {
+          "coordinate": "org.wildfly.security:wildfly-elytron-sasl-scram:2.6.0.Final",
+          "file": "org.wildfly.security.wildfly-elytron-sasl-scram-2.6.0.Final.jar",
+          "bytes": 16941,
+          "sha256": "eacc77c4b6d6c89ee3ad2ab3faf2bccbede51361fd187736ca44eab6df1bff0d",
+          "url": "https://repo.maven.apache.org/maven2/org/wildfly/security/wildfly-elytron-sasl-scram/2.6.0.Final/wildfly-elytron-sasl-scram-2.6.0.Final.jar"
+        },
+        {
+          "coordinate": "org.wildfly.security:wildfly-elytron-password-impl:2.6.0.Final",
+          "file": "org.wildfly.security.wildfly-elytron-password-impl-2.6.0.Final.jar",
+          "bytes": 102843,
+          "sha256": "ae5392ae1ae8d952bc9db75d4d027bd3cc206c2c6645f3acd1f36f3b558ae9c6",
+          "url": "https://repo.maven.apache.org/maven2/org/wildfly/security/wildfly-elytron-password-impl/2.6.0.Final/wildfly-elytron-password-impl-2.6.0.Final.jar"
+        },
+        {
+          "coordinate": "org.wildfly.security:wildfly-elytron-auth-server:2.6.0.Final",
+          "file": "org.wildfly.security.wildfly-elytron-auth-server-2.6.0.Final.jar",
+          "bytes": 280137,
+          "sha256": "66b9b4623923dbe3a10777fbfb76e39a4986431f048c298219538aceb2bda298",
+          "url": "https://repo.maven.apache.org/maven2/org/wildfly/security/wildfly-elytron-auth-server/2.6.0.Final/wildfly-elytron-auth-server-2.6.0.Final.jar"
+        },
+        {
+          "coordinate": "org.wildfly.security:wildfly-elytron-mechanism:2.6.0.Final",
+          "file": "org.wildfly.security.wildfly-elytron-mechanism-2.6.0.Final.jar",
+          "bytes": 38760,
+          "sha256": "36c6f55ef1c302bc8399ab1bc324ccd9eaa9338b0be141339a33f39d133b37a9",
+          "url": "https://repo.maven.apache.org/maven2/org/wildfly/security/wildfly-elytron-mechanism/2.6.0.Final/wildfly-elytron-mechanism-2.6.0.Final.jar"
+        },
+        {
+          "coordinate": "org.wildfly.security:wildfly-elytron-mechanism-scram:2.6.0.Final",
+          "file": "org.wildfly.security.wildfly-elytron-mechanism-scram-2.6.0.Final.jar",
+          "bytes": 25679,
+          "sha256": "f9f063f1d69d3c01eda16634e82ea9289ae98c866e2fbed2f9922aea1edbbe03",
+          "url": "https://repo.maven.apache.org/maven2/org/wildfly/security/wildfly-elytron-mechanism-scram/2.6.0.Final/wildfly-elytron-mechanism-scram-2.6.0.Final.jar"
+        },
+        {
+          "coordinate": "org.wildfly.security:wildfly-elytron-sasl:2.6.0.Final",
+          "file": "org.wildfly.security.wildfly-elytron-sasl-2.6.0.Final.jar",
+          "bytes": 163191,
+          "sha256": "9513c1d9ad83f55ea4a225817e42509fbd31f0992afd035883cdfb5083be2a19",
+          "url": "https://repo.maven.apache.org/maven2/org/wildfly/security/wildfly-elytron-sasl/2.6.0.Final/wildfly-elytron-sasl-2.6.0.Final.jar"
+        },
+        {
+          "coordinate": "org.wildfly.security:wildfly-elytron-util:2.6.0.Final",
+          "file": "org.wildfly.security.wildfly-elytron-util-2.6.0.Final.jar",
+          "bytes": 35087,
+          "sha256": "63d46f782c48c5a73209323542a632b99fd0ecd1e2678791049cf0d2a7515b67",
+          "url": "https://repo.maven.apache.org/maven2/org/wildfly/security/wildfly-elytron-util/2.6.0.Final/wildfly-elytron-util-2.6.0.Final.jar"
+        },
+        {
+          "coordinate": "org.wildfly.common:wildfly-common:1.6.0.Final",
+          "file": "org.wildfly.common.wildfly-common-1.6.0.Final.jar",
+          "bytes": 295497,
+          "sha256": "27b9a3eb5aba58f17680fd2ae51b8349bc98b5136dafeb1980d885b6ceac7429",
+          "url": "https://repo.maven.apache.org/maven2/org/wildfly/common/wildfly-common/1.6.0.Final/wildfly-common-1.6.0.Final.jar"
+        },
+        {
+          "coordinate": "org.wildfly.security:wildfly-elytron-credential:2.6.0.Final",
+          "file": "org.wildfly.security.wildfly-elytron-credential-2.6.0.Final.jar",
+          "bytes": 139063,
+          "sha256": "0f5a3a3f7fbc304a1068d7d98ff9de90110350c6841a19a5faa2e729e9b092ef",
+          "url": "https://repo.maven.apache.org/maven2/org/wildfly/security/wildfly-elytron-credential/2.6.0.Final/wildfly-elytron-credential-2.6.0.Final.jar"
+        },
+        {
+          "coordinate": "org.wildfly.security:wildfly-elytron-auth:2.6.0.Final",
+          "file": "org.wildfly.security.wildfly-elytron-auth-2.6.0.Final.jar",
+          "bytes": 12854,
+          "sha256": "1486c1c61a23a9b2b3ba07a41c248048acb8205eced6dd9828d0e03661eb249e",
+          "url": "https://repo.maven.apache.org/maven2/org/wildfly/security/wildfly-elytron-auth/2.6.0.Final/wildfly-elytron-auth-2.6.0.Final.jar"
+        },
+        {
+          "coordinate": "org.wildfly.security:wildfly-elytron-base:2.6.0.Final",
+          "file": "org.wildfly.security.wildfly-elytron-base-2.6.0.Final.jar",
+          "bytes": 31804,
+          "sha256": "c36f3c586dab0450fa8e513bb89a90a9efd9fdeb5f4378be80f31b5eb804fd04",
+          "url": "https://repo.maven.apache.org/maven2/org/wildfly/security/wildfly-elytron-base/2.6.0.Final/wildfly-elytron-base-2.6.0.Final.jar"
+        },
+        {
+          "coordinate": "org.wildfly.security:wildfly-elytron-permission:2.6.0.Final",
+          "file": "org.wildfly.security.wildfly-elytron-permission-2.6.0.Final.jar",
+          "bytes": 63237,
+          "sha256": "a140f30a52106cda0654e34bc790fe5167690e57b0b8f7c54ba147dd1ac0f23f",
+          "url": "https://repo.maven.apache.org/maven2/org/wildfly/security/wildfly-elytron-permission/2.6.0.Final/wildfly-elytron-permission-2.6.0.Final.jar"
+        },
+        {
+          "coordinate": "org.wildfly.security:wildfly-elytron-x500:2.6.0.Final",
+          "file": "org.wildfly.security.wildfly-elytron-x500-2.6.0.Final.jar",
+          "bytes": 36585,
+          "sha256": "7950b5784980f7e08823faece3711647484afaf92b1087d1f3fdac0025d580f8",
+          "url": "https://repo.maven.apache.org/maven2/org/wildfly/security/wildfly-elytron-x500/2.6.0.Final/wildfly-elytron-x500-2.6.0.Final.jar"
+        },
+        {
+          "coordinate": "org.jboss.logging:jboss-logging:3.5.3.Final",
+          "file": "org.jboss.logging.jboss-logging-3.5.3.Final.jar",
+          "bytes": 59207,
+          "sha256": "7b119460de174195aca412dfed52ca0bbef0ece26c2d74301b6172cfadf4ff59",
+          "url": "https://repo.maven.apache.org/maven2/org/jboss/logging/jboss-logging/3.5.3.Final/jboss-logging-3.5.3.Final.jar"
+        },
+        {
+          "coordinate": "org.wildfly.security:wildfly-elytron-asn1:2.6.0.Final",
+          "file": "org.wildfly.security.wildfly-elytron-asn1-2.6.0.Final.jar",
+          "bytes": 37731,
+          "sha256": "e76e37a435d76b59fa7cc0fdc836d06f344901af2cbb69172435c5bc33f53fed",
+          "url": "https://repo.maven.apache.org/maven2/org/wildfly/security/wildfly-elytron-asn1/2.6.0.Final/wildfly-elytron-asn1-2.6.0.Final.jar"
+        },
+        {
+          "coordinate": "org.wildfly.security:wildfly-elytron-http:2.6.0.Final",
+          "file": "org.wildfly.security.wildfly-elytron-http-2.6.0.Final.jar",
+          "bytes": 34557,
+          "sha256": "d3737634e93e2316b2b1835ffaa83159c38942cd4dc02da29d8ab5a2a84d5c52",
+          "url": "https://repo.maven.apache.org/maven2/org/wildfly/security/wildfly-elytron-http/2.6.0.Final/wildfly-elytron-http-2.6.0.Final.jar"
+        },
+        {
+          "coordinate": "org.wildfly.security:wildfly-elytron-ssl:2.6.0.Final",
+          "file": "org.wildfly.security.wildfly-elytron-ssl-2.6.0.Final.jar",
+          "bytes": 179239,
+          "sha256": "2e146e94ddf61d02b4ed6fdced5f47103db52222f4561bdfa2105a5126d4ed0e",
+          "url": "https://repo.maven.apache.org/maven2/org/wildfly/security/wildfly-elytron-ssl/2.6.0.Final/wildfly-elytron-ssl-2.6.0.Final.jar"
+        },
+        {
+          "coordinate": "org.wildfly.security:wildfly-elytron-keystore:2.6.0.Final",
+          "file": "org.wildfly.security.wildfly-elytron-keystore-2.6.0.Final.jar",
+          "bytes": 48771,
+          "sha256": "31d0f431b0d156c77fc3f1930f50ddc0c989b4d80309c75bc541436909762fc3",
+          "url": "https://repo.maven.apache.org/maven2/org/wildfly/security/wildfly-elytron-keystore/2.6.0.Final/wildfly-elytron-keystore-2.6.0.Final.jar"
+        },
+        {
+          "coordinate": "org.wildfly.security:wildfly-elytron-provider-util:2.6.0.Final",
+          "file": "org.wildfly.security.wildfly-elytron-provider-util-2.6.0.Final.jar",
+          "bytes": 15645,
+          "sha256": "b326e94f9d9e77796564a92a57325666bc1268d54e9e65f12d0bb53d56e8201a",
+          "url": "https://repo.maven.apache.org/maven2/org/wildfly/security/wildfly-elytron-provider-util/2.6.0.Final/wildfly-elytron-provider-util-2.6.0.Final.jar"
+        },
+        {
+          "coordinate": "org.wildfly.security:wildfly-elytron-x500-cert:2.6.0.Final",
+          "file": "org.wildfly.security.wildfly-elytron-x500-cert-2.6.0.Final.jar",
+          "bytes": 69251,
+          "sha256": "4ea7b2e06e7838adfb2ab3e72adefba7bd1a659a8dff915d281237f8e7a92553",
+          "url": "https://repo.maven.apache.org/maven2/org/wildfly/security/wildfly-elytron-x500-cert/2.6.0.Final/wildfly-elytron-x500-cert-2.6.0.Final.jar"
+        },
+        {
+          "coordinate": "org.wildfly.security:wildfly-elytron-x500-cert-util:2.6.0.Final",
+          "file": "org.wildfly.security.wildfly-elytron-x500-cert-util-2.6.0.Final.jar",
+          "bytes": 8093,
+          "sha256": "db167ef8f891c76f246c2012c21a1fe0b6239e2ce6769872e916f2587e2a6bef",
+          "url": "https://repo.maven.apache.org/maven2/org/wildfly/security/wildfly-elytron-x500-cert-util/2.6.0.Final/wildfly-elytron-x500-cert-util-2.6.0.Final.jar"
+        }
+      ],
+      "selectedJarCount": 21,
+      "selectedJarBytes": 1694172,
+      "note": "only compile/runtime nonoptional closure; earlier excluded provided servlet artifact remains outside classpath as download-audit evidence"
+    },
+    "dependencyManifestSha256": "b96f0307a7f0ea251d96c285ed052b64f3b2bfca0e991567f8b2e9253e8fe69d",
+    "runtimeSourceSha256": {
+      "resolve_maven.py": "96b3d47e3d4b8c2e42651932a3bf9902101346e8d2bdc82fcf9b4f5e083c02c1",
+      "run_container.py": "89e9866edf4eec0e67344fd3d9ac248c2478a0117e1fde7366fb2c8ff9b70192",
+      "run-in-container.sh": "89a064639b7f72a8488d949cf11a4d82ec8e346df1b6a7a1870f7a10b4284c52"
+    },
+    "limits": {
+      "hostSeconds": 120,
+      "containerSeconds": 90,
+      "logBytes": 2097152,
+      "memoryBytes": 805306368,
+      "cpus": 2,
+      "pids": 128,
+      "tmpfsBytes": 67108864,
+      "maxRegularFileBytes": 8388608
+    },
+    "containerId": "005e390ae81667a1d12cd03f588613eee0bf1cf0f73d0eab4737ffc8f755abfe",
+    "creationAssertions": "passed",
+    "attachExitCode": 0,
+    "state": {
+      "Status": "exited",
+      "ExitCode": 0,
+      "OOMKilled": false,
+      "Error": "",
+      "StartedAt": "2026-10-26T13:08:53.145419958Z",
+      "FinishedAt": "2026-10-26T13:08:57.646426919Z"
+    },
+    "outputSha256": {
+      "classes/ElytronScramProbe$SyntheticHandler.class": "b0a01dbd696eddac7fcd1afbe3781540a5eab3976678b03f5633ce535eda4ac1",
+      "classes/ElytronScramProbe$Trace.class": "5aa629d18f38f86e7f7210a6ad085830ceadf18886241c445202e2611a5e2fe7",
+      "classes/ElytronScramProbe.class": "b0225786243a9b7eb5232f79943b21f1c66bce2cbf90bb2515b50771f3c9c268",
+      "credential-adapter-positive-auth-conf.jsonl": "3641662a888d40e1c3f76daba653bfeed48dc728d9ac4435b9434c6f7e09e5b1",
+      "credential-adapter-positive-auth.jsonl": "a33ab6316036dae14d6771fc4974a5994940cc41852a9e45377a5f957ebbce66",
+      "credential-adapter-wrong-authn-auth.jsonl": "07e2b846a9503067aec7152960cdf6e13cafd64125e218070f5ac5f46c82d7d0",
+      "credential-adapter-wrong-authz-auth.jsonl": "958850fa6e2c3f8b375556aeb27755facd0e04aa453996aeb114ae2cc59b87b8",
+      "credential-adapter-wrong-password-auth.jsonl": "8fa88235475c138f7548d2654f39c248509f4be4bf6c5a2f8c2e8889bad6b1ba",
+      "hadoop-original-grouping-only-positive-auth.jsonl": "e7a05e6bd5ff1a2b61c6ebfe2987426b92589479f1ace6779b75435ba4b75aa0",
+      "hadoop-version.txt": "18f86fc1f6197a91310fcb273f52d55e242ff44792c3cb995bdb2d13df8a35bb",
+      "java-version.txt": "897ca3099a5cf7ff7ad599a63f46d1fab6eacaafd2ad1352b24137b4d862043e",
+      "plain-password-positive-auth-conf.jsonl": "6476c5d8a2a3ae9a912b34c1ca3768b3994a72343b75e60de14f45bae3f9b280",
+      "plain-password-positive-auth.jsonl": "3f65dae2a703319c116b23eb0b787ceea4b4282f803e5a0bed27df9eeb32dcc8",
+      "plain-password-wrong-authn-auth.jsonl": "63befdc56da97830434dbb28f153755b33242fbd15c1e289fb0986e2273803df",
+      "plain-password-wrong-authz-auth.jsonl": "6f0f9310dca6dcb6b7fc472e84f61624d1d462689899e7495415cd65ae1daab5",
+      "plain-password-wrong-password-auth.jsonl": "d1bc6b3ab4c072076235dc5f80d884ffc572b277922c79b501b6fad6e5eea2b4",
+      "probe-sha256.txt": "bbbe80db57037a398acc9006ab45ee889039db07277fb89cc4608d826e61470f",
+      "provider-artifact-sha256.json": "0fa0ac31aede6849a22b6933489b44ca01e17e42baf5270372b9de426d0956ae"
+    },
+    "outputBytes": 49622,
+    "consoleSha256": "0759bdf9f3a33cb97245de9877d163c67290c547c5d8a6a4bc1b895177933a35",
+    "consoleBytes": 3387,
+    "ownedContainerRemoved": true,
+    "finishedAtUtc": "2026-10-26T13:08:57.784321+00:00"
+  }
+}
