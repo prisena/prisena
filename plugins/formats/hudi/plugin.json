@@ -1,0 +1,25 @@
+{
+  "schemaVersion": "prisena-format-plugin-source-v10",
+  "id": "hudi",
+  "formatId": "hudi",
+  "targetKind": "hudiTable",
+  "targetShape": "directory",
+  "capabilities": ["open"],
+  "functions": {
+    "hudi.open": "open",
+    "hudi.recognize": "control"
+  },
+  "sources": ["localDirectory"],
+  "recognition": {
+    "directory": { "markers": [{"path": ".hoodie", "kind": "directory"}] }
+  },
+  "open": {
+    "label": "app.hudiTable",
+    "hint": "app.hudiLocalHint",
+    "icon": "folder",
+    "order": 70,
+    "picker": "directory"
+  },
+  "messages": {"entry": "i18n/en.ts", "moduleExport": "hudiMessages"},
+  "native": {"adapter": "HudiAdapter"}
+}

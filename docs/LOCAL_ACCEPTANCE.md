@@ -1,6 +1,8 @@
 # Local Acceptance
 
-Last reconciled: 2026-10-22. Acceptance binds to a Git commit, not a receipt
+Last scoped update: 2026-10-26 (Paimon metadata and prepared descriptor ownership);
+earlier records retain their own source/evidence dates. Acceptance binds to a Git
+commit, not a receipt
 ([ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 removed the receipt/package admission system on 2026-09-26). Editing this page
 does not perform another acceptance run.
@@ -116,6 +118,44 @@ then quit. The [table ledger](TABLE_FORMAT_PLUGIN_PLAN.md) records exact
 tested sources/hashes and completed observations; this checklist performs no
 acceptance and does not complete the later row/Iceberg stages.
 
+## Hudi properties-only native workflow
+
+The intermediate selection is `build-configs/hudi-development.json`. Run the
+paired native app with `PRISENA_BUILD_CONFIG=build-configs/hudi-development.json
+bun run dev`, and open a disposable directory copy of
+`test-data/hudi-properties-only` using **Hudi table**. Canceling its native
+directory picker must leave no Session. This fixture contains properties only,
+not a valid Hudi snapshot. The [Hudi plan](HUDI_PLUGIN_PLAN.md) owns actual
+source-bound checks; this checklist performs no acceptance.
+
+Open must visibly say properties-only, with no checksum/table-validity,
+timeline, schema, snapshot, active-file or logical-row evidence. Common table
+file size/source modification time stay absent. Overview shows the captured
+member and its actual source/decoded/occurrence counts. Properties preserves all
+12 ordered occurrences, including `first` then `last` for the duplicate key,
+`onetwo` for continuation and `数据` for the Unicode escapes. Schema JSON is a
+property declaration, not an admitted Schema. Raw hex and the full captured
+Bytes window must match the literal member, including its escaped source.
+
+All properties/raw/Bytes pages arrive inline. Removing or changing the source
+after Open must not change their retained evidence or cause a later source
+read. Open Latest makes a fresh Session/Revision, and refuses a missing,
+symlinked, FIFO, directory or malformed selected member without fallback.
+Property values that look like paths remain declarations. Query/Preview and
+Generate are absent for Hudi; ordinary Parquet Query/Generate remain available
+in this selection. Check error recovery, File/Window release and actual Worker
+source-FD retirement. Check system/light/dark, keyboard navigation and 400×270.
+These checks qualify only this Open slice; COW/MOR rows and the full Hudi goal
+remain separate stages.
+
+The [2026-10-26 scoped native record](research/hudi-properties-native-verification-20261026.md)
+binds properties-only acceptance to source `c64fb874` and its exact debug
+app/Worker pair: actual confined Open/refusal/recovery, three appearances,
+native 400×270 scrolling, same-Worker source-FD retirement, Parquet Preview/
+Query/Generate regression and normal Quit. Full workspace and 30-selection
+Worker checks pass separately at that same source. No timeline or Hudi row
+authority follows from this scoped acceptance.
+
 ## Iceberg selected-JSON native workflow
 
 Use `PRISENA_BUILD_CONFIG=build-configs/iceberg-development.json bun run dev`.
@@ -138,6 +178,35 @@ acceptance. The later main638-aligned source37454827 now has its own fresh
 Parquet COUNT/Plan/Profile/retained-Run/normal-Quit native smoke. These scoped
 new observations do not relabel the earlier305 full/minimum evidence. Final
 standard-suite results and independent review remain separately recorded.
+
+## Paimon local metadata native workflow
+
+Use `PRISENA_BUILD_CONFIG=build-configs/paimon-development.json bun run dev`.
+Paimon is an explicit local metadata-only development selection. Use a disposable
+copy of `test-data/paimon-standard-v1`; picker cancellation must publish no
+Session. Ordinary append Open should select Snapshot2/Schema0, two active
+identities and seven captured members. Inspect exact wide declarations, complete
+schema/options, list/file/index declarations and original Raw bytes. Decoded
+facts and original byte windows retain their distinct provenance. Data and DV
+payloads are not read and logical row totals are not fabricated.
+
+Exercise empty/schema-only and selected-schema link refusal, stale LATEST plus
+an unrelated new Schema, retained pages after selected-source corruption, fresh
+Open Latest refusal without fallback and restoration/Retry. An actual minimum
+window is 400×270; check System/Light/Dark Raw and scrolling, using exact app/PID
+identity when automating geometry. Retained runs and source FD release must be
+observed on the same live Workers, then normal Quit. In the paired Parquet
+profile check Preview paging, COUNT 6000, Results/Plan/Profile, native DELETE
+refusal, held cancel and successful recovery. These are checks to execute,
+not results conferred by this checklist.
+
+The [2026-10-26 record](research/paimon-metadata-native-acceptance-20261026.md)
+closes the finite P3 metadata workflow using the complete Eb GUI run, final
+`aa5f78ce` formal/source-artifact checks and new aa5 paired processes. It keeps
+the full executable hashes, actual 400×270 geometry, failures/retries, ignored
+test counts, finite original metadata payment and source cleanup distinct.
+This is no Paimon Preview/Query, PK/delete/DV row, whole Query P/W or release
+acceptance; P4/P5/P6 remain required.
 
 ## Opaque-token path encoding regression (2026-10-25)
 
@@ -1498,3 +1567,22 @@ actual excluded Delta60/31/strict/source/cohort gates pass, with the test-only
 mapping/evolution increment distinguished. This accepts no native range-backed
 rows, production funding, metadata/DV/source authority or new appearance/cancel/
 loss/source-change matrix. Delta Preview/SQL, Iceberg and P7/P8 remain required.
+
+## Prepared descriptors and reaped Worker scratch (2026-10-26)
+
+[The scoped native record](research/prepared-descriptor-native-acceptance-20261026.md)
+separates the broad Parquet common regression on `1df845fb`, its failed ordinary
+Quit, the incomplete `75fccb40` fix and final clean production `7c451f22`.
+The final signed debug-Host/release-Worker pair passes fresh Open-only Cmd+Q
+and native Quit while a genuine heavy Query is Running: each original Host
+disappears, its Worker is reaped and its exact scratch directory is removed.
+Manual GUI/AX observations and OS process/result JSON have separate scopes.
+
+The earlier run covers Preview/data and metadata COUNT/Plan/Profile, actual
+Query cancel/recovery, source mutation/Open Latest/rename-over, Generate/reopen,
+retained Run and zero source FDs, plus Worker loss/Retry. Those broader cases
+are not relabelled as rerun on the final pair. Final workspace gates pass
+1,622 tests/27 ignored and strict Clippy on the final production source plus
+two explicitly test-only changes. This qualifies common lifecycle regression,
+not DuckDB support, new full appearance/minimum-window coverage or genuine
+Generator cancellation; Host-crash orphan recovery remains unimplemented.

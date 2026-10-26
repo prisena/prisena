@@ -38,7 +38,7 @@ each completed and verified stage PR; merge in dependency order after review.
 | --- | --- | --- | --- |
 | H0 | Scope ADR, this plan, current-document routing, persistent goal | Facts, relative links, unchanged historical ADR bodies, diff check and independent review | Merged [#741](https://github.com/prisena/prisena/pull/741), reviewed |
 | H1 | Official-source research, archived capability reconciliation, exact engine-cohort probes and independent oracle fixtures | Locked probes against DF 55.1.0 / Arrow-Parquet 59.3.0; source/feature inventory; explicit supported/refused matrix and failed gates | H1 cohort merged in #744; five fixture/control tests verified; application adoption separate |
-| H2 | Bounded source-neutral Hudi leaf and local metadata plugin, declaration, generated registration, development selection | Properties/timeline/parser limits, actual frozen instant and file-slice recipe, path/revision/cancel tests, Host conformance, generated/selection gates and confined native Open | H2a properties leaf merged in #742; plugin/table semantics remain planned |
+| H2 | Bounded source-neutral Hudi leaf and local metadata plugin, declaration, generated registration, development selection | Properties/timeline/parser limits, actual frozen instant and file-slice recipe, path/revision/cancel tests, Host conformance, generated/selection gates and confined native Open | H2a properties leaf merged in #742; H2b properties-only Open merged in [#747](https://github.com/prisena/prisena/pull/747), with scoped native acceptance at `c64fb874`; H2c timeline names qualified in #750; directory/table semantics unfinished |
 | H3 | Correct COW snapshot source, Preview and shared read-only Query | Checked physical handoff; original source P/W; exact results, partitions/schema/replace/rollback cases, source changes, cancellation, actual drain and native Query/Run smoke | Planned |
 | H4 | MOR snapshot reads with admitted log blocks, record merging and deletes | Independent oracle comparison; supported merge/schema/log/codec matrix; malformed/unsupported refusal and original alias/error/source lifetime checks | Planned |
 | H5 | Complete inspection presentation and historical feature reconciliation | Paged Properties/Schema/Timeline/File groups/File slices/metadata/Bytes as supported by real evidence; real Worker recordings; every historical feature accounted for | Planned |
@@ -196,3 +196,52 @@ probe or old acceptance is relabelled as new native evidence.
   is tested only on COW; generalized factory temporal semantics, original P/W,
   frozen membership, checked decoding and application/native adoption remain
   unqualified. Root engine pins, manifest and lock are unchanged.
+- H1b routing probe merged in [#751](https://github.com/prisena/prisena/pull/751)
+  as `ba3f67ab`; it grants no application provider or row authority.
+- H2b prepares an Open-only plugin over one literal properties member. The
+  existing declaration requires a metadata Function for `metadataPreview`, so
+  this inline slice declares only Open/recognize and carries all properties,
+  original hex and Bytes pages in the Open Document. It uses no deferred
+  request, new Tauri permission, Hudi provider or property-directed source path.
+  Worker registration is generated and the development selection keeps ordinary
+  Parquet Query/Generate. The canonical Parquet fixture is unchanged.
+- The actual native source passes 14 units and strict all-target Clippy,
+  including requested-Layout error/Document observers and bounded provenance
+  regressions. Independent review's derived-fact provenance finding was fixed.
+  The final frontend build and 2,403 Bun tests pass. Host/conformance8, strict
+  Worker Clippy, actual Worker recording1, wire98/schema2, engine-free Host and
+  Hudi-only/development/default bundle gates pass. Only Hudi recordings are
+  added; 223 original recordings remain hash-identical. Browser presentation
+  checks cover System/Light/Dark, Properties/raw/Bytes, final-byte navigation
+  and a scrollable400×270 CSS viewport. See the
+  [Open source record](research/hudi-properties-open-verification-20261026.md).
+  The full workspace/Worker matrix and confined/native acceptance remain
+  pending. These checks do not complete H2 or Hudi snapshot/Query acceptance.
+- The later source `c64fb874` adds one actual post-Seatbelt spawned Hudi gate;
+  it passes exact inline Open, five refusal classes, same-process recovery and
+  final process reaping. Full workspace 1,626/0 (24 ignored), strict workspace
+  Clippy/format and all 30 Worker test/strict selections pass at the same clean
+  source. The first OS-sandbox setup failures and unchanged-source successful
+  reruns remain distinct. No product code was changed to hide denied setup.
+- The exact paired debug app/Worker at `c64fb874` completes scoped native
+  properties Open, directory-picker cancel, original Bytes, source mutation/
+  missing/refusal/recovery/new Revision, System/Light/Dark and native 400×270
+  scrolling. Both Hudi File Tabs release all source FDs on the same live
+  Worker. Parquet Preview/COUNT/Run and new nation Generate/query 25/300 pass;
+  all source REG FDs drain before normal Quit, then the original Host and both
+  Workers disappear. The [native record](research/hudi-properties-native-verification-20261026.md)
+  binds exact artifacts and limits. H2's timeline/snapshot and H3/H4 row gates
+  remain unfinished; the persistent full read-only goal stays active.
+- H2b properties-only Open merged in [#747](https://github.com/prisena/prisena/pull/747)
+  as `b4a40340`; its original `c64fb874` native acceptance remains source-bound.
+- H2c [#750](https://github.com/prisena/prisena/pull/750), source `7e0a02bb`,
+  adds pure bounded timeline-name declarations, preserving
+  every source occurrence, raw textual times, unknown evidence and explicit
+  unavailable legacy completion. Its complete name/work prevalidation precedes
+  the sole Vec reservation; requested-Layout regressions cover the independent
+  review finding and correction. All 38 integrated leaf tests, strict Clippy,
+  format and all 48 names in three exact official archives pass. The
+  [verification record](research/hudi-timeline-names-verification-20261026.md)
+  binds source/logs and the [leaf guide](../crates/prisena-hudi/TIMELINE.md)
+  owns the profile. No native directory capture, payload, snapshot selection or
+  row authority is added; H2's semantic/capture work remains incomplete.

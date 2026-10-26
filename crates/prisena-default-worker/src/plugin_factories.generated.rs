@@ -21,6 +21,11 @@ pub(crate) const COMPILED: &[crate::plugin::CompiledPlugin] = &[
         manifest: prisena_plugin_delta::MANIFEST,
         create: prisena_plugin_delta::create,
     },
+    #[cfg(feature = "plugin-hudi")]
+    crate::plugin::CompiledPlugin {
+        manifest: prisena_plugin_hudi::MANIFEST,
+        create: prisena_plugin_hudi::create,
+    },
     #[cfg(feature = "plugin-iceberg")]
     crate::plugin::CompiledPlugin {
         manifest: prisena_plugin_iceberg::MANIFEST,

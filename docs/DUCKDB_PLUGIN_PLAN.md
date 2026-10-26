@@ -115,15 +115,19 @@ produce contextual bounded failures, without panic or partial publication.
 
 Each row is independently reviewable and may split further. Open draft PRs for
 dependent slices with explicit base/head relationships. The owner's request
-authorizes commits, pushes and PR creation; it does not request merging. Do not
-merge or rewrite another task's branches. A source-only experiment does not
+authorizes commits, pushes and PR creation. The owner's later instruction also
+authorizes merging each completed PR. Do not merge or rewrite another task's
+branches. A source-only experiment does not
 qualify an application feature or a native path.
 
 | Stage | Deliverable | Completion gate | State |
 | --- | --- | --- | --- |
-| P0 | Scope ADR, this plan, cited research and current-document links | Fact/link/diff checks and independent scope review | Draft [#739](https://github.com/prisena/prisena/pull/739); complete for review |
-| P1 | Excluded exact-version source/locking/reader probe | Locked tests and warnings-denied Clippy; real clean/WAL/locked/corrupt fixtures; exact Arrow handoff, cancellation/drain and cleanup; no app dependency | Draft [#745](https://github.com/prisena/prisena/pull/745); 11 Rust / 15 OS tests and strict Clippy pass |
-| P2 | Proven local snapshot acquisition and dependency adoption | Source/authority and pin decisions; no-follow/lock/race/limit/error/cleanup tests; generated private wire if needed; affected native regression | Planned, depends on P1 |
+| P0 | Scope ADR, this plan, cited research and current-document links | Fact/link/diff checks and independent scope review | Merged [#739](https://github.com/prisena/prisena/pull/739); `d1464728` |
+| P1 | Excluded exact-version source/locking/reader probe | Locked tests and warnings-denied Clippy; real clean/WAL/locked/corrupt fixtures; exact Arrow handoff, cancellation/drain and cleanup; no app dependency | Merged [#745](https://github.com/prisena/prisena/pull/745); `a74f2a7e`; excluded tests and strict Clippy pass |
+| P2 | Proven local snapshot acquisition and dependency adoption | Source/authority and pin decisions; no-follow/lock/race/limit/error/cleanup tests; generated private wire if needed; affected native regression | In progress through P2a; source/snapshot and dependency adoption remain later slices |
+| P2a | Connection-bound Submit-owned descriptors, early refusal guards and Host-owned Worker scratch | Ownership/error/channel/drop/poison/reap tests, strict checks and paired native regression | Complete; integrated 30-selection matrix and scoped native Query/Quit pass; [#748](https://github.com/prisena/prisena/pull/748) ready to merge |
+| P2b | Declarative standalone OFD lease/negative-sibling admission and bounded snapshot owner | Exact source-policy decision; no-follow, lock, witness, quota/copy/error/cleanup tests and native source acquisition | Implemented candidate in a separate worktree; generic wiring and affected checks pass; rebase, review and native integration pending |
+| P2c | Exact published native reader dependency and application selection | Dependency decision, unchanged engine cohort, locked application/feature/artifact and native compatibility gates | Planned; no application DuckDB dependency yet |
 | P3 | Neutral bounded database catalog Query bindings | Rust-owned wire/generated changes, actual registered-table evidence and frontend completion; schema/name/collision/empty-catalog tests; old plugin regression and native Query smoke | Planned, depends on P1; may proceed alongside P2 |
 | P4 | DuckDB leaf and metadata-only generic plugin | Declaration/registration/selection/conformance; bounded catalog/Document and malformed-file tests; native Open and table navigation | Planned, depends on P2 |
 | P5 | Selected-table Preview and guarded multi-table Query | Exact values/types, projection, JOIN, NULL/empty/zero-column, huge cell, LIMIT/early-drop, interrupt/drain/source-change tests; bounded frame and owner/account cleanup; native Preview/Query | Planned, depends on P3/P4 |
@@ -168,21 +172,27 @@ neutral: the Host must not special-case a DuckDB format name or accept suffixes
 from a WebView request. Exact bounded suffix observations and frozen witnesses
 belong to the validated native Open declaration and private source contract.
 
-The current prepare path sends the source descriptor before all submission
-checks, and the Worker can retain rejected/unclaimed rights until later inbox
-eviction. That is insufficient for database-lock lifetime. P2 must retain the
-descriptor in a prepared local owner, deliver it only at Submit, and create an
-early Worker claim guard that drops on every admission refusal. Ambiguous
-send/Submit failure needs confirmed discard or epoch failure and actual reap.
-Terminal Job records must not prolong a released Session's lock. The exact
-successful/failed/rejected/duplicate/unsubmitted lifecycle needs unit and real
-writer-conflict tests before source adoption.
+The earlier prepare path sent the source descriptor before all submission
+checks and left rejected/unclaimed rights until later inbox eviction. The P2a
+candidate now retains descriptors locally until Submit and uses an early Worker
+claim guard for admission refusal. Each preparation has a weak binding to its
+original connection allocation; a foreign attempt fails without consuming it.
+One connection shares a quota of 64 retained prepared source/output rights
+across all preparations, with capacity returned after each physical descriptor
+closes. This is separate from transient opens, Worker inbox capacity and
+whole-process FD/memory accounting. Ambiguous send/Submit failure fences the
+epoch for actual termination/reap. Released grants retire their original FD
+owner while already-issued aliases retain their selected object independently.
+This establishes the candidate lifetime seam; it adds no application OFD lease.
 
-Private scratch needs Host cleanup ownership through process reap, with
-descriptor-relative no-follow identity checks before removal. Worker Drop is
-insufficient after SIGKILL. Host-crash orphan recovery is a separate lifecycle
-case and must be explicitly implemented or left unaccepted. These are planned
-P2 changes; the excluded OS probe does not modify these application behaviors.
+P2a also implements Host-owned private scratch through process reap, with
+descriptor-relative no-follow identity checks before removal. Unit tests cover
+normal exit, SIGKILL, startup/creation failures, replaced or moved roots and
+cleanup bounds. Actual paired native startup, source delivery and cleanup are
+recorded below, including the failed original Quit and its verified repair.
+Host-crash orphan recovery remains unimplemented.
+The excluded OS probe's real writer-conflict results remain separate from
+application source-policy adoption in P2b.
 
 ## Execution evidence
 
@@ -240,3 +250,149 @@ P2 changes; the excluded OS probe does not modify these application behaviors.
   implementation `874eb7f1`, stacked on P0 #739. The later publication-link
   update changes documentation only; it does not create new native evidence.
   Both PRs remain unmerged, and the goal continues with P2 source delivery.
+- P2 is split into reviewable P2a lifecycle, P2b source/snapshot policy and P2c
+  dependency slices. [Proposed ADR-0216](decisions/0216-own-prepared-descriptors-and-worker-scratch.md)
+  records P2a. Preparation now retains rights locally, identifies its original
+  connection through a weak reference and allows one Submit; the Worker claims
+  both rights before admission and closes inbox/epoch on channel end. Released grants drop their
+  original FD ownership while active aliases retain the opened object. The
+  Host creates/validates scratch and owns bounded cleanup after actual reap.
+  Early independent review found and fixed pre-RAII scratch creation cleanup
+  and cross-connection prepared-right delivery. Later regressions cover poisoned
+  release, foreign-connection preparation, the shared 64-right quota and physical
+  close before capacity return. The completed broader automated results below
+  supersede the earlier affected-only counts; paired native/GUI acceptance is
+  still pending.
+- Cross-PR documentation reservation: parallel Paimon draft #740 also chose
+  ADR-0210, while Hudi #741 reserves ADR-0213. The current DuckDB scope is
+  unambiguous by its file/link, but current numeric identities must be reconciled
+  before combining those independent lines. Preserve accepted bodies during
+  that administrative correction; no Paimon/Hudi scope is imported here.
+
+### P2a automated verification, 2026-10-26
+
+These results cover the P2a candidate committed as `1df845fb`. Logs are
+ignored local execution artifacts under `.scratch/`; they do
+not constitute a paired native build, spawned application acceptance or GUI
+evidence. No DuckDB application dependency, plugin declaration, source lease,
+snapshot reader or row capability is admitted by these checks.
+
+| Check | Completed result |
+| --- | --- |
+| `cargo test --workspace --locked` | 1,619 passed, 0 failed, 25 ignored; `.scratch/p2a-workspace-tests.log` |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | Passed with no workspace warnings; `.scratch/p2a-workspace-clippy.log` |
+| `bun test tests` | 2,398 passed, 0 failed, 37,544 expectations across 208 files; `.scratch/p2a-bun-tests.log` |
+| `bun run build` | Frontend type-check, production bundle/import checks and no-recordings check passed; `.scratch/p2a-frontend-build.log` |
+| `bun run format-plugins:check` / `bun run plugin-imports:check` | All 12 generated registration outputs current; plugin import boundaries passed |
+| `bun run marks:check` | 114 Semantic Marks verified |
+| `bun run frontend-selection:check` | All 15 selections passed; `.scratch/p2a-frontend-selection.log` |
+| `bun run wire:check` | 98 schemas and both generated TypeScript outputs current; `.scratch/p2a-wire.log` |
+| `bun run format-host:check` | Host and schema-export graphs engine-free on both macOS targets; `.scratch/p2a-host-graph.log` |
+| `bun run default-worker:check` | All 26 Worker selections, plugin feature modes, SDK/generator tests, strict Clippy and graph checks passed; 48 test suites total 1,722 passed, 0 failed, 255 ignored across repeated cohorts; `.scratch/p2a-worker-matrix.log` |
+
+The successful strict workspace Clippy command still reports eight existing
+warnings from the unchanged external vendored `deltalake-core` dependency and
+a `proc-macro-error2` future-incompatibility notice. These are dependency
+diagnostics, not warnings from the workspace packages or new lint allowances.
+
+### P2a native regression and ordinary-Quit non-pass
+
+Draft [#748](https://github.com/prisena/prisena/pull/748) is stacked on P1 #745.
+An isolated default-selection debug Host/release Worker bundle was built from
+`1df845fb`, using identifier `app.prisena.p2a-native-20261026`. Local ad-hoc
+signing corrected the bundle's initial incomplete resource signature; strict
+signature verification then passed. Its final Host SHA-256 was
+`60b97a04738f1811f0aaa58435adfcf9008fcd386c8fa8ce264a74e869c291a0`,
+and its Worker SHA-256 was
+`2bdb1e70003056100ebcd4b935a1f12b6afb5058628c6d8471bb77c8272f4a77`.
+All seven actual ignored spawned-Worker tests passed on those signed Worker
+bytes; the independent confined-source mechanism passed 37 checks.
+
+The real GUI exercised native picker cancel, Open/Preview paging (6,000 rows,
+12 Row Groups), data and retained-metadata COUNT, executed Plan/Profile, real
+Query cancellation followed by a successful COUNT, malformed-Open refusal and
+FD release, sourceChanged/Open Latest, descriptor identity after rename-over,
+Parquet Generate/reopen (five region rows), retained Run after File close,
+all-Tabs source-FD zero, and Worker SIGKILL/Retry. The old Worker was reaped and
+its exact scratch directory removed; Retry made a new PID/epoch/directory and
+a fresh COUNT returned 6,000. These are scoped regression observations, not
+DuckDB application acceptance. System appearance was observed; no new full
+theme/minimum-window acceptance is claimed. A second small region generation
+completed while attempting a larger cancel case; genuine Generator cancellation
+was not exercised in this run.
+
+**Ordinary Quit failed:** both native Host and Worker PIDs ended, but the exact
+empty scratch directory remained. A fresh-app, single-Open, ordinary-Quit
+reproduction failed the same cleanup assertion without Query, Generate or Retry.
+The actual supervisor regression blocked shutdown before Worker cleanup and
+observed `(shutdown_pending, concurrent_shutdown_returned) = (false, true)`;
+both values were premature. Starting shutdown had been mistaken for completing
+it, allowing a reentrant native exit request to bypass waiting.
+
+The follow-up separates `shutdown_complete` from the admission fence and makes
+concurrent shutdown calls join the same completion. The real supervised-Worker
+regression changed from red to green; the full Host suite passes 93 tests with
+six ignored, and strict Host library/test Clippy passes. This fixed a real
+concurrent-shutdown defect but did not fix ordinary native Quit by itself:
+source `75fccb40` still failed through both Cmd+Q and the application's Quit
+menu. A temporary tagged trace observed `Ready → Exit` with shutdown still
+pending, and no `ExitRequested`. The default AppKit Quit selector reaches the
+final exit event directly; the application had cleaned up only in the
+preventable-request branch.
+
+The next follow-up shares one shutdown routine between both branches. The
+preventable request keeps its asynchronous wait; final `RunEvent::Exit` joins
+shutdown synchronously before the native callback returns. An actual
+`Ready → Exit` regression first failed with skipped cleanup, then passed with
+the synchronous branch. All 128 Tauri unit tests pass (four ignored), and
+strict Tauri all-target Clippy passes. Temporary trace instrumentation is
+removed from source; its ignored logs and source snapshot remain diagnostic
+evidence. A clean matching build from `7c451f22` then passed the original
+single-Open/Cmd+Q reproduction and a second active-Query/native-menu Quit: both
+Host and Worker ended, and each exact captured scratch directory was removed.
+The [scoped native record](research/prepared-descriptor-native-acceptance-20261026.md)
+binds those observations to their executable hashes. No new appearance or
+Generator cancellation result is inferred.
+
+The owner subsequently authorized merging completed PRs. P0 #739 merged as
+`d1464728`; P1 #745 merged as `a74f2a7e`. The repository permits squash merges
+only. P1 was rebased with an identical file tree before merging; P2a was then
+rebased onto main. Main had independently gained Hudi planning documents,
+which introduced no application-code change into this native regression.
+
+### P2a final test stabilization and integration
+
+The complete workspace rerun exposed a test publication race: the diagnostics
+receiver increments its packet counter before publishing to the queue. Waiting
+on that counter did not fence the subsequent drain. The original real-overflow
+test failed 17/3,000 isolated repetitions; the test now waits for its actual
+Begin/Partial/End observations and passes 3,000/3,000. Production diagnostics
+behavior is unchanged. A real macOS descriptor-lane pressure regression also
+passes under a kill/reap watchdog: the unchanged send path refuses a full queue
+in about two seconds without delivering the ticket/right, then succeeds after
+drain. This baseline test does not claim an existing macOS send hang was fixed.
+
+On production source `7c451f22` plus these two test-only changes and the SECURITY
+ownership correction, the locked offline workspace rerun passes 1,622 tests,
+zero failures and 27 ignored across 65 suites. Full strict workspace Clippy
+passes with the same external dependency diagnostics listed above. Logs are
+`.scratch/p2a-final-workspace-tests-rerun.log` and
+`.scratch/p2a-final-workspace-clippy.log`; these changes do not alter the native
+production source cohort.
+
+Before publication, upstream independently merged Hudi/Paimon stages, including
+Paimon ADR-0214/0215. The still-proposed P2a record was administratively
+renumbered to ADR-0216; its former number was never an accepted decision here.
+P2b source admission and P2c dependency/resource policy reserve ADR-0217/0218.
+This does not import another chat's branch or grant DuckDB source/row authority.
+
+Integrated with upstream `384af331`, the final stage passes 1,746 workspace
+tests/27 ignored, strict workspace Clippy, 2,403 Bun tests, production build,
+17 frontend selections, 98 schemas/two TypeScript and 13 plugin outputs,
+engine-free Host graphs, 114 marks/imports/format checks. All 30 Worker selections
+pass, including the added Hudi modes: 54 repeated suites total 1,886 passed,
+zero failed and 289 ignored; strict mode/graph gates pass. A clean `35eacdd3`
+native pair passes actual COUNT 6000/Plan/Profile and native-menu Quit during
+a running triple JOIN, with Host/Worker gone and exact scratch removed.
+Independent integration review reports no open finding. ADR-0216 is accepted;
+this completes P2a, without adopting a DuckDB source or reader.

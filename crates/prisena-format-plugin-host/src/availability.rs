@@ -149,6 +149,9 @@ struct SupervisorState {
     executable: Option<PathBuf>,
     entries: Vec<EntryState>,
     stopping: bool,
+    /// New work is fenced at `stopping`; exit must wait until the actual
+    /// Worker shutdown and outstanding cleanup operations have returned.
+    shutdown_complete: bool,
     next_request: u64,
     waiters: BTreeMap<u64, WaitingRequest>,
     active_tasks: usize,
@@ -249,6 +252,7 @@ impl FormatCapabilitySupervisor {
             executable: None,
             entries: Vec::new(),
             stopping: false,
+            shutdown_complete: false,
             next_request: 1,
             waiters: BTreeMap::new(),
             active_tasks: 0,
@@ -822,7 +826,7 @@ impl FormatCapabilitySupervisor {
     }
 
     pub fn shutdown_pending(&self) -> bool {
-        !lock(&self.inner.state).stopping
+        !lock(&self.inner.state).shutdown_complete
     }
 
     /// Fence all new work, stop every started Worker within its deadlines and
@@ -831,6 +835,13 @@ impl FormatCapabilitySupervisor {
         let (started, event) = {
             let mut state = lock(&self.inner.state);
             if state.stopping {
+                while !state.shutdown_complete {
+                    state = self
+                        .inner
+                        .changed
+                        .wait(state)
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                }
                 return;
             }
             state.stopping = true;
@@ -868,6 +879,8 @@ impl FormatCapabilitySupervisor {
                 .wait(state)
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
         }
+        state.shutdown_complete = true;
+        self.inner.changed.notify_all();
     }
 }
 
@@ -1591,6 +1604,81 @@ mod tests {
         );
         assert!(refused.epoch_reference.is_none());
         supervisor.shutdown();
+    }
+
+    /// Pause the real supervisor shutdown after its stopping transition, while
+    /// it still owns its StartedWorkers and has not joined their cleanup.
+    fn observe_shutdown_barrier(supervisor: &FormatCapabilitySupervisor) -> (bool, bool) {
+        let barrier = Arc::new((Mutex::new(false), Condvar::new()));
+        let wait = Arc::clone(&barrier);
+        let (entered, entering) = std::sync::mpsc::sync_channel(1);
+        supervisor.set_directory_listener(move |_| {
+            entered.send(()).unwrap();
+            let (released, changed) = &*wait;
+            let mut released = lock(released);
+            while !*released {
+                released = changed.wait(released).unwrap();
+            }
+        });
+        let first = supervisor.clone();
+        let first = std::thread::spawn(move || first.shutdown());
+        entering.recv_timeout(Duration::from_secs(5)).unwrap();
+        // This is the actual predicate used by the Tauri ExitRequested path.
+        let pending_while_cleanup_blocked = supervisor.shutdown_pending();
+        let (starting, started) = std::sync::mpsc::sync_channel(1);
+        let (finished, completion) = std::sync::mpsc::sync_channel(1);
+        let second = supervisor.clone();
+        let second = std::thread::spawn(move || {
+            starting.send(()).unwrap();
+            second.shutdown();
+            finished.send(()).unwrap();
+        });
+        started.recv_timeout(Duration::from_secs(5)).unwrap();
+        let concurrent_returned_early = completion.recv_timeout(Duration::from_millis(100)).is_ok();
+        // Always unblock/join before asserting: even a red test must finish
+        // the real Worker/process/scratch lifecycle rather than leak a child.
+        let (released, changed) = &*barrier;
+        *lock(released) = true;
+        changed.notify_all();
+        first.join().unwrap();
+        second.join().unwrap();
+        assert!(!supervisor.shutdown_pending());
+        (pending_while_cleanup_blocked, concurrent_returned_early)
+    }
+
+    #[test]
+    fn shutdown_completion_gate_waits_for_the_actual_supervisor_operation() {
+        let supervisor = supervisor_for(
+            Path::new("/fake/prisena-default-worker"),
+            vec![plugin_description("parquet")],
+            BUILD_ID,
+        );
+        assert_eq!(observe_shutdown_barrier(&supervisor), (true, false));
+    }
+
+    #[test]
+    #[ignore = "real supervised Worker exit gate; requires PRISENA_SMOKE_WORKER"]
+    fn spawned_worker_shutdown_completion_gate_waits_for_cleanup() {
+        let binary = std::path::PathBuf::from(std::env::var_os("PRISENA_SMOKE_WORKER").unwrap());
+        let supervisor =
+            FormatCapabilitySupervisor::new(describe_worker_binary(&binary, &platform()));
+        let ready = request_open(&supervisor).unwrap();
+        assert!(ready.connection.is_live());
+        // Ready publication wakes requesters before its invalidation callback
+        // returns. Finish that launch before installing the stopping barrier.
+        {
+            let mut state = lock(&supervisor.inner.state);
+            while state.active_tasks > 0 {
+                state = supervisor.inner.changed.wait(state).unwrap();
+            }
+        }
+        let observed = observe_shutdown_barrier(&supervisor);
+        assert!(!ready.connection.is_live());
+        assert_eq!(
+            observed,
+            (true, false),
+            "ExitRequested must stay pending and concurrent shutdown must join until cleanup completes"
+        );
     }
 
     #[test]

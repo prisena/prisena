@@ -304,6 +304,34 @@ export const PLUGIN_MANIFEST_ICEBERG = Object.freeze({
   "levels": []
 } as const);
 
+export const PLUGIN_MANIFEST_HUDI = Object.freeze({
+  "id": "hudi",
+  "providerId": "prisena.plugin.hudi.v1",
+  "formatId": "hudi",
+  "targetKind": "hudiTable",
+  "targetShape": "directory",
+  "capabilities": [
+    "open"
+  ],
+  "functions": [
+    "hudi.open",
+    "hudi.recognize"
+  ],
+  "open": {
+    "label": "app.hudiTable",
+    "hint": "app.hudiLocalHint",
+    "icon": "folder",
+    "order": 70,
+    "picker": "directory",
+    "start": null,
+    "progress": null
+  },
+  "frontend": null,
+  "generator": null,
+  "querySettings": [],
+  "levels": []
+} as const);
+
 export const PLUGIN_MANIFEST_PAIMON = Object.freeze({
   "id": "paimon",
   "providerId": "prisena.plugin.paimon.v1",
@@ -323,7 +351,7 @@ export const PLUGIN_MANIFEST_PAIMON = Object.freeze({
     "label": "app.paimonTable",
     "hint": "app.paimonLocalHint",
     "icon": "folder",
-    "order": 70,
+    "order": 80,
     "picker": "directory",
     "start": null,
     "progress": null
@@ -345,6 +373,7 @@ export const PLUGIN_MANIFESTS = Object.freeze([
   PLUGIN_MANIFEST_AVRO,
   PLUGIN_MANIFEST_DELTA,
   PLUGIN_MANIFEST_ICEBERG,
+  PLUGIN_MANIFEST_HUDI,
   PLUGIN_MANIFEST_PAIMON,
 ] as const);
 

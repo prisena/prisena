@@ -1,6 +1,7 @@
 use std::ffi::OsString;
 use std::fmt;
 use std::fs::File;
+use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::sync::{
@@ -22,6 +23,7 @@ use prisena_format_plugin_contract::{
 use tonic::Status;
 
 use crate::AdapterFailure;
+#[cfg(test)]
 use crate::descriptor_lane::DescriptorInbox;
 use crate::local_tree::{
     self, LocalSourceDirectory, LocalSourceDirectoryListing, LocalSourceTreeLimits,
@@ -38,8 +40,14 @@ struct SourceGrant {
     scope: AdapterSourceScope,
     revoked: AtomicBool,
     released: AtomicBool,
-    /// Retired promptly on release/revocation, independently of Job references.
-    extension: Mutex<Option<SandboxExtension>>,
+    /// Grant-owned resources retire independently of stale Job/authority holds.
+    resources: Mutex<SourceResources>,
+}
+
+#[derive(Default)]
+struct SourceResources {
+    descriptor: Option<Arc<File>>,
+    extension: Option<SandboxExtension>,
 }
 
 enum AdapterSourceScope {
@@ -49,12 +57,10 @@ enum AdapterSourceScope {
 
 enum LocalScope {
     StandaloneFile {
-        file: LocalSourceFile,
+        path: PathBuf,
     },
     TableRoot {
         root: PathBuf,
-        /// The root directory the Host opened; members open below it.
-        directory: Arc<File>,
         metadata: Option<PathBuf>,
     },
 }
@@ -116,9 +122,34 @@ pub enum AdapterSourceAccessError {
 impl AdapterSourceAuthority {
     /// Decode a grant, claiming the descriptor a local one names from
     /// `descriptors`.
+    #[cfg(test)]
     pub(crate) fn decode(
         wire: SourceAuthority,
         descriptors: &DescriptorInbox,
+    ) -> Result<Self, Status> {
+        let descriptor = match wire.scope.as_ref() {
+            Some(source_authority::Scope::Local(local)) => {
+                let ticket = local.descriptor_ticket.as_deref().unwrap_or_default();
+                let claimed = descriptors.claim(ticket);
+                if !valid_descriptor_ticket(ticket) {
+                    return Err(Status::invalid_argument(
+                        "local source descriptor ticket is required",
+                    ));
+                }
+                Some(claimed.map_err(|_| {
+                    Status::failed_precondition("delegated local source is unavailable")
+                })?)
+            }
+            _ => None,
+        };
+        Self::decode_claimed(wire, descriptor)
+    }
+
+    /// Install a grant from its already claimed, move-only descriptor. Submit
+    /// owns that claim before validating any other request field.
+    pub(crate) fn decode_claimed(
+        wire: SourceAuthority,
+        descriptor: Option<OwnedFd>,
     ) -> Result<Self, Status> {
         let reference = wire
             .source_reference
@@ -126,14 +157,14 @@ impl AdapterSourceAuthority {
             .filter(|value| valid_wire_id(value, 96))
             .ok_or_else(|| Status::invalid_argument("source reference is invalid"))?
             .to_owned();
-        let (scope, extension) = match wire.scope {
+        let (scope, resources) = match wire.scope {
             Some(source_authority::Scope::Local(local)) => {
-                let (local, extension) = decode_local(local, descriptors)?;
-                (AdapterSourceScope::Local(local), extension)
+                let (local, resources) = decode_local(local, descriptor)?;
+                (AdapterSourceScope::Local(local), resources)
             }
             Some(source_authority::Scope::Remote(remote)) => (
                 AdapterSourceScope::Remote(Box::new(decode_remote(*remote)?)),
-                None,
+                SourceResources::default(),
             ),
             None => return Err(Status::invalid_argument("source scope is required")),
         };
@@ -143,7 +174,7 @@ impl AdapterSourceAuthority {
                 scope,
                 revoked: AtomicBool::new(false),
                 released: AtomicBool::new(false),
-                extension: Mutex::new(extension),
+                resources: Mutex::new(resources),
             }),
         })
     }
@@ -199,7 +230,14 @@ impl AdapterSourceAuthority {
     pub fn local_standalone_file(&self) -> Result<LocalSourceFile, AdapterSourceAccessError> {
         self.authorize_live()?;
         match &self.inner.scope {
-            AdapterSourceScope::Local(LocalScope::StandaloneFile { file }) => Ok(file.clone()),
+            AdapterSourceScope::Local(LocalScope::StandaloneFile { path }) => {
+                let file = LocalSourceFile {
+                    descriptor: self.local_descriptor()?,
+                    path: path.clone(),
+                };
+                self.authorize_live()?;
+                Ok(file)
+            }
             AdapterSourceScope::Local(LocalScope::TableRoot { .. })
             | AdapterSourceScope::Remote(_) => Err(AdapterSourceAccessError::OutsideScope),
         }
@@ -226,15 +264,16 @@ impl AdapterSourceAuthority {
         checkpoint: impl FnMut() -> Result<(), AdapterFailure>,
     ) -> Result<LocalSourceFile, AdapterFailure> {
         self.authorize_live().map_err(local_tree::access_failure)?;
-        let AdapterSourceScope::Local(LocalScope::TableRoot {
-            root, directory, ..
-        }) = &self.inner.scope
+        let AdapterSourceScope::Local(LocalScope::TableRoot { root, .. }) = &self.inner.scope
         else {
             return Err(local_tree::access_failure(
                 AdapterSourceAccessError::OutsideScope,
             ));
         };
-        let member = local_tree::open_member(self, directory, relative, checkpoint)?;
+        let directory = self
+            .local_descriptor()
+            .map_err(local_tree::access_failure)?;
+        let member = local_tree::open_member(self, &directory, relative, checkpoint)?;
         self.authorize_live().map_err(local_tree::access_failure)?;
         Ok(LocalSourceFile {
             descriptor: member,
@@ -311,15 +350,15 @@ impl AdapterSourceAuthority {
         checkpoint: impl FnMut() -> Result<(), AdapterFailure>,
     ) -> Result<LocalSourceDirectoryListing, AdapterFailure> {
         self.authorize_live().map_err(local_tree::access_failure)?;
-        let AdapterSourceScope::Local(LocalScope::TableRoot {
-            directory: root, ..
-        }) = &self.inner.scope
-        else {
+        let AdapterSourceScope::Local(LocalScope::TableRoot { .. }) = &self.inner.scope else {
             return Err(local_tree::access_failure(
                 AdapterSourceAccessError::OutsideScope,
             ));
         };
-        local_tree::list_directory(self, root, directory, limits, checkpoint)
+        let root = self
+            .local_descriptor()
+            .map_err(local_tree::access_failure)?;
+        local_tree::list_directory(self, &root, directory, limits, checkpoint)
     }
 
     /// Authorizes a key relative to the retained Mounted Root and returns the
@@ -368,17 +407,41 @@ impl AdapterSourceAuthority {
 
     pub(crate) fn release(&self) {
         self.inner.released.store(true, Ordering::Release);
-        self.retire_extension();
+        let resources = std::mem::take(
+            &mut *self
+                .inner
+                .resources
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        // Already issued LocalSourceFile/reader Arcs retain their exact opened
+        // object until actual cleanup. A terminal Job's grant retains no FD.
+        drop(resources);
     }
 
     fn retire_extension(&self) {
         let extension = self
             .inner
-            .extension
+            .resources
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .extension
             .take();
         drop(extension);
+    }
+
+    fn local_descriptor(&self) -> Result<Arc<File>, AdapterSourceAccessError> {
+        let resources = self
+            .inner
+            .resources
+            .lock()
+            .map_err(|_| AdapterSourceAccessError::Released)?;
+        self.authorize_live()?;
+        resources
+            .descriptor
+            .as_ref()
+            .cloned()
+            .ok_or(AdapterSourceAccessError::Released)
     }
 
     /// Pure liveness fence for readers of already-held descriptors. It grants
@@ -406,23 +469,20 @@ impl fmt::Debug for AdapterSourceAuthority {
 
 fn decode_local(
     wire: LocalSourceAuthority,
-    descriptors: &DescriptorInbox,
-) -> Result<(LocalScope, Option<SandboxExtension>), Status> {
+    descriptor: Option<OwnedFd>,
+) -> Result<(LocalScope, SourceResources), Status> {
     let form = LocalSourceForm::try_from(wire.form)
         .ok()
         .filter(|form| *form != LocalSourceForm::Unspecified)
         .ok_or_else(|| Status::invalid_argument("local source form is required"))?;
     let path = decode_path(wire.canonical_path, "local source path")?;
-    let ticket = wire
-        .descriptor_ticket
+    wire.descriptor_ticket
         .as_deref()
         .filter(|ticket| valid_descriptor_ticket(ticket))
         .ok_or_else(|| Status::invalid_argument("local source descriptor ticket is required"))?;
-    // Claimed first, so whatever refuses the grant below closes it.
     let descriptor = File::from(
-        descriptors
-            .claim(ticket)
-            .map_err(|_| Status::failed_precondition("delegated local source is unavailable"))?,
+        descriptor
+            .ok_or_else(|| Status::failed_precondition("delegated local source is unavailable"))?,
     );
     let directory = form != LocalSourceForm::StandaloneFile;
     if !descriptor
@@ -446,9 +506,7 @@ fn decode_local(
                     "standalone source carries a sandbox extension",
                 ));
             }
-            LocalScope::StandaloneFile {
-                file: LocalSourceFile { descriptor, path },
-            }
+            LocalScope::StandaloneFile { path }
         }
         LocalSourceForm::TableRoot => {
             if !wire.canonical_metadata_path.is_empty() {
@@ -458,7 +516,6 @@ fn decode_local(
             }
             LocalScope::TableRoot {
                 root: path,
-                directory: descriptor,
                 metadata: None,
             }
         }
@@ -477,7 +534,6 @@ fn decode_local(
             })?;
             LocalScope::TableRoot {
                 root: path,
-                directory: descriptor,
                 metadata: Some(metadata),
             }
         }
@@ -508,7 +564,13 @@ fn decode_local(
     } else {
         None
     };
-    Ok((scope, extension))
+    Ok((
+        scope,
+        SourceResources {
+            descriptor: Some(descriptor),
+            extension,
+        },
+    ))
 }
 
 fn decode_remote(wire: RemoteSourceAuthority) -> Result<RemoteScope, Status> {
@@ -736,6 +798,94 @@ mod tests {
         let read = file.descriptor().read_at(&mut bytes, 0).unwrap();
         bytes.truncate(read);
         bytes
+    }
+
+    #[cfg(target_os = "macos")]
+    fn assert_descriptor_retirement(poison_resources: bool) {
+        use std::os::fd::AsRawFd;
+
+        fn lock(file: &File, command: libc::c_int, kind: libc::c_short) -> std::io::Result<()> {
+            let mut region: libc::flock = unsafe { std::mem::zeroed() };
+            region.l_type = kind as _;
+            region.l_whence = libc::SEEK_SET as _;
+            if unsafe { libc::fcntl(file.as_raw_fd(), command, &region) } < 0 {
+                Err(std::io::Error::last_os_error())
+            } else {
+                Ok(())
+            }
+        }
+        fn writer(path: &Path) -> std::io::Result<()> {
+            let file = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(path)?;
+            lock(&file, libc::F_SETLK, libc::F_WRLCK)
+        }
+        fn blocked(path: &Path) {
+            let error = writer(path).unwrap_err();
+            assert!(matches!(
+                error.raw_os_error(),
+                Some(libc::EACCES | libc::EAGAIN)
+            ));
+        }
+
+        let (host, inbox) = lane();
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("source");
+        std::fs::write(&path, b"held source").unwrap();
+        let source = AdapterSourceAuthority::decode(
+            local(
+                &host,
+                "source-lease",
+                LocalSourceForm::StandaloneFile,
+                &path,
+                None,
+            ),
+            &inbox,
+        )
+        .unwrap();
+        let held = source.local_standalone_file().unwrap();
+        // Darwin OFD shared locks are attached to this exact open description;
+        // closing an unrelated descriptor in writer() cannot release the lease.
+        lock(held.descriptor(), 90, libc::F_RDLCK).unwrap();
+        let descriptor = Arc::downgrade(held.descriptor());
+        blocked(&path);
+        let stale_job_authority = source.clone();
+        if poison_resources {
+            let poisoned = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _resources = source.inner.resources.lock().unwrap();
+                panic!("controlled source resource poison");
+            }));
+            assert!(poisoned.is_err());
+            assert!(source.inner.resources.is_poisoned());
+        }
+        source.release();
+        source.release();
+        assert_eq!(
+            source.local_standalone_file().unwrap_err(),
+            AdapterSourceAccessError::Released
+        );
+        assert_eq!(contents(&held), b"held source");
+        blocked(&path);
+        drop(held);
+        assert!(descriptor.upgrade().is_none());
+        writer(&path).unwrap();
+        assert_eq!(
+            stale_job_authority.authorize_live(),
+            Err(AdapterSourceAccessError::Released)
+        );
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn release_retires_the_grant_descriptor_after_independent_file_holds_drain() {
+        assert_descriptor_retirement(false);
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn poisoned_resource_release_retires_the_grant_but_preserves_active_file_holds() {
+        assert_descriptor_retirement(true);
     }
 
     fn remote(reference: &str, kind: RemoteSelectionKind, selected_key: &str) -> SourceAuthority {
