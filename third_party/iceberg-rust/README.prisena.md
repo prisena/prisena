@@ -19,7 +19,10 @@ external identity; [BUILD](../../docs/BUILD.md) owns the exact graph and gates.
 This is dependency selection in progress, not compiled application admission.
 The independent checks keep their own original lock/feature/artifact results.
 New application source/cohort/Complete/Layout/P-C/W and native acceptance remain
-required; actual production Iceberg still reads selected JSON only. The source
+required. The ordinary development factory source now selects finite Complete
+current-Snapshot metadata for its supported V2 family, with labelled JSON
+compatibility; this behavior change remains uncompiled/unverified. Existing
+native acceptance covers selected JSON only. The source
 mechanism and finite fixture boundaries below remain unchanged. The
 [selection record](../../docs/research/iceberg-application-dependency-selection-20261025.md)
 keeps actual dependency metadata and later validation separate.
@@ -119,7 +122,9 @@ retain original owners through covered preparation/final source verification,
 then release working owners before seal. Reusing a constructor quote, dropping
 working credit first, or keeping the Open runtime/deadline in the final Session
 is not an admitted transition. Pure helper availability completes none of these
-gates; production remains selected-JSON only.
+gates. Normal factory source now invokes the paid transition for Complete
+metadata, but accepting source C/bootstrap/ABI/closed-Worker/native qualification
+is still required; ordinary rows remain unsupported.
 
 ## Staged native input-owned quotes — partial library verification
 
@@ -143,7 +148,9 @@ facts Box is included in the retained bill and contains no Open scope. A prior
 working payment covers the opaque pre-seal failure Box; post-seal refusal drops
 the entire uncallable publication before returning independent accounting or
 framework errors. This implementation still needs compilation, actual failure/
-alias/callability tests and Host verification; no factory installs it.
+alias/callability tests and Host verification. The ordinary factory source now
+uses this transition; availability is an actual unverified Open behavior change,
+not merely a dormant hook.
 
 The TableMetadata V2 quote borrows the same admitted frozen bytes and paid
 leaf DOM. It guards current/history schemas and snapshots, wide i64 IDs,
@@ -169,7 +176,8 @@ The fixture contains two actual parent occurrences of a single physical member.
 Source-only Host tests cover prior carrier q−1, retained/prepared/source-change
 and post-drain/post-seal refusals, original covered entry aliases and last-Drop
 admission/descriptor release. Neither observers nor old Job/runtime scopes enter
-final facts; the ordinary factory stays unchanged and the probe returns no
+final facts; the probe remains separate from the new normal metadata factory
+source and returns no
 fabricated Document. These tests still need compilation/execution and do not
 satisfy cold/bootstrap, final Worker/native or full capture qualification.
 
@@ -205,7 +213,9 @@ tokens to isolate later original-cache growth. None of these new tests has been
 compiled or run. Actual closed Worker reachability (including absence of custom
 validator setters/other Apache regex consumers), exact registry archive/features,
 compiler/SDK layouts, cold requests and the full C/native cohort remain required
-independent gates. The ordinary factory/capabilities remain selected-JSON only.
+independent gates. The ordinary factory source now selects finite Complete
+metadata; that Open behavior is implemented but uncompiled/unverified. Its
+metadata-only capabilities are unchanged; no ordinary rows are enabled.
 
 ## Private Complete OCF consumer: independent finite proof
 
@@ -582,7 +592,7 @@ streams retain the same original schema owner. The concrete native adapter
 uses original P for schema and original W for the same checked column reader;
 zero-Row-Group files construct/charge schema and still emit zero batches.
 Schema/payload alias, processing P/W, controlled-reader and native qualification
-remain required; the ordinary factory stays unchanged. These additions are
+remain required; the ordinary row factory remains disabled. These additions are
 uncompiled; the earlier fixed-source results do not qualify them.
 
 The native `ExecutionSource::open_declared` now resolves the official caller's

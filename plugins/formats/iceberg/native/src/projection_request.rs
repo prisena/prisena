@@ -22,8 +22,9 @@ pub(super) enum Request {
     Complete(document_complete::Request),
 }
 impl Request {
-    /// The normal adapter still stores only selected-JSON Sessions. Recognizing
-    /// a Complete request does not install a capture, account or Session route.
+    /// A JSON-only Session cannot serve Complete evidence. The normal adapter
+    /// routes an actual Complete Session before calling this compatibility gate;
+    /// recognizing a request never changes an existing Session's ownership.
     pub(super) fn json_only(self) -> Result<LegacyWindowRequest, AdapterFailure> {
         match self {
             Self::Legacy(request) => Ok(request),

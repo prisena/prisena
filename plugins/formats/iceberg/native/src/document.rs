@@ -486,3 +486,173 @@ pub(super) fn raw(bytes: &[u8], offset: u32) -> Result<Page, AdapterFailure> {
         ],
     ))
 }
+
+/// Borrowed dimensions of the existing legacy renderer. In particular skipped
+/// map keys are cloned by its iterator and selected declarations serialize in
+/// full before cell truncation; both remain explicit prior-payment terms.
+pub(crate) struct LegacyDimensions {
+    pub(crate) rows: usize,
+    pub(crate) rendered_text: usize,
+    pub(crate) temporary_requests: usize,
+    pub(crate) iterator_bytes: usize,
+}
+struct CountJson(usize);
+impl std::io::Write for CountJson {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0 = self
+            .0
+            .checked_add(bytes.len())
+            .ok_or(std::io::ErrorKind::OutOfMemory)?;
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+fn dimension_add(a: usize, b: usize) -> Result<usize, AdapterFailure> {
+    a.checked_add(b)
+        .ok_or_else(|| AdapterFailure::new("icebergBudgetExceeded", "legacy-quote"))
+}
+fn rendered_bytes(bytes: usize) -> usize {
+    // Truncated/control cells are absent values with fixed evidence text. A
+    // short JSON serialization can still contain DEL/C1, so include that text.
+    if bytes > MAX_TEXT_BYTES {
+        128
+    } else {
+        bytes.max(128)
+    }
+}
+pub(crate) fn legacy_dimensions(
+    inspection: &IcebergInspection,
+    section: Section,
+    offset: u32,
+) -> Result<LegacyDimensions, AdapterFailure> {
+    let declared = match section {
+        Section::Schemas => {
+            inspection.metadata().contains_key("schemas")
+                || inspection.metadata().contains_key("schema")
+        }
+        Section::PartitionSpecs => {
+            inspection.metadata().contains_key("partition-specs")
+                || inspection.metadata().contains_key("partition-spec")
+        }
+        _ => inspection.metadata().contains_key(section.key()),
+    };
+    if !declared {
+        if offset != 0 {
+            return Err(AdapterFailure::new("invalidWindow", "iceberg-metadata"));
+        }
+        return Ok(LegacyDimensions {
+            rows: 0,
+            rendered_text: 0,
+            temporary_requests: 0,
+            iterator_bytes: 0,
+        });
+    }
+    let offset = offset as usize;
+    let mut out = LegacyDimensions {
+        rows: 0,
+        rendered_text: 0,
+        temporary_requests: 0,
+        iterator_bytes: 0,
+    };
+    let mut value = |key_bytes: usize, value: &Json| -> Result<(), AdapterFailure> {
+        out.rows += 1;
+        out.rendered_text = dimension_add(out.rendered_text, rendered_bytes(key_bytes))?;
+        if contains_floating_number(value) {
+            out.rendered_text = dimension_add(out.rendered_text, 128)?;
+        } else {
+            let mut count = CountJson(0);
+            // Serializer writes to this stack-only counter, not a String/Vec.
+            serde_json::to_writer(&mut count, value)
+                .map_err(|_| AdapterFailure::new("icebergInvalidMetadata", "legacy-quote"))?;
+            out.temporary_requests =
+                dimension_add(
+                    out.temporary_requests,
+                    count.0.max(128).checked_mul(4).ok_or_else(|| {
+                        AdapterFailure::new("icebergBudgetExceeded", "legacy-quote")
+                    })?,
+                )?;
+            out.rendered_text = dimension_add(out.rendered_text, rendered_bytes(count.0))?;
+        }
+        Ok(())
+    };
+    match section {
+        Section::Properties | Section::Refs => {
+            let map = inspection
+                .metadata()
+                .get(section.key())
+                .and_then(Json::as_object);
+            let total = map.map_or(0, |map| map.len());
+            if offset > total || (offset == total && total > 0) {
+                return Err(AdapterFailure::new("invalidWindow", "iceberg-metadata"));
+            }
+            let iterator = map
+                .into_iter()
+                .flat_map(|map| map.iter())
+                .map(|(key, value)| (key.clone(), value));
+            let iterator_bytes = std::mem::size_of_val(&iterator);
+            let mut keys = 0usize;
+            for (index, (key, entry)) in map
+                .into_iter()
+                .flat_map(|map| map.iter())
+                .take(offset + WINDOW)
+                .enumerate()
+            {
+                keys = dimension_add(keys, key.len())?;
+                if index >= offset {
+                    value(key.len(), entry)?;
+                }
+            }
+            // String::clone requests exact key len even for skipped entries.
+            out.temporary_requests = dimension_add(out.temporary_requests, keys)?;
+            out.iterator_bytes = iterator_bytes;
+        }
+        _ => {
+            let entries = declarations(inspection, section);
+            let total = entries.len();
+            if offset > total || (offset == total && total > 0) {
+                return Err(AdapterFailure::new("invalidWindow", "iceberg-metadata"));
+            }
+            let iterator = entries
+                .iter()
+                .enumerate()
+                .map(|(n, value)| (format!("Declaration {n}"), value));
+            let iterator_bytes = std::mem::size_of_val(&iterator);
+            for entry in entries.iter().skip(offset).take(WINDOW) {
+                value(32, entry)?;
+            }
+            // Existing map precedes skip; format each traversed index too.
+            out.temporary_requests = dimension_add(
+                out.temporary_requests,
+                (offset + out.rows)
+                    .checked_mul(4 * 32)
+                    .ok_or_else(|| AdapterFailure::new("icebergBudgetExceeded", "legacy-quote"))?,
+            )?;
+            out.iterator_bytes = iterator_bytes;
+        }
+    }
+    Ok(out)
+}
+pub(crate) fn legacy_raw_code_bytes(bytes: &[u8], offset: u32) -> Result<usize, AdapterFailure> {
+    let text = std::str::from_utf8(bytes)
+        .map_err(|_| AdapterFailure::new("icebergInvalidMetadata", "captured-utf8"))?;
+    let start = offset as usize;
+    if start > text.len() || !text.is_char_boundary(start) || (start == text.len() && start != 0) {
+        return Err(AdapterFailure::new("invalidWindow", "iceberg-raw"));
+    }
+    let mut end = (start + RAW_WINDOW).min(text.len());
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let window = &text[start..end];
+    Ok(window.len()
+        * if window
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+        {
+            2
+        } else {
+            1
+        })
+}

@@ -68,7 +68,9 @@ build contracts; consult the ledger when reviewing that migration.
   corresponding local read-only OCF plugin (`build-configs/avro-development.json`);
   `delta` is an intermediate local metadata-only table plugin
   (`build-configs/delta-development.json`); `iceberg` is the intermediate
-  selected-JSON-only table plugin (`build-configs/iceberg-development.json`).
+  table metadata plugin (`build-configs/iceberg-development.json`), with finite
+  Complete current-Snapshot capture and labelled selected-JSON compatibility.
+  This ordinary-Open source implementation is not yet natively accepted.
   Capability subsets and several plugins of one format are unit-tested with
   synthetic declarations, not with extra repository plugins. Nothing else
   enumerates formats; a new format is one declaration with its native crate
@@ -146,7 +148,10 @@ build contracts; consult the ledger when reviewing that migration.
   Preserve exact Git archives, full source/mode inventories, original manifests/
   licenses and exact patches; run source/cohort/locked test/strict gates.
   Independent fixture results do not qualify the application feature/artifact
-  cohort, Complete provenance, P/W or rows. Native Iceberg stays JSON-only.
+  cohort, Complete provenance, P/W or rows. Ordinary Iceberg Open now has a
+  finite Complete metadata source path; its full C/bootstrap/ABI/closed-Worker
+  and native gates remain required before adoption. The accepted JSON-only
+  native evidence does not verify that path.
 - **Query-funded table sources (ADR-0200–0203):** read the Query funding/source
   section of `docs/PLUGINS.md` before changing Required verification, original
   P/W ownership, covered Session publication, input-wide temporary FD limits
@@ -183,8 +188,9 @@ plugin. ORC and Avro OCF have explicit local read-only development selections
 (`orc-development.json`, `avro-development.json`); `format-development.json`
 selects both beside Parquet. Their completed local acceptance and remaining
 limits are in `docs/FORMAT_REINTRODUCTION_PLAN.md`. Delta metadata has its own
-`delta-development.json` selection. Iceberg JSON metadata has an intermediate
-`iceberg-development.json` selection. Its completed scoped native acceptance,
+`delta-development.json` selection. Iceberg table metadata has an intermediate
+`iceberg-development.json` selection. Its implemented but unverified Complete
+source path, labelled JSON compatibility, completed scoped JSON native acceptance,
 source-bound automated checks and remaining read-only stages are recorded in
 `docs/TABLE_FORMAT_PLUGIN_PLAN.md`. Read that plan
 for bounded JSON/checkpoint admission, unfinished row stages and native gates.

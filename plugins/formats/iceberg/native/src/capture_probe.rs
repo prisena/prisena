@@ -750,3 +750,69 @@ pub fn write_history_row_fixture(root: &Path, bytes: &[u8], rows: u64) -> std::i
 
 /// Explicit genuine-Job read/binding harness only; never installed by create.
 pub mod ready_read;
+
+/// Closed trusted fixture targets; never a request/source constructor.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MetadataFixtureMember {
+    ManifestList,
+    Manifest,
+}
+/// Rewrite a fresh unopened fixture with an ordinary non-reserved OCF metadata
+/// value. Apache's actual writer emits a valid larger OCF; schema/records and
+/// semantic metadata remain unchanged. If the Manifest grows, every real list
+/// occurrence receives its new actual length. Setup is caller-owned, not C.
+pub fn pad_metadata_fixture(
+    root: &Path,
+    member: MetadataFixtureMember,
+    padding_bytes: usize,
+) -> std::io::Result<usize> {
+    if padding_bytes > 2 * 1024 * 1024 {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    fn rewrite(
+        path: &Path,
+        padding: Option<usize>,
+        manifest_length: Option<usize>,
+    ) -> std::io::Result<usize> {
+        let bytes = std::fs::read(path)?;
+        let reader = apache_avro::Reader::new(bytes.as_slice()).unwrap();
+        let writer = reader.writer_schema().clone();
+        let mut metadata = reader
+            .user_metadata()
+            .iter()
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect::<Vec<_>>();
+        let mut values = reader.collect::<Result<Vec<_>, _>>().unwrap();
+        if let Some(bytes) = padding {
+            metadata.push(("prisena-test-padding".into(), vec![b'p'; bytes]));
+        }
+        if let Some(length) = manifest_length {
+            for value in &mut values {
+                let Value::Record(fields) = value else {
+                    unreachable!()
+                };
+                fields
+                    .iter_mut()
+                    .find(|(name, _)| name == "manifest_length")
+                    .unwrap()
+                    .1 = Value::Long(i64::try_from(length).unwrap());
+            }
+        }
+        let refs = metadata
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.clone()))
+            .collect::<Vec<_>>();
+        let fixture = fixtures::body(writer, values, &refs, Codec::Null);
+        std::fs::write(path, &fixture.bytes)?;
+        Ok(fixture.bytes.len())
+    }
+    let relative = match member {
+        MetadataFixtureMember::ManifestList => "metadata/list.avro",
+        MetadataFixtureMember::Manifest => "metadata/manifest.avro",
+    };
+    let length = rewrite(&root.join(relative), Some(padding_bytes), None)?;
+    if member == MetadataFixtureMember::Manifest {
+        rewrite(&root.join("metadata/list.avro"), None, Some(length))?;
+    }
+    Ok(length)
+}

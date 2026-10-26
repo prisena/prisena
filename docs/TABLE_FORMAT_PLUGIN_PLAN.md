@@ -109,9 +109,11 @@ unchanged.
 
 ### 2026-10-26 integration checkpoint — test-support source
 
-The parallel implementations now exercise both formats through the ordinary
-Host Query path. Production factories remain Delta metadata-only and Iceberg
-selected-JSON-only; these checks do not enable Rows or complete P4–P8.
+At this historical test-support checkpoint the parallel implementations
+exercise both formats through the ordinary Host Query path. The factories at
+that source remain Delta metadata-only and Iceberg selected-JSON-only. Later
+normal Complete metadata source wiring is recorded below; none of these
+checkpoints alone enables Rows or completes P4–P8.
 
 | Actual source | Focused result |
 | --- | --- |
@@ -151,7 +153,7 @@ orders heavy compiler use; it does not serialize those implementations.
 | P2 | Generic directory recognition, bounded descriptor-relative member discovery, truthful table summary and confined source-access proof | Generated contracts; no-follow/traversal/FIFO/overflow/cancellation tests; real spawned confined Worker; all affected automated gates and native smoke | P2a merged in [#695](https://github.com/prisena/prisena/pull/695); P2b–d merged in [#696](https://github.com/prisena/prisena/pull/696) as `3a60446e`; actual table workflows remain P3/P5 gates |
 | P3 | Delta bounded log/checkpoint capture, immutable Version evidence, metadata-only generic plugin and development selection | Replay/extent/path/budget/source-change tests; paged Documents and real recordings; native Open/navigation | P3a merged [#698](https://github.com/prisena/prisena/pull/698) as `14099275`, tested source `00168e0e`; P3b-1 merged [#699](https://github.com/prisena/prisena/pull/699) as `15158676`; P3b-2 merged [#700](https://github.com/prisena/prisena/pull/700) as 4f50e993; P3b-3a merged [#701](https://github.com/prisena/prisena/pull/701) as 21975e9b; P3b-3b merged [#702](https://github.com/prisena/prisena/pull/702) as `f78197d5`, native tested source `b753ff93` |
 | P4 | Delta snapshot-correct Preview and Query, admitted local detail capabilities | Add/Remove, checkpoints, deletion vectors, mapping, partitions/schema evolution, fresh scans, SQL guard, exact Results/Plan/Profile, cancellation and revision fences; native smoke | P4a merged [#703](https://github.com/prisena/prisena/pull/703) as `81c8d0be`; P4b finite owned-source proof merged [#704](https://github.com/prisena/prisena/pull/704) as `7f45130f`, verified at `871394b9`, affected existing-caller native regression passed; production admission/integration remains required |
-| P5 | Iceberg bounded metadata/manifest capture, immutable Snapshot evidence, metadata-only generic plugin and selection | Snapshot/schema/spec IDs, manifests/entries/statuses, metrics/deletes/path/budget tests; real recordings and native Open/navigation | P5b-1 selected-JSON-only automated984db983 and confined/functional native305cd0f5 checks pass; native400×270 checks pass separately at305cd0f5; fresh37454827/main638 paired and scoped native smoke pass; manifests/entries/deletes remain required |
+| P5 | Iceberg bounded metadata/manifest capture, immutable Snapshot evidence, metadata-only generic plugin and selection | Snapshot/schema/spec IDs, manifests/entries/statuses, metrics/deletes/path/budget tests; real recordings and native Open/navigation | P5b-1 selected-JSON-only automated984db983 and confined/functional native305cd0f5 checks pass; native400×270 checks pass separately at305cd0f5; fresh37454827/main638 paired and scoped native smoke pass; normal current-Snapshot list/manifest metadata factory source is now implemented but uncompiled/unverified; full C/bootstrap/ABI/closed-Worker/native acceptance and broader manifests/deletes remain required |
 | P6 | Iceberg snapshot-correct Preview and Query | Position/equality deletes and sequence rules, field IDs/schema evolution, partitions, repeated scans; exact Results/Plan/Profile, SQL guard, cancellation/revision fences; native smoke | Planned |
 | P7 | Complete format-owned structure/detail presentation and local feature reconciliation | Each historical local feature classified and tested or explicitly limited; all appearance modes and 400×270; no invented evidence or format branches in shared UI | Planned |
 | P8 | Combined selection, full acceptance and documentation closeout | All automated selections; confined/native workflow at recorded commits; Parquet regression; clean diff and explicit remaining limits | Planned |
@@ -685,7 +687,7 @@ or mark this goal complete while a required native gate remains outstanding.
 - Complete classic/multipart/V2 JSON/Parquet recipes and exact sidecars feed
   shared typed action constructors and one state reducer, followed by the exact
   JSON tail. Origins distinguish base state from real historical commits.
-  Native Open remains on its JSON-only entry.
+  Native Open at this historical checkpoint remains on its JSON-only entry.
 - Physical and semantic allocations share one stack ledger through RAII permits
   and a current-control batch callback. Source members are counted once, all
   661 external Cargo package/version/source/checksum identities stay unchanged.
@@ -2161,14 +2163,15 @@ or mark this goal complete while a required native gate remains outstanding.
   metadata pass separately; I2 adds only the provider plus core's empty default
   marker. Unfiltered offline I1's missing-Wasm-cache failure remains a non-pass.
 - Application compiled artifacts/Complete/backend/Layout/P-C/W, complete checks
-  and fresh paired native compatibility are still required. Production remains
-  JSON-only/None: no manifest/list capture, active data/deletes, Preview/SQL,
+  and fresh paired native compatibility are still required. At dependency
+  selection alone the factory remains JSON-only/None: no manifest/list capture,
+  active data/deletes, Preview/SQL,
   remote/catalog/Generate or default-product promotion. Full P5/P6/P7/P8 and
   remaining Delta work are not completed by selecting dependencies.
   [Exact graph, feature and verification record](research/iceberg-application-dependency-selection-20261025.md).
 
 
-### Iceberg I1 capture implementation — unqualified, product remains JSON-only
+### Iceberg I1 capture implementation — historical unwired checkpoint
 
 - The native owning crate now has a direct, bounded selected-JSON → official
   TableMetadata → Complete manifest-list → actual Manifest-occurrence pipeline.
@@ -2253,9 +2256,11 @@ or mark this goal complete while a required native gate remains outstanding.
   covered prepare, work-drained seal refusal and post-seal cancellation.
   Caller-owned observers stay outside facts; no Document or row evidence is
   fabricated. These tests are source only, not compiled/run or native GUI
-  acceptance; ordinary factory/declaration wiring is unchanged.
-- Production factory/declaration, Document and capabilities stay selected-JSON
-  only. Complete source-derived official constructor/error/cold-bootstrap
+  acceptance; at this source ordinary factory/declaration wiring was unchanged.
+- At that checkpoint the factory and Document stayed selected-JSON only. Later
+  normal Complete metadata wiring below changes ordinary Open behavior in source;
+  its capabilities remain metadata-only. Complete source-derived official
+  constructor/error/cold-bootstrap
   qualification, independent actual retained-capacity audit and original covered
   Session transition, real Host capture and native acceptance remain required.
   P5–P8, Rows/Preview/SQL and full local read-only migration are unfinished.
@@ -2534,3 +2539,60 @@ remaining concrete source defect. Private ABI bounds, the exact closed Worker
 consumer set, actual child execution and full constructor/native qualification
 are still required. This source checkpoint is uncompiled and installs no
 Complete factory or Rows authority.
+
+### Normal Complete metadata wiring — source implementation, acceptance pending
+
+A source-only normal-factory slice now consumes the same once-captured selected
+JSON for both compatibility classification and Complete metadata. The closed
+`table_metadata::quote` source profile selects Complete for its supported V2
+flat/unpartitioned family; V1 and other V2 declarations retain the existing
+explicit JSON-only document and its warning. This preliminary source profile is
+not the final approved local read-only scope. No source/constructor/codec failure
+after Complete selection returns a JSON success or discovers a different file.
+The current selected Snapshot is the only recipe; Null OCF is the initial
+codec, and broader metadata families/codecs remain required work.
+
+The generated normal `IcebergAdapter` shares one SessionAdmission across its
+JSON and Complete stores. The normal source inventory is prepared for at most
+130 metadata members/133 descriptors and8MiB aggregate source bytes, while the
+selected JSON still has its original per-file limit; retained/working ceilings
+remain16/32MiB. This adds finite inventory bookkeeping even for a JSON-only
+Session and remains subject to its frozen user retention policy. Complete
+metadata captures no row descriptors or
+bodies (`rows=None`); the ordinary LiveRead/provider hooks and Preview/SQL remain
+unsupported. Its actual original Open account pays capture, overview, model and
+encoding. The actual Open response receiver takes ownership of the already paid
+encoded allocation before original working credit drains and unchanged covered
+publication performs its final source fence/audit/seal. The published native
+Session contains no old Open Job/control/deadline.
+
+Complete deferred requests and legacy JSON/raw requests share the closed typed
+router. All Complete-Session pages use the actual source-free current projection
+account through encoded/result/framing last Drop. Legacy32-row declarations keep
+their existing full JSON serialization and renderer bounds. A borrowed source
+quote explicitly includes iterator storage, keys cloned before `skip`, full
+selected declaration serialization temporaries, model/validation and bounded
+encoding; Raw retains its original8KiB/continuous-hex windows. This does not read
+a source again, clone a retained semantic tree or reuse the sealed Open account.
+
+New source tests cover borrowed zero-allocation quotes, original q-minus-one
+refusal, typed cancellation/source error mapping and original model/encoding
+last Drop. New Host tests call the actual compiled generated factory, walk
+Complete and legacy deferred links after removing selected/list/manifest files,
+and require failed Opens for missing/corrupt references without a fallback
+Session. These tests are prepared but have not been compiled or executed.
+Bootstrap/compiler/artifact/feature/source-family C qualification, fresh confined
+Worker/native acceptance, normal retained-response/cleanup regression and the
+required full repository gates remain pending. No native acceptance or complete
+Delta/Iceberg read-only migration is claimed by this source implementation.
+
+
+The global SDK metadata-member ceiling is1MiB so it can contain referenced OCF
+members. The one selected-JSON capture separately requests its original64KiB
+limit; its admitted seed is moved without reopening the file. A source-review
+repair removed an unintended64KiB global clamp. Additional actual generated-
+factory Host cases prepare legal list and Manifest OCF files above64KiB and
+below1MiB with the original Apache writer, reject each above1MiB with the SDK
+length-limit code before Complete parsing, and retain selected JSON's64KiB
+refusal. These new boundary cases remain uncompiled/unrun; they are not a new
+constructor allowance or a codec/profile widening.

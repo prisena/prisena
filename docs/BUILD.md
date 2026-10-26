@@ -74,9 +74,10 @@ Avro is new with snappy/zstandard. JSON/IndexMap/Tokio parking_lot and existing
 ArrowAvro codec aggregate lists remain unchanged. The provider enables core's
 empty `default` marker. Metadata does not qualify actual compiler artifacts,
 requested Layout or P/C/W. Source/cohort/artifact, full automated and fresh
-paired native gates remain required. The adapter still reads selected JSON
-only; no manifest/data/delete, Preview/SQL, remote or default-product authority
-is granted by dependency selection.
+paired native gates remain required. The normal factory source now invokes
+finite current-Snapshot Complete metadata, implemented but uncompiled/unverified;
+labelled JSON compatibility remains. Dependency selection alone accepts none
+of that behavior, data/delete bodies, Preview/SQL, remote or default promotion.
 
 ## Commands
 
@@ -388,7 +389,7 @@ read; the script also accepts `--config`. Both parse it with the one
 | `orc-development.json` | `parquet` and the read-only `orc` plugin, Query, Parquet Generate and `testControls` |
 | `avro-development.json` | `parquet` and the read-only `avro` OCF plugin, Query, Parquet Generate and `testControls` |
 | `delta-development.json` | `parquet` and the metadata-only local `delta` table plugin; Query, Generate and `testControls` remain available for Parquet |
-| `iceberg-development.json` | `parquet` and the selected-JSON-only local `iceberg` table plugin; Query, Generate and `testControls` remain available for Parquet; automated984db983 and confined/functional native305cd0f5 checks pass; native Iceberg400×270 checks pass separately at305cd0f5; fresh37454827/main638 paired and scoped native smoke pass |
+| `iceberg-development.json` | `parquet` and the local metadata `iceberg` plugin; its normal Complete metadata factory source is implemented but uncompiled/unverified, with labelled JSON compatibility. Historical selected-JSON acceptance keeps its source binding. Full C/bootstrap/ABI/closed-Worker/native gates precede adoption; Query, Generate and `testControls` remain available for Parquet |
 | `format-development.json` | `parquet`, `orc` and `avro`, Query, Parquet Generate and `testControls`; combined local acceptance |
 
 Iceberg raw projections keep at most 8 KiB of original source per UTF-8 window.

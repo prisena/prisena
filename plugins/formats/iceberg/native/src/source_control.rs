@@ -1,5 +1,5 @@
-//! Concrete staged original-Open payments. This owns no second runtime/pool.
-//! It does not install itself in a factory or certify process bootstrap,
+//! Concrete original-Open payments used by normal metadata factory source.
+//! This owns no second runtime/pool and does not certify process bootstrap,
 //! constructor/error completeness, source provenance or native acceptance.
 use std::fmt;
 

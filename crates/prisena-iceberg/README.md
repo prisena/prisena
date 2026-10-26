@@ -5,6 +5,17 @@ filesystem, storage URL, catalog, OCF, manifest, data or delete reader. The nati
 development adapter binds the exact user-selected regular JSON member below the
 Host-delivered table root. It never discovers a latest metadata file.
 
+The normal native factory source now consumes that same once-captured JSON
+and inspection in a finite Complete metadata path for the supported V2
+source-quote profile. It follows only current-Snapshot local list/manifests; V1
+and unqualified V2 retain labelled JSON compatibility. Any later Complete
+source/codec/constructor/publication failure refuses without fallback. This
+changes ordinary Open behavior in source, but remains uncompiled/unverified:
+full C/bootstrap/ABI/closed-Worker and native gates precede adoption. Existing
+native acceptance below still covers selected JSON only. This leaf itself
+continues to grant no OCF/source/provider authority; the
+[table plan](../../docs/TABLE_FORMAT_PLUGIN_PLAN.md) owns native scope/gates.
+
 The intermediate profile accepts format-version 1 and 2, retaining one private,
 immutable `serde_json::Value` tree. It checks schema/field identity, declared
 current schema and snapshot references, snapshot schema references, duplicate
@@ -62,7 +73,15 @@ immutable JSON map policy nodes. Raw bytes and their Arc control block belong
 to the original SDK input audit, never a second copy in this leaf. The native
 Session uses original covered admission through metadata/descriptor cleanup,
 with an independent final source fence and audit before sealing/publication.
-Retained pages perform no source I/O. Generic Document tables page 32 records;
+Retained pages perform no source I/O. Complete-Session source projections use
+the actual current source-free memory context through encoded/result/framing
+last Drop; they never reuse the sealed Open control. Their normal inventory is
+130 metadata members/133 descriptors and8MiB aggregate metadata, keeping the
+64KiB selected JSON,1MiB referenced OCF and16/32MiB retained/working caps. JSON
+Sessions carry the additional inventory bookkeeping too. Complete evidence
+windows page eight records/512-byte cells. Generic legacy JSON tables retain
+32 records with a borrowed source quote covering skipped-key clones, full
+serialization before truncation, model/validation and encoding;
 oversized cells point to the retained captured JSON, paged in 8 KiB UTF-8
 windows, preserving every byte without a rendered partial value. A window with
 DEL or C1 control characters uses explicitly labelled continuous hexadecimal

@@ -1618,7 +1618,19 @@ no-follow tree ceilings. Adapters may tighten them. Directory listing and
 member-open temporary descriptors are admitted before opening; the final
 retained audit independently measures the frozen input contribution.
 
-The Iceberg JSON metadata adapter uses no listing. It captures one explicitly
+The normal Iceberg metadata factory source now selects a finite Complete path
+or labelled JSON compatibility from the same once-captured leaf inspection.
+This ordinary-Open behavior is implemented but uncompiled/unverified; full
+source C/bootstrap/ABI/closed-Worker/native gates precede adoption. The admitted
+V2 flat/unpartitioned profile follows only the current Snapshot local list and
+manifest metadata. Other V1/V2 declarations retain the JSON path. Complete
+selection never falls back after bad references, codec/constructor or publication
+failure. No data/delete bodies, rows, Preview or Query are enabled. Both stores
+share one SessionAdmission; the metadata-only retained facts contain no original
+Open Job/control/deadline. The actual Open receiver owns encoded bytes before
+original W drains and unchanged audit/final source fence/seal publishes.
+
+The JSON compatibility path uses no listing. It captures one explicitly
 selected regular JSON member under the Host-delivered table root, with a 64 KiB
 source ceiling. `prisena-iceberg` owns bounded JSON admission and immutable
 declarations; it has no filesystem or official Iceberg/provider dependency.
@@ -1644,8 +1656,17 @@ explicit output/temporary bounds; no new retained reservation or changed Open/
 Session account is claimed. A declaration containing a parsed float
 is unavailable as a parsed table projection; its original bytes remain in raw
 JSON. Exact signed/unsigned integer projections retain their renderer bounds.
-Locations and metadata/manifest references remain declarations. No latest-file
-discovery, manifest/data/delete access or row provider is admitted. The
+Locations/history remain declarations on this JSON path. The Complete path
+uses an initial130-member/133-descriptor inventory,8MiB total metadata source
+bytes,64KiB selected JSON and1MiB referenced OCF members; retained/working caps
+remain16/32MiB. JSON Sessions also carry that inventory bookkeeping. Complete
+retained pages use the actual source-free projection account through the final
+encoded/framing alias. Their eight-record/512-byte windows coexist with funded
+legacy32-record/raw pages. Legacy prior quotes include skipped-key clones and
+full declaration serialization before truncation. No source read/old Open
+control/second semantic tree funds these projections. The legacy JSON-only
+projection behavior and prior source-bound acceptance remain distinct. No
+latest-file discovery, data/delete body or ordinary row provider is admitted. The
 [leaf guide](../crates/prisena-iceberg/README.md) owns exact syntax/known-integer
 bounds and absent/null/empty semantics. Earlier automated checks remain bound
 to267f430b and the corrected raw8dc8fbb6/test-onlya9ec61e9 follow-up. Checks on

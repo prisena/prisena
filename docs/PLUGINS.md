@@ -46,7 +46,7 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream Bytes; no frontend module | Development only (`build-configs/orc-development.json`) |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes; no frontend module | Development only (`build-configs/avro-development.json`) |
 | `delta` | Open, Metadata Preview; no frontend module | Metadata-only local development (`build-configs/delta-development.json`) |
-| `iceberg` | Open, Metadata Preview; no frontend module | Selected-JSON-only local development (`build-configs/iceberg-development.json`); confined/functional native305cd0f5 and its separate400×270 cohort pass; fresh37454827/main638 paired and scoped native smoke also pass |
+| `iceberg` | Open, Metadata Preview; no frontend module | Local metadata development (`build-configs/iceberg-development.json`); normal Complete factory source is implemented but uncompiled/unverified, with V1/unqualified-V2 JSON compatibility. Existing confined/functional/minimum/native smoke records accept selected JSON only; [migration gates](TABLE_FORMAT_PLUGIN_PLAN.md) precede adoption |
 
 These are the only declarations. Capability subsets and several plugins of one
 format are unit-tested with synthetic declarations (`tests/sourceOnlyPlugin.ts`,
@@ -54,8 +54,10 @@ the Worker's catalog tests), not with extra repository plugins.
 
 Local read-only Delta Lake and Iceberg development plugins are approved under
 [ADR-0188](decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md).
-Delta has a bounded JSON/checkpoint metadata implementation; Iceberg has an
-intermediate selected-JSON metadata implementation. Row execution and Iceberg
+Delta has a bounded JSON/checkpoint metadata implementation; Iceberg has a
+normal Complete metadata factory source with labelled JSON compatibility,
+implemented but uncompiled/unverified. Historical native acceptance remains
+selected-JSON only. Row execution and broader Iceberg
 manifest/delete interpretation remain incomplete. The [migration plan](TABLE_FORMAT_PLUGIN_PLAN.md)
 separates dependency/source-authority prerequisites, adapter delivery and
 source-bound native acceptance.
@@ -207,10 +209,19 @@ metadata acceptance only; remaining table stages stay required.
 The `iceberg` plugin uses the existing `tableWithMetadata` picker and generic
 TableRoot grant. Recognition checks the literal `metadata` directory; Open
 captures the exact explicitly selected regular JSON member. It performs no
-listing, latest-file discovery, catalog lookup or URI following. Its shell-free
+listing, latest-file discovery or catalog lookup. The same once-captured JSON
+and paid leaf tree choose the mode before referenced I/O: the supported V2
+source-quote profile selects current-Snapshot Complete metadata, while V1 and
+unqualified V2 retain labelled JSON declarations. Once Complete is selected,
+missing/corrupt/unsupported references and admission/publication errors fail
+without JSON fallback. Only its local list/manifest references are followed;
+data/delete bodies, rows and historical selection remain unavailable. This is
+an implemented ordinary-Open change, still uncompiled/unverified and awaiting
+full source C/bootstrap/ABI/closed-Worker/native gates before adoption. Its shell-free
 [leaf](../crates/prisena-iceberg/README.md) checks one bounded v1/v2 declaration
 tree, with original covered Session admission and final source verification.
-Generic Documents page 32 declarations. Captured raw windows keep at most
+Complete Documents page eight retained evidence records with512-byte cells;
+legacy JSON pages retain32 declarations and their original renderer rules. Captured raw windows keep at most
 8 KiB of original source at UTF-8 boundaries, displayed as original JSON or
 explicitly labelled continuous lowercase hex when legal DEL/C1 bytes cannot be
 represented as Code text. The same original byte offsets apply; hex uses two
@@ -223,15 +234,20 @@ IDs/counters follow the leaf's i32/i64 domains; opaque unknown JSON integers
 retain their existing policy. Any declaration containing a parsed float is
 unavailable as a parsed projection, with original raw bytes still accessible.
 The leaf guide owns the 64 KiB source, syntax/semantic bounds and prior quotes.
-No manifest, data or delete file is acquired; there is no Data Preview, Query or
+The initial normal inventory has130 metadata members/133 descriptor slots,
+8MiB aggregate source bytes and the same64KiB selected-JSON ceiling. Referenced
+OCF members have their existing1MiB per-file bound. Native retained/working
+ceilings remain16/32MiB under the frozen user policy. Inventory bookkeeping
+also increases for JSON-only Sessions. There is no Data Preview, Query or
 Generate capability. Historical private-parent real-Host and browser checks
 remain distinct from completed public-main automated checks at267f430b and
 main6fa21acf checks at984db983. Confined/functional native checks pass at paired
 source305cd0f5; a separate third cohort at that same pair passes native400×270
 presentation and normal cleanup, as recorded in the migration ledger. That JSON-only slice did not adopt the separate official core/provider.
 [ADR-0212](decisions/0212-adopt-inventoried-iceberg-core-and-provider.md) now
-authorizes their exact application dependency selection; the adapter still reads
-only selected JSON, and manifest/row authority remains unadmitted.
+authorizes their exact application dependency selection. Normal factory source
+now invokes finite Complete metadata capture; source/C and native qualification
+remain required, and ordinary row authority remains unadmitted.
 Corrected automated raw verification passes all 23 listed commands with
 workspace at 8dc8fbb6 and the equivalent test-only a9ec61e9 follow-up explicitly
 separated. The completed 267f430b gates and f96ae523 documentation retain their
@@ -622,11 +638,12 @@ owners to drain, in addition to its existing gates. Usage/checkpoint reads do
 not wake their own drain waiters. The ledger has no native/source owner
 back-reference and no lock invokes adapter code or source I/O. Integer/poison
 invariants fence the Worker with truthful counts; capacity refusal is a normal
-error. Existing adapters do not reserve from this context and keep their current
-projection behavior; direct legacy unit fixtures may supply `memory: None`.
+error. The normal Complete Iceberg Session projector reserves from this context;
+other existing adapters keep their current projection behavior. Direct legacy
+unit fixtures may supply `memory: None`.
 Funded native paths must refuse an absent actual context and check its stop state
-before returning success. Metadata-native C/process/backend qualification and
-normal Iceberg Complete activation remain separate.
+before returning success. The implemented normal Iceberg Complete path still requires metadata-native
+C/process/backend, ABI/closed-Worker and actual native acceptance before adoption.
 
 An actual Open dispatch alone receives `JobExecutionContext::open_result_receiver`
 (`None` for Query, LiveRead and Generate). Its distinct `OpenResultReceiver`
@@ -658,14 +675,19 @@ foreign Functions and invalid u32 windows refuse with the existing private
 request errors. Legacy sections keep their own `Section::function()` route;
 Raw accepts no actual section (legacy null still means omitted). Every Complete
 producer names only `iceberg.metadata`, including Snapshot/history pages.
-The selected-JSON-only adapter explicitly refuses valid Complete requests;
-recognizing their shape installs no Complete Session or funding path. The
-focused router/producer tests are source preparation until actually run.
+JSON-only Sessions explicitly refuse valid Complete requests. The normal
+adapter source routes Complete Sessions to their current funded projector,
+including legacy schema/properties/spec/order/raw requests. Legacy source quotes
+cover pre-skip key clones, full selected-declaration serialization temporaries,
+model/validation and encoding; they perform no source I/O or semantic-tree clone.
+The focused router/producer/normal-factory tests remain uncompiled/unrun.
 
 The test-support capture probe can explicitly return an actually encoded paid
 Document through unchanged publication and the real AdapterResult/framing path;
-the normal generated Iceberg factory remains selected-JSON-only. Its source,
-C/process/backend qualification and final native acceptance gates still apply.
+the normal generated factory source now has its own Complete metadata path.
+That ordinary-Open behavior change is implemented but uncompiled/unverified;
+source C/process/backend/ABI/closed-Worker and final native acceptance gates
+still precede adoption.
 Shutdown discards the runtime's own terminal results, which cannot be fetched
 after shutdown admission closes. Active transfers and escaped original aliases
 keep their original receiver payments until last Drop. It does not refund or

@@ -3,7 +3,9 @@
 //!
 //! The concrete caller must qualify `Control::reserve_official` against the
 //! same original account before using this with untrusted input. No fixture
-//! allowance, production profile or row declaration is supplied by this module.
+//! allowance or row declaration is supplied by this module. The normal factory
+//! source uses its selected-JSON seed entry; accepting C/bootstrap/native gates
+//! remain unverified.
 use std::cell::RefCell;
 use std::fmt;
 use std::mem::size_of;
@@ -158,6 +160,85 @@ impl<P> CapturedSnapshot<P> {
     }
 }
 
+/// One actual selected JSON capture and its original semantic payment. The
+/// actual Job borrow and runtime brand prevent a seed from being rebound to a
+/// different submitted Open. This type never enters a retained Session.
+pub(crate) struct SelectedMetadata<'a> {
+    pub(crate) capture: TableInputCapture,
+    pub(crate) member: TableMemberId,
+    pub(crate) inspection: IcebergInspection,
+    pub(crate) json: Option<CaptureReservation>,
+    job: &'a AdapterJob,
+    runtime: CaptureRuntime,
+}
+impl<'a> SelectedMetadata<'a> {
+    pub(crate) fn into_legacy(
+        self,
+    ) -> (
+        TableInputCapture,
+        TableMemberId,
+        IcebergInspection,
+        Option<CaptureReservation>,
+    ) {
+        (self.capture, self.member, self.inspection, self.json)
+    }
+    pub(crate) fn capture(
+        request: &CaptureRequest<'a>,
+        control: &mut OriginalCaptureControl,
+    ) -> Result<Self, AdapterFailure> {
+        use crate::metadata_adapter::{current, leaf};
+        let authority = request
+            .job
+            .source
+            .as_ref()
+            .filter(|source| {
+                !source.is_remote()
+                    && source.local_form() == Some(AdapterLocalSourceForm::TableRootWithMetadata)
+            })
+            .ok_or_else(|| AdapterFailure::new("unsupportedSource", "iceberg-metadata"))?;
+        let relative = authority
+            .explicit_metadata_relative_path()
+            .filter(|path| {
+                path.extension()
+                    .is_some_and(|extension| extension == "json")
+            })
+            .ok_or_else(|| AdapterFailure::new("unsupportedSource", "iceberg-metadata"))?;
+        control
+            .checkpoint()
+            .map_err(|error| current(&error).outcome())?;
+        let runtime = control.runtime().clone();
+        let mut capture =
+            TableInputCapture::new(authority.clone(), runtime.clone(), request.input_limits)?;
+        let member = capture.capture_metadata(
+            relative,
+            prisena_iceberg::MAX_METADATA_BYTES as u64,
+            &mut || request.context.authorize_read_attempt(),
+        )?;
+        let mut json = None;
+        let inspection = {
+            let cell = RefCell::new(&mut *control);
+            prisena_iceberg::inspect_with_funding(
+                capture.metadata_bytes(member)?,
+                || cell.borrow_mut().checkpoint(),
+                |_, bytes| {
+                    drop(json.take());
+                    json = Some(cell.borrow_mut().reserve_working(bytes)?);
+                    Ok(())
+                },
+            )
+            .map_err(|error| leaf(&error).outcome())?
+        };
+        Ok(Self {
+            capture,
+            member,
+            inspection,
+            json,
+            job: request.job,
+            runtime,
+        })
+    }
+}
+
 enum Cause<E, P> {
     Current(E),
     Source(AdapterFailure),
@@ -261,6 +342,30 @@ impl<E: std::error::Error + 'static, P: 'static> std::error::Error
         }
     }
 }
+impl SnapshotCaptureFailure<SourceControlFailure, CaptureReservation> {
+    pub(crate) fn classification(&self) -> crate::metadata_adapter::FailureClass<'_> {
+        use crate::metadata_adapter::{FailureClass, chain, current};
+        let cause = match &self.inner {
+            FailureKind::Before { cause, .. } => return current(cause),
+            FailureKind::Captured { payload, .. } => &payload.cause,
+        };
+        match cause {
+            Cause::Current(error) => current(error),
+            Cause::Source(error) => FailureClass::Adapter(error),
+            Cause::Refused(_) | Cause::Reference(ReferenceError::Invalid(_)) => {
+                FailureClass::Unsupported
+            }
+            Cause::Reference(ReferenceError::Allocation) => FailureClass::Budget,
+            Cause::Reference(error) => chain(error),
+            Cause::Json(error) => crate::metadata_adapter::leaf(error),
+            Cause::OfficialMetadata(_) => FailureClass::Invalid,
+            Cause::Cache(error) => chain(error),
+            Cause::Recipe(error) => chain(error),
+            Cause::Import(error) => chain(error),
+            Cause::Rows(_) => FailureClass::Unsupported,
+        }
+    }
+}
 fn captured_failure<E, P>(
     cause: Cause<E, P>,
     partial: Partial<P>,
@@ -321,23 +426,34 @@ pub fn capture_table_snapshot(
     control: &mut OriginalCaptureControl,
     alive: CompleteCheck<SourceControlFailure>,
 ) -> SnapshotCaptureResult {
-    capture_snapshot(request, control, alive, false)
+    capture_snapshot(request, control, alive, false, None)
 }
 /// Additionally freeze live data/delete descriptors through the SAME root,
 /// original Open account and final source fence. Bodies are not read here.
-/// The production factory still installs neither this path nor row execution.
+/// The normal metadata factory never calls this row path or row execution.
 pub fn capture_row_snapshot(
     request: CaptureRequest<'_>,
     control: &mut OriginalCaptureControl,
     alive: CompleteCheck<SourceControlFailure>,
 ) -> SnapshotCaptureResult {
-    capture_snapshot(request, control, alive, true)
+    capture_snapshot(request, control, alive, true, None)
 }
-fn capture_snapshot(
-    request: CaptureRequest<'_>,
+/// Consume the exact once-captured selected JSON. A Complete failure never
+/// returns this seed for a JSON fallback or starts a second source capture.
+pub(crate) fn capture_selected_snapshot<'a>(
+    request: CaptureRequest<'a>,
+    control: &mut OriginalCaptureControl,
+    alive: CompleteCheck<SourceControlFailure>,
+    selected: SelectedMetadata<'a>,
+) -> SnapshotCaptureResult {
+    capture_snapshot(request, control, alive, false, Some(selected))
+}
+fn capture_snapshot<'a>(
+    request: CaptureRequest<'a>,
     control: &mut OriginalCaptureControl,
     alive: CompleteCheck<SourceControlFailure>,
     bind_rows: bool,
+    selected: Option<SelectedMetadata<'a>>,
 ) -> SnapshotCaptureResult {
     let original_runtime = control.runtime().clone();
     let wrapper = match control.reserve_working(size_of::<
@@ -375,35 +491,62 @@ fn capture_snapshot(
         let relative = authority
             .explicit_metadata_relative_path()
             .ok_or(Cause::Refused("Explicit metadata member is unavailable"))?;
-        let mut capture = TableInputCapture::new(
-            authority.clone(),
-            original_runtime.clone(),
-            request.input_limits,
-        )
-        .map_err(Cause::Source)?;
-        let metadata = capture
-            .capture_metadata(
-                relative,
-                prisena_iceberg::MAX_METADATA_BYTES as u64,
-                &mut || request.context.authorize_read_attempt(),
-            )
-            .map_err(Cause::Source)?;
-        let bytes = Arc::clone(capture.metadata_bytes(metadata).map_err(Cause::Source)?);
-        {
-            let cell = RefCell::new(&mut *control);
-            partial.inspection = Some(
-                prisena_iceberg::inspect_with_funding(
-                    &bytes,
-                    || cell.borrow_mut().checkpoint(),
-                    |_, n| {
-                        drop(partial.json.take());
-                        partial.json = Some(cell.borrow_mut().reserve_working(n)?);
-                        Ok(())
-                    },
+        let (mut capture, metadata, bytes) = match selected {
+            Some(selected) => {
+                if !std::ptr::eq(selected.job, request.job)
+                    || !std::ptr::eq(selected.runtime.limits(), original_runtime.limits())
+                    || selected
+                        .json
+                        .as_ref()
+                        .is_some_and(|payment| !payment.belongs_to(&original_runtime))
+                {
+                    return Err(Cause::Refused("Selected metadata belongs to another Open"));
+                }
+                let SelectedMetadata {
+                    capture,
+                    member: metadata,
+                    inspection,
+                    json,
+                    ..
+                } = selected;
+                partial.inspection = Some(inspection);
+                partial.json = json;
+                let bytes = Arc::clone(capture.metadata_bytes(metadata).map_err(Cause::Source)?);
+                (capture, metadata, bytes)
+            }
+            None => {
+                let mut capture = TableInputCapture::new(
+                    authority.clone(),
+                    original_runtime.clone(),
+                    request.input_limits,
                 )
-                .map_err(Cause::Json)?,
-            );
-        }
+                .map_err(Cause::Source)?;
+                let metadata = capture
+                    .capture_metadata(
+                        relative,
+                        prisena_iceberg::MAX_METADATA_BYTES as u64,
+                        &mut || request.context.authorize_read_attempt(),
+                    )
+                    .map_err(Cause::Source)?;
+                let bytes = Arc::clone(capture.metadata_bytes(metadata).map_err(Cause::Source)?);
+                {
+                    let cell = RefCell::new(&mut *control);
+                    partial.inspection = Some(
+                        prisena_iceberg::inspect_with_funding(
+                            &bytes,
+                            || cell.borrow_mut().checkpoint(),
+                            |_, n| {
+                                drop(partial.json.take());
+                                partial.json = Some(cell.borrow_mut().reserve_working(n)?);
+                                Ok(())
+                            },
+                        )
+                        .map_err(Cause::Json)?,
+                    );
+                }
+                (capture, metadata, bytes)
+            }
+        };
         let inspection = partial
             .inspection
             .as_ref()

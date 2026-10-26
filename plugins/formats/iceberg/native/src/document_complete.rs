@@ -20,7 +20,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
 
 mod entry_values;
+mod legacy;
 pub use entry_values::{EntryCollection, EntryValueKind};
+pub(crate) use legacy::legacy_page;
 
 use crate::row_runtime::MemberRole;
 use crate::snapshot_capture::{CapturedSelection, CapturedSnapshot, RetainedSnapshot};

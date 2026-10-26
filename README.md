@@ -9,7 +9,7 @@ query from its execution plan to its Arrow output in one macOS application.
 **Parquet is the only format in the default product.** ORC, Avro, CSV,
 Paimon, Iceberg, Delta Lake and Hudi were removed from the tree under
 [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md);
-their source is preserved on the Git branch `archive/v1-formats-20260926`. CSV, ORC, Avro OCF, Delta Lake metadata and selected Iceberg JSON metadata have since returned as explicit development plugins
+their source is preserved on the Git branch `archive/v1-formats-20260926`. CSV, ORC, Avro OCF, Delta Lake metadata and Iceberg metadata have since returned as explicit development plugins
 through the generic Inspection Document path, with no frontend modules of
 their own. They are not part of the default product.
 
@@ -109,7 +109,7 @@ capabilities from native acceptance. The default product remains Parquet.
 | ORC (`.orc`) | `orc-development.json`: bounded local inspection, Schema, Stripe/Column/Stream pages, Row Index/Bloom details, raw Stream Bytes, Preview and read-only SQL through the checked reader; no generation or remote reading |
 | Avro OCF (`.avro`) | `avro-development.json`: bounded Header, Writer Schema and Data Block inspection, stored/decoded Block Bytes, Preview and read-only SQL; local only, no generation |
 | Delta Lake (local table directory) | `delta-development.json`: bounded JSON or complete checked checkpoint/base-plus-tail replay; Overview, Schema, History, Files, Metadata, checkpoint members/Bytes and retained state; metadata only. Preview and SQL remain migration stages |
-| Iceberg (local root and selected metadata JSON) | `iceberg-development.json`: bounded v1/v2 JSON declarations, schemas, snapshots, logs, refs, specs/orders and captured JSON; metadata only. Manifest/data/delete reads, Preview and SQL remain migration stages; automated984db983 and confined/functional native305cd0f5 checks pass; native400×270 checks pass in a separate305cd0f5 cohort; fresh37454827/main638 paired and selected-JSON/Parquet native smoke pass |
+| Iceberg (local root and selected metadata JSON) | `iceberg-development.json`: the normal factory source now selects current-Snapshot list/manifest metadata for its supported V2 profile and retains labelled v1/v2 JSON compatibility. This ordinary-Open change is implemented but uncompiled/unverified; [C/bootstrap/native gates](docs/TABLE_FORMAT_PLUGIN_PLAN.md) precede adoption. Existing native acceptance covers selected JSON only. Data/delete bodies, Preview and SQL remain migration stages |
 
 Six plugins are declared under `plugins/formats/`: the default `parquet`
 plugin (all five capabilities) and development `csv`, `orc`, `avro`, `delta` and `iceberg` plugins.
@@ -132,10 +132,17 @@ For the intermediate Delta metadata plugin, use
 choose **Delta Lake table** on Start. The
 [table migration ledger](docs/TABLE_FORMAT_PLUGIN_PLAN.md) separates delivered
 metadata from remaining row and Iceberg work; it records native checkpoint verification separately.
-For the intermediate Iceberg JSON plugin, use
+For the intermediate Iceberg metadata plugin, use
 `PRISENA_BUILD_CONFIG=build-configs/iceberg-development.json bun run dev`,
 choose **Iceberg table**, then select the table root and exact metadata JSON
-member. It never discovers a latest file or follows declared locations.
+member. It never discovers a latest file. The normal factory source selects
+Complete current-Snapshot metadata for the supported V2 source-quote profile;
+that path follows only its local referenced list/manifests and fails without a
+JSON fallback on bad references. V1 and unqualified V2 retain labelled JSON
+declarations. This ordinary-Open behavior is implemented but has not been
+compiled, source/C-qualified or natively accepted; the
+[table plan](docs/TABLE_FORMAT_PLUGIN_PLAN.md) records the mandatory gates.
+Rows, data/delete bodies, Preview and SQL remain unavailable.
 Captured-JSON windows preserve at most 8 KiB of original source as UTF-8 JSON
 or explicitly labelled continuous hex (at most 16 KiB) when text cannot display
 legal DEL/C1 control bytes. Source byte offsets and UTF-8 boundaries are retained.
@@ -148,8 +155,9 @@ pair passes native400×270 presentation and normal cleanup. A fresh build at
 UTF-8-and-hex/Parquet COUNT/Plan/Profile/retained-Run/normal-Quit smoke; that
 new smoke does not reassign the earlier full/minimum observations to its source.
 The [scoped record](docs/research/iceberg-json-native-verification-20261024.md)
-separates these observations and historical automated runs. JSON metadata is
-intermediate delivery; full read-only Iceberg support remains unfinished.
+separates these selected-JSON observations and historical automated runs; they
+do not accept the newer Complete factory source. Full read-only Iceberg support
+remains unfinished.
 
 ## Requirements
 

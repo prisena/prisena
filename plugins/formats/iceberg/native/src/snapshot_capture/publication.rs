@@ -1,4 +1,5 @@
-//! One original-account working-to-retained transition. No factory installs it.
+//! One original-account working-to-retained transition, used by the normal
+//! metadata factory source. Source/C/native qualification remains separate.
 //! The immutable Session contains no Open runtime, Job or old deadline.
 use std::fmt;
 use std::mem::size_of;
@@ -227,6 +228,19 @@ pub struct SnapshotPublicationFailure {
     inner: FailureKind,
 }
 impl SnapshotPublicationFailure {
+    pub(crate) fn classification(&self) -> crate::metadata_adapter::FailureClass<'_> {
+        use crate::metadata_adapter::FailureClass;
+        match self.cause() {
+            Cause::Runtime(error) | Cause::Admission(CoveredSessionError::Capture(error)) => {
+                FailureClass::Capture(error)
+            }
+            Cause::Source(error) | Cause::Admission(CoveredSessionError::Admission(error)) => {
+                FailureClass::Adapter(error)
+            }
+            Cause::Audit(_) => FailureClass::Budget,
+            Cause::Refused(_) => FailureClass::Unsupported,
+        }
+    }
     /// Actual typed carrier Layout for submitted-Job q−1 refusal tests only.
     #[cfg(feature = "test-support")]
     pub fn carrier_working_bytes() -> u64 {
@@ -320,7 +334,8 @@ fn observe(
 }
 impl CapturedSnapshot<CaptureReservation> {
     /// Transfers one actual capture through the SDK's original admission. The
-    /// factory remains unchanged. This is neither row authority nor complete
+    /// normal metadata factory uses this unchanged state machine. This is
+    /// neither row authority nor complete
     /// constructor/process/cohort qualification. The final Session's Box is
     /// genuinely retained, independently measured, and contains only facts.
     pub fn publish(

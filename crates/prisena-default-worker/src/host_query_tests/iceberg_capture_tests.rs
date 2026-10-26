@@ -983,3 +983,6 @@ mod ready_reads;
 
 #[path = "iceberg_captured_document_tests.rs"]
 mod captured_document;
+
+#[path = "iceberg_normal_metadata_tests.rs"]
+mod normal_metadata;

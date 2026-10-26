@@ -542,7 +542,7 @@ fn declarations_contain_no_row_query_generate_or_live_source_operations() {
 }
 
 #[test]
-fn normal_json_only_adapter_explicitly_refuses_complete_without_selecting_a_session() {
+fn json_compatibility_route_explicitly_refuses_complete_without_selecting_a_session() {
     let adapter = IcebergAdapter::new(Arc::new(SessionAdmission::default()));
     let projection = |bytes: &[u8]| RetainedProjectionRequest {
         operation_key: "iceberg.metadata.v1".into(),
