@@ -5,6 +5,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Retain prepared source/output descriptors in the Host until Submit and own
+  Worker scratch cleanup through actual process reap, including native Quit.
+  Rejected rights and retired source grants release their owners explicitly.
+
 - Add a generic local Hudi properties-only Open plugin with inline decoded
   occurrences and original hex/Bytes pages, a development selection and bounded
   descriptor-backed capture. Scoped properties-only native qualification is

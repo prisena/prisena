@@ -188,4 +188,140 @@ mod tests {
             file.metadata().unwrap().len()
         );
     }
+
+    #[test]
+    fn a_blocking_descriptor_lane_has_a_bounded_send_under_real_backpressure() {
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "descriptor_lane::tests::blocking_descriptor_lane_backpressure_child",
+                "--ignored",
+                "--nocapture",
+            ])
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut timed_out = false;
+        let mut wait_error = None;
+        loop {
+            match child.try_wait() {
+                Ok(Some(_)) => break,
+                Ok(None) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Ok(None) => {
+                    let _ = child.kill();
+                    timed_out = true;
+                    break;
+                }
+                Err(error) => {
+                    let _ = child.kill();
+                    wait_error = Some(error);
+                    break;
+                }
+            }
+        }
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            !timed_out && wait_error.is_none() && output.status.success(),
+            "descriptor send exceeded watchdog={timed_out}, wait_error={wait_error:?}, status={}\n{}{}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[test]
+    #[ignore = "subprocess fixture for the real blocking descriptor-send watchdog"]
+    fn blocking_descriptor_lane_backpressure_child() {
+        use std::os::unix::fs::MetadataExt;
+
+        let (host, worker) = UnixDatagram::pair().unwrap();
+        let assert_blocking = |lane: &UnixDatagram| {
+            let flags = unsafe { libc::fcntl(lane.as_raw_fd(), libc::F_GETFL) };
+            assert_ne!(flags, -1);
+            assert_eq!(flags & libc::O_NONBLOCK, 0);
+        };
+        assert_blocking(&host);
+        assert_blocking(&worker);
+
+        const FILLER: [u8; 32] = [b'x'; 32];
+        let mut fillers = 0;
+        loop {
+            let mut space = [];
+            let mut control = SendAncillaryBuffer::new(&mut space);
+            match sendmsg(
+                &host,
+                &[IoSlice::new(&FILLER)],
+                &mut control,
+                SendFlags::DONTWAIT,
+            ) {
+                Ok(sent) => {
+                    assert_eq!(sent, FILLER.len());
+                    fillers += 1;
+                    assert!(fillers < 16_384, "kernel queue did not fill");
+                }
+                Err(Errno::AGAIN | Errno::NOBUFS) => break,
+                Err(error) => panic!("could not fill descriptor lane: {error}"),
+            }
+        }
+        assert!(fillers > 0);
+        assert_blocking(&host);
+        let source = File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")).unwrap();
+        let refused_ticket = mint_ticket().unwrap();
+        let started = Instant::now();
+        let error = send(&host, &refused_ticket, source.as_fd()).unwrap_err();
+        assert!(matches!(
+            error.raw_os_error(),
+            Some(libc::EAGAIN | libc::ENOBUFS)
+        ));
+        assert!(started.elapsed() >= SEND_DEADLINE);
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert_blocking(&host);
+
+        let receive = || {
+            let mut payload = [0_u8; 64];
+            let mut space = [MaybeUninit::<u8>::uninit(); rustix::cmsg_space!(ScmRights(2))];
+            let mut control = RecvAncillaryBuffer::new(&mut space);
+            let received = recvmsg(
+                &worker,
+                &mut [IoSliceMut::new(&mut payload)],
+                &mut control,
+                RecvFlags::DONTWAIT,
+            )?;
+            let rights = control
+                .drain()
+                .flat_map(|message| match message {
+                    RecvAncillaryMessage::ScmRights(rights) => rights.collect::<Vec<_>>(),
+                    _ => Vec::new(),
+                })
+                .collect::<Vec<_>>();
+            Ok::<_, Errno>((payload[..received.bytes].to_vec(), rights))
+        };
+        for _ in 0..fillers {
+            let (payload, rights) = receive().unwrap();
+            assert_eq!(payload, FILLER);
+            assert!(rights.is_empty(), "timed-out send delivered a source right");
+        }
+        assert!(matches!(receive(), Err(Errno::AGAIN)));
+        assert_blocking(&host);
+        assert_blocking(&worker);
+
+        let ticket = mint_ticket().unwrap();
+        send(&host, &ticket, source.as_fd()).unwrap();
+        let (payload, mut rights) = receive().unwrap();
+        assert_eq!(payload, ticket.as_bytes());
+        assert_eq!(rights.len(), 1);
+        let delivered = File::from(rights.pop().unwrap());
+        let original = source.metadata().unwrap();
+        let received = delivered.metadata().unwrap();
+        assert_eq!(
+            (received.dev(), received.ino()),
+            (original.dev(), original.ino())
+        );
+        assert!(matches!(receive(), Err(Errno::AGAIN)));
+        assert_blocking(&host);
+    }
 }

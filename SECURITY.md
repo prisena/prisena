@@ -115,9 +115,15 @@ beyond Apple's base `system.sb` rules.
   subtrees of accepted table roots while holding their source-lifetime
   read-only extensions ([ADR-0189](docs/decisions/0189-grant-local-table-roots-read-only-worker-extensions.md)).
   Adapters traverse table members relative to the delivered root descriptor,
-  without links. It writes only a private scratch directory, where Queries spill and which it
-  removes when it stops, and a Generate Job's output directory, under a
+  without links. It writes only a private scratch directory, where Queries spill,
+  and a Generate Job's output directory, under a
   per-Job sandbox extension the Host issues.
+  The Host creates and owns scratch through Worker reap. After reaping the
+  leader and proving its process group empty, it performs bounded,
+  descriptor-relative no-follow cleanup, including after failed startup or a
+  crashed Worker. Native final Exit joins shutdown before returning; it cannot
+  rely on a preventable exit request or Rust owner Drop. See
+  [ADR-0216](docs/decisions/0216-own-prepared-descriptors-and-worker-scratch.md).
 - Network: only a plugin that reads remote sources gets the network, with
   name resolution and outbound connections to any address. A local-only
   plugin cannot connect at all.
@@ -613,8 +619,11 @@ sandbox for hostile files or hostile SQL.
     included.
   - It does not confine the Host or the WebView.
   - It does not stop a decoder from exhausting memory or CPU.
-  - A Worker that crashes leaves its empty scratch directory to the system's
-    temporary-file cleanup.
+  - Scratch cleanup has explicit work/depth/cooperative-deadline bounds and
+    refuses replaced/moved roots. Cleanup failures can leave a reported
+    directory. Host-crash orphan recovery is not implemented; such leftovers
+    remain subject to system temporary-file cleanup. Worker crash alone does
+    not remove the Host's reap and cleanup obligation.
 - Explicit cleartext HTTP will expose object names, credentials/signatures, and
   data to network observers and modifiers. Continuous UI warnings reduce
   accidental use but do not make cleartext safe.

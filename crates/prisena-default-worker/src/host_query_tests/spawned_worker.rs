@@ -19,7 +19,6 @@
 //! native picker takes part; those remain native checks.
 
 use std::ffi::OsStr;
-use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -222,22 +221,24 @@ fn process_exists(pid: libc::pid_t) -> bool {
     unsafe { libc::kill(pid, 0) == 0 }
 }
 
-/// The scratch directory the confined Worker `pid` made for itself
-/// (ADR-0167), beneath whichever temporary directory its empty
-/// environment resolves to.
+/// Observe this exact child's inherited Host scratch FD. Directory-name
+/// scanning would confuse parallel applications and the old PID naming scheme.
 fn scratch_of(pid: libc::pid_t) -> PathBuf {
-    let prefix = format!("prisena-worker-{pid}-");
-    [
-        PathBuf::from("/private/tmp"),
-        std::env::temp_dir().canonicalize().unwrap(),
-    ]
-    .iter()
-    .filter_map(|base| std::fs::read_dir(base).ok())
-    .flatten()
-    .filter_map(Result::ok)
-    .find(|entry| entry.file_name().to_string_lossy().starts_with(&prefix))
-    .map(|entry| entry.path())
-    .expect("the Worker made its scratch directory")
+    let observed = std::process::Command::new("/usr/sbin/lsof")
+        .args(["-a", "-p", &pid.to_string(), "-d", "203", "-Fn"])
+        .output()
+        .expect("inspect the selected child's scratch descriptor");
+    assert!(observed.status.success(), "scratch FD observation failed");
+    let paths = observed
+        .stdout
+        .split(|byte| *byte == b'\n')
+        .filter_map(|line| line.strip_prefix(b"n"))
+        .map(|path| PathBuf::from(OsStr::from_bytes(path)))
+        .collect::<Vec<_>>();
+    assert_eq!(paths.len(), 1, "one Host scratch directory on FD 203");
+    let path = paths.into_iter().next().unwrap();
+    assert!(path.is_absolute() && path.is_dir());
+    path
 }
 
 fn first_count(frame: &[u8]) -> i64 {
@@ -571,7 +572,7 @@ fn spawned_worker_serves_the_document_preview_and_query_then_stops_cleanly() {
     let ready = directory_entry(hosted.spawned());
     assert_eq!(ready.status, WorkerAvailabilityStatusV1::Ready);
     // The Worker serves everything below confined (ADR-0167), with one
-    // private scratch directory it removes when it stops.
+    // private scratch directory the Host removes after actual process reap.
     let scratch = scratch_of(pid);
     assert!(scratch.is_dir());
 
@@ -609,10 +610,6 @@ fn spawned_worker_serves_the_document_preview_and_query_then_stops_cleanly() {
     // on the channel.
     let demo = demo_fixture().canonicalize().unwrap();
     let opened = std::fs::File::open(&demo).unwrap();
-    let ticket = hosted
-        .connection
-        .deliver_descriptor(opened.as_fd())
-        .unwrap();
     let prepared = hosted
         .connection
         .prepare_job(HostJobRequest {
@@ -632,12 +629,14 @@ fn spawned_worker_serves_the_document_preview_and_query_then_stops_cleanly() {
                     form: LocalSourceForm::StandaloneFile as i32,
                     canonical_path: demo.as_os_str().as_bytes().to_vec(),
                     canonical_metadata_path: Vec::new(),
-                    descriptor_ticket: Some(ticket),
+                    descriptor_ticket: None,
                     sandbox_extension: None,
                 })),
             }),
             output_authority: None,
         })
+        .unwrap()
+        .with_source_descriptor(opened)
         .unwrap();
     let mut job = hosted.connection.submit_on_channel(&prepared).unwrap();
     let deadline = Instant::now() + Duration::from_secs(60);
@@ -712,7 +711,10 @@ fn spawned_worker_serves_the_document_preview_and_query_then_stops_cleanly() {
     // reaps the process group.
     drop(hosted);
     assert!(!process_exists(pid), "the Worker was not reaped");
-    assert!(!scratch.exists(), "the Worker left its scratch directory");
+    assert!(
+        !scratch.exists(),
+        "Host cleanup left the reaped Worker's scratch directory"
+    );
 }
 
 #[test]
@@ -789,6 +791,7 @@ fn spawned_worker_loss_fences_its_epoch_and_retry_rebinds_nothing() {
     let session = hosted.open_demo();
     let children = worker_children(&worker_binary());
     assert_eq!(children.len(), 1, "one process per started plugin");
+    let lost_scratch = scratch_of(children[0]);
 
     // An abrupt exit, as a crash would end it.
     assert_eq!(unsafe { libc::kill(children[0], libc::SIGKILL) }, 0);
@@ -810,6 +813,10 @@ fn spawned_worker_loss_fences_its_epoch_and_retry_rebinds_nothing() {
     assert!(
         !process_exists(children[0]),
         "cleanup reaps the lost process"
+    );
+    assert!(
+        !lost_scratch.exists(),
+        "Host cleanup must reclaim the crashed Worker's scratch"
     );
     assert_eq!(
         hosted
@@ -844,6 +851,8 @@ fn spawned_worker_loss_fences_its_epoch_and_retry_rebinds_nothing() {
     let replacement = worker_children(&worker_binary());
     assert_eq!(replacement.len(), 1);
     assert_ne!(replacement[0], children[0]);
+    let replacement_scratch = scratch_of(replacement[0]);
+    assert_ne!(replacement_scratch, lost_scratch);
 
     let reopened = hosted.open_demo();
     assert_ne!(reopened, session);
@@ -861,6 +870,10 @@ fn spawned_worker_loss_fences_its_epoch_and_retry_rebinds_nothing() {
     assert!(
         !process_exists(replacement[0]),
         "the replacement was not reaped"
+    );
+    assert!(
+        !replacement_scratch.exists(),
+        "Host cleanup must reclaim the replacement Worker's scratch"
     );
 }
 

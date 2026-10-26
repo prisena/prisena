@@ -886,6 +886,16 @@ mod tests {
             std::thread::yield_now();
         }
     }
+    fn drain_until(
+        predicate: impl Fn(&[WorkerDiagnosticObservation]) -> bool,
+    ) -> Vec<WorkerDiagnosticObservation> {
+        let mut observations = Vec::new();
+        until(|| {
+            observations.extend(drain_worker_diagnostics());
+            predicate(&observations)
+        });
+        observations
+    }
     #[test]
     fn real_receiver_overflow_is_repairable_loss_not_endpoint_retirement() {
         let _serial = SERIAL
@@ -946,8 +956,13 @@ mod tests {
             until(|| b.send(&bytes[..size]).is_ok());
         };
         send(1, vec![record(1, 1, Stage::Job, Edge::Begin)]);
-        until(|| host.counters().received == 1);
-        let begin = drain_worker_diagnostics();
+        // The receiver increments `received` before enqueuing the packet, so
+        // that counter cannot fence an observation from a subsequent drain.
+        let begin = drain_until(|out| {
+            out.iter().any(|o| {
+                o.record.edge == Edge::Begin && o.job.as_deref() == Some("accepted-host-job")
+            })
+        });
         assert!(
             begin
                 .iter()
@@ -962,8 +977,14 @@ mod tests {
                 vec![record(2, 0, Stage::SpillRows, Edge::Summary); 42],
             );
         }
-        until(|| host.counters().received == 54);
-        let loss = drain_worker_diagnostics();
+        until(|| {
+            let counters = host.counters();
+            counters.received == 54 && counters.queue_dropped > 0
+        });
+        let loss = drain_until(|out| {
+            out.iter()
+                .any(|o| o.record.edge == Edge::Partial && o.record.tick == 0)
+        });
         let marker = loss
             .iter()
             .find(|o| o.record.edge == Edge::Partial && o.record.tick == 0)
@@ -972,8 +993,13 @@ mod tests {
         assert!(!marker.endpoint_closed);
         assert!(host.counters().open);
         send(55, vec![record(1, 1, Stage::Job, Edge::End)]);
-        until(|| host.counters().received == 55);
-        let end = drain_worker_diagnostics();
+        let end = drain_until(|out| {
+            out.iter().any(|o| {
+                o.record.edge == Edge::End
+                    && o.job.as_deref() == Some("accepted-host-job")
+                    && !o.endpoint_closed
+            })
+        });
         assert!(end.iter().any(|o| o.record.edge == Edge::End
             && o.job.as_deref() == Some("accepted-host-job")
             && !o.endpoint_closed));
