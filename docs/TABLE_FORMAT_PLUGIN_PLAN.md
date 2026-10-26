@@ -8,17 +8,17 @@ owns scope; [PLUGINS.md](PLUGINS.md) owns the current plugin contracts.
 ## Current integration status — 2026-10-27
 
 The active integration is [#738](https://github.com/prisena/prisena/pull/738),
-at code checkpoint `27a4ba27`, including the controlled `7c7d7f02` dependency/main
-synchronization (`main2e3697e8`). Ordinary generated Delta and Iceberg factories
-now have source implementations of finite same-Open capture, Document Rows/query
-hints, central read-only Query and actual-Task bounded Preview. Their declarations
-and local profiles change normal source behavior; successful whole-source
-compilation/runtime qualification and current native row acceptance remain
-required. The first actual combined `f26f3a45` typecheck stopped in the Iceberg
-library with four borrow/Send errors. Its independently reviewed exclusive-
-borrow repair retains the same objects, payments, source authority and original
-error/owner order; a fresh typecheck is required. No partial compiler result
-qualifies ordinary rows or the new inspection paths.
+at compiled source checkpoint `75fe97af`, including the controlled `7c7d7f02`
+dependency/main synchronization (`main2e3697e8`). Ordinary generated Delta and
+Iceberg factories implement finite same-Open capture, Document Rows/query hints,
+central read-only Query and actual-Task bounded Preview. The actual seven-package
+all-target/all-feature check and five-format Worker all-target check now both
+pass, including their unit-test targets and new Delta footer Host tests. These
+are typechecks, not executed tests or native row acceptance. Earlier borrow/Send
+and fixture/compiler failures remain recorded below; their repairs preserve the
+original objects, payments, source authority and error/owner order. Current
+runtime, strict/Layout/artifact/closed-Worker and native qualification remain
+required before readiness.
 
 Independently reviewed source includes Delta checkpoint/JSON-tail reconciliation,
 multi-file DV, finite flat NoDV Name/Id mapping and evolution; Iceberg position/EQ/
@@ -57,8 +57,12 @@ finish P7 action/CDF and held physical-member inspection plus historical-feature
 reconciliation; then complete combined P8 Document/Run/appearance/minimum-window/
 resource/native acceptance. Delta action/CDF inspection is now adopted source, with original Version/ordinal/
 raw-span identities,100-row windows and8KiB raw windows. Its fixed page IDs retain
-the actual byte-window offset. The new core/model/ordinary conformance tests are
-UNCOMPILED_UNRUN; historical CDF rows remain explicitly unsupported locally, and
+the actual byte-window offset. The new core/model/ordinary conformance test targets compile but have not yet
+executed. Delta held active-Add footer inspection is also adopted and typechecked;
+its real-writer/Host tests still await execution. The actual580 frontend build
+and2406 Bun tests pass, with the four byte-identical generated-file mtime changes
+scoped in the content projection below. Historical CDF rows remain explicitly
+unsupported locally, and
 the separate unadopted checked-range proposal grants no current row authority. No metadata-only or source-only
 slice completes the approved local read-only goal. Remote/catalog/Generate/default-
 product promotion remain the explicitly deferred scope. Detailed entries below
@@ -211,10 +215,10 @@ orders heavy compiler use; it does not serialize those implementations.
 | P1 | Independent exact-cohort dependency and semantic probes for both formats; historical local feature inventory | Locked tests and strict Clippy; DF55.1/Arrow59.3 graph; real snapshot/deletion/mapping tests; rejected capabilities recorded; application manifests unchanged | Merged [#694](https://github.com/prisena/prisena/pull/694) |
 | P2 | Generic directory recognition, bounded descriptor-relative member discovery, truthful table summary and confined source-access proof | Generated contracts; no-follow/traversal/FIFO/overflow/cancellation tests; real spawned confined Worker; all affected automated gates and native smoke | P2a merged in [#695](https://github.com/prisena/prisena/pull/695); P2b–d merged in [#696](https://github.com/prisena/prisena/pull/696) as `3a60446e`; actual table workflows remain P3/P5 gates |
 | P3 | Delta bounded log/checkpoint capture, immutable Version evidence, metadata-only generic plugin and development selection | Replay/extent/path/budget/source-change tests; paged Documents and real recordings; native Open/navigation | P3a merged [#698](https://github.com/prisena/prisena/pull/698) as `14099275`, tested source `00168e0e`; P3b-1 merged [#699](https://github.com/prisena/prisena/pull/699) as `15158676`; P3b-2 merged [#700](https://github.com/prisena/prisena/pull/700) as 4f50e993; P3b-3a merged [#701](https://github.com/prisena/prisena/pull/701) as 21975e9b; P3b-3b merged [#702](https://github.com/prisena/prisena/pull/702) as `f78197d5`, native tested source `b753ff93` |
-| P4 | Delta snapshot-correct Preview and Query, admitted local detail capabilities | Add/Remove, checkpoints, deletion vectors, mapping, partitions/schema evolution, fresh scans, SQL guard, exact Results/Plan/Profile, cancellation and revision fences; native smoke | P4a merged [#703](https://github.com/prisena/prisena/pull/703) as `81c8d0be`; P4b finite owned-source proof merged [#704](https://github.com/prisena/prisena/pull/704) as `7f45130f`, verified at `871394b9`, affected existing-caller native regression passed; production admission/integration remains required; original executing reader and checkpoint/DV follow-ups are staged in #738, mapping continues in a separate candidate, and latest source still awaits actual compilation/runtime/native qualification |
-| P5 | Iceberg bounded metadata/manifest capture, immutable Snapshot evidence, metadata-only generic plugin and selection | Snapshot/schema/spec IDs, manifests/entries/statuses, metrics/deletes/path/budget tests; real recordings and native Open/navigation | P5b-1 selected-JSON-only automated984db983 and confined/functional native305cd0f5 checks pass; native400×270 checks pass separately at305cd0f5; fresh37454827/main638 paired and scoped native smoke pass; normal current-Snapshot list/manifest metadata factory source is now implemented but uncompiled/unverified; full C/bootstrap/ABI/closed-Worker/native acceptance and broader manifests/deletes remain required |
-| P6 | Iceberg snapshot-correct Preview and Query | Position/equality deletes and sequence rules, field IDs/schema evolution, partitions, repeated scans; exact Results/Plan/Profile, SQL guard, cancellation/revision fences; native smoke | Original executing reader, position/EQ/mixed deletes, flat evolution and stable Identity composition are staged in #738; latest source is uncompiled/unrun, broader combination boundaries and ordinary factory activation remain unfinished |
-| P7 | Complete format-owned structure/detail presentation and local feature reconciliation | Each historical local feature classified and tested or explicitly limited; all appearance modes and 400×270; no invented evidence or format branches in shared UI | Planned |
+| P4 | Delta snapshot-correct Preview and Query, admitted local detail capabilities | Add/Remove, checkpoints, deletion vectors, mapping, partitions/schema evolution, fresh scans, SQL guard, exact Results/Plan/Profile, cancellation and revision fences; native smoke | P4a merged [#703](https://github.com/prisena/prisena/pull/703) as `81c8d0be`; P4b finite owned-source proof merged [#704](https://github.com/prisena/prisena/pull/704) as `7f45130f`, verified at `871394b9`, affected existing-caller native regression passed; production admission/integration remains required; original executing reader, checkpoint/DV, finite mapping/evolution and ordinary factory source are staged in #738; current native/leaf and Worker test targets typecheck at75fe97af, with actual execution/strict/Layout/native qualification still required |
+| P5 | Iceberg bounded metadata/manifest capture, immutable Snapshot evidence, metadata-only generic plugin and selection | Snapshot/schema/spec IDs, manifests/entries/statuses, metrics/deletes/path/budget tests; real recordings and native Open/navigation | P5b-1 selected-JSON-only automated984db983 and confined/functional native305cd0f5 checks pass; native400×270 checks pass separately at305cd0f5; fresh37454827/main638 paired and scoped native smoke pass; normal current-Snapshot list/manifest metadata factory source is implemented and typechecked at75fe97af, with actual execution/ABI/native qualification pending; full C/bootstrap/ABI/closed-Worker/native acceptance and broader manifests/deletes remain required |
+| P6 | Iceberg snapshot-correct Preview and Query | Position/equality deletes and sequence rules, field IDs/schema evolution, partitions, repeated scans; exact Results/Plan/Profile, SQL guard, cancellation/revision fences; native smoke | Original executing reader, position/EQ/mixed deletes, flat evolution and stable Identity composition are staged in #738; ordinary factory activation is implemented and native/leaf/Worker unit targets typecheck at75fe97af; actual runtime/strict/Layout/native qualification and broader combination restrictions remain required |
+| P7 | Complete format-owned structure/detail presentation and local feature reconciliation | Each historical local feature classified and tested or explicitly limited; all appearance modes and 400×270; no invented evidence or format branches in shared UI | Delta action/CDF declarations and held active-Add footer source adopted/typechecked; Iceberg footer candidate and exact historical restrictions remain in progress; runtime/native/appearance acceptance pending |
 | P8 | Combined selection, full acceptance and documentation closeout | All automated selections; confined/native workflow at recorded commits; Parquet regression; clean diff and explicit remaining limits | Planned |
 
 ## P1 questions and evidence
@@ -3291,3 +3295,15 @@ no-result/recovery/FD/account and declaration-versus-observation assertions
 remain. Root independently checked both source APIs and exact diffs; format
 checks pass. Both failed records remain preserved; no runtime/native pass is
 inferred, and fresh combined compilation is required.
+
+
+### 2026-10-27: first complete combined native/Worker typecheck
+
+Exact source `75fe97af` and unchanged lock6153d2ce pass the seven-package
+all-target/all-feature typecheck in3.023s and the selected five-format Worker
+all-target typecheck in13.090s. Native plugins, leaf/helper/SDK/Query test targets
+and Worker Host tests are compiled. No tests execute in cargo check; no strict,
+compiled runtime Layout/cohort, source-account or native acceptance is claimed.
+The original stopped rounds remain non-passes. Current dependency7c default
+Delta harness separately passes43 actual tests; its strict check is still
+running at this entry. Other independent modes and artifact/native gates remain.
