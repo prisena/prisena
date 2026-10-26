@@ -1,0 +1,670 @@
+{
+  "scope": "historical rejected first matrix; NN tamper/replay overall success was a failure, not acceptance",
+  "originalMatrixSha256": "8c143f2d3a7a61e7033db441bef2eb8ea6596c874c2cccd0f99b2a151709c29c",
+  "binarySha256": "741f61f9b2ecc8ffa9acecd348ea69b1aad15597f7be00d61aa93113d7cfaf35",
+  "sourceSha256": {
+    "client/Cargo.lock": "b1ec1c3cb6ea1adad0b21466d028afc98c9fe3534baa8d55c4b67e5bc9885b71",
+    "client/Cargo.toml": "64a6f67fd4407107c241e4ee0ef998c46364e5c7642a8870271a3e5ca14cfcfa",
+    "client/build.rs": "ab867042f61cd75d7331973bfc0a688f0a195e6190a031e98d06e0738fa72b5f",
+    "client/src/main.rs": "b6079a63568b22460e6b6327863c7b856dee8e92b74797f53897c30e7a801c98",
+    "client/vendor/hdfs-native/benches/ec.rs": "4cbb462c324006ed151312b23025c44177d840ee5a5332f1459435bedbbb1148",
+    "client/vendor/hdfs-native/benches/io.rs": "4d0019c10581bf816774666ef398b72757f8ca6344a82913c597b1177f60cc28",
+    "client/vendor/hdfs-native/benches/rpc.rs": "00b3086e31af4823f4c66148c0697f30abb04860346dab8523b76cb0df66e8e5",
+    "client/vendor/hdfs-native/build.rs": "a09d81ab9ce2f3eaf8c0286f368891ccecf7599ca596290222b704197d55f8c7",
+    "client/vendor/hdfs-native/examples/kerberos_keytab_probe.rs": "9188f24b6ea2443cf377f7d309e42d4e93fbfccdabaaaf89bbe67ad5cdf20437",
+    "client/vendor/hdfs-native/examples/simple.rs": "fc56e9be57d6a231bfd9a60f01c18fea795aa35682d4b589720a147759fc2400",
+    "client/vendor/hdfs-native/src/acl.rs": "c7806b3c0ddeb30f0ff79097341127ea9645f541339a28fe489b9884c9c50037",
+    "client/vendor/hdfs-native/src/client.rs": "b426273903ec8ef49317fc4b2e2354921c2c3da7e8a88fe3dec915bde8cf9a37",
+    "client/vendor/hdfs-native/src/common/config.rs": "79aa07f4f46323ff2018855527cd22b504fb91278533e35b03b49961ac6efaa2",
+    "client/vendor/hdfs-native/src/common/mod.rs": "ce32964982e1aa99c3d1cd7381ad319ce39d48971094e2e301e9075a614e8e12",
+    "client/vendor/hdfs-native/src/ec/gf256.rs": "1a54a516f11330f0ce7802f1acc84db16cf8fe411cc7375abedb7e84a4bf29e8",
+    "client/vendor/hdfs-native/src/ec/matrix.rs": "86bcee55f0bb36b70fe9b80afe6728fa78d088788bdefb8aa72611da74af65c4",
+    "client/vendor/hdfs-native/src/ec/mod.rs": "601df0f83057fcf14451751667f37915878b7df96f8815c5c828edf5c0c4c301",
+    "client/vendor/hdfs-native/src/error.rs": "f3f61928c097276b7c9a6d57368b709f62d5e1955a83ad792cd4e2d1d9917f44",
+    "client/vendor/hdfs-native/src/file.rs": "96b4c11cfdea9cc8a06eb116aad98481907314c7a014f695afb9249f0817bf39",
+    "client/vendor/hdfs-native/src/glob.rs": "f96eeae328eccf1d29f5b5f01b15dd182b7ac15354f35b19cedb09376e9724ec",
+    "client/vendor/hdfs-native/src/hdfs/block_reader.rs": "1ba576d861b647cd639b9580fa3d56a74fa9397fe6e6e462b53881019a3cfa10",
+    "client/vendor/hdfs-native/src/hdfs/block_writer.rs": "be5450dd43106df823605ed9a1405d4648a41d0d60d5eb9b9956b7ad6f1ad4bf",
+    "client/vendor/hdfs-native/src/hdfs/connection.rs": "be79f33f72a1c4dad05bb269758438e64b84e8ec64206f1be4492f53126eb7aa",
+    "client/vendor/hdfs-native/src/hdfs/crypto.rs": "5d41c6ceac9bb0430e38a96a3f0014119564a27c671318b18128867bfac2d2cb",
+    "client/vendor/hdfs-native/src/hdfs/mod.rs": "010bffb76112e3431e41120c3079cc669992cfb0d154429ce4c53fa91e0386fc",
+    "client/vendor/hdfs-native/src/hdfs/protocol.rs": "913f398791497a759023c8976d2b9655b4f4e7555a1dd63aebc9f83a329a11e9",
+    "client/vendor/hdfs-native/src/hdfs/proxy.rs": "7c6e36207eec7827170c437a57228097d47a3a20dfe9ac5e5ca736e9d413a72c",
+    "client/vendor/hdfs-native/src/hdfs/replace_datanode.rs": "2c9f6d5ce91e1e001f22a7139726cfa00730fad9e746c308b97104fef43416db",
+    "client/vendor/hdfs-native/src/lib.rs": "8490310ff8a133a9bf6fb912abe57346de05e15dda8388f967854940f8ae5390",
+    "client/vendor/hdfs-native/src/minidfs.rs": "a8b4a0234e85f9b2eee4a6ff008820f824c9f4fdd455bc8e6cd4c15c0944c772",
+    "client/vendor/hdfs-native/src/proto/hadoop.common.rs": "93e15be37aa9de01bc492572465e32409a9098f1a95fdcb51d9212facbbc809e",
+    "client/vendor/hdfs-native/src/proto/hadoop.hdfs.rs": "9e395b088542b1189cb5110f15e2f574846f0ae9edeb138d64720a5bb18c1779",
+    "client/vendor/hdfs-native/src/proto/mod.rs": "de46270700ea7064bbc3143fda0b491340772cc0a3f68f4592a1d0e285b6b47d",
+    "client/vendor/hdfs-native/src/security/digest.rs": "132de5e39cfbcbd580f9814e6474a2fad9e746f5b71b1d9471b04d806f39b8cb",
+    "client/vendor/hdfs-native/src/security/gssapi.rs": "d34351acf9a8324c470b15e4da1df7607790305765f5c3bea6fc15919f527d5d",
+    "client/vendor/hdfs-native/src/security/gssapi_bindings.rs": "ca4d862a073b57eda91fc5dc78f7b8fe97b960696913193fc728da976cf9ccc3",
+    "client/vendor/hdfs-native/src/security/kms.rs": "be141972eea7fad901a2aad4bdd3470fb86309ed07d7b5113d500d26d8d43c4b",
+    "client/vendor/hdfs-native/src/security/mod.rs": "7c3d276ae69bc79cd0704746b5916dded677458cb9f0e9cdbf61fb34650b7360",
+    "client/vendor/hdfs-native/src/security/proof.rs": "a6a195ac8735d09bf0cfd469091bf1bf8b958866b3a92c7c4020402efcd6bf1b",
+    "client/vendor/hdfs-native/src/security/sasl.rs": "066b1f7fdfabc3f273789354638cc9edf0c0835671fe5233945719f896a890cf",
+    "client/vendor/hdfs-native/src/security/user.rs": "62d789515dc6a26dcd1503b98460de89c5b7e03f1efdf8373183ac93b1ba52c5",
+    "client/vendor/hdfs-native/src/sync.rs": "881fc3b1a8e883f70fb2b9bf1a5cc68803d0effb6484336687cd22ffffd4b380",
+    "client/vendor/hdfs-native/src/test.rs": "0d6fc58b3aa51a7a64110c386cb7c5e48c2d62d93b1ca945b1cab9c4b61cb1ee",
+    "client/vendor/hdfs-native/tests/common/mod.rs": "fd73881267e11ea25efd2b81f1c13a66232a381d5b753cc634fcef82b408255f",
+    "client/vendor/hdfs-native/tests/test_ec.rs": "b128b9885964cf3820ad833d47dcdf115177fd92dc68f4fe4bd3f7e8f6d7a7fa",
+    "client/vendor/hdfs-native/tests/test_failover.rs": "6c29261f8c476f4142e5035aec2b57c2a4058b18d433a2720f478c235771033f",
+    "client/vendor/hdfs-native/tests/test_gss_leak.rs": "7e43981cca9fdcd32444d50e05751e4038c19702693d2fa13e2c3c4b034fc1f2",
+    "client/vendor/hdfs-native/tests/test_integration.rs": "13531cfe5138744b3878b2767dd8df2123a656da47ddc261bc3cc41599643b11",
+    "client/vendor/hdfs-native/tests/test_kms.rs": "ff7a88f597194ecff94207d66fda069d265438894cad0de1285716c07c926c30",
+    "client/vendor/hdfs-native/tests/test_read.rs": "f3bc9df91819bb6183d6d0ad4d289a9fd7c92f05c817a931f1057092c278fb59",
+    "client/vendor/hdfs-native/tests/test_read_resiliency.rs": "5039de38e2cdc21c13826ae89468041326deb87f974f1ff0f62d51dde7c113be",
+    "client/vendor/hdfs-native/tests/test_trash.rs": "788ad6b06266f79606e9f6d57422add242d52211df67c2041f0e2b7e9b8b9423",
+    "client/vendor/hdfs-native/tests/test_viewfs.rs": "5b6d87ab5691561e9e08ed6e8ac9b67ed2516f31a7fcc7f709ebef69d8458c5a",
+    "client/vendor/hdfs-native/tests/test_write.rs": "85666b3875500bfe23f5d386dbd9560d84079e86863fd7475d9c46224b28128b",
+    "client/vendor/hdfs-native/tests/test_write_resiliency.rs": "950f91b123d9b3fa7bd8147a671487584112e007bedd09a0236fe29a316c0686"
+  },
+  "cases": [
+    {
+      "name": "reader-positive",
+      "identity": "reader",
+      "operation": "ranges",
+      "confined": true,
+      "startedUnix": 1793028599.981809,
+      "finishedUnix": 1793028600.36795,
+      "exitCode": 0,
+      "stderrBytes": 0,
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "events": [
+        {
+          "actualFourLaneWorkerProtocolProven": false,
+          "applicationAcceptance": false,
+          "confined": true,
+          "environmentCount": 0,
+          "event": "workerCredentialImported",
+          "expiresAt": 1793028900,
+          "explicitSealedProfile": true,
+          "serviceOnlyInventory": true,
+          "ticketSessionEnctypes": [
+            20,
+            20
+          ]
+        },
+        {
+          "event": "operationSucceeded",
+          "result": {
+            "actualWireSourceBytesAccounted": false,
+            "fullFileStagingFallback": false,
+            "operation": "nativeProtectedRanges",
+            "oracleEqual": true,
+            "rangeCount": 4,
+            "returnedBytes": 108
+          }
+        },
+        {
+          "applicationAcceptance": false,
+          "authenticatedEncryptedUnwrapRecords": 43,
+          "contexts": [
+            {
+              "acceptor": "nn/localhost@PRISENA.GSS.PROOF",
+              "actualGssEnctype": 20,
+              "flags": 318,
+              "initiator": "reader@PRISENA.GSS.PROOF",
+              "leg": "NameNode"
+            },
+            {
+              "acceptor": "dn/localhost@PRISENA.GSS.PROOF",
+              "actualGssEnctype": 20,
+              "flags": 318,
+              "initiator": "reader@PRISENA.GSS.PROOF",
+              "leg": "DataNode"
+            },
+            {
+              "acceptor": "dn/localhost@PRISENA.GSS.PROOF",
+              "actualGssEnctype": 20,
+              "flags": 318,
+              "initiator": "reader@PRISENA.GSS.PROOF",
+              "leg": "DataNode"
+            },
+            {
+              "acceptor": "dn/localhost@PRISENA.GSS.PROOF",
+              "actualGssEnctype": 20,
+              "flags": 318,
+              "initiator": "reader@PRISENA.GSS.PROOF",
+              "leg": "DataNode"
+            },
+            {
+              "acceptor": "dn/localhost@PRISENA.GSS.PROOF",
+              "actualGssEnctype": 20,
+              "flags": 318,
+              "initiator": "reader@PRISENA.GSS.PROOF",
+              "leg": "DataNode"
+            },
+            {
+              "acceptor": "dn/localhost@PRISENA.GSS.PROOF",
+              "actualGssEnctype": 20,
+              "flags": 318,
+              "initiator": "reader@PRISENA.GSS.PROOF",
+              "leg": "DataNode"
+            },
+            {
+              "acceptor": "dn/localhost@PRISENA.GSS.PROOF",
+              "actualGssEnctype": 20,
+              "flags": 318,
+              "initiator": "reader@PRISENA.GSS.PROOF",
+              "leg": "DataNode"
+            }
+          ],
+          "encryptedWrapRecords": 27,
+          "event": "actualProtectionEvidence",
+          "jobAccountZeroProven": false,
+          "protectedRecordFailureMajor": 0,
+          "runtimeAliveTasks": 1,
+          "sourceQuiescenceProven": false
+        },
+        {
+          "credentialBytesLogged": false,
+          "event": "hostChildTerminal",
+          "exitCode": 0,
+          "success": true
+        }
+      ]
+    },
+    {
+      "name": "permission-denied",
+      "identity": "denied",
+      "operation": "ranges",
+      "confined": true,
+      "startedUnix": 1793028600.36879,
+      "finishedUnix": 1793028600.4424179,
+      "exitCode": 2,
+      "stderrBytes": 0,
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "events": [
+        {
+          "actualFourLaneWorkerProtocolProven": false,
+          "applicationAcceptance": false,
+          "confined": true,
+          "environmentCount": 0,
+          "event": "workerCredentialImported",
+          "expiresAt": 1793028900,
+          "explicitSealedProfile": true,
+          "serviceOnlyInventory": true,
+          "ticketSessionEnctypes": [
+            20,
+            20
+          ]
+        },
+        {
+          "event": "operationRejected",
+          "rawErrorOmitted": true,
+          "originalEventSha256": "84f2747086b96ae4b7ac3697eb0144b33c22b4c0fcf4fc4047e9bab53a9de119"
+        },
+        {
+          "applicationAcceptance": false,
+          "authenticatedEncryptedUnwrapRecords": 1,
+          "contexts": [
+            {
+              "acceptor": "nn/localhost@PRISENA.GSS.PROOF",
+              "actualGssEnctype": 20,
+              "flags": 318,
+              "initiator": "denied@PRISENA.GSS.PROOF",
+              "leg": "NameNode"
+            }
+          ],
+          "encryptedWrapRecords": 2,
+          "event": "actualProtectionEvidence",
+          "jobAccountZeroProven": false,
+          "protectedRecordFailureMajor": 0,
+          "runtimeAliveTasks": 1,
+          "sourceQuiescenceProven": false
+        },
+        {
+          "credentialBytesLogged": false,
+          "event": "hostChildTerminal",
+          "exitCode": 2,
+          "success": false
+        }
+      ]
+    },
+    {
+      "name": "tamper-nn",
+      "identity": "reader",
+      "operation": "tamper-nn",
+      "confined": true,
+      "startedUnix": 1793028600.443213,
+      "finishedUnix": 1793028600.5704,
+      "exitCode": 0,
+      "stderrBytes": 0,
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "events": [
+        {
+          "actualFourLaneWorkerProtocolProven": false,
+          "applicationAcceptance": false,
+          "confined": true,
+          "environmentCount": 0,
+          "event": "workerCredentialImported",
+          "expiresAt": 1793028900,
+          "explicitSealedProfile": true,
+          "serviceOnlyInventory": true,
+          "ticketSessionEnctypes": [
+            20,
+            20
+          ]
+        },
+        {
+          "event": "operationSucceeded",
+          "result": {
+            "actualWireSourceBytesAccounted": false,
+            "fullFileStagingFallback": false,
+            "operation": "nativeProtectedRanges",
+            "oracleEqual": true,
+            "rangeCount": 4,
+            "returnedBytes": 108
+          }
+        },
+        {
+          "applicationAcceptance": false,
+          "authenticatedEncryptedUnwrapRecords": 43,
+          "contexts": [
+            {
+              "acceptor": "nn/localhost@PRISENA.GSS.PROOF",
+              "actualGssEnctype": 20,
+              "flags": 318,
+              "initiator": "reader@PRISENA.GSS.PROOF",
+              "leg": "NameNode"
+            },
+            {
+              "acceptor": "nn/localhost@PRISENA.GSS.PROOF",
+              "actualGssEnctype": 20,
+              "flags": 318,
+              "initiator": "reader@PRISENA.GSS.PROOF",
+              "leg": "NameNode"
+            },
+            {
+              "acceptor": "dn/localhost@PRISENA.GSS.PROOF",
+              "actualGssEnctype": 20,
+              "flags": 318,
+              "initiator": "reader@PRISENA.GSS.PROOF",
+              "leg": "DataNode"
+            },
+            {
+              "acceptor": "dn/localhost@PRISENA.GSS.PROOF",
+              "actualGssEnctype": 20,
+              "flags": 318,
+              "initiator": "reader@PRISENA.GSS.PROOF",
+              "leg": "DataNode"
+            },
+            {
+              "acceptor": "dn/localhost@PRISENA.GSS.PROOF",
+              "actualGssEnctype": 20,
+              "flags": 318,
+              "initiator": "reader@PRISENA.GSS.PROOF",
+              "leg": "DataNode"
+            },
+            {
+              "acceptor": "dn/localhost@PRISENA.GSS.PROOF",
+              "actualGssEnctype": 20,
+              "flags": 318,
+              "initiator": "reader@PRISENA.GSS.PROOF",
+              "leg": "DataNode"
+            },
+            {
+              "acceptor": "dn/localhost@PRISENA.GSS.PROOF",
+              "actualGssEnctype": 20,
+              "flags": 318,
+              "initiator": "reader@PRISENA.GSS.PROOF",
+              "leg": "DataNode"
+            },
+            {
+              "acceptor": "dn/localhost@PRISENA.GSS.PROOF",
+              "actualGssEnctype": 20,
+              "flags": 318,
+              "initiator": "reader@PRISENA.GSS.PROOF",
+              "leg": "DataNode"
+            }
+          ],
+          "encryptedWrapRecords": 29,
+          "event": "actualProtectionEvidence",
+          "jobAccountZeroProven": false,
+          "protectedRecordFailureMajor": 393216,
+          "runtimeAliveTasks": 1,
+          "sourceQuiescenceProven": false
+        },
+        {
+          "credentialBytesLogged": false,
+          "event": "hostChildTerminal",
+          "exitCode": 0,
+          "success": true
+        }
+      ]
+    },
+    {
+      "name": "tamper-dn",
+      "identity": "reader",
+      "operation": "tamper-dn",
+      "confined": true,
+      "startedUnix": 1793028600.571413,
+      "finishedUnix": 1793028600.649683,
+      "exitCode": 2,
+      "stderrBytes": 0,
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "events": [
+        {
+          "actualFourLaneWorkerProtocolProven": false,
+          "applicationAcceptance": false,
+          "confined": true,
+          "environmentCount": 0,
+          "event": "workerCredentialImported",
+          "expiresAt": 1793028900,
+          "explicitSealedProfile": true,
+          "serviceOnlyInventory": true,
+          "ticketSessionEnctypes": [
+            20,
+            20
+          ]
+        },
+        {
+          "event": "operationRejected",
+          "rawErrorOmitted": true,
+          "originalEventSha256": "70c294a4776e03355fdae77d21f89107c361982b56944d5573e60063ed902c1b"
+        },
+        {
+          "applicationAcceptance": false,
+          "authenticatedEncryptedUnwrapRecords": 2,
+          "contexts": [
+            {
+              "acceptor": "nn/localhost@PRISENA.GSS.PROOF",
+              "actualGssEnctype": 20,
+              "flags": 318,
+              "initiator": "reader@PRISENA.GSS.PROOF",
+              "leg": "NameNode"
+            },
+            {
+              "acceptor": "dn/localhost@PRISENA.GSS.PROOF",
+              "actualGssEnctype": 20,
+              "flags": 318,
+              "initiator": "reader@PRISENA.GSS.PROOF",
+              "leg": "DataNode"
+            }
+          ],
+          "encryptedWrapRecords": 6,
+          "event": "actualProtectionEvidence",
+          "jobAccountZeroProven": false,
+          "protectedRecordFailureMajor": 393216,
+          "runtimeAliveTasks": 1,
+          "sourceQuiescenceProven": false
+        },
+        {
+          "credentialBytesLogged": false,
+          "event": "hostChildTerminal",
+          "exitCode": 2,
+          "success": false
+        }
+      ]
+    },
+    {
+      "name": "replay-nn",
+      "identity": "reader",
+      "operation": "replay-nn",
+      "confined": true,
+      "startedUnix": 1793028600.650562,
+      "finishedUnix": 1793028600.7807438,
+      "exitCode": 0,
+      "stderrBytes": 0,
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "events": [
+        {
+          "actualFourLaneWorkerProtocolProven": false,
+          "applicationAcceptance": false,
+          "confined": true,
+          "environmentCount": 0,
+          "event": "workerCredentialImported",
+          "expiresAt": 1793028900,
+          "explicitSealedProfile": true,
+          "serviceOnlyInventory": true,
+          "ticketSessionEnctypes": [
+            20,
+            20
+          ]
+        },
+        {
+          "event": "operationSucceeded",
+          "result": {
+            "actualWireSourceBytesAccounted": false,
+            "fullFileStagingFallback": false,
+            "operation": "nativeProtectedRanges",
+            "oracleEqual": true,
+            "rangeCount": 4,
+            "returnedBytes": 108
+          }
+        },
+        {
+          "applicationAcceptance": false,
+          "authenticatedEncryptedUnwrapRecords": 43,
+          "contexts": [
+            {
+              "acceptor": "nn/localhost@PRISENA.GSS.PROOF",
+              "actualGssEnctype": 20,
+              "flags": 318,
+              "initiator": "reader@PRISENA.GSS.PROOF",
+              "leg": "NameNode"
+            },
+            {
+              "acceptor": "nn/localhost@PRISENA.GSS.PROOF",
+              "actualGssEnctype": 20,
+              "flags": 318,
+              "initiator": "reader@PRISENA.GSS.PROOF",
+              "leg": "NameNode"
+            },
+            {
+              "acceptor": "dn/localhost@PRISENA.GSS.PROOF",
+              "actualGssEnctype": 20,
+              "flags": 318,
+              "initiator": "reader@PRISENA.GSS.PROOF",
+              "leg": "DataNode"
+            },
+            {
+              "acceptor": "dn/localhost@PRISENA.GSS.PROOF",
+              "actualGssEnctype": 20,
+              "flags": 318,
+              "initiator": "reader@PRISENA.GSS.PROOF",
+              "leg": "DataNode"
+            },
+            {
+              "acceptor": "dn/localhost@PRISENA.GSS.PROOF",
+              "actualGssEnctype": 20,
+              "flags": 318,
+              "initiator": "reader@PRISENA.GSS.PROOF",
+              "leg": "DataNode"
+            },
+            {
+              "acceptor": "dn/localhost@PRISENA.GSS.PROOF",
+              "actualGssEnctype": 20,
+              "flags": 318,
+              "initiator": "reader@PRISENA.GSS.PROOF",
+              "leg": "DataNode"
+            },
+            {
+              "acceptor": "dn/localhost@PRISENA.GSS.PROOF",
+              "actualGssEnctype": 20,
+              "flags": 318,
+              "initiator": "reader@PRISENA.GSS.PROOF",
+              "leg": "DataNode"
+            },
+            {
+              "acceptor": "dn/localhost@PRISENA.GSS.PROOF",
+              "actualGssEnctype": 20,
+              "flags": 318,
+              "initiator": "reader@PRISENA.GSS.PROOF",
+              "leg": "DataNode"
+            }
+          ],
+          "encryptedWrapRecords": 29,
+          "event": "actualProtectionEvidence",
+          "jobAccountZeroProven": false,
+          "protectedRecordFailureMajor": 2,
+          "runtimeAliveTasks": 1,
+          "sourceQuiescenceProven": false
+        },
+        {
+          "credentialBytesLogged": false,
+          "event": "hostChildTerminal",
+          "exitCode": 0,
+          "success": true
+        }
+      ]
+    },
+    {
+      "name": "replay-dn",
+      "identity": "reader",
+      "operation": "replay-dn",
+      "confined": true,
+      "startedUnix": 1793028600.781655,
+      "finishedUnix": 1793028600.854856,
+      "exitCode": 2,
+      "stderrBytes": 0,
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "events": [
+        {
+          "actualFourLaneWorkerProtocolProven": false,
+          "applicationAcceptance": false,
+          "confined": true,
+          "environmentCount": 0,
+          "event": "workerCredentialImported",
+          "expiresAt": 1793028900,
+          "explicitSealedProfile": true,
+          "serviceOnlyInventory": true,
+          "ticketSessionEnctypes": [
+            20,
+            20
+          ]
+        },
+        {
+          "event": "operationRejected",
+          "rawErrorOmitted": true,
+          "originalEventSha256": "70c294a4776e03355fdae77d21f89107c361982b56944d5573e60063ed902c1b"
+        },
+        {
+          "applicationAcceptance": false,
+          "authenticatedEncryptedUnwrapRecords": 2,
+          "contexts": [
+            {
+              "acceptor": "nn/localhost@PRISENA.GSS.PROOF",
+              "actualGssEnctype": 20,
+              "flags": 318,
+              "initiator": "reader@PRISENA.GSS.PROOF",
+              "leg": "NameNode"
+            },
+            {
+              "acceptor": "dn/localhost@PRISENA.GSS.PROOF",
+              "actualGssEnctype": 20,
+              "flags": 318,
+              "initiator": "reader@PRISENA.GSS.PROOF",
+              "leg": "DataNode"
+            }
+          ],
+          "encryptedWrapRecords": 6,
+          "event": "actualProtectionEvidence",
+          "jobAccountZeroProven": false,
+          "protectedRecordFailureMajor": 2,
+          "runtimeAliveTasks": 1,
+          "sourceQuiescenceProven": false
+        },
+        {
+          "credentialBytesLogged": false,
+          "event": "hostChildTerminal",
+          "exitCode": 2,
+          "success": false
+        }
+      ]
+    },
+    {
+      "name": "invalid-block-token",
+      "identity": "reader",
+      "operation": "invalid-token",
+      "confined": true,
+      "startedUnix": 1793028600.855765,
+      "finishedUnix": 1793028600.9299688,
+      "exitCode": 2,
+      "stderrBytes": 0,
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "events": [
+        {
+          "actualFourLaneWorkerProtocolProven": false,
+          "applicationAcceptance": false,
+          "confined": true,
+          "environmentCount": 0,
+          "event": "workerCredentialImported",
+          "expiresAt": 1793028900,
+          "explicitSealedProfile": true,
+          "serviceOnlyInventory": true,
+          "ticketSessionEnctypes": [
+            20,
+            20
+          ]
+        },
+        {
+          "event": "operationRejected",
+          "rawErrorOmitted": true,
+          "originalEventSha256": "70c294a4776e03355fdae77d21f89107c361982b56944d5573e60063ed902c1b"
+        },
+        {
+          "applicationAcceptance": false,
+          "authenticatedEncryptedUnwrapRecords": 3,
+          "contexts": [
+            {
+              "acceptor": "nn/localhost@PRISENA.GSS.PROOF",
+              "actualGssEnctype": 20,
+              "flags": 318,
+              "initiator": "reader@PRISENA.GSS.PROOF",
+              "leg": "NameNode"
+            },
+            {
+              "acceptor": "dn/localhost@PRISENA.GSS.PROOF",
+              "actualGssEnctype": 20,
+              "flags": 318,
+              "initiator": "reader@PRISENA.GSS.PROOF",
+              "leg": "DataNode"
+            }
+          ],
+          "encryptedWrapRecords": 6,
+          "event": "actualProtectionEvidence",
+          "jobAccountZeroProven": false,
+          "protectedRecordFailureMajor": 0,
+          "runtimeAliveTasks": 2,
+          "sourceQuiescenceProven": false
+        },
+        {
+          "credentialBytesLogged": false,
+          "event": "hostChildTerminal",
+          "exitCode": 2,
+          "success": false
+        }
+      ]
+    },
+    {
+      "name": "expired-service-ticket",
+      "identity": "shortreader",
+      "operation": "expired",
+      "confined": true,
+      "startedUnix": 1793028600.93095,
+      "finishedUnix": 1793028651.019126,
+      "exitCode": 2,
+      "stderrBytes": 0,
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "events": [
+        {
+          "code": 6,
+          "confined": true,
+          "detail": 1793028645,
+          "event": "workerCredentialImportRejected",
+          "stage": 4
+        },
+        {
+          "credentialBytesLogged": false,
+          "event": "hostChildTerminal",
+          "exitCode": 2,
+          "success": false
+        }
+      ]
+    }
+  ],
+  "resolvedBy": "final per-proof-owner terminal refusal, see runtime/evidence/native-matrix.json",
+  "applicationAcceptance": false
+}

@@ -361,8 +361,7 @@ fn derived_facts_and_warnings_are_not_labelled_as_unchanged_source_bytes() {
     }
 }
 
-#[path = "test_alloc.rs"]
-mod test_alloc;
+use crate::test_alloc;
 
 #[test]
 fn prior_error_quote_covers_actual_native_and_cached_first_failure_requests() {

@@ -1,0 +1,319 @@
+use super::*;
+use crate::test_alloc;
+use crate::timeline_capture::{Entry, MAX_ENTRIES};
+use prisena_format_worker_runtime::LocalSourceWitness;
+use prisena_hudi::timeline::TimelineProfile;
+use prisena_model::document::{MAX_DOCUMENT_PAGES, MAX_OUTLINE_NODES, OpenDocumentResultV1};
+use prisena_plugin_sdk::document_support::encode_open_document;
+use std::convert::Infallible;
+
+fn timeline(count: usize) -> ActiveTimeline {
+    let witness = LocalSourceWitness {
+        device: 1,
+        inode: 2,
+        length: 0,
+        modified_seconds: 3,
+        modified_nanoseconds: 4,
+        changed_seconds: 5,
+        changed_nanoseconds: 6,
+    };
+    ActiveTimeline {
+        scope: Scope::Captured,
+        profile: Some(TimelineProfile::Table6Layout1),
+        directory: ".hoodie",
+        namespace_witness: Some(witness),
+        entries: (0..count)
+            .map(|ordinal| Entry {
+                ordinal,
+                name: format!("misc-\u{1}-{ordinal}-{}", "x".repeat(230)),
+                kind: LocalSourceEntryKind::File,
+                witness,
+                canonical: false,
+                completed: false,
+                payload: None,
+            })
+            .collect(),
+        payload_bytes: 0,
+        payloads: 0,
+        digest: [0; 32],
+    }
+}
+
+fn overview() -> DocumentOverviewV1 {
+    DocumentOverviewV1 {
+        session_id: "session-timeline-unit".into(),
+        source_name: "fixture".into(),
+        source_path: "/fixture".into(),
+        source_revision: "hudi-metadata-sha256:unit".into(),
+        file_size: None,
+        modified_at: None,
+        warnings: vec![crate::ACTIVE_WARNING.into()],
+        query_columns: Vec::new(),
+        query_tables: Vec::new(),
+    }
+}
+
+fn properties() -> PropertiesInspection {
+    prisena_hudi::inspect_properties(b"", &Default::default(), || Ok::<_, Infallible>(())).unwrap()
+}
+
+fn project(
+    timeline: &ActiveTimeline,
+    check: impl FnMut() -> Result<(), AdapterFailure>,
+) -> Result<InspectionDocumentV1, AdapterFailure> {
+    let mut document = super::super::open(&properties(), b"", &overview());
+    append(
+        &mut document,
+        timeline,
+        |_| panic!("unit listing has no captured members"),
+        check,
+    )?;
+    Ok(document)
+}
+
+#[test]
+fn active_catalog_preserves_all_original_control_names_in_hex_and_validates_every_window() {
+    for count in [0, 1, 16, 17, MAX_ENTRIES] {
+        let timeline = timeline(count);
+        let document = project(&timeline, || Ok(())).unwrap();
+        let result = OpenDocumentResultV1::new(overview(), document);
+        result.validate().unwrap();
+        assert!(result.document.pages.len() <= MAX_DOCUMENT_PAGES);
+        assert!(result.document.outline.len() <= MAX_OUTLINE_NODES);
+        let all_hex: Vec<_> = result
+            .document
+            .pages
+            .iter()
+            .flat_map(|page| &page.blocks)
+            .filter_map(|block| match block {
+                Block::Code {
+                    title: Some(title),
+                    text,
+                    ..
+                } if title.starts_with("Original basename UTF-8 bytes") => Some(text),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(all_hex.len(), count);
+        for (original, hex) in timeline.entries.iter().zip(all_hex) {
+            assert_eq!(*hex, hex_of(original.name.as_bytes()));
+        }
+        for page in &result.document.pages {
+            assert!(page.load.is_none() && page.detail.is_none());
+            for block in &page.blocks {
+                assert!(!matches!(block, Block::Rows { .. } | Block::Custom { .. }));
+            }
+        }
+    }
+}
+
+#[test]
+fn active_document_and_encoder_requested_storage_fit_named_prior_components() {
+    for count in [0, 1, 16, 17, MAX_ENTRIES] {
+        let timeline = timeline(count);
+        let base = open_working_quote(8, 24, 0, 0, 0).unwrap();
+        let quote =
+            base + working_quote(count, 0).unwrap() + timeline_capture::working_quote().unwrap();
+        let (bytes, peak, _) = test_alloc::measure(|| {
+            let document = project(&timeline, || Ok(())).unwrap();
+            crate::result_payload(
+                encode_open_document(overview(), document).unwrap(),
+                2 * crate::MIB,
+            )
+            .unwrap()
+        });
+        assert!(peak as u64 <= quote, "requested {peak} > {quote}");
+        assert_eq!(bytes.len(), bytes.capacity());
+    }
+    assert!(working_quote(usize::MAX, 0).is_err());
+    assert!(working_quote(1, usize::MAX).is_err());
+}
+
+#[test]
+fn original_raw_payloads_keep_exact_bounded_windows_including_empty_and_multibyte_sources() {
+    let timeline = timeline(1);
+    for length in [
+        0,
+        1,
+        RAW_WINDOW,
+        RAW_WINDOW + 1,
+        timeline_capture::MAX_PAYLOAD_BYTES,
+    ] {
+        let source = (0..length).map(|n| (n % 256) as u8).collect::<Vec<_>>();
+        let quote = working_quote(1, length).unwrap()
+            + open_working_quote(8, 24, 0, 0, 0).unwrap()
+            + timeline_capture::working_quote().unwrap();
+        let (encoded, peak, _) = test_alloc::measure(|| {
+            let mut document = project(&timeline, || Ok(())).unwrap();
+            for offset in (0..source.len().max(1)).step_by(RAW_WINDOW) {
+                let page = payload_page(&timeline, &timeline.entries[0], &source, offset);
+                document.outline.push(OutlineNode {
+                    id: page.id.clone(),
+                    label: page.title.clone(),
+                    page_id: Some(page.id.clone()),
+                    ..Default::default()
+                });
+                document.pages.push(page);
+            }
+            crate::result_payload(
+                encode_open_document(overview(), document).unwrap(),
+                2 * crate::MIB,
+            )
+            .unwrap()
+        });
+        assert!(peak as u64 <= quote, "requested {peak} > {quote}");
+        let decoded: OpenDocumentResultV1 = serde_json::from_slice(&encoded).unwrap();
+        decoded.validate().unwrap();
+        let mut offset = 0;
+        for page in decoded
+            .document
+            .pages
+            .iter()
+            .filter(|page| page.id.starts_with("timeline-raw-"))
+        {
+            for block in &page.blocks {
+                if let Block::Bytes { views, .. } = block {
+                    assert_eq!(views.len(), 1);
+                    let view = &views[0];
+                    assert_eq!(view.file_offset, Some(offset as u64));
+                    let end = (offset + RAW_WINDOW).min(length);
+                    assert_eq!(
+                        view.first_window.as_deref(),
+                        Some(hex_of(&source[offset..end]).as_str())
+                    );
+                    assert_eq!(view.length, (end - offset) as u64);
+                    assert!(view.read.is_none());
+                    offset = end;
+                }
+            }
+        }
+        assert_eq!(offset, length);
+    }
+}
+
+#[test]
+fn interrupted_catalog_prefixes_preserve_original_errors_under_the_same_quote() {
+    let timeline = timeline(17);
+    let mut calls = 0;
+    project(&timeline, || {
+        calls += 1;
+        Ok(())
+    })
+    .unwrap();
+    let quote = working_quote(17, 0).unwrap()
+        + open_working_quote(8, 24, 0, 0, 0).unwrap()
+        + timeline_capture::working_quote().unwrap();
+    for stop in 1..=calls {
+        let mut current = 0;
+        let (result, peak, _) = test_alloc::measure(|| {
+            project(&timeline, || {
+                current += 1;
+                if current == stop {
+                    Err(AdapterFailure::new("originalCanceled", "timeline-unit"))
+                } else {
+                    Ok(())
+                }
+            })
+        });
+        assert_eq!(result.unwrap_err().code, "originalCanceled");
+        assert!(peak as u64 <= quote);
+    }
+}
+
+#[test]
+fn combined_maximum_properties_names_and_payload_population_fits_document_and_result_bounds() {
+    let timeline = timeline(MAX_ENTRIES);
+    let mut original = Vec::new();
+    for ordinal in 0..prisena_hudi::MAX_OCCURRENCES {
+        original.extend_from_slice(format!("key{ordinal}={}\n", "v".repeat(220)).as_bytes());
+    }
+    original.push(b'#');
+    original.resize(prisena_hudi::MAX_INPUT_BYTES, b'x');
+    let properties =
+        prisena_hudi::inspect_properties(
+            &original,
+            &Default::default(),
+            || Ok::<_, Infallible>(()),
+        )
+        .unwrap();
+    let stats = properties.stats();
+    let payload = vec![0x1f; timeline_capture::MAX_PAYLOAD_BYTES];
+    let raw_total = timeline_capture::MAX_PAYLOAD_TOTAL;
+    let quote = working_quote(MAX_ENTRIES, raw_total).unwrap()
+        + open_working_quote(
+            8,
+            24,
+            original.len(),
+            stats.occurrences,
+            stats.decoded_bytes,
+        )
+        .unwrap()
+        + timeline_capture::working_quote().unwrap();
+    let (encoded, peak, _) = test_alloc::measure(|| {
+        let mut document = super::super::open(&properties, &original, &overview());
+        append(
+            &mut document,
+            &timeline,
+            |_| panic!("unit listing has no member IDs"),
+            || Ok(()),
+        )
+        .unwrap();
+        for (ordinal, entry) in timeline.entries.iter().enumerate() {
+            let source = if ordinal < raw_total / payload.len() {
+                payload.as_slice()
+            } else {
+                &[]
+            };
+            for offset in (0..source.len().max(1)).step_by(RAW_WINDOW) {
+                let page = payload_page(&timeline, entry, source, offset);
+                document.outline.push(OutlineNode {
+                    id: page.id.clone(),
+                    label: page.title.clone(),
+                    page_id: Some(page.id.clone()),
+                    ..Default::default()
+                });
+                document.pages.push(page);
+            }
+        }
+        assert!(document.pages.len() <= MAX_DOCUMENT_PAGES);
+        assert!(document.outline.len() <= MAX_OUTLINE_NODES);
+        crate::result_payload(
+            encode_open_document(overview(), document).unwrap(),
+            2 * crate::MIB,
+        )
+        .unwrap()
+    });
+    assert!(peak as u64 <= quote, "requested {peak} > {quote}");
+    assert_eq!(encoded.capacity(), encoded.len());
+    let decoded: OpenDocumentResultV1 = serde_json::from_slice(&encoded).unwrap();
+    decoded.validate().unwrap();
+}
+
+#[test]
+fn unknown_member_lengths_outside_exact_json_numeric_range_stay_exact_labelled_evidence() {
+    use prisena_model::document::MAX_EXACT_INTEGER;
+    for length in [0, MAX_EXACT_INTEGER, MAX_EXACT_INTEGER + 1, u64::MAX] {
+        let mut timeline = timeline(1);
+        timeline.entries[0].witness.length = length;
+        let document = project(&timeline, || Ok(())).unwrap();
+        OpenDocumentResultV1::new(overview(), document.clone())
+            .validate()
+            .unwrap();
+        let row = document
+            .pages
+            .iter()
+            .flat_map(|page| &page.blocks)
+            .find_map(|block| match block {
+                Block::Table { rows, .. } if !rows.is_empty() => Some(&rows[0]),
+                _ => None,
+            })
+            .unwrap();
+        if length <= MAX_EXACT_INTEGER {
+            assert_eq!(row[6], Value::bytes(length));
+        } else {
+            assert!(
+                matches!(&row[6], Value::Absent { reason } if reason.contains(&length.to_string()) && reason.contains("exact numeric display"))
+            );
+        }
+    }
+}

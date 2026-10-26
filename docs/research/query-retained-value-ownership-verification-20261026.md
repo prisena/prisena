@@ -115,6 +115,26 @@ Host-graph checks above validate that inherited composition; they are not fresh
 native lease acceptance. This retained-value API adds no declaration or wire
 field and grants no additional source scope.
 
+## Accepted metadata main integration
+
+The next forward merge incorporates accepted main
+`4ba666f055c4be41321dc9b07d97349639033490` and its raw Hudi metadata
+implementation/acceptance from [#764](https://github.com/prisena/prisena/pull/764).
+All Query/SDK/Worker value-owner implementation and test bytes remain exact to
+`ce0f604558cf2206e12ac4ff76152461f207880c`; the Hudi capture/Document/Host and
+recorded-presentation additions are inherited from that accepted main. All 173
+published decision files and canonical navigation remain unchanged. This merge
+adds no Query production Some profile or row authority.
+
+Before this integration, full locked workspace tests at `ce0f6045` passed
+1,865 tests with 28 ignored, and strict workspace/all-target Clippy passed.
+Its Worker matrix completed 438 tests with 8 ignored and no test failure before
+a pre-launch disk-floor stop (exit 95), followed by a coordinated heavy-build
+hold. The complete matrix is **PENDING**, and those earlier results remain bound
+to `ce0f6045`. Resumed validation must cover the new combined source; this merge
+does not relabel the earlier component, workspace or metadata native results as
+acceptance of the combined Query API/artifact cohort.
+
 ## Pending application and row acceptance
 
 The separate #766 native observations, including three-way count parity, bind

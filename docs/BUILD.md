@@ -34,6 +34,10 @@ prerequisites and the empty-environment/confined Worker contract remain unchange
 The [HDFS publication ledger](research/hdfs-foundation-publication-20261026.md)
 links the accepted records, historical research and completed negative-protection
 evidence. No modern token-only native path is qualified by those experiments.
+The standalone [service-ticket GSSAPI proof](../spikes/hdfs-service-ticket-gss-proof/README.md)
+subsequently exercised a controlled client/MIT/DataNode cohort outside the
+workspace. Its source replay and historical native evidence have separate
+identities; neither changes application prerequisites or library packaging.
 
 ### Delta dependency/SDK selection — scoped verification recorded
 
@@ -385,7 +389,7 @@ read; the script also accepts `--config`. Both parse it with the one
 | `orc-development.json` | `parquet` and the read-only `orc` plugin, Query, Parquet Generate and `testControls` |
 | `avro-development.json` | `parquet` and the read-only `avro` OCF plugin, Query, Parquet Generate and `testControls` |
 | `delta-development.json` | `parquet` and the metadata-only local `delta` table plugin; Query, Generate and `testControls` remain available for Parquet |
-| `hudi-development.json` | `parquet` and the properties-only `hudi` Open; scoped native qualification is recorded at `c64fb874` in the [Hudi plan](HUDI_PLUGIN_PLAN.md). Query, Generate and `testControls` remain available for Parquet only |
+| `hudi-development.json` | `parquet` and bounded active-metadata `hudi` Open; scoped local native qualification at `4fc02769` in the [record](research/hudi-active-metadata-native-verification-20261027.md); the earlier properties-only record remains scoped to `c64fb874`. Query, Generate and `testControls` remain available for Parquet only |
 | `iceberg-development.json` | `parquet` and the selected-JSON-only local `iceberg` table plugin; Query, Generate and `testControls` remain available for Parquet; automated984db983 and confined/functional native305cd0f5 checks pass; native Iceberg400×270 checks pass separately at305cd0f5; fresh37454827/main638 paired and scoped native smoke pass |
 | `format-development.json` | `parquet`, `orc` and `avro`, Query, Parquet Generate and `testControls`; combined local acceptance |
 | `paimon-development.json` | `parquet` and the intermediate metadata-only `paimon` plugin; Query, Generate and `testControls` apply to Parquet. Paimon native acceptance is tracked separately in the [plan](PAIMON_PLUGIN_PLAN.md) |

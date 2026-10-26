@@ -118,7 +118,51 @@ then quit. The [table ledger](TABLE_FORMAT_PLUGIN_PLAN.md) records exact
 tested sources/hashes and completed observations; this checklist performs no
 acceptance and does not complete the later row/Iceberg stages.
 
-## Hudi properties-only native workflow
+## Hudi active-metadata native workflow
+
+Use `build-configs/hudi-development.json` with a fresh matched app/Worker pair.
+The source adds bounded active metadata to the earlier properties-only Open;
+the record at `c64fb874` below qualifies only that older source. Copy exact H1
+v6/v8/v9 fixtures into disposable directories and retain their source/archive
+bindings. For 6/1 the fixed namespace is `.hoodie`; for 8/2 and 9/2 it is
+`.hoodie/timeline` with absent/default `hoodie.timeline.path`. Unsupported
+profile/path declarations must remain labelled properties-only, never direct I/O.
+
+Overview must say **Active metadata only**, and Snapshot, logical row counts,
+Preview, Query and Generate must remain absent for Hudi. Browse every 16-entry
+active catalog window. Compare native listing order, exact names/UTF-8 hex,
+kind/observed length, requested/completion/action/state filename declarations and
+canonical payload links with captured source. Legacy completion interpretation
+stays absent. A requested marker beside a completed filename remains a separate
+declaration, without implying an unresolved or admitted snapshot.
+
+Browse raw instant windows (at most 8 KiB each), including zero-byte members
+and a member spanning windows, and compare exact original hex/Bytes offsets.
+Pending/completed payload semantics are not interpreted. Unknown noncanonical
+payloads must remain unread; archived history and data files are outside this
+source's capture. Check an absent layout-2 namespace and distinguish wrong-kind,
+symlink/special member, malformed name, per-file/aggregate and entry-limit
+refusals. Failed or canceled Opens publish no Session, and the same Worker must
+recover after source restoration. Old inline evidence stays unchanged after
+source mutation/removal; Open Latest captures fresh evidence and Revision.
+
+Perform actual post-confinement process tests, then paired macOS picker cancel,
+Open/browse/Bytes, error/recovery and source-change checks. Repeat system/light/
+dark and the 400×270 minimum window with keyboard access. Close every File/Run,
+prove source FDs retire on the same live Workers, then normal Quit. Recheck
+Parquet Preview/COUNT/Plan/Profile/Generate in the same selection. Record exact
+commit, artifact/build identities and observations in a new source-bound record;
+this workflow itself is not acceptance and does not complete H2–H6.
+
+The [2026-10-27 active-metadata record](research/hudi-active-metadata-native-verification-20261027.md)
+binds completed scoped qualification to clean source `4fc02769` and its matched
+debug App/Worker: full automated/34-selection checks, actual confined gate,
+v6/v8/v9/raw/Bytes, native themes/minimum window, source-change/refusal/recovery,
+Parquet regression, same-live-process source-FD retirement and normal Quit/reap
+with scratch removal. The later documentation-only merge preserves every
+compiled input. No frozen COW recipe, Hudi Preview/SQL or MOR acceptance follows.
+
+## Historical Hudi properties-only native workflow
 
 The intermediate selection is `build-configs/hudi-development.json`. Run the
 paired native app with `PRISENA_BUILD_CONFIG=build-configs/hudi-development.json
