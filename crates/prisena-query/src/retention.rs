@@ -35,7 +35,40 @@ pub struct TabularRetention {
     pub bytes: u64,
 }
 
+/// A shared hold on already-admitted, value-only state from one Query.
+///
+/// Erasing an existing `Arc` and cloning this hold allocate no storage and grant
+/// no credit or source authority. The caller must fund the original allocation
+/// (including its Arc controls) before construction, and its concrete fields
+/// must drop values before their payment. It may retain original
+/// payment/schema/value owners, never a source, guard, Session, TaskContext or
+/// runtime merely to extend their lifetime.
+///
+/// This hold covers values while the retainer owns them. It is not attached to
+/// Arrow buffers: bare arrays or SchemaRefs cloned out of a retained result need
+/// their own original covering ownership through their last alias.
+#[derive(Clone)]
+pub struct RetainedValueOwner {
+    _owner: Arc<dyn Send + Sync>,
+}
+
+impl RetainedValueOwner {
+    /// Erase a previously admitted allocation without allocating a new wrapper.
+    pub fn from_arc<T: Send + Sync + 'static>(owner: Arc<T>) -> Self {
+        Self { _owner: owner }
+    }
+}
+
+impl std::fmt::Debug for RetainedValueOwner {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("RetainedValueOwner")
+    }
+}
+
 /// Rows retained under a [`TabularRetention`], in source order.
+///
+/// Public schema/batch extraction does not transfer the separate value hold.
+/// Such bare aliases require independent covering owners.
 #[derive(Debug)]
 pub struct RetainedRows {
     pub schema: SchemaRef,
@@ -50,6 +83,9 @@ pub struct RetainedRows {
     pub row_limited: bool,
     /// Rows were dropped because the encoded stream would exceed its bound.
     pub byte_limited: bool,
+    // Fields drop in declaration order: release schemas/batches before payment,
+    // including when trimming removes every row or encoding fails.
+    _value_owner: Option<RetainedValueOwner>,
 }
 
 impl RetainedRows {
@@ -98,14 +134,13 @@ impl RetainedRows {
 
     /// The canonical Arrow IPC stream of the retained rows.
     pub fn encode(&self) -> Result<Vec<u8>, String> {
-        encode_ipc_stream(&self.schema, &self.batches)
+        self.encode_to(Vec::new())
     }
 
-    /// Write the same canonical IPC stream directly to an already funded sink.
-    /// The sink owns output storage; retained Arrow/source aliases remain live
-    /// independently until encoding and the caller's source cleanup complete.
-    pub fn encode_to(&self, sink: &mut impl Write) -> Result<(), String> {
-        write_ipc_stream(&self.schema, &self.batches, sink)
+    /// Encode into a caller-owned sink while retaining the original value hold
+    /// through writer completion or failure. Returns the completed sink.
+    pub fn encode_to<W: Write>(&self, sink: W) -> Result<W, String> {
+        write_owned_ipc_stream(sink, &self.schema, &self.batches)
     }
 }
 
@@ -118,22 +153,37 @@ pub struct RowRetainer {
 
 impl RowRetainer {
     pub fn new(schema: SchemaRef, limits: TabularRetention) -> Result<Self, String> {
-        let schema_bytes = schema_stream_bytes(&schema)?;
+        Self::with_value_owner(None, schema, limits)
+    }
+
+    /// Keep a separately admitted value hold from before schema measurement
+    /// through every retained clone/slice and the finished result. The owner is
+    /// the first argument so schema arguments also drop before it on failure.
+    pub fn with_value_owner(
+        value_owner: Option<RetainedValueOwner>,
+        schema: SchemaRef,
+        limits: TabularRetention,
+    ) -> Result<Self, String> {
+        // Install the hold before the first schema encoding. This also keeps
+        // schema-before-owner Drop ordering on a measurement error.
+        let mut retained = RetainedRows {
+            schema,
+            batches: Vec::new(),
+            batch_bytes: Vec::new(),
+            schema_bytes: 0,
+            rows: 0,
+            truncated_cells: 0,
+            row_limited: false,
+            byte_limited: false,
+            _value_owner: value_owner,
+        };
+        retained.schema_bytes = schema_stream_bytes(&retained.schema)?;
         Ok(Self {
             limits: TabularRetention {
                 cell_characters: limits.cell_characters.max(1),
                 ..limits
             },
-            retained: RetainedRows {
-                schema,
-                batches: Vec::new(),
-                batch_bytes: Vec::new(),
-                schema_bytes,
-                rows: 0,
-                truncated_cells: 0,
-                row_limited: false,
-                byte_limited: false,
-            },
+            retained,
             closed: false,
         })
     }
@@ -209,20 +259,25 @@ impl RowRetainer {
 
 /// Encode `batches` as one Arrow IPC stream with default write options.
 pub fn encode_ipc_stream(schema: &SchemaRef, batches: &[RecordBatch]) -> Result<Vec<u8>, String> {
-    let mut bytes = Vec::new();
-    write_ipc_stream(schema, batches, &mut bytes)?;
-    Ok(bytes)
+    write_owned_ipc_stream(Vec::new(), schema, batches)
 }
 
-/// Encode once into the caller's existing sink, with the same Arrow options.
-/// No output Vec is constructed here. This utility grants no scratch credit:
-/// a native caller must prepay its input/retention/IPC scratch on the original
-/// account; existing central Query callers retain their framework accounting.
+/// Encode once into the caller's existing funded sink using the canonical
+/// encoder. This compatibility entry grants no source or scratch credit.
+/// Retained Arrow/value owners must remain live independently through the call.
 pub fn write_ipc_stream(
     schema: &SchemaRef,
     batches: &[RecordBatch],
     sink: &mut impl Write,
 ) -> Result<(), String> {
+    write_owned_ipc_stream(&mut *sink, schema, batches).map(|_| ())
+}
+
+fn write_owned_ipc_stream<W: Write>(
+    sink: W,
+    schema: &SchemaRef,
+    batches: &[RecordBatch],
+) -> Result<W, String> {
     let mut writer = StreamWriter::try_new(sink, schema.as_ref())
         .map_err(|error| format!("Could not start the Arrow IPC stream: {error}"))?;
     for batch in batches {
@@ -232,6 +287,9 @@ pub fn write_ipc_stream(
     }
     writer
         .finish()
+        .map_err(|error| format!("Could not finish the Arrow IPC stream: {error}"))?;
+    writer
+        .into_inner()
         .map_err(|error| format!("Could not finish the Arrow IPC stream: {error}"))
 }
 
@@ -429,6 +487,145 @@ mod tests {
             .unwrap()
             .collect::<Result<Vec<_>, _>>()
             .unwrap()
+    }
+
+    struct ValueOwner {
+        schema: std::sync::Weak<Schema>,
+        drops: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl Drop for ValueOwner {
+        fn drop(&mut self) {
+            assert!(
+                self.schema.upgrade().is_none(),
+                "schema drops before its hold"
+            );
+            self.drops.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    fn owned_retainer(
+        schema: SchemaRef,
+        rows: usize,
+    ) -> (
+        RowRetainer,
+        std::sync::Weak<ValueOwner>,
+        Arc<std::sync::atomic::AtomicUsize>,
+    ) {
+        let drops = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let owner = Arc::new(ValueOwner {
+            schema: Arc::downgrade(&schema),
+            drops: Arc::clone(&drops),
+        });
+        let weak = Arc::downgrade(&owner);
+        let owner = RetainedValueOwner::from_arc(owner);
+        let duplicate = owner.clone();
+        let retainer = RowRetainer::with_value_owner(
+            Some(owner),
+            schema,
+            TabularRetention {
+                rows,
+                cell_characters: 64,
+                bytes: 1 << 20,
+            },
+        )
+        .unwrap();
+        drop(duplicate);
+        (retainer, weak, drops)
+    }
+
+    #[test]
+    fn value_owner_survives_cloned_and_sliced_rows_trim_and_encoding() {
+        use std::sync::atomic::Ordering;
+        let first = batch(0..2, |row| format!("row-{row}"));
+        let (mut retainer, owner, drops) = owned_retainer(first.schema(), 3);
+        retainer.offer(&first).unwrap(); // clone the whole batch
+        let next = batch(2..6, |row| format!("row-{row}"));
+        retainer.offer(&next).unwrap(); // retain a shared prefix slice
+        drop(first);
+        drop(next);
+        let mut retained = retainer.finish();
+        assert!(owner.upgrade().is_some());
+        assert_eq!(
+            decode(&retained.encode().unwrap())
+                .iter()
+                .map(RecordBatch::num_rows)
+                .sum::<usize>(),
+            3
+        );
+        assert!(retained.trim_to(retained.schema_bytes()).unwrap());
+        assert_eq!(retained.rows, 0);
+        assert!(
+            owner.upgrade().is_some(),
+            "empty result still owns its schema hold"
+        );
+        assert!(decode(&retained.encode().unwrap()).is_empty());
+        drop(retained);
+        assert!(owner.upgrade().is_none());
+        assert_eq!(drops.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn empty_schema_and_unfinished_retainer_keep_the_value_owner() {
+        use std::sync::atomic::Ordering;
+        for finish in [false, true] {
+            let schema = batch(0..0, |_| String::new()).schema();
+            let (retainer, owner, drops) = owned_retainer(schema, 10);
+            if finish {
+                let retained = retainer.finish();
+                assert!(owner.upgrade().is_some());
+                assert!(decode(&retained.encode().unwrap()).is_empty());
+                drop(retained);
+            } else {
+                drop(retainer);
+            }
+            assert!(owner.upgrade().is_none());
+            assert_eq!(drops.load(Ordering::SeqCst), 1);
+        }
+    }
+
+    #[test]
+    fn failed_schema_batch_and_finish_writes_keep_values_until_result_drop() {
+        struct FailingSink {
+            owner: std::sync::Weak<ValueOwner>,
+            remaining: usize,
+        }
+        impl Write for FailingSink {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                assert!(
+                    self.owner.upgrade().is_some(),
+                    "payment survives actual writer calls"
+                );
+                if bytes.len() > self.remaining {
+                    return Err(io::Error::other("test sink full"));
+                }
+                self.remaining -= bytes.len();
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let batch = batch(0..3, |row| row.to_string());
+        let (mut retainer, owner, drops) = owned_retainer(batch.schema(), 10);
+        retainer.offer(&batch).unwrap();
+        drop(batch);
+        let retained = retainer.finish();
+        let encoded = retained.encode().unwrap();
+        for remaining in [0, retained.schema_bytes() as usize, encoded.len() - 1] {
+            let error = retained
+                .encode_to(FailingSink {
+                    owner: owner.clone(),
+                    remaining,
+                })
+                .err()
+                .unwrap();
+            assert!(error.contains("test sink full"));
+            assert!(owner.upgrade().is_some());
+            assert_eq!(drops.load(std::sync::atomic::Ordering::SeqCst), 0);
+        }
+        drop(retained);
+        assert_eq!(drops.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
     #[test]

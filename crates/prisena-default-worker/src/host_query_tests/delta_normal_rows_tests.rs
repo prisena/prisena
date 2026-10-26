@@ -118,7 +118,9 @@ impl DefaultFormatAdapter for Observe {
             .lock()
             .unwrap()
             .push((actual.account().clone(), Arc::downgrade(r.task_context)));
-        self.inner.table_provider(id, r)
+        let table = self.inner.table_provider(id, r)?;
+        assert!(table.guard.retained_value_owner().is_some());
+        Ok(table)
     }
     fn release_session(&self, id: &str) {
         self.inner.release_session(id)

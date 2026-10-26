@@ -22,7 +22,6 @@ pub struct SchemaEscrow {
     planning: QueryPlanningOwner,
     _payment: PlanningLease,
 }
-impl prisena_plugin_sdk::adapter::QueryResultOwner for SchemaEscrow {}
 
 impl SchemaEscrow {
     /// Exact typed Arc plus the selected std1.98.1 Darwin pthread OnceBox

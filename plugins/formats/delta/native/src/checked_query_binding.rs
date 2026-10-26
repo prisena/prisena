@@ -7,7 +7,7 @@ use super::{
 };
 use prisena_format_worker_runtime::AdapterFailure;
 use prisena_plugin_sdk::{
-    adapter::{GuardFuture, QueryResultOwner, QueryTable, QueryTableGuard, QueryTableRequest},
+    adapter::{GuardFuture, QueryTable, QueryTableGuard, QueryTableRequest, RetainedValueOwner},
     local_table::query_reads::QueryReadLimits,
     query_funding::QueryPlanningOwner,
 };
@@ -147,8 +147,8 @@ struct Guard {
     _provenance: prisena_plugin_sdk::query_funding::PlanningLease,
 }
 impl QueryTableGuard for Guard {
-    fn result_owner(&self) -> Option<Arc<dyn QueryResultOwner>> {
-        Some(self.query.result_owner())
+    fn retained_value_owner(&self) -> Option<RetainedValueOwner> {
+        Some(self.query.retained_value_owner())
     }
     fn request_stop(&self) {
         self.query.request_stop();

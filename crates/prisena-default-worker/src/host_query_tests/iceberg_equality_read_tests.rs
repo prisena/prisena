@@ -7,7 +7,7 @@ use datafusion::arrow::buffer::Buffer;
 use datafusion::parquet::file::reader::{FileReader, SerializedFileReader};
 use prisena_plugin_iceberg::row_runtime::inline_read::ProjectedBatchProbe;
 use prisena_plugin_iceberg::row_runtime::query_execution::{CheckedQuery, prepay_probe_guard};
-use prisena_plugin_sdk::adapter::{GuardFuture, QueryResultOwner, QueryTable, QueryTableGuard};
+use prisena_plugin_sdk::adapter::{GuardFuture, QueryTable, QueryTableGuard, RetainedValueOwner};
 use prisena_plugin_sdk::query_funding::PlanningLease;
 use std::collections::HashSet;
 
@@ -272,8 +272,8 @@ impl Drop for Guard {
     }
 }
 impl QueryTableGuard for Guard {
-    fn result_owner(&self) -> Option<Arc<dyn QueryResultOwner>> {
-        self.inner.result_owner()
+    fn retained_value_owner(&self) -> Option<RetainedValueOwner> {
+        self.inner.retained_value_owner()
     }
     fn request_stop(&self) {
         self.inner.request_stop();
@@ -292,7 +292,7 @@ impl QueryTableGuard for Guard {
 type Observation = (
     prisena_format_worker_runtime::QueryMemoryAccount,
     String,
-    std::sync::Weak<dyn QueryResultOwner>,
+    std::sync::Weak<dyn QueryTableGuard>,
     std::sync::Weak<datafusion::execution::TaskContext>,
 );
 fn arc_bytes<T>() -> usize {
@@ -441,15 +441,15 @@ fn actual_equality_native_field_ids_sequences_null_duplicates_projection_count_a
             CheckedQuery::new(&source, provider, request.task_context, WORKING).unwrap()
         };
         let provider = query.provider();
-        let owner = query.result_owner();
+        let inner = query.into_guard();
+        assert!(inner.retained_value_owner().is_some());
+        let owner = Arc::downgrade(&inner);
         records.lock().unwrap().push((
             account.clone(),
             job.clone(),
-            Arc::downgrade(&owner),
+            owner,
             Arc::downgrade(request.task_context),
         ));
-        drop(owner);
-        let inner = query.into_guard();
         let future_inner = inner.clone();
         let aliases = future_alias.clone();
         let drops = drops.clone();

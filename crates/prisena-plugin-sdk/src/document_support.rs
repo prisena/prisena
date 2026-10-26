@@ -326,7 +326,8 @@ pub fn encode_rows_frame_from_iter_to_writer(
         .and_then(|()| writer.write_all(&header))
         .map_err(|_| AdapterFailure::new("privateResult", "rows-frame"))?;
     retained
-        .encode_to(writer)
+        .encode_to(&mut *writer)
+        .map(|_| ())
         .map_err(|_| AdapterFailure::new("privateResult", "arrow"))
 }
 

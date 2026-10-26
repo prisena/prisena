@@ -472,8 +472,8 @@ struct PreparationGuard {
     _paid: PlanningLease,
 }
 impl QueryTableGuard for PreparationGuard {
-    fn result_owner(&self) -> Option<Arc<dyn prisena_plugin_sdk::adapter::QueryResultOwner>> {
-        self.inner.result_owner()
+    fn retained_value_owner(&self) -> Option<prisena_plugin_sdk::adapter::RetainedValueOwner> {
+        self.inner.retained_value_owner()
     }
     fn request_stop(&self) {
         self.binding.stop();

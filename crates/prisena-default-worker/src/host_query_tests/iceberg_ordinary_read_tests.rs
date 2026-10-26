@@ -5,7 +5,7 @@ use datafusion::arrow::array::Array;
 use prisena_format_worker_runtime::{AdapterJob, AdapterResult, JobExecutionContext};
 use prisena_model::document::OpenDocumentResultV1;
 use prisena_plugin_sdk::adapter::{
-    DefaultFormatAdapter, LocalLiveReadContext, QueryResultOwner, QueryTable, QueryTableRequest,
+    DefaultFormatAdapter, LocalLiveReadContext, QueryTable, QueryTableRequest,
 };
 use std::sync::Weak;
 
@@ -13,7 +13,7 @@ struct QuerySeen {
     account: prisena_format_worker_runtime::QueryMemoryAccount,
     job: String,
     task: Weak<datafusion::execution::TaskContext>,
-    owner: Option<Weak<dyn QueryResultOwner>>,
+    has_value_owner: Option<bool>,
 }
 struct LocalSeen {
     account: prisena_format_worker_runtime::LocalExecutionHandle,
@@ -75,15 +75,12 @@ impl DefaultFormatAdapter for Observe {
                 account: witness.account().clone(),
                 job: witness.job_id().to_owned(),
                 task: Arc::downgrade(request.task_context),
-                owner: None,
+                has_value_owner: None,
             }
         };
         let result = self.inner.table_provider(id, request);
         if let Ok(table) = &result {
-            seen.owner = table
-                .guard
-                .result_owner()
-                .map(|owner| Arc::downgrade(&owner));
+            seen.has_value_owner = Some(table.guard.retained_value_owner().is_some());
         }
         self.seen.query.lock().unwrap().push(seen);
         result
@@ -169,11 +166,8 @@ fn accounts_retired(seen: &Seen) {
             "ordinary original Task retired before framing claim"
         );
         assert!(
-            query
-                .owner
-                .as_ref()
-                .is_none_or(|owner| owner.upgrade().is_none()),
-            "source-free schema escrow consumed through real framing"
+            query.has_value_owner.is_none_or(|present| present),
+            "every successful native binding supplies its canonical value hold"
         );
     }
 }

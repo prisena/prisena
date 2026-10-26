@@ -9,7 +9,7 @@ use iceberg::spec::{DataContentType, DataFileFormat, ManifestContentType, TableM
 use prisena_capture::CaptureReservation;
 use prisena_format_worker_runtime::AdapterFailure;
 use prisena_plugin_sdk::adapter::{
-    GuardFuture, QueryResultOwner, QueryTable, QueryTableGuard, QueryTableRequest,
+    GuardFuture, QueryTable, QueryTableGuard, QueryTableRequest, RetainedValueOwner,
 };
 use prisena_plugin_sdk::local_table::{
     TableInputLimits,
@@ -198,8 +198,8 @@ struct Guard {
     _provenance: PlanningLease,
 }
 impl QueryTableGuard for Guard {
-    fn result_owner(&self) -> Option<Arc<dyn QueryResultOwner>> {
-        self.inner.result_owner()
+    fn retained_value_owner(&self) -> Option<RetainedValueOwner> {
+        self.inner.retained_value_owner()
     }
     fn request_stop(&self) {
         self.inner.request_stop();

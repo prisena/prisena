@@ -24,9 +24,9 @@ use crate::{
     BoundaryScope, DataTypeFamily, ExecutionBoundaryObserver, ExecutionCooperation,
     ExecutionRetentionLimits, ExecutionRunError, ExecutionRunErrorStage, ExecutionRunOutput,
     ExecutionTimingObserver, ExecutionTimingStage, PlanArtifact, PlanEvidence, PlanEvidenceLimits,
-    PlanPhase, PlanPhaseFamily, PlanProducer, ResultColumn, RowRetainer, RuntimeMetricsCapture,
-    SpillObservation, TabularRetention, batch_summary, logical_artifact, observe_timing,
-    physical_artifact, run_evidence, spill_observation,
+    PlanPhase, PlanPhaseFamily, PlanProducer, ResultColumn, RetainedValueOwner, RowRetainer,
+    RuntimeMetricsCapture, SpillObservation, TabularRetention, batch_summary, logical_artifact,
+    observe_timing, physical_artifact, run_evidence, spill_observation,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -72,6 +72,65 @@ pub async fn prepare_datafusion_run(
     observer: Option<&ExecutionTimingObserver<'_>>,
     boundaries: Option<&ExecutionBoundaryObserver<'_>>,
 ) -> Result<PlannedRun, ExecutionRunError> {
+    prepare_datafusion_run_with_value_owner(
+        None,
+        dataframe,
+        run_id,
+        retention,
+        cooperation,
+        observer,
+        boundaries,
+    )
+    .await
+}
+
+// An unpolled async fn drops its captured inputs in argument order. Group
+// values before payment in one input before constructing that future; keeping
+// the owner as a separate argument is insufficient before the first poll.
+struct OwnedPlanningInput {
+    dataframe: DataFrame,
+    value_owner: Option<RetainedValueOwner>,
+}
+
+/// Prepare with an original, already-admitted value hold. The hold precedes
+/// planning/schema work and follows retained output through final encoding.
+/// It carries no source authority and does not cover escaped bare Arrow aliases.
+/// A private grouped input preserves value-before-payment destruction even if
+/// the returned preparation future is dropped before its first poll.
+pub fn prepare_datafusion_run_with_value_owner<'a>(
+    value_owner: Option<RetainedValueOwner>,
+    dataframe: DataFrame,
+    run_id: &'a str,
+    retention: ExecutionRetentionLimits,
+    cooperation: ExecutionCooperation,
+    observer: Option<&'a ExecutionTimingObserver<'a>>,
+    boundaries: Option<&'a ExecutionBoundaryObserver<'a>>,
+) -> impl Future<Output = Result<PlannedRun, ExecutionRunError>> + 'a {
+    prepare_owned_datafusion_run(
+        OwnedPlanningInput {
+            dataframe,
+            value_owner,
+        },
+        run_id,
+        retention,
+        cooperation,
+        observer,
+        boundaries,
+    )
+}
+
+async fn prepare_owned_datafusion_run(
+    input: OwnedPlanningInput,
+    run_id: &str,
+    retention: ExecutionRetentionLimits,
+    cooperation: ExecutionCooperation,
+    observer: Option<&ExecutionTimingObserver<'_>>,
+    boundaries: Option<&ExecutionBoundaryObserver<'_>>,
+) -> Result<PlannedRun, ExecutionRunError> {
+    // Once polled, locals drop in reverse declaration order: the DataFrame and
+    // all subsequent planning temporaries precede this original hold's Drop.
+    let value_owner = input.value_owner;
+    let dataframe = input.dataframe;
     let retention = retention.bounded();
     let limits = PlanEvidenceLimits::PRODUCTION;
     let unoptimized = dataframe.logical_plan().clone();
@@ -168,7 +227,8 @@ pub async fn prepare_datafusion_run(
         })
         .collect();
 
-    let retainer = RowRetainer::new(
+    let retainer = RowRetainer::with_value_owner(
+        value_owner.clone(),
         Arc::clone(&output_schema),
         TabularRetention {
             rows: retention.rows,

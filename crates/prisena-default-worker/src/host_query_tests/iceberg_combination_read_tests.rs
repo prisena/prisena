@@ -9,7 +9,7 @@ use prisena_plugin_iceberg::capture_probe::{
 };
 use prisena_plugin_iceberg::row_runtime::inline_read::ProjectedBatchProbe;
 use prisena_plugin_iceberg::row_runtime::query_execution::{CheckedQuery, prepay_probe_guard};
-use prisena_plugin_sdk::adapter::{GuardFuture, QueryResultOwner, QueryTable, QueryTableGuard};
+use prisena_plugin_sdk::adapter::{GuardFuture, QueryTable, QueryTableGuard, RetainedValueOwner};
 use prisena_plugin_sdk::query_funding::PlanningLease;
 use std::collections::HashSet;
 use std::io::Write;
@@ -356,8 +356,8 @@ impl Drop for Guard {
     }
 }
 impl QueryTableGuard for Guard {
-    fn result_owner(&self) -> Option<Arc<dyn QueryResultOwner>> {
-        self.inner.result_owner()
+    fn retained_value_owner(&self) -> Option<RetainedValueOwner> {
+        self.inner.retained_value_owner()
     }
     fn request_stop(&self) {
         self.inner.request_stop();
@@ -376,7 +376,7 @@ impl QueryTableGuard for Guard {
 type Observation = (
     prisena_format_worker_runtime::QueryMemoryAccount,
     String,
-    std::sync::Weak<dyn QueryResultOwner>,
+    std::sync::Weak<dyn QueryTableGuard>,
     std::sync::Weak<datafusion::execution::TaskContext>,
 );
 type Mutation = (Arc<std::sync::atomic::AtomicBool>, Arc<std::path::PathBuf>);
@@ -455,15 +455,15 @@ fn query(
         }
         .unwrap();
         let provider = q.provider();
-        let owner = q.result_owner();
+        let inner = q.into_guard();
+        assert!(inner.retained_value_owner().is_some());
+        let owner = Arc::downgrade(&inner);
         observations.lock().unwrap().push((
             account.clone(),
             job.clone(),
-            Arc::downgrade(&owner),
+            owner,
             Arc::downgrade(request.task_context),
         ));
-        drop(owner);
-        let inner = q.into_guard();
         let finish = inner.clone();
         let aliases = raw.clone();
         let read_drops = drops.clone();

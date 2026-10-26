@@ -238,8 +238,8 @@ struct TimedGuard {
 }
 
 impl QueryTableGuard for TimedGuard {
-    fn result_owner(&self) -> Option<Arc<dyn prisena_plugin_sdk::adapter::QueryResultOwner>> {
-        self.inner.result_owner()
+    fn retained_value_owner(&self) -> Option<prisena_plugin_sdk::adapter::RetainedValueOwner> {
+        self.inner.retained_value_owner()
     }
     fn request_stop(&self) {
         self.inner.request_stop();

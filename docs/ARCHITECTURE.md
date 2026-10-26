@@ -2215,3 +2215,21 @@ declarations and historical eligibility diagnostics are not file existence,
 readable CDF rows, a replacement for current `data`, or a default CDF SQL table.
 All new Rust/Host cases remain UNCOMPILED_UNRUN; full source/C/P/W/Worker/native
 qualification and the remaining local CDF/physical-child work are separate.
+
+
+The source-only canonical Query value-owner integration follows accepted
+[ADR-0222](https://github.com/prisena/prisena/blob/15c40d08269d2a141cb38794db149a01b486b794/docs/decisions/0222-retain-original-query-value-owners-through-result-encoding.md)
+and the shared implementation in draft #772. One optional
+`QueryTableGuard::retained_value_owner` hold is acquired before SQL/planning and
+kept by the original RowRetainer/RetainedRows through IPC consumption, including
+unpolled preparation, zero rows, trimming, writer error and unwind. Delta’s
+original SchemaResultOwner and Iceberg’s original SchemaEscrow are erased from
+their same pre-admitted Arcs; forwarding guards introduce no wrapper, account,
+Task or source back-edge. The former late settlement/result-transport hold is
+removed. Original executing Task Arc/account/pool identity, exact plan metrics,
+source stop/drain/final Required and last-alias/account-zero remain required.
+Local Preview keeps source-owned scratch under its original same-Task P/W and
+passes only a mutable borrow of the independent fixed result writer; original
+source/value retirement still precedes receiver mint and runtime seal. No
+capability, permission, dependency or numeric policy changes. All combined Rust
+and native qualification for this candidate remains unrun.

@@ -3155,3 +3155,19 @@ CheckedParquetFile exclusively; its exact patch/inventory update changes no
 manifest, archive identity, decoder profile, owner/payment or source policy.
 Independent source review, format and exact archive/cohort checks pass; fresh
 compilation and all existing runtime/Layout/closed-Worker/native gates remain.
+
+
+### 2026-10-27: canonical early Query value ownership source
+
+The combined source now uses the single canonical RetainedValueOwner and
+QueryTableGuard::retained_value_owner from the shared #772 source dependency.
+Worker acquisition precedes SQL/planning; RowRetainer installs the same hold
+before schema measurement. Delta SchemaResultOwner, Iceberg SchemaEscrow and
+forwarding guards preserve their original Some owners. The late duplicate hook
+and transport holder are removed. Generic IPC encoding returns the same writer;
+the current LiveRead fixed sink is reborrowed without another frame/IPC copy.
+Original actual Task/account/P/W, source/final fences and pure result ownership
+remain. Independent reviews identified and closed two source compile errors
+before adoption; original packets/reports stay preserved. This source integration
+is uncompiled/unrun and neither accepts a native profile nor reuses any #731 or
+#772 component result as combined runtime/native proof.

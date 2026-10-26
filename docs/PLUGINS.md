@@ -1028,13 +1028,33 @@ refuse absence, retired/foreign accounts, changed Task/context and mismatched
 Session/window/source. It is not a LocalLiveRead handle or a credential, and
 creates no new account. Existing adapters may ignore the optional witness.
 
-A separately prepaid `QueryResultOwner` may retain immutable schema/value P
-through actual result encoding, including zero-column and zero-row payloads.
-The getter clones an existing paid Arc; it must not allocate a new token or
-retain an active source/guard, provider/plan, Job/Task or runtime. Stack result
-ownership drops Arrow payload before that token on early return and unwind.
-Ordinary guards default to None; stop, actual join and final verification
-remain separate from this value-only hold.
+The canonical [ADR-0222](https://github.com/prisena/prisena/blob/15c40d08269d2a141cb38794db149a01b486b794/docs/decisions/0222-retain-original-query-value-owners-through-result-encoding.md)
+value hold is `prisena_query::RetainedValueOwner`, re-exported by the SDK.
+`QueryTableGuard::retained_value_owner` clones an existing original paid value
+allocation before SQL/planning. It supplies no new storage credit or source
+permission and must not retain the active source/guard, provider/plan, Job/Task
+or runtime. Delta erases its existing `SchemaResultOwner` Arc; Iceberg erases its
+existing `SchemaEscrow` Arc, without allocating a new wrapper. Forwarding guards
+forward this same optional hold. Guards needing no original value hold default
+to None; the Delta/Iceberg funded bindings in this migration supply Some.
+
+`prepare_datafusion_run_with_value_owner` groups the DataFrame before its value
+hold for unpolled-future Drop and passes a clone to
+`RowRetainer::with_value_owner` before schema measurement. `RetainedRows` drops
+schema/batches before that hold on empty, trim, error and encoding paths. There
+is no late settlement getter or second `ResultRows` transport owner. Bare Arrow
+aliases extracted outside the retainer still need their original buffer/owner
+coverage. Source stop, actual join/final Required and value last-Drop remain
+separate; all values and original leases end before account-zero/terminal.
+
+`RetainedRows::encode_to<W: Write>(W)` returns its completed sink. The native
+Rows helper passes a mutable borrow of the independently paid fixed LiveRead
+writer and maps that returned borrow to unit; it never moves source P/W into
+the final encoded payload. The previous borrowed `write_ipc_stream` helper is a
+thin compatibility entry over that one canonical implementation and creates no
+copy or payment. This integration is a source-only candidate; all new Rust and
+combined/native gates remain unrun. Accepted ADR-0222 alone does not qualify the
+ordinary table profiles or the proposed ADR-0224 receiver.
 
 `QueryTableGuard::request_stop` synchronously closes new work/wakes checkpoints
 on every outcome; it is idempotent, nonblocking and normally allocation-free.

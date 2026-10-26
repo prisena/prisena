@@ -6,7 +6,7 @@ use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, QueryMemoryAccount,
 };
 use prisena_plugin_sdk::adapter::{
-    DefaultFormatAdapter, QueryResultOwner, QueryTable, QueryTableRequest,
+    DefaultFormatAdapter, QueryTable, QueryTableGuard, QueryTableRequest,
 };
 use prisena_plugin_sdk::catalog::AdapterContribution;
 use std::sync::{
@@ -19,7 +19,7 @@ struct Observation {
     account: QueryMemoryAccount,
     task: Weak<datafusion::execution::TaskContext>,
     schema: Weak<datafusion::arrow::datatypes::Schema>,
-    owner: Weak<dyn QueryResultOwner>,
+    guard: Weak<dyn QueryTableGuard>,
 }
 #[derive(Default)]
 struct PausedBatch {
@@ -71,18 +71,14 @@ impl DefaultFormatAdapter for ObserveQueries {
         let task = Arc::downgrade(request.task_context);
         let table = self.inner.table_provider(id, request)?;
         let schema = Arc::downgrade(&table.provider.schema());
-        let owner = table
-            .guard
-            .result_owner()
-            .expect("existing prepaid native result token");
+        assert!(table.guard.retained_value_owner().is_some());
         self.pause.observed.lock().unwrap().push(Observation {
             job,
             account,
             task,
             schema,
-            owner: Arc::downgrade(&owner),
+            guard: Arc::downgrade(&table.guard),
         });
-        drop(owner);
         Ok(table)
     }
     fn release_session(&self, id: &str) {
@@ -209,7 +205,7 @@ fn run_cancel_source(
         assert!(actual.account.reserved() > 0);
         assert!(actual.task.upgrade().is_some());
         assert!(actual.schema.upgrade().is_some());
-        assert!(actual.owner.upgrade().is_some());
+        assert!(actual.guard.upgrade().is_some());
     }
     hosted.workbench.cancel_job(&job).unwrap();
     let waiting = hosted.workbench.poll_job(&job).unwrap().unwrap();
@@ -227,7 +223,7 @@ fn run_cancel_source(
         assert!(!actual.account.belongs_to(&actual.job));
         assert!(actual.task.upgrade().is_none());
         assert!(actual.schema.upgrade().is_none());
-        assert!(actual.owner.upgrade().is_none());
+        assert!(actual.guard.upgrade().is_none());
     }
     for path in std::iter::once(&path).chain(extra_required) {
         assert_eq!(source_descriptor_count::<8>(path), 1);
@@ -260,7 +256,7 @@ fn run_cancel_source(
             assert!(!actual.account.belongs_to(&actual.job));
             assert!(actual.task.upgrade().is_none());
             assert!(actual.schema.upgrade().is_none());
-            assert!(actual.owner.upgrade().is_none());
+            assert!(actual.guard.upgrade().is_none());
         }
     }
     assert!(hosted.connection.is_live());

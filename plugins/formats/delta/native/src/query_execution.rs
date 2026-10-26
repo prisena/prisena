@@ -343,15 +343,14 @@ struct SchemaResultOwner {
     _payment: Arc<PlanningPayment>,
     _control: PlanningLease,
 }
-impl prisena_plugin_sdk::adapter::QueryResultOwner for SchemaResultOwner {}
 impl CheckedQuery {
     pub fn provider(&self) -> Arc<dyn TableProvider> {
         self.provider.clone()
     }
     /// Clone the existing prepaid value-only token. It grants no source read,
     /// success fence or account credit and retains no active source resources.
-    pub fn result_owner(&self) -> Arc<dyn prisena_plugin_sdk::adapter::QueryResultOwner> {
-        self.result_owner.clone()
+    pub fn retained_value_owner(&self) -> prisena_plugin_sdk::adapter::RetainedValueOwner {
+        prisena_plugin_sdk::adapter::RetainedValueOwner::from_arc(self.result_owner.clone())
     }
     /// Borrow the actual original P, without cloning an account or Task.
     pub(super) fn validation_planning(&self) -> &QueryPlanningOwner {

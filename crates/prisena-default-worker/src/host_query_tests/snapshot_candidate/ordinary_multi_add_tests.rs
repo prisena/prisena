@@ -10,7 +10,7 @@ struct CompletedJob {
     id: String,
     account: prisena_format_worker_runtime::QueryMemoryAccount,
     task: std::sync::Weak<datafusion::execution::TaskContext>,
-    result: std::sync::Weak<dyn prisena_plugin_sdk::adapter::QueryResultOwner>,
+    guard: std::sync::Weak<dyn prisena_plugin_sdk::adapter::QueryTableGuard>,
 }
 type JobObservations = Arc<std::sync::Mutex<Vec<CompletedJob>>>;
 struct ObserveMulti {
@@ -56,17 +56,13 @@ impl prisena_plugin_sdk::adapter::DefaultFormatAdapter for ObserveMulti {
         let account = witness.account().clone();
         let task = Arc::downgrade(request.task_context);
         let table = self.inner.table_provider(id, request)?;
-        let owner = table
-            .guard
-            .result_owner()
-            .expect("same original prepaid result owner");
+        assert!(table.guard.retained_value_owner().is_some());
         self.jobs.lock().unwrap().push(CompletedJob {
             id: job_id,
             account,
             task,
-            result: Arc::downgrade(&owner),
+            guard: Arc::downgrade(&table.guard),
         });
-        drop(owner);
         Ok(table)
     }
     fn release_session(&self, id: &str) {
@@ -118,7 +114,7 @@ fn assert_jobs_released(jobs: &std::sync::Mutex<Vec<CompletedJob>>) {
         assert_eq!(job.account.reserved(), 0, "{}", job.id);
         assert!(!job.account.belongs_to(&job.id));
         assert!(job.task.upgrade().is_none());
-        assert!(job.result.upgrade().is_none());
+        assert!(job.guard.upgrade().is_none());
     }
 }
 

@@ -25,7 +25,7 @@ use datafusion::physical_plan::metrics::{ExecutionPlanMetricsSet, MetricsSet};
 use iceberg::scan::ScanMetadataReader;
 use iceberg_datafusion::read::{IcebergDataSource, QueryScanStream, QueryScanStreamFactory};
 use prisena_format_worker_runtime::AdapterFailure;
-use prisena_plugin_sdk::adapter::{GuardFuture, QueryResultOwner, QueryTableGuard};
+use prisena_plugin_sdk::adapter::{GuardFuture, QueryTableGuard, RetainedValueOwner};
 use prisena_plugin_sdk::blocking_source::{
     ScanCheckpoint, funded_task_table_blocking_batch_source,
 };
@@ -705,8 +705,8 @@ impl CheckedQuery {
     pub fn into_guard(self) -> Arc<dyn QueryTableGuard> {
         Arc::new(CheckedGuard { query: self })
     }
-    pub fn result_owner(&self) -> Arc<dyn QueryResultOwner> {
-        self.common.schemas.escrow().clone()
+    pub fn retained_value_owner(&self) -> RetainedValueOwner {
+        RetainedValueOwner::from_arc(self.common.schemas.escrow().clone())
     }
 }
 struct CheckedGuard {
@@ -769,8 +769,8 @@ pub(crate) fn take_validation(slot: &Mutex<Option<GuardFuture<'static>>>) -> Gua
         .expect("native Query final validation called more than once")
 }
 impl QueryTableGuard for CheckedGuard {
-    fn result_owner(&self) -> Option<Arc<dyn QueryResultOwner>> {
-        Some(self.query.result_owner())
+    fn retained_value_owner(&self) -> Option<RetainedValueOwner> {
+        Some(self.query.retained_value_owner())
     }
     fn request_stop(&self) {
         self.query.common.source.request_close();

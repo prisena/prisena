@@ -3,7 +3,7 @@ use super::*;
 use prisena_format_worker_runtime::QueryMemoryAccount;
 use prisena_plugin_delta::logical_component_fixture::same_session_probe;
 use prisena_plugin_sdk::adapter::{
-    DefaultFormatAdapter, QueryResultOwner, QueryTable, QueryTableRequest,
+    DefaultFormatAdapter, QueryTable, QueryTableGuard, QueryTableRequest,
 };
 use prisena_plugin_sdk::catalog::AdapterContribution;
 use std::sync::{
@@ -149,7 +149,7 @@ impl JoinedInputAdapter {
                 ))
                 .unwrap();
             assert_eq!(rows(&batches), 0);
-            let result_owner = query.result_owner();
+            let value_owner = query.retained_value_owner();
             drop(batches);
             drop(plan);
             drop(frame);
@@ -201,7 +201,7 @@ impl JoinedInputAdapter {
                 total,
                 "empty source creates no W"
             );
-            drop(result_owner);
+            drop(value_owner);
             assert!(
                 payment.upgrade().is_some(),
                 "original actual Job escrow still covers bare schema use"
@@ -323,7 +323,7 @@ struct Observation {
     account: QueryMemoryAccount,
     task: Weak<datafusion::execution::TaskContext>,
     schema: Option<Weak<Schema>>,
-    owner: Option<Weak<dyn QueryResultOwner>>,
+    guard: Option<Weak<dyn QueryTableGuard>>,
 }
 struct ObserveEmptyQuery {
     inner: Arc<dyn DefaultFormatAdapter>,
@@ -356,11 +356,11 @@ impl DefaultFormatAdapter for ObserveEmptyQuery {
         let account = witness.account().clone();
         let task = Arc::downgrade(request.task_context);
         let table = self.inner.table_provider(id, request);
-        let (schema, owner) = if let Ok(table) = &table {
-            let owner = table.guard.result_owner().unwrap();
+        let (schema, guard) = if let Ok(table) = &table {
+            assert!(table.guard.retained_value_owner().is_some());
             (
                 Some(Arc::downgrade(&table.provider.schema())),
-                Some(Arc::downgrade(&owner)),
+                Some(Arc::downgrade(&table.guard)),
             )
         } else {
             (None, None)
@@ -370,7 +370,7 @@ impl DefaultFormatAdapter for ObserveEmptyQuery {
             account,
             task,
             schema,
-            owner,
+            guard,
         });
         table
     }
@@ -390,7 +390,7 @@ fn assert_empty_accounts_retired(observed: &Mutex<Vec<Observation>>) {
         if let Some(schema) = &actual.schema {
             assert!(schema.upgrade().is_none());
         }
-        if let Some(owner) = &actual.owner {
+        if let Some(owner) = &actual.guard {
             assert!(owner.upgrade().is_none());
         }
     }

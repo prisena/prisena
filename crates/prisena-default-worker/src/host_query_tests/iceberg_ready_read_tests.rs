@@ -1103,7 +1103,9 @@ fn closed_member_source_probe(invalidate_first_read: bool) {
 #[test]
 fn ordinary_sql_uses_original_datasource_fn4_count_and_result_schema_owner_through_framing() {
     use prisena_plugin_iceberg::row_runtime::query_execution::CheckedQuery;
-    use prisena_plugin_sdk::adapter::{GuardFuture, QueryResultOwner, QueryTable, QueryTableGuard};
+    use prisena_plugin_sdk::adapter::{
+        GuardFuture, QueryTable, QueryTableGuard, RetainedValueOwner,
+    };
     use prisena_plugin_sdk::query_funding::PlanningLease;
     struct ProvenanceGuard {
         inner: Arc<dyn QueryTableGuard>,
@@ -1111,8 +1113,8 @@ fn ordinary_sql_uses_original_datasource_fn4_count_and_result_schema_owner_throu
         _provenance: PlanningLease,
     }
     impl QueryTableGuard for ProvenanceGuard {
-        fn result_owner(&self) -> Option<Arc<dyn QueryResultOwner>> {
-            self.inner.result_owner()
+        fn retained_value_owner(&self) -> Option<RetainedValueOwner> {
+            self.inner.retained_value_owner()
         }
         fn request_stop(&self) {
             self.inner.request_stop();
@@ -1127,7 +1129,7 @@ fn ordinary_sql_uses_original_datasource_fn4_count_and_result_schema_owner_throu
     type Observed = (
         prisena_format_worker_runtime::QueryMemoryAccount,
         String,
-        std::sync::Weak<dyn QueryResultOwner>,
+        std::sync::Weak<dyn QueryTableGuard>,
         std::sync::Weak<datafusion::execution::TaskContext>,
     );
     let fixture = fixture(257);
@@ -1150,14 +1152,15 @@ fn ordinary_sql_uses_original_datasource_fn4_count_and_result_schema_owner_throu
         let query =
             CheckedQuery::new(&source, provider, request.task_context, 64 * 1024 * 1024).unwrap();
         let native_provider = query.provider();
-        let owner = query.result_owner();
+        let inner = query.into_guard();
+        assert!(inner.retained_value_owner().is_some());
+        let owner = Arc::downgrade(&inner);
         observations.lock().unwrap().push((
             original_account,
             original_job,
-            Arc::downgrade(&owner),
+            owner,
             Arc::downgrade(request.task_context),
         ));
-        drop(owner);
         let prefix = "iceberg-complete-sha256:";
         let length = prefix.len() + 64;
         let guard_layout = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
@@ -1283,7 +1286,7 @@ fn ordinary_sql_uses_original_datasource_fn4_count_and_result_schema_owner_throu
         assert!(!account.belongs_to(job));
         assert!(
             owner.upgrade().is_none(),
-            "no pure result escrow survives terminal handoff"
+            "native guard retired; original account-zero covers canonical value payment"
         );
         assert!(
             task.upgrade().is_none(),
@@ -1440,7 +1443,9 @@ fn ordinary_projected_null_empty_values_and_raw_alias_survive_final_source_fence
     use datafusion::arrow::buffer::Buffer;
     use prisena_plugin_iceberg::row_runtime::inline_read::ProjectedBatchProbe;
     use prisena_plugin_iceberg::row_runtime::query_execution::{CheckedQuery, prepay_probe_guard};
-    use prisena_plugin_sdk::adapter::{GuardFuture, QueryResultOwner, QueryTable, QueryTableGuard};
+    use prisena_plugin_sdk::adapter::{
+        GuardFuture, QueryTable, QueryTableGuard, RetainedValueOwner,
+    };
     use prisena_plugin_sdk::query_funding::PlanningLease;
     const WORKING: usize = 64 * 1024 * 1024;
     fn region(id: usize) -> Option<String> {
@@ -1494,8 +1499,8 @@ fn ordinary_projected_null_empty_values_and_raw_alias_survive_final_source_fence
         }
     }
     impl QueryTableGuard for FixtureGuard {
-        fn result_owner(&self) -> Option<Arc<dyn QueryResultOwner>> {
-            self.inner.result_owner()
+        fn retained_value_owner(&self) -> Option<RetainedValueOwner> {
+            self.inner.retained_value_owner()
         }
         fn request_stop(&self) {
             self.inner.request_stop();
@@ -1514,7 +1519,7 @@ fn ordinary_projected_null_empty_values_and_raw_alias_survive_final_source_fence
     type Observation = (
         prisena_format_worker_runtime::QueryMemoryAccount,
         String,
-        std::sync::Weak<dyn QueryResultOwner>,
+        std::sync::Weak<dyn QueryTableGuard>,
         std::sync::Weak<datafusion::execution::TaskContext>,
     );
     for case in 0..4 {
@@ -1701,15 +1706,15 @@ fn ordinary_projected_null_empty_values_and_raw_alias_survive_final_source_fence
                 CheckedQuery::new(&source, provider, request.task_context, WORKING).unwrap()
             };
             let provider = query.provider();
-            let owner = query.result_owner();
+            let inner = query.into_guard();
+            assert!(inner.retained_value_owner().is_some());
+            let owner = Arc::downgrade(&inner);
             account_records.lock().unwrap().push((
                 account.clone(),
                 original_job.clone(),
-                Arc::downgrade(&owner),
+                owner,
                 Arc::downgrade(request.task_context),
             ));
-            drop(owner);
-            let inner = query.into_guard();
             let future_inner = inner.clone();
             let future_aliases = validation_aliases.clone();
             let future_drops = drop_observation.clone();
