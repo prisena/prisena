@@ -180,7 +180,7 @@ function QueryBinding({ sourceLabel, completion }: { sourceLabel: string; comple
         <span>{sourceLabel}</span>
       </span>
       <Popover
-        contentClassName="query-binding-popover"
+        contentClassName={cx("query-binding-popover", catalog && "query-binding-popover--catalog")}
         ariaLabel={t("query.bindingHelp")}
         trigger={(
           <button type="button" className="control-button query-binding-help"
