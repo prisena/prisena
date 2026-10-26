@@ -47,11 +47,14 @@ def main():
     with tempfile.TemporaryDirectory(prefix="prisena-hudi-properties-oracle-") as temporary:
         output = Path(temporary)
         library = output / "libprisena_hudi.rlib"
+        json_library = output / "libprisena_json.rlib"
         rust_oracle = output / "properties-rust-oracle"
+        run([args.rustc, "--edition=2024", "--crate-name", "prisena_json", "--crate-type", "rlib",
+             str(leaf.parent / "prisena-json/src/lib.rs"), "-o", str(json_library)])
         run([args.rustc, "--edition=2024", "--crate-name", "prisena_hudi", "--crate-type", "rlib",
-             str(leaf / "src/lib.rs"), "-o", str(library)])
+             str(leaf / "src/lib.rs"), "--extern", f"prisena_json={json_library}", "-o", str(library)])
         run([args.rustc, "--edition=2024", str(checks / "properties_oracle.rs"),
-             "--extern", f"prisena_hudi={library}", "-o", str(rust_oracle)])
+             "--extern", f"prisena_hudi={library}", "-L", f"dependency={output}", "-o", str(rust_oracle)])
         run([args.javac, "-d", str(output), str(checks / "PropertiesOracle.java")])
         java = run([args.java, "-cp", str(output), "PropertiesOracle"], input=body).stdout.splitlines()
         rust = run([str(rust_oracle)], input=body).stdout.splitlines()

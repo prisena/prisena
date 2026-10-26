@@ -1,0 +1,305 @@
+{
+  "officialHudiCommit": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+  "fixtures": [
+    {
+      "table": "v6_complexkeygen_hivestyle",
+      "archive": "crates/test/data/sample_table/cow/v6_complexkeygen_hivestyle.zip",
+      "archiveSha256": "ccc241fdcc2fdec643f817b425025bc427d591aff906186dbe6d62c88779e962",
+      "url": "https://github.com/apache/hudi-rs/blob/cc5365b59a4fc84051718fbb40abe2dd444ce0ba/crates/test/data/sample_table/cow/v6_complexkeygen_hivestyle.zip",
+      "entries": [
+        {
+          "path": ".hoodie/20240418173213674.commit",
+          "kind": "file",
+          "bytes": 4987,
+          "sha256": "0ba4ddcd63640aa8736d3ac2764f5e737adaa5d909451beba742eef4dc4ba3ca",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240418173235694.commit",
+          "kind": "file",
+          "bytes": 4999,
+          "sha256": "7a1c36b5a0b15c5ae7a5b7a458a7c5c769ed892a06e3228300cba05b993ab653",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "byteField=10/shortField=300/a22e8257-e249-45e9-ba46-115bc85adcba-0_0-161-223_20240418173235694.parquet",
+          "kind": "file",
+          "bytes": 441655,
+          "sha256": "d2f47b809cc4382a9c71bbb832565678348d53f1b2c24c92c2d66c6815dca924",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "byteField=10/shortField=300/a22e8257-e249-45e9-ba46-115bc85adcba-0_1-140-199_20240418173213674.parquet",
+          "kind": "file",
+          "bytes": 441731,
+          "sha256": "d632cd7cbb8a5247b191a2448bff84b656e0cc3b18c100487d3bba11b38e3291",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "byteField=20/shortField=100/bb7c3a45-387f-490d-aab2-981c3f1a8ada-0_0-140-198_20240418173213674.parquet",
+          "kind": "file",
+          "bytes": 441422,
+          "sha256": "d9f6c7e3785495235df8cf7c34f3113d281fa9a27afdd32d90cef72e68f34bba",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "byteField=30/shortField=100/4668e35e-bff8-4be9-9ff2-e7fb17ecb1a7-0_1-161-224_20240418173235694.parquet",
+          "kind": "file",
+          "bytes": 441457,
+          "sha256": "8c392f168ea15049703eaa258e071dd7602dc37c9cd6488e5688f5b9985c8a96",
+          "zipMode": "0o600"
+        }
+      ]
+    },
+    {
+      "table": "v6_empty",
+      "archive": "crates/test/data/sample_table/cow/v6_empty.zip",
+      "archiveSha256": "25d8027b56f21bc08a0e88181c7d81882239bee95086a015014c748d59f65958",
+      "url": "https://github.com/apache/hudi-rs/blob/cc5365b59a4fc84051718fbb40abe2dd444ce0ba/crates/test/data/sample_table/cow/v6_empty.zip",
+      "entries": []
+    },
+    {
+      "table": "v6_nonpartitioned",
+      "archive": "crates/test/data/sample_table/cow/v6_nonpartitioned.zip",
+      "archiveSha256": "afba6847732ebe946cd95e6358bdfff14be4ff139f330a38d2ac4960f8ddcd79",
+      "url": "https://github.com/apache/hudi-rs/blob/cc5365b59a4fc84051718fbb40abe2dd444ce0ba/crates/test/data/sample_table/cow/v6_nonpartitioned.zip",
+      "entries": [
+        {
+          "path": ".hoodie/20240418173550988.commit",
+          "kind": "file",
+          "bytes": 3816,
+          "sha256": "5fc7736b10dd227a2c04c9005f1727cd048c6afd5563a93ca9b8ff20410e206e",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240418173551906.commit",
+          "kind": "file",
+          "bytes": 3829,
+          "sha256": "ee5e811d6fb929c6555e36f75ebd69918d352b468a3b1ad83e3182f1bc11b2e5",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "a079bdb3-731c-4894-b855-abfcd6921007-0_0-182-253_20240418173550988.parquet",
+          "kind": "file",
+          "bytes": 441382,
+          "sha256": "4c2ee0df039e38c04854ab13f6e761733b4c22dbf7f728f1ae71be838ba2c9bf",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "a079bdb3-731c-4894-b855-abfcd6921007-0_0-203-274_20240418173551906.parquet",
+          "kind": "file",
+          "bytes": 441520,
+          "sha256": "cc18898bf01dcd707edb8552a7931ddd8809f3b5b99881628f351cb852b9c83e",
+          "zipMode": "0o600"
+        }
+      ]
+    },
+    {
+      "table": "v6_simplekeygen_hivestyle_no_metafields",
+      "archive": "crates/test/data/sample_table/cow/v6_simplekeygen_hivestyle_no_metafields.zip",
+      "archiveSha256": "67d7ec63f984609393559ea230fc7894f262adc9ce11ef44cdeb2ca6cdb22f30",
+      "url": "https://github.com/apache/hudi-rs/blob/cc5365b59a4fc84051718fbb40abe2dd444ce0ba/crates/test/data/sample_table/cow/v6_simplekeygen_hivestyle_no_metafields.zip",
+      "entries": [
+        {
+          "path": ".hoodie/20240426205419518.commit",
+          "kind": "file",
+          "bytes": 5971,
+          "sha256": "74579e8d784b4c7b8dc299c2e0ac1bd53126ea2f145c99a10cb770217fe0263b",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "byteField=10/1ebfc908-fcc7-4229-b368-664440f7663c-0_0-35-78_20240426205419518.parquet",
+          "kind": "file",
+          "bytes": 9663,
+          "sha256": "88a921f773e63d76244dbaf424e136413e4b3fbda7517e11d95338835c858b8d",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "byteField=20/3345afaa-7014-49b3-bfd7-8b89385e6c87-0_1-35-79_20240426205419518.parquet",
+          "kind": "file",
+          "bytes": 9466,
+          "sha256": "ef8121fe78d87e5ab11a50f368a09f5575685a88db2da39e1480e10d1df2a7c8",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "byteField=30/6b107d08-e901-4d2c-96e0-d0ae9d2cbd94-0_2-35-80_20240426205419518.parquet",
+          "kind": "file",
+          "bytes": 9484,
+          "sha256": "c360d2e202c3e27a7664423253c0f992416d106895fad110978f1ea48793fd21",
+          "zipMode": "0o600"
+        }
+      ]
+    },
+    {
+      "table": "v6_simplekeygen_nonhivestyle",
+      "archive": "crates/test/data/sample_table/cow/v6_simplekeygen_nonhivestyle.zip",
+      "archiveSha256": "d12d982aa3d26c87939e7ec5168c913152c2fcee5bc3b6fddcbec6e2ca68c913",
+      "url": "https://github.com/apache/hudi-rs/blob/cc5365b59a4fc84051718fbb40abe2dd444ce0ba/crates/test/data/sample_table/cow/v6_simplekeygen_nonhivestyle.zip",
+      "entries": [
+        {
+          "path": ".hoodie/20240418172802262.commit",
+          "kind": "file",
+          "bytes": 4859,
+          "sha256": "60f98463734b36a5ba8525f8882db751d8cfc46e317c032c5815d430eb8d2a7d",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240418172804498.commit",
+          "kind": "file",
+          "bytes": 4873,
+          "sha256": "1de4f76ce19742284844d3ac42e29768d36b88a457b640ceef3b2cf7626150ea",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "10/97de74b1-2a8e-4bb7-874c-0a74e1f42a77-0_0-119-166_20240418172804498.parquet",
+          "kind": "file",
+          "bytes": 441352,
+          "sha256": "89fc6e57a1bae8b2c36d903c7645bee85c454087da5c302b6092734fafcd793e",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "10/97de74b1-2a8e-4bb7-874c-0a74e1f42a77-0_1-98-142_20240418172802262.parquet",
+          "kind": "file",
+          "bytes": 441426,
+          "sha256": "451a6ddc60d05f4d021f444446998d974f6fe790b4eccac5aeba8b309370b782",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "20/76e0556b-390d-4249-b7ad-9059e2bc2cbd-0_0-98-141_20240418172802262.parquet",
+          "kind": "file",
+          "bytes": 441161,
+          "sha256": "3e0a49d2bd1b9a06599e6dac0932591b0a78387605404f3d65e5a6e8eb35bf4b",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "30/6db57019-98ee-480e-8eb1-fb3de48e1c24-0_1-119-167_20240418172804498.parquet",
+          "kind": "file",
+          "bytes": 441186,
+          "sha256": "fd53ea2ee2d4d49df290acc5b3c8663909e063f9c815b8389d3725b2f72d1471",
+          "zipMode": "0o600"
+        }
+      ]
+    },
+    {
+      "table": "v6_simplekeygen_nonhivestyle_overwritetable",
+      "archive": "crates/test/data/sample_table/cow/v6_simplekeygen_nonhivestyle_overwritetable.zip",
+      "archiveSha256": "4414251b6927bb0fd8a542a83c144f7e8c83cf05ba563dc77d06a575811d33ef",
+      "url": "https://github.com/apache/hudi-rs/blob/cc5365b59a4fc84051718fbb40abe2dd444ce0ba/crates/test/data/sample_table/cow/v6_simplekeygen_nonhivestyle_overwritetable.zip",
+      "entries": [
+        {
+          "path": ".hoodie/20240707001301554.commit",
+          "kind": "file",
+          "bytes": 5037,
+          "sha256": "b3a3a5e7af50c5eaf339a76308b56ee0b28eed2bd7c371d86e4f9f472fb7d2d3",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240707001302376.commit",
+          "kind": "file",
+          "bytes": 5050,
+          "sha256": "ae3466e50aa02a5f7de14623098451070abde4077b436da3db66b29e0b72e604",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240707001303088.replacecommit",
+          "kind": "file",
+          "bytes": 4359,
+          "sha256": "aec4159846dfc1f76da7862b3e4860ed7ea002685c330d0f20142d24d202e21f",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "10/4f2685a3-614f-49ca-9b2b-e1cb9fb61f27-0_0-95-135_20240707001302376.parquet",
+          "kind": "file",
+          "bytes": 441556,
+          "sha256": "712c6f1c3f5cc1bb6208defe07299113b0837a479a49f941de3988dfeb6afb77",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "10/4f2685a3-614f-49ca-9b2b-e1cb9fb61f27-0_1-74-111_20240707001301554.parquet",
+          "kind": "file",
+          "bytes": 441631,
+          "sha256": "940be0ff3c81a3cd7dc35e2bc1e726f12041d69865f939b51a9c55c17b36f22f",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "20/88163884-fef0-4aab-865d-c72327a8a1d5-0_0-74-110_20240707001301554.parquet",
+          "kind": "file",
+          "bytes": 441367,
+          "sha256": "9752b0a1df83ad1c4c0a6ea5bf751f5adfcc465a843a177786842cd8bfb31c5a",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "30/d398fae1-c0e6-4098-8124-f55f7098bdba-0_1-95-136_20240707001302376.parquet",
+          "kind": "file",
+          "bytes": 441391,
+          "sha256": "59f2671ffb3021672dbab455501395f9fa4dfabc358e561d1109838cb3bd1bcc",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "30/ebcb261d-62d3-4895-90ec-5b3c9622dff4-0_0-111-154_20240707001303088.parquet",
+          "kind": "file",
+          "bytes": 441392,
+          "sha256": "22608d42030ddde819bb8af995c74cff6718ebdc8c98f413a7d36fa37ca9cede",
+          "zipMode": "0o600"
+        }
+      ]
+    },
+    {
+      "table": "v6_timebasedkeygen_nonhivestyle",
+      "archive": "crates/test/data/sample_table/cow/v6_timebasedkeygen_nonhivestyle.zip",
+      "archiveSha256": "3c64c4d330c921eec2ec46e3d651962f5f67c813619e28ac714d0718c0ad07d4",
+      "url": "https://github.com/apache/hudi-rs/blob/cc5365b59a4fc84051718fbb40abe2dd444ce0ba/crates/test/data/sample_table/cow/v6_timebasedkeygen_nonhivestyle.zip",
+      "entries": [
+        {
+          "path": ".hoodie/20240418181355771.commit",
+          "kind": "file",
+          "bytes": 5972,
+          "sha256": "76c4316ef6e437dd2bc98491d722fc54455b01d97a004685d6b864d31a20088b",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240418181357522.commit",
+          "kind": "file",
+          "bytes": 5045,
+          "sha256": "a8d8f3ac77bf6cd49d0a25b9335f11ace316efad607a2ab51c63b27e3c8fdee5",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "2023/04/01/12/588ea1e6-aee4-45d1-8303-007f25bb56af-0_0-249-342_20240418181355771.parquet",
+          "kind": "file",
+          "bytes": 441666,
+          "sha256": "0f34e08fa193712ffde8618e02e89039883d32ca7a731717e740f2f1da4e082e",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "2023/04/01/12/588ea1e6-aee4-45d1-8303-007f25bb56af-0_0-270-369_20240418181357522.parquet",
+          "kind": "file",
+          "bytes": 441666,
+          "sha256": "68f146874d31476f9270af7d2a1abfb4e5284ce07b7bb0f156e5ddeb19a55b15",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "2023/04/02/12/8975fc0c-2535-44aa-9e1f-78d3956364ac-0_1-249-343_20240418181355771.parquet",
+          "kind": "file",
+          "bytes": 441674,
+          "sha256": "0e59cb658d98f604915dfe599efd3b68f55f7c98011d50fe00190d80db0283a4",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "2023/04/03/12/9c5da42f-b8ed-42c4-9bf2-339b946768db-0_2-249-344_20240418181355771.parquet",
+          "kind": "file",
+          "bytes": 441747,
+          "sha256": "61c601cb32a9a6adbb5f4e91938607f86e86026ca595bc2f8d6e21f692a0d612",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "2023/04/04/13/556f4fe8-2358-4746-81c7-ac0449d09bbf-0_1-270-370_20240418181357522.parquet",
+          "kind": "file",
+          "bytes": 441687,
+          "sha256": "a79605308559f7f5416c1c9919093095e71dc9f75300296b052062e6cb905bd0",
+          "zipMode": "0o600"
+        }
+      ]
+    }
+  ]
+}
