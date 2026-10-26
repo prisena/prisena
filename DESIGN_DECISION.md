@@ -48,9 +48,9 @@ separately drafts the native dependency/resource boundary; it is not adopted.
 
 ## Reserved identifiers in external work
 
-ADR-0219 remains reserved for P3 neutral database Query bindings. ADR-0220 is
-reserved by the open [Query value-owner PR #772](https://github.com/prisena/prisena/pull/772);
-its external body is not merged behavior or verification of this checkout.
+ADR-0219 remains reserved for P3 neutral database Query bindings.
+[ADR-0220](docs/decisions/0220-retain-original-query-value-owners-through-result-encoding.md)
+owns the shared retained Query value handoff in this candidate.
 ADR-0221 records the explicit flat signed-INT8 range helper below. The next
 unreserved identifier is ADR-0222.
 
@@ -211,6 +211,8 @@ successor notes above and the owning contract before applying an older clause.
 - [ADR-0205: Bind a gated Delta active-data source closure at Open](docs/decisions/0205-bind-gated-delta-active-data-source-closure-at-open.md)
 
 - [ADR-0204: Retire local LiveRead accounts before terminal capacity](docs/decisions/0204-retire-local-live-read-accounts-before-terminal-capacity.md)
+
+- [ADR-0220: Retain original Query value owners through result encoding](docs/decisions/0220-retain-original-query-value-owners-through-result-encoding.md)
 
 - [ADR-0203: Retain original Session admission through source cleanup](docs/decisions/0203-retain-original-session-admission-through-source-cleanup.md)
 
@@ -400,7 +402,18 @@ ADR-0212 remains reserved for Iceberg [#731](https://github.com/prisena/prisena/
 [ADR-0215](docs/decisions/0215-use-bounded-paimon-metadata-protocols-and-static-zstd.md)
 selects bounded Paimon metadata protocols and the existing-registry static-Zstandard
 component; native capture and row acceptance remain separate gates.
-The next unreserved record is **ADR-0216**. Archived numbers remain reserved.
+[ADR-0216](docs/decisions/0216-own-prepared-descriptors-and-worker-scratch.md)
+records Submit-owned rights and reap-bound Worker scratch.
+[ADR-0217](docs/decisions/0217-admit-declared-standalone-file-read-leases.md)
+accepts the declared standalone lease mechanism; the native DuckDB dependency and
+resource proposal remains [ADR-0218](docs/decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md).
+ADR-0219 remains reserved for P3 neutral database Query bindings.
+[ADR-0220](docs/decisions/0220-retain-original-query-value-owners-through-result-encoding.md)
+owns the retained Query value handoff.
+[ADR-0221](docs/decisions/0221-admit-explicit-flat-signed-int8-range-reading.md)
+selects the explicit checked flat signed-INT8 helper without native PK adoption.
+The next unreserved record is **ADR-0222**.
+Archived numbers remain reserved.
 ADR-0205 records the gated source-closure proposal in this checkout; ADR-0206 records the proposed optional actual local LiveRead context contract;
 its compiled mechanism/component evidence grants no production profile or row
 authority. The owner accepted ADR-0209 and ADR-0211's native Delta dependency/
