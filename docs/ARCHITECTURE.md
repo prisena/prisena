@@ -2083,3 +2083,20 @@ message; the failed capture acquires no Schema payment. Consumer tests and
 requested-Layout checks, full standard/Worker checks and fresh affected native
 regression pass at their recorded sources. The [verification record](research/value-key-guards-verification-20261024.md)
 binds these stages; historical acceptance retains its original source identities.
+
+
+## Shared result-ownership source candidate
+
+ADR-0222's single RetainedValueOwner is acquired from the admitted common Query
+binding before registration/SQL planning and follows schema/Arrow aliases through
+retention and IPC. Binding provider/schema fields precede the guard in Drop order.
+Main's Session Query catalog/layout/registration remains the authority boundary.
+ADR-0224's separate nominal LiveRead fixed writer transfers only encoded bytes and
+its original pure-result permit through AdapterPayload/Runtime/gRPC last alias;
+it retains no Task, source, Scope, issuer or original P/W. One Worker payload
+ledger has64MiB/64-operation Rust operational ceilings, not a source invoice.
+Actual source stop/drain/final Required and local/Query account-zero remain before
+terminal publication. No production format opt-in, dependency, wire DTO, source
+permission or new executor is introduced. This parent slice is source-only and
+its new Rust tests are UNCOMPILED_UNRUN; current automated/native gates must bind
+the final combined source before acceptance.

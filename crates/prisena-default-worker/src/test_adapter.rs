@@ -165,7 +165,7 @@ impl DefaultFormatAdapter for LifecycleTestAdapter {
         }))
         .map_err(|_| AdapterFailure::new("privateResult", "serialization"))?;
         Ok(AdapterResult {
-            private_result,
+            private_result: private_result.into(),
             published_session_id: None,
             query_run: None,
             generation_result: None,
@@ -239,7 +239,7 @@ impl DefaultFormatAdapter for LifecycleTestAdapter {
         }
         .map_err(|_| AdapterFailure::new("privateResult", "serialization"))?;
         Ok(AdapterResult {
-            private_result,
+            private_result: private_result.into(),
             published_session_id: None,
             query_run: None,
             generation_result: None,
@@ -441,7 +441,7 @@ impl LifecycleTestAdapter {
         );
         context.report_progress("publish", 3, Some(3));
         Ok(AdapterResult {
-            private_result,
+            private_result: private_result.into(),
             published_session_id: Some(session_id),
             query_run: None,
             generation_result: None,

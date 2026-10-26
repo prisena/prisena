@@ -11,6 +11,8 @@ mod job;
 mod local_execution;
 mod local_tree;
 mod native;
+mod payload;
+mod projection_memory;
 mod query_policy;
 mod query_resources;
 mod reservation_book;
@@ -46,6 +48,7 @@ pub use local_tree::{
     LocalSourceDirectoryListing, LocalSourceEntryKind, LocalSourceTreeLimits, LocalSourceWitness,
 };
 pub use native::{NativeWorkerProcessConfig, NativeWorkerProcessError, run_native_worker_process};
+pub use payload::AdapterPayload;
 pub use prisena_format_plugin_contract::worker_diagnostics::Stage as DiagnosticStage;
 pub use sandbox::{Confinement, confine_process, scratch_directory};
 pub use source::{
@@ -53,3 +56,14 @@ pub use source::{
     AdapterSourceAuthority, LocalSourceFile,
 };
 pub use timing::WorkerTimingStage;
+
+pub use projection_memory::{
+    ProjectionMemoryError, ProjectionMemoryUsage, RetainedProjectionContext,
+    RetainedProjectionPermit,
+};
+
+pub use projection_memory::{
+    LiveReadMintRefused, LiveReadResultPermit, LiveReadResultReceiver, LiveReadResultWriter,
+    LiveReadWriterRefused, OpenResultPermit, OpenResultReceiver, PayloadMemoryError,
+    PayloadMemoryUsage,
+};

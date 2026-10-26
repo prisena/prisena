@@ -475,7 +475,7 @@ impl HudiFunctions for HudiAdapter {
         // actual PreparedResult ownership/settlement; no Open runtime or Job
         // back-reference is retained by the Session or response.
         Ok(AdapterResult {
-            private_result,
+            private_result: private_result.into(),
             published_session_id: Some(id),
             query_run: None,
             generation_result: None,

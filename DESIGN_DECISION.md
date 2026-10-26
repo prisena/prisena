@@ -443,3 +443,8 @@ Current behavior belongs in its owning guide, with UI/copy/presentation changes
 recorded in [CHANGELOG.md](CHANGELOG.md).
 
 - [ADR-0171: Isolate bounded Worker diagnostic streams](docs/decisions/0171-isolate-bounded-worker-diagnostic-streams.md).
+
+
+- [ADR-0224: Own local LiveRead encoded results outside source accounts](docs/decisions/0224-own-local-live-read-encoded-results.md)
+  is the Proposed source-free result ownership parent; source integration and
+  canonical ADR-0222 prerequisites do not enable a production table profile.

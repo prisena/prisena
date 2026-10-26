@@ -3641,3 +3641,32 @@ Runs; closing the Runs drains sampled source descriptors before normal Quit.
 The [verification record](research/value-key-guards-verification-20261024.md) binds
 these facts and their limits. Earlier native records retain their original sources.
 This follow-up grants no native table-row authority.
+
+
+### Shared encoded-result and canonical value-owner source candidate
+
+The source-only ADR-0224 parent adds one canonical ADR-0222 value hold through
+registration/planning/retention/IPC, and a source-free AdapterPayload through
+Runtime retention/framing. Main's QueryBinding/QueryCatalog, declared layout and
+raw component/Run table semantics remain. Providers/schema fields of the common
+binding drop before its guard; source stop/drain/final verification, value last
+Drop and actual account-zero remain separate. This source candidate has no new
+production Some-profile or table Rows authority.
+
+Its one Worker payload ledger covers optional retained projection/Open ownership
+and nominal local LiveRead output, with Rust-only64MiB/64-outstanding-operation
+ceilings introduced on the fixed-main baseline. Those caps are not allocation
+prices. Actual final Vec/Arc/owning-refusal storage is prepaid before construction;
+temporary encoder/model/source work needs its original independent payment.
+Only the current compiled-local callback receives its typed LiveRead receiver;
+its successful return must be that direct current nominal carrier. Vec/Shared
+wrappers are rejected there; unchanged legacy nonlocal producers retain their
+existing behavior through Vec.into. Close/cancel/shutdown refuse growth while
+original encoded aliases retain payment until last Drop. The private test-only
+fixture mint does not normalize production returns or qualify source scratch.
+
+The new Runtime and canonical lifecycle sources/tests are UNCOMPILED_UNRUN in
+this parent candidate. Current graph/artifact/Layout, strict, closed Worker and
+native existing-caller checks remain required; old component/native results are
+not relabelled. Source-funded encoder scope/closed quote is the next companion,
+not implemented or qualified by this S0/S1 slice.

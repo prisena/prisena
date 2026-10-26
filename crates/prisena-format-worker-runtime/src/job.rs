@@ -1,3 +1,7 @@
+use crate::payload::{AdapterPayload, SharedResultBytes};
+use crate::projection_memory::{
+    OpenResultReceiver, PayloadMemoryLedger, RetainedProjectionContext,
+};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::File;
 use std::os::fd::OwnedFd;
@@ -74,6 +78,10 @@ pub struct JobRuntimePolicy {
     pub generate_concurrency: u32,
     pub live_read_concurrency: u32,
     pub retained_projection_concurrency: u32,
+    /// Rust-only bound shared by native projection work and Open response receivers.
+    pub owned_payload_memory_bytes: u64,
+    /// Counts callbacks and responses with original outstanding leases, even zero-byte.
+    pub owned_payload_operations: usize,
     pub queued_jobs: usize,
     pub queued_jobs_per_window: usize,
     pub queued_parameter_bytes: u64,
@@ -101,6 +109,8 @@ impl Default for JobRuntimePolicy {
             generate_concurrency: 1,
             live_read_concurrency: 2,
             retained_projection_concurrency: 4,
+            owned_payload_memory_bytes: 64 * MIB,
+            owned_payload_operations: 64,
             queued_jobs: 64,
             queued_jobs_per_window: 32,
             queued_parameter_bytes: 64 * 1024 * 1024,
@@ -146,6 +156,8 @@ impl JobRuntimePolicy {
             || self.generate_concurrency == 0
             || self.live_read_concurrency == 0
             || self.retained_projection_concurrency == 0
+            || self.owned_payload_memory_bytes == 0
+            || self.owned_payload_operations == 0
             || self.queued_jobs == 0
             || self.queued_jobs_per_window == 0
             || self.queued_jobs_per_window > self.queued_jobs
@@ -253,7 +265,7 @@ pub struct AdapterReadPolicy {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AdapterResult {
-    pub private_result: Vec<u8>,
+    pub private_result: AdapterPayload,
     pub published_session_id: Option<String>,
     pub query_run: Option<QueryRunEnvelopeV1>,
     pub generation_result: Option<GenerationResultEnvelopeV1>,
@@ -268,7 +280,7 @@ pub struct AdapterResult {
 /// still checked under the lock. Envelope byte bounds use this prepared JSON
 /// rather than serializing the same immutable envelope again.
 struct PreparedResult {
-    private_result: Vec<u8>,
+    private_result: AdapterPayload,
     object_sha256: Vec<u8>,
     published_session_id: Option<String>,
     query_run: Option<PreparedEnvelope<QueryRunEnvelopeV1>>,
@@ -388,6 +400,9 @@ pub struct RetainedProjectionRequest {
     pub operation_key: String,
     pub session_id: String,
     pub private_request: Vec<u8>,
+    /// Minted for the actual Worker callback, with no source/Query/Job authority.
+    /// Direct legacy adapter unit fixtures may omit it; funded paths must refuse None.
+    pub memory: Option<RetainedProjectionContext>,
 }
 
 pub trait FormatWorkerAdapter: Send + Sync + 'static {
@@ -468,9 +483,37 @@ pub struct JobExecutionContext {
     run_evidence: Option<Arc<RunEvidenceSlot>>,
     /// A Query Job's capture claim; `None` for every other class.
     capture: Option<Arc<RunCaptureControl>>,
+    /// Only this actual Open dispatch may reserve response receiver ownership.
+    open_result_receiver: Option<OpenResultReceiver>,
+    /// Distinct issuer only for this actual compiled local LiveRead callback.
+    live_read_result_receiver: Option<crate::LiveReadResultReceiver>,
 }
 
 impl JobExecutionContext {
+    /// Allocation identity of this real execution and its borrowed/cloned
+    /// contexts. The runtime creates one timing owner per dispatched Job;
+    /// retaining either context prevents allocation-address reuse.
+    pub fn is_same_execution(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.timing, &other.timing)
+    }
+
+    /// The actual Open's source-free receiver; None for Query/LiveRead/Generate.
+    /// Native code must reserve before rebinding previously paid bytes and keep
+    /// the original receiver permit through the response's last alias.
+    pub fn open_result_receiver(&self) -> Option<&OpenResultReceiver> {
+        self.open_result_receiver
+            .as_ref()
+            .filter(|receiver| receiver.same_execution(&self.timing))
+    }
+
+    /// Source-free encoded output only for the actual compiled local LiveRead.
+    /// None for Open/Query/Generate and legacy LiveReads without a local core.
+    pub fn live_read_result_receiver(&self) -> Option<&crate::LiveReadResultReceiver> {
+        self.live_read_result_receiver
+            .as_ref()
+            .filter(|receiver| receiver.same_execution(&self.timing))
+    }
+
     /// Optional real begin/end scope; sampler failures affect diagnostics only.
     pub fn diagnostic_scope(
         &self,
@@ -784,7 +827,7 @@ struct ClaimedPrivateRequest {
 
 struct ResultData {
     result_id: String,
-    bytes: Option<Arc<Vec<u8>>>,
+    bytes: Option<SharedResultBytes>,
     encoded_bytes: u64,
     object_sha256: Vec<u8>,
     /// False for an interrupted Query's evidence-only result, whose Results
@@ -1101,6 +1144,7 @@ pub(crate) struct JobRuntime {
     diagnostics: std::sync::OnceLock<prisena_worker_diagnostics::Sampler>,
     adapter: Arc<dyn FormatWorkerAdapter>,
     query_memory: Arc<QueryMemoryLedger>,
+    payload_memory: Arc<PayloadMemoryLedger>,
     /// Every Run Evidence byte being frozen or waiting to be fetched; kept
     /// outside the state lock so writers reserve pages without it.
     staged_evidence: Arc<StagedEvidenceLedger>,
@@ -1173,6 +1217,13 @@ impl JobRuntime {
         }
         let query_memory = adapter.query_memory_ledger().unwrap_or_default();
         let staged_evidence = StagedEvidenceLedger::new(policy.staged_evidence_bytes);
+        let state_changed = Arc::new(Notify::new());
+        let payload_memory = PayloadMemoryLedger::new(
+            policy.owned_payload_memory_bytes,
+            policy.owned_payload_operations,
+            worker_shutdown.clone(),
+            state_changed.clone(),
+        );
         let runtime = Arc::new(Self {
             diagnostics: std::sync::OnceLock::new(),
             state: Mutex::new(RuntimeState {
@@ -1199,13 +1250,14 @@ impl JobRuntime {
             }),
             adapter,
             query_memory,
+            payload_memory,
             staged_evidence,
             descriptors,
             declarations,
             context,
             worker_group_id,
             worker_shutdown,
-            state_changed: Arc::new(Notify::new()),
+            state_changed,
             cleanup_active: Arc::new(AtomicU32::new(0)),
             unix_clock: Arc::new(unix_seconds),
             #[cfg(test)]
@@ -2110,7 +2162,7 @@ impl JobRuntime {
     pub(crate) fn result_reference(
         &self,
         reference: &ResultReference,
-    ) -> Result<Arc<Vec<u8>>, Status> {
+    ) -> Result<SharedResultBytes, Status> {
         self.result_object(reference, ResultObject::Results)
     }
 
@@ -2121,7 +2173,7 @@ impl JobRuntime {
         &self,
         reference: &ResultReference,
         object: ResultObject,
-    ) -> Result<Arc<Vec<u8>>, Status> {
+    ) -> Result<SharedResultBytes, Status> {
         let policy = {
             let state = self.lock()?;
             AcceptedCallPolicy {
@@ -2137,7 +2189,7 @@ impl JobRuntime {
         &self,
         reference: &ResultReference,
         policy: Option<&CallPolicySnapshot>,
-    ) -> Result<Arc<Vec<u8>>, Status> {
+    ) -> Result<SharedResultBytes, Status> {
         self.result_object_with_policy(reference, policy, ResultObject::Results)
     }
 
@@ -2152,7 +2204,7 @@ impl JobRuntime {
         reference: &ResultReference,
         policy: Option<&CallPolicySnapshot>,
         object: ResultObject,
-    ) -> Result<Arc<Vec<u8>>, Status> {
+    ) -> Result<SharedResultBytes, Status> {
         self.result_object_with_accepted_policy(reference, validate_call_policy(policy)?, object)
     }
 
@@ -2161,7 +2213,7 @@ impl JobRuntime {
         reference: &ResultReference,
         policy: AcceptedCallPolicy,
         object: ResultObject,
-    ) -> Result<Arc<Vec<u8>>, Status> {
+    ) -> Result<SharedResultBytes, Status> {
         let job_id = reference
             .job
             .as_ref()
@@ -2222,7 +2274,7 @@ impl JobRuntime {
             ResultObject::Results => result
                 .bytes
                 .as_ref()
-                .map(Arc::clone)
+                .cloned()
                 .ok_or_else(|| Status::failed_precondition("result bytes were released"))?,
             ResultObject::EvidenceChunk(ordinal) => {
                 let evidence = result
@@ -2253,6 +2305,7 @@ impl JobRuntime {
                     .staged
                     .as_ref()
                     .and_then(|segment| segment.chunk(ordinal))
+                    .map(SharedResultBytes::Bytes)
                     .ok_or_else(|| Status::failed_precondition("evidence was released"))?
             }
         };
@@ -2663,10 +2716,19 @@ impl JobRuntime {
         Ok(reply)
     }
 
+    #[cfg(test)]
     pub(crate) fn project_retained(
         self: &Arc<Self>,
         request: ProjectRetainedRequest,
-    ) -> Result<Vec<u8>, Status> {
+    ) -> Result<AdapterPayload, Status> {
+        self.project_retained_with_cancellation(request, CancellationToken::new())
+    }
+
+    pub(crate) fn project_retained_with_cancellation(
+        self: &Arc<Self>,
+        request: ProjectRetainedRequest,
+        cancellation: CancellationToken,
+    ) -> Result<AdapterPayload, Status> {
         let session_id = request
             .session
             .as_ref()
@@ -2686,7 +2748,7 @@ impl JobRuntime {
         {
             return Err(Status::invalid_argument("invalid projection request"));
         }
-        let private_request = {
+        let (private_request, memory_owner) = {
             let mut state = self.lock()?;
             if state.shutting_down {
                 return Err(Status::unavailable("Worker is shutting down"));
@@ -2715,17 +2777,25 @@ impl JobRuntime {
             } else {
                 request.inline_private_json
             };
+            let memory_owner = self
+                .payload_memory
+                .open(cancellation)
+                .map_err(projection_memory_status)?;
             state.retained_projection_active += 1;
-            private_request
+            (private_request, memory_owner)
         };
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.adapter.project_retained(RetainedProjectionRequest {
                 operation_key,
                 session_id,
                 private_request,
+                memory: Some(memory_owner.context()),
             })
         }))
         .unwrap_or_else(|_| Err(AdapterFailure::new("adapterPanic", "projection")));
+        // The actual native callback has ended. No escaped context may grow
+        // while runtime validation/framing retains its already paid values.
+        drop(memory_owner);
         let mut state = self.lock()?;
         state.retained_projection_active = state.retained_projection_active.saturating_sub(1);
         drop(state);
@@ -2744,6 +2814,7 @@ impl JobRuntime {
     }
 
     pub(crate) async fn shutdown(self: &Arc<Self>) -> bool {
+        self.payload_memory.stop();
         let cancel_drain = {
             let mut state = match self.state.lock() {
                 Ok(state) => state,
@@ -2770,6 +2841,15 @@ impl JobRuntime {
             state.queued_parameter_bytes = state
                 .queued_parameter_bytes
                 .saturating_sub(abandoned_staged_bytes);
+            let completed = state
+                .jobs
+                .values()
+                .filter(|job| job.terminal())
+                .map(|job| job.id.clone())
+                .collect::<Vec<_>>();
+            for job_id in completed {
+                self.discard_for_release_locked(&mut state, &job_id);
+            }
             let jobs = state
                 .jobs
                 .values()
@@ -2808,6 +2888,7 @@ impl JobRuntime {
                         })
                         && state.staged_transfer_active == 0
                         && state.retained_projection_active == 0
+                        && self.payload_memory.usage().operations == 0
                         && self.cleanup_active.load(Ordering::Acquire) == 0
                 })
                 .unwrap_or(false);
@@ -3346,7 +3427,22 @@ impl JobRuntime {
             diagnostic_generation: self.diagnostics.get().map_or(0, |s| s.generation()),
             run_evidence: run_evidence.clone(),
             capture: launch.capture.clone(),
+            open_result_receiver: None,
+            live_read_result_receiver: None,
         };
+        let is_open = self
+            .declarations
+            .get(&launch.job.operation_key)
+            .is_some_and(|resolved| resolved.declaration.class == OperationClassV1::Open);
+        let live_read_result_bounds = self
+            .declarations
+            .get(&launch.job.operation_key)
+            .filter(|resolved| resolved.declaration.class == OperationClassV1::LiveRead)
+            .filter(|_| launch.job.local_execution.is_some())
+            .map(|_| launch.job.result_policy);
+        let receiver_ledger = self.payload_memory.clone();
+        let receiver_cancellation = launch.cancellation.clone();
+        let receiver_origin = phase_timing.clone();
         let execution_timeout = launch.execution_timeout;
         let cancel_drain = launch.cancel_drain;
         let cancellation = launch.cancellation.clone();
@@ -3362,7 +3458,48 @@ impl JobRuntime {
                     prisena_format_plugin_contract::worker_diagnostics::Stage::Job,
                 );
                 let outcome = AdapterExecutionOutcome::capture(unwind_escrow, || {
-                    adapter.execute(launch.job, context)
+                    let mut context = context;
+                    let receiver_owner = if is_open {
+                        let (owner, receiver) = receiver_ledger
+                            .open_result_receiver(
+                                receiver_cancellation.clone(),
+                                receiver_origin.clone(),
+                            )
+                            .map_err(payload_memory_failure)?;
+                        context.open_result_receiver = Some(receiver);
+                        Some(owner)
+                    } else {
+                        None
+                    };
+                    let (live_read_owner, live_read_receiver) = match live_read_result_bounds {
+                        Some(bounds) => {
+                            let (owner, receiver) = receiver_ledger
+                                .live_read_result_receiver(
+                                    receiver_cancellation,
+                                    receiver_origin,
+                                    bounds,
+                                )
+                                .map_err(payload_memory_failure)?;
+                            context.live_read_result_receiver = Some(receiver.clone());
+                            (Some(owner), Some(receiver))
+                        }
+                        None => (None, None),
+                    };
+                    let result = adapter.execute(launch.job, context).and_then(|result| {
+                        // Nominal local-result payloads cannot cross Job/phase
+                        // boundaries even when their lengths happen to match.
+                        // Original adapter failures/panics keep their own cause.
+                        result
+                            .private_result
+                            .validate_live_read_result(live_read_receiver.as_ref())
+                            .map_err(payload_memory_failure)?;
+                        Ok(result)
+                    });
+                    drop(live_read_owner);
+                    // Close growth immediately on this actual callback outcome;
+                    // original returned/panic values retain their own permits.
+                    drop(receiver_owner);
+                    result
                 });
                 // Keep prior panic diagnostic/timing behavior. The original
                 // payload is owned by outcome, unchanged, until final discard.
@@ -3578,7 +3715,7 @@ impl JobRuntime {
                         .is_some_and(|job| job.class == ScheduleClass::Open)
                         && !state.session_owners.contains_key(session_id);
                     if is_unambiguous_open {
-                        if self.reserve_cleanup_locked(&state).is_ok() {
+                        if self.reserve_teardown_cleanup_locked().is_ok() {
                             self.spawn_session_release_reserved(session_id.clone());
                         }
                     } else {
@@ -3638,7 +3775,7 @@ impl JobRuntime {
                             .is_some_and(|job| job.class == ScheduleClass::Open)
                             && !state.session_owners.contains_key(session_id);
                         if is_unambiguous_open {
-                            if self.reserve_cleanup_locked(&state).is_ok() {
+                            if self.reserve_teardown_cleanup_locked().is_ok() {
                                 self.spawn_session_release_reserved(session_id.clone());
                             }
                         } else {
@@ -4017,7 +4154,7 @@ impl JobRuntime {
         };
         if private_result.len() as u64 > result_reservation {
             if let Some(session_id) = published_session_id
-                && self.reserve_cleanup_locked(state).is_ok()
+                && self.reserve_teardown_cleanup_locked().is_ok()
             {
                 self.spawn_session_release_reserved(session_id);
             }
@@ -4061,7 +4198,7 @@ impl JobRuntime {
         job.result = Some(ResultData {
             result_id,
             encoded_bytes: private_result.len() as u64,
-            bytes: Some(Arc::new(private_result)),
+            bytes: Some(private_result.into_shared()),
             object_sha256,
             results_frame: true,
             results_fetched: false,
@@ -4132,7 +4269,7 @@ impl JobRuntime {
         job.result_disposition = ResultDisposition::Available;
         job.result = Some(ResultData {
             result_id: format!("result-{}", job.id),
-            bytes: Some(Arc::new(Vec::new())),
+            bytes: Some(SharedResultBytes::Bytes(Arc::new(Vec::new()))),
             encoded_bytes: 0,
             object_sha256: Sha256::digest(b"").to_vec(),
             results_frame: false,
@@ -4156,6 +4293,13 @@ impl JobRuntime {
         if state.shutting_down {
             return Err(Status::unavailable("Worker is shutting down"));
         }
+        self.reserve_teardown_cleanup_locked()
+    }
+
+    /// Already-owned session teardown remains mandatory after shutdown starts.
+    /// Call only under the runtime state lock for internal cleanup; this does
+    /// not admit a Job, projection, source read or public release request.
+    fn reserve_teardown_cleanup_locked(&self) -> Result<(), Status> {
         self.cleanup_active
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |active| {
                 active.checked_add(1)
@@ -4512,7 +4656,7 @@ impl JobRuntime {
             {
                 session.source.release();
             }
-            if self.reserve_cleanup_locked(state).is_ok() {
+            if self.reserve_teardown_cleanup_locked().is_ok() {
                 self.spawn_session_release_reserved(session_id);
                 true
             } else {
@@ -4723,6 +4867,7 @@ impl JobRuntime {
     }
 
     fn resource_report_locked(&self, state: &RuntimeState, revision: String) -> ResourceReport {
+        let payload_memory = self.payload_memory.usage();
         ResourceReport {
             policy_revision: Some(revision),
             query_resources: Some(self.query_resource_status_locked(state)),
@@ -4789,6 +4934,20 @@ impl JobRuntime {
                     state.terminal_reservations as u64,
                     0,
                     state.policy.unclaimed_results as u64,
+                ),
+                resource_usage(
+                    "worker",
+                    "owned-payload-memory-bytes",
+                    payload_memory.reserved,
+                    0,
+                    state.policy.owned_payload_memory_bytes,
+                ),
+                resource_usage(
+                    "worker",
+                    "owned-payload-operations",
+                    payload_memory.operations as u64,
+                    0,
+                    state.policy.owned_payload_operations as u64,
                 ),
                 resource_usage(
                     "worker",
@@ -5407,6 +5566,7 @@ fn unix_seconds() -> u64 {
 mod tests {
     #[cfg(target_os = "macos")]
     mod descriptor_rejection_tests;
+    mod live_read_result_tests;
     mod local_live_read_tests;
 
     use super::*;
@@ -5532,6 +5692,11 @@ mod tests {
         ));
     }
 
+    struct TestSessionHold {
+        _file: File,
+        _admission: tokio::sync::OwnedSemaphorePermit,
+    }
+
     struct TestAdapter {
         released: AtomicBool,
         ignore_cancel: AtomicBool,
@@ -5544,6 +5709,13 @@ mod tests {
         stated_envelope: Mutex<Option<GenerationResultEnvelopeV1>>,
         /// What evidence Queries saw: refused metric lines and stages.
         evidence_events: Mutex<Vec<String>>,
+        owned_payload: Mutex<Option<AdapterPayload>>,
+        fund_projection: AtomicBool,
+        fund_open: AtomicBool,
+        pending_open_hold: Mutex<Option<TestSessionHold>>,
+        session_holds: Mutex<BTreeMap<String, TestSessionHold>>,
+        session_release_entered: Mutex<Option<std::sync::mpsc::SyncSender<()>>>,
+        session_release_wait: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
     }
 
     impl TestAdapter {
@@ -5558,6 +5730,13 @@ mod tests {
                 cleanup_delay_millis: AtomicUsize::new(0),
                 stated_envelope: Mutex::new(None),
                 evidence_events: Mutex::new(Vec::new()),
+                owned_payload: Mutex::new(None),
+                fund_projection: AtomicBool::new(false),
+                fund_open: AtomicBool::new(false),
+                pending_open_hold: Mutex::new(None),
+                session_holds: Mutex::new(BTreeMap::new()),
+                session_release_entered: Mutex::new(None),
+                session_release_wait: Mutex::new(None),
             })
         }
 
@@ -5649,7 +5828,7 @@ mod tests {
                 b"-cancel" => Err(AdapterFailure::canceled()),
                 _ => Ok(AdapterResult {
                     query_run: Some(test_query_run(&job, staged)),
-                    private_result: job.private_request,
+                    private_result: job.private_request.into(),
                     published_session_id: None,
                     generation_result: None,
                 }),
@@ -5809,8 +5988,42 @@ mod tests {
             } else {
                 None
             };
+            if self.fund_open.load(Ordering::Acquire) && job.operation_key == "lifecycle.query" {
+                assert!(
+                    context.open_result_receiver().is_none(),
+                    "a real Query cannot borrow Open receiver authority"
+                );
+            }
+            let private_result = if self.fund_open.load(Ordering::Acquire)
+                && job.operation_key == "lifecycle.open"
+            {
+                let receiver = context
+                    .open_result_receiver()
+                    .ok_or_else(|| AdapterFailure::new("missingOpenReceiver", "result"))?;
+                let quote = funded_open_quote(job.private_request.capacity());
+                let payment = receiver.reserve(quote).map_err(payload_memory_failure)?;
+                AdapterPayload::from_shared_owner(Arc::new(FundedOpenPayload {
+                    bytes: job.private_request,
+                    _payment: payment,
+                }))
+            } else {
+                self.owned_payload
+                    .lock()
+                    .unwrap()
+                    .take()
+                    .unwrap_or_else(|| job.private_request.into())
+            };
+            if let Some(session_id) = &published_session_id {
+                let hold = self.pending_open_hold.lock().unwrap().take();
+                if let Some(hold) = hold {
+                    self.session_holds
+                        .lock()
+                        .unwrap()
+                        .insert(session_id.clone(), hold);
+                }
+            }
             Ok(AdapterResult {
-                private_result: job.private_request,
+                private_result,
                 published_session_id,
                 query_run,
                 generation_result: None,
@@ -5821,13 +6034,42 @@ mod tests {
             &self,
             request: RetainedProjectionRequest,
         ) -> Result<AdapterResult, AdapterFailure> {
+            if self.fund_projection.load(Ordering::Acquire) {
+                let current = request
+                    .memory
+                    .as_ref()
+                    .ok_or_else(|| AdapterFailure::new("missingProjectionMemory", "projection"))?;
+                let quote = funded_projection_quote(request.private_request.capacity());
+                let payment = current
+                    .reserve(quote)
+                    .map_err(|_| AdapterFailure::new("projectionMemoryCapacity", "projection"))?;
+                if request.private_request == b"funded-panic" {
+                    std::panic::panic_any(payment);
+                }
+                let payload = Arc::new(FundedProjectionPayload {
+                    bytes: request.private_request,
+                    _payment: payment,
+                });
+                return Ok(AdapterResult {
+                    private_result: AdapterPayload::from_shared_owner(payload),
+                    published_session_id: None,
+                    query_run: None,
+                    generation_result: None,
+                });
+            }
             if request.private_request == b"block-projection" {
                 while !self.released.load(Ordering::Acquire) {
                     std::thread::sleep(Duration::from_millis(2));
                 }
             }
+            let private_result = self
+                .owned_payload
+                .lock()
+                .unwrap()
+                .take()
+                .unwrap_or_else(|| request.private_request.into());
             Ok(AdapterResult {
-                private_result: request.private_request,
+                private_result,
                 published_session_id: None,
                 query_run: None,
                 generation_result: None,
@@ -5838,6 +6080,16 @@ mod tests {
             std::thread::sleep(Duration::from_millis(
                 self.cleanup_delay_millis.load(Ordering::Acquire) as u64,
             ));
+            let entered = self.session_release_entered.lock().unwrap().take();
+            if let Some(entered) = entered {
+                entered.send(()).unwrap();
+            }
+            let wait = self.session_release_wait.lock().unwrap().take();
+            if let Some(wait) = wait {
+                wait.recv().unwrap();
+            }
+            let hold = self.session_holds.lock().unwrap().remove(session_id);
+            drop(hold);
             self.released_sessions
                 .lock()
                 .unwrap()
@@ -8709,6 +8961,520 @@ mod tests {
         wait_for_state(&runtime, &other, JobState::Succeeded).await;
     }
 
+    struct FundedOpenPayload {
+        bytes: Vec<u8>,
+        _payment: crate::OpenResultPermit,
+    }
+    impl AsRef<[u8]> for FundedOpenPayload {
+        fn as_ref(&self) -> &[u8] {
+            &self.bytes
+        }
+    }
+    fn funded_open_quote(capacity: usize) -> u64 {
+        let shared = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
+            .extend(std::alloc::Layout::new::<FundedOpenPayload>())
+            .unwrap()
+            .0
+            .pad_to_align()
+            .size();
+        u64::try_from(capacity.checked_add(shared).unwrap()).unwrap()
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn actual_open_receiver_retains_original_result_alias_and_shutdown_discards_unclaimed_hold()
+     {
+        let adapter = TestAdapter::new();
+        adapter.fund_open.store(true, Ordering::Release);
+        let (runtime, shutdown, catalog) = runtime(JobRuntimePolicy::default(), adapter);
+        let id = submit(
+            &runtime,
+            request(
+                &catalog,
+                1,
+                "lifecycle.open",
+                owner(OwnerKind::Open, "window-1", "receiver-open"),
+                None,
+                b"receiver",
+            ),
+        )
+        .unwrap();
+        wait_for_state(&runtime, &id, JobState::Succeeded).await;
+        let reference = snapshot(&runtime, &id).result.unwrap();
+        let alias = runtime.result_reference(&reference).unwrap();
+        runtime.finish_result_transfer(
+            &id,
+            reference.result_id.as_deref().unwrap(),
+            ResultObject::Results,
+            true,
+        );
+        assert!(runtime.payload_memory.usage().reserved > 0);
+        let closing = runtime.clone();
+        let waiter = tokio::spawn(async move { closing.shutdown().await });
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while !runtime.payload_memory.usage().closing {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(
+            runtime.payload_memory.usage().reserved > 0,
+            "discarding the runtime hold cannot refund an escaped original result alias"
+        );
+        assert_eq!(alias.as_slice(), b"receiver");
+        assert!(!waiter.is_finished());
+        drop(alias);
+        assert!(waiter.await.unwrap());
+        assert_eq!(runtime.payload_memory.usage().reserved, 0);
+        assert_eq!(runtime.payload_memory.usage().operations, 0);
+        assert!(!shutdown.is_cancelled());
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn shutdown_discards_unclaimed_funded_open_without_waiting_for_unusable_result() {
+        let adapter = TestAdapter::new();
+        adapter.fund_open.store(true, Ordering::Release);
+        let (runtime, shutdown, catalog) = runtime(JobRuntimePolicy::default(), adapter);
+        let id = submit(
+            &runtime,
+            request(
+                &catalog,
+                1,
+                "lifecycle.open",
+                owner(OwnerKind::Open, "window-1", "unclaimed-receiver"),
+                None,
+                b"unclaimed",
+            ),
+        )
+        .unwrap();
+        wait_for_state(&runtime, &id, JobState::Succeeded).await;
+        assert_eq!(runtime.payload_memory.usage().operations, 1);
+        assert!(runtime.shutdown().await);
+        assert_eq!(runtime.payload_memory.usage().reserved, 0);
+        assert_eq!(runtime.payload_memory.usage().operations, 0);
+        assert!(!shutdown.is_cancelled());
+    }
+
+    fn descriptors_for_exact_test_file(path: &std::path::Path) -> usize {
+        use std::os::unix::fs::MetadataExt;
+        let original = std::fs::metadata(path).unwrap();
+        std::fs::read_dir("/dev/fd")
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter_map(|entry| std::fs::metadata(entry.path()).ok())
+            .filter(|metadata| metadata.dev() == original.dev() && metadata.ino() == original.ino())
+            .count()
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn shutdown_unclaimed_open_waits_for_actual_adapter_session_file_and_admission_cleanup() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("actual-session-hold.bin");
+        std::fs::write(&path, b"actual adapter-owned Session resource").unwrap();
+        let admission = Arc::new(tokio::sync::Semaphore::new(1));
+        let hold = TestSessionHold {
+            _file: File::open(&path).unwrap(),
+            _admission: admission.clone().acquire_owned().await.unwrap(),
+        };
+        let adapter = TestAdapter::new();
+        adapter.fund_open.store(true, Ordering::Release);
+        *adapter.pending_open_hold.lock().unwrap() = Some(hold);
+        let (entered, entry) = std::sync::mpsc::sync_channel(1);
+        let (release, wait) = std::sync::mpsc::sync_channel(1);
+        *adapter.session_release_entered.lock().unwrap() = Some(entered);
+        *adapter.session_release_wait.lock().unwrap() = Some(wait);
+        let (runtime, shutdown, catalog) = runtime(JobRuntimePolicy::default(), adapter.clone());
+        let id = submit(
+            &runtime,
+            request(
+                &catalog,
+                1,
+                "lifecycle.open",
+                owner(OwnerKind::Open, "window-1", "unclaimed-owned-session"),
+                None,
+                b"unclaimed",
+            ),
+        )
+        .unwrap();
+        wait_for_state(&runtime, &id, JobState::Succeeded).await;
+        let session = snapshot(&runtime, &id)
+            .result
+            .unwrap()
+            .published_session
+            .unwrap()
+            .session_id
+            .unwrap();
+        assert!(adapter.session_holds.lock().unwrap().contains_key(&session));
+        assert_eq!(descriptors_for_exact_test_file(&path), 1);
+        assert_eq!(admission.available_permits(), 0);
+        // A real running Job supplies the existing normal cancel-drain window;
+        // the test does not alter the clock or fake a runtime-owned record.
+        let blocking = submit(
+            &runtime,
+            request(
+                &catalog,
+                2,
+                "lifecycle.open",
+                owner(OwnerKind::Open, "window-1", "cleanup-drain-window"),
+                None,
+                b"block",
+            ),
+        )
+        .unwrap();
+        wait_for_state(&runtime, &blocking, JobState::Running).await;
+        let closing = runtime.clone();
+        let waiter = tokio::spawn(async move { closing.shutdown().await });
+        entry
+            .recv_timeout(Duration::from_secs(2))
+            .expect("shutdown must actually invoke adapter.release_session");
+        assert!(
+            !waiter.is_finished(),
+            "clean shutdown must wait for the actual blocked adapter teardown"
+        );
+        assert_eq!(runtime.cleanup_active.load(Ordering::Acquire), 1);
+        assert_eq!(descriptors_for_exact_test_file(&path), 1);
+        assert_eq!(admission.available_permits(), 0);
+        assert!(adapter.session_holds.lock().unwrap().contains_key(&session));
+        assert_eq!(
+            runtime
+                .release_session(
+                    owner(OwnerKind::Session, "window-1", &session),
+                    SessionReference {
+                        session_id: Some(session.clone())
+                    }
+                )
+                .unwrap_err()
+                .code(),
+            tonic::Code::Unavailable
+        );
+        assert_eq!(
+            submit(
+                &runtime,
+                request(
+                    &catalog,
+                    3,
+                    "lifecycle.open",
+                    owner(OwnerKind::Open, "window-1", "new-work-after-shutdown"),
+                    None,
+                    b"new"
+                )
+            )
+            .unwrap_err()
+            .code(),
+            tonic::Code::Unavailable
+        );
+        assert_eq!(
+            runtime.cleanup_active.load(Ordering::Acquire),
+            1,
+            "external requests gain no teardown admission"
+        );
+        release.send(()).unwrap();
+        assert!(waiter.await.unwrap());
+        assert_eq!(
+            adapter.released_sessions.lock().unwrap().as_slice(),
+            [session]
+        );
+        assert!(adapter.session_holds.lock().unwrap().is_empty());
+        assert_eq!(descriptors_for_exact_test_file(&path), 0);
+        assert_eq!(admission.available_permits(), 1);
+        assert_eq!(runtime.cleanup_active.load(Ordering::Acquire), 0);
+        assert_eq!(runtime.payload_memory.usage().reserved, 0);
+        assert_eq!(runtime.payload_memory.usage().operations, 0);
+        assert!(!shutdown.is_cancelled());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn actual_query_context_has_no_open_receiver_and_uses_no_payload_account() {
+        let adapter = TestAdapter::new();
+        adapter.fund_open.store(true, Ordering::Release);
+        let (runtime, shutdown, catalog) = runtime(JobRuntimePolicy::default(), adapter);
+        let session = open_session(&runtime, &catalog, 1, "window-1").await;
+        assert_eq!(runtime.payload_memory.usage().operations, 0);
+        let query = submit(
+            &runtime,
+            request(
+                &catalog,
+                2,
+                "lifecycle.query",
+                owner(OwnerKind::Session, "window-1", &session),
+                Some(&session),
+                b"query",
+            ),
+        )
+        .unwrap();
+        wait_for_state(&runtime, &query, JobState::Succeeded).await;
+        assert_eq!(runtime.payload_memory.usage().operations, 0);
+        assert_eq!(runtime.payload_memory.usage().reserved, 0);
+        runtime
+            .discard_result(snapshot(&runtime, &query).result.unwrap())
+            .unwrap();
+        assert!(!shutdown.is_cancelled());
+    }
+
+    struct FundedProjectionPayload {
+        bytes: Vec<u8>,
+        _payment: crate::RetainedProjectionPermit,
+    }
+    impl AsRef<[u8]> for FundedProjectionPayload {
+        fn as_ref(&self) -> &[u8] {
+            &self.bytes
+        }
+    }
+    fn funded_projection_quote(capacity: usize) -> u64 {
+        let shared = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
+            .extend(std::alloc::Layout::new::<FundedProjectionPayload>())
+            .unwrap()
+            .0
+            .pad_to_align()
+            .size();
+        u64::try_from(capacity.checked_add(shared).unwrap()).unwrap()
+    }
+    fn funded_projection_request(session: &str, payload: &[u8]) -> ProjectRetainedRequest {
+        ProjectRetainedRequest {
+            context: None,
+            session: Some(SessionReference {
+                session_id: Some(session.into()),
+            }),
+            operation_key: Some("lifecycle.project".into()),
+            inline_private_json: payload.to_vec(),
+            staged_input: None,
+            transfer_id: Some("funded-projection".into()),
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn actual_projection_aggregate_accounts_outlive_callbacks_and_recover_after_last_payload()
+    {
+        let adapter = TestAdapter::new();
+        adapter.fund_projection.store(true, Ordering::Release);
+        let q = funded_projection_quote(b"funded".len());
+        let (runtime, shutdown, catalog) = runtime(
+            JobRuntimePolicy {
+                owned_payload_memory_bytes: q * 2,
+                owned_payload_operations: 3,
+                ..JobRuntimePolicy::default()
+            },
+            adapter,
+        );
+        let session = open_session(&runtime, &catalog, 1, "window-1").await;
+        let first = runtime
+            .project_retained(funded_projection_request(&session, b"funded"))
+            .unwrap();
+        let second = runtime
+            .project_retained(funded_projection_request(&session, b"funded"))
+            .unwrap();
+        assert_eq!(runtime.lock().unwrap().retained_projection_active, 0);
+        assert_eq!(runtime.payload_memory.usage().reserved, q * 2);
+        assert_eq!(runtime.payload_memory.usage().operations, 2);
+        assert_eq!(
+            runtime
+                .project_retained(funded_projection_request(&session, b"funded"))
+                .unwrap_err()
+                .code(),
+            tonic::Code::FailedPrecondition
+        );
+        assert_eq!(
+            runtime.payload_memory.usage().operations,
+            2,
+            "failed callback account closes without losing existing owners"
+        );
+        let alias = first.clone();
+        drop(first);
+        assert_eq!(runtime.payload_memory.usage().reserved, q * 2);
+        drop(alias);
+        assert_eq!(runtime.payload_memory.usage().reserved, q);
+        let recovery = runtime
+            .project_retained(funded_projection_request(&session, b"funded"))
+            .unwrap();
+        assert_eq!(recovery.as_slice(), b"funded");
+        drop(second);
+        drop(recovery);
+        assert_eq!(runtime.payload_memory.usage().reserved, 0);
+        assert_eq!(runtime.payload_memory.usage().operations, 0);
+        assert!(!shutdown.is_cancelled());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn actual_projection_shutdown_waits_for_original_framing_alias_and_denies_new_work() {
+        let adapter = TestAdapter::new();
+        adapter.fund_projection.store(true, Ordering::Release);
+        let (runtime, shutdown, catalog) = runtime(JobRuntimePolicy::default(), adapter);
+        let session = open_session(&runtime, &catalog, 1, "window-1").await;
+        let payload = runtime
+            .project_retained(funded_projection_request(&session, b"funded"))
+            .unwrap();
+        let alias = payload.clone();
+        let closing = runtime.clone();
+        let waiter = tokio::spawn(async move { closing.shutdown().await });
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while !runtime.payload_memory.usage().closing {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(!waiter.is_finished());
+        assert_eq!(
+            runtime
+                .project_retained(funded_projection_request(&session, b"funded"))
+                .unwrap_err()
+                .code(),
+            tonic::Code::Unavailable
+        );
+        drop(payload);
+        assert!(runtime.payload_memory.usage().reserved > 0);
+        assert!(!waiter.is_finished());
+        drop(alias);
+        assert!(waiter.await.unwrap());
+        assert_eq!(runtime.payload_memory.usage().reserved, 0);
+        assert_eq!(runtime.payload_memory.usage().operations, 0);
+        assert!(!shutdown.is_cancelled());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn actual_projection_canceled_admission_and_owning_panic_release_without_source_work() {
+        let adapter = TestAdapter::new();
+        adapter.fund_projection.store(true, Ordering::Release);
+        let (runtime, shutdown, catalog) = runtime(JobRuntimePolicy::default(), adapter);
+        let session = open_session(&runtime, &catalog, 1, "window-1").await;
+        let canceled = CancellationToken::new();
+        canceled.cancel();
+        assert_eq!(
+            runtime
+                .project_retained_with_cancellation(
+                    funded_projection_request(&session, b"funded"),
+                    canceled
+                )
+                .unwrap_err()
+                .code(),
+            tonic::Code::Cancelled
+        );
+        assert_eq!(runtime.payload_memory.usage().operations, 0);
+        assert!(
+            runtime
+                .project_retained(funded_projection_request(&session, b"funded-panic"))
+                .is_err()
+        );
+        assert_eq!(runtime.payload_memory.usage().reserved, 0);
+        assert_eq!(runtime.payload_memory.usage().operations, 0);
+        let recovery = runtime
+            .project_retained(funded_projection_request(&session, b"funded"))
+            .unwrap();
+        drop(recovery);
+        assert_eq!(runtime.payload_memory.usage().operations, 0);
+        assert!(!shutdown.is_cancelled());
+    }
+
+    struct OriginalResultOwner {
+        bytes: Vec<u8>,
+        drops: Arc<AtomicUsize>,
+    }
+    impl AsRef<[u8]> for OriginalResultOwner {
+        fn as_ref(&self) -> &[u8] {
+            &self.bytes
+        }
+    }
+    impl Drop for OriginalResultOwner {
+        fn drop(&mut self) {
+            self.drops.fetch_add(1, Ordering::AcqRel);
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn owned_result_survives_preparation_retention_discard_and_last_actual_transfer_alias() {
+        let adapter = TestAdapter::new();
+        let drops = Arc::new(AtomicUsize::new(0));
+        let original = Arc::new(OriginalResultOwner {
+            bytes: b"original funded result".to_vec(),
+            drops: drops.clone(),
+        });
+        let ptr = original.bytes.as_ptr();
+        let weak = Arc::downgrade(&original);
+        *adapter.owned_payload.lock().unwrap() = Some(AdapterPayload::from_shared_owner(original));
+        let (runtime, shutdown, catalog) = runtime(JobRuntimePolicy::default(), adapter);
+        let id = submit(
+            &runtime,
+            request(
+                &catalog,
+                1,
+                "lifecycle.open",
+                owner(OwnerKind::Open, "window-1", "owned-open"),
+                None,
+                b"request",
+            ),
+        )
+        .unwrap();
+        wait_for_state(&runtime, &id, JobState::Succeeded).await;
+        let reference = snapshot(&runtime, &id).result.unwrap();
+        assert_eq!(
+            reference.object_sha256,
+            Sha256::digest(b"original funded result").to_vec()
+        );
+        let first = runtime.result_reference(&reference).unwrap();
+        let second = runtime.result_reference(&reference).unwrap();
+        assert_eq!(first.as_slice().as_ptr(), ptr);
+        assert_eq!(second.as_slice().as_ptr(), ptr);
+        runtime.discard_result(reference.clone()).unwrap();
+        assert!(weak.upgrade().is_some());
+        runtime.finish_result_transfer(
+            &id,
+            reference.result_id.as_deref().unwrap(),
+            ResultObject::Results,
+            false,
+        );
+        drop(first);
+        assert_eq!(drops.load(Ordering::Acquire), 0);
+        runtime.finish_result_transfer(
+            &id,
+            reference.result_id.as_deref().unwrap(),
+            ResultObject::Results,
+            false,
+        );
+        assert_eq!(runtime.lock().unwrap().result_reserved_bytes, 0);
+        assert!(
+            weak.upgrade().is_some(),
+            "the last transfer value still owns its original payment"
+        );
+        assert_eq!(second.as_slice(), b"original funded result");
+        drop(second);
+        assert!(weak.upgrade().is_none());
+        assert_eq!(drops.load(Ordering::Acquire), 1);
+        assert!(!shutdown.is_cancelled());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn retained_projection_returns_the_original_owner_without_vec_extraction() {
+        let adapter = TestAdapter::new();
+        let (runtime, shutdown, catalog) = runtime(JobRuntimePolicy::default(), adapter.clone());
+        let session_id = open_session(&runtime, &catalog, 1, "window-1").await;
+        let drops = Arc::new(AtomicUsize::new(0));
+        let original = Arc::new(OriginalResultOwner {
+            bytes: b"original projection".to_vec(),
+            drops: drops.clone(),
+        });
+        let ptr = original.bytes.as_ptr();
+        let weak = Arc::downgrade(&original);
+        *adapter.owned_payload.lock().unwrap() = Some(AdapterPayload::from_shared_owner(original));
+        let result = runtime
+            .project_retained(ProjectRetainedRequest {
+                context: None,
+                session: Some(SessionReference {
+                    session_id: Some(session_id),
+                }),
+                operation_key: Some("lifecycle.project".into()),
+                inline_private_json: b"{}".to_vec(),
+                staged_input: None,
+                transfer_id: Some("owned-projection".into()),
+            })
+            .unwrap();
+        assert_eq!(runtime.lock().unwrap().retained_projection_active, 0);
+        assert_eq!(result.as_slice().as_ptr(), ptr);
+        assert!(weak.upgrade().is_some());
+        assert_eq!(drops.load(Ordering::Acquire), 0);
+        drop(result);
+        assert!(weak.upgrade().is_none());
+        assert_eq!(drops.load(Ordering::Acquire), 1);
+        assert!(!shutdown.is_cancelled());
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn result_fetch_is_repeatable_and_receipt_is_idempotent() {
         let adapter = TestAdapter::new();
@@ -9276,6 +10042,8 @@ mod tests {
             diagnostic_generation: 0,
             run_evidence: None,
             capture: None,
+            open_result_receiver: None,
+            live_read_result_receiver: None,
         };
         let before = worker.counters();
         let stage = prisena_format_plugin_contract::worker_diagnostics::Stage::OpenRead;
@@ -9314,6 +10082,32 @@ mod tests {
     }
 
     #[test]
+    fn borrowed_execution_identity_distinguishes_clones_from_foreign_jobs() {
+        let context = JobExecutionContext {
+            cancellation: CancellationToken::new(),
+            progress: Arc::new(|_| {}),
+            source: None,
+            credential_expiry: None,
+            unix_clock: Arc::new(|| 0),
+            publication: None,
+            timing: Arc::new(WorkerStageTiming::default()),
+            diagnostics: None,
+            diagnostic_job: 0,
+            diagnostic_generation: 0,
+            run_evidence: None,
+            capture: None,
+            open_result_receiver: None,
+            live_read_result_receiver: None,
+        };
+        let alias = context.clone();
+        assert!(context.is_same_execution(&alias));
+        let mut foreign = context.clone();
+        foreign.timing = Arc::new(WorkerStageTiming::default());
+        assert!(!context.is_same_execution(&foreign));
+        assert!(!foreign.is_same_execution(&alias));
+    }
+
+    #[test]
     fn fake_clock_separates_attempt_expiry_from_late_completion_fences() {
         let source = AdapterSourceAuthority::decode(
             remote_source("source-clock", "revision-clock"),
@@ -9335,6 +10129,8 @@ mod tests {
             diagnostic_generation: 0,
             run_evidence: None,
             capture: None,
+            open_result_receiver: None,
+            live_read_result_receiver: None,
         };
 
         assert!(context.authorize_read_attempt().is_ok());
@@ -10197,7 +10993,7 @@ mod tests {
         runtime: &JobRuntime,
         reference: &ResultReference,
         object: ResultObject,
-    ) -> Result<Arc<Vec<u8>>, Status> {
+    ) -> Result<SharedResultBytes, Status> {
         let bytes = runtime.result_object(reference, object)?;
         runtime.finish_result_transfer(
             reference
@@ -10255,11 +11051,11 @@ mod tests {
             .flat_map(|ordinal| {
                 transfer(runtime, reference, ResultObject::EvidenceChunk(ordinal))
                     .unwrap()
-                    .as_ref()
-                    .clone()
+                    .as_slice()
+                    .to_vec()
             })
             .collect();
-        (results.as_ref().clone(), segment)
+        (results.as_slice().to_vec(), segment)
     }
 
     /// A successful Query's result is its Results object and its evidence
@@ -10787,7 +11583,7 @@ mod tests {
         );
         assert_eq!(staged_evidence_usage(&runtime), (kept + plan, Some(MIB)));
         let results = transfer(&runtime, &absent, ResultObject::Results).unwrap();
-        assert_eq!(results.as_ref().as_slice(), b"evidence");
+        assert_eq!(results.as_slice(), b"evidence");
         assert_eq!(
             refusal(&runtime, &absent, ResultObject::EvidenceChunk(0)).1,
             "result has no evidence segment"
@@ -11170,7 +11966,7 @@ mod tests {
                 let private_result = vec![b' '; bytes];
                 *self.returned.lock().unwrap() = Some(Instant::now());
                 Ok(AdapterResult {
-                    private_result,
+                    private_result: private_result.into(),
                     published_session_id: Some(format!("session-{}", job.job_id)),
                     query_run: None,
                     generation_result: None,
@@ -11503,4 +12299,35 @@ mod tests {
             );
         }
     }
+}
+
+fn projection_memory_status(error: crate::ProjectionMemoryError) -> Status {
+    match error {
+        crate::ProjectionMemoryError::Capacity => {
+            Status::resource_exhausted("retained projection memory capacity is full")
+        }
+        crate::ProjectionMemoryError::Canceled => {
+            Status::cancelled("retained projection call was canceled")
+        }
+        crate::ProjectionMemoryError::Shutdown => Status::unavailable("Worker is shutting down"),
+        crate::ProjectionMemoryError::Closed | crate::ProjectionMemoryError::Foreign => {
+            Status::failed_precondition("retained projection context is invalid")
+        }
+        crate::ProjectionMemoryError::Invariant => {
+            Status::unavailable("retained projection memory accounting fault")
+        }
+    }
+}
+
+fn payload_memory_failure(error: crate::PayloadMemoryError) -> AdapterFailure {
+    let code = match error {
+        crate::PayloadMemoryError::Capacity => "resultMemoryCapacity",
+        crate::PayloadMemoryError::Canceled => "canceled",
+        crate::PayloadMemoryError::Shutdown => "workerShuttingDown",
+        crate::PayloadMemoryError::Closed | crate::PayloadMemoryError::Foreign => {
+            "resultMemoryInvalid"
+        }
+        crate::PayloadMemoryError::Invariant => "resultMemoryAccountingFault",
+    };
+    AdapterFailure::new(code, "result")
 }

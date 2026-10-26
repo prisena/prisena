@@ -1,3 +1,4 @@
+use crate::payload::{AdapterPayload, SharedResultBytes};
 use std::{
     future::Future,
     io,
@@ -882,9 +883,17 @@ impl BulkLane for BulkService {
         self.0.require_call(request.context.as_ref()).await?;
         let transfer_id = required(&request.transfer_id, "transfer id")?.to_owned();
         let jobs = Arc::clone(&self.0.jobs);
-        let bytes = tokio::task::spawn_blocking(move || jobs.project_retained(request))
-            .await
-            .map_err(|_| Status::internal("projection task failed"))??;
+        let cancellation = CancellationToken::new();
+        let mut call_guard = ProjectionCallGuard {
+            cancellation: cancellation.clone(),
+            completed: false,
+        };
+        let bytes = tokio::task::spawn_blocking(move || {
+            jobs.project_retained_with_cancellation(request, cancellation)
+        })
+        .await
+        .map_err(|_| Status::internal("projection task failed"))??;
+        call_guard.completed = true;
         let receiver = projection_stream(
             bytes,
             transfer_id,
@@ -895,8 +904,21 @@ impl BulkLane for BulkService {
     }
 }
 
+/// Cancellation belongs to this actual gRPC request, not a Query or old Open.
+struct ProjectionCallGuard {
+    cancellation: CancellationToken,
+    completed: bool,
+}
+impl Drop for ProjectionCallGuard {
+    fn drop(&mut self) {
+        if !self.completed {
+            self.cancellation.cancel();
+        }
+    }
+}
+
 fn transfer_stream(
-    bytes: Arc<Vec<u8>>,
+    bytes: SharedResultBytes,
     transfer_id: String,
     context: CallContext,
     shutdown: CancellationToken,
@@ -951,7 +973,7 @@ fn transfer_stream(
 }
 
 fn projection_stream(
-    bytes: Vec<u8>,
+    bytes: AdapterPayload,
     transfer_id: String,
     context: CallContext,
     shutdown: CancellationToken,
@@ -1001,6 +1023,220 @@ mod tests {
     use super::*;
     use prisena_format_plugin_contract::grpc_wire::ContractIdentity;
     use prisena_format_plugin_contract::{PlatformIdentity, lifecycle_test_operation_catalog_v1};
+    use std::time::Duration;
+
+    #[test]
+    fn abandoned_projection_call_guard_cancels_its_exact_token_and_success_is_disarmed() {
+        let abandoned = CancellationToken::new();
+        let other = CancellationToken::new();
+        drop(ProjectionCallGuard {
+            cancellation: abandoned.clone(),
+            completed: false,
+        });
+        assert!(abandoned.is_cancelled());
+        assert!(!other.is_cancelled());
+        drop(ProjectionCallGuard {
+            cancellation: other.clone(),
+            completed: true,
+        });
+        assert!(!other.is_cancelled());
+    }
+
+    struct FundedFramingOwner {
+        bytes: Vec<u8>,
+        _payment: crate::RetainedProjectionPermit,
+    }
+    impl AsRef<[u8]> for FundedFramingOwner {
+        fn as_ref(&self) -> &[u8] {
+            &self.bytes
+        }
+    }
+
+    #[tokio::test]
+    async fn actual_projection_framing_keeps_original_operation_lease_after_callback_close() {
+        use tokio_stream::StreamExt;
+        let bytes = BULK_CHUNK_PAYLOAD_BYTES * 3;
+        let shared = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
+            .extend(std::alloc::Layout::new::<FundedFramingOwner>())
+            .unwrap()
+            .0
+            .pad_to_align()
+            .size();
+        let quote = u64::try_from(bytes.checked_add(shared).unwrap()).unwrap();
+        let shutdown = CancellationToken::new();
+        let ledger = crate::projection_memory::ProjectionMemoryLedger::new(
+            quote,
+            1,
+            shutdown.clone(),
+            Arc::new(tokio::sync::Notify::new()),
+        );
+        let operation = ledger.open(CancellationToken::new()).unwrap();
+        let current = operation.context();
+        let payment = current.reserve(quote).unwrap();
+        let original = Arc::new(FundedFramingOwner {
+            bytes: vec![b'x'; bytes],
+            _payment: payment,
+        });
+        let weak = Arc::downgrade(&original);
+        let payload = AdapterPayload::from_shared_owner(original);
+        drop(operation);
+        assert!(matches!(
+            current.reserve(0),
+            Err(crate::ProjectionMemoryError::Closed)
+        ));
+        let mut stream = projection_stream(
+            payload,
+            "funded-framing".into(),
+            CallContext {
+                worker_epoch: Some("funded-epoch".into()),
+                connection_epoch: 1,
+            },
+            shutdown.clone(),
+        );
+        let first = stream.next().await.unwrap().unwrap().transfer.unwrap();
+        assert_eq!(first.payload.len(), BULK_CHUNK_PAYLOAD_BYTES);
+        assert_eq!(ledger.usage().reserved, quote);
+        assert_eq!(ledger.usage().operations, 1);
+        assert!(weak.upgrade().is_some());
+        drop(stream);
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while weak.upgrade().is_some() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(ledger.usage().reserved, 0);
+        assert_eq!(ledger.usage().operations, 0);
+        assert_eq!(
+            first.payload,
+            vec![b'x'; BULK_CHUNK_PAYLOAD_BYTES],
+            "the queued wire copy no longer aliases the native owner"
+        );
+    }
+
+    struct FramingOwner {
+        bytes: Vec<u8>,
+        drops: Arc<std::sync::atomic::AtomicUsize>,
+    }
+    impl AsRef<[u8]> for FramingOwner {
+        fn as_ref(&self) -> &[u8] {
+            &self.bytes
+        }
+    }
+    impl Drop for FramingOwner {
+        fn drop(&mut self) {
+            self.drops.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        }
+    }
+    fn owned_framing_payload() -> (
+        AdapterPayload,
+        std::sync::Weak<FramingOwner>,
+        Arc<std::sync::atomic::AtomicUsize>,
+    ) {
+        let drops = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let owner = Arc::new(FramingOwner {
+            bytes: vec![b'x'; BULK_CHUNK_PAYLOAD_BYTES * 3],
+            drops: drops.clone(),
+        });
+        let weak = Arc::downgrade(&owner);
+        (AdapterPayload::from_shared_owner(owner), weak, drops)
+    }
+    async fn wait_framing_drop(weak: std::sync::Weak<FramingOwner>) {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while weak.upgrade().is_some() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn result_framing_keeps_original_owner_while_backpressured_and_drops_on_receiver_close() {
+        use tokio_stream::StreamExt;
+        let (payload, weak, drops) = owned_framing_payload();
+        let mut stream = transfer_stream(
+            payload.into_shared(),
+            "owned-result".into(),
+            CallContext {
+                worker_epoch: Some("owned-epoch".into()),
+                connection_epoch: 1,
+            },
+            CancellationToken::new(),
+        );
+        let first = stream.next().await.unwrap().unwrap();
+        assert_eq!(first.payload.len(), BULK_CHUNK_PAYLOAD_BYTES);
+        assert_eq!(first.ordinal, 0);
+        assert!(
+            weak.upgrade().is_some(),
+            "unframed remaining bytes retain the original owner"
+        );
+        assert_eq!(drops.load(std::sync::atomic::Ordering::Acquire), 0);
+        drop(stream);
+        wait_framing_drop(weak).await;
+        assert_eq!(drops.load(std::sync::atomic::Ordering::Acquire), 1);
+        // This is a separate bounded wire copy, not a raw source-payload alias.
+        assert_eq!(first.payload, vec![b'x'; BULK_CHUNK_PAYLOAD_BYTES]);
+    }
+
+    #[tokio::test]
+    async fn projection_framing_keeps_original_owner_until_last_copy_and_stops_on_shutdown() {
+        use tokio_stream::StreamExt;
+        let (payload, weak, drops) = owned_framing_payload();
+        let shutdown = CancellationToken::new();
+        let mut stream = projection_stream(
+            payload,
+            "owned-projection".into(),
+            CallContext {
+                worker_epoch: Some("owned-epoch".into()),
+                connection_epoch: 1,
+            },
+            shutdown.clone(),
+        );
+        let first = stream.next().await.unwrap().unwrap().transfer.unwrap();
+        assert!(weak.upgrade().is_some());
+        assert_eq!(drops.load(std::sync::atomic::Ordering::Acquire), 0);
+        shutdown.cancel();
+        wait_framing_drop(weak).await;
+        assert_eq!(drops.load(std::sync::atomic::Ordering::Acquire), 1);
+        assert_eq!(first.offset, 0);
+        assert_eq!(first.payload.len(), BULK_CHUNK_PAYLOAD_BYTES);
+    }
+
+    #[tokio::test]
+    async fn owned_projection_frames_exact_bytes_digest_and_ordinals_before_owner_drop() {
+        use tokio_stream::StreamExt;
+        let (payload, weak, drops) = owned_framing_payload();
+        let expected = vec![b'x'; BULK_CHUNK_PAYLOAD_BYTES * 3];
+        let digest = Sha256::digest(&expected).to_vec();
+        let mut stream = projection_stream(
+            payload,
+            "owned-complete".into(),
+            CallContext {
+                worker_epoch: Some("owned-epoch".into()),
+                connection_epoch: 1,
+            },
+            CancellationToken::new(),
+        );
+        let mut bytes = Vec::new();
+        let mut ordinal = 0;
+        while let Some(chunk) = stream.next().await {
+            let transfer = chunk.unwrap().transfer.unwrap();
+            assert_eq!(transfer.ordinal, ordinal);
+            assert_eq!(transfer.offset, bytes.len() as u64);
+            assert_eq!(transfer.encoded_total, expected.len() as u64);
+            assert_eq!(transfer.object_sha256, digest);
+            assert_eq!(transfer.final_chunk, ordinal == 2);
+            assert!(transfer.payload.len() <= BULK_CHUNK_PAYLOAD_BYTES);
+            bytes.extend_from_slice(&transfer.payload);
+            ordinal += 1;
+        }
+        assert_eq!(ordinal, 3);
+        assert_eq!(bytes, expected);
+        wait_framing_drop(weak).await;
+        assert_eq!(drops.load(std::sync::atomic::Ordering::Acquire), 1);
+    }
 
     fn config() -> GrpcWorkerRuntimeConfig {
         let catalog = lifecycle_test_operation_catalog_v1(&PlatformIdentity {

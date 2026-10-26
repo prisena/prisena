@@ -848,7 +848,7 @@ impl DefaultFormatAdapter for CatalogPreparationAdapter {
                 default_table: None,
             });
             open.validate().unwrap();
-            result.private_result = serde_json::to_vec(&open).unwrap();
+            result.private_result = serde_json::to_vec(&open).unwrap().into();
         }
         Ok(result)
     }

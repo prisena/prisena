@@ -492,7 +492,7 @@ pub fn execute_generation_job(
         return Err(cleanup_after_failure(&transaction, failure));
     }
     Ok(AdapterResult {
-        private_result: execution.private_result,
+        private_result: execution.private_result.into(),
         published_session_id: None,
         query_run: None,
         generation_result: Some(envelope),
