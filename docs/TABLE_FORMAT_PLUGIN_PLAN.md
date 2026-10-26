@@ -3403,3 +3403,26 @@ read allowance or remote I/O is added. The new pure mode regression checks zero
 requested allocations and preserves all existing actual Host source-authority
 and no-fallback assertions. The repair is source-reviewed/static only until its
 new compiled/native cohort is executed; prior failures remain recorded.
+
+
+### Runtime follow-up — typed Iceberg entry-detail columns
+
+Three normal generated-metadata walks (including independent cold Null/Deflate
+and V1 children) failed after successful Open in the first bf9 Worker unit run.
+Fresh single-test processes reproduced the failure. Debugging the original
+binary stopped at the actual `documentTableShape` / `table cell kind` validator:
+later EntryDetails windows placed retained links in a Text column. The reported
+`icebergBudgetExceeded` was a generic encoding-error mapping, not evidence that
+the actual budget was exhausted; no budget constant or error mapping is changed.
+
+The source repair separates Fact/Text, Evidence/Text and Retained detail/Link
+columns. It preserves original rows, eight-row windows, Page IDs, totals,
+previous/next requests and every retained collection/path/key link. The same
+borrowed visitor shapes both quote and model, so its existing source-derived
+invoice counts the actual third Value/column and placeholder strings. A new
+all-offset real-object regression checks zero-allocation quotes, actual
+constructor/validator/encoding requests against q, prior q-minus-one refusal,
+last-drop refund, strict model validation and exact link/paging identities.
+These changes remain source-only/UNCOMPILED_UNRUN until a new actual cohort runs.
+This visible Document change also requires fresh native, light/dark and minimum
+400×270 acceptance; old native evidence does not qualify the new column.

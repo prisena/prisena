@@ -891,3 +891,146 @@ fn local_child_limits_are_explicit_in_the_real_model_and_derived_encoding_quote(
     assert!(original.model > shorter.model);
     assert!(original.strings > shorter.strings);
 }
+
+#[test]
+fn every_entry_detail_window_has_typed_cells_prepaid_encoding_and_original_paging_links() {
+    let f = fixture();
+    let section = Section::EntryDetails {
+        occurrence: 1,
+        entry: 0,
+    };
+    let total = visit(&f, request(section, 0), |_| {}).unwrap();
+    let mut linked = Vec::new();
+    for offset in (0..total).step_by(WINDOW) {
+        let r = request(section, offset);
+        let (q, requested, allocations) = crate::ocf_import::observe_test_requests(|| {
+            budget_page(&f, r).unwrap().finish().unwrap()
+        });
+        assert_eq!(
+            (requested, allocations),
+            (0, 0),
+            "borrowed quote at {offset}"
+        );
+        let live = Rc::new(Counter::new(0));
+        let mut exact = Control {
+            capacity: q.total,
+            live: live.clone(),
+            reserve_calls: 0,
+        };
+        let (encoded, requested, _) = crate::ocf_import::observe_test_requests(|| {
+            project_page(&f, r, &mut exact).unwrap().encode().unwrap()
+        });
+        assert!(
+            requested <= q.total,
+            "actual model/validation/encoding {requested} <= {q:?} at {offset}"
+        );
+        assert_eq!(live.get(), q.total);
+        assert!(encoded.bytes().len() <= q.encoded_limit);
+        let page: DocumentPageResultV1 = serde_json::from_slice(encoded.bytes()).unwrap();
+        page.validate().unwrap();
+        assert_eq!(page.page.id, id(section));
+        let Block::Table {
+            columns,
+            rows,
+            offset: actual,
+            total: declared,
+            more,
+            previous,
+            ..
+        } = table(&page.page)
+        else {
+            unreachable!()
+        };
+        assert_eq!(
+            columns.iter().map(|c| c.kind).collect::<Vec<_>>(),
+            [ValueKind::Text, ValueKind::Text, ValueKind::Link]
+        );
+        assert_eq!(*actual, Some(offset as u64));
+        assert_eq!(*declared, Some(total as u64));
+        assert_eq!(rows.len(), WINDOW.min(total - offset));
+        let next = offset + rows.len();
+        assert_eq!(
+            *more,
+            (next < total).then(|| operation(request(section, next)))
+        );
+        assert_eq!(
+            *previous,
+            (offset > 0).then(|| operation(request(section, offset.saturating_sub(WINDOW))))
+        );
+        for row in rows {
+            assert_eq!(row.len(), 3);
+            assert!(row[1].kind().is_none_or(|kind| kind == ValueKind::Text));
+            assert!(row[2].kind().is_none_or(|kind| kind == ValueKind::Link));
+            if let Value::Link {
+                target: LinkTarget::DeferredPage { page },
+                ..
+            } = &row[2]
+            {
+                assert_eq!(page.load.function_id, "iceberg.metadata");
+                linked.push(serde_json::from_value::<Request>(page.load.request.clone()).unwrap());
+            }
+        }
+        drop(page);
+        drop(encoded);
+        assert_eq!(live.get(), 0);
+        let mut short = Control {
+            capacity: q.total - 1,
+            live: live.clone(),
+            reserve_calls: 0,
+        };
+        let (refused, requested, allocations) =
+            crate::ocf_import::observe_test_requests(|| project_page(&f, r, &mut short));
+        assert!(matches!(
+            refused,
+            Err(ProjectionFailure::Current("same original capacity"))
+        ));
+        assert_eq!(
+            (requested, allocations),
+            (0, 0),
+            "q-1 precedes actual model at {offset}"
+        );
+        assert_eq!(short.reserve_calls, 1);
+        assert_eq!(live.get(), 0);
+    }
+    let mut expected = EntryCollection::ALL
+        .into_iter()
+        .map(|collection| {
+            request(
+                Section::EntryCollection {
+                    occurrence: 1,
+                    entry: 0,
+                    collection,
+                },
+                0,
+            )
+        })
+        .collect::<Vec<_>>();
+    expected.push(request(
+        Section::EntryValue {
+            occurrence: 1,
+            entry: 0,
+            kind: EntryValueKind::Path,
+            field_id: 0,
+        },
+        0,
+    ));
+    if f.manifests[1].entries()[0]
+        .data_file()
+        .key_metadata()
+        .is_some()
+    {
+        expected.push(request(
+            Section::EntryValue {
+                occurrence: 1,
+                entry: 0,
+                kind: EntryValueKind::KeyMetadata,
+                field_id: 0,
+            },
+            0,
+        ));
+    }
+    assert_eq!(
+        linked, expected,
+        "all original collection/path/key links retain request identity"
+    );
+}

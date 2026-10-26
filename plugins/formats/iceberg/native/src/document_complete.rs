@@ -632,7 +632,8 @@ fn status(v: ManifestStatus) -> &'static str {
 }
 fn columns(s: Section) -> &'static [&'static str] {
     match s {
-        Section::Overview | Section::EntryDetails { .. } => &["Fact", "Evidence"],
+        Section::Overview => &["Fact", "Evidence"],
+        Section::EntryDetails { .. } => &["Fact", "Evidence", "Retained detail"],
         Section::Snapshots => &[
             "Snapshot ID",
             "Parent ID",
@@ -680,7 +681,8 @@ fn columns(s: Section) -> &'static [&'static str] {
 }
 fn column_kind(section: Section, index: usize) -> ValueKind {
     match (section, index) {
-        (Section::Members, 4)
+        (Section::EntryDetails { .. }, 2)
+        | (Section::Members, 4)
         | (Section::ManifestList, 8 | 9)
         | (Section::ManifestEntries { .. } | Section::DeleteEntries { .. }, 9) => ValueKind::Link,
         (
@@ -801,7 +803,18 @@ fn visit(
     let mut count = 0usize;
     let mut emit = |cells: &[Cell<'_>]| {
         if count >= offset && count - offset < WINDOW {
-            row(cells);
+            // A table column has one ValueKind. Keep the same detail rows and
+            // windows, with retained links in their own typed column. This
+            // borrowed shape is shared by the prior quote and actual view.
+            match (r.complete_section, cells) {
+                (Section::EntryDetails { .. }, [name, link @ Cell::Link(..)]) => {
+                    row(&[*name, Cell::Missing("See retained detail"), *link]);
+                }
+                (Section::EntryDetails { .. }, [name, value]) => {
+                    row(&[*name, *value, Cell::Missing("Not applicable")]);
+                }
+                _ => row(cells),
+            }
         }
         count += 1;
     };
