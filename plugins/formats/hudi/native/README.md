@@ -153,6 +153,15 @@ cargo test -p prisena-default-worker --no-default-features --features plugin-hud
 PRISENA_HUDI_UPSTREAM_ROOT=<inventoried-hudi-rs> cargo test -p prisena-default-worker --no-default-features --features plugin-hudi --locked --offline -j 1 hudi_cow_official_archive_held_recipes -- --ignored --test-threads=1
 ```
 
+A separate ignored `hudi_cow_spawned_worker` gate now has test source for the
+ordinary production factory after actual Seatbelt, using the bound original v6
+archive. It is **UNCOMPILED and UNRUN** while the shared build window is held.
+It requires `PRISENA_SMOKE_WORKER` pointing to a fresh exact Hudi-development
+Worker and `PRISENA_HUDI_UPSTREAM_ROOT`, then the `hudi_cow_spawned_worker`
+filter with `--ignored --nocapture --test-threads=1`. Its live FD identities,
+source retirement and supervised reap do not grant row or P/W authority. See the
+[source record](../../../../docs/research/hudi-cow-confined-gate-source-20261027.json).
+
 `test-support` adds only a caller-owned stage observer on this same generated
 adapter/capture path; it exposes no source/Job/runtime/grant constructor. Normal
 production factory carries no observer. It is not source, payment or row proof.

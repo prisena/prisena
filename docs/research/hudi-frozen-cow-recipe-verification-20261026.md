@@ -148,3 +148,22 @@ The Worker matrix is held for explicit single-heavy-window resource coordination
 No remaining matrix, COW confined Worker, paired native or row result is implied
 by these completed workspace checks. Checked schema/physical handoff, original
 Query P/W and Hudi COW/MOR Preview/SQL remain unfinished.
+
+
+## Added process-gate source: not compiled or run
+
+A new ignored `hudi_cow_spawned_worker` gate is prepared for the actual ordinary
+production Worker after Seatbelt. It uses a hard bounded original ZIP snapshot,
+SHA verification and a private verified extraction copy; the original v6 table
+and selected T/path/size remain exact. Live child device/inode/length observations,
+source-FD retirement before exit, semantic-versus-I/O refusal/recovery and
+supervised reaping are checked by the proposed test. Internal deterministic race
+fences remain the existing in-process tests; reaping does not classify graceful
+Shutdown versus supervisor fallback, and no rows or Job P/W zero is established.
+
+This test-only source is **UNCOMPILED and UNRUN**. It adds one ignored test to
+the Hudi cohort, so earlier workspace/Host/process facts retain their exact source
+labels. Production inputs remain byte-identical to `e29f6891`; the
+[source record](hudi-cow-confined-gate-source-20261027.json) binds both the original
+review-only proposal and repaired source. The shared heavy-build hold remains in
+force; new harness/strict, exact Worker/process and feature-matrix gates are pending.

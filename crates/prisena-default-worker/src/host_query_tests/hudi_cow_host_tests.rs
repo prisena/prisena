@@ -397,3 +397,6 @@ fn actual_factory_unqualified_extra_discovery_still_binds_original_witnesses_int
     release(&h, &first);
     release(&h, &second);
 }
+
+#[path = "hudi_cow_spawned_tests.rs"]
+mod spawned_cow;
