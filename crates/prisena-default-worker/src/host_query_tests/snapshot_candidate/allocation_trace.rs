@@ -473,6 +473,16 @@ pub(super) fn constructor_domain(
         Event::LeaveSdkOriginalP => (1, 0),
         Event::EnterFixedArrowHandler => (0, 2),
         Event::LeaveFixedArrowHandler => (2, 0),
+        Event::ProviderCreated => {
+            // A named C boundary changes no allocator domain and grants no
+            // credit. SDK/Arrow entry/exit requests remain independently paid.
+            CONSTRUCTOR_DOMAIN.with(|domain| {
+                if domain.get() != 0 {
+                    CONSTRUCTOR_FAULT.with(|v| v.set(true));
+                }
+            });
+            return;
+        }
     };
     CONSTRUCTOR_DOMAIN.with(|domain| {
         if domain.get() != expected {

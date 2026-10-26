@@ -247,6 +247,9 @@ pub enum ConstructorAllocationEvent {
     LeaveSdkOriginalP,
     EnterFixedArrowHandler,
     LeaveFixedArrowHandler,
+    /// The actual DeltaScanNext Arc exists; next is native's Required fence.
+    /// Observation only: no admission/payment/source permission is minted.
+    ProviderCreated,
 }
 /// Explicit test-support observer. The caller prepays its own setup; it must
 /// not retain a Task/runtime or manufacture source/constructor authority.
@@ -848,6 +851,10 @@ impl HeldTableInput {
                 ));
             }
             let provider = Arc::new(DeltaScanNext::new(snapshot.clone(), config())?);
+            #[cfg(feature = "test-support")]
+            if let Some(observer) = &control.observation.observer {
+                observer.allocation_scope(ConstructorAllocationEvent::ProviderCreated);
+            }
             // Real current-Job Required verification after constructor work;
             // repeated verification is not a producer stop/drain/final token.
             control.checkpoint()?;

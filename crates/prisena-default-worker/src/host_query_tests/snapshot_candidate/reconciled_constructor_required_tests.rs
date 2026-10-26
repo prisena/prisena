@@ -13,15 +13,17 @@ enum RequiredInterruption {
     ReleasedAfterProvider,
 }
 impl RequiredInterruption {
-    fn sdk_entry(self) -> usize {
+    fn sdk_entry(self) -> Option<usize> {
         match self {
-            // Entry1 constructs QueryTableReads. Entry2 is native's first
-            // checkpoint. Core: entry3 initial;4/5 original recipe slots;
-            // 6 Add admission;7 reserve;8/9 reparses;10 post-TC;11 seed Add;
-            // 12 post-seed. Entry13 is native's post-provider checkpoint.
-            Self::ChangedBeforeInputs => 2,
-            Self::CanceledBeforeSeed => 11,
-            Self::ReleasedAfterProvider => 13,
+            // Current fixture:1 QueryTableReads;2 native's first Required;
+            // 3 native commit;4 history JSON;5 Add-origin JSON;6 core initial;
+            // 7/8 original recipe slots;9 Add;10 post-reserve;11 first reparse;
+            // 12 second reparse;13 post-TC;14 seed Add;15 post-seed.
+            // Thus2/11 genuinely precede inputs/seed. Provider creation is
+            // observed by its actual named event, never another numeric entry.
+            Self::ChangedBeforeInputs => Some(2),
+            Self::CanceledBeforeSeed => Some(11),
+            Self::ReleasedAfterProvider => None,
         }
     }
     fn code(self) -> &'static str {
@@ -49,6 +51,9 @@ struct RequiredPrefixSignal {
     ready: AtomicBool,
     proceed: AtomicBool,
     handler_accessed: AtomicBool,
+    provider_created: AtomicBool,
+    sdk_at_provider: AtomicUsize,
+    boundary_hits: AtomicUsize,
 }
 struct RequiredPrefixObserver {
     mode: RequiredInterruption,
@@ -59,18 +64,28 @@ impl ConstructorAllocationObserver for RequiredPrefixObserver {
         if event == Event::EnterFixedArrowHandler {
             self.signal.handler_accessed.store(true, Ordering::Release);
         }
-        if event == Event::EnterSdkOriginalP {
+        let reached = if event == Event::EnterSdkOriginalP {
             let entry = self.signal.seen.fetch_add(1, Ordering::AcqRel) + 1;
-            if entry == self.mode.sdk_entry() {
-                self.signal.ready.store(true, Ordering::Release);
-                let until = Instant::now() + Duration::from_secs(10);
-                while !self.signal.proceed.load(Ordering::Acquire) {
-                    assert!(
-                        Instant::now() < until,
-                        "Host must perform the real interruption"
-                    );
-                    std::thread::yield_now();
-                }
+            self.mode.sdk_entry() == Some(entry)
+        } else if event == Event::ProviderCreated {
+            self.signal.provider_created.store(true, Ordering::Release);
+            self.signal
+                .sdk_at_provider
+                .store(self.signal.seen.load(Ordering::Acquire), Ordering::Release);
+            self.mode == RequiredInterruption::ReleasedAfterProvider
+        } else {
+            false
+        };
+        if reached {
+            assert_eq!(self.signal.boundary_hits.fetch_add(1, Ordering::AcqRel), 0);
+            self.signal.ready.store(true, Ordering::Release);
+            let until = Instant::now() + Duration::from_secs(10);
+            while !self.signal.proceed.load(Ordering::Acquire) {
+                assert!(
+                    Instant::now() < until,
+                    "Host must perform the real interruption"
+                );
+                std::thread::yield_now();
             }
         }
         trace::constructor_domain(event);
@@ -233,7 +248,7 @@ impl DefaultFormatAdapter for RequiredPrefixAdapter {
                 eprintln!(
                     "direct C Required prefix={:?} sdkEntry={} outerBox={:?} Crequests={} SDKrequests={} q={} totalComparedToQ=false",
                     self.mode,
-                    self.mode.sdk_entry(),
+                    self.signal.seen.load(Ordering::Acquire),
                     layout,
                     domains.constructor.requests,
                     domains.sdk_original_p.requests,
@@ -245,9 +260,20 @@ impl DefaultFormatAdapter for RequiredPrefixAdapter {
             Err(error) => error,
             Ok(_) => panic!("real interrupted Required check must refuse"),
         };
+        assert_eq!(self.signal.boundary_hits.load(Ordering::Acquire), 1);
+        if let Some(expected) = self.mode.sdk_entry() {
+            assert_eq!(self.signal.seen.load(Ordering::Acquire), expected);
+        } else {
+            assert!(self.signal.provider_created.load(Ordering::Acquire));
+            assert_eq!(
+                self.signal.seen.load(Ordering::Acquire),
+                self.signal.sdk_at_provider.load(Ordering::Acquire) + 1,
+                "the genuine native Required check immediately follows the actual provider Arc"
+            );
+        }
         assert_eq!(
-            self.signal.seen.load(Ordering::Acquire),
-            self.mode.sdk_entry()
+            self.signal.provider_created.load(Ordering::Acquire),
+            self.mode == RequiredInterruption::ReleasedAfterProvider
         );
         assert_eq!(
             self.signal.handler_accessed.load(Ordering::Acquire),
