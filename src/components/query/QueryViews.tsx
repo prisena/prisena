@@ -15,7 +15,7 @@ import { QueryFailureAlert } from "./QueryFailureAlert";
 import { Panel } from "../primitives/Panel";
 import { DataActionButton } from "../primitives/DataActionButton";
 import { SqlEditor, SqlHighlightedCode } from "../sql-editor/SqlEditor";
-import type { SqlCompletionSchema } from "../sql-editor/sqlCompletionModel";
+import { sqlBindingLabels, type SqlCompletionSchema } from "../sql-editor/sqlCompletionModel";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { Popover } from "../overlays/Popover";
 import { cx } from "../../shared/classNames";
@@ -77,8 +77,7 @@ export function QueryEditor({
 }) {
   const { t } = useI18n();
   const sourceLabel = sourceName?.trim() || t("query.currentFile");
-  const tables = completion.tables.map((table) => table.name);
-  const failureTables = ["data", ...tables];
+  const failureTables = sqlBindingLabels(completion);
   const current = query.currentRun;
   const pending = current !== null && runStateIsPending(current.state);
   const pageRef = useRef<HTMLDivElement>(null);
@@ -93,7 +92,7 @@ export function QueryEditor({
           collapsible={false}
           actions={
             <span className="query-editor-head-actions">
-              <QueryBinding sourceLabel={sourceLabel} tables={tables} />
+              <QueryBinding sourceLabel={sourceLabel} completion={completion} />
               <MetricsCheckbox
                 value={query.runtimeMetrics}
                 onChange={onRuntimeMetrics}
@@ -159,21 +158,29 @@ export function QueryEditor({
 }
 
 /** The binding can give up its header space without losing the Session's tables. */
-function QueryBinding({ sourceLabel, tables }: { sourceLabel: string; tables: readonly string[] }) {
-  const { t } = useI18n();
-  const bindingAria = t("query.bindingAria", { sourceName: sourceLabel });
-  const description = tables.length > 0
+function QueryBinding({ sourceLabel, completion }: { sourceLabel: string; completion: SqlCompletionSchema }) {
+  const { t, formats } = useI18n();
+  const catalog = completion.catalog !== undefined;
+  const tables = catalog ? sqlBindingLabels(completion) : completion.tables.map((table) => table.name);
+  const [page, setPage] = useState(0);
+  const pageCount = Math.ceil(tables.length / 32);
+  const currentPage = Math.min(page, Math.max(0, pageCount - 1));
+  const visibleTables = catalog ? tables.slice(currentPage * 32, (currentPage + 1) * 32) : tables;
+  const bindingAria = catalog
+    ? t("query.catalogBindingAria", { sourceName: sourceLabel, count: formats.number(tables.length) })
+    : t("query.bindingAria", { sourceName: sourceLabel });
+  const description = !catalog && tables.length > 0
     ? `${bindingAria}. ${t("query.metadataTablesAria", { tables: tables.join(", ") })}`
     : bindingAria;
   return (
     <span className="query-editor-binding">
       <span className="query-editor-binding__summary" title={bindingAria} aria-hidden="true">
-        <code>data</code>
+        {catalog ? <span>{t("query.catalogTables", { count: formats.number(tables.length) })}</span> : <code>data</code>}
         <WorkbenchIcon name="flow" />
         <span>{sourceLabel}</span>
       </span>
       <Popover
-        contentClassName="query-binding-popover"
+        contentClassName={cx("query-binding-popover", catalog && "query-binding-popover--catalog")}
         ariaLabel={t("query.bindingHelp")}
         trigger={(
           <button type="button" className="control-button query-binding-help"
@@ -182,17 +189,29 @@ function QueryBinding({ sourceLabel, tables }: { sourceLabel: string; tables: re
           </button>
         )}
       >
-        <div className="query-source-binding" role="note" aria-label={description}>
+        <div className={cx("query-source-binding", catalog && "query-source-binding--catalog")} role="note" aria-label={description}>
           <span className="query-source-binding__label">{t("query.tableBinding")}</span>
-          <code>data</code>
+          {catalog ? <span>{t("query.catalogTables", { count: formats.number(tables.length) })}</span> : <code>data</code>}
           <span className="query-source-binding__arrow" aria-hidden="true"><WorkbenchIcon name="flow" /></span>
           <span className="query-source-binding__target"><strong title={sourceLabel}>{sourceLabel}</strong></span>
           {tables.length > 0 && <>
-            <span className="query-source-binding__label">{t("query.metadataTables")}</span>
-            <span className="query-source-binding__tables" data-query-tables={tables.join(" ")}>
-              {tables.map((table) => <code key={table}>{table}</code>)}
+            <span className="query-source-binding__label">{t(catalog ? "query.catalogLabel" : "query.metadataTables")}</span>
+            <span className="query-source-binding__tables" data-query-tables={visibleTables.join(" ")}>
+              {visibleTables.map((table) => <code key={table} title={catalog ? table : undefined}>{table}</code>)}
             </span>
           </>}
+          {catalog && tables.length === 0 && <span className="query-source-binding__tables">{t("query.catalogEmpty")}</span>}
+          {catalog && pageCount > 1 && <div className="query-source-binding__pagination">
+            <button type="button" className="control-button" disabled={currentPage === 0}
+              onClick={() => setPage(currentPage - 1)}>{t("query.catalogPrevious")}</button>
+            <span>{t("query.catalogPage", {
+              start: formats.number(currentPage * 32 + 1),
+              end: formats.number(Math.min((currentPage + 1) * 32, tables.length)),
+              total: formats.number(tables.length),
+            })}</span>
+            <button type="button" className="control-button" disabled={currentPage + 1 === pageCount}
+              onClick={() => setPage(currentPage + 1)}>{t("query.catalogNext")}</button>
+          </div>}
         </div>
       </Popover>
     </span>

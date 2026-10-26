@@ -50,6 +50,7 @@ fn overview() -> DocumentOverviewV1 {
         warnings: vec![crate::ACTIVE_WARNING.into()],
         query_columns: Vec::new(),
         query_tables: Vec::new(),
+        query_catalog: None,
     }
 }
 

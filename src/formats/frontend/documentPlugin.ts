@@ -1,10 +1,11 @@
 import { validateGenerationRequest } from "../../api/generatorDecode";
+import { catalogDefaultQuery } from "../../queryCatalog";
 import { DeferredGenerationTabPage } from "../../components/generator/DeferredGenerationTabPage";
 import {
   validateBlockRenderers,
   type DocumentBlockRenderer,
 } from "../../components/document/documentBlockRenderer";
-import type { DocumentSessionView } from "../../types";
+import type { DocumentOverview, DocumentSessionView } from "../../types";
 import type { AnyFormatGeneratorContribution } from "../generator/types";
 import { documentColumnHints, DOCUMENT_BOUNDS, resolveDocumentPage } from "./documentModel";
 import type { CompiledPlugin, PluginCapabilities, PluginDeclaration } from "./pluginCapabilities";
@@ -41,6 +42,7 @@ export const DOCUMENT_DEFAULT_QUERY = "SELECT * FROM data LIMIT 100";
  * Tab read.
  */
 export function documentCompletionFields(view: DocumentSessionView): readonly string[] {
+  if (view.overview.queryCatalog) return [];
   const names = new Set(view.overview.queryColumns ?? []);
   for (const column of documentColumnHints(view.overview.document)) names.add(column.id);
   for (const pageId of Object.keys(view.pages)) {
@@ -57,7 +59,7 @@ export function documentCompletionFields(view: DocumentSessionView): readonly st
 }
 
 const GENERIC_QUERY: DocumentQueryContribution = Object.freeze({
-  defaultQuery: () => DOCUMENT_DEFAULT_QUERY,
+  defaultQuery: (overview: DocumentOverview) => overview.queryCatalog ? catalogDefaultQuery(overview.queryCatalog) : DOCUMENT_DEFAULT_QUERY,
   queryCompletionFields: documentCompletionFields,
 });
 

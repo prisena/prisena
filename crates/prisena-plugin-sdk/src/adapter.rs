@@ -218,6 +218,32 @@ pub struct QueryTable {
     pub guard: Arc<dyn QueryTableGuard>,
 }
 
+/// One native relation, with raw identifier components rather than SQL text.
+/// Registration never normalizes or splits these components.
+pub struct SchemaQueryTable {
+    pub schema: String,
+    pub table: String,
+    pub provider: Arc<dyn TableProvider>,
+}
+
+/// The complete callable relation set of one Session for one Query. Empty
+/// catalogs are valid; a producer must fail rather than truncate this set.
+pub struct QueryCatalog {
+    pub tables: Vec<SchemaQueryTable>,
+    pub source_revision: String,
+    pub revision_id: String,
+    pub binding_profile_id: &'static str,
+    /// One aggregate stop/final-source fence covers every registered provider.
+    pub guard: Arc<dyn QueryTableGuard>,
+}
+
+/// The declaration selects the layout before the actual Query context exists.
+/// The runtime admits this matching binding without exposing user SQL.
+pub enum QueryBinding {
+    Data(QueryTable),
+    Schemas(QueryCatalog),
+}
+
 /// Frozen engine options for an explicitly compiled local LiveRead context.
 /// Local contexts disable disk spill; these are never Query settings or wire data.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -289,6 +315,17 @@ pub trait DefaultFormatAdapter: Send + Sync + 'static {
     ) -> Result<QueryTable, AdapterFailure> {
         let _ = (session_id, request);
         Err(AdapterFailure::new("unsupported", "query"))
+    }
+
+    /// Bind a Query's complete native catalog. Existing single-table adapters
+    /// retain their `table_provider` implementation through this default.
+    fn query_binding(
+        &self,
+        session_id: &str,
+        request: QueryTableRequest<'_>,
+    ) -> Result<QueryBinding, AdapterFailure> {
+        self.table_provider(session_id, request)
+            .map(QueryBinding::Data)
     }
 
     fn project_retained(

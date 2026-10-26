@@ -170,6 +170,7 @@ fn overview() -> DocumentOverviewV1 {
         warnings: vec![],
         query_columns: vec![],
         query_tables: vec![],
+        query_catalog: None,
     }
 }
 fn row_value<'a>(p: &'a Page, label: &str) -> &'a Value {

@@ -56,6 +56,7 @@ fn overview(session: &AvroSession) -> DocumentOverviewV1 {
         warnings: Vec::new(),
         query_columns: Vec::new(),
         query_tables: Vec::new(),
+        query_catalog: None,
     }
 }
 fn policy() -> AdapterReadPolicy {

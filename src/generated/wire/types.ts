@@ -1324,6 +1324,13 @@ export type QuerySettingValueV1 = ({
 });
 export type QuerySourceBindingKindV1 = ("ownedSessionRevision" | "namedSource");
 /**
+ * Closed native registration policy, frozen before creating the actual Query TaskContext. Schema-qualified sources own every schema name, including `information_schema`; DataFusion's virtual schema is disabled in that mode.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "QueryTableLayoutV1".
+ */
+export type QueryTableLayoutV1 = ("dataWithMetadata" | "schemaQualified");
+/**
  * The format's own words, as keys the frontend catalog renders.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
@@ -2407,6 +2414,10 @@ export interface DocumentOverviewV1 {
      */
     readonly modifiedAt?: string;
     /**
+     * Present for schema-qualified database bindings, including zero tables. Legacy `data`/metadata hints must be empty when this is present.
+     */
+    readonly queryCatalog?: DocumentQueryCatalogV1;
+    /**
      * The Query table `data`'s column names as SQL reads them, in schema order: each top-level field, and a struct's members as `parent.member`. List and map members have no such name and are not listed. SQL completion offers them; absent when the plugin states none.
      *
      * @maxItems 4096
@@ -2518,6 +2529,26 @@ export interface DocumentPageResultV1 {
      * [`DOCUMENT_PAGE_SCHEMA_V1`].
      */
     readonly schemaVersion: "prisena-document-page-v1";
+}
+export interface DocumentQueryCatalogTableV1 {
+    /**
+     * @maxItems 4096
+     */
+    readonly columns: readonly QueryColumnPathV1[];
+    readonly relation: QueryRelationV1;
+}
+/**
+ * The complete callable relation set used for defaults and editor hints.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "DocumentQueryCatalogV1".
+ */
+export interface DocumentQueryCatalogV1 {
+    readonly defaultTable?: QueryRelationV1;
+    /**
+     * @maxItems 256
+     */
+    readonly tables: readonly DocumentQueryCatalogTableV1[];
 }
 /**
  * One table a Session's Query reads beside `data`.
@@ -3991,6 +4022,22 @@ export interface QualifiedFunctionImplementationV1 {
 export interface QueryCaptureProfileV1 {
     readonly runtimeMetrics: RuntimeMetricsCapture;
 }
+/**
+ * A field and its Struct members, without ambiguous joined path strings.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "QueryColumnPathV1".
+ */
+export interface QueryColumnPathV1 {
+    /**
+     * @minItems 1
+     * @maxItems 16
+     */
+    readonly segments: [
+        string,
+        ...readonly (string)[]
+    ];
+}
 export interface QueryEngineBindingV1 {
     readonly engineId: string;
     readonly executionLocus: QueryExecutionLocusV1;
@@ -4065,6 +4112,7 @@ export interface QueryImplementationDeclarationV1 {
     readonly settings: readonly QuerySettingDescriptorV1[];
     readonly settingsSchema: QueryProfileIdentityV1;
     readonly sourceBindingKinds: readonly QuerySourceBindingKindV1[];
+    readonly tableLayout?: QueryTableLayoutV1;
 }
 /**
  * The payload of a Query menu event: the command, and the Editor Window that was frontmost when an Editor Window rather than its Workspace owner was.
@@ -4108,6 +4156,16 @@ export interface QueryPlanPhaseNotKeptV1 {
 export interface QueryProfileIdentityV1 {
     readonly profileId: string;
     readonly sha256: string;
+}
+/**
+ * Raw SQL identifier components; dots and quotes are source characters.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "QueryRelationV1".
+ */
+export interface QueryRelationV1 {
+    readonly schema: string;
+    readonly table: string;
 }
 /**
  * The one private request every Query operation accepts: the Run Input the Workbench froze when it submitted the Run (ADR-0180 decision 5).
@@ -4251,9 +4309,9 @@ export interface QueryRunResultHeaderV3 {
      */
     readonly sql: string;
     /**
-     * The Session tables the statement's plan reads, subqueries included: `data` first when it reads it, then the tables beside it in the order the plugin registers them. Empty when it reads none, such as `SELECT 1` or a read of `information_schema` alone.
+     * Opaque labels for the registered source relations the actual plan reads, subqueries included. Legacy names remain bare; database labels quote each schema/table component. Empty when no registered source is read.
      *
-     * @maxItems 17
+     * @maxItems 256
      */
     readonly tables: readonly string[];
     /**

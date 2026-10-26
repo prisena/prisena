@@ -102,12 +102,11 @@ pub fn declared_contribution(manifest: &PluginManifest) -> AdapterContribution {
                 OperationClassV1::RetainedProjection | OperationClassV1::Control => Vec::new(),
             };
             let mut operation = declared_operation(
-                manifest.format_id,
+                manifest,
                 &target,
                 function.id,
                 function.class,
                 required_authority,
-                manifest.query_settings,
                 &mut profiles,
             );
             if function.class == OperationClassV1::Open {
@@ -141,14 +140,15 @@ pub fn declared_contribution(manifest: &PluginManifest) -> AdapterContribution {
 /// `profiles`. The runtime executes such an operation from the adapter's
 /// `table_provider`; the adapter never sees SQL.
 fn declared_operation(
-    format: &str,
+    manifest: &PluginManifest,
     target: &InspectionTargetKindV1,
     function_id: &str,
     class: OperationClassV1,
     required_authority: Vec<OperationAuthorityKindV1>,
-    query_settings: &[DeclaredQuerySetting],
     profiles: &mut Vec<PrivateProfileDeclaration>,
 ) -> AdapterOperationDeclaration {
+    let format = manifest.format_id;
+    let query_settings = manifest.query_settings;
     let (query, settings_profile_id, evidence_profile_ids, editor_profile_id) =
         if class == OperationClassV1::EngineExecution {
             let settings = profile(
@@ -179,6 +179,7 @@ fn declared_operation(
             profiles.extend(evidence.iter().map(|(profile, _)| profile.clone()));
             profiles.push(editor.clone());
             let query = QueryImplementationDeclarationV1 {
+                table_layout: manifest.query_table_layout,
                 accepted_target_kinds: vec![target.clone()],
                 engine_id: "datafusion".into(),
                 engine_display_name: "DataFusion".into(),
@@ -343,6 +344,7 @@ mod tests {
     }
 
     const MANIFEST: PluginManifest = PluginManifest {
+        query_table_layout: prisena_format_plugin_contract::QueryTableLayoutV1::DataWithMetadata,
         id: "csv-probe",
         format_id: "csvprobe",
         target_kind: "csvProbeFile",

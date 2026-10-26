@@ -668,20 +668,42 @@ or provider-row admission. ADR-0206 remains Proposed. The
 
 ## Query
 
-Query executes as a Worker Job: read-only DataFusion SQL against the fixed
-table `data`, bound to the Session's exact source revision, with bounded
+The neutral SDK Query binding has two closed layouts. Existing adapters retain
+`QueryTable` through the default `query_binding` hook; database adapters return
+`QueryBinding::Schemas(QueryCatalog)` with bounded owned schema/table components.
+The operation declaration chooses the layout before the actual Query
+TaskContext exists. Schema-qualified mode disables DataFusion's virtual
+`information_schema` so source relations can use that schema without being
+intercepted. The private Worker `query_registration` module owns admission,
+programmatic registration, the one aggregate stop/final-source guard and full
+resolved registration keys. It never sends user SQL to an adapter or creates
+another executor, runtime, memory account or source scope.
+
+At most 256 relations have 1–1,024 UTF-8 byte components; duplicates and partial
+or unrepresentable catalogs fail as a whole, and empty catalogs remain empty.
+Run Table Bindings come from actual logical TableScans including subqueries,
+intersected with catalog/schema/table keys and ordered by registration. Catalog
+wire labels quote each component independently and remain opaque to the UI.
+An optional Rust-owned overview `queryCatalog` supplies the same callable set,
+raw bounded column-path hints and an optional explicit default. Catalog mode
+has no fabricated `data` table or inferred unqualified default; absent defaults
+start `SELECT 1`. The plugin guide owns exact hint/result bounds. This neutral
+implementation grants no native database reader, allocation or row authority.
+
+Query executes as a Worker Job: read-only DataFusion SQL against the Session's
+declared relation layout and exact source revision, with bounded
 results and one producer-owned Run Tab per accepted Run (ADR-0180). The
 request is the Run Input: the SQL and its Capture Profile
 (`captureProfile.runtimeMetrics`, `collect` or `off`); with `off` the executor
 draws the Executed phase without runtime metrics and reads none.
-Beside `data` a plugin may register metadata tables its Session retained,
+In the legacy layout, beside `data` a plugin may register metadata tables its Session retained,
 built only when a plan scans them, in the columns it projects, and read with
 no source I/O (Parquet's `row_groups`, `column_chunks` and `pages`); the Open
 names them with their
 columns for completion, and the Run header names the tables a statement read.
 Since phase P4 of `docs/SIMPLIFICATION_PLAN.md` (2026-09-27) Query is a runtime
-service: a plugin supplies a DataFusion `TableProvider` for its Session
-(`table_provider` on the adapter trait) and the Worker's shared executor owns
+service: a plugin supplies its Session's `QueryBinding`
+(the default hook preserves `table_provider`) and the Worker's shared executor owns
 the `SessionContext`, the read-only guard (one statement, no DDL/DML), the
 frozen settings, row and byte bounds, cancellation and result encoding. The
 result is one framed payload, a JSON header followed by an Arrow IPC stream,

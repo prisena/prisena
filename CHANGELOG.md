@@ -1,4 +1,5 @@
 # Changelog
+
 All notable project changes are recorded here. The project follows semantic
 versioning in intent, but `0.x` releases may make incompatible changes while the
 interfaces are still experimental.
@@ -26,6 +27,18 @@ interfaces are still experimental.
   Typed decoded readings use decoder provenance; only original byte windows
   use source-artifact provenance, while source witnesses retain observed origin.
   Its Open menu order is 80, following the independently introduced Hudi entry.
+
+- Add neutral, bounded schema-qualified Query bindings beside the existing
+  `data`/metadata layout. Database catalogs retain exact identifier components,
+  plan-derived Table Bindings, quoted completion and explicit or empty defaults;
+  the existing shared Query lifecycle and source guards remain authoritative.
+  Catalog help keeps its caption, paging controls and keyboard focus visible
+  while only the bounded relation-name list scrolls.
+  [ADR-0219](docs/decisions/0219-bind-session-query-catalogs-with-qualified-relations.md)
+  is accepted after the integrated automated, scoped browser and fresh existing
+  native-caller regression gates. No DuckDB dependency or native row support is
+  selected by this change.
+
 - Retain prepared source/output descriptors in the Host until Submit and own
   Worker scratch cleanup through actual process reap, including native Quit.
   Rejected rights and retired source grants release their owners explicitly.

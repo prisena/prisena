@@ -300,6 +300,7 @@ impl OrcFunctions for OrcAdapter {
                 .map(|binding| query_columns(&binding.schema()))
                 .unwrap_or_default(),
             query_tables: Vec::new(),
+            query_catalog: None,
         };
         let session = OrcSession {
             source_reference: authority.source_reference().to_owned(),
