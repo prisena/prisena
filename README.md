@@ -14,7 +14,7 @@ through the generic Inspection Document path, with no frontend modules of
 their own. They are not part of the default product.
 
 A new local read-only Paimon plugin is [planned](docs/PAIMON_PLUGIN_PLAN.md)
-under [ADR-0210](docs/decisions/0210-reintroduce-local-read-only-paimon-plugin.md).
+under [ADR-0214](docs/decisions/0214-reintroduce-local-read-only-paimon-plugin.md).
 Inspection and logical-table SQL are implementation targets; Paimon is not
 currently selectable or supported by this source tree.
 

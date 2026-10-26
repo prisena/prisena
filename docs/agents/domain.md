@@ -101,7 +101,11 @@ on 2026-10-24 for dependency/SDK/floor policy and its single allocator exception
 Their bodies stay verbatim; implemented selection, verified application adoption
 and native row admission remain distinct.
 ADR-0207 and ADR-0208 are accepted finite excluded source contracts.
-[ADR-0210](../decisions/0210-reintroduce-local-read-only-paimon-plugin.md) owns
+[ADR-0214](../decisions/0214-reintroduce-local-read-only-paimon-plugin.md) owns
 Paimon read-only scope only; its implementation and native acceptance are staged.
-ADR-0212 is reserved by Iceberg dependency [PR#731](https://github.com/prisena/prisena/pull/731).
-The next unreserved ID is ADR-0213. These statuses add no current row capability.
+Concurrent ADR allocations remain reserved: ADR-0210 for DuckDB
+[PR #739](https://github.com/prisena/prisena/pull/739), ADR-0212 for Iceberg
+[PR #731](https://github.com/prisena/prisena/pull/731), and ADR-0213 for Hudi
+[PR #741](https://github.com/prisena/prisena/pull/741). ADR-0215 is reserved
+for the Paimon bounded-reader dependency/decoder decision. The next unreserved
+ID is ADR-0216. These statuses add no current row capability.
