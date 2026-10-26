@@ -1,6 +1,7 @@
 # Local Acceptance
 
-Last reconciled: 2026-10-22. Acceptance binds to a Git commit, not a receipt
+Last scoped update: 2026-10-26 (Paimon metadata); earlier records retain their
+own source/evidence dates. Acceptance binds to a Git commit, not a receipt
 ([ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 removed the receipt/package admission system on 2026-09-26). Editing this page
 does not perform another acceptance run.
@@ -138,6 +139,35 @@ acceptance. The later main638-aligned source37454827 now has its own fresh
 Parquet COUNT/Plan/Profile/retained-Run/normal-Quit native smoke. These scoped
 new observations do not relabel the earlier305 full/minimum evidence. Final
 standard-suite results and independent review remain separately recorded.
+
+## Paimon local metadata native workflow
+
+Use `PRISENA_BUILD_CONFIG=build-configs/paimon-development.json bun run dev`.
+Paimon is an explicit local metadata-only development selection. Use a disposable
+copy of `test-data/paimon-standard-v1`; picker cancellation must publish no
+Session. Ordinary append Open should select Snapshot2/Schema0, two active
+identities and seven captured members. Inspect exact wide declarations, complete
+schema/options, list/file/index declarations and original Raw bytes. Decoded
+facts and original byte windows retain their distinct provenance. Data and DV
+payloads are not read and logical row totals are not fabricated.
+
+Exercise empty/schema-only and selected-schema link refusal, stale LATEST plus
+an unrelated new Schema, retained pages after selected-source corruption, fresh
+Open Latest refusal without fallback and restoration/Retry. An actual minimum
+window is 400×270; check System/Light/Dark Raw and scrolling, using exact app/PID
+identity when automating geometry. Retained runs and source FD release must be
+observed on the same live Workers, then normal Quit. In the paired Parquet
+profile check Preview paging, COUNT 6000, Results/Plan/Profile, native DELETE
+refusal, held cancel and successful recovery. These are checks to execute,
+not results conferred by this checklist.
+
+The [2026-10-26 record](research/paimon-metadata-native-acceptance-20261026.md)
+closes the finite P3 metadata workflow using the complete Eb GUI run, final
+`aa5f78ce` formal/source-artifact checks and new aa5 paired processes. It keeps
+the full executable hashes, actual 400×270 geometry, failures/retries, ignored
+test counts, finite original metadata payment and source cleanup distinct.
+This is no Paimon Preview/Query, PK/delete/DV row, whole Query P/W or release
+acceptance; P4/P5/P6 remain required.
 
 ## Opaque-token path encoding regression (2026-10-25)
 

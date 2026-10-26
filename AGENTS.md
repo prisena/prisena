@@ -100,8 +100,9 @@ build contracts; consult the ledger when reviewing that migration.
   source-bound acceptance. Before changing Paimon JSON, OCF, normalization,
   reconciliation or codec bounds, read `crates/prisena-paimon/README.md`.
   Pure metadata protocols and the metadata-only application declaration are
-  implemented; native Open acceptance and Preview/Query remain separate stages.
-  ADR-0215 owns its
+  implemented. The finite local metadata Open has scoped native acceptance at
+  `aa5f78ce`, recorded in `docs/research/paimon-metadata-native-acceptance-20261026.md`;
+  Preview/Query and PK/delete/DV rows remain separate required stages. ADR-0215 owns its
   existing-registry static-Zstandard component selection and remaining gates.
   **Delta/Iceberg migration:** ADR-0188 authorizes local read-only development
   plugins. Before changing their dependencies, directory recognition/source

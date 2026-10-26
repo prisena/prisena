@@ -18,8 +18,9 @@ under [ADR-0214](docs/decisions/0214-reintroduce-local-read-only-paimon-plugin.m
 `paimon-development.json` adds its intermediate metadata-only Open and retained
 Inspection Document: selected Snapshot, exact schemas, manifest metadata,
 active-file identities, index declarations and original captured bytes.
-Native acceptance remains pending. Preview and logical-table SQL, including
-primary-key merge/delete semantics, remain required implementation stages.
+Its [scoped local metadata acceptance](docs/research/paimon-metadata-native-acceptance-20261026.md)
+is complete at `aa5f78ce`. Preview and logical-table SQL, including primary-key
+merge/delete semantics, remain required implementation stages.
 
 Local read-only Hudi is now planned through that same plugin path
 ([execution plan](docs/HUDI_PLUGIN_PLAN.md)). Its Open/inspection and COW/MOR

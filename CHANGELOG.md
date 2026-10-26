@@ -8,7 +8,8 @@ interfaces are still experimental.
 - Add the intermediate local `paimon` metadata plugin through the generic
   declaration, development selection, generated wire requests and retained
   Inspection Document. Snapshot/schema and complete bounded manifest metadata
-  are captured through held native members. Native acceptance is pending;
+  are captured through held native members. Scoped local metadata acceptance
+  is complete at `aa5f78ce` ([record](docs/research/paimon-metadata-native-acceptance-20261026.md));
   Preview/SQL and primary-key merge/delete semantics remain required stages
   in the [Paimon plan](docs/PAIMON_PLUGIN_PLAN.md).
   Typed decoded readings use decoder provenance; only original byte windows

@@ -4,8 +4,9 @@ Approved on 2026-10-26 by the repository owner's request to plan, establish a
 goal and deliver incremental pull requests. [ADR-0214](decisions/0214-reintroduce-local-read-only-paimon-plugin.md)
 owns scope; [PLUGINS.md](PLUGINS.md) owns the generic implementation contract.
 P0 was planning only. P2 implements bounded metadata protocols and fixtures;
-P3 is implementing the metadata-only declaration, source capture and Document.
-Native acceptance remains a separate required gate.
+P3 completes the metadata-only declaration, source capture, Document and scoped
+local native acceptance at `aa5f78ce`. Preview/Query and the final read-only
+milestone remain incomplete.
 
 ## Outcome and scope
 
@@ -39,8 +40,8 @@ no-automatic-merge statement in ADR-0214 remains its original historical body.
 | --- | --- | --- | --- |
 | P0 | Scope ADR, this plan, official-source research and current-document routing | Facts/links, immutable prior ADR bodies, independent review and diff check | Squash-merged [#740](https://github.com/prisena/prisena/pull/740) at `d2a13ec2` |
 | P1 | Isolated exact-cohort dependency and semantic probes; historical feature/oracle inventory; choose the checked read implementation | Independent lock; DF55.1/Arrow59.3 identities; append/PK/delete/schema/codec oracle and failure evidence; original sources/licenses; no application dependency change | Initial probes squash-merged [#743](https://github.com/prisena/prisena/pull/743) at `500cb9ec`; bounded metadata route selected in ADR-0215; full row-cohort qualification remains staged |
-| P2 | Pure bounded `prisena-paimon` capture/reconciliation leaf and reproducible fixtures | Snapshot-first/exact schema; complete manifest closure and active identities; JSON/OCF/type/path/extent limits; malformed/one-over/cancellation tests | P2a protocol/fixture prerequisite squash-merged [#746](https://github.com/prisena/prisena/pull/746) at `f4bd8278`; capture-wide original funding and accepting native artifact remain required |
-| P3 | New generic metadata plugin, local development selection and retained Document pages | Generated registration/wire/selection/conformance gates; no-follow held members; atomic capture/publication; fresh confined/native Open/navigation | Implemented; open Draft [#749](https://github.com/prisena/prisena/pull/749); fresh native acceptance pending |
+| P2 | Pure bounded `prisena-paimon` capture/reconciliation leaf and reproducible fixtures | Snapshot-first/exact schema; complete manifest closure and active identities; JSON/OCF/type/path/extent limits; malformed/one-over/cancellation tests | P2a protocol/fixture prerequisite squash-merged [#746](https://github.com/prisena/prisena/pull/746) at `f4bd8278`; P3 closes finite metadata capture funding and accepting-artifact follow-up; Query/row P/W remains separate |
+| P3 | New generic metadata plugin, local development selection and retained Document pages | Generated registration/wire/selection/conformance gates; no-follow held members; atomic capture/publication; fresh confined/native Open/navigation | Complete; scoped metadata native verification at `aa5f78ce` ([record](research/paimon-metadata-native-acceptance-20261026.md)); [#749](https://github.com/prisena/prisena/pull/749) records publication status |
 | P4 | Admitted fixed-Snapshot ordinary append Preview/Query through the actual shared runtime | Fresh scans, empty/multiple/partitioned data, schema identity, read-only SQL, original P/W funding and source fences; real Host/native Results/Plan/Profile/cancel/recovery | Planned; intermediate row profile |
 | P5 | Primary-key deduplicate MOR, deletes/DV and admitted schema evolution; reconcile all historical local features | Independent logical oracles across levels, sequence and row kinds; post-merge filters; delete-only/compaction/schema changes; each unsupported profile explicitly refuses rows; native Query acceptance | Planned; required for final milestone |
 | P6 | Complete bounded presentation, combined selection and final acceptance | All affected automated gates, three appearance modes/400×270, native Open/Preview/Query/lifetime and Parquet regression; tested commits and precise limitations recorded | Planned |
@@ -194,7 +195,7 @@ and Parquet regression. Visual changes cover system/light/dark and minimum
   Java `BinaryRow.toBytes()` is memory evidence, while official
   `SerializationUtils.serializeBinaryRow` supplies the original Avro wire
   representation, including arity. Neither source bytes nor LATEST changed.
-- P2a verification currently passes67 tests with `metadata-zstd` and51 without
+- At the P2a checkpoint, verification passed 67 tests with `metadata-zstd` and 51 without
   default features; neither run ignores a test. All94 current/reference OCF
   members normalize; all87 nonempty frames have unknown FCS and decode under
   fixed caller capacities. Tests include exact/one-smaller output,256/257 native
@@ -208,6 +209,24 @@ and Parquet regression. Visual changes cover system/light/dark and minimum
   initially stacked on #743, then retargeted to main and squash-merged on
   2026-10-26 as `f4bd827812b23c9b26004265d5970f7a7ad2767c`.
   The tested protocol/fixture source is `d80f3d24`; its
-  publication-ledger follow-up changes documentation only. The next work is
-  original capture-wide admission and the normal native metadata plugin,
-  followed by the unchanged Preview/Query and PK/delete/DV completion gates.
+  publication-ledger follow-up changes documentation only. That checkpoint left
+  original capture-wide admission and the normal native metadata plugin to P3;
+  the unchanged Preview/Query and PK/delete/DV completion gates remain later work.
+- P3's [native acceptance record](research/paimon-metadata-native-acceptance-20261026.md)
+  separates the complete Eb GUI workflow, final `aa5f78ce` eight-stage automated
+  suite/source-artifact binding, and the fresh aa5 paired-process GUI follow-up.
+  All eight stages and 123 logged Cargo commands returned 0. Workspace tests pass
+  1,710 with 24 ignored; matrix counts are 1,916 per-command passes/285 repeated
+  ignored counts across 30 selections, not additional distinct workspace tests.
+  Explicit confined Paimon 1/Parquet 7, wire 100 schemas/2 outputs and both macOS
+  Host/schema dependency graphs pass; x86_64 was a graph check, not compilation.
+  Frontend build, 2,399 Bun tests and 16 selection gates pass on the same source.
+  The actual final rebuild and C certificate bind 124 Worker/82 Host source files
+  and 718 unchanged external lock records; leaf/sys/safe reuse is explicit.
+  Three appearances, actual 400×270 Raw, selected-source refusal/recovery,
+  empty/link/stale-hint cases, Parquet regression and retained-Run/FD/normal-Quit
+  observations have their own exact executable/process identities. This closes
+  only P3's finite metadata Open original payment/publication/source gates.
+  P4/P5/P6, Paimon Rows, whole Query P/W and release acceptance remain incomplete.
+  No P4 branch tests are counted here. #749 was Draft at record preparation;
+  GitHub records subsequent review and publication actions.
