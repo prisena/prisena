@@ -1,0 +1,228 @@
+{
+  "date": "2026-10-26",
+  "scope": "Properties-only source and automated/Browser Mock evidence; full Worker/workspace matrix, confined Worker and macOS native acceptance pending",
+  "base_commit": "f5a9990c579adbca5f3702736cd47db5f26d06ad",
+  "rust_input_manifest": {
+    "files": 1037,
+    "sorted_json_sha256": "165027b0766885391c8fa534376454d053557427f3c73aeaa12fefd951b4ec3d",
+    "scope": "Repository Rust/Cargo production and test source inputs, locks and Hudi declaration/build/registration plus exact fixture; historical spikes and build outputs excluded. Not a compiled-artifact or external-registry source inventory.",
+    "note": "Diagnostic source binding; not an external-source or compiled-artifact inventory"
+  },
+  "selected_source_files": {
+    "Cargo.toml": {
+      "bytes": 3185,
+      "sha256": "bd32c9fc27a04009d694cbbac9105d9e4cb4ca1afaea15aadd1da05006d468ba"
+    },
+    "Cargo.lock": {
+      "bytes": 204464,
+      "sha256": "804adcd7ce32f34f100dfefb13da02e413fca11e326d6e42f854a83a1bc9db31"
+    },
+    "crates/prisena-default-worker/Cargo.toml": {
+      "bytes": 3711,
+      "sha256": "73812bc107c7d36e41d102e8176c57064c9010840d44b470df4d9d40505a0600"
+    },
+    "crates/prisena-default-worker/src/host_query_tests.rs": {
+      "bytes": 124047,
+      "sha256": "17c8ae953686954dbbbc7f32f2843bdd67561471152e0e86dd2254b0d5f15d19"
+    },
+    "crates/prisena-default-worker/src/host_query_tests/hudi_host_tests.rs": {
+      "bytes": 27011,
+      "sha256": "1754c800c57a78125ff1a5fc15782d3f422c7b9fa9cbc359a3358704f7dcccf3"
+    },
+    "crates/prisena-default-worker/src/host_query_tests/operation_conformance.rs": {
+      "bytes": 48560,
+      "sha256": "97b5e1aa914dea1ee7dd2a6526b5c2ddf8c47c2706663be1671f79726b87bb42"
+    },
+    "crates/prisena-default-worker/src/plugin_factories.generated.rs": {
+      "bytes": 1676,
+      "sha256": "2b50e9796749fe0d422f2ab23a50c1f00a45b9fc6411e5ec955cbf39a54cbb48"
+    },
+    "plugins/formats/hudi/plugin.json": {
+      "bytes": 650,
+      "sha256": "1dc01265dc5ced90eb144154025c09077c49915d358d78dbb1529da3a1f28492"
+    },
+    "build-configs/hudi-development.json": {
+      "bytes": 171,
+      "sha256": "358345f983bc953fbe33fce68c67d8a4456b19f822b17b722d61cbba3932e63c"
+    },
+    "plugins/formats/hudi/native/src/declaration.generated.rs": {
+      "bytes": 4530,
+      "sha256": "863f86828abbe468f47ff29d87964c8b0f392fe0e7e8fa2584b5e5883e2c651d"
+    },
+    "plugins/formats/hudi/native/src/document.rs": {
+      "bytes": 15623,
+      "sha256": "8d2bd3e9ac34045a9ca693749429f1dc04610622288aa126f5796d98e5d770f7"
+    },
+    "plugins/formats/hudi/native/src/lib.rs": {
+      "bytes": 17034,
+      "sha256": "8f00745439d0250a52683b551a0a08a1d3a13e11a14457469e8cd962f8f6ca80"
+    },
+    "plugins/formats/hudi/native/src/test_alloc.rs": {
+      "bytes": 2872,
+      "sha256": "40fde69faa3a77d36cf380521eea5c1ba888ce58e12a36f2f10b24e6bc33f2e5"
+    },
+    "plugins/formats/hudi/native/src/tests.rs": {
+      "bytes": 21225,
+      "sha256": "d71dcbed4d72e993d5d15c0ce34454ef8c504295b0132d02386865102b27ec97"
+    },
+    "crates/prisena-hudi/src/lib.rs": {
+      "bytes": 8279,
+      "sha256": "fd990060afe0acb47685ac26a9845c9fcbda51dbf01d3e095ad862eae20915c3"
+    },
+    "crates/prisena-hudi/src/properties.rs": {
+      "bytes": 15159,
+      "sha256": "fefc8623037d07885600a50bdb6ce14d8bdeaf682622c80fb31a67db73bd9f3d"
+    },
+    "crates/prisena-hudi/src/tests.rs": {
+      "bytes": 23938,
+      "sha256": "58e86060dbafefc368566217ad634c3bb412645729c581f4d6f047954e4cc24b"
+    },
+    "tests/hudi-recorded-document.test.ts": {
+      "bytes": 4302,
+      "sha256": "718abc011b8370925d51b7bbac249c0eec7b4dbbd69e0cf6ba5181ff99abcd8e"
+    },
+    "tests/build-selection.test.ts": {
+      "bytes": 7349,
+      "sha256": "c83ed3f313dd3c3ea73497c5549471c828de129b2ef2067848016f0ed9f57f61"
+    },
+    "tests/wire-validators.test.ts": {
+      "bytes": 10771,
+      "sha256": "2a1aab6fb38fc3e08f6ff92cb0d0d07ac7010a60e8a90ab82cf11400a0ca4641"
+    },
+    "scripts/check-selected-frontend-bundle.ts": {
+      "bytes": 15841,
+      "sha256": "dd2f1da04bbdfbd317216af1804963515ade5f6264cc52a23d4301bc38975ee9"
+    }
+  },
+  "checks": {
+    "native_units": 14,
+    "native_clippy": "pass",
+    "host_and_conformance": {
+      "passed": 8,
+      "failed": 0,
+      "ignored": 7,
+      "filtered": 26
+    },
+    "worker_clippy": "pass",
+    "actual_recorder": {
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "filtered": 40
+    },
+    "frontend": {
+      "passed": 2403,
+      "failed": 0,
+      "files": 209
+    },
+    "frontend_build": "pass",
+    "frontend_selection": "pass including hudi-only/development/default",
+    "wire": "98 schemas and 2 generated outputs current",
+    "host_graph": "engine-free on both macOS target graphs",
+    "format_and_registration": "pass"
+  },
+  "log_hashes": {
+    "native14": {
+      "local_name": "prisena-hudi-native-final.log",
+      "bytes": 1890,
+      "sha256": "267eefb5cfecb7aa1242e6c354f4610967054907e4beb92e1f54165a04c1e05d"
+    },
+    "nativeClippy": {
+      "local_name": "prisena-hudi-native-clippy-final.log",
+      "bytes": 188,
+      "sha256": "06c6580730239124280d8c502ea7d606cde0e4d78294a6143b76926a57cb20f3"
+    },
+    "host8": {
+      "local_name": "prisena-hudi-host-final.log",
+      "bytes": 7083,
+      "sha256": "8e08b94364c510688f04f779ed8e98e204c0543aad60024ff382281d1fb89333"
+    },
+    "workerClippy": {
+      "local_name": "prisena-hudi-worker-clippy-final.log",
+      "bytes": 4300,
+      "sha256": "19f8d8ee4070853af3120d3fb6321f1ba31ae3c2d2f9236ebdbed939d8c410d4"
+    },
+    "recorder1": {
+      "local_name": "prisena-hudi-recorder-final.log",
+      "bytes": 4560,
+      "sha256": "44d1d94044e60c8320a35f6a4c9c3053e1f0f8d190165074dd28847534479048"
+    },
+    "frontend2403": {
+      "local_name": "prisena-hudi-bun-final-green.log",
+      "bytes": 285419,
+      "sha256": "414160589f06fc08ad4e28d072f31f8bd313ee86dad76fde5ed4507f49b8242d"
+    },
+    "frontendBuild": {
+      "local_name": "prisena-hudi-build-final.log",
+      "bytes": 1473,
+      "sha256": "408aba748a784d2bf3735b2caef6333db26f42e7abc972f3d320eed7a42e7952"
+    },
+    "frontendSelection": {
+      "local_name": "prisena-hudi-bundle-final.log",
+      "bytes": 2245,
+      "sha256": "afa3b115222f96d6aaa8bec2a609bc20ccdb830c91b9b5f159f645a7523ad030"
+    },
+    "wire": {
+      "local_name": "prisena-hudi-wire-check.log",
+      "bytes": 191,
+      "sha256": "c4c6f2ef7bdc934395f5096b87db8d801c0011d67339384ef2dbdd105a38d6d6"
+    },
+    "hostGraph": {
+      "local_name": "prisena-hudi-host-graph.log",
+      "bytes": 98,
+      "sha256": "a2c989b2684807916ba9db606709af7003c33602e12733d5eb4804c2fdde7b94"
+    }
+  },
+  "recordings": {
+    "test-data/mock/documents/hudi/index.json": {
+      "bytes": 219,
+      "sha256": "685da643f0b2d8f4cb6df73eb901ca12e82e2db78b0a854a763117d193666a12"
+    },
+    "test-data/mock/documents/hudi/open.json": {
+      "bytes": 10255,
+      "sha256": "cad2746c4ce6eeed709cdcd5ad24546ad4c705af33adc16eb408edf1d7c097f3"
+    }
+  },
+  "original_non_hudi_recordings": {
+    "files": 223,
+    "changed": 0,
+    "removed": 0,
+    "source": {
+      "bytes": 202987,
+      "sha256": "0d8229312d1b173fb6e245782ffa5f6c096f2d4a404cffd33282e0daa0777931"
+    }
+  },
+  "browser_only": {
+    "themes": [
+      "System",
+      "Light",
+      "Dark"
+    ],
+    "css_minimum": [
+      400,
+      270
+    ],
+    "minimum": "Sidebars hidden; vertical scroll reaches final Unicode row; viewport and System restored",
+    "properties_routing": "real declarations/windows visible",
+    "last_byte": {
+      "offset": 558,
+      "hex": "0A",
+      "unsigned": 10,
+      "source_bytes": 559
+    }
+  },
+  "remaining": [
+    "full workspace and Worker feature matrix",
+    "actual confined Worker",
+    "paired macOS native Open/retirement and appearance/minimum",
+    "timeline and file-slice metadata",
+    "COW Preview/SQL",
+    "MOR merge/delete semantics"
+  ],
+  "warnings": [
+    "existing Delta dependency warnings",
+    "existing macOS linker warning",
+    "proc-macro-error2 future-incompatibility note",
+    "existing Vite chunk-size advisory"
+  ]
+}

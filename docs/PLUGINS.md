@@ -15,6 +15,12 @@ Everything below describes the implemented source tree unless it says
 only; native behavior needs the native checks in
 [Local Acceptance](LOCAL_ACCEPTANCE.md).
 
+**Planned:** local read-only DuckDB browsing, Preview and multi-table Query
+are approved under [ADR-0210](decisions/0210-add-local-readonly-duckdb-plugin.md).
+The [execution plan](DUCKDB_PLUGIN_PLAN.md) gates source/WAL/locking, dependency
+adoption and generic database bindings before an application declaration or
+support claim. The implemented plugin contracts below remain unchanged.
+
 ## What a plugin is
 
 A plugin is repository-owned and statically compiled. Its own sources are:
@@ -47,10 +53,22 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes; no frontend module | Development only (`build-configs/avro-development.json`) |
 | `delta` | Open, Metadata Preview; no frontend module | Metadata-only local development (`build-configs/delta-development.json`) |
 | `iceberg` | Open, Metadata Preview; no frontend module | Selected-JSON-only local development (`build-configs/iceberg-development.json`); confined/functional native305cd0f5 and its separate400×270 cohort pass; fresh37454827/main638 paired and scoped native smoke also pass |
+| `hudi` | Open with properties/raw/Bytes pages inline; no frontend module | Properties-only source preparation (`build-configs/hudi-development.json`), application/native qualification pending; no table validity, timeline, snapshot, Preview, Query or Generate |
 
 These are the only declarations. Capability subsets and several plugins of one
 format are unit-tested with synthetic declarations (`tests/sourceOnlyPlugin.ts`,
 the Worker's catalog tests), not with extra repository plugins.
+
+Hudi has an approved local read-only development scope under
+[ADR-0213](decisions/0213-reintroduce-local-read-only-hudi-plugin.md).
+Its [separate plan](HUDI_PLUGIN_PLAN.md) covers Open, inspection and COW/MOR
+snapshot Preview/Query through this same interface. The current Open-only source
+captures the literal `.hoodie/hoodie.properties` under a local TableRoot and
+preserves decoded duplicate occurrences and original source windows. All pages
+arrive inline, so there are no retained/live callbacks or metadata-preview
+Function. Scoped properties-only application/native qualification at `c64fb874`
+is recorded in the [native record](research/hudi-properties-native-verification-20261026.md). This intermediate source
+establishes no valid Hudi table or snapshot and does not complete the goal.
 
 Local read-only Delta Lake and Iceberg development plugins are approved under
 [ADR-0188](decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md).

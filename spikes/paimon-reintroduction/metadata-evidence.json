@@ -1,0 +1,195 @@
+{
+  "application_lock": {
+    "packages": 751,
+    "selected_identities": [
+      {
+        "checksum": "7c14b3d39f306bc28fd639d59f06e17a0f377d0021e1b7e9054e4d6fedc98774",
+        "name": "arrow",
+        "source": "registry+https://github.com/rust-lang/crates.io-index",
+        "version": "59.3.0"
+      },
+      {
+        "checksum": "1e5f6adeffdf587d7a31db5d2266189624b526730cd3627f9ff9fedae97ad584",
+        "name": "arrow-array",
+        "source": "registry+https://github.com/rust-lang/crates.io-index",
+        "version": "59.3.0"
+      },
+      {
+        "checksum": "10fab8d4563491417ba801fab29d205104d20d4bdf37bda6cd1cf425cff598cd",
+        "name": "arrow-schema",
+        "source": "registry+https://github.com/rust-lang/crates.io-index",
+        "version": "59.3.0"
+      },
+      {
+        "checksum": "14313430439ef858ed5f52ca9c840e9eea9844da34d3716d05a476449634da5d",
+        "name": "datafusion",
+        "source": "registry+https://github.com/rust-lang/crates.io-index",
+        "version": "55.1.0"
+      },
+      {
+        "name": "orc-rust",
+        "version": "0.9.0"
+      },
+      {
+        "checksum": "ff322f54b1a0f9288e614ed1f2d329b380af5476420db19f46ffb865e1163d73",
+        "name": "parquet",
+        "source": "registry+https://github.com/rust-lang/crates.io-index",
+        "version": "59.3.0"
+      }
+    ],
+    "sha256": "a509ea38a4f6dd038407f01fad8ce56b01cee5bfc5399cdd47187b60a4cbae37"
+  },
+  "application_native_acceptance": false,
+  "commands": {
+    "isolated_harness_full": {
+      "command": [
+        "cargo",
+        "metadata",
+        "--format-version",
+        "1",
+        "--filter-platform",
+        "aarch64-apple-darwin",
+        "--manifest-path",
+        "/private/tmp/prisena-paimon-source-probe-20261026/original-harness-v28gdrj4/Cargo.toml",
+        "--offline"
+      ],
+      "elapsed_seconds": 0.187,
+      "exit_code": 101,
+      "online": false,
+      "stderr": "error: no matching package named `datasketches` found\nlocation searched: crates.io index\nrequired by package `paimon v0.4.0 (/private/tmp/prisena-paimon-source-probe-20261026/paimon-rust-0.4.0/crates/paimon)`\n    ... which satisfies path dependency `paimon` of package `prisena-paimon-original-source-probe v0.0.0 (/private/tmp/prisena-paimon-source-probe-20261026/original-harness-v28gdrj4)`\nnote: offline mode (via `--offline`) can sometimes cause surprising resolution failures\nhelp: if this error is too confusing you may wish to retry without `--offline`\n",
+      "stderr_sha256": "d56d6c1256b4d105920eb3250024ceabdb5930266508f0ab8302a96df75d5df5",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "upstream_full_offline": {
+      "command": [
+        "cargo",
+        "metadata",
+        "--locked",
+        "--offline",
+        "--format-version",
+        "1",
+        "--manifest-path",
+        "/private/tmp/prisena-paimon-source-probe-20261026/paimon-rust-0.4.0/Cargo.toml"
+      ],
+      "elapsed_seconds": 0.131,
+      "exit_code": 101,
+      "online": false,
+      "stderr": "error: no matching package named `datasketches` found\nlocation searched: crates.io index\nrequired by package `paimon v0.4.0 (/private/tmp/prisena-paimon-source-probe-20261026/paimon-rust-0.4.0/crates/paimon)`\nnote: offline mode (via `--offline`) can sometimes cause surprising resolution failures\nhelp: if this error is too confusing you may wish to retry without `--offline`\n",
+      "stderr_sha256": "a2cbf1a8e7db1eb2ca83f86b6d7912dbeb0add0a7f27b07b72d7351ada3a8fd2",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "upstream_no_deps": {
+      "command": [
+        "cargo",
+        "metadata",
+        "--locked",
+        "--offline",
+        "--format-version",
+        "1",
+        "--manifest-path",
+        "/private/tmp/prisena-paimon-source-probe-20261026/paimon-rust-0.4.0/Cargo.toml",
+        "--no-deps"
+      ],
+      "elapsed_seconds": 0.079,
+      "exit_code": 0,
+      "online": false,
+      "stderr": "",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "f3251ddbc3da9709c042bf341dd091356497b688488e066fc429319d70b1ab1a"
+    }
+  },
+  "compiler_invoked": false,
+  "prior_online_attempts": [
+    {
+      "attempt": "original-default-http",
+      "exit_code": 143,
+      "stderr_sha256": "3f6c0680f814e39a6907f2025d21dc64627498aa00f4716079112066c205faf3",
+      "termination": "explicitly stopped after repeated registry TLS errors"
+    },
+    {
+      "attempt": "multiplexing-disabled-retry",
+      "exit_code": 101,
+      "failure": "crates.io config.json LibreSSL SSL connect error",
+      "stderr_sha256": "783e5cee590f4c4b1f142cf526a7e77981838c66ef1356834211f9474cdc0ad1"
+    }
+  ],
+  "prior_online_attempts_scope": "Earlier original-harness attempts before exclusive-run scratch-path fix; not rerun or relabeled as current passes.",
+  "root_lock_unchanged": true,
+  "run_directory": "/private/tmp/prisena-paimon-source-probe-20261026/run-uap8eh8u",
+  "source_commit": "29727bfe9bffd4a8d775999bc35015547772280c",
+  "source_lock_unchanged": true,
+  "upstream_lock": {
+    "packages": 765,
+    "selected_identities": [
+      {
+        "checksum": "6cfdd0833e32a9874d2b55089333ad310c0be208aafa277385ce2461dec90be3",
+        "name": "arrow",
+        "source": "registry+https://github.com/rust-lang/crates.io-index",
+        "version": "58.4.0"
+      },
+      {
+        "checksum": "ae33dad492b7df00a217563a7b0ef2874df68a0deea1b1a3acf628152f7f7a69",
+        "name": "arrow-array",
+        "source": "registry+https://github.com/rust-lang/crates.io-index",
+        "version": "58.4.0"
+      },
+      {
+        "checksum": "21ca356ad6425cecb6eb7b28e4f659f1ee7880fbb1a16127de7dd62901efee9e",
+        "name": "arrow-schema",
+        "source": "registry+https://github.com/rust-lang/crates.io-index",
+        "version": "58.4.0"
+      },
+      {
+        "checksum": "997a31e15872606a49478e670c58302094c97cb96abb0a7d60720f8e92170040",
+        "name": "datafusion",
+        "source": "registry+https://github.com/rust-lang/crates.io-index",
+        "version": "54.0.0"
+      },
+      {
+        "checksum": "c286de4e81ea2590afc24d754e0f83810c566f50a1388fa75ebd57928c0d9745",
+        "name": "datasketches",
+        "source": "registry+https://github.com/rust-lang/crates.io-index",
+        "version": "0.2.0"
+      },
+      {
+        "checksum": "48dbcef97d3eb7591db2c18d5cae95c836bcce07359b98d98dd6f4e861eb77b7",
+        "name": "opendal-core",
+        "source": "registry+https://github.com/rust-lang/crates.io-index",
+        "version": "0.58.2"
+      },
+      {
+        "checksum": "32b9867c4e7343218682ba11aceae1310c80735ec2beaf6124a0f8f848dad197",
+        "name": "orc-rust",
+        "source": "registry+https://github.com/rust-lang/crates.io-index",
+        "version": "0.8.0"
+      },
+      {
+        "name": "paimon",
+        "version": "0.4.0"
+      },
+      {
+        "name": "paimon-datafusion",
+        "version": "0.4.0"
+      },
+      {
+        "checksum": "24d2799ba43edf953feaf552dc48aee63c5923f774b7277473f4884e055442de",
+        "name": "paimon-mosaic-core",
+        "source": "registry+https://github.com/rust-lang/crates.io-index",
+        "version": "0.2.0"
+      },
+      {
+        "checksum": "9e7541c9afa7804c8e68c0b7795f05cefa41a6403548a8b86f79088f7045301a",
+        "name": "paimon-vindex-core",
+        "source": "registry+https://github.com/rust-lang/crates.io-index",
+        "version": "0.5.0"
+      },
+      {
+        "checksum": "d298093b2dec60289dce0684c986d0f7679e9dd15771c2c65406e1aaf604a704",
+        "name": "parquet",
+        "source": "registry+https://github.com/rust-lang/crates.io-index",
+        "version": "58.4.0"
+      }
+    ],
+    "sha256": "5791194856cdf86231dd8978ecad5a5dc150daa0b1b1a83f3a77aa31c805ecc7"
+  }
+}

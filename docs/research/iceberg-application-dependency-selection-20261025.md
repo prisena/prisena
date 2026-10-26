@@ -166,3 +166,17 @@ Complete OCF through official normalization with original prepayment, exact
 writer/parent occurrence, finite held-member closure, typed alias/error owners,
 actual task/source stop/join and final Required fence. Existing checks' finite
 fixture96MiB scopes and caches are not production constructor allowances.
+
+## Main synchronization after frozen acceptance
+
+The later merge with main `aacf15be` preserves the frozen e44 compiler/artifact/
+native evidence above at its original source. It also retains main's Paimon,
+Hudi and DuckDB work. The combined root lock has 813 records (773 registry,
+39 local, one Git), SHA `37c8d213971c0ba1ec838442b7e6cc7cf744a5336d69e26d7d471d0de2dbc5ba`.
+Every identity/checksum from both parent locks is retained. Relative to frozen
+Iceberg adoption, only main's three local packages `prisena-hudi`,
+`prisena-plugin-hudi` and `prisena-paimon` are added; no external identity changes.
+This merge adds no dependency policy exception. Original accepted ADR bodies
+are unchanged. Document conflicts preserve both sets of scope/build entries and
+main's current ADR numbering. The merged source still requires its own affected
+checks before publication/merge; the frozen e44 results are not relabelled.

@@ -1,0 +1,83 @@
+{
+  "schemaVersion": "prisena-paimon-reference-provenance-v1",
+  "archiveRepository": "https://github.com/prisena/prisena",
+  "archiveCommit": "ba586c9175ae472aae8860a2ce224dc9df6dca9b",
+  "copyPolicy": "All four archived table directories are copied completely and byte-for-byte; no Snapshot hint, JSON, manifest, index or data bytes are rewritten.",
+  "originalWriter": {
+    "paimonJavaVersion": "1.3.1",
+    "sparkVersion": "3.5.3",
+    "javaMajor": 17,
+    "sparkMaster": "local[2]",
+    "generatedDate": "2026-08-07",
+    "mode": "Local JDK/PySpark filesystem catalog; original SQL is embedded in the snapshot-correctness verification record.",
+    "artifact": "org.apache.paimon:paimon-spark-3.5:1.3.1",
+    "artifactBytes": 41895267,
+    "artifactSha256": "ae563a00a0746bd42c9c1fdabdb55e402f25f03efaf0b19a47a0a8b819deae4b"
+  },
+  "historicalReaderEvidence": [
+    {
+      "paimonRustVersion": "0.3.0",
+      "datafusionVersion": "54.1.0",
+      "scope": "Reference-row and pinned-Snapshot comparisons in the original verification record."
+    },
+    {
+      "paimonRustVersion": "0.4.0",
+      "paimonRustRevision": "403a2b2e9bfc4ea66cd7e633619f1460efd18bc8",
+      "datafusionVersion": "54.1.0",
+      "scope": "Later archived typed fixture observer and fixture matrix."
+    }
+  ],
+  "claims": {
+    "unchangedArchivedReferenceFixtures": true,
+    "currentJavaWriterAcceptance": false,
+    "currentPaimonJava21Acceptance": false,
+    "currentDecoderProviderAcceptance": false,
+    "currentNativeAcceptance": false,
+    "freshWriterAndIndependentOracleValidationRequired": true
+  },
+  "limits": [
+    "verify_fixtures.py verifies bytes, JSON references and literal-oracle coherence only; it does not decode Avro/Parquet, decode or apply deletion vectors, or execute a provider/query.",
+    "The old Java 1.3.1 fixtures and historical DF54 reader evidence do not establish current Java 2.1, DF55, plugin, source-authority, allocation or native acceptance.",
+    "Fresh pinned official-writer generation and independent current reference-reader validation remain required; regenerated UUIDs and timestamps need not reproduce these bytes.",
+    "Snapshot totalRecordCount is declared physical metadata and is never used as the expected logical row count.",
+    "The separate archived deep-inspection Python generator produced four later expansion tables, not these four original tables.",
+    "Snapshot 8 of pk_dv has an empty DV range list; Snapshot 5 is required for the recorded non-empty mask case."
+  ],
+  "sources": [
+    {
+      "archivePath": "docs/research/paimon-snapshot-correctness-verification.md",
+      "gitBlob": "054f1a989bf6faf18519d834ca60812d68ddeccd",
+      "bytes": 7508,
+      "sha256": "20dc803392cbbe0f54ef33db1cbd01cd49934c0b776560eca6240c5a87a3ffa5",
+      "url": "https://github.com/prisena/prisena/blob/ba586c9175ae472aae8860a2ce224dc9df6dca9b/docs/research/paimon-snapshot-correctness-verification.md"
+    },
+    {
+      "archivePath": "docs/research/paimon-deep-inspection-fixture-matrix.md",
+      "gitBlob": "63ce93dc96133aa829bd0331bcc7b97cb3f58dce",
+      "bytes": 26063,
+      "sha256": "9dc4651a3c21e839754554da70955e514a0b850c8d938dedff005df8712331ad",
+      "url": "https://github.com/prisena/prisena/blob/ba586c9175ae472aae8860a2ce224dc9df6dca9b/docs/research/paimon-deep-inspection-fixture-matrix.md"
+    },
+    {
+      "archivePath": "crates/prisena-paimon/examples/observe_fixture_matrix.rs",
+      "gitBlob": "9d6451a029905735108c82171ddb548f8575f2ee",
+      "bytes": 22902,
+      "sha256": "ae80634efc3f8d8c05ed698c9640ef7a7dd8ef8899ef067914bd88b625afbfcf",
+      "url": "https://github.com/prisena/prisena/blob/ba586c9175ae472aae8860a2ce224dc9df6dca9b/crates/prisena-paimon/examples/observe_fixture_matrix.rs"
+    },
+    {
+      "archivePath": "tools/paimon-fixtures/README.md",
+      "gitBlob": "bb4ac8cb6ce0ced7bba5fc81c7dd6154f78d9343",
+      "bytes": 9409,
+      "sha256": "f8eea57569f836e4dbcdf4262d9137851a235ea7815b4774e5aa8255c8e52be6",
+      "url": "https://github.com/prisena/prisena/blob/ba586c9175ae472aae8860a2ce224dc9df6dca9b/tools/paimon-fixtures/README.md"
+    },
+    {
+      "archivePath": "tools/paimon-fixtures/build-showcase-fixtures.py",
+      "gitBlob": "6a3ece9db851f20cf190ca7f4477ffb79a421d35",
+      "bytes": 2922,
+      "sha256": "7ae2a70849ecd6349a3a23596b65fbbb7969d55bfd1654a3f7a1dfca02d14246",
+      "url": "https://github.com/prisena/prisena/blob/ba586c9175ae472aae8860a2ce224dc9df6dca9b/tools/paimon-fixtures/build-showcase-fixtures.py"
+    }
+  ]
+}

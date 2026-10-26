@@ -1,0 +1,20 @@
+[package]
+name = "prisena-paimon"
+version = "0.1.0"
+description = "Bounded source-neutral Paimon metadata and logical-table protocols"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+
+[features]
+default = []
+metadata-zstd = ["dep:zstd-safe"]
+
+[dependencies]
+prisena-json = { path = "../prisena-json" }
+prisena-ocf = { path = "../prisena-ocf" }
+serde_json = "1"
+zstd-safe = { version = "=7.2.4", default-features = false, features = ["experimental", "std"], optional = true }
+
+[dev-dependencies]
+zstd = "=0.13.3"

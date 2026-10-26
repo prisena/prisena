@@ -1,0 +1,32 @@
+{
+  "status": "passed",
+  "source_files": 539,
+  "source_paths_and_modes": 686,
+  "changed_source_paths": [
+    "crates/core/src/file_group/base_file/reader.rs",
+    "crates/core/src/file_group/reader.rs",
+    "crates/core/src/file_group/reader_v2/engine.rs",
+    "crates/core/src/metadata/table/mod.rs",
+    "crates/core/src/schema/resolver.rs",
+    "crates/core/src/storage/mod.rs",
+    "crates/core/src/table/builder.rs",
+    "crates/core/src/table/fs_view.rs",
+    "crates/core/src/table/mod.rs",
+    "crates/core/src/timeline/mod.rs",
+    "crates/datafusion/src/hudi_exec.rs",
+    "crates/datafusion/src/lib.rs"
+  ],
+  "h1_graph": "identical packages, versions, sources and checksums; three existing harness direct edges added",
+  "manifests_licenses": "unchanged",
+  "application_manifest_lock": "unchanged",
+  "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+  "inputs": {
+    "hudi-cc5365b5-caller-source-reader-seams.patch": "b76d29bc4d11c74b21fe6219f3bb4d7df03a8631a39399f2815b5fb1c0346d3a",
+    "hudi-cc5365b5-cohort-and-reader-seams.patch": "149dd179166b74e197d3a5a12360243f9861207aed6f818700d4c54d62650f2d",
+    "source-binding.json": "1c9f1e0088aa65e56914e26c7882d2828052424d4596da8ffb9aba1cbe9493cd",
+    "Cargo.lock": "8dfc20ebe8fb55276184fa663b24b6261ea810dd666f55a4bf22521b2ca5d639",
+    "harness/Cargo.toml.in": "62a4511910e0ba777f546287205f132b39109e3c3fecd6c561ffe321b55bee32",
+    "harness/tests/controlled_source.rs": "7d983ddd7f9f6fa8294795397644ca37851f3dcaa7805bac3cfeb98d1e93b55d",
+    "verify.py": "97429bed358bf464c152a8758f8b3f13169611994ae990faa9e0fada767aeabe"
+  }
+}

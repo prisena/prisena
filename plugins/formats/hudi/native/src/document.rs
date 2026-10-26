@@ -1,0 +1,427 @@
+//! Every page is carried by Open. There are no deferred requests or source
+//! reads, and no property value is interpreted as an I/O reference.
+use std::mem::size_of;
+
+use prisena_format_worker_runtime::AdapterFailure;
+use prisena_hudi::PropertiesInspection;
+use prisena_model::document::{
+    Block, BlockProvenance, BlockTool, Breadcrumb, ByteView, DocumentOverviewV1,
+    InspectionDocumentV1, KeyValueRow, KeyValuesLayout, LinkTarget, MAX_CODE_BYTES,
+    MAX_PAGE_BLOCKS, MAX_TEXT_BYTES, OutlineNode, Page, TableColumn, Value, ValueKind, hex_of,
+};
+
+pub(super) const PROPERTY_WINDOW: usize = 16;
+pub(super) const RAW_WINDOW: usize = 8192;
+const _: () = assert!(2 * RAW_WINDOW <= MAX_CODE_BYTES);
+const _: () = assert!(2 * PROPERTY_WINDOW + 3 <= MAX_PAGE_BLOCKS);
+
+fn page_count(items: usize, window: usize) -> usize {
+    items.div_ceil(window).max(1)
+}
+
+/// Prior component allowance for the closed inline producer. Each property
+/// contributes at most two decoded-text copies (table and full-value Code),
+/// with a twofold UTF-8-hex expansion. Original bytes have two hex copies (Code
+/// and Bytes). Six bounds JSON escaping; four covers a geometric encode Vec
+/// beside its source model. Page/row shells and fixed per-page headers include
+/// routed subject facts, central metrics/links and the bounded validation collections. This is a conservative requested-storage
+/// component, not an allocator/RSS or complete native-C proof.
+pub(super) fn open_working_quote(
+    root_bytes: usize,
+    job_bytes: usize,
+    source_bytes: usize,
+    occurrences: usize,
+    decoded_bytes: usize,
+) -> Result<u64, AdapterFailure> {
+    let properties = page_count(occurrences, PROPERTY_WINDOW);
+    let raw = page_count(source_bytes, RAW_WINDOW);
+    let pages = 1usize
+        .checked_add(properties)
+        .and_then(|n| n.checked_add(raw))
+        .ok_or_else(quote_failure)?;
+    let text = decoded_bytes
+        .checked_mul(4)
+        .and_then(|n| n.checked_add(source_bytes.checked_mul(4)?))
+        .and_then(|n| n.checked_add(root_bytes.checked_mul(6)?))
+        .and_then(|n| n.checked_add(job_bytes.checked_mul(3)?))
+        .and_then(|n| n.checked_add(4 * MAX_TEXT_BYTES))
+        .and_then(|n| n.checked_add(pages.checked_mul(8192)?))
+        .ok_or_else(quote_failure)?;
+    let values = occurrences
+        .checked_mul(5 * size_of::<Value>() + size_of::<Vec<Value>>())
+        .and_then(|n| {
+            n.checked_add(pages.checked_mul(size_of::<Page>() + size_of::<OutlineNode>())?)
+        })
+        .and_then(|n| n.checked_add(occurrences.checked_mul(2 * size_of::<Block>())?))
+        .ok_or_else(quote_failure)?;
+    let total = text
+        .checked_mul(6 * 4)
+        .and_then(|n| n.checked_add(values.checked_mul(4)?))
+        .and_then(|n| n.checked_add(64 * 1024))
+        .ok_or_else(quote_failure)?;
+    u64::try_from(total).map_err(|_| quote_failure())
+}
+
+fn quote_failure() -> AdapterFailure {
+    AdapterFailure::new("hudiBudgetExceeded", "document-quote")
+}
+
+fn page(id: String, title: String, blocks: Vec<Block>) -> Page {
+    Page {
+        id,
+        title: title.clone(),
+        kind: Some("Hudi properties".into()),
+        icon: Some("folder".into()),
+        breadcrumbs: vec![Breadcrumb::with_icon(title, "folder")],
+        tags: Vec::new(),
+        actions: Vec::new(),
+        blocks,
+        load: None,
+        detail: None,
+    }
+}
+
+fn facts(title: &str, rows: Vec<KeyValueRow>, provenance: BlockProvenance) -> Block {
+    Block::KeyValues {
+        title: Some(title.into()),
+        rows,
+        layout: None,
+        tool: None,
+        icon: Some("dataFile".into()),
+        tone: None,
+        provenance: Some(provenance),
+    }
+}
+
+fn properties_facts(title: &str, rows: Vec<KeyValueRow>) -> Block {
+    facts(title, rows, BlockProvenance::DecoderNative).with_tool(BlockTool::Properties)
+}
+
+fn metrics(rows: Vec<KeyValueRow>) -> Block {
+    Block::KeyValues {
+        title: Some("Captured evidence".into()),
+        rows,
+        layout: Some(KeyValuesLayout::Metrics),
+        tool: None,
+        icon: Some("dataFile".into()),
+        tone: None,
+        provenance: Some(BlockProvenance::DecoderNative),
+    }
+}
+
+fn link(id: String, label: String) -> Value {
+    Value::icon_link(label, LinkTarget::Page { page_id: id }, "dataFile")
+}
+
+fn representable(text: &str) -> bool {
+    text.chars()
+        .all(|character| !character.is_control() || matches!(character, '\t' | '\r' | '\n'))
+}
+
+fn cell(text: &str) -> Value {
+    if text.len() <= MAX_TEXT_BYTES && representable(text) {
+        Value::text(text)
+    } else {
+        Value::absent("complete decoded evidence is below this table")
+    }
+}
+
+fn declared(inspection: &PropertiesInspection, key: &str) -> Value {
+    inspection.get(key).map_or_else(
+        || Value::absent("not declared in captured properties"),
+        |text| {
+            if text.len() <= MAX_TEXT_BYTES && representable(text) {
+                Value::text(text)
+            } else {
+                Value::absent("complete declaration is on its Properties page")
+            }
+        },
+    )
+}
+
+fn column(id: &str, label: &str, kind: ValueKind) -> TableColumn {
+    TableColumn {
+        id: id.into(),
+        label: label.into(),
+        kind,
+        tone: None,
+        level: None,
+    }
+}
+
+fn navigation(prefix: &str, offset: usize, total: usize, window: usize) -> Option<Block> {
+    let mut rows = Vec::with_capacity(2);
+    if offset > 0 {
+        let previous = offset.saturating_sub(window);
+        rows.push(KeyValueRow::new(
+            "Previous window",
+            link(format!("{prefix}-{previous}"), "Previous window".into()),
+        ));
+    }
+    if let Some(next) = offset.checked_add(window).filter(|next| *next < total) {
+        rows.push(KeyValueRow::new(
+            "Next window",
+            link(format!("{prefix}-{next}"), "Next window".into()),
+        ));
+    }
+    (!rows.is_empty()).then(|| facts("Browse windows", rows, BlockProvenance::DecoderNative))
+}
+
+fn full_decoded(kind: &str, ordinal: usize, value: &str) -> Block {
+    let (title, text) = if representable(value) {
+        (
+            format!("Complete decoded {kind} · occurrence {ordinal}"),
+            value.to_owned(),
+        )
+    } else {
+        (
+            format!("Decoded {kind} UTF-8 bytes (hex) · occurrence {ordinal}"),
+            hex_of(value.as_bytes()),
+        )
+    };
+    Block::Code {
+        title: Some(title),
+        language: "text".into(),
+        text,
+        tool: None,
+        icon: Some("dataFile".into()),
+        tone: None,
+        provenance: Some(BlockProvenance::DecoderNative),
+    }
+}
+
+fn properties(inspection: &PropertiesInspection, offset: usize) -> Page {
+    let all = inspection.occurrences();
+    let end = offset.saturating_add(PROPERTY_WINDOW).min(all.len());
+    let selected = &all[offset..end];
+    let mut blocks = Vec::with_capacity(2 * selected.len() + 3);
+    blocks.push(properties_facts(
+        "Property window",
+        vec![
+            KeyValueRow::new("Captured member", Value::text(super::PROPERTIES_MEMBER)),
+            KeyValueRow::new("First occurrence", Value::count(offset as u64)),
+            KeyValueRow::new("End occurrence", Value::count(end as u64)),
+            KeyValueRow::new("Total property occurrences", Value::count(all.len() as u64)),
+        ],
+    ));
+    if let Some(navigation) = navigation("properties", offset, all.len(), PROPERTY_WINDOW) {
+        blocks.push(navigation);
+    }
+    let rows = selected
+        .iter()
+        .enumerate()
+        .map(|(local, occurrence)| {
+            let ordinal = offset + local;
+            let range = occurrence.source_range();
+            let effective = !all[ordinal + 1..]
+                .iter()
+                .any(|later| later.key() == occurrence.key());
+            vec![
+                cell(occurrence.key()),
+                cell(occurrence.value()),
+                Value::count(range.start as u64),
+                Value::count(range.end as u64),
+                Value::text(if effective {
+                    "Last occurrence"
+                } else {
+                    "Overwritten"
+                }),
+            ]
+        })
+        .collect();
+    blocks.push(Block::Table {
+        title: Some("Decoded property occurrences".into()),
+        columns: vec![
+            column("key", "Decoded key", ValueKind::Text),
+            column("value", "Decoded value", ValueKind::Text),
+            column("start", "Source start byte", ValueKind::Number),
+            column("end", "Source end byte", ValueKind::Number),
+            column("lookup", "Lookup precedence", ValueKind::Text),
+        ],
+        rows,
+        offset: Some(offset as u64),
+        total: Some(all.len() as u64),
+        more: None,
+        previous: None,
+        tool: None,
+        icon: Some("dataFile".into()),
+        tone: None,
+        provenance: Some(BlockProvenance::DecoderNative),
+    });
+    for (local, occurrence) in selected.iter().enumerate() {
+        let ordinal = offset + local;
+        for (kind, value) in [("key", occurrence.key()), ("value", occurrence.value())] {
+            if value.len() > MAX_TEXT_BYTES || !representable(value) {
+                blocks.push(full_decoded(kind, ordinal, value));
+            }
+        }
+    }
+    page(
+        format!("properties-{offset}"),
+        format!("Properties · occurrences {offset}–{end}"),
+        blocks,
+    )
+}
+
+fn raw(bytes: &[u8], offset: usize) -> Page {
+    let end = offset.saturating_add(RAW_WINDOW).min(bytes.len());
+    let window = &bytes[offset..end];
+    let mut blocks = Vec::with_capacity(4);
+    blocks.push(properties_facts(
+        "Captured source window",
+        vec![
+            KeyValueRow::new("Captured member", Value::text(super::PROPERTIES_MEMBER)),
+            KeyValueRow::new("First source byte", Value::count(offset as u64)),
+            KeyValueRow::new("End source byte", Value::count(end as u64)),
+            KeyValueRow::new(
+                "Total captured source bytes",
+                Value::bytes(bytes.len() as u64),
+            ),
+        ],
+    ));
+    if let Some(navigation) = navigation("raw", offset, bytes.len(), RAW_WINDOW) {
+        blocks.push(navigation);
+    }
+    blocks.extend([
+        Block::Code {
+            title: Some("Original properties bytes (hex)".into()),
+            language: "text".into(),
+            text: hex_of(window),
+            tool: None,
+            icon: Some("dataFile".into()),
+            tone: None,
+            provenance: Some(BlockProvenance::SourceArtifact),
+        },
+        Block::Bytes {
+            title: Some("Captured source window".into()),
+            views: vec![ByteView {
+                label: "Captured source window".into(),
+                offset_label: "Window byte".into(),
+                length: window.len() as u64,
+                file_offset: Some(offset as u64),
+                ranges: Vec::new(),
+                fields: Vec::new(),
+                first_window: Some(hex_of(window)),
+                read: None,
+                unavailable: None,
+            }],
+            tool: None,
+            icon: Some("dataFile".into()),
+            tone: None,
+            provenance: Some(BlockProvenance::SourceArtifact),
+        },
+    ]);
+    page(
+        format!("raw-{offset}"),
+        format!("Captured properties · bytes {offset}–{end}"),
+        blocks,
+    )
+}
+
+pub(super) fn open(
+    inspection: &PropertiesInspection,
+    bytes: &[u8],
+    overview: &DocumentOverviewV1,
+) -> InspectionDocumentV1 {
+    let stats = inspection.stats();
+    let properties_count = page_count(stats.occurrences, PROPERTY_WINDOW);
+    let raw_count = page_count(bytes.len(), RAW_WINDOW);
+    let mut pages = Vec::with_capacity(1 + properties_count + raw_count);
+    pages.push(page(
+        "overview".into(),
+        "Captured Hudi properties".into(),
+        vec![
+            metrics(vec![
+                KeyValueRow::new(
+                    "Captured source bytes",
+                    Value::bytes(stats.input_bytes as u64),
+                )
+                .with_detail("Original captured properties member"),
+                KeyValueRow::new(
+                    "Property occurrences",
+                    Value::count(stats.occurrences as u64),
+                )
+                .with_detail("Source order, including duplicate keys"),
+                KeyValueRow::new("Evidence scope", Value::text("Properties only"))
+                    .with_detail("No Snapshot or table rows admitted"),
+            ]),
+            properties_facts(
+                "Captured properties",
+                vec![
+                    KeyValueRow::new("Captured member", Value::text(super::PROPERTIES_MEMBER)),
+                    KeyValueRow::new(
+                        "Decoded UTF-8 bytes",
+                        Value::bytes(stats.decoded_bytes as u64),
+                    ),
+                    KeyValueRow::new(
+                        "Declared table name",
+                        declared(inspection, "hoodie.table.name"),
+                    ),
+                    KeyValueRow::new(
+                        "Declared table type",
+                        declared(inspection, "hoodie.table.type"),
+                    ),
+                    KeyValueRow::new(
+                        "Declared table version",
+                        declared(inspection, "hoodie.table.version"),
+                    ),
+                    KeyValueRow::new(
+                        "Declared timeline layout",
+                        declared(inspection, "hoodie.timeline.layout.version"),
+                    ),
+                    KeyValueRow::new(
+                        "Checksum",
+                        Value::absent("not verified; any checksum is a declaration only"),
+                    ),
+                    KeyValueRow::new(
+                        "Snapshot",
+                        Value::absent("timeline and file slices have not been captured"),
+                    ),
+                    KeyValueRow::new(
+                        "Selected source revision",
+                        Value::text(&overview.source_revision),
+                    ),
+                ],
+            ),
+            facts(
+                "Inspect",
+                vec![
+                    KeyValueRow::new(
+                        "Decoded properties",
+                        link("properties-0".into(), "Properties".into()),
+                    ),
+                    KeyValueRow::new(
+                        "Original source",
+                        link("raw-0".into(), "Captured properties bytes".into()),
+                    ),
+                ],
+                BlockProvenance::DecoderNative,
+            ),
+            Block::Warnings {
+                items: vec![super::WARNING.into()],
+                scope: Some("Scope".into()),
+                tool: Some(BlockTool::Properties),
+                icon: None,
+                tone: None,
+                provenance: Some(BlockProvenance::DecoderNative),
+            },
+        ],
+    ));
+    for index in 0..properties_count {
+        pages.push(properties(inspection, index * PROPERTY_WINDOW));
+    }
+    for index in 0..raw_count {
+        pages.push(raw(bytes, index * RAW_WINDOW));
+    }
+    let outline = pages
+        .iter()
+        .map(|page| OutlineNode {
+            id: page.id.clone(),
+            label: page.title.clone(),
+            page_id: Some(page.id.clone()),
+            icon: Some("folder".into()),
+            ..Default::default()
+        })
+        .collect();
+    InspectionDocumentV1::new("Hudi properties", outline, pages)
+}

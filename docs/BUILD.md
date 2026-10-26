@@ -10,7 +10,7 @@ The tested tools are Bun 1.4.2 (`package.json`) and Rust 1.98.1
 (`rust-toolchain.toml`). The root manifest and lockfile select published
 DataFusion 55.1.0 with Arrow/Parquet 59.3.0. Whole-app builds and ten affected
 engine-dependent packages require Rust 1.95: default Worker, Parquet leaf,
-plugin SDK, Query and all six native plugin crates. Unaffected leaf/Host
+plugin SDK, Query and all seven native plugin crates. Unaffected leaf/Host
 packages retain their declared floors; checks use the pinned 1.98.1 toolchain.
 Arrow/Parquet 60 is a separate, incompatible engine migration. See
 [ADR-0161](decisions/0161-upgrade-the-published-engine-and-toolchains.md) and
@@ -58,7 +58,7 @@ and Git-source patches to their complete inventories. The core retains its
 original sibling property macro. Native uses exact Apache Avro 0.22.0 and
 neutral OCF Complete/native-Deflate; original upstream manifests stay intact.
 
-The reviewed final root lock is 810 records (773 registry, 36 local, 1 Git),
+The frozen `e44b5a73` reviewed root lock is 810 records (773 registry, 36 local, 1 Git),
 SHA-256 `604bf1526dd667cf6aa54f5dca11ed0da97e8c7eef3c317c0ca023c46fa690cf`.
 All 718 previous external identities/checksums remain; 56 registry and three
 inventoried path packages are added. Allocator 0.2.2/0.3.0, existing source pins,
@@ -80,6 +80,14 @@ attempts and native limits. Format constructor/source/P-C/W, complete capture
 and row admission remain separate. The adapter still reads selected JSON only;
 no manifest/data/delete, Preview/SQL, remote or default-product authority is
 granted by dependency qualification.
+
+### Planned DuckDB development selection
+
+[The DuckDB plan](DUCKDB_PLUGIN_PLAN.md) targets a separate local read-only
+development selection after dependency/source probes and adoption. There is
+no DuckDB build configuration or application dependency yet. Its reader must
+preserve the current DataFusion 55.1.0 / Arrow 59.3.0 cohort and source-built
+dependency policy; the plan does not authorize an engine upgrade.
 
 ## Commands
 
@@ -391,6 +399,7 @@ read; the script also accepts `--config`. Both parse it with the one
 | `orc-development.json` | `parquet` and the read-only `orc` plugin, Query, Parquet Generate and `testControls` |
 | `avro-development.json` | `parquet` and the read-only `avro` OCF plugin, Query, Parquet Generate and `testControls` |
 | `delta-development.json` | `parquet` and the metadata-only local `delta` table plugin; Query, Generate and `testControls` remain available for Parquet |
+| `hudi-development.json` | `parquet` and the properties-only `hudi` Open preparation; application/native qualification pending. Query, Generate and `testControls` remain available for Parquet only |
 | `iceberg-development.json` | `parquet` and the selected-JSON-only local `iceberg` table plugin; Query, Generate and `testControls` remain available for Parquet; automated984db983 and confined/functional native305cd0f5 checks pass; native Iceberg400×270 checks pass separately at305cd0f5; fresh37454827/main638 paired and scoped native smoke pass |
 | `format-development.json` | `parquet`, `orc` and `avro`, Query, Parquet Generate and `testControls`; combined local acceptance |
 
