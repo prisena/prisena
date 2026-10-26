@@ -5,6 +5,16 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Retain an original admitted Query value hold through cloned/sliced results,
+  empty schemas and final IPC encoding, while preserving source shutdown and
+  final verification order. The optional shared SDK handoff and focused component
+  checks are recorded in [the verification record](docs/research/query-retained-value-ownership-verification-20261026.md);
+  fresh native Query and full application acceptance remain pending.
+
+- Retain prepared source/output descriptors in the Host until Submit and own
+  Worker scratch cleanup through actual process reap, including native Quit.
+  Rejected rights and retired source grants release their owners explicitly.
+
 - Add a generic local Hudi properties-only Open plugin with inline decoded
   occurrences and original hex/Bytes pages, a development selection and bounded
   descriptor-backed capture. Scoped properties-only native qualification is

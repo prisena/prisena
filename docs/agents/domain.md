@@ -111,8 +111,10 @@ Hudi development scope, merged in [PR #741](https://github.com/prisena/prisena/p
 ADR-0212 remains reserved for Iceberg [PR #731](https://github.com/prisena/prisena/pull/731).
 [ADR-0215](../decisions/0215-use-bounded-paimon-metadata-protocols-and-static-zstd.md)
 selects the bounded Paimon metadata leaf and existing-registry static-Zstandard
-component; native capture and row acceptance remain gated. ADR-0216 is reserved
-for prepared descriptors and reap-bound Worker scratch on published main.
-[ADR-0217](../decisions/0217-retain-original-query-value-owners-through-result-encoding.md)
-owns the shared retained Query value handoff. The next unreserved ID is ADR-0218.
+component; native capture and row acceptance remain gated.
+[ADR-0216](../decisions/0216-own-prepared-descriptors-and-worker-scratch.md)
+records Submit-owned rights and reap-bound Worker scratch. DuckDB source-lease
+and native dependency proposals retain their published ADR-0217/0218 reservations.
+[ADR-0219](../decisions/0219-retain-original-query-value-owners-through-result-encoding.md)
+owns the shared retained Query value handoff. The next unreserved ID is ADR-0220.
 These statuses add no current row capability.

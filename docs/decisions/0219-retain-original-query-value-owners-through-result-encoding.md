@@ -1,4 +1,4 @@
-# ADR-0217: Retain original Query value owners through result encoding
+# ADR-0219: Retain original Query value owners through result encoding
 
 - **Date:** 2026-10-26
 - **Status:** Accepted for the shared value-lifetime prerequisite; component

@@ -1078,7 +1078,6 @@ impl ProcessWorkbenchRuntime {
     }
 }
 
-#[derive(Clone)]
 struct PreparedRecord {
     host_job_id: String,
     route: RoutedOperation,
@@ -2541,31 +2540,23 @@ impl Workbench {
                 ));
             }
         };
-        // An Open's local grant names the descriptor the Host opens now and
-        // delivers ahead of the Job, coupled to a table's read-only extension
-        // for that exact directory (ADR-0165, ADR-0189).
-        let source_authority = match (opening, source.as_ref()) {
+        // Preparation retains exact local rights; only Submit delivers them.
+        let (source_authority, source_descriptor) = match (opening, source.as_ref()) {
             (true, Some(source)) => Some(match source.prepare_local_grant()? {
                 Some(prepared) => {
-                    let ticket = route
-                        .connection
-                        .deliver_descriptor(std::os::fd::AsFd::as_fd(prepared.descriptor()))?;
-                    prepared.into_wire(ticket)
+                    let (wire, descriptor) = prepared.into_parts();
+                    (wire, Some(descriptor))
                 }
-                None => source.wire(),
+                None => (source.wire(), None),
             }),
             _ => None,
-        };
+        }
+        .map_or((None, None), |(wire, descriptor)| (Some(wire), descriptor));
         // A Generate grant names the parent directory the Host holds open,
         // delivered the same way (ADR-0166); the Worker opens no path.
-        let output_authority = match generation.as_ref() {
+        let (output_authority, output_descriptor) = match generation.as_ref() {
             Some(authority) => {
                 let mut wire = authority.wire.clone();
-                wire.descriptor_ticket = Some(
-                    route
-                        .connection
-                        .deliver_descriptor(std::os::fd::AsFd::as_fd(&*authority.parent.handle))?,
-                );
                 // A confined Worker writes beneath the parent only under this
                 // extension, issued for this Job alone (ADR-0167).
                 wire.sandbox_extension = Some(
@@ -2577,9 +2568,17 @@ impl Workbench {
                             )
                         })?,
                 );
-                Some(wire)
+                (
+                    Some(wire),
+                    Some(authority.parent.handle.try_clone().map_err(|_| {
+                        SelectedHostError::new(
+                            SelectedHostErrorCode::InvalidAuthority,
+                            "output-directory",
+                        )
+                    })?),
+                )
             }
-            None => None,
+            None => (None, None),
         };
         let request = HostJobRequest {
             operation_key: route.declaration.operation_key.clone(),
@@ -2604,7 +2603,7 @@ impl Workbench {
             source_authority,
             output_authority,
         };
-        let prepared = match query_settings.as_ref() {
+        let mut prepared = match query_settings.as_ref() {
             Some(settings) => {
                 route
                     .connection
@@ -2612,6 +2611,12 @@ impl Workbench {
             }
             None => route.connection.prepare_job_with_policy(request, policy),
         }?;
+        if let Some(descriptor) = source_descriptor {
+            prepared = prepared.with_source_descriptor(descriptor)?;
+        }
+        if let Some(descriptor) = output_descriptor {
+            prepared = prepared.with_output_descriptor(descriptor)?;
+        }
         // A prepared Job refused here was never submitted, so nothing on the
         // Worker needs fencing.
         let sequence = prepared.sequence();

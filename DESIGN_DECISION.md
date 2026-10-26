@@ -33,6 +33,12 @@ DuckDB inspection and read-only Query through the generic path. The
 dependency prerequisites, implementation and native acceptance. It adopts no
 dependency or source-authority exception; the default product remains Parquet.
 
+[ADR-0216](docs/decisions/0216-own-prepared-descriptors-and-worker-scratch.md)
+records the P2a prerequisite: connection-bound one-shot descriptor delivery,
+early rejection ownership and Host-owned Worker scratch cleanup after actual
+reap. Its implementation and native acceptance are tracked separately in the
+same plan; it grants no DuckDB reader or row capability.
+
 ## Partially superseded records that still carry constraints
 
 - [ADR-0214](docs/decisions/0214-reintroduce-local-read-only-paimon-plugin.md)
@@ -187,7 +193,7 @@ successor notes above and the owning contract before applying an older clause.
 
 - [ADR-0204: Retire local LiveRead accounts before terminal capacity](docs/decisions/0204-retire-local-live-read-accounts-before-terminal-capacity.md)
 
-- [ADR-0217: Retain original Query value owners through result encoding](docs/decisions/0217-retain-original-query-value-owners-through-result-encoding.md)
+- [ADR-0219: Retain original Query value owners through result encoding](docs/decisions/0219-retain-original-query-value-owners-through-result-encoding.md)
 
 - [ADR-0203: Retain original Session admission through source cleanup](docs/decisions/0203-retain-original-session-admission-through-source-cleanup.md)
 
@@ -377,9 +383,12 @@ ADR-0212 remains reserved for Iceberg [#731](https://github.com/prisena/prisena/
 [ADR-0215](docs/decisions/0215-use-bounded-paimon-metadata-protocols-and-static-zstd.md)
 selects bounded Paimon metadata protocols and the existing-registry static-Zstandard
 component; native capture and row acceptance remain separate gates.
-ADR-0216 is reserved for prepared descriptors and reap-bound Worker scratch on
-published main. ADR-0217 owns the retained Query value handoff. The next
-unreserved record is **ADR-0218**. Archived numbers remain reserved.
+[ADR-0216](docs/decisions/0216-own-prepared-descriptors-and-worker-scratch.md)
+records Submit-owned rights and reap-bound Worker scratch. DuckDB source-lease
+and native dependency proposals retain their published ADR-0217/0218 reservations.
+[ADR-0219](docs/decisions/0219-retain-original-query-value-owners-through-result-encoding.md)
+owns the retained Query value handoff. The next unreserved record is **ADR-0220**.
+Archived numbers remain reserved.
 ADR-0205 records the gated source-closure proposal in this checkout; ADR-0206 records the proposed optional actual local LiveRead context contract;
 its compiled mechanism/component evidence grants no production profile or row
 authority. The owner accepted ADR-0209 and ADR-0211's native Delta dependency/
