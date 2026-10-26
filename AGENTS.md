@@ -49,7 +49,8 @@ build contracts; consult the ledger when reviewing that migration.
   `prisena-avro` (Avro compatibility surface and fixture generator),
   `prisena-iceberg` (bounded selected-JSON metadata declarations),
   `prisena-hudi` (bounded Java-properties preparation; no table/row authority),
-  `prisena-delta` (bounded JSON and optional checkpoint metadata replay), and
+  `prisena-delta` (bounded JSON and optional checkpoint metadata replay),
+  `prisena-paimon` (bounded JSON/OCF metadata protocols and file reconciliation), and
   `prisena-capture`/`prisena-csv` (bounded capture and
   CSV reading for the development `csv` plugin).
   `prisena-format-plugin-contract`/`-host`/`-worker-runtime` own the plugin
@@ -87,12 +88,21 @@ build contracts; consult the ledger when reviewing that migration.
   Before changing Hudi dependencies, capture, adapters or acceptance, read
   `docs/HUDI_PLUGIN_PLAN.md`; before changing properties parsing or its storage
   quote, read `crates/prisena-hudi/README.md`. The current leaf is only a
-  properties prerequisite; its Open-only adapter is source preparation.
-  Plugin, snapshot and row acceptance stay separate.
+  properties prerequisite; its Open-only adapter has scoped native acceptance
+  recorded in the Hudi plan. Snapshot and row acceptance stay separate.
   **ORC/Avro reintroduction:** ADR-0184 authorizes new local read-only
   development plugins through the generic path. Read
   `docs/FORMAT_REINTRODUCTION_PLAN.md` before working on them; its stages
   distinguish planned scope from implemented and natively verified behavior.
+  **Paimon reintroduction:** ADR-0214 authorizes a new local read-only
+  development plugin. Before changing its dependencies, capture, adapters,
+  Query or acceptance, read `docs/PAIMON_PLUGIN_PLAN.md`. Metadata-only and
+  append-only stages are intermediate; the plan owns logical-row targets and
+  source-bound acceptance. Before changing Paimon JSON, OCF, normalization,
+  reconciliation or codec bounds, read `crates/prisena-paimon/README.md`.
+  Pure metadata protocols are implemented; the application plugin and native
+  Open/Preview/Query acceptance remain separate stages. ADR-0215 owns its
+  existing-registry static-Zstandard component selection and remaining gates.
   **Delta/Iceberg migration:** ADR-0188 authorizes local read-only development
   plugins. Before changing their dependencies, directory recognition/source
   authority, adapters or acceptance, read `docs/TABLE_FORMAT_PLUGIN_PLAN.md`.

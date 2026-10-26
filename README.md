@@ -13,10 +13,16 @@ their source is preserved on the Git branch `archive/v1-formats-20260926`. CSV, 
 through the generic Inspection Document path, with no frontend modules of
 their own. They are not part of the default product.
 
+A new local read-only Paimon plugin is [planned](docs/PAIMON_PLUGIN_PLAN.md)
+under [ADR-0214](docs/decisions/0214-reintroduce-local-read-only-paimon-plugin.md).
+Inspection and logical-table SQL are implementation targets; Paimon is not
+currently selectable in the application. Its bounded metadata protocol
+[leaf](crates/prisena-paimon/README.md) is an implemented prerequisite.
+
 Local read-only Hudi is now planned through that same plugin path
 ([execution plan](docs/HUDI_PLUGIN_PLAN.md)). A properties-only Open source
-slice is prepared in `hudi-development.json`, pending application/native
-qualification. Timeline/snapshot inspection and COW/MOR Preview/SQL remain
+slice in `hudi-development.json` has scoped local native qualification at
+`c64fb874` ([native record](docs/research/hudi-properties-native-verification-20261026.md)). Timeline/snapshot inspection and COW/MOR Preview/SQL remain
 unfinished. No Hudi write or Generate capability is planned.
 
 > [!NOTE]
@@ -114,13 +120,11 @@ capabilities from native acceptance. The default product remains Parquet.
 | CSV (`.csv`, `.tsv`) | Development configuration only: Open under `csv-standard-v1`, Overview, Schema and sample rows pages, and SQL; no generation |
 | ORC (`.orc`) | `orc-development.json`: bounded local inspection, Schema, Stripe/Column/Stream pages, Row Index/Bloom details, raw Stream Bytes, Preview and read-only SQL through the checked reader; no generation or remote reading |
 | Avro OCF (`.avro`) | `avro-development.json`: bounded Header, Writer Schema and Data Block inspection, stored/decoded Block Bytes, Preview and read-only SQL; local only, no generation |
-| Hudi (local table-root candidate) | `hudi-development.json`: properties-only Open source with inline decoded declarations and original Bytes; application/native qualification pending. No table validity, timeline, snapshot, Preview or SQL yet |
 | Delta Lake (local table directory) | `delta-development.json`: bounded JSON or complete checked checkpoint/base-plus-tail replay; Overview, Schema, History, Files, Metadata, checkpoint members/Bytes and retained state; metadata only. Preview and SQL remain migration stages |
 | Iceberg (local root and selected metadata JSON) | `iceberg-development.json`: bounded v1/v2 JSON declarations, schemas, snapshots, logs, refs, specs/orders and captured JSON; metadata only. Manifest/data/delete reads, Preview and SQL remain migration stages; automated984db983 and confined/functional native305cd0f5 checks pass; native400×270 checks pass in a separate305cd0f5 cohort; fresh37454827/main638 paired and selected-JSON/Parquet native smoke pass |
 
-Seven plugins are declared under `plugins/formats/`: the default `parquet`
-plugin (all five capabilities) and development `csv`, `orc`, `avro`, `delta`,
-`iceberg` and properties-only `hudi` plugins.
+Six plugins are declared under `plugins/formats/`: the default `parquet`
+plugin (all five capabilities) and development `csv`, `orc`, `avro`, `delta` and `iceberg` plugins.
 The development plugins have no frontend modules: the Workbench presents the
 Inspection Document each Worker returns. See the
 [Product Map](docs/PRODUCT_MAP.md) for current scope and

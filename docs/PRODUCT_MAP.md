@@ -33,7 +33,8 @@ The [Hudi execution plan](HUDI_PLUGIN_PLAN.md) separates Open/metadata,
 COW snapshot Preview/SQL, MOR merging and fresh integrated acceptance.
 An intermediate Open-only source captures and presents the literal local
 `hoodie.properties` as bounded inline properties/original-byte pages. This
-source awaits application/native qualification and proves no table validity,
+source has scoped properties-only native qualification at `c64fb874`
+([native record](research/hudi-properties-native-verification-20261026.md)) and proves no table validity,
 timeline, snapshot, active-file inventory, Preview or Query. Writes, Generate,
 remote stores, catalogs and default inclusion are deferred.
 
@@ -59,7 +60,25 @@ is source-bound; the [migration plan](TABLE_FORMAT_PLUGIN_PLAN.md) retains the
 unfinished Preview/SQL, Iceberg and combined stages. Remote stores, catalogs,
 Generate and default inclusion are deferred.
 
+On 2026-10-26 the owner approved local read-only DuckDB inspection and Query
+through the generic plugin path. [ADR-0210](decisions/0210-add-local-readonly-duckdb-plugin.md)
+and the [execution plan](DUCKDB_PLUGIN_PLAN.md) define the staged development
+scope and prerequisites. No DuckDB application dependency, plugin or native
+support is implemented at the plan stage; Parquet remains the default product.
+
 ## Product focus
+
+On 2026-10-26 the owner authorized a new local read-only Paimon development
+plugin ([ADR-0214](decisions/0214-reintroduce-local-read-only-paimon-plugin.md)).
+The [Paimon plan](PAIMON_PLUGIN_PLAN.md) tracks bounded inspection and
+Snapshot-correct Preview/SQL, including primary-key merge/delete targets.
+Metadata-only and append-only stages are intermediate. Writing, remote access,
+catalogs and default-product inclusion remain outside that work. Its pure
+metadata protocols and current official-writer fixture/identity comparisons
+are implemented under
+[ADR-0215](decisions/0215-use-bounded-paimon-metadata-protocols-and-static-zstd.md);
+no application selection, official core/provider adoption or native Paimon
+Open/Preview/Query is enabled yet.
 
 Help a technically experienced data engineer answer three questions without
 switching between command-line tools:

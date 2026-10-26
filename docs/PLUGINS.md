@@ -15,6 +15,12 @@ Everything below describes the implemented source tree unless it says
 only; native behavior needs the native checks in
 [Local Acceptance](LOCAL_ACCEPTANCE.md).
 
+**Planned:** local read-only DuckDB browsing, Preview and multi-table Query
+are approved under [ADR-0210](decisions/0210-add-local-readonly-duckdb-plugin.md).
+The [execution plan](DUCKDB_PLUGIN_PLAN.md) gates source/WAL/locking, dependency
+adoption and generic database bindings before an application declaration or
+support claim. The implemented plugin contracts below remain unchanged.
+
 ## What a plugin is
 
 A plugin is repository-owned and statically compiled. Its own sources are:
@@ -60,7 +66,8 @@ snapshot Preview/Query through this same interface. The current Open-only source
 captures the literal `.hoodie/hoodie.properties` under a local TableRoot and
 preserves decoded duplicate occurrences and original source windows. All pages
 arrive inline, so there are no retained/live callbacks or metadata-preview
-Function. Application/native qualification is pending. This intermediate source
+Function. Scoped properties-only application/native qualification at `c64fb874`
+is recorded in the [native record](research/hudi-properties-native-verification-20261026.md). This intermediate source
 establishes no valid Hudi table or snapshot and does not complete the goal.
 
 Local read-only Delta Lake and Iceberg development plugins are approved under
