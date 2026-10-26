@@ -8,6 +8,7 @@ import {
   PLUGIN_SELECTED_DELTA,
   PLUGIN_SELECTED_ICEBERG,
   PLUGIN_SELECTED_HUDI,
+  PLUGIN_SELECTED_PAIMON,
 } from "../buildSelection";
 import { parquetMessages as messages0 } from "../../plugins/formats/parquet/i18n/en";
 import { orcMessages as messages1 } from "../../plugins/formats/orc/i18n/en";
@@ -15,6 +16,7 @@ import { avroMessages as messages2 } from "../../plugins/formats/avro/i18n/en";
 import { deltaMessages as messages3 } from "../../plugins/formats/delta/i18n/en";
 import { icebergMessages as messages4 } from "../../plugins/formats/iceberg/i18n/en";
 import { hudiMessages as messages5 } from "../../plugins/formats/hudi/i18n/en";
+import { paimonMessages as messages6 } from "../../plugins/formats/paimon/i18n/en";
 
 /** A key two catalogs share. */
 type Shared<A, B> = Extract<keyof A, keyof B>;
@@ -22,10 +24,10 @@ type Shared<A, B> = Extract<keyof A, keyof B>;
 type Disjoint<T extends never> = T;
 
 /** A plugin's keys are its own: none repeats the application's or another plugin's. */
-export type PluginMessagesAreDisjoint = [Disjoint<Shared<typeof en, typeof messages0>>, Disjoint<Shared<typeof en, typeof messages1>>, Disjoint<Shared<typeof en, typeof messages2>>, Disjoint<Shared<typeof en, typeof messages3>>, Disjoint<Shared<typeof en, typeof messages4>>, Disjoint<Shared<typeof en, typeof messages5>>, Disjoint<Shared<typeof messages0, typeof messages1>>, Disjoint<Shared<typeof messages0, typeof messages2>>, Disjoint<Shared<typeof messages0, typeof messages3>>, Disjoint<Shared<typeof messages0, typeof messages4>>, Disjoint<Shared<typeof messages0, typeof messages5>>, Disjoint<Shared<typeof messages1, typeof messages2>>, Disjoint<Shared<typeof messages1, typeof messages3>>, Disjoint<Shared<typeof messages1, typeof messages4>>, Disjoint<Shared<typeof messages1, typeof messages5>>, Disjoint<Shared<typeof messages2, typeof messages3>>, Disjoint<Shared<typeof messages2, typeof messages4>>, Disjoint<Shared<typeof messages2, typeof messages5>>, Disjoint<Shared<typeof messages3, typeof messages4>>, Disjoint<Shared<typeof messages3, typeof messages5>>, Disjoint<Shared<typeof messages4, typeof messages5>>];
+export type PluginMessagesAreDisjoint = [Disjoint<Shared<typeof en, typeof messages0>>, Disjoint<Shared<typeof en, typeof messages1>>, Disjoint<Shared<typeof en, typeof messages2>>, Disjoint<Shared<typeof en, typeof messages3>>, Disjoint<Shared<typeof en, typeof messages4>>, Disjoint<Shared<typeof en, typeof messages5>>, Disjoint<Shared<typeof en, typeof messages6>>, Disjoint<Shared<typeof messages0, typeof messages1>>, Disjoint<Shared<typeof messages0, typeof messages2>>, Disjoint<Shared<typeof messages0, typeof messages3>>, Disjoint<Shared<typeof messages0, typeof messages4>>, Disjoint<Shared<typeof messages0, typeof messages5>>, Disjoint<Shared<typeof messages0, typeof messages6>>, Disjoint<Shared<typeof messages1, typeof messages2>>, Disjoint<Shared<typeof messages1, typeof messages3>>, Disjoint<Shared<typeof messages1, typeof messages4>>, Disjoint<Shared<typeof messages1, typeof messages5>>, Disjoint<Shared<typeof messages1, typeof messages6>>, Disjoint<Shared<typeof messages2, typeof messages3>>, Disjoint<Shared<typeof messages2, typeof messages4>>, Disjoint<Shared<typeof messages2, typeof messages5>>, Disjoint<Shared<typeof messages2, typeof messages6>>, Disjoint<Shared<typeof messages3, typeof messages4>>, Disjoint<Shared<typeof messages3, typeof messages5>>, Disjoint<Shared<typeof messages3, typeof messages6>>, Disjoint<Shared<typeof messages4, typeof messages5>>, Disjoint<Shared<typeof messages4, typeof messages6>>, Disjoint<Shared<typeof messages5, typeof messages6>>];
 
 /** Every declared plugin's messages: the keys its own sources may name. */
-export type PluginMessages = typeof messages0 & typeof messages1 & typeof messages2 & typeof messages3 & typeof messages4 & typeof messages5;
+export type PluginMessages = typeof messages0 & typeof messages1 & typeof messages2 & typeof messages3 & typeof messages4 & typeof messages5 & typeof messages6;
 
 /** The build-selected plugins' messages, merged into the catalog. */
 export const SELECTED_PLUGIN_MESSAGES: Partial<PluginMessages> = Object.freeze({
@@ -35,4 +37,5 @@ export const SELECTED_PLUGIN_MESSAGES: Partial<PluginMessages> = Object.freeze({
   ...(PLUGIN_SELECTED_DELTA ? messages3 : {}),
   ...(PLUGIN_SELECTED_ICEBERG ? messages4 : {}),
   ...(PLUGIN_SELECTED_HUDI ? messages5 : {}),
+  ...(PLUGIN_SELECTED_PAIMON ? messages6 : {}),
 });

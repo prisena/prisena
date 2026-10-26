@@ -29,6 +29,10 @@ use crate::catalog::AdapterContribution;
 /// adapter vocabulary without letting plugins report scheduler queue wait.
 pub use prisena_format_worker_runtime::WorkerTimingStage;
 
+/// The same already-admitted value-only hold used by shared Query retention.
+/// Re-exporting adds no wrapper, allocation, payment or source authority.
+pub use prisena_query::RetainedValueOwner;
+
 /// What the runtime hands an adapter to bind one Query to its Session: the
 /// Job's owner Window, its delegated source authority and fresh credential,
 /// and the Job context that gates every source read.
@@ -37,9 +41,10 @@ pub struct QueryTableRequest<'q> {
     pub source: Option<AdapterSourceAuthority>,
     pub credential: Option<AdapterCredential>,
     pub context: JobExecutionContext,
-    /// The one actual Query task, whose pool and frozen options already exist.
-    /// Borrow only: providers/readers must not retain this context or RuntimeEnv.
-    pub task_context: &'q datafusion::execution::TaskContext,
+    /// Borrow the actual retained executing Arc, whose pool/options exist.
+    /// Binding may derive its Weak allocation identity; providers/readers must
+    /// not retain a strong Task/RuntimeEnv back-reference or create another Task.
+    pub task_context: &'q Arc<datafusion::execution::TaskContext>,
     /// The Query's owned runtime, lent to synchronous binding on its blocking
     /// caller. Async metadata work must use this runtime, never a replacement.
     pub query_runtime: &'q tokio::runtime::Runtime,
@@ -59,7 +64,7 @@ pub trait QueryTableGuard: Send + Sync {
     /// Clone the original payment/value allocation; do not return the guard or a
     /// source, TaskContext, Session or runtime. This neither waits for sources
     /// nor funds arbitrary escaped bare Arrow aliases (ADR-0220).
-    fn retained_value_owner(&self) -> Option<prisena_query::RetainedValueOwner> {
+    fn retained_value_owner(&self) -> Option<RetainedValueOwner> {
         None
     }
 
@@ -313,6 +318,23 @@ mod tests {
 
     use super::*;
     use crate::plugin_support::current_thread_runtime;
+
+    #[test]
+    fn adapter_reexport_is_the_same_query_value_owner_type() {
+        assert_eq!(
+            std::any::TypeId::of::<RetainedValueOwner>(),
+            std::any::TypeId::of::<prisena_query::RetainedValueOwner>(),
+        );
+        // Both assignments are compile-time identity checks, not conversions.
+        // This scalar fixture tests the import path only, not source funding.
+        let allocation = Arc::new(());
+        let sdk_owner = RetainedValueOwner::from_arc(Arc::clone(&allocation));
+        let query_owner: prisena_query::RetainedValueOwner = sdk_owner;
+        let round_trip_owner: RetainedValueOwner = query_owner;
+        assert_eq!(Arc::strong_count(&allocation), 2);
+        drop(round_trip_owner);
+        assert_eq!(Arc::strong_count(&allocation), 1);
+    }
 
     #[test]
     fn retained_value_hold_keeps_original_planning_payment_through_empty_encoding() {

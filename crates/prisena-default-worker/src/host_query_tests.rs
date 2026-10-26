@@ -75,6 +75,10 @@ mod hudi_documents;
 #[path = "host_query_tests/iceberg_host_tests.rs"]
 mod iceberg_documents;
 
+#[cfg(feature = "plugin-paimon")]
+#[path = "host_query_tests/paimon_host_tests.rs"]
+mod paimon_documents;
+
 #[cfg(all(feature = "plugin-parquet", feature = "query"))]
 #[path = "host_runtime_probes.rs"]
 mod runtime_probes;

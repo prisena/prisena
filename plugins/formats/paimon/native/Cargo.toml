@@ -1,0 +1,29 @@
+[package]
+name = "prisena-plugin-paimon"
+version = "0.1.0"
+description = "Bounded local Paimon metadata through the generic Inspection Document"
+authors = ["Prisena contributors"]
+edition = "2024"
+rust-version = "1.95"
+publish = false
+
+[features]
+# Source-mutation observation in real submitted Open Jobs; no source factory.
+test-support = []
+
+[dependencies]
+prisena-capture = { path = "../../../../crates/prisena-capture" }
+prisena-format-plugin-contract = { path = "../../../../crates/prisena-format-plugin-contract" }
+prisena-format-worker-runtime = { path = "../../../../crates/prisena-format-worker-runtime" }
+prisena-model = { path = "../../../../crates/prisena-model" }
+prisena-json = { path = "../../../../crates/prisena-json" }
+prisena-paimon = { path = "../../../../crates/prisena-paimon", features = ["metadata-zstd"] }
+prisena-plugin-paimon-wire = { path = "../wire" }
+prisena-plugin-sdk = { path = "../../../../crates/prisena-plugin-sdk" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10.9"
+
+[dev-dependencies]
+prisena-plugin-sdk = { path = "../../../../crates/prisena-plugin-sdk", features = ["test-support"] }
+tokio.workspace = true

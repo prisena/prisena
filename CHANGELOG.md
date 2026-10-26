@@ -9,8 +9,23 @@ interfaces are still experimental.
   empty schemas and final IPC encoding, while preserving source shutdown and
   final verification order. The optional shared SDK handoff and focused component
   checks are recorded in [the verification record](docs/research/query-retained-value-ownership-verification-20261026.md);
-  fresh native Query and full application acceptance remain pending.
+  fresh native Query and full application acceptance remain pending. Shared
+  binding now borrows the exact Task Arc for Weak identity; settlement preserves
+  payload-before-payment cleanup even if its first source stop unwinds.
 
+- Add the intermediate local `paimon` metadata plugin through the generic
+  declaration, development selection, generated wire requests and retained
+  Inspection Document. Snapshot/schema and complete bounded manifest metadata
+  are captured through held native members. Scoped local metadata acceptance
+  is complete at `aa5f78ce` ([record](docs/research/paimon-metadata-native-acceptance-20261026.md)),
+  with fresh `2af3261e` [main-integration acceptance](docs/research/paimon-metadata-main-integration-acceptance-20261026.md)
+  covering Host descriptor/scratch ownership, Worker loss/recovery, running Query
+  Quit and existing Parquet generation/query regressions.
+  Preview/SQL and primary-key merge/delete semantics remain required stages
+  in the [Paimon plan](docs/PAIMON_PLUGIN_PLAN.md).
+  Typed decoded readings use decoder provenance; only original byte windows
+  use source-artifact provenance, while source witnesses retain observed origin.
+  Its Open menu order is 80, following the independently introduced Hudi entry.
 - Retain prepared source/output descriptors in the Host until Submit and own
   Worker scratch cleanup through actual process reap, including native Quit.
   Rejected rights and retired source grants release their owners explicitly.

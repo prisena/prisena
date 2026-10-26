@@ -19,6 +19,14 @@ alternative execution path.
 
 ## Composition and ownership
 
+The intermediate Paimon development plugin uses its own bounded metadata leaf,
+the SDK's descriptor-relative `TableInputCapture` and covered Session publication.
+Open fixes a Snapshot and exact referenced schemas; retained Document projections
+read no source and retain no Open Job context or deadline. The engine-free wire
+crate owns its request types. Data/deletion-vector payloads, Preview and Query
+are not admitted; [the plan](PAIMON_PLUGIN_PLAN.md) tracks native acceptance and
+the remaining logical-table implementation.
+
 Native Delta now selects exact inventoried deltalake-core 1.1.2, defaults false,
 explicit datafusion/rustls, through the root patch under ADR-0209/0211. Whole-app
 and ten affected engine-dependent packages require Rust 1.95, tested 1.98.1;
@@ -592,7 +600,10 @@ and keeps it through final bounded IPC encoding or errors. Source stop/drain and
 final verification still precede publication; schemas/batches release before
 payment, and all value/error aliases precede original account-zero. This hold
 contains no source/guard/Task/runtime and grants neither new credit nor source
-or row authority. Public bare Arrow/schema extraction needs independent covering
+or row authority. Binding borrows the one actual Task Arc and records only
+Weak identity. At settlement, the source hold is established before the planned
+attempt so a first-stop unwind drops plan/context values before the source's
+original payment. Public bare Arrow/schema extraction needs independent covering
 owners; retainer lifetime is not a buffer-attached W proof.
 
 Weighted Query heads retain Window FIFO. The first head unable to fit receives

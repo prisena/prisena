@@ -51,9 +51,17 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `csv` | Open, Metadata Preview, Data Preview, Query; no frontend module | Development only (`build-configs/csv-development.json`) |
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream Bytes; no frontend module | Development only (`build-configs/orc-development.json`) |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes; no frontend module | Development only (`build-configs/avro-development.json`) |
+| `paimon` | Open, Metadata Preview; no frontend module | Intermediate local metadata development (`build-configs/paimon-development.json`); native acceptance pending |
 | `delta` | Open, Metadata Preview; no frontend module | Metadata-only local development (`build-configs/delta-development.json`) |
 | `iceberg` | Open, Metadata Preview; no frontend module | Selected-JSON-only local development (`build-configs/iceberg-development.json`); confined/functional native305cd0f5 and its separate400×270 cohort pass; fresh37454827/main638 paired and scoped native smoke also pass |
 | `hudi` | Open with properties/raw/Bytes pages inline; no frontend module | Properties-only source preparation (`build-configs/hudi-development.json`), application/native qualification pending; no table validity, timeline, snapshot, Preview, Query or Generate |
+
+The `paimon-development.json` configuration selects the intermediate metadata
+`paimon` declaration. It uses one retained `paimon.page`
+Function for section/member/field windows; its requests are generated from the
+engine-free `prisena-plugin-paimon-wire` crate. No frontend module, Preview or
+Query is declared. The [Paimon plan](PAIMON_PLUGIN_PLAN.md) separates its current
+implementation from pending native acceptance and required logical-row stages.
 
 These are the only declarations. Capability subsets and several plugins of one
 format are unit-tested with synthetic declarations (`tests/sourceOnlyPlugin.ts`,
@@ -523,7 +531,7 @@ The generator emits `DeclaredFileReadLease` into the native manifest; the SDK
 puts its typed policy only on Open's `OperationDeclarationV1`. Native catalog
 validation additionally caps source bytes at `i64::MAX`. The policy is retained
 by validated operation selection and deferred Opening routes. It introduces no
-WebView request flag and no source path or FD number. All seven current repository
+WebView request flag and no source path or FD number. All eight current repository
 plugins omit it; synthetic declarations test its mechanism only.
 [ADR-0217](decisions/0217-admit-declared-standalone-file-read-leases.md) and the
 [DuckDB plan](DUCKDB_PLUGIN_PLAN.md) separate implementation from native adoption.
@@ -822,7 +830,10 @@ terminal account fences.
 prepares the one actual Query runtime, SessionContext and retained TaskContext
 before synchronous provider binding, from frozen settings and the actual Job
 account. `QueryTableRequest<'_>` lends `task_context` and `query_runtime` on the
-existing blocking adapter caller, outside a running Query async future. Native
+existing blocking adapter caller, outside a running Query async future. The
+`task_context` field borrows the actual retained `Arc<TaskContext>`, allowing a
+Weak allocation identity without constructing a replacement Task or retaining a
+strong Task/runtime back-reference. Native
 preparation uses these resources; the same Session registers tables/plans SQL
 and the exact retained TaskContext Arc drains the plan. Providers retain only
 admitted values/Weak identity, not strong context/runtime back-references.
@@ -830,7 +841,10 @@ admitted values/Weak identity, not strong context/runtime back-references.
 `QueryTableGuard::request_stop` synchronously closes new work/wakes checkpoints
 on every outcome; it is idempotent, nonblocking and normally allocation-free.
 Wrappers forward it. Returned tables have a stop-on-Drop owner, with explicit
-stop before error/cancel/panic runtime shutdown and settlement. Pre-return
+stop before error/cancel/panic runtime shutdown and settlement. Settlement first
+moves the source table into a local hold, then the planned attempt; on unwind,
+the attempt's values/context drop before the source hold's original payment,
+including a panic in the first stop request. Pre-return
 binding owns its admitted stop-on-Drop attempt and transfers it only on success.
 Stop neither joins queued/running work nor consumes successful final verification;
 the actual runtime still joins. ORC/Avro forward to SourceDrain, whose awaited
@@ -843,7 +857,9 @@ and provider adoption remain separate required integration work.
 [ADR-0220](decisions/0220-retain-original-query-value-owners-through-result-encoding.md)
 adds an opt-in value-only handoff: `QueryTableGuard::retained_value_owner` returns
 an already-admitted `RetainedValueOwner`, erased from the original Arc without a
-new allocation or allowance. Wrappers forward it. The Worker acquires it before
+new allocation or allowance. Native guards can import that same type through
+`prisena_plugin_sdk::adapter::RetainedValueOwner`; this is a re-export, not a
+second owner or hook. Wrappers forward it. The Worker acquires it before
 SQL/planning; Query preparation retains it through errors and transfers a clone
 into the row retainer before schema measurement. `RetainedRows` keeps it through
 batch clone/slice, trim-to-empty, typed empty schema and final IPC encoding or

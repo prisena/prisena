@@ -397,7 +397,8 @@ accepts the declared standalone lease mechanism; the native DuckDB dependency an
 resource proposal remains [ADR-0218](docs/decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md).
 ADR-0219 remains reserved for P3 neutral database Query bindings.
 [ADR-0220](docs/decisions/0220-retain-original-query-value-owners-through-result-encoding.md)
-owns the retained Query value handoff. The next unreserved record is **ADR-0221**.
+owns the retained Query value handoff. ADR-0221 remains reserved for the Paimon signed INT8
+work. The next unreserved record is **ADR-0222**.
 Archived numbers remain reserved.
 ADR-0205 records the gated source-closure proposal in this checkout; ADR-0206 records the proposed optional actual local LiveRead context contract;
 its compiled mechanism/component evidence grants no production profile or row
