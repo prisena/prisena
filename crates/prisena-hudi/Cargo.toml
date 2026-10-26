@@ -1,10 +1,11 @@
 [package]
 name = "prisena-hudi"
 version = "0.1.0"
-description = "Source-neutral bounded properties and timeline-name declarations for Hudi"
+description = "Source-neutral bounded properties, timeline names and commit declarations for Hudi"
 authors = ["Prisena contributors"]
 edition = "2024"
 rust-version = "1.95"
 publish = false
 
 [dependencies]
+prisena-json = { path = "../prisena-json" }
