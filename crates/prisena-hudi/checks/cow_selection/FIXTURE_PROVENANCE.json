@@ -1,0 +1,1334 @@
+{
+  "officialHudiCommit": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+  "fixtures": [
+    {
+      "table": "v6_complexkeygen_hivestyle",
+      "archive": "crates/test/data/sample_table/cow/v6_complexkeygen_hivestyle.zip",
+      "archiveSha256": "ccc241fdcc2fdec643f817b425025bc427d591aff906186dbe6d62c88779e962",
+      "url": "https://github.com/apache/hudi-rs/blob/cc5365b59a4fc84051718fbb40abe2dd444ce0ba/crates/test/data/sample_table/cow/v6_complexkeygen_hivestyle.zip",
+      "entries": [
+        {
+          "path": ".DS_Store",
+          "kind": "file",
+          "bytes": 6148,
+          "sha256": "8cebf169efd75b894a95cacd2fc08112194c7353fcd56201d65526fe30ccb946",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.aux/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.aux/.bootstrap/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.aux/.bootstrap/.fileids/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.aux/.bootstrap/.partitions/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.schema/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.temp/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/20240418173213674.commit",
+          "kind": "file",
+          "bytes": 4987,
+          "sha256": "0ba4ddcd63640aa8736d3ac2764f5e737adaa5d909451beba742eef4dc4ba3ca",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240418173213674.commit.requested",
+          "kind": "file",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240418173213674.inflight",
+          "kind": "file",
+          "bytes": 1536,
+          "sha256": "8406089483462cc0234a3080e8333e36656e9ef8b157f60ce41cd75b26a383f9",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240418173235694.commit",
+          "kind": "file",
+          "bytes": 4999,
+          "sha256": "7a1c36b5a0b15c5ae7a5b7a458a7c5c769ed892a06e3228300cba05b993ab653",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240418173235694.commit.requested",
+          "kind": "file",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240418173235694.inflight",
+          "kind": "file",
+          "bytes": 2258,
+          "sha256": "5eca9882135a83ad1dbbbadc762bce70197dcbcbe96cedc20c9e39211d4bd2fd",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/archived/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/hoodie.properties",
+          "kind": "file",
+          "bytes": 2887,
+          "sha256": "c278a3babfaa6fb99ef1685245d71b395aada51388dc2ab3b2599bbb449d5af0",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "byteField=10/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": "byteField=10/.DS_Store",
+          "kind": "file",
+          "bytes": 6148,
+          "sha256": "d3dd39aa6c1f7b401dfdd801a54ee84d0ecdb91bb0bea8f06a49f5a8e83f8f6e",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "byteField=10/shortField=300/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": "byteField=10/shortField=300/.hoodie_partition_metadata",
+          "kind": "file",
+          "bytes": 96,
+          "sha256": "5e546b621877ce96ca670b007b06d20dca51f39076272b3986aac0680f00c14c",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "byteField=10/shortField=300/a22e8257-e249-45e9-ba46-115bc85adcba-0_0-161-223_20240418173235694.parquet",
+          "kind": "file",
+          "bytes": 441655,
+          "sha256": "d2f47b809cc4382a9c71bbb832565678348d53f1b2c24c92c2d66c6815dca924",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "byteField=10/shortField=300/a22e8257-e249-45e9-ba46-115bc85adcba-0_1-140-199_20240418173213674.parquet",
+          "kind": "file",
+          "bytes": 441731,
+          "sha256": "d632cd7cbb8a5247b191a2448bff84b656e0cc3b18c100487d3bba11b38e3291",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "byteField=20/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": "byteField=20/shortField=100/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": "byteField=20/shortField=100/.hoodie_partition_metadata",
+          "kind": "file",
+          "bytes": 96,
+          "sha256": "5e546b621877ce96ca670b007b06d20dca51f39076272b3986aac0680f00c14c",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "byteField=20/shortField=100/bb7c3a45-387f-490d-aab2-981c3f1a8ada-0_0-140-198_20240418173213674.parquet",
+          "kind": "file",
+          "bytes": 441422,
+          "sha256": "d9f6c7e3785495235df8cf7c34f3113d281fa9a27afdd32d90cef72e68f34bba",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "byteField=30/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": "byteField=30/shortField=100/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": "byteField=30/shortField=100/.hoodie_partition_metadata",
+          "kind": "file",
+          "bytes": 96,
+          "sha256": "52070ca4a1589ea5bfcf91000adfb95590aef7be786945b2e86e5899f0c27acc",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "byteField=30/shortField=100/4668e35e-bff8-4be9-9ff2-e7fb17ecb1a7-0_1-161-224_20240418173235694.parquet",
+          "kind": "file",
+          "bytes": 441457,
+          "sha256": "8c392f168ea15049703eaa258e071dd7602dc37c9cd6488e5688f5b9985c8a96",
+          "zipMode": "0o600"
+        }
+      ],
+      "sqlSha256": "8e55ae8708a78370072df3022469bbf22c29325d5f96ca67165a8971747f9ca1",
+      "sqlUrl": "https://github.com/apache/hudi-rs/blob/cc5365b59a4fc84051718fbb40abe2dd444ce0ba/crates/test/data/sample_table/cow/v6_complexkeygen_hivestyle.sql",
+      "expectedLatest": "20240418173235694",
+      "expectedSelected": [
+        "byteField=10/shortField=300/a22e8257-e249-45e9-ba46-115bc85adcba-0_0-161-223_20240418173235694.parquet",
+        "byteField=20/shortField=100/bb7c3a45-387f-490d-aab2-981c3f1a8ada-0_0-140-198_20240418173213674.parquet",
+        "byteField=30/shortField=100/4668e35e-bff8-4be9-9ff2-e7fb17ecb1a7-0_1-161-224_20240418173235694.parquet"
+      ]
+    },
+    {
+      "table": "v6_empty",
+      "archive": "crates/test/data/sample_table/cow/v6_empty.zip",
+      "archiveSha256": "25d8027b56f21bc08a0e88181c7d81882239bee95086a015014c748d59f65958",
+      "url": "https://github.com/apache/hudi-rs/blob/cc5365b59a4fc84051718fbb40abe2dd444ce0ba/crates/test/data/sample_table/cow/v6_empty.zip",
+      "entries": [
+        {
+          "path": ".hoodie/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.aux/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.aux/.bootstrap/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.aux/.bootstrap/.fileids/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.aux/.bootstrap/.partitions/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.schema/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.temp/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/archived/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/hoodie.properties",
+          "kind": "file",
+          "bytes": 806,
+          "sha256": "6a18b63f4459357c3f71621040cf272cc8388cf5a3d7fe92b11b8a4212813143",
+          "zipMode": "0o600"
+        }
+      ],
+      "sqlSha256": "9b635671ed6b7a3e404abea63919cc54144be3bdb1ba91f27f97681751cc94ba",
+      "sqlUrl": "https://github.com/apache/hudi-rs/blob/cc5365b59a4fc84051718fbb40abe2dd444ce0ba/crates/test/data/sample_table/cow/v6_empty.sql",
+      "expectedLatest": null,
+      "expectedSelected": []
+    },
+    {
+      "table": "v6_nonpartitioned",
+      "archive": "crates/test/data/sample_table/cow/v6_nonpartitioned.zip",
+      "archiveSha256": "afba6847732ebe946cd95e6358bdfff14be4ff139f330a38d2ac4960f8ddcd79",
+      "url": "https://github.com/apache/hudi-rs/blob/cc5365b59a4fc84051718fbb40abe2dd444ce0ba/crates/test/data/sample_table/cow/v6_nonpartitioned.zip",
+      "entries": [
+        {
+          "path": ".hoodie/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.aux/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.aux/.bootstrap/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.aux/.bootstrap/.fileids/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.aux/.bootstrap/.partitions/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.schema/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.temp/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/20240418173550988.commit",
+          "kind": "file",
+          "bytes": 3816,
+          "sha256": "5fc7736b10dd227a2c04c9005f1727cd048c6afd5563a93ca9b8ff20410e206e",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240418173550988.commit.requested",
+          "kind": "file",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240418173550988.inflight",
+          "kind": "file",
+          "bytes": 798,
+          "sha256": "94d68f90b1d3ee6f1f837e9b56a3a33b7230e3a97cc55a43bd1b7d7742cb50a8",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240418173551906.commit",
+          "kind": "file",
+          "bytes": 3829,
+          "sha256": "ee5e811d6fb929c6555e36f75ebd69918d352b468a3b1ad83e3182f1bc11b2e5",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240418173551906.commit.requested",
+          "kind": "file",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240418173551906.inflight",
+          "kind": "file",
+          "bytes": 1520,
+          "sha256": "aaa3b7c8098d113b6d51661d2bf1a7dceaffa1f9ee020ac1d5bff0028595d2b4",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/archived/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/hoodie.properties",
+          "kind": "file",
+          "bytes": 2722,
+          "sha256": "cb5baae820f2764b914f57e6389004511ebf8c19c1df2a5a3767bec829175faf",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie_partition_metadata",
+          "kind": "file",
+          "bytes": 96,
+          "sha256": "06f02c57d53dd52ff5f94060a27f9d325f4ce4200dc40b703834b347549337a0",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "a079bdb3-731c-4894-b855-abfcd6921007-0_0-182-253_20240418173550988.parquet",
+          "kind": "file",
+          "bytes": 441382,
+          "sha256": "4c2ee0df039e38c04854ab13f6e761733b4c22dbf7f728f1ae71be838ba2c9bf",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "a079bdb3-731c-4894-b855-abfcd6921007-0_0-203-274_20240418173551906.parquet",
+          "kind": "file",
+          "bytes": 441520,
+          "sha256": "cc18898bf01dcd707edb8552a7931ddd8809f3b5b99881628f351cb852b9c83e",
+          "zipMode": "0o600"
+        }
+      ],
+      "sqlSha256": "abbe669d908981d8a1e85b0205d82915d1c7a1b25ca41bd34f7a912a5caeaa8b",
+      "sqlUrl": "https://github.com/apache/hudi-rs/blob/cc5365b59a4fc84051718fbb40abe2dd444ce0ba/crates/test/data/sample_table/cow/v6_nonpartitioned.sql",
+      "expectedLatest": "20240418173551906",
+      "expectedSelected": [
+        "a079bdb3-731c-4894-b855-abfcd6921007-0_0-203-274_20240418173551906.parquet"
+      ]
+    },
+    {
+      "table": "v6_simplekeygen_hivestyle_no_metafields",
+      "archive": "crates/test/data/sample_table/cow/v6_simplekeygen_hivestyle_no_metafields.zip",
+      "archiveSha256": "67d7ec63f984609393559ea230fc7894f262adc9ce11ef44cdeb2ca6cdb22f30",
+      "url": "https://github.com/apache/hudi-rs/blob/cc5365b59a4fc84051718fbb40abe2dd444ce0ba/crates/test/data/sample_table/cow/v6_simplekeygen_hivestyle_no_metafields.zip",
+      "entries": [
+        {
+          "path": ".hoodie/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.aux/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.aux/.bootstrap/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.aux/.bootstrap/.fileids/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.aux/.bootstrap/.partitions/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.schema/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.temp/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/20240426205419518.commit",
+          "kind": "file",
+          "bytes": 5971,
+          "sha256": "74579e8d784b4c7b8dc299c2e0ac1bd53126ea2f145c99a10cb770217fe0263b",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240426205419518.commit.requested",
+          "kind": "file",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240426205419518.inflight",
+          "kind": "file",
+          "bytes": 2202,
+          "sha256": "e09091d3a605c21eba4368ae37386a3276de4816acc00298559ad0434efb0670",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/archived/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/hoodie.properties",
+          "kind": "file",
+          "bytes": 3074,
+          "sha256": "9c076c2b30265631559598464821dc4059298ab1c005c46fff32f1a3d9f3d953",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "byteField=10/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": "byteField=10/.hoodie_partition_metadata",
+          "kind": "file",
+          "bytes": 96,
+          "sha256": "3895faadcd2ad294a4bf14d62592e96b124292e0e9e73c97d77dbb3561dd53ef",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "byteField=10/1ebfc908-fcc7-4229-b368-664440f7663c-0_0-35-78_20240426205419518.parquet",
+          "kind": "file",
+          "bytes": 9663,
+          "sha256": "88a921f773e63d76244dbaf424e136413e4b3fbda7517e11d95338835c858b8d",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "byteField=20/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": "byteField=20/.hoodie_partition_metadata",
+          "kind": "file",
+          "bytes": 96,
+          "sha256": "3895faadcd2ad294a4bf14d62592e96b124292e0e9e73c97d77dbb3561dd53ef",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "byteField=20/3345afaa-7014-49b3-bfd7-8b89385e6c87-0_1-35-79_20240426205419518.parquet",
+          "kind": "file",
+          "bytes": 9466,
+          "sha256": "ef8121fe78d87e5ab11a50f368a09f5575685a88db2da39e1480e10d1df2a7c8",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "byteField=30/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": "byteField=30/.hoodie_partition_metadata",
+          "kind": "file",
+          "bytes": 96,
+          "sha256": "3895faadcd2ad294a4bf14d62592e96b124292e0e9e73c97d77dbb3561dd53ef",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "byteField=30/6b107d08-e901-4d2c-96e0-d0ae9d2cbd94-0_2-35-80_20240426205419518.parquet",
+          "kind": "file",
+          "bytes": 9484,
+          "sha256": "c360d2e202c3e27a7664423253c0f992416d106895fad110978f1ea48793fd21",
+          "zipMode": "0o600"
+        }
+      ],
+      "sqlSha256": "b8cc34dfe40c7c222d4569078e8b11b2e918a2acb4368d84e221748530dcd03e",
+      "sqlUrl": "https://github.com/apache/hudi-rs/blob/cc5365b59a4fc84051718fbb40abe2dd444ce0ba/crates/test/data/sample_table/cow/v6_simplekeygen_hivestyle_no_metafields.sql",
+      "expectedLatest": "20240426205419518",
+      "expectedSelected": [
+        "byteField=10/1ebfc908-fcc7-4229-b368-664440f7663c-0_0-35-78_20240426205419518.parquet",
+        "byteField=20/3345afaa-7014-49b3-bfd7-8b89385e6c87-0_1-35-79_20240426205419518.parquet",
+        "byteField=30/6b107d08-e901-4d2c-96e0-d0ae9d2cbd94-0_2-35-80_20240426205419518.parquet"
+      ]
+    },
+    {
+      "table": "v6_simplekeygen_nonhivestyle",
+      "archive": "crates/test/data/sample_table/cow/v6_simplekeygen_nonhivestyle.zip",
+      "archiveSha256": "d12d982aa3d26c87939e7ec5168c913152c2fcee5bc3b6fddcbec6e2ca68c913",
+      "url": "https://github.com/apache/hudi-rs/blob/cc5365b59a4fc84051718fbb40abe2dd444ce0ba/crates/test/data/sample_table/cow/v6_simplekeygen_nonhivestyle.zip",
+      "entries": [
+        {
+          "path": ".hoodie/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.aux/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.aux/.bootstrap/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.aux/.bootstrap/.fileids/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.aux/.bootstrap/.partitions/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.schema/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.temp/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/20240418172802262.commit",
+          "kind": "file",
+          "bytes": 4859,
+          "sha256": "60f98463734b36a5ba8525f8882db751d8cfc46e317c032c5815d430eb8d2a7d",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240418172802262.commit.requested",
+          "kind": "file",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240418172802262.inflight",
+          "kind": "file",
+          "bytes": 1486,
+          "sha256": "b6267ff71dbecc4d4c7c9611fc9974728aae0c3309a0732b461a0248b9d3edf8",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240418172804498.commit",
+          "kind": "file",
+          "bytes": 4873,
+          "sha256": "1de4f76ce19742284844d3ac42e29768d36b88a457b640ceef3b2cf7626150ea",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240418172804498.commit.requested",
+          "kind": "file",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240418172804498.inflight",
+          "kind": "file",
+          "bytes": 2208,
+          "sha256": "497cd04b762e8dafc2d3ea86b382db4ca13f4eb71af2a7e786773041263c24fe",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/archived/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/hoodie.properties",
+          "kind": "file",
+          "bytes": 2897,
+          "sha256": "4e2af953cc6829de4f0f71ec9e7c935b99e90084158536f6bc9c55c2f4434105",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "10/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": "10/.hoodie_partition_metadata",
+          "kind": "file",
+          "bytes": 96,
+          "sha256": "85f23236744ca8d9ef2926eb6a9b4683d8c36af36f068b453a6a22e84b54e476",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "10/97de74b1-2a8e-4bb7-874c-0a74e1f42a77-0_0-119-166_20240418172804498.parquet",
+          "kind": "file",
+          "bytes": 441352,
+          "sha256": "89fc6e57a1bae8b2c36d903c7645bee85c454087da5c302b6092734fafcd793e",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "10/97de74b1-2a8e-4bb7-874c-0a74e1f42a77-0_1-98-142_20240418172802262.parquet",
+          "kind": "file",
+          "bytes": 441426,
+          "sha256": "451a6ddc60d05f4d021f444446998d974f6fe790b4eccac5aeba8b309370b782",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "20/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": "20/.hoodie_partition_metadata",
+          "kind": "file",
+          "bytes": 96,
+          "sha256": "85f23236744ca8d9ef2926eb6a9b4683d8c36af36f068b453a6a22e84b54e476",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "20/76e0556b-390d-4249-b7ad-9059e2bc2cbd-0_0-98-141_20240418172802262.parquet",
+          "kind": "file",
+          "bytes": 441161,
+          "sha256": "3e0a49d2bd1b9a06599e6dac0932591b0a78387605404f3d65e5a6e8eb35bf4b",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "30/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": "30/.hoodie_partition_metadata",
+          "kind": "file",
+          "bytes": 96,
+          "sha256": "a55f517492cf7332447f24669e7bb627ed93ea35db05f4fbbbbd3bd3ca01a30a",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "30/6db57019-98ee-480e-8eb1-fb3de48e1c24-0_1-119-167_20240418172804498.parquet",
+          "kind": "file",
+          "bytes": 441186,
+          "sha256": "fd53ea2ee2d4d49df290acc5b3c8663909e063f9c815b8389d3725b2f72d1471",
+          "zipMode": "0o600"
+        }
+      ],
+      "sqlSha256": "5fbb02fa92cd1de0de0891c540a4cbb0ad5f2cb8d9f7ffc7c7c46f94ad1e6101",
+      "sqlUrl": "https://github.com/apache/hudi-rs/blob/cc5365b59a4fc84051718fbb40abe2dd444ce0ba/crates/test/data/sample_table/cow/v6_simplekeygen_nonhivestyle.sql",
+      "expectedLatest": "20240418172804498",
+      "expectedSelected": [
+        "10/97de74b1-2a8e-4bb7-874c-0a74e1f42a77-0_0-119-166_20240418172804498.parquet",
+        "20/76e0556b-390d-4249-b7ad-9059e2bc2cbd-0_0-98-141_20240418172802262.parquet",
+        "30/6db57019-98ee-480e-8eb1-fb3de48e1c24-0_1-119-167_20240418172804498.parquet"
+      ]
+    },
+    {
+      "table": "v6_simplekeygen_nonhivestyle_overwritetable",
+      "archive": "crates/test/data/sample_table/cow/v6_simplekeygen_nonhivestyle_overwritetable.zip",
+      "archiveSha256": "4414251b6927bb0fd8a542a83c144f7e8c83cf05ba563dc77d06a575811d33ef",
+      "url": "https://github.com/apache/hudi-rs/blob/cc5365b59a4fc84051718fbb40abe2dd444ce0ba/crates/test/data/sample_table/cow/v6_simplekeygen_nonhivestyle_overwritetable.zip",
+      "entries": [
+        {
+          "path": ".hoodie/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.aux/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.aux/.bootstrap/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.aux/.bootstrap/.fileids/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.aux/.bootstrap/.partitions/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.schema/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.temp/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/20240707001301554.commit",
+          "kind": "file",
+          "bytes": 5037,
+          "sha256": "b3a3a5e7af50c5eaf339a76308b56ee0b28eed2bd7c371d86e4f9f472fb7d2d3",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240707001301554.commit.requested",
+          "kind": "file",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240707001301554.inflight",
+          "kind": "file",
+          "bytes": 1486,
+          "sha256": "b6267ff71dbecc4d4c7c9611fc9974728aae0c3309a0732b461a0248b9d3edf8",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240707001302376.commit",
+          "kind": "file",
+          "bytes": 5050,
+          "sha256": "ae3466e50aa02a5f7de14623098451070abde4077b436da3db66b29e0b72e604",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240707001302376.commit.requested",
+          "kind": "file",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240707001302376.inflight",
+          "kind": "file",
+          "bytes": 2208,
+          "sha256": "33b71680fe49aac0f61be56db2e5ac0d569eb8ec014f6e6ddfbfc5459c7543da",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240707001303088.replacecommit",
+          "kind": "file",
+          "bytes": 4359,
+          "sha256": "aec4159846dfc1f76da7862b3e4860ed7ea002685c330d0f20142d24d202e21f",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240707001303088.replacecommit.inflight",
+          "kind": "file",
+          "bytes": 816,
+          "sha256": "94bc3df0b07ebfad2981f7de69aa14ef2d2387c43c9b52aa37d69738f45377e2",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240707001303088.replacecommit.requested",
+          "kind": "file",
+          "bytes": 2522,
+          "sha256": "cee253acb0dbc74bdc6d0ec939d17459535ab6fe619745ab2927de164b612b66",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/archived/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/hoodie.properties",
+          "kind": "file",
+          "bytes": 3093,
+          "sha256": "8e1d4bb3660331632081d8a4a0f0219f6f841ef76d82743b141a70609e8100dd",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "10/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": "10/.hoodie_partition_metadata",
+          "kind": "file",
+          "bytes": 96,
+          "sha256": "647b528f4f696a7fcee04292250a2d311212a470c56c0d7cecb5432c70813e04",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "10/4f2685a3-614f-49ca-9b2b-e1cb9fb61f27-0_0-95-135_20240707001302376.parquet",
+          "kind": "file",
+          "bytes": 441556,
+          "sha256": "712c6f1c3f5cc1bb6208defe07299113b0837a479a49f941de3988dfeb6afb77",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "10/4f2685a3-614f-49ca-9b2b-e1cb9fb61f27-0_1-74-111_20240707001301554.parquet",
+          "kind": "file",
+          "bytes": 441631,
+          "sha256": "940be0ff3c81a3cd7dc35e2bc1e726f12041d69865f939b51a9c55c17b36f22f",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "20/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": "20/.hoodie_partition_metadata",
+          "kind": "file",
+          "bytes": 96,
+          "sha256": "647b528f4f696a7fcee04292250a2d311212a470c56c0d7cecb5432c70813e04",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "20/88163884-fef0-4aab-865d-c72327a8a1d5-0_0-74-110_20240707001301554.parquet",
+          "kind": "file",
+          "bytes": 441367,
+          "sha256": "9752b0a1df83ad1c4c0a6ea5bf751f5adfcc465a843a177786842cd8bfb31c5a",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "30/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": "30/.hoodie_partition_metadata",
+          "kind": "file",
+          "bytes": 96,
+          "sha256": "2646dd88f0ca88cd9d1fd0782e0a9429c8a9c50a1f0ae3e2cf5df489aeb31d15",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "30/d398fae1-c0e6-4098-8124-f55f7098bdba-0_1-95-136_20240707001302376.parquet",
+          "kind": "file",
+          "bytes": 441391,
+          "sha256": "59f2671ffb3021672dbab455501395f9fa4dfabc358e561d1109838cb3bd1bcc",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "30/ebcb261d-62d3-4895-90ec-5b3c9622dff4-0_0-111-154_20240707001303088.parquet",
+          "kind": "file",
+          "bytes": 441392,
+          "sha256": "22608d42030ddde819bb8af995c74cff6718ebdc8c98f413a7d36fa37ca9cede",
+          "zipMode": "0o600"
+        }
+      ],
+      "sqlSha256": "9dfac2cc4a8949f888fcf0163442b37e212adeb0b9722482caf3262b96f1a1a5",
+      "sqlUrl": "https://github.com/apache/hudi-rs/blob/cc5365b59a4fc84051718fbb40abe2dd444ce0ba/crates/test/data/sample_table/cow/v6_simplekeygen_nonhivestyle_overwritetable.sql",
+      "expectedLatest": "20240707001303088",
+      "expectedSelected": [
+        "30/ebcb261d-62d3-4895-90ec-5b3c9622dff4-0_0-111-154_20240707001303088.parquet"
+      ]
+    },
+    {
+      "table": "v6_timebasedkeygen_nonhivestyle",
+      "archive": "crates/test/data/sample_table/cow/v6_timebasedkeygen_nonhivestyle.zip",
+      "archiveSha256": "3c64c4d330c921eec2ec46e3d651962f5f67c813619e28ac714d0718c0ad07d4",
+      "url": "https://github.com/apache/hudi-rs/blob/cc5365b59a4fc84051718fbb40abe2dd444ce0ba/crates/test/data/sample_table/cow/v6_timebasedkeygen_nonhivestyle.zip",
+      "entries": [
+        {
+          "path": ".hoodie/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.aux/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.aux/.bootstrap/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.aux/.bootstrap/.fileids/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.aux/.bootstrap/.partitions/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.schema/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/.temp/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/20240418181355771.commit",
+          "kind": "file",
+          "bytes": 5972,
+          "sha256": "76c4316ef6e437dd2bc98491d722fc54455b01d97a004685d6b864d31a20088b",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240418181355771.commit.requested",
+          "kind": "file",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240418181355771.inflight",
+          "kind": "file",
+          "bytes": 2205,
+          "sha256": "2b97e210667aefa70d7a04ee0269a197afbad99e2896323c80997d308e0225b9",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240418181357522.commit",
+          "kind": "file",
+          "bytes": 5045,
+          "sha256": "a8d8f3ac77bf6cd49d0a25b9335f11ace316efad607a2ab51c63b27e3c8fdee5",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240418181357522.commit.requested",
+          "kind": "file",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/20240418181357522.inflight",
+          "kind": "file",
+          "bytes": 2230,
+          "sha256": "c013d5bd11ef8375b1fe241b73cf24ba0aa984ee20e0891a2adea073b2e19f06",
+          "zipMode": "0o600"
+        },
+        {
+          "path": ".hoodie/archived/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": ".hoodie/hoodie.properties",
+          "kind": "file",
+          "bytes": 3113,
+          "sha256": "82c138aa8897006d8894364db8faa5e340549c47942109785bd5a025e134a47c",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "2023/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": "2023/04/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": "2023/04/01/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": "2023/04/01/12/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": "2023/04/01/12/.hoodie_partition_metadata",
+          "kind": "file",
+          "bytes": 96,
+          "sha256": "7dd70e48958a0aabdcbde40f4d3d6a5a027cf1fe791645881f77af9972246f18",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "2023/04/01/12/588ea1e6-aee4-45d1-8303-007f25bb56af-0_0-249-342_20240418181355771.parquet",
+          "kind": "file",
+          "bytes": 441666,
+          "sha256": "0f34e08fa193712ffde8618e02e89039883d32ca7a731717e740f2f1da4e082e",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "2023/04/01/12/588ea1e6-aee4-45d1-8303-007f25bb56af-0_0-270-369_20240418181357522.parquet",
+          "kind": "file",
+          "bytes": 441666,
+          "sha256": "68f146874d31476f9270af7d2a1abfb4e5284ce07b7bb0f156e5ddeb19a55b15",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "2023/04/02/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": "2023/04/02/12/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": "2023/04/02/12/.hoodie_partition_metadata",
+          "kind": "file",
+          "bytes": 96,
+          "sha256": "7dd70e48958a0aabdcbde40f4d3d6a5a027cf1fe791645881f77af9972246f18",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "2023/04/02/12/8975fc0c-2535-44aa-9e1f-78d3956364ac-0_1-249-343_20240418181355771.parquet",
+          "kind": "file",
+          "bytes": 441674,
+          "sha256": "0e59cb658d98f604915dfe599efd3b68f55f7c98011d50fe00190d80db0283a4",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "2023/04/03/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": "2023/04/03/12/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": "2023/04/03/12/.hoodie_partition_metadata",
+          "kind": "file",
+          "bytes": 96,
+          "sha256": "7dd70e48958a0aabdcbde40f4d3d6a5a027cf1fe791645881f77af9972246f18",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "2023/04/03/12/9c5da42f-b8ed-42c4-9bf2-339b946768db-0_2-249-344_20240418181355771.parquet",
+          "kind": "file",
+          "bytes": 441747,
+          "sha256": "61c601cb32a9a6adbb5f4e91938607f86e86026ca595bc2f8d6e21f692a0d612",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "2023/04/04/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": "2023/04/04/13/",
+          "kind": "directory",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "zipMode": "0o40775"
+        },
+        {
+          "path": "2023/04/04/13/.hoodie_partition_metadata",
+          "kind": "file",
+          "bytes": 96,
+          "sha256": "f44a728029ceb8b17864b2327324dc1fdbce325a21fd002045495e5608ce2b05",
+          "zipMode": "0o600"
+        },
+        {
+          "path": "2023/04/04/13/556f4fe8-2358-4746-81c7-ac0449d09bbf-0_1-270-370_20240418181357522.parquet",
+          "kind": "file",
+          "bytes": 441687,
+          "sha256": "a79605308559f7f5416c1c9919093095e71dc9f75300296b052062e6cb905bd0",
+          "zipMode": "0o600"
+        }
+      ],
+      "sqlSha256": "cbf30a125ffc1abe5c79e68e20c5f6ebe910300a5c76df71812beaeb470d67ca",
+      "sqlUrl": "https://github.com/apache/hudi-rs/blob/cc5365b59a4fc84051718fbb40abe2dd444ce0ba/crates/test/data/sample_table/cow/v6_timebasedkeygen_nonhivestyle.sql",
+      "expectedLatest": "20240418181357522",
+      "expectedSelected": [
+        "2023/04/01/12/588ea1e6-aee4-45d1-8303-007f25bb56af-0_0-270-369_20240418181357522.parquet",
+        "2023/04/02/12/8975fc0c-2535-44aa-9e1f-78d3956364ac-0_1-249-343_20240418181355771.parquet",
+        "2023/04/03/12/9c5da42f-b8ed-42c4-9bf2-339b946768db-0_2-249-344_20240418181355771.parquet",
+        "2023/04/04/13/556f4fe8-2358-4746-81c7-ac0449d09bbf-0_1-270-370_20240418181357522.parquet"
+      ]
+    }
+  ],
+  "boundedJsonSource": {
+    "path": "/Users/xunixhuang/.codex/worktrees/hudi-read-only/prisena/crates/prisena-json",
+    "files": [
+      {
+        "path": "Cargo.toml",
+        "sha256": "a471f962d8a42fefc85e8620378436cef6b30341c89405bcc6adb202ba7d041d"
+      },
+      {
+        "path": "README.md",
+        "sha256": "8de33a59b21fccfbbe2f4de9b2871e270fa740786453dec901512fd512af038b"
+      },
+      {
+        "path": "src/lib.rs",
+        "sha256": "95fcf76481d918725060e8ba684127ca75c70888a03c0a51dd2a451151346446"
+      },
+      {
+        "path": "src/tests.rs",
+        "sha256": "d4b11dce4ad7a2a8027ebfc116cacd5d0ea5e60ca277e94d8d68cbbc11697559"
+      }
+    ]
+  },
+  "propertiesSource": {
+    "path": "/Users/xunixhuang/.codex/worktrees/hudi-read-only/prisena/crates/prisena-hudi",
+    "files": [
+      {
+        "path": "Cargo.toml",
+        "sha256": "874dae2adfd980cec311648dd2cf65f78ddcb7bc21d16363bb8b409fbcaf39c7"
+      },
+      {
+        "path": "README.md",
+        "sha256": "1fdc41d75c20dfe0f2592eba7f83947e15c4f25fd887c2d139578eb677045f35"
+      },
+      {
+        "path": "checks/PropertiesOracle.java",
+        "sha256": "f2d8fd2383fd3dc2fb7a354669d272af0b3803fd4a1d679b3503e874f5bea1ac"
+      },
+      {
+        "path": "checks/compare_properties.py",
+        "sha256": "3c82985c9de9d7c12a759a735d1fb325c752de11995bf6933cbb76e7487761b0"
+      },
+      {
+        "path": "checks/properties_oracle.rs",
+        "sha256": "ed084419a0e1bed2e13b74689ae5ad1f10b4c47d21e0bf7b7764025deee1cfe0"
+      },
+      {
+        "path": "src/lib.rs",
+        "sha256": "fd990060afe0acb47685ac26a9845c9fcbda51dbf01d3e095ad862eae20915c3"
+      },
+      {
+        "path": "src/properties.rs",
+        "sha256": "fefc8623037d07885600a50bdb6ce14d8bdeaf682622c80fb31a67db73bd9f3d"
+      },
+      {
+        "path": "src/tests.rs",
+        "sha256": "58e86060dbafefc368566217ad634c3bb412645729c581f4d6f047954e4cc24b"
+      }
+    ]
+  },
+  "sdkLocalTableSource": {
+    "path": "/Users/xunixhuang/.codex/worktrees/hudi-read-only/prisena/crates/prisena-plugin-sdk/src/local_table.rs",
+    "sha256": "ad13d57cdc4520451c42f47cf1b44feda83f1da9d2168f0ba0dbb5082e2626e0"
+  }
+}
