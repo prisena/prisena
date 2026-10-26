@@ -22,7 +22,10 @@ import tempfile
 
 SYS_CHECKSUM = "91e19ebc2adc8f83e43039e79776e3fda8ca919132d68a1fed6a5faca2683748"
 WRAPPER_CHECKSUM = "84a6455c73fbc2382518c167cbcb4d67b8de98102045e7afa093e5e02b17d925"
-FEATURES = {"experimental", "legacy", "std", "zdict_builder"}
+COHORTS = {
+    "native-minimal": {"features": {"experimental", "std"}, "legacy": False},
+    "fixture-legacy": {"features": {"experimental", "legacy", "std", "zdict_builder"}, "legacy": True},
+}
 MACOS_VERSION = "27.0.1"
 MACOS_BUILD = "26A434"
 RUNTIME_IMAGES = {
@@ -208,7 +211,8 @@ def published_source(source, archive):
 
 def cargo_gate(args, artifact):
     library = json.loads(regular(args.fingerprint)); run = json.loads(regular(args.build_run))
-    need(set(json.loads(library["features"])) == FEATURES, "unreviewed zstd-sys features")
+    features = COHORTS[args.cohort]["features"]
+    need(set(json.loads(library["features"])) == features, "unreviewed zstd-sys features for explicit cohort")
     run_hash_file = args.build_run.with_suffix("")
     run_hash = int.from_bytes(bytes.fromhex(regular(run_hash_file).decode()), "little")
     need(any(dep[1] == "build_script_build" and dep[3] == run_hash for dep in library["deps"]),
@@ -227,7 +231,7 @@ def cargo_gate(args, artifact):
     for name, value in artifact.items():
         if name.endswith(".o"):
             need(rust.get(name) == value, f"Rust rlib does not carry selected C member: {name}")
-    return {"features": sorted(FEATURES), "fingerprint_sha256": sha(regular(args.fingerprint)),
+    return {"features": sorted(features), "fingerprint_sha256": sha(regular(args.fingerprint)),
             "build_run_sha256": sha(regular(args.build_run)), "build_output_sha256": sha(regular(out)),
             "rust_rlib_sha256": sha(regular(args.rust_artifact)), "archive_bound_to_rlib": True,
             "build_environment": variables}
@@ -481,6 +485,8 @@ int main(int argc,char **argv){
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cohort", choices=tuple(COHORTS), required=True,
+                        help="explicit audited feature/C-flag profile; no default or automatic inference")
     for name in ("artifact", "rust-artifact", "fingerprint", "build-run", "source-root", "registry-archive"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--output-parent", type=Path, default=Path("/tmp"))
@@ -505,13 +511,30 @@ def main():
     need(minimum == 27 << 16, "only actual macOS 27.0 C deployment profile is qualified")
     sdk = command(["xcrun", "--show-sdk-path"]).strip(); compiler = command(["xcrun", "--find", "clang"]).strip()
     compiler_version = command([compiler, "--version"]); need("clang-2100.3.34.2" in compiler_version, "unreviewed C compiler")
-    flags = [compiler, "-O0", "-ffunction-sections", "-fdata-sections", "-fPIC", "-g", "-gdwarf-2", "-fno-omit-frame-pointer", "-arch", "arm64", "-mmacosx-version-min=27.0", "-isysroot", sdk, "-I", "zstd/lib/", "-I", "zstd/lib/common", "-I", "zstd/lib/legacy", "-w", "-DZSTD_LIB_DEPRECATED=0", "-fmerge-all-constants", "-fvisibility=hidden", "-DXXH_PRIVATE_API", "-DZSTDLIB_VISIBILITY=", "-DZDICTLIB_VISIBILITY=", "-DZSTDERRORLIB_VISIBILITY=", "-DZSTD_LEGACY_SUPPORT=1"]
+    legacy = COHORTS[args.cohort]["legacy"]
+    flags = [compiler, "-O0", "-ffunction-sections", "-fdata-sections", "-fPIC", "-g", "-gdwarf-2", "-fno-omit-frame-pointer", "-arch", "arm64", "-mmacosx-version-min=27.0", "-isysroot", sdk, "-I", "zstd/lib/", "-I", "zstd/lib/common"]
+    if legacy:
+        flags += ["-I", "zstd/lib/legacy"]
+    flags += ["-w", "-DZSTD_LIB_DEPRECATED=0", "-fmerge-all-constants", "-fvisibility=hidden", "-DXXH_PRIVATE_API", "-DZSTDLIB_VISIBILITY="]
+    if legacy:
+        flags += ["-DZDICTLIB_VISIBILITY="]
+    flags += ["-DZSTDERRORLIB_VISIBILITY="]
+    if legacy:
+        flags += ["-DZSTD_LEGACY_SUPPORT=1"]
+    # The untouched build.rs emits no legacy define/include or dictionary-
+    # builder visibility define for native-minimal. The published C source
+    # consequently defines ZSTD_LEGACY_SUPPORT=0; require that actual macro.
     objects, certificates = compile_objects(args.source_root, members, output, flags)
     macros = command(flags + ["-dM", "-E", "zstd/lib/decompress/huf_decompress.c"], cwd=args.source_root)
     required = {"DYNAMIC_BMI2": "0", "ZSTD_ENABLE_ASM_X86_64_BMI2": "0", "ZSTD_TRACE": "ZSTD_HAVE_WEAK_SYMBOLS", "ZSTD_HAVE_WEAK_SYMBOLS": "0", "DEBUGLEVEL": "0"}
     definitions = dict(re.findall(r"^#define (\w+) (.+)$", macros, re.M))
     need(all(definitions.get(key) == value for key, value in required.items()), "unreviewed CPU/debug/tracing macro cohort")
     need("FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION" not in definitions, "unsafe fuzzing build")
+    legacy_macros = command(flags + ["-dM", "-E", "zstd/lib/decompress/zstd_decompress.c"], cwd=args.source_root)
+    legacy_definitions = dict(re.findall(r"^#define (\w+) (.+)$", legacy_macros, re.M))
+    need(legacy_definitions.get("ZSTD_LEGACY_SUPPORT") == ("1" if legacy else "0"),
+         "unreviewed decompressor legacy macro")
+    required["ZSTD_LEGACY_SUPPORT"] = "1" if legacy else "0"
     graph = callgraph(objects); save(output / "callgraph.json", graph); save(output / "objects.json", certificates)
     payloads = ocf_payloads(repository, output); guard = output / "guard.c"; write(guard, GUARD_SOURCE.encode())
     executable = output / "guard"; command([compiler, "-std=c11", "-O0", "-isysroot", sdk, "-arch", "arm64", "-mmacosx-version-min=27.0", "-I" + str(args.source_root / "zstd/lib"), str(guard), str(args.artifact), "-o", str(executable)])
@@ -534,10 +557,11 @@ def main():
                 for path in (script, guard, executable, asan_executable, output / "callgraph.json", output / "objects.json")}
     evidence["asan_objects"] = {Path(path).name: sha(regular(Path(path))) for path in asan_objects}
     report = {"scope": "C codec qualification under the explicit pinned-platform runtime assumption; no source/P-W/Worker/native or row adoption",
-      "output": str(output), "status": "passed-scoped-C-body-stack-and-guard-gates", "source_archive_sha256": SYS_CHECKSUM,
+      "output": str(output), "cohort": args.cohort, "status": "passed-scoped-C-body-stack-and-guard-gates", "source_archive_sha256": SYS_CHECKSUM,
       "source_files": source["files"], "source_directories": source["directories"], "cargo_generated_markers": source["cargo_generated_markers"],
       "wrapper_sha256": WRAPPER_CHECKSUM, "artifact_sha256": sha(artifact_bytes), "cargo": cargo,
       "compiler": compiler_version, "compiler_flags": flags, "macos": macos, "macros": required,
+      "macro_sources": {"CPU_debug_tracing": "zstd/lib/decompress/huf_decompress.c", "ZSTD_LEGACY_SUPPORT": "zstd/lib/decompress/zstd_decompress.c"},
       "evidence": evidence, "input_paths": {name: str(getattr(args, name)) for name in ("artifact", "rust_artifact", "fingerprint", "build_run", "source_root", "registry_archive")},
       "object_rebuild_count": len(certificates), "whole_objects_identical_including_stack_usage_build": True,
       "stack": {key: value for key, value in graph.items() if key not in {"nodes", "reachable"}},

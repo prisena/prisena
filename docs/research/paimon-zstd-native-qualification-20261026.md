@@ -8,7 +8,7 @@ prepay source, output, arena, Rust construction, copies/errors/aliases and their
 real lifetimes. The owning boundary remains
 [ADR-0215](../decisions/0215-use-bounded-paimon-metadata-protocols-and-static-zstd.md).
 
-## Executed gates and current status
+## Historical fixture-legacy execution
 
 The reproducible tool is
 [`scripts/paimon-zstd-qualification.py`](../../scripts/paimon-zstd-qualification.py).
@@ -17,11 +17,11 @@ edits upstream source, and never invokes Cargo. All C compilations are sequentia
 At start 55 GiB were available; this probe needs only a few MiB, not a new Rust
 target. Other tasks' active targets were neither removed nor changed.
 
-The final full execution is
+The historical full execution is
 `/private/tmp/prisena-paimon-zstd-qualification-jxc2gzob/report.json`, with status
 `passed-scoped-C-body-stack-and-guard-gates`. Its SHA256 is
 `aea853accfbdc01362be7a8c8e0233412c23564cb14f47e0450d0b03cfa3628d`
-and its exclusive scratch directory occupies 6.7 MiB. The final tool SHA256 is
+and its exclusive scratch directory occupies 6.7 MiB. The script SHA256 at that execution was
 `78304aafdeaaeee6ce1ad0f29ae4dbac258f7d3d89945e8d3f99fc258cbea6bd`.
 The report records the tool, helper source/executables, ASan objects, inventory,
 callgraph and stack-evidence hashes. Executed results:
@@ -196,25 +196,117 @@ every 64 internal blocks, and output is unpublished if the final checkpoint
 fails. Actual stop/join, Required source verification and account-zero remain
 the native owner's obligations; a bounded codec function alone supplies none.
 
+## Explicit profiles and actual production Worker binding
+
+The current script requires `--cohort native-minimal|fixture-legacy`; there is
+no default, inferred profile, unknown option or feature-union fallback. The
+final two-profile script SHA256 is
+`8a79564c7429e3b5331855ed0a16e7593a897c5c4212848d09c6ce32b27c9b2b`.
+The original script snapshot and all earlier certificates remain under their
+recorded hashes; they were not rewritten into certificates for another profile.
+
+| Explicit cohort | Exact zstd-sys features | Effective legacy macro | Context bytes | Selected C frame sum |
+| --- | --- | --- | ---: | ---: |
+| `native-minimal` | experimental, std | 0 | 95,968 | 34,752 |
+| `fixture-legacy` | experimental, legacy, std, zdict_builder | 1 | 95,984 | 34,832 |
+
+Both full executions pass the complete source/mode/link inventory, explicit
+rlib-to-build-run-to-archive binding, all eleven whole-object rebuilds, closed
+indirect/runtime call graph, finite recursion/stack bound and actual-archive
+plus separately instrumented ASan guard suite. Each runs the same 6,111 native
+calls and has the same guard/error/success counts recorded above. Both fit the
+same 48 KiB C ceiling plus explicit 16 KiB platform allowance. The original
+`build.rs` emits neither a legacy include/define nor a dictionary-builder
+visibility define for `native-minimal`; the unchanged decompressor C source
+sets its legacy macro to zero. Its effective macro is checked in
+`zstd_decompress.c`, separately from the CPU/debug/tracing macros in the Huffman
+translation unit. This reproduces the original flags rather than injecting a
+new native define.
+
+The formal certificates are:
+
+- `native-minimal`: `/private/tmp/prisena-paimon-zstd-qualification-lmx_d4f4/report.json`,
+  SHA256 `078c124f7c3af621b96a0490d3d03ba02883146932ea762010f9c9663ba4ecdd`.
+  C archive SHA256 is
+  `8f492166cd8e23475512270c4ee760ae1e6197931de4bbc63e1bfc58fcdd152e`;
+  rlib SHA256 is
+  `77e7b0e2fdc5c677e790858cd383bab358a22862962cc016e3562a0d5d0d3f76`.
+- `fixture-legacy`: `/private/tmp/prisena-paimon-zstd-qualification-_7dxgz3v/report.json`,
+  SHA256 `11137e99f160bedc88bf999ca08f9cd9486def4b3f3442491472f50678c48809`.
+  A new exclusive tiny harness was built offline/locked with one Cargo job,
+  dev debug=1 and a copied root lock. Every resulting external package record,
+  including cc 1.4.0, is an exact name/version/source/checksum subset of that
+  root lock. Its actual emitted rlib/build-run graph was requalified. The new
+  archive and rlib are byte-identical to the recorded historical identities
+  (`36fcd780…cbc7` and `0dd2a0b3…2678`), as measured after rebuilding.
+  Source, lock comparison, actual compiler JSON and build log are preserved in
+  `/private/tmp/prisena-paimon-legacy-harness-t8o8jh7g/`; the target is the
+  task-local `target/paimon-codec-legacy` (34 MiB), with no global temporary
+  Cargo target.
+
+The former `/private/tmp/prisena-paimon-ocf-target` was removed. An attempted
+rerun against its absent inputs failed with NoDirectory; that is not counted
+as a pass. Rebuilt native and legacy certificates name their own real inputs.
+Eight of the eleven selected C objects are identical across the profiles;
+`zstd_ddict`, `zstd_decompress` and `zstd_decompress_block` differ. Their archive,
+context and stack results therefore remain separate.
+
+The production debug Worker is the actual successful compiler artifact from
+`/private/tmp/prisena-paimon-native-worker-eb872936.jsonl`, with features
+`generate,plugin-paimon,plugin-parquet,query,query-test-controls`. Its source
+commit is `eb872936bcfbd3afe2e74d7549e6a62939746457`; all 124 workspace files
+listed by its aggregate `.d` file match that commit's Git blobs, and the two
+build-generated inputs are separately hashed. The actual Worker SHA256 is
+`4b78c4364867b89ecb8d52b77478bb2c2d5a29253f22eab4e1df0f8786a356b7`.
+Its fingerprint chain is checked by the real Cargo dependency hashes:
+Worker → Paimon plugin → Paimon leaf → zstd-safe → zstd-sys. The selected sys
+rlib is `856b21ef80c93a3c`, whose actual build-run is `dbf03b45fb1d0f3e`.
+The explicit native certificate binds that same rlib, archive and source.
+The Worker contains the five selected static context/header/decompression
+API symbols, and `otool -L` shows no dynamic libzstd. The Worker and the 124
+source identities were rechecked after qualification.
+
+The full binding and per-file/object comparisons are in
+`/private/tmp/prisena-paimon-production-zstd-tojxss1a/final-binding.json` and
+`worker-binding.json` (the latter SHA256 is
+`016dbc731b0d034063f8cd5e1ccc138fa16fc4b9bfb6300cd0794b288ecc0e33`).
+Final-script negative evidence is
+`/private/tmp/prisena-paimon-final-cohort-negative-rnsekh9x/report.json`:
+fifteen cases refuse, including missing/unknown cohort, both directions of
+feature/profile mixing, partial/empty features, unrelated build-run/source,
+ambient CFLAGS and six source-tree adversaries. The first formal native trial
+failed at the probe's wrong-translation-unit legacy macro check; that diagnostic
+failure remains in `...-u5z6lbmf` and is superseded by the separate macro checks.
+An earlier isolated temporary-script native pass is preserved as exploratory
+evidence only, not as the formal two-profile certificate.
+
+This closes the explicit debug Worker dependency/artifact binding. It does not
+claim Native UI, original Open P/W/container/alias accounting, source lifecycle
+or logical rows. Release optimization, other features, compilers or platforms
+still need their own qualification and native acceptance.
+
 ## Reproduction
 
-The command names all artifact/fingerprint/source inputs explicitly:
+Run from the repository root. For the actual native compiler artifact:
 
 ```sh
-python3 scripts/paimon-zstd-qualification.py \
-  --artifact /tmp/prisena-paimon-ocf-target/debug/build/zstd-sys-61f2923c3da82ca5/out/libzstd.a \
-  --rust-artifact /tmp/prisena-paimon-ocf-target/debug/deps/libzstd_sys-3aa0e2d7edc2fd8e.rlib \
-  --fingerprint /tmp/prisena-paimon-ocf-target/debug/.fingerprint/zstd-sys-3aa0e2d7edc2fd8e/lib-zstd_sys.json \
-  --build-run /tmp/prisena-paimon-ocf-target/debug/.fingerprint/zstd-sys-61f2923c3da82ca5/run-build-script-build-script-build.json \
+python3 scripts/paimon-zstd-qualification.py --cohort native-minimal \
+  --artifact target/paimon-native/debug/build/zstd-sys-dbf03b45fb1d0f3e/out/libzstd.a \
+  --rust-artifact target/paimon-native/debug/deps/libzstd_sys-856b21ef80c93a3c.rlib \
+  --fingerprint target/paimon-native/debug/.fingerprint/zstd-sys-856b21ef80c93a3c/lib-zstd_sys.json \
+  --build-run target/paimon-native/debug/.fingerprint/zstd-sys-dbf03b45fb1d0f3e/run-build-script-build-script-build.json \
   --source-root "$HOME/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zstd-sys-2.0.16+zstd.1.5.7" \
   --registry-archive "$HOME/.cargo/registry/cache/index.crates.io-1949cf8c6b5b557f/zstd-sys-2.0.16+zstd.1.5.7.crate"
 ```
 
-The exact Worker compiler-artifact dependency closure must later name the same
-certified rlib/archive. A newer filename, runtime version 10507 alone or a similar
-source profile is not a replacement. The output records source inventory,
-compiler flags/macros, actual Cargo hashes, full-object identities, callgraph,
-stack data, runtime image UUIDs and separate uninstrumented/ASan guard evidence.
+For the newly emitted fixture profile, use `--cohort fixture-legacy`, base
+`target/paimon-codec-legacy/debug/`, sys rlib/fingerprint
+`3aa0e2d7edc2fd8e` and build-run `61f2923c3da82ca5`; the exact invocation is in
+the tiny harness's `qualification-invocation.json`. Runtime version 10507,
+a newer filename or a similar source profile never replaces the explicit
+compiler-artifact/fingerprint dependency chain. Each run records full source,
+compiler/flags/macros, actual Cargo identities, whole objects, callgraph/stack,
+platform image UUIDs and separate uninstrumented/ASan evidence.
 
 No module, native factory, shared SDK, version pin, upstream manifest, license
 or published source is modified by this qualification task. Native Open still
