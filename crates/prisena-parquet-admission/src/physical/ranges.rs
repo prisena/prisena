@@ -3,6 +3,7 @@
 use super::cursor::{self, BatchLease, ColumnLoader, Cursor, CursorBatch, PreparedOwner};
 use super::pages::{self, CheckedColumn, ColumnScan};
 use super::prepared::{FooterLocation, PreparationWork, prepare_metadata};
+use super::scalar::ScalarLayout;
 use super::{PhysicalControl, PhysicalError, PhysicalLimits, PhysicalReadStats};
 use arrow_array::RecordBatch;
 use bytes::Bytes;
@@ -261,7 +262,7 @@ where
         &mut self,
         source: &RangeData<S>,
         chunk: &ColumnChunkMetaData,
-        text: bool,
+        layout: ScalarLayout,
         limits: &PhysicalLimits,
         control: &mut C,
     ) -> Result<CheckedColumn, C::Error> {
@@ -282,7 +283,7 @@ where
             )?;
         // The raw copy and callback scratch have covering current-control
         // permits; the same checked scanner owns every decoded/CRC/level step.
-        pages::scan_column_buffer(&raw.bytes, scan.start, scan, chunk, text, limits, control)
+        pages::scan_column_buffer(&raw.bytes, scan.start, scan, chunk, layout, limits, control)
     }
 }
 
@@ -419,7 +420,34 @@ impl<S, P, O> RangePreparedParquet<S, P, O> {
         self.inner.source.stats()
     }
 }
+#[cfg(test)]
+use super::scalar::ScalarPolicy as RangeScalarPolicy;
 impl<S: ExactRangeSource, P, O> RangePreparedParquet<S, P, O> {
+    // Private prototype until the shared scalar-policy decision is adopted.
+    #[cfg(test)]
+    fn reader_with_scalar_policy<C: PhysicalControl<Error = S::Error>>(
+        &self,
+        selected: &[usize],
+        batch_rows: usize,
+        policy: RangeScalarPolicy,
+        control: C,
+    ) -> Result<RangeBatches<S, C, P, O>, C::Error>
+    where
+        C::Permit: Send + 'static,
+    {
+        Ok(RangeBatches {
+            inner: Cursor::new_with_scalar_policy(
+                Arc::clone(&self.inner),
+                selected,
+                batch_rows,
+                control,
+                RangeLoader {
+                    limits: self.limits,
+                },
+                policy,
+            )?,
+        })
+    }
     pub fn reader<C: PhysicalControl<Error = S::Error>>(
         &self,
         selected: &[usize],

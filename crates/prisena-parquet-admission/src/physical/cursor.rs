@@ -2,6 +2,7 @@
 use super::pages::{self, CheckedColumn};
 use super::prepared::PreparedView;
 use super::reader::{GroupState, ReadState};
+use super::scalar::{ScalarLayout, ScalarPolicy};
 use super::{PhysicalControl, PhysicalError, PhysicalLimits, PhysicalReadStats};
 use arrow_array::RecordBatch;
 use parquet::file::metadata::{ColumnChunkMetaData, ParquetMetaData};
@@ -51,7 +52,7 @@ pub(super) trait ColumnLoader<S, C: PhysicalControl> {
         &mut self,
         source: &S,
         chunk: &ColumnChunkMetaData,
-        text: bool,
+        layout: ScalarLayout,
         limits: &PhysicalLimits,
         control: &mut C,
     ) -> Result<CheckedColumn, C>;
@@ -62,11 +63,11 @@ impl<C: PhysicalControl> ColumnLoader<Arc<[u8]>, C> for MemoryLoader {
         &mut self,
         source: &Arc<[u8]>,
         chunk: &ColumnChunkMetaData,
-        text: bool,
+        layout: ScalarLayout,
         limits: &PhysicalLimits,
         control: &mut C,
     ) -> Result<CheckedColumn, C> {
-        pages::scan_column(source.as_ref(), chunk, text, limits, control)
+        pages::scan_column(source.as_ref(), chunk, layout, limits, control)
     }
 }
 struct LeaseAccount<P> {
@@ -131,14 +132,37 @@ impl<S, C: PhysicalControl, P, O, L: ColumnLoader<S, C>> Cursor<S, C, P, O, L> {
         prepared: Arc<PreparedOwner<S, P, O>>,
         selected: &[usize],
         batch_rows: usize,
+        control: C,
+        loader: L,
+    ) -> Result<Self, C> {
+        Self::new_with_scalar_policy(
+            prepared,
+            selected,
+            batch_rows,
+            control,
+            loader,
+            ScalarPolicy::Original,
+        )
+    }
+    pub(super) fn new_with_scalar_policy(
+        prepared: Arc<PreparedOwner<S, P, O>>,
+        selected: &[usize],
+        batch_rows: usize,
         mut control: C,
         loader: L,
+        scalar_policy: ScalarPolicy,
     ) -> Result<Self, C> {
         if selected.is_empty() {
             return Err(PhysicalError::Unsupported("owned-empty-projection"));
         }
         let view = prepared.view();
-        let mut state = ReadState::new(&view, selected, batch_rows, &mut control)?;
+        let mut state = ReadState::new_with_scalar_policy(
+            &view,
+            selected,
+            batch_rows,
+            scalar_policy,
+            &mut control,
+        )?;
         let ledger_bytes = arc_bytes::<LeaseAccount<C::Permit>, C::Error>()?;
         state.admit_retention::<C>(&view, 0, ledger_bytes)?;
         let permit = control
