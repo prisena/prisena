@@ -379,8 +379,155 @@ fn zero_add_source_components_skip_every_row_builder_and_keep_metadata_terms() {
         empty.preview_limit_source_components(0).is_err(),
         "no fake inner FSC for zero files"
     );
-    let mut two = empty;
-    two.active_adds = 2;
-    assert!(two.direct_constructor_components().is_err());
-    assert!(two.direct_constructor_additions(32, 2048).is_err());
+    let mut over = empty;
+    over.active_adds = 17;
+    assert!(over.direct_constructor_components().is_err());
+    assert!(over.direct_constructor_additions(32, 2048).is_err());
+}
+
+#[test]
+fn multi_add_tags_are_bound_to_original_decoded_paths_not_replay_order() {
+    for count in [2, 3, 16] {
+        let (_, old) = replay(false, None, None, json!({}));
+        let mut actions = old
+            .split(|b| *b == b'\n')
+            .filter(|line| !line.is_empty())
+            .map(|line| serde_json::from_slice::<Value>(line).unwrap())
+            .filter(|action| action.get("add").is_none())
+            .collect::<Vec<_>>();
+        // Deliberately reverse original log order relative to leaf path order.
+        for ordinal in (0..count).rev() {
+            let mut add = json!({"add":{
+                "path":format!("part%20{ordinal:02}.parquet"),"size":12,
+                "modificationTime":4321,"dataChange":true,
+                "partitionValues":{"region":format!("r{ordinal}")}
+            }});
+            match ordinal % 5 {
+                0 => {}
+                1 => add["add"]["tags"] = Value::Null,
+                2 => add["add"]["tags"] = json!({}),
+                3 => add["add"]["tags"] = json!({"real":format!("v{ordinal}")}),
+                _ => add["add"]["tags"] = json!({"nullable":null}),
+            }
+            actions.push(add);
+        }
+        let raw = actions
+            .iter()
+            .map(|action| action.to_string() + "\n")
+            .collect::<String>()
+            .into_bytes();
+        let inspection = prisena_delta::inspect(
+            &mut MemoryLog(Arc::from(raw.as_slice())),
+            &DeltaOpenBudget::default(),
+        )
+        .unwrap();
+        borrowed_profile(&inspection).unwrap();
+        let actual = original_inputs(&inspection, &raw).unwrap();
+        let official = serde_json::Deserializer::from_slice(&raw)
+            .into_iter::<deltalake_core::kernel::Action>()
+            .map(Result::unwrap)
+            .filter_map(|action| {
+                if let deltalake_core::kernel::Action::Add(add) = action {
+                    Some(add)
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(actual.adds.len(), count);
+        for add in &actual.adds {
+            let oracle = official.iter().find(|old| old.path == add.path).unwrap();
+            assert_eq!(
+                serde_json::to_value(add).unwrap(),
+                serde_json::to_value(oracle).unwrap()
+            );
+        }
+        let mut repeated = raw.clone();
+        repeated.extend_from_slice((actions.last().unwrap().to_string() + "\n").as_bytes());
+        assert!(original_inputs(&inspection, &repeated).is_err());
+        let foreign = raw
+            .iter()
+            .copied()
+            .chain(
+                b"{\"add\":{\"path\":\"not-held.parquet\"}}\n"
+                    .iter()
+                    .copied(),
+            )
+            .collect::<Vec<_>>();
+        assert!(original_inputs(&inspection, &foreign).is_err());
+    }
+    assert!(original_path_matches(
+        "a%20b/%e5%88%97.parquet",
+        "a b/列.parquet"
+    ));
+    assert!(!original_path_matches("a%20b", "a%20b"));
+    assert!(!original_path_matches("a%", "a"));
+}
+
+#[test]
+fn multi_add_constructor_families_separate_rows_from_one_arrow_builder_batch() {
+    use deltalake_core::delta_datafusion::native_layout::ReconciledInputLayout;
+    let one = ReconciledInputLayout {
+        fields: 2,
+        field_name_bytes: 11,
+        active_adds: 1,
+        recipe_members: 1,
+        schema_json_bytes: 512,
+        source_string_bytes: 640,
+        map_entries: 1,
+        partition_entries: 1,
+        tag_entries: 0,
+        path_bytes: 20,
+        stats_bytes: 0,
+        partition_key_bytes: 6,
+        partition_value_bytes: 4,
+        tag_key_bytes: 0,
+        tag_value_bytes: 0,
+        partition_columns: 1,
+        root_url_bytes: 100,
+        recipe_path_bytes: 36,
+    };
+    let single = one.direct_constructor_additions(32, 2048).unwrap();
+    for count in [2, 3, 16] {
+        let mut multi = one;
+        multi.active_adds = count;
+        multi.source_string_bytes = 640 + 128 * (count - 1);
+        multi.map_entries = count;
+        multi.partition_entries = count;
+        multi.path_bytes = 20 * count;
+        multi.partition_key_bytes = 6 * count;
+        multi.partition_value_bytes = 4 * count;
+        let parts = multi.direct_constructor_additions(32, 2048).unwrap();
+        assert_eq!(
+            parts.constants_scalar_vector,
+            single.constants_scalar_vector * count
+        );
+        assert_eq!(
+            parts.canonical_validation_types,
+            single.canonical_validation_types * count
+        );
+        assert_eq!(
+            parts.row_value_references,
+            single.row_value_references * count
+        );
+        // One complete create_many/StructBuilder/MapBuilder finish, not A
+        // independent batches; row payload capacities are priced separately.
+        assert_eq!(parts.seed_field_references, single.seed_field_references);
+        assert_eq!(
+            parts.nested_array_references,
+            single.nested_array_references
+        );
+        assert_eq!(parts.map_finish_vectors, single.map_finish_vectors);
+        assert_eq!(parts.map_finish_field_arcs, single.map_finish_field_arcs);
+        assert_eq!(
+            parts.encoded_path_scalar,
+            16 * count + 12 * multi.path_bytes
+        );
+        let old = multi.constructor_components().unwrap();
+        let direct = multi.direct_constructor_components().unwrap();
+        assert_eq!(direct.seed_payload, old.seed_payload);
+        assert_eq!(direct.seed_controls, old.seed_controls);
+        assert!(multi.native_metadata_kernel_components().is_ok());
+        assert!(multi.native_metadata_datafusion_components().is_ok());
+    }
 }

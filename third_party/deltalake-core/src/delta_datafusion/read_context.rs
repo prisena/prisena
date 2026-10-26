@@ -32,6 +32,11 @@ pub struct DeltaFileSourceRequest<'a> {
     pub store_url: &'a ObjectStoreUrl,
     /// Full, unprojected physical/partition/virtual schema required by Delta.
     pub table_schema: &'a TableSchema,
+    /// Exact official replay-selected whole files and compact partition IDs,
+    /// borrowed before this same list moves into FileScanConfig. A checked
+    /// source can bind them to its held Add closure without inventing an ID
+    /// from log order or treating an untrusted file-id String as authority.
+    pub files: &'a [PartitionedFile],
     /// Parquet policy resolved from this scan's actual frozen Session.
     pub parquet_options: &'a TableParquetOptions,
 }

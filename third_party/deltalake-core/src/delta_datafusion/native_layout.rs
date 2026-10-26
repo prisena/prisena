@@ -449,13 +449,13 @@ impl ReconciledInputLayout {
     }
 }
 impl ReconciledInputLayout {
-    /// Selected zero-or-one-Add direct constructor prefix. The older public
+    /// Selected zero-through-sixteen-Add direct constructor prefix. The older public
     /// seven-component calculator stays unchanged. With no Add, reconciled.rs
     /// skips every scan_value/StructData row and the entire create_many builder
     /// branch, including private ARROW_HANDLER access; those three seed terms
     /// are therefore zero rather than unused one-row funding headroom.
     pub fn direct_constructor_components(self) -> R<ReconciledConstructorLayout> {
-        if self.active_adds > 1 || self.recipe_members != 1 || self.partition_columns > 1 {
+        if self.active_adds > 16 || self.recipe_members != 1 || self.partition_columns > 1 {
             return Err(NativeLayoutError::Profile);
         }
         let mut parts = self.constructor_components()?;
@@ -763,7 +763,7 @@ impl ReconciledInputLayout {
         ])
     }
     /// Native DF ScalarValue/EquivalenceClass-align16 projection components.
-    /// This narrow zero-or-one-Add recipe grants no complete caller or row authority.
+    /// This narrow 0..16-Add recipe grants no complete caller or row authority.
     pub fn native_metadata_datafusion_components(self) -> R<[usize; 6]> {
         self.validate()?;
         let c = datafusion_layout::native_components(&self, &core_controls()?)?;
@@ -1404,6 +1404,9 @@ pub struct DirectConstructorAdditions {
     pub recipe_and_url: usize,
     /// One serde stream scratch shared by shallow ignored-value/identifier work.
     pub tags_presence_scratch: usize,
+    /// Escaped original JSON path may need one Cow-owned String per Add; the
+    /// sum of decoded token lengths cannot exceed the complete held log bytes.
+    pub tags_path_strings: usize,
     /// User logical Arrow conversion and the second physical schema.
     pub provider_schema: usize,
     /// Actual official provider ArcInner; excludes all scan/plan/stream controls.
@@ -1419,7 +1422,7 @@ impl ReconciledInputLayout {
         log_bytes: usize,
     ) -> R<DirectConstructorAdditions> {
         self.validate()?;
-        if self.active_adds > 1
+        if self.active_adds > 16
             || self.recipe_members != 1
             || self.partition_columns > 1
             || canonical_root_bytes > 4096
@@ -1441,7 +1444,8 @@ impl ReconciledInputLayout {
         let scratch = direct_constructor_scratch(self)?;
         // The zero-row reconciled import still builds metadata/configuration,
         // but never constructs canonical rows or calls Arrow create_many.
-        let seed = self.active_adds; // exact selected count0/1, never a grant
+        let seed = self.active_adds; // exact selected count0..16, never a grant
+        let batch = usize::from(seed != 0);
 
         let scalar_layouts = direct_constructor_scalar_layouts(self.map_entries)?;
         // reconciled::scan_value collects five Result<Scalar>s. GenericShunt
@@ -1555,7 +1559,14 @@ impl ReconciledInputLayout {
             // grows independently while Arrow's later data Vec also exists.
             // Every original UTF-8 byte expands by at most3; count this full
             // selected String request history, not the Arrow payload budget.
-            encoded_path_scalar: vec_peak::<u8>(0, mul(3, self.path_bytes)?)?,
+            encoded_path_scalar: if seed <= 1 {
+                vec_peak::<u8>(0, mul(3, self.path_bytes)?)?
+            } else {
+                // A separate PercentEncode::to_string per Add. Summing the
+                // selected min-cap8 old/new envelope gives 16*A +12*sum(path),
+                // so many short names cannot borrow one aggregated Vec's minimum.
+                add(mul(16, seed)?, mul(12, self.path_bytes)?)?
+            },
             configuration_partition_sets: scratch.partition_sets,
             physical_rewrite_scratch: scratch.physical_rewrite,
             column_default_walk: scratch.column_defaults,
@@ -1575,16 +1586,17 @@ impl ReconciledInputLayout {
                 )?,
             )?,
             constants_scalar_vector: mul(seed, constants_scalar_vector)?,
-            seed_field_references: mul(seed, seed_field_references)?,
-            nested_array_references: mul(seed, nested_array_references)?,
-            map_finish_field_arcs: mul(seed, map_finish_field_arcs)?,
-            map_finish_name_strings: mul(seed, map_finish_name_strings)?,
-            map_finish_fields_slices: mul(seed, map_finish_fields_slices)?,
-            map_finish_vectors: mul(seed, map_finish_vectors)?,
+            seed_field_references: mul(batch, seed_field_references)?,
+            nested_array_references: mul(batch, nested_array_references)?,
+            map_finish_field_arcs: mul(batch, map_finish_field_arcs)?,
+            map_finish_name_strings: mul(batch, map_finish_name_strings)?,
+            map_finish_fields_slices: mul(batch, map_finish_fields_slices)?,
+            map_finish_vectors: mul(batch, map_finish_vectors)?,
             row_value_references,
             metadata_partition_vectors,
             recipe_and_url: recipe,
             tags_presence_scratch: vec_peak::<u8>(0, log_bytes)?,
+            tags_path_strings: if seed == 0 { 0 } else { log_bytes },
             provider_schema,
             provider_arc: arc_layout(next[0])?,
         })

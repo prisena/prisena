@@ -446,6 +446,29 @@ impl Snapshot {
         (paths.len() == 1).then(|| paths.value(0))
     }
 
+    /// Borrow one original canonical seed path by its row ordinal. This does
+    /// not clone, replay, scan, construct a URL, or grant source authority.
+    /// A caller must independently match its held Add and real scan identity.
+    #[doc(hidden)]
+    pub fn reconciled_seed_path_at(&self, mut index: usize) -> Option<&str> {
+        self.reconciled.as_ref()?;
+        let files = self.materialized_files()?;
+        for batch in files.batches.iter() {
+            let paths = batch
+                .column_by_name("path")?
+                .as_any()
+                .downcast_ref::<arrow_array::StringArray>()?;
+            if paths.null_count() != 0 || paths.len() != batch.num_rows() {
+                return None;
+            }
+            if index < paths.len() {
+                return Some(paths.value(index));
+            }
+            index = index.checked_sub(paths.len())?;
+        }
+        None
+    }
+
     /// Borrow-only cardinality of the complete process-local reconciled seed.
     /// Some(0) distinguishes its genuine empty batch list from a missing seed
     /// or stock Snapshot. No Stats, array/owner clone, scan or source grant is

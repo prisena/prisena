@@ -489,3 +489,6 @@ fn actual_delta_ordinary_evolved_nullable_fields_use_real_rows_and_required_fiel
 
 #[path = "ordinary_empty_table_tests.rs"]
 mod ordinary_empty_table_tests;
+
+#[path = "ordinary_multi_add_tests.rs"]
+mod ordinary_multi_add_tests;

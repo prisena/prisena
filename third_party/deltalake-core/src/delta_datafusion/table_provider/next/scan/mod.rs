@@ -1069,6 +1069,7 @@ async fn get_read_plan(
                 state,
                 DeltaFileSourceRequest {
                     store_url: &store_url,
+                    files: &files,
                     table_schema: &table_schema,
                     parquet_options: &pq_options,
                 },

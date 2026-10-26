@@ -15073,15 +15073,15 @@
   },
   "src/delta_datafusion/native_layout.rs": {
     "upstream": null,
-    "checked": "597b033316fd4b1d704f6ec0b68ac86f80329c9b9ab3cb9a120f503f1a4c739a"
+    "checked": "e7667956613852c9b32f6ee8624e0c5e881ef3ab94436e83a6341093243d18f8"
   },
   "src/delta_datafusion/native_layout_datafusion.rs": {
     "upstream": null,
-    "checked": "3313ef1efcedda40f1c5c4e83fda7bdbf7c58c1d9a4555441a032f86d6706a0d"
+    "checked": "5214a3e6554a19bba85be5edc3bb12772ff1f3e20a111a113eb22b5a81d79a7c"
   },
   "src/delta_datafusion/native_layout_foreign.rs": {
     "upstream": null,
-    "checked": "70a39b5316700744f05ebcdbb9df8a9f92f586c57f54ab2b81b72268384483e2"
+    "checked": "29cffdd8bb57804f92026b9c5487cc8d469133e3e2353f2c515534c7c6b618d5"
   },
   "src/delta_datafusion/native_layout_transport.rs": {
     "upstream": null,
@@ -15097,7 +15097,7 @@
   },
   "src/delta_datafusion/read_context.rs": {
     "upstream": null,
-    "checked": "db2e1ab9e910e60ebcb4cc2bfe4c22349609fbc1bf7697fe77eccc0c0393f307"
+    "checked": "94b596d13b02107c632e136c5339e6504ff84bf13f0e595375d6a8c10ffa05cc"
   },
   "src/delta_datafusion/session.rs": {
     "upstream": "985af7edfdfe72a486808c89740b7af8cb8bddacccd2aa416e902c3c7f5df62a",
@@ -15129,7 +15129,7 @@
   },
   "src/delta_datafusion/table_provider/next/scan/mod.rs": {
     "upstream": "e9ba6008f51533dafc5abd57a1ef15a2a0625d4890deff3e923709a0eeca024a",
-    "checked": "5f0870cd85c59a8d1e99e0840c0856b3ae6e946f3f069a024bd2cbcb36481ac7"
+    "checked": "10dcc081eacb5507f5339745a64f0e23bd501214854e21cb08241e48674cb593"
   },
   "src/delta_datafusion/table_provider/next/scan/plan.rs": {
     "upstream": "847b9952bc5a7c37fc9de9bffe85867c73110d773ea2e956268b50aebf5ad3a6",
@@ -15229,7 +15229,7 @@
   },
   "src/kernel/snapshot/reconciled.rs": {
     "upstream": null,
-    "checked": "395da6e10721e2e727730542661909733f553051d328dd06231dc66065478cab"
+    "checked": "05ebba6556e0e2bbac9d221a71708c7b4d09a1dda3aee4e4e30263b1123fb78b"
   },
   "src/kernel/snapshot/scan.rs": {
     "upstream": "dd9a6e713014ae89798b3850e7a255f06cac5287fd8866d69901dcbf30640765",

@@ -17,7 +17,7 @@
  impl From<DeltaTableError> for DataFusionError {
 --- a/src/delta_datafusion/native_layout.rs
 +++ b/src/delta_datafusion/native_layout.rs
-@@ -0,0 +1,1592 @@
+@@ -0,0 +1,1604 @@
 +//! Pure requested-Layout components for the closed native reconciled profile.
 +//! No pool, constructor, registry, I/O or user-derived global cache lives here.
 +//! Component arithmetic does not itself grant source/provider/row authority.
@@ -469,13 +469,13 @@
 +    }
 +}
 +impl ReconciledInputLayout {
-+    /// Selected zero-or-one-Add direct constructor prefix. The older public
++    /// Selected zero-through-sixteen-Add direct constructor prefix. The older public
 +    /// seven-component calculator stays unchanged. With no Add, reconciled.rs
 +    /// skips every scan_value/StructData row and the entire create_many builder
 +    /// branch, including private ARROW_HANDLER access; those three seed terms
 +    /// are therefore zero rather than unused one-row funding headroom.
 +    pub fn direct_constructor_components(self) -> R<ReconciledConstructorLayout> {
-+        if self.active_adds > 1 || self.recipe_members != 1 || self.partition_columns > 1 {
++        if self.active_adds > 16 || self.recipe_members != 1 || self.partition_columns > 1 {
 +            return Err(NativeLayoutError::Profile);
 +        }
 +        let mut parts = self.constructor_components()?;
@@ -783,7 +783,7 @@
 +        ])
 +    }
 +    /// Native DF ScalarValue/EquivalenceClass-align16 projection components.
-+    /// This narrow zero-or-one-Add recipe grants no complete caller or row authority.
++    /// This narrow 0..16-Add recipe grants no complete caller or row authority.
 +    pub fn native_metadata_datafusion_components(self) -> R<[usize; 6]> {
 +        self.validate()?;
 +        let c = datafusion_layout::native_components(&self, &core_controls()?)?;
@@ -1424,6 +1424,9 @@
 +    pub recipe_and_url: usize,
 +    /// One serde stream scratch shared by shallow ignored-value/identifier work.
 +    pub tags_presence_scratch: usize,
++    /// Escaped original JSON path may need one Cow-owned String per Add; the
++    /// sum of decoded token lengths cannot exceed the complete held log bytes.
++    pub tags_path_strings: usize,
 +    /// User logical Arrow conversion and the second physical schema.
 +    pub provider_schema: usize,
 +    /// Actual official provider ArcInner; excludes all scan/plan/stream controls.
@@ -1439,7 +1442,7 @@
 +        log_bytes: usize,
 +    ) -> R<DirectConstructorAdditions> {
 +        self.validate()?;
-+        if self.active_adds > 1
++        if self.active_adds > 16
 +            || self.recipe_members != 1
 +            || self.partition_columns > 1
 +            || canonical_root_bytes > 4096
@@ -1461,7 +1464,8 @@
 +        let scratch = direct_constructor_scratch(self)?;
 +        // The zero-row reconciled import still builds metadata/configuration,
 +        // but never constructs canonical rows or calls Arrow create_many.
-+        let seed = self.active_adds; // exact selected count0/1, never a grant
++        let seed = self.active_adds; // exact selected count0..16, never a grant
++        let batch = usize::from(seed != 0);
 +
 +        let scalar_layouts = direct_constructor_scalar_layouts(self.map_entries)?;
 +        // reconciled::scan_value collects five Result<Scalar>s. GenericShunt
@@ -1575,7 +1579,14 @@
 +            // grows independently while Arrow's later data Vec also exists.
 +            // Every original UTF-8 byte expands by at most3; count this full
 +            // selected String request history, not the Arrow payload budget.
-+            encoded_path_scalar: vec_peak::<u8>(0, mul(3, self.path_bytes)?)?,
++            encoded_path_scalar: if seed <= 1 {
++                vec_peak::<u8>(0, mul(3, self.path_bytes)?)?
++            } else {
++                // A separate PercentEncode::to_string per Add. Summing the
++                // selected min-cap8 old/new envelope gives 16*A +12*sum(path),
++                // so many short names cannot borrow one aggregated Vec's minimum.
++                add(mul(16, seed)?, mul(12, self.path_bytes)?)?
++            },
 +            configuration_partition_sets: scratch.partition_sets,
 +            physical_rewrite_scratch: scratch.physical_rewrite,
 +            column_default_walk: scratch.column_defaults,
@@ -1595,16 +1606,17 @@
 +                )?,
 +            )?,
 +            constants_scalar_vector: mul(seed, constants_scalar_vector)?,
-+            seed_field_references: mul(seed, seed_field_references)?,
-+            nested_array_references: mul(seed, nested_array_references)?,
-+            map_finish_field_arcs: mul(seed, map_finish_field_arcs)?,
-+            map_finish_name_strings: mul(seed, map_finish_name_strings)?,
-+            map_finish_fields_slices: mul(seed, map_finish_fields_slices)?,
-+            map_finish_vectors: mul(seed, map_finish_vectors)?,
++            seed_field_references: mul(batch, seed_field_references)?,
++            nested_array_references: mul(batch, nested_array_references)?,
++            map_finish_field_arcs: mul(batch, map_finish_field_arcs)?,
++            map_finish_name_strings: mul(batch, map_finish_name_strings)?,
++            map_finish_fields_slices: mul(batch, map_finish_fields_slices)?,
++            map_finish_vectors: mul(batch, map_finish_vectors)?,
 +            row_value_references,
 +            metadata_partition_vectors,
 +            recipe_and_url: recipe,
 +            tags_presence_scratch: vec_peak::<u8>(0, log_bytes)?,
++            tags_path_strings: if seed == 0 { 0 } else { log_bytes },
 +            provider_schema,
 +            provider_arc: arc_layout(next[0])?,
 +        })
@@ -1612,7 +1624,7 @@
 +}
 --- a/src/delta_datafusion/native_layout_datafusion.rs
 +++ b/src/delta_datafusion/native_layout_datafusion.rs
-@@ -0,0 +1,508 @@
+@@ -0,0 +1,573 @@
 +//! Requested-Layout components of the fixed DF55.1 file/column route.
 +//! This retains official work-stealing/morsel logic. Only unnameable foreign
 +//! controls use complete source-field/variant uppers; public types use Layout.
@@ -1800,12 +1812,77 @@
 +        target_pointer_width = "64"
 +    )) || std::mem::align_of::<datafusion::scalar::ScalarValue>() != 16
 +        || std::mem::align_of::<EquivalenceClass>() != 16
-+        || input.active_adds > 1
++        || input.active_adds > 16
 +        || input.recipe_members != 1
 +    {
 +        return Err(super::NativeLayoutError::Platform);
 +    }
-+    components_with_classes(input, core, native_equivalence_map(input.fields)?)
++    let mut parts = components_with_classes(input, core, native_equivalence_map(input.fields)?)?;
++    // to_partitioned_file first creates file_value, then clones it into the
++    // one-element partition_values Vec. The shared legacy scalar term prices
++    // that Vec plus its cloned key/value Boxes/String; the original temporary
++    // independently owns another key DataType Box, ScalarValue Box and ID.
++    // Compact IDs 0..15 use at most two bytes each. Do not borrow transform-map
++    // String or Vec storage for these two actual original Box requests.
++    parts.scan_dynamic = add(
++        parts.scan_dynamic,
++        mul(
++            input.active_adds,
++            sum([
++                size_of::<arrow::datatypes::DataType>(),
++                size_of::<datafusion::scalar::ScalarValue>(),
++                2,
++            ])?,
++        )?,
++    )?;
++    // scan::partitioned_files_to_file_groups_with_limit debug-only ownership
++    // check creates an independent HashMap<String,usize>, one Path Display
++    // String and its cloned key for every actual file. Release builds do not
++    // enter this block; neither URL payload nor another map pays this family.
++    if cfg!(debug_assertions) {
++        let paths = add(
++            mul(input.active_adds, input.root_url_bytes)?,
++            mul(3, input.path_bytes)?,
++        )?;
++        parts.scan_dynamic = add(
++            parts.scan_dynamic,
++            sum([
++                growing_hash::<(String, usize)>(input.active_adds)?,
++                mul(2, paths)?,
++            ])?,
++        )?;
++    }
++    // Legacy components retain their original byte contract. In the native
++    // multi-file route the adapters create a future/planner/morsel per file,
++    // not once for the entire DataSourceExec. They may run sequentially, but
++    // each request is independently prepaid before the official execution.
++    let additional = input.active_adds.saturating_sub(1);
++    parts.execution_controls = add(
++        parts.execution_controls,
++        mul(additional, per_file_controls()?)?,
++    )?;
++    // Ready planner/morsel queues can retain up to A entries, and each file's
++    // ReadyStream independently creates its one Box<Morsel> Vec.
++    if additional != 0 {
++        parts.execution_dynamic = sum([
++            parts.execution_dynamic,
++            vec_peak::<Box<dyn MorselPlanner>>(0, input.active_adds)?,
++            vec_peak::<Box<dyn Morsel>>(0, input.active_adds)?,
++            mul(additional, size_of::<Box<dyn Morsel>>())?,
++        ])?;
++    }
++    Ok(parts)
++}
++fn per_file_controls() -> R<usize> {
++    sum([
++        planner_future()?.size(),
++        size_of::<
++            futures::future::BoxFuture<'static, datafusion::error::Result<Box<dyn MorselPlanner>>>,
++        >(),
++        mul(2, planner()?.size())?,
++        size_of::<BoxStream<'static, datafusion::error::Result<RecordBatch>>>(),
++        size_of::<PartitionedFile>(),
++    ])
 +}
 +
 +fn native_equivalence_map(count: usize) -> R<usize> {
@@ -2123,7 +2200,7 @@
 +}
 --- a/src/delta_datafusion/native_layout_foreign.rs
 +++ b/src/delta_datafusion/native_layout_foreign.rs
-@@ -0,0 +1,497 @@
+@@ -0,0 +1,502 @@
 +//! Foreign requested-Layout components for the exact same-Version seed route.
 +//!
 +//! This is arithmetic, not a constructor, reader, semantic replay implementation,
@@ -2493,7 +2570,12 @@
 +// a row transform or the DF partition-statistics scalar family.
 +pub(super) fn scan_file_partition_map(input: &ReconciledInputLayout) -> R<usize> {
 +    sum([
-+        h::<(String, String)>(input.partition_entries)?,
++        // ScanFile visits each original row separately: even one entry
++        // requests its own minimum HashMap body for every file.
++        mul(
++            input.active_adds,
++            h::<(String, String)>(input.partition_columns)?,
++        )?,
 +        input.partition_key_bytes,
 +        input.partition_value_bytes,
 +    ])
@@ -2510,7 +2592,7 @@
 +    )) || align_of::<Expression>() != 16
 +        || align_of::<Scalar>() != 16
 +        || !(1..=16).contains(&input.fields)
-+        || input.active_adds > 1
++        || input.active_adds > 16
 +        || input.recipe_members != 1
 +        || input.schema_json_bytes > 8192
 +    {
@@ -2715,7 +2797,7 @@
 +}
 --- a/src/delta_datafusion/read_context.rs
 +++ b/src/delta_datafusion/read_context.rs
-@@ -0,0 +1,436 @@
+@@ -0,0 +1,441 @@
 +//! Caller-owned checked read implementations for the Delta provider.
 +//! This seam is not itself a parser, budget, source authority or executor.
 +use crate::kernel::DeletionVectorDescriptor;
@@ -2750,6 +2832,11 @@
 +    pub store_url: &'a ObjectStoreUrl,
 +    /// Full, unprojected physical/partition/virtual schema required by Delta.
 +    pub table_schema: &'a TableSchema,
++    /// Exact official replay-selected whole files and compact partition IDs,
++    /// borrowed before this same list moves into FileScanConfig. A checked
++    /// source can bind them to its held Add closure without inventing an ID
++    /// from log order or treating an untrusted file-id String as authority.
++    pub files: &'a [PartitionedFile],
 +    /// Parquet policy resolved from this scan's actual frozen Session.
 +    pub parquet_options: &'a TableParquetOptions,
 +}
@@ -4285,7 +4372,7 @@
          // NOTE: In the "next" provider, DataFusion's Parquet scan partition fields are file-id
          // only. Delta partition columns/values are injected via kernel transforms and handled
          // above Parquet, so they are not part of the Parquet partition schema here.
-@@ -974,60 +1063,103 @@
+@@ -974,60 +1063,104 @@
              builder.build()
          };
          let full_table_schema = table_schema.table_schema().clone();
@@ -4313,6 +4400,7 @@
 +                state,
 +                DeltaFileSourceRequest {
 +                    store_url: &store_url,
++                    files: &files,
 +                    table_schema: &table_schema,
 +                    parquet_options: &pq_options,
 +                },
@@ -4433,7 +4521,7 @@
  
          let file_groups = partitioned_files_to_file_groups(files);
          let full_table_width = full_table_schema.fields().len();
-@@ -1042,10 +1174,15 @@
+@@ -1042,10 +1175,15 @@
          }
  
          let file_group_count = file_groups.len();
@@ -4451,7 +4539,7 @@
              .with_expr_adapter(Some(adapter_factory.clone() as _));
          let builder = if has_deletion_vectors {
              builder
-@@ -1055,7 +1192,22 @@
+@@ -1055,7 +1193,22 @@
          };
          let config = builder.build();
  
@@ -4475,7 +4563,7 @@
      }
  
      Ok(match plans.len() {
-@@ -1165,6 +1317,18 @@
+@@ -1165,6 +1318,18 @@
      }
  }
  
@@ -4494,7 +4582,7 @@
  #[cfg(test)]
  mod tests {
      use arrow::array::AsArray;
-@@ -1248,6 +1412,7 @@
+@@ -1248,6 +1413,7 @@
              &FileSelection::from_file_paths(Vec::<String>::new()),
              &scan_plan,
              stream,
@@ -4502,7 +4590,7 @@
          )
          .await?;
  
-@@ -1283,6 +1448,7 @@
+@@ -1283,6 +1449,7 @@
              engine,
              None,
              Some(&selection),
@@ -4510,7 +4598,7 @@
              None,
          )
          .await?;
-@@ -1717,6 +1883,7 @@
+@@ -1717,6 +1884,7 @@
              &file_id_field,
              None,
              None,
@@ -4518,7 +4606,7 @@
          )
          .await?;
          let batches = collect(plan, session.task_ctx()).await?;
-@@ -1739,6 +1906,7 @@
+@@ -1739,6 +1907,7 @@
              &parquet_predicate_schema,
              Some(1),
              &file_id_field,
@@ -4526,7 +4614,7 @@
              None,
              None,
          )
-@@ -1768,6 +1936,7 @@
+@@ -1768,6 +1937,7 @@
              &parquet_predicate_schema_extended,
              Some(1),
              &file_id_field,
@@ -4534,7 +4622,7 @@
              None,
              None,
          )
-@@ -1845,6 +2014,7 @@
+@@ -1845,6 +2015,7 @@
              &file_id_field,
              None,
              None,
@@ -4542,7 +4630,7 @@
          )
          .await?;
          let batches = collect(plan, session.task_ctx()).await?;
-@@ -1884,6 +2054,7 @@
+@@ -1884,6 +2055,7 @@
              &file_id_field,
              None,
              None,
@@ -4550,7 +4638,7 @@
          )
          .await?;
          let batches = collect(plan, session.task_ctx()).await?;
-@@ -2072,6 +2243,7 @@
+@@ -2072,6 +2244,7 @@
              &file_id_field,
              None,
              None,
@@ -4558,7 +4646,7 @@
          )
          .await?;
          let batches = collect(plan, session.task_ctx()).await?;
-@@ -2137,6 +2309,7 @@
+@@ -2137,6 +2310,7 @@
              &file_id_field,
              Some(&predicate),
              None,
@@ -4566,7 +4654,7 @@
          )
          .await?;
          let batches = collect(plan, session.task_ctx()).await?;
-@@ -2200,6 +2373,7 @@
+@@ -2200,6 +2374,7 @@
              None,
              &file_id_field,
              Some(&predicate),
@@ -4574,15 +4662,7 @@
              None,
          )
          .await?;
-@@ -2278,6 +2452,7 @@
-             &file_id_field,
-             Some(&predicate),
-             None,
-+            None,
-         )
-         .await?;
-         let batches = collect(plan, session.task_ctx()).await?;
-@@ -2352,6 +2527,7 @@
+@@ -2278,6 +2453,7 @@
              &file_id_field,
              Some(&predicate),
              None,
@@ -4590,7 +4670,7 @@
          )
          .await?;
          let batches = collect(plan, session.task_ctx()).await?;
-@@ -2427,6 +2603,7 @@
+@@ -2352,6 +2528,7 @@
              &file_id_field,
              Some(&predicate),
              None,
@@ -4598,7 +4678,15 @@
          )
          .await?;
          let batches = collect(plan, session.task_ctx()).await?;
-@@ -2514,6 +2691,7 @@
+@@ -2427,6 +2604,7 @@
+             &file_id_field,
+             Some(&predicate),
+             None,
++            None,
+         )
+         .await?;
+         let batches = collect(plan, session.task_ctx()).await?;
+@@ -2514,6 +2692,7 @@
              &file_id_field,
              Some(&predicate),
              None,
@@ -5220,7 +5308,7 @@
              ))
 --- a/src/kernel/snapshot/reconciled.rs
 +++ b/src/kernel/snapshot/reconciled.rs
-@@ -0,0 +1,541 @@
+@@ -0,0 +1,564 @@
 +//! Process-local import of a complete, already reconciled fixed-Version state.
 +//!
 +//! This is a trusted typed handoff, not log authentication/replay. Callers pay
@@ -5667,6 +5755,29 @@
 +            .as_any()
 +            .downcast_ref::<arrow_array::StringArray>()?;
 +        (paths.len() == 1).then(|| paths.value(0))
++    }
++
++    /// Borrow one original canonical seed path by its row ordinal. This does
++    /// not clone, replay, scan, construct a URL, or grant source authority.
++    /// A caller must independently match its held Add and real scan identity.
++    #[doc(hidden)]
++    pub fn reconciled_seed_path_at(&self, mut index: usize) -> Option<&str> {
++        self.reconciled.as_ref()?;
++        let files = self.materialized_files()?;
++        for batch in files.batches.iter() {
++            let paths = batch
++                .column_by_name("path")?
++                .as_any()
++                .downcast_ref::<arrow_array::StringArray>()?;
++            if paths.null_count() != 0 || paths.len() != batch.num_rows() {
++                return None;
++            }
++            if index < paths.len() {
++                return Some(paths.value(index));
++            }
++            index = index.checked_sub(paths.len())?;
++        }
++        None
 +    }
 +
 +    /// Borrow-only cardinality of the complete process-local reconciled seed.

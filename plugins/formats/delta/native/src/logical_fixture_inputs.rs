@@ -8,9 +8,11 @@ use deltalake_core::kernel::Add;
 use deltalake_core::{DeltaResult, DeltaTableError};
 use prisena_delta::{DeltaInspection, DeltaSourceCandidate, classify_no_dv_source_candidate};
 use serde::Deserialize;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
+pub(super) const MAX_ACTIVE_ADDS: usize = 16;
 pub(super) const MAX_LOG_BYTES: usize = 32 * 1024;
 pub(super) const MAX_SCHEMA_BYTES: usize = 8 * 1024;
 pub(super) fn byte_domain(log: usize, schema: usize) -> bool {
@@ -67,14 +69,14 @@ pub(super) fn borrowed_profile(i: &DeltaInspection) -> Result<(), &'static str> 
         || i.recipe.base.is_some()
         || i.captured_logs.len() != 1
         || i.captured_logs[0].version != 0
-        || i.active_files.len() > 1
+        || i.active_files.len() > MAX_ACTIVE_ADDS
         || !byte_domain(i.captured_logs[0].bytes.len(), i.metadata.schema.raw.len())
         || !(2..=17).contains(&i.metadata.schema.nodes.len())
         || i.metadata.partition_columns.len() > 1
     {
-        return Err("V0 log<=32768/schema<=8192/zero-or-one Add/1..16 fields");
+        return Err("V0 log<=32768/schema<=8192/0..16 Adds/1..16 fields");
     }
-    // One original P/M and an exact zero-or-one Add census (+ CommitInfo).
+    // One original P/M and an exact 0..16 Add census (+ CommitInfo).
     let Some(commit) = i.history.first() else {
         return Err("V0 action census");
     };
@@ -89,7 +91,7 @@ pub(super) fn borrowed_profile(i: &DeltaInspection) -> Result<(), &'static str> 
         || c.cdc != 0
         || c.domain_metadata != 0
     {
-        return Err("one original P/M and zero-or-one Add plus optional CommitInfo");
+        return Err("one original P/M and 0..16 Adds plus optional CommitInfo");
     }
     if i32::try_from(i.protocol.min_reader_version).is_err()
         || i32::try_from(i.protocol.min_writer_version).is_err()
@@ -273,27 +275,80 @@ pub(super) struct OriginalInputs {
 // Unknown actions/fields (including CommitInfo) deserialize as IgnoredAny: no
 // Action payload, owned String map or arbitrary Value tree is materialized.
 #[derive(Deserialize)]
-struct TopAction {
-    #[serde(default)]
-    add: Option<AddTagsPresence>,
+struct TopAction<'a> {
+    #[serde(borrow)]
+    add: Option<AddTagsPresence<'a>>,
 }
 #[derive(Deserialize)]
-struct AddTagsPresence {
+struct AddTagsPresence<'a> {
+    #[serde(borrow)]
+    path: Cow<'a, str>,
     #[serde(default)]
     tags: Option<serde::de::IgnoredAny>,
 }
-fn original_tags_present(held_v0_bytes: &[u8]) -> DeltaResult<Option<bool>> {
-    let mut found = None;
-    for action in serde_json::Deserializer::from_slice(held_v0_bytes).into_iter::<TopAction>() {
+// An equality check over already-admitted held input, not path admission or a
+// second replay. Leaf admission already validated every escape and UTF-8 byte.
+// Compare one percent decode without constructing another path/URL/String.
+fn original_path_matches(encoded: &str, decoded: &str) -> bool {
+    let mut source = encoded.bytes();
+    let mut expected = decoded.bytes();
+    while let Some(byte) = source.next() {
+        let byte = if byte == b'%' {
+            let digit = |b: u8| match b {
+                b'0'..=b'9' => Some(b - b'0'),
+                b'a'..=b'f' => Some(b - b'a' + 10),
+                b'A'..=b'F' => Some(b - b'A' + 10),
+                _ => None,
+            };
+            let Some(hi) = source.next().and_then(digit) else {
+                return false;
+            };
+            let Some(lo) = source.next().and_then(digit) else {
+                return false;
+            };
+            (hi << 4) | lo
+        } else {
+            byte
+        };
+        if expected.next() != Some(byte) {
+            return false;
+        }
+    }
+    expected.next().is_none()
+}
+fn original_tag_presence(
+    inspection: &DeltaInspection,
+    held_v0_bytes: &[u8],
+) -> DeltaResult<[Option<bool>; MAX_ACTIVE_ADDS]> {
+    let mut found = [None; MAX_ACTIVE_ADDS];
+    if inspection.active_files.len() > found.len() {
+        return Err(DeltaTableError::Generic(
+            "original Add census exceeds profile".into(),
+        ));
+    }
+    for action in serde_json::Deserializer::from_slice(held_v0_bytes).into_iter::<TopAction<'_>>() {
         if let Some(add) = action?.add {
-            // Original leaf admission guarantees a tags object or null. The
-            // original raw source is immutable and compared by the caller.
-            if found.replace(add.tags.is_some()).is_some() {
+            // Replay order can differ from the leaf's active-file order. Match
+            // the exact original decoded path, never the current log ordinal.
+            let index = inspection
+                .active_files
+                .iter()
+                .position(|file| original_path_matches(&add.path, &file.relative_path))
+                .ok_or_else(|| DeltaTableError::Generic("original Add path not held".into()))?;
+            if found[index].replace(add.tags.is_some()).is_some() {
                 return Err(DeltaTableError::Generic(
-                    "one original Add tags declaration required".into(),
+                    "original Add path repeated".into(),
                 ));
             }
         }
+    }
+    if found[..inspection.active_files.len()]
+        .iter()
+        .any(Option::is_none)
+    {
+        return Err(DeltaTableError::Generic(
+            "original Add tags declaration missing".into(),
+        ));
     }
     Ok(found)
 }
@@ -304,21 +359,12 @@ pub(super) fn original_inputs(
     i: &DeltaInspection,
     held_v0_bytes: &[u8],
 ) -> DeltaResult<OriginalInputs> {
-    let tags_present = match (i.active_files.len(), original_tags_present(held_v0_bytes)?) {
-        (0, None) => false, // genuine no-Add census; no synthetic Add is made
-        (1, Some(present)) => present,
-        (_, None) => {
-            return Err(DeltaTableError::Generic(
-                "original Add tags declaration missing".into(),
-            ));
-        }
-        _ => {
-            return Err(DeltaTableError::Generic(
-                "one original Add tags declaration required".into(),
-            ));
-        }
-    };
-    if !tags_present && i.active_files.iter().any(|a| !a.tags.is_empty()) {
+    let tags_present = original_tag_presence(i, held_v0_bytes)?;
+    if i.active_files
+        .iter()
+        .enumerate()
+        .any(|(index, add)| tags_present[index] == Some(false) && !add.tags.is_empty())
+    {
         return Err(DeltaTableError::Generic(
             "original Add tags declaration/value mismatch".into(),
         ));
@@ -375,7 +421,7 @@ pub(super) fn original_inputs(
     let metadata = visit_metadata_at(0, &mg)?
         .ok_or_else(|| delta_kernel::Error::generic("original Metadata missing"))?;
     let mut adds = Vec::with_capacity(i.active_files.len());
-    for a in &i.active_files {
+    for (index, a) in i.active_files.iter().enumerate() {
         let size =
             i64::try_from(a.size).map_err(|_| delta_kernel::Error::generic("original Add size"))?;
         let modification_time = a
@@ -394,7 +440,7 @@ pub(super) fn original_inputs(
             stats: a.stats_raw.clone(),
             // Missing/null is the original None; {} is original Some(empty).
             // These produce different canonical Scalars and must not collapse.
-            tags: if tags_present {
+            tags: if tags_present[index] == Some(true) {
                 Some(
                     a.tags
                         .iter()

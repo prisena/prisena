@@ -478,3 +478,25 @@ They are unexecuted source; the earlier native45/14+14 results retain their sour
 identities. [Caller details](../../docs/research/delta-row-source-composition-20261025.md)
 record limits. Source/cohort and both independent harness modes remain required.
 No current production row/Some authority follows.
+
+
+## Source-only multi-Add V0 handoff
+
+The selected native direct/metadata profile extends the previous genuine0..1
+recipe to0..16 Adds in the same original V0 log. The original public seven-term
+constructor, legacy metadata calculators and false Scalar<=8 global predicate
+are unchanged. The indexed borrow-only seed path view grants no authority.
+`DeltaFileSourceRequest.files` borrows the actual official replay-selected
+PartitionedFiles before those same values move into FSC. Native callers bind
+path/size/compact-ID to their original held Add, so filtering/reordering cannot
+turn the compact ordinal into a held-file index or new source grant.
+
+The [source ledger](../../docs/research/delta-multi-add-source-binding-20261026.md)
+distinguishes A canonical rows from one create_many builder/finish, independent
+path-String minimum growth, per-file raw partition maps and actual per-file
+morsel/planner requests. New owned JSON-path scratch and file terminal failures
+have distinct original-C/P payment. Five existing ADDED source files and one
+already PATCHED scan file change; full inventory and exact archive patch stay
+required. Upstream bodies/manifests/licenses, multipart213 and dependency locks
+are unchanged. New source is uncompiled/unqualified; no prior native/harness
+result is relabelled, and no production Some/Rows capability is enabled.

@@ -185,12 +185,77 @@ pub(super) fn native_components(
         target_pointer_width = "64"
     )) || std::mem::align_of::<datafusion::scalar::ScalarValue>() != 16
         || std::mem::align_of::<EquivalenceClass>() != 16
-        || input.active_adds > 1
+        || input.active_adds > 16
         || input.recipe_members != 1
     {
         return Err(super::NativeLayoutError::Platform);
     }
-    components_with_classes(input, core, native_equivalence_map(input.fields)?)
+    let mut parts = components_with_classes(input, core, native_equivalence_map(input.fields)?)?;
+    // to_partitioned_file first creates file_value, then clones it into the
+    // one-element partition_values Vec. The shared legacy scalar term prices
+    // that Vec plus its cloned key/value Boxes/String; the original temporary
+    // independently owns another key DataType Box, ScalarValue Box and ID.
+    // Compact IDs 0..15 use at most two bytes each. Do not borrow transform-map
+    // String or Vec storage for these two actual original Box requests.
+    parts.scan_dynamic = add(
+        parts.scan_dynamic,
+        mul(
+            input.active_adds,
+            sum([
+                size_of::<arrow::datatypes::DataType>(),
+                size_of::<datafusion::scalar::ScalarValue>(),
+                2,
+            ])?,
+        )?,
+    )?;
+    // scan::partitioned_files_to_file_groups_with_limit debug-only ownership
+    // check creates an independent HashMap<String,usize>, one Path Display
+    // String and its cloned key for every actual file. Release builds do not
+    // enter this block; neither URL payload nor another map pays this family.
+    if cfg!(debug_assertions) {
+        let paths = add(
+            mul(input.active_adds, input.root_url_bytes)?,
+            mul(3, input.path_bytes)?,
+        )?;
+        parts.scan_dynamic = add(
+            parts.scan_dynamic,
+            sum([
+                growing_hash::<(String, usize)>(input.active_adds)?,
+                mul(2, paths)?,
+            ])?,
+        )?;
+    }
+    // Legacy components retain their original byte contract. In the native
+    // multi-file route the adapters create a future/planner/morsel per file,
+    // not once for the entire DataSourceExec. They may run sequentially, but
+    // each request is independently prepaid before the official execution.
+    let additional = input.active_adds.saturating_sub(1);
+    parts.execution_controls = add(
+        parts.execution_controls,
+        mul(additional, per_file_controls()?)?,
+    )?;
+    // Ready planner/morsel queues can retain up to A entries, and each file's
+    // ReadyStream independently creates its one Box<Morsel> Vec.
+    if additional != 0 {
+        parts.execution_dynamic = sum([
+            parts.execution_dynamic,
+            vec_peak::<Box<dyn MorselPlanner>>(0, input.active_adds)?,
+            vec_peak::<Box<dyn Morsel>>(0, input.active_adds)?,
+            mul(additional, size_of::<Box<dyn Morsel>>())?,
+        ])?;
+    }
+    Ok(parts)
+}
+fn per_file_controls() -> R<usize> {
+    sum([
+        planner_future()?.size(),
+        size_of::<
+            futures::future::BoxFuture<'static, datafusion::error::Result<Box<dyn MorselPlanner>>>,
+        >(),
+        mul(2, planner()?.size())?,
+        size_of::<BoxStream<'static, datafusion::error::Result<RecordBatch>>>(),
+        size_of::<PartitionedFile>(),
+    ])
 }
 
 fn native_equivalence_map(count: usize) -> R<usize> {

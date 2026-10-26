@@ -2596,3 +2596,34 @@ below1MiB with the original Apache writer, reject each above1MiB with the SDK
 length-limit code before Complete parsing, and retain selected JSON's64KiB
 refusal. These new boundary cases remain uncompiled/unrun; they are not a new
 constructor allowance or a codec/profile widening.
+
+
+### P4 source checkpoint — one original V0 with multiple held Adds
+
+The checked native recipe now admits0..16 active Adds from the same original
+Version0 log, retaining the flat five scalar types, at most16 fields and one
+nullable String partition, NoDV,32KiB log and8KiB schema limits. This is bounded
+multi-file source preparation, not the remaining checkpoint/DV/mapping/evolution
+or production row adoption. The normal metadata-only declaration and profiles
+remain unchanged.
+
+The original log's shallow tags presence is matched by its decoded held path,
+not log/leaf order; missing/null remains None and an empty object remains
+Some(empty). The official replay-selected file list is lent to the existing
+FileSource constructor. A prepaid inline immutable map binds each actual
+compact ID to the held Add's path and size; rebuilt FSCs/openers validate that
+map, and the helper uses its original held index. A live per-batch dictionary
+buffer/owner still authenticates every transform input. No file ID or Stats
+string supplies source authority or cardinality. Current filters remain
+Unsupported/core NoPredicate: SQL WHERE runs as an engine residual and proves
+no replay-subset/compact-ID-renumbering coverage. EmptyExec admission remains
+restricted to the genuine zero-Add seed.
+
+[Source details](research/delta-multi-add-source-binding-20261026.md) separate
+per-Add C requests, one Arrow seed-builder batch, per-file native/DF prefix and
+first-error ownership from the fixed policy ceilings. Two new real ordinary
+Host families exercise three Parquet files with different Row Groups/data,
+default Query settings, repeated/engine-residual partition filtering/COUNT0 and one-file mutation/
+restoration/new-Open recovery. All new Rust tests and exact-source qualification
+remain unexecuted at this checkpoint; historical results keep their old source
+identities. The pull-request record owns actual checks and final review.

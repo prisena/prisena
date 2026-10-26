@@ -101,7 +101,6 @@ pub(super) struct Scope {
     planning: QueryPlanningOwner,
     actual: Weak<TaskContext>,
     session_id: String,
-    file_size: Option<u64>,
     working_bytes: usize,
     // Explicit fixture hook runs only after a genuine decoded helper batch.
     // Its external setup is caller-paid; no result token holds this callback.
@@ -680,12 +679,17 @@ impl FundedQueryInput {
             .inspection
             .active_files
             .len();
-        if original_files > 1
+        if original_files > super::original_input::MAX_ACTIVE_ADDS
             || self.fixture.snapshot.reconciled_seed_file_count() != Some(original_files)
-            || (original_files == 1 && self.fixture.snapshot.reconciled_seed_path().is_none())
+            || (0..original_files).any(|index| {
+                self.fixture
+                    .snapshot
+                    .reconciled_seed_path_at(index)
+                    .is_none()
+            })
         {
             return Err(QueryPreparationFailure::profile(
-                "original complete zero-or-one-file seed differs",
+                "original complete 0..16-file seed differs",
             ));
         }
         self.fixture
@@ -768,16 +772,6 @@ impl FundedQueryInput {
         );
         let original_payment = payment.clone();
         let prepare = || -> Result<CheckedQuery> {
-            let held = &self.fixture._payment.held;
-            // Geometry stays in the immutable paid Snapshot/held Add; native
-            // binding neither rebuilds a display-path URL nor owns a second
-            // resolved URL/decoded object-store key.
-            let file_size = held
-                .session
-                .inspection
-                .active_files
-                .first()
-                .map(|add| add.size);
             let engine = EvaluationOnly::new(&planning)
                 .map_err(|error| DataFusionError::External(Box::new(error)))?;
             let provider = self.fixture.provider.as_ref().clone();
@@ -795,7 +789,6 @@ impl FundedQueryInput {
                 session_id,
                 input: self,
                 planning,
-                file_size,
                 working_bytes,
                 #[cfg(feature = "test-support")]
                 after_checked_batch,
@@ -954,13 +947,19 @@ impl Scope {
             }
             return Ok(());
         }
-        let source = child
+        let config = child
             .downcast_ref::<DataSourceExec>()
             .and_then(|exec| exec.data_source().downcast_ref::<FileScanConfig>())
-            .and_then(|config| config.file_source.downcast_ref::<CheckedFileSource>())
             .ok_or_else(|| {
                 self.error("Delta transform requires its actual original checked file source")
             })?;
+        let source = config
+            .file_source
+            .downcast_ref::<CheckedFileSource>()
+            .ok_or_else(|| {
+                self.error("Delta transform requires its actual original checked file source")
+            })?;
+        source.bindings.validate(self, config)?;
         if !std::ptr::eq(source.scope.as_ref(), self)
             || input.properties().partitioning.partition_count() != 1
         {
@@ -1242,10 +1241,12 @@ impl DeltaReadContext for Scope {
             })
             .map_err(|cause| self.typed_error(cause))?;
         self.retain_planning_request(PlanningKind::FileSource, controls)?;
+        let bindings = FileBindings::new(&scope, request.files)?;
         Ok(DeltaFileSource::FileSource(CheckedFileSource::new(
             scope,
             request.table_schema.clone(),
             session.config().batch_size(),
+            bindings,
         )))
     }
 
@@ -1299,9 +1300,24 @@ impl DeltaReadContext for Scope {
             .snapshot
             .table_configuration()
             .table_root();
-        let seed = self.input.fixture.snapshot.reconciled_seed_path();
-        if !seed.is_some_and(|seed| encoded_member_matches(root, seed, url))
-            || self.file_size != Some(size)
+        let original = &self
+            .input
+            .fixture
+            ._payment
+            .held
+            .session
+            .inspection
+            .active_files;
+        let matches = original.iter().enumerate().any(|(index, add)| {
+            add.size == size
+                && self
+                    .input
+                    .fixture
+                    .snapshot
+                    .reconciled_seed_path_at(index)
+                    .is_some_and(|seed| encoded_member_matches(root, seed, url))
+        });
+        if !matches
             || url.query().is_some()
             || url.fragment().is_some()
             || !url.username().is_empty()
@@ -1319,7 +1335,7 @@ impl DeltaReadContext for Scope {
 }
 
 // The private caller already admitted canonical absolute root and one normal
-// leaf reference. Core seed.path is encode_path(typed Add.path), where the
+// leaf references. Core seed.path is encode_path(typed Add.path), where the
 // typed Add and leaf each decode the original log spelling once and were
 // checked equal during C. No URI is opened or reconstructed by these checks.
 fn encoded_member_matches(root: &Url, seed: &str, candidate: &Url) -> bool {
@@ -1341,12 +1357,17 @@ fn raw_member_matches(root: &std::path::Path, relative: &str, candidate: &Path) 
     }
 }
 
+#[path = "query_file_binding.rs"]
+mod query_file_binding;
+use query_file_binding::FileBindings;
+
 struct CheckedFileSource {
     self_weak: Weak<Self>,
     scope: Arc<Scope>,
     schema: TableSchema,
     batch_size: usize,
     metrics: ExecutionPlanMetricsSet,
+    bindings: FileBindings,
     refusal: Arc<RefusedSource>,
 }
 impl fmt::Debug for CheckedFileSource {
@@ -1355,7 +1376,12 @@ impl fmt::Debug for CheckedFileSource {
     }
 }
 impl CheckedFileSource {
-    fn new(scope: Arc<Scope>, schema: TableSchema, batch_size: usize) -> Arc<Self> {
+    fn new(
+        scope: Arc<Scope>,
+        schema: TableSchema,
+        batch_size: usize,
+        bindings: FileBindings,
+    ) -> Arc<Self> {
         let metrics = ExecutionPlanMetricsSet::new();
         let refusal = Arc::new_cyclic(|weak| RefusedSource {
             self_weak: weak.clone(),
@@ -1369,6 +1395,7 @@ impl CheckedFileSource {
             schema,
             batch_size,
             metrics,
+            bindings,
             refusal,
         })
     }
@@ -1377,10 +1404,11 @@ impl FileSource for CheckedFileSource {
     fn create_file_opener(
         &self,
         _: Arc<dyn ObjectStore>,
-        _: &FileScanConfig,
+        config: &FileScanConfig,
         _: usize,
     ) -> Result<Arc<dyn FileOpener>> {
         self.scope.checkpoint()?;
+        self.bindings.validate(&self.scope, config)?;
         let count = self
             .scope
             .opens
@@ -1402,23 +1430,7 @@ impl FileSource for CheckedFileSource {
                     .map_err(|cause| self.scope.typed_error(cause))?,
             )
             .map_err(|cause| self.scope.typed_error(cause))?;
-        // Each real opener may own one terminal native file error. This is a
-        // per-opener payment before helper/SDK/decode work, independent of the
-        // old single-source range bridge fee. It covers no raw copy/scratch.
-        let error_fee = self
-            .scope
-            .planning
-            .reserve(FileErrorPayment::bytes().map_err(|cause| self.scope.typed_error(cause))?)
-            .map_err(|cause| self.scope.typed_error(cause))?;
-        let errors = Arc::new(FileErrorPayment {
-            _original_c: self.scope.payment._original_c.clone(),
-            _lease: error_fee,
-        });
-        Ok(Arc::new(Opener {
-            source,
-            errors,
-            _fee: fee,
-        }))
+        Ok(Arc::new(Opener { source, _fee: fee }))
     }
     fn table_schema(&self) -> &TableSchema {
         &self.schema
@@ -1494,7 +1506,6 @@ impl FileSource for RefusedSource {
 }
 struct Opener {
     source: Arc<CheckedFileSource>,
-    errors: Arc<FileErrorPayment>,
     _fee: PlanningLease,
 }
 struct FileErrorPayment {
@@ -1560,49 +1571,19 @@ impl FileOpener for Opener {
     fn open(&self, file: PartitionedFile) -> Result<FileOpenFuture> {
         let scope = &self.source.scope;
         scope.checkpoint()?;
-        let original = scope
-            .input
-            .fixture
-            ._payment
-            .held
-            .session
-            .inspection
-            .active_files
-            .first()
-            .ok_or_else(|| scope.error("empty Delta table has no admitted data-file opener"))?;
-        if file.range.is_some()
-            || file.arrow_schema.is_some()
-            || !file.extensions.is_empty()
-            || !raw_member_matches(
-                scope
-                    .input
-                    .fixture
-                    ._payment
-                    .held
-                    .root_label()
-                    .ok_or_else(|| scope.error("original native table-root label is absent"))?,
-                &original.relative_path,
-                &file.object_meta.location,
-            )
-            || scope.file_size != Some(file.object_meta.size)
-            || file.partition_values.len() != 1
-        {
-            return Err(
-                scope.error("file opener differs from complete original held identity/extent")
-            );
-        }
-        let id = match &file.partition_values[0] {
-            ScalarValue::Dictionary(key, value)
-                if **key == deltalake_core::arrow::datatypes::DataType::UInt16 =>
-            {
-                match value.as_ref() {
-                    ScalarValue::Utf8(Some(id)) if id == "0" => id,
-                    _ => return Err(scope.error("unexpected compact file identity")),
-                }
-            }
-            _ => return Err(scope.error("unexpected compact file identity type")),
-        };
-        let _ = id;
+        let active_index = self.source.bindings.original(scope, &file)?;
+        // One opener can visit multiple files. Independently prepay every
+        // actual file's first terminal error before its SDK/helper prefix;
+        // simultaneous failed streams cannot borrow another file's payment.
+        let error_fee = scope
+            .planning
+            .reserve(FileErrorPayment::bytes().map_err(|cause| scope.typed_error(cause))?)
+            .map_err(|cause| scope.typed_error(cause))?;
+        let errors = Arc::new(FileErrorPayment {
+            _original_c: scope.payment._original_c.clone(),
+            _lease: error_fee,
+        });
+
         scope.retain_planning_request(
             PlanningKind::OpenFuture,
             std::mem::size_of::<std::future::Ready<<FileOpenFuture as Future>::Output>>(),
@@ -1610,7 +1591,8 @@ impl FileOpener for Opener {
         let factory = FileFactory {
             source: self.source.clone(),
             partition: file.partition_values,
-            errors: self.errors.clone(),
+            active_index,
+            errors,
         };
         let output = self.source.schema.table_schema().clone();
         // Fixed original-W policy ceiling. The actual SDK controls, helper
@@ -1636,6 +1618,7 @@ impl FileOpener for Opener {
 struct FileFactory {
     source: Arc<CheckedFileSource>,
     partition: Vec<ScalarValue>,
+    active_index: usize,
     errors: Arc<FileErrorPayment>,
 }
 impl FileFactory {
@@ -1673,7 +1656,7 @@ impl FileFactory {
         let prepared = scope
             .input
             .ranges()
-            .prepare_execution(0, working)
+            .prepare_execution(self.active_index, working)
             .map_err(|error| scope.input.ranges().execution_error(error))?;
         let mut selected = Vec::with_capacity(width.max(1));
         for field in self.source.schema.file_schema().fields() {

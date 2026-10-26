@@ -595,7 +595,7 @@ impl BatchToken {
         // dictionary value remains shared through ordinary clones/slices.
         if input.value_data().as_ptr() != source.value_data().as_ptr()
             || input.len() != 1
-            || input.value(0) != "0"
+            || input.value(0) != source.value(0)
             || id.keys().iter().any(|key| key != Some(0))
             || batch.num_rows() > original.original.batch.num_rows()
         {

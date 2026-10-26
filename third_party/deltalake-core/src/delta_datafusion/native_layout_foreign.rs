@@ -367,7 +367,12 @@ fn native_read_profile(input: &ReconciledInputLayout) -> R<()> {
 // a row transform or the DF partition-statistics scalar family.
 pub(super) fn scan_file_partition_map(input: &ReconciledInputLayout) -> R<usize> {
     sum([
-        h::<(String, String)>(input.partition_entries)?,
+        // ScanFile visits each original row separately: even one entry
+        // requests its own minimum HashMap body for every file.
+        mul(
+            input.active_adds,
+            h::<(String, String)>(input.partition_columns)?,
+        )?,
         input.partition_key_bytes,
         input.partition_value_bytes,
     ])
@@ -384,7 +389,7 @@ pub(super) fn native_components(input: &ReconciledInputLayout) -> R<ForeignCompo
     )) || align_of::<Expression>() != 16
         || align_of::<Scalar>() != 16
         || !(1..=16).contains(&input.fields)
-        || input.active_adds > 1
+        || input.active_adds > 16
         || input.recipe_members != 1
         || input.schema_json_bytes > 8192
     {
