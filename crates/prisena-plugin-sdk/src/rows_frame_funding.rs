@@ -235,6 +235,18 @@ fn schema_encode(schema: &Schema) -> Result<usize, FundingError> {
     let (wire, tables, temporaries) = schema_message(schema)?;
     add(flatbuffer(wire, tables)?, temporaries)
 }
+// Schema::flattened_fields collects the outer ref Vec separately from
+// Field::fields' exact vec![self] allocation for EACH admitted flat field.
+// The empty primitive _fields result does not allocate.
+fn flattened_field_singletons(columns: usize) -> Result<usize, FundingError> {
+    mul(columns, Layout::new::<&Field>().size())
+}
+// Each GenericByteBuilder::finish starts a new ArrayDataBuilder and its two
+// add_buffer calls push into a fresh Vec<Buffer>. Rebuilt arrays cannot share
+// this backing with another offer or with the IPC to_data Buffer Vec.
+fn rebuilt_byte_array_buffers(arrays: usize) -> Result<usize, FundingError> {
+    mul(arrays, vector(2, Layout::new::<Buffer>())?)
+}
 fn batch_encode(schema: &Schema, rows: usize) -> Result<usize, FundingError> {
     let n = schema.fields().len();
     // Raw(Buffer)|Compressed(Vec<u8>): maximum PUBLIC payload + full word
@@ -244,7 +256,8 @@ fn batch_encode(schema: &Schema, rows: usize) -> Result<usize, FundingError> {
     let wire = add(256, mul(n, 128)?)?;
     let mut quote = sum([
         flatbuffer(wire, 2)?,
-        vector(n, Layout::new::<&Field>())?, // flattened_fields()
+        vector(n, Layout::new::<&Field>())?, // flattened_fields outer collect
+        flattened_field_singletons(n)?,      // Field::fields exact vec![self]
         vector(n, Layout::new::<EncodedData>())?, // empty dictionary output
         vector(mul(n, 3)?, encoded)?,
         vector(n, Layout::new::<FieldNode>())?,
@@ -307,10 +320,15 @@ fn retained(schema: &Schema, rows: usize) -> Result<usize, FundingError> {
                 sum([
                     vector(rows, Layout::new::<usize>())?, // truncation marks
                     mul(4, add(mul(rows, prefix_bytes)?, mul(rows, 1024)?)?)?,
+                    // c<=rows rebuilt arrays, sum(m_i)<=rows: initial
+                    // offsets 4*sum(m_i+1) plus reset pushes 16*c are
+                    // <=4*rows+20*c<=24*rows. This existing offset family
+                    // is >=64*rows and covers both, without another fee.
                     mul(rows, round(mul(add(rows, 1)?, 4)?, 64)?)?,
                     mul(rows, round(rows.div_ceil(8), 64)?)?,
                     mul(rows, mul(buffer_control()?, 3)?)?,
                     mul(rows, arc(array)?)?,
+                    rebuilt_byte_array_buffers(rows)?,
                 ])?,
             )?;
         }

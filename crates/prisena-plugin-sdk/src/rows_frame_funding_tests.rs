@@ -357,3 +357,151 @@ fn admission_rejects_wider_rows_nested_types_and_nonempty_model_families_without
         Err(FundingError::ControlStorage)
     );
 }
+
+#[test]
+fn flattened_fields_nine_prices_each_exact_singleton_separately_from_the_outer_collect() {
+    let schema = Schema::new(
+        (0..9)
+            .map(|i| Field::new(format!("f{i}"), DataType::Int64, false))
+            .collect::<Vec<_>>(),
+    );
+    let (flattened, stats) = crate::funding_test_alloc::measure(|| schema.flattened_fields());
+    assert_eq!(flattened.len(), 9);
+    // Locked 64-bit std: outer capacities 4/8/16, nine exact vec![self]s.
+    let pointer = Layout::new::<&Field>().size();
+    assert_eq!(pointer, 8);
+    assert_eq!(stats.requested, (4 + 8 + 16 + 9) * pointer);
+    assert_eq!(stats.calls, 3 + 9);
+    let outer = vector(9, Layout::new::<&Field>()).unwrap();
+    let singletons = flattened_field_singletons(9).unwrap();
+    assert_eq!(outer, 288);
+    assert_eq!(singletons, 72);
+    assert!(stats.requested > outer);
+    assert!(stats.requested <= outer + singletons);
+    for columns in [0, 1, 9, MAX_FLAT_ROWS_COLUMNS] {
+        assert_eq!(
+            flattened_field_singletons(columns).unwrap(),
+            columns * pointer
+        );
+    }
+    assert_eq!(
+        flattened_field_singletons(usize::MAX),
+        Err(FundingError::Arithmetic)
+    );
+}
+
+#[test]
+fn each_byte_finish_has_its_own_two_push_buffer_vector_family() {
+    use datafusion::arrow::array::ArrayDataBuilder;
+
+    let offsets = Buffer::from_slice_ref([0_i32, 1]);
+    let values = Buffer::from_slice_ref([b'x']);
+    for data_type in [DataType::Utf8, DataType::Binary] {
+        for arrays in [0, 1, 9, MAX_FLAT_ROWS] {
+            // These are the actual two add_buffer calls made by every
+            // GenericByteBuilder::finish, isolated from its other families.
+            let ((), stats) = crate::funding_test_alloc::measure(|| {
+                for _ in 0..arrays {
+                    std::hint::black_box(
+                        ArrayDataBuilder::new(data_type.clone())
+                            .len(1)
+                            .add_buffer(offsets.clone())
+                            .add_buffer(values.clone()),
+                    );
+                }
+            });
+            let exact = arrays * 4 * Layout::new::<Buffer>().size();
+            assert_eq!(stats.calls, arrays);
+            assert_eq!(stats.requested, exact);
+            assert_eq!(
+                rebuilt_byte_array_buffers(arrays).unwrap(),
+                arrays * vector(2, Layout::new::<Buffer>()).unwrap()
+            );
+            assert!(stats.requested <= rebuilt_byte_array_buffers(arrays).unwrap());
+        }
+    }
+    assert_eq!(
+        rebuilt_byte_array_buffers(usize::MAX),
+        Err(FundingError::Arithmetic)
+    );
+}
+
+#[test]
+fn repeated_one_row_utf8_and_binary_truncation_executes_each_paid_finish_family() {
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("text", DataType::Utf8, false),
+        Field::new("bytes", DataType::Binary, false),
+    ]));
+    let text = "🦀".repeat(ROWS_CELL_CHARACTERS + 1);
+    let bytes = vec![0xff; ROWS_CELL_CHARACTERS + 1];
+    let batches = (0..9)
+        .map(|_| {
+            RecordBatch::try_new(
+                schema.clone(),
+                vec![
+                    Arc::new(StringArray::from(vec![text.as_str()])),
+                    Arc::new(BinaryArray::from(vec![bytes.as_slice()])),
+                ],
+            )
+            .unwrap()
+        })
+        .collect::<Vec<_>>();
+    let quote = flat_rows_frame_quote(&schema, &window(9)).unwrap();
+    let (pool, ctx) = context();
+    let task = ctx.task_ctx();
+    let p = QueryPlanningOwner::admit(&task, 16 * 1024).unwrap();
+    let mut scope = QueryEncodingScope::bind(&p, &task, quote.working_bytes()).unwrap();
+    let work = scope.enter(&p, &task).unwrap();
+    let mut writer = Fixed::new(512 * 1024);
+    let (encoded, stats) = crate::funding_test_alloc::measure(|| {
+        encode_rows_frame_with_source_funding(
+            &work,
+            schema,
+            batches.into_iter().map(Ok),
+            window(9),
+            512 * 1024,
+            &mut writer,
+        )
+    });
+    encoded.unwrap();
+    // Supplemental whole-run observation. The two independent request-family
+    // tests above establish their own invoices without borrowing this total.
+    assert!(stats.requested <= quote.scratch_bytes());
+    assert_eq!(work.logical_live(), working_control_bytes(0).unwrap());
+    let (header, _, decoded) = crate::tabular_frame::decode_frame(&writer.bytes);
+    assert_eq!(header["retainedRows"], 9);
+    assert_eq!(header["truncatedCells"], 18);
+    assert_eq!(decoded.iter().map(RecordBatch::num_rows).sum::<usize>(), 9);
+    for batch in &decoded {
+        let text = batch
+            .column(0)
+            .as_any()
+            .downcast_ref::<StringArray>()
+            .unwrap();
+        let binary = batch
+            .column(1)
+            .as_any()
+            .downcast_ref::<BinaryArray>()
+            .unwrap();
+        for row in 0..batch.num_rows() {
+            assert_eq!(text.value(row).chars().count(), ROWS_CELL_CHARACTERS);
+            assert_eq!(text.value(row).len(), 4 * ROWS_CELL_CHARACTERS);
+            assert_eq!(binary.value(row), &bytes[..ROWS_CELL_CHARACTERS]);
+        }
+    }
+    drop(work);
+    drop(scope);
+    drop(p);
+    drop(task);
+    drop(ctx);
+    assert_eq!(pool.reserved(), 0);
+    // For c rebuilt arrays and sum(m_i)<=r: initial exact offset requests plus
+    // each empty builder's reset push are <=4r+20c<=24r<=64r, in the SAME family.
+    for rows in 1..=MAX_FLAT_ROWS {
+        let old_offset_family = rows * round((rows + 1) * 4, 64).unwrap();
+        for arrays in 1..=rows {
+            assert!(4 * rows + 20 * arrays <= 24 * rows);
+            assert!(24 * rows <= old_offset_family);
+        }
+    }
+}
