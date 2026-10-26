@@ -66,6 +66,9 @@ mod avro_documents;
 #[cfg(feature = "plugin-delta")]
 #[path = "host_query_tests/delta_host_tests.rs"]
 mod delta_documents;
+#[cfg(all(feature = "plugin-delta", feature = "query"))]
+#[path = "host_query_tests/delta_dv_fixtures.rs"]
+mod delta_dv_fixtures;
 
 #[cfg(feature = "plugin-iceberg")]
 #[path = "host_query_tests/iceberg_host_tests.rs"]

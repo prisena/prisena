@@ -188,13 +188,13 @@ impl<'a> NativeInput<'a> {
         mut after_bind: impl FnMut(usize) -> Result<(), AdapterFailure>,
     ) -> Result<super::row_source::RowSources, AdapterFailure> {
         use super::row_source::{
-            BoundAdd, PreparedSources, RecipeBinding, RecipeMember, RowSources,
+            BoundAdd, BoundDv, PreparedSources, RecipeBinding, RecipeMember, RowSources,
         };
-        use prisena_delta::{DeltaSourceCandidate, classify_no_dv_source_candidate};
+        use prisena_delta::{DeltaSourceCandidate, classify_local_dv_source_candidate};
         if !policy.requested() {
             return Ok(RowSources::NotRequested);
         }
-        let eligibility = classify_no_dv_source_candidate(inspection, || {
+        let eligibility = classify_local_dv_source_candidate(inspection, || {
             self.checkpoint().map_err(|error| error.0)
         })?;
         if let DeltaSourceCandidate::Unsupported(reason) = eligibility {
@@ -205,8 +205,21 @@ impl<'a> NativeInput<'a> {
             .len()
             .checked_add(usize::from(self.hint_id.is_some()))
             .ok_or_else(|| allocation().0)?;
+        let external_dvs = inspection
+            .active_files
+            .iter()
+            .filter(|add| {
+                add.deletion_vector.as_ref().is_some_and(|dv| {
+                    matches!(
+                        dv.identity.storage,
+                        prisena_delta::DeltaDvStorage::UuidRelative
+                    )
+                })
+            })
+            .count();
         let total = metadata_count
             .checked_add(inspection.active_files.len())
+            .and_then(|n| n.checked_add(external_dvs))
             .ok_or_else(|| allocation().0)?;
         if total > self.max_members {
             return Err(AdapterFailure::new("tableInputMemberLimit", "table-input"));
@@ -235,8 +248,16 @@ impl<'a> NativeInput<'a> {
                 "checkpoint-hint-binding",
             ));
         }
-        let mut prepared =
-            PreparedSources::new(inspection.active_files.len(), metadata_count, self.runtime)?;
+        let mut prepared = if external_dvs == 0 {
+            PreparedSources::new(inspection.active_files.len(), metadata_count, self.runtime)?
+        } else {
+            PreparedSources::with_deletion_vectors(
+                inspection.active_files.len(),
+                metadata_count,
+                external_dvs,
+                self.runtime,
+            )?
+        };
         for (index, log) in inspection.captured_logs.iter().enumerate() {
             let id = self.selected_id(&log.relative_path, SelectedRole::Json, &log.bytes)?;
             prepared.push_metadata(RecipeMember {
@@ -314,6 +335,41 @@ impl<'a> NativeInput<'a> {
             context.admit_read_completion()?;
             prepared.push_add(BoundAdd { active_index, id })?;
             after_bind(prepared.sources.adds.len())?;
+        }
+        for (active_index, add) in inspection.active_files.iter().enumerate() {
+            let Some(vector) = &add.deletion_vector else {
+                continue;
+            };
+            let Some(path) =
+                super::checked_rows::original_dv_relative_path(vector, self.root, self.runtime)?
+            else {
+                continue;
+            };
+            self.checkpoint().map_err(|error| error.0)?;
+            let context = self.context;
+            let id = self
+                .capture
+                .observe_member(path.as_path(), &mut || context.authorize_read_attempt())?;
+            let witness = self.capture.member_witness(id)?;
+            if witness.length > 64 * 1024 {
+                return Err(AdapterFailure::new("deltaBudgetExceeded", "whole-DV-file"));
+            }
+            // Different logical data files may share one DV object. They may
+            // not alias metadata or a data object under another role/spelling.
+            for existing in prepared
+                .sources
+                .metadata
+                .iter()
+                .map(|entry| entry.id)
+                .chain(prepared.sources.adds.iter().map(|entry| entry.id))
+            {
+                let other = self.capture.member_witness(existing)?;
+                if other.device == witness.device && other.inode == witness.inode {
+                    return Err(AdapterFailure::new("sourceOutsideScope", "DV-source-role"));
+                }
+            }
+            prepared.push_dv(BoundDv { active_index, id })?;
+            context.admit_read_completion()?;
         }
         self.checkpoint().map_err(|error| error.0)?;
         prepared.finish()

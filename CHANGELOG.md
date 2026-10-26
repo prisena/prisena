@@ -5,6 +5,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Prepare bounded original Delta DV execution through the official decoder and
+  same held source/Task/P/C/W, with structural preflight, real physical ordinals
+  and last-buffer payment. Add source-only inline/external, refusal, recovery,
+  cancellation and account/alias tests; all new Rust is uncompiled/unrun and
+  normal Rows remains off.
+
 - Prepare original Delta checkpoint base+tail seeds for the held checked reader,
   preserving Add tags absence/null/empty, actual pre-tail metadata inputs and
   Required multipart/sidecar ownership. Add bounded recipe C/P and real Host

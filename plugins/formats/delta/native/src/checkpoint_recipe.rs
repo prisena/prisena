@@ -101,7 +101,8 @@ fn base_name(i: &DeltaInspection, index: usize, member: &DeltaCheckpointMember) 
     }
 }
 /// Exactly the original complete base and contiguous captured tail. Bounds are
-/// unchanged leaf ceilings; this finite NoDV family does not cover evolution.
+/// unchanged leaf ceilings; this recipe check does not cover metadata evolution.
+/// Schema/DV eligibility remains a separate original-input check.
 pub(super) fn profile(i: &DeltaInspection) -> Result<Shape, &'static str> {
     let mut json_bytes = 0usize;
     let mut actions = 0usize;

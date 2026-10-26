@@ -7,9 +7,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::Waker;
 
 #[derive(Clone, Copy, Default, Debug, Eq, PartialEq)]
-struct Requests {
-    count: usize,
-    bytes: usize,
+pub(in crate::checked_rows) struct Requests {
+    pub(in crate::checked_rows) count: usize,
+    pub(in crate::checked_rows) bytes: usize,
 }
 thread_local! {
     static REQUESTS: Cell<Option<Requests>> = const { Cell::new(None) };
@@ -54,7 +54,7 @@ unsafe impl GlobalAlloc for RequestedAllocator {
 }
 #[global_allocator]
 static ALLOCATOR: RequestedAllocator = RequestedAllocator;
-fn observed<T>(action: impl FnOnce() -> T) -> (T, Requests) {
+pub(in crate::checked_rows) fn observed<T>(action: impl FnOnce() -> T) -> (T, Requests) {
     struct Disarm;
     impl Drop for Disarm {
         fn drop(&mut self) {

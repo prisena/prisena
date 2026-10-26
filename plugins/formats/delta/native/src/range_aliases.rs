@@ -2,6 +2,8 @@
 //! lease and its same-W forwarding payment. This is a flat checked-reader
 //! handoff, not a general Arrow object-graph or schema-alias funding policy.
 use super::{HeldRangeBatch, HeldRangeScope, RangeError};
+#[path = "dv_filter_quote.rs"]
+mod dv_filter_quote;
 #[path = "range_missing_columns.rs"]
 mod missing_columns;
 use bytes::Bytes;
@@ -24,6 +26,7 @@ use std::{
 struct BatchOwner {
     original: HeldRangeBatch,
     additional: Vec<ArrayRef>,
+    dv_mask: Option<Arc<super::super::dv_source::PaidMask>>,
     _source_payment: Option<Arc<super::super::query_execution::PlanningPayment>>,
     // Payload and its original physical lease drop before forwarding credit.
     _forwarding: WorkingLease,
@@ -154,6 +157,7 @@ impl HeldRangeBatch {
         let owner = Arc::new(BatchOwner {
             original: self,
             additional: Vec::new(),
+            dv_mask: None,
             _source_payment: None,
             _forwarding: credit,
         });
@@ -244,9 +248,58 @@ impl HeldRangeScope {
         file_id: &str,
         payment: Arc<super::super::query_execution::PlanningPayment>,
     ) -> Result<ForwardedFileBatch, RangeError> {
+        self.forward_file_batch_inner(original, schema, file_id, payment, None, false)
+    }
+    pub(in crate::checked_rows) fn forward_dv_file_batch(
+        &self,
+        original: HeldRangeBatch,
+        schema: SchemaRef,
+        file_id: &str,
+        payment: Arc<super::super::query_execution::PlanningPayment>,
+        mask: Option<Arc<super::super::dv_source::PaidMask>>,
+    ) -> Result<ForwardedFileBatch, RangeError> {
+        self.forward_file_batch_inner(original, schema, file_id, payment, mask, true)
+    }
+    fn forward_file_batch_inner(
+        &self,
+        original: HeldRangeBatch,
+        schema: SchemaRef,
+        file_id: &str,
+        payment: Arc<super::super::query_execution::PlanningPayment>,
+        mask: Option<Arc<super::super::dv_source::PaidMask>>,
+        physical_position: bool,
+    ) -> Result<ForwardedFileBatch, RangeError> {
+        let ordinal = usize::from(physical_position);
+        let id_index = schema
+            .fields()
+            .len()
+            .checked_sub(1 + ordinal)
+            .ok_or(RangeError::Invalid("whole-file schema width"))?;
+        if physical_position {
+            let field = schema
+                .fields()
+                .last()
+                .ok_or(RangeError::Invalid("DV ordinal field"))?;
+            if field.name() != "__delta_rs_physical_position"
+                || field.data_type() != &DataType::Int64
+            {
+                return Err(RangeError::Invalid("official DV ordinal profile"));
+            }
+            if original
+                .batch
+                .schema()
+                .fields()
+                .iter()
+                .any(|field| field.name() == "__delta_rs_physical_position")
+            {
+                return Err(RangeError::Invalid(
+                    "physical field collides with DV ordinal",
+                ));
+            }
+        }
         if !Arc::ptr_eq(&self.payment.0, &original.origin.0)
             || schema.fields().is_empty()
-            || schema.fields().len() > 17
+            || schema.fields().len() > 17 + ordinal
             || file_id.is_empty()
             || file_id.len() > 20
         {
@@ -256,7 +309,7 @@ impl HeldRangeScope {
         }
         let expected = schema
             .fields()
-            .last()
+            .get(id_index)
             .ok_or(RangeError::Invalid("file identity field"))?;
         if !matches!(expected.data_type(), DataType::Dictionary(key, value)
             if **key == DataType::UInt16 && **value == DataType::Utf8)
@@ -264,7 +317,7 @@ impl HeldRangeScope {
             return Err(RangeError::Invalid("official compact file identity type"));
         }
         let mut missing = 0usize;
-        for field in &schema.fields()[..schema.fields().len() - 1] {
+        for field in &schema.fields()[..id_index] {
             let index = original
                 .batch
                 .schema_ref()
@@ -338,11 +391,11 @@ impl HeldRangeScope {
         )?;
         amount = sum(
             amount,
-            Layout::array::<ArrayRef>(sum(missing, 1)?)
+            Layout::array::<ArrayRef>(sum(missing, 1 + ordinal)?)
                 .map_err(|_| RangeError::Invalid("whole-file added Vec Layout"))?
                 .size(),
         )?;
-        for field in &schema.fields()[..schema.fields().len() - 1] {
+        for field in &schema.fields()[..id_index] {
             let actual = original
                 .batch
                 .schema_ref()
@@ -369,6 +422,39 @@ impl HeldRangeScope {
                 )?,
             )?;
         }
+        if physical_position {
+            // Vec<i64> becomes the raw Buffer without copying/rounding. Its
+            // raw Arc/Buffer and separately forwarded ArrayData/Buffer owners
+            // are independent; use their actual existing typed Layout getters.
+            let (view_body, view_buffers) = typed_array_bytes(&DataType::Int64, false)?;
+            amount = sum(
+                amount,
+                sum(
+                    rows.checked_mul(8)
+                        .ok_or(RangeError::Invalid("DV ordinal values"))?,
+                    sum(
+                        native_layout::arc_bytes::<Int64Array>()
+                            .map_err(|_| RangeError::Invalid("DV ordinal array Layout"))?,
+                        native_layout::arrow_buffer_owner_bytes()
+                            .map_err(|_| RangeError::Invalid("DV ordinal buffer Layout"))?,
+                    )?,
+                )?,
+            )?;
+            amount = sum(
+                amount,
+                sum(
+                    view_body,
+                    view_buffers
+                        .checked_mul(buffer_bytes()?)
+                        .ok_or(RangeError::Invalid("DV ordinal wrappers"))?,
+                )?,
+            )?;
+            original
+                .first_physical_row
+                .checked_add(rows as u64)
+                .filter(|end| *end <= i64::MAX as u64)
+                .ok_or(RangeError::Invalid("DV ordinal signed range"))?;
+        }
         let amount = sum(sum(amount, raw)?, wrapped)?;
         // A registry Weak can keep this Arc allocation after its W payload
         // has dropped. Pay that exact owner-header allocation from original P
@@ -378,8 +464,8 @@ impl HeldRangeScope {
                 .map_err(|_| RangeError::Invalid("batch token header Layout"))?,
         )?;
         let forwarding = original.working.reserve(amount)?;
-        let mut additional = Vec::with_capacity(missing + 1);
-        for field in &schema.fields()[..schema.fields().len() - 1] {
+        let mut additional = Vec::with_capacity(missing + 1 + ordinal);
+        for field in &schema.fields()[..id_index] {
             if !original
                 .batch
                 .schema_ref()
@@ -389,6 +475,12 @@ impl HeldRangeScope {
             {
                 additional.push(missing_columns::build(field.data_type(), rows));
             }
+        }
+        if physical_position {
+            let values: Vec<i64> = (0..rows)
+                .map(|row| (original.first_physical_row + row as u64) as i64)
+                .collect();
+            additional.push(Arc::new(Int64Array::from(values)));
         }
         let keys = UInt16Array::from(vec![0u16; rows]);
         let mut strings = StringBuilder::with_capacity(1, file_id.len());
@@ -402,6 +494,7 @@ impl HeldRangeScope {
         let owner = Arc::new(BatchOwner {
             original,
             additional,
+            dv_mask: mask,
             _source_payment: Some(payment),
             _forwarding: forwarding,
         });
@@ -410,7 +503,7 @@ impl HeldRangeScope {
         };
         let mut columns = Vec::with_capacity(schema.fields().len());
         let mut missing_index = 0usize;
-        for field in &schema.fields()[..schema.fields().len() - 1] {
+        for field in &schema.fields()[..id_index] {
             let index = owner
                 .original
                 .batch
@@ -444,6 +537,9 @@ impl HeldRangeScope {
             DictionaryArray::try_new(keys, values)
                 .expect("same zero keys retain original compact file id"),
         ) as ArrayRef);
+        if physical_position {
+            columns.push(forward_array(&owner.additional[missing], &cover));
+        }
         let token = BatchToken {
             original: Arc::downgrade(&owner),
             _header: header,
@@ -687,7 +783,7 @@ fn schema_view_upper(schema: &SchemaRef) -> Result<usize, RangeError> {
 }
 pub(in crate::checked_rows) fn projection_payment(
     origin: ProjectionOrigin,
-    rows: usize,
+    input: &RecordBatch,
     output: &SchemaRef,
     parts: [usize; 2],
     scope: Weak<super::super::query_execution::Scope>,
@@ -695,8 +791,14 @@ pub(in crate::checked_rows) fn projection_payment(
     // This sealed input has one compact file ID/run. Ordinary multi-file
     // coalescing is not inferred from a matching byte ceiling or an observed
     // allocation: match_input must retain its real original source token.
+    let rows = input.num_rows();
+    let filter = if origin.0.dv_mask.is_some() {
+        dv_filter_quote::requested_bytes(input)?
+    } else {
+        0
+    };
     let core = sum(
-        parts[0],
+        sum(parts[0], filter)?,
         rows.checked_mul(parts[1])
             .ok_or(RangeError::Invalid("row transformation extent"))?,
     )?;
@@ -722,6 +824,30 @@ pub(in crate::checked_rows) fn projection_payment(
     }))
 }
 impl deltalake_core::delta_datafusion::DeltaBatchProjectionPayment for ProjectionReceipt {
+    fn checked_deletion_vector(
+        &self,
+        file_id: &str,
+    ) -> deltalake_core::datafusion::error::Result<
+        Option<deltalake_core::delta_datafusion::DeltaDvMaskView<'_>>,
+    > {
+        let owner = &self.payment._input.0;
+        let id = owner
+            .additional
+            .last()
+            .and_then(|array| array.as_any().downcast_ref::<DictionaryArray<UInt16Type>>())
+            .and_then(|array| array.values().as_any().downcast_ref::<StringArray>());
+        if id.is_none_or(|id| id.len() != 1 || id.value(0) != file_id) {
+            return Err(
+                deltalake_core::datafusion::error::DataFusionError::External(Box::new(
+                    ProjectionFailure {
+                        cause: ProjectionCause::Shape,
+                        _payment: self.payment.clone(),
+                    },
+                )),
+            );
+        }
+        Ok(owner.dv_mask.as_ref().map(|mask| mask.view()))
+    }
     fn complete(
         self: Box<Self>,
         result: deltalake_core::datafusion::error::Result<Vec<RecordBatch>>,

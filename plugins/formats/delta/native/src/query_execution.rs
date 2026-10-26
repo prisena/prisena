@@ -164,6 +164,7 @@ impl fmt::Debug for Scope {
 }
 #[derive(Debug)]
 enum NativeFailureCause {
+    Dv(super::dv_source::Error),
     Funding(prisena_plugin_sdk::query_funding::FundingError),
     Layout(native_layout::NativeLayoutError),
     Constructor(super::ConstructorError),
@@ -175,6 +176,7 @@ impl fmt::Display for NativeFailureCause {
             Self::Funding(cause) => cause.fmt(f),
             Self::Layout(cause) => cause.fmt(f),
             Self::Constructor(cause) => cause.fmt(f),
+            Self::Dv(cause) => cause.fmt(f),
             Self::Range(cause) => cause.fmt(f),
         }
     }
@@ -185,6 +187,7 @@ impl std::error::Error for NativeFailureCause {
             Self::Funding(cause) => cause,
             Self::Layout(cause) => cause,
             Self::Constructor(cause) => cause,
+            Self::Dv(cause) => cause,
             Self::Range(cause) => cause,
         })
     }
@@ -202,6 +205,11 @@ impl From<native_layout::NativeLayoutError> for NativeFailureCause {
 impl From<super::ConstructorError> for NativeFailureCause {
     fn from(cause: super::ConstructorError) -> Self {
         Self::Constructor(cause)
+    }
+}
+impl From<super::dv_source::Error> for NativeFailureCause {
+    fn from(cause: super::dv_source::Error) -> Self {
+        Self::Dv(cause)
     }
 }
 impl From<super::range_reader::RangeError> for NativeFailureCause {
@@ -967,6 +975,23 @@ impl Scope {
         }
         Ok(())
     }
+    fn original_dv_input(&self) -> bool {
+        self.input
+            .fixture
+            ._payment
+            .held
+            .session
+            .inspection
+            .active_files
+            .iter()
+            .any(|add| add.deletion_vector.is_some())
+    }
+    fn dv_error(&self, cause: super::dv_source::Error) -> DataFusionError {
+        match cause {
+            super::dv_source::Error::Interrupted(cause) => cause,
+            other => self.typed_error(other.into()),
+        }
+    }
     fn prepay_metadata_scan(&self) -> Result<()> {
         self.checkpoint()?;
         let parts = self.input.layout;
@@ -992,6 +1017,37 @@ impl Scope {
             bytes = bytes
                 .checked_add(term)
                 .ok_or_else(|| self.error("metadata planning sum overflow"))?;
+        }
+        if self.original_dv_input() {
+            let inspection = &self.input.fixture._payment.held.session.inspection;
+            let shape = native_layout::ExecutionDvInputLayout {
+                vectors: inspection
+                    .active_files
+                    .iter()
+                    .filter(|add| add.deletion_vector.is_some())
+                    .count(),
+                path_bytes: inspection
+                    .active_files
+                    .iter()
+                    .filter_map(|add| add.deletion_vector.as_ref())
+                    .try_fold(0usize, |n, dv| {
+                        n.checked_add(dv.identity.path_or_inline.len())
+                    })
+                    .ok_or_else(|| self.error("DV planning path arithmetic"))?,
+            };
+            let extra = parts
+                .execution_dv_planning_components(shape)
+                .map_err(|cause| self.typed_error(cause))?;
+            for term in [
+                extra.descriptor_strings,
+                extra.deferred_sets,
+                extra.physical_dv_state,
+                extra.virtual_schema,
+            ] {
+                bytes = bytes
+                    .checked_add(term)
+                    .ok_or_else(|| self.error("DV planning sum overflow"))?;
+            }
         }
         self.retain_planning_request(PlanningKind::Scan, bytes)
     }
@@ -1217,11 +1273,18 @@ impl DeltaReadContext for Scope {
         request: DeltaFileSourceRequest<'_>,
     ) -> Result<DeltaFileSource> {
         self.session(session)?;
+        let virtuals = request.table_schema.virtual_columns();
+        let physical_dv = self.original_dv_input()
+            && virtuals.len() == 1
+            && virtuals[0].name() == "__delta_rs_physical_position"
+            && virtuals[0]
+                .try_extension_type::<deltalake_core::parquet::arrow::RowNumber>()
+                .is_ok();
         if request.store_url.as_str() != "file:///"
-            || !request.table_schema.virtual_columns().is_empty()
+            || !virtuals.is_empty() && !physical_dv
             || request.table_schema.table_partition_cols().len() != 1
         {
-            return Err(self.error("whole-file local NoDV schema/store profile"));
+            return Err(self.error("whole-file local checked schema/store profile"));
         }
         let scope = self
             .self_weak
@@ -1272,12 +1335,12 @@ impl DeltaReadContext for Scope {
         let parts = self
             .input
             .layout
-            .flat_row_transform_components()
+            .flat_dv_or_no_dv_transform_components(self.original_dv_input())
             .map_err(super::constructor_candidate_refusal)
             .map_err(|cause| self.typed_error(cause))?;
         super::range_reader::projection_payment(
             origin,
-            input.num_rows(),
+            input,
             output,
             parts,
             self.self_weak.clone(),
@@ -1330,8 +1393,53 @@ impl DeltaReadContext for Scope {
         }
         Ok(())
     }
-    fn admit_deletion_vector(&self, _: &Url, _: &DeletionVectorDescriptor) -> Result<()> {
-        Err(self.error("this checked source NoDV profile refuses deletion vectors"))
+    fn deletion_vector_read_mode(
+        &self,
+    ) -> deltalake_core::delta_datafusion::DeltaDeletionVectorReadMode {
+        if self.original_dv_input() {
+            deltalake_core::delta_datafusion::DeltaDeletionVectorReadMode::OriginalExecution
+        } else {
+            deltalake_core::delta_datafusion::DeltaDeletionVectorReadMode::KernelPlanning
+        }
+    }
+    fn original_execution_dv_error(&self, reason: &'static str) -> DataFusionError {
+        self.error(reason)
+    }
+    fn admit_deletion_vector(
+        &self,
+        url: &Url,
+        descriptor: &DeletionVectorDescriptor,
+    ) -> Result<()> {
+        self.checkpoint()?;
+        let held = &self.input.fixture._payment.held;
+        super::dv_source::profile(&held.session.inspection).map_err(|reason| self.error(reason))?;
+        let root = self
+            .input
+            .fixture
+            .snapshot
+            .table_configuration()
+            .table_root();
+        let valid =
+            held.session
+                .inspection
+                .active_files
+                .iter()
+                .enumerate()
+                .any(|(index, add)| {
+                    add.deletion_vector.as_ref().is_some_and(|original| {
+                        super::dv_source::core_matches(original, descriptor)
+                    }) && self
+                        .input
+                        .fixture
+                        .snapshot
+                        .reconciled_seed_path_at(index)
+                        .is_some_and(|seed| encoded_member_matches(root, seed, url))
+                });
+        if !valid {
+            return Err(self.error("DV descriptor differs from the original held Add"));
+        }
+        // No external Data or mask/decoder is requested in this planning hook.
+        Ok(())
     }
 }
 
@@ -1657,8 +1765,48 @@ impl FileFactory {
         let prepared = scope
             .input
             .ranges()
-            .prepare_execution(self.active_index, working)
+            .prepare_execution(self.active_index, working.clone())
             .map_err(|error| scope.input.ranges().execution_error(error))?;
+        // A physical column with either reserved synthetic name cannot be
+        // allowed to hide outside the selected projection. Inspect the already
+        // checked full descriptor before creating a mask or returning any row.
+        if scope.original_dv_input()
+            && prepared.schema().columns().iter().any(|column| {
+                column.path().parts().len() == 1
+                    && (column.name() == "__delta_rs_physical_position"
+                        || self
+                            .source
+                            .schema
+                            .table_partition_cols()
+                            .iter()
+                            .any(|field| field.name() == column.name()))
+            })
+        {
+            return Err(scope.error("physical field collides with checked Delta synthetic column"));
+        }
+        let dv_mask = if scope.original_dv_input() {
+            let bound = prepared.physical_row_allocation_bound().ok_or_else(|| {
+                scope.error("checked physical DV allocation bound is inconsistent")
+            })?;
+            super::dv_source::load(
+                &scope.input.fixture._payment.held,
+                &scope.input.ranges(),
+                self.active_index,
+                bound,
+                &working,
+                &checkpoint,
+                scope.engine.clone(),
+                scope
+                    .input
+                    .fixture
+                    .snapshot
+                    .table_configuration()
+                    .table_root(),
+            )
+            .map_err(|cause| scope.dv_error(cause))?
+        } else {
+            None
+        };
         let mut selected = Vec::with_capacity(width.max(1));
         for field in self.source.schema.file_schema().fields() {
             let found = prepared.schema().columns().iter().position(|column| {
@@ -1692,6 +1840,7 @@ impl FileFactory {
             .map_err(|error| scope.input.ranges().execution_error(error))?;
         Ok(Box::new(FileRows {
             rows,
+            dv_mask,
             source: self.source.clone(),
             id: id.clone(),
             stopped: false,
@@ -1703,6 +1852,7 @@ impl FileFactory {
 }
 struct FileRows {
     rows: super::range_reader::HeldRangeBatches,
+    dv_mask: Option<Arc<super::dv_source::PaidMask>>,
     source: Arc<CheckedFileSource>,
     id: String,
     stopped: bool,
@@ -1730,15 +1880,24 @@ impl Iterator for FileRows {
                         return Some(Err(self.errors.retain(cause)));
                     }
                 }
-                scope
-                    .input
-                    .ranges()
-                    .forward_file_batch(
+                let ranges = scope.input.ranges();
+                let delivery = if self.source.schema.virtual_columns().is_empty() {
+                    ranges.forward_file_batch(
                         batch,
                         self.source.schema.table_schema().clone(),
                         &self.id,
                         scope.payment.clone(),
                     )
+                } else {
+                    ranges.forward_dv_file_batch(
+                        batch,
+                        self.source.schema.table_schema().clone(),
+                        &self.id,
+                        scope.payment.clone(),
+                        self.dv_mask.clone(),
+                    )
+                };
+                delivery
                     .map_err(|cause| scope.range_error(cause))
                     .and_then(|delivery| {
                         scope.register_token(delivery.token)?;
@@ -1749,6 +1908,11 @@ impl Iterator for FileRows {
             None => {
                 assert!(self.rows.is_complete(), "actual checked physical EOF");
                 self.stopped = true;
+                if let Some(mask) = &self.dv_mask
+                    && let Err(cause) = mask.validate_complete(self.rows.actual_rows())
+                {
+                    return Some(Err(self.errors.retain(self.source.scope.dv_error(cause))));
+                }
                 return None;
             }
         };

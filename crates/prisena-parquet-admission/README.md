@@ -494,3 +494,11 @@ cargo clippy -p prisena-parquet-admission --all-targets --locked --no-default-fe
 cargo test -p prisena-parquet-admission --locked --features physical
 cargo clippy -p prisena-parquet-admission --all-targets --locked --features physical -- -D warnings
 ~~~
+
+
+`RangePreparedParquet::physical_row_allocation_bound` borrows an optional scalar
+ceiling from already checked footer row counts and explicit group ordinals.
+It performs no data read or decoding and grants no constructor/row authority.
+Callers that use it to reject an excessive allocation must separately reconcile
+actual complete traversal/EOF counters. New source-only geometry tests and the
+Delta DV caller remain unrun; both isolated feature modes above remain required.

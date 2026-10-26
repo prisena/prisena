@@ -316,6 +316,35 @@ impl HeldRangeScope {
             working,
         })
     }
+    pub(super) fn deletion_vector_bytes(
+        &self,
+        member: TableMemberId,
+        working: QueryWorkingOwner,
+    ) -> Result<Bytes, RangeError> {
+        let input = &self.payment.0.held.session.source;
+        let length = input
+            .member_size(member)
+            .map_err(|cause| self.paid(JobFailure(cause)))?;
+        if length > TABLE_READ_QUANTUM as u64 {
+            return Err(RangeError::Invalid(
+                "whole DV file exceeds selected quantum",
+            ));
+        }
+        let scratch = QueryTableReads::read_storage_bytes(
+            usize::try_from(length).map_err(|_| RangeError::Invalid("DV file extent"))?,
+        )?;
+        self.reads
+            .execution(working)?
+            .read_member(
+                input,
+                member,
+                0..length,
+                TableReadClass::Data,
+                scratch,
+                &self.job,
+            )
+            .map_err(RangeError::Source)
+    }
     pub fn request_close(&self) {
         self.reads.request_close();
     }
@@ -504,6 +533,10 @@ impl HeldRangePrepared {
     pub fn schema(&self) -> &deltalake_core::parquet::schema::types::SchemaDescriptor {
         self.inner.schema()
     }
+    /// Scalar rejection ceiling only; actual decoded rows are checked at EOF.
+    pub(super) fn physical_row_allocation_bound(&self) -> Option<u64> {
+        self.inner.physical_row_allocation_bound()
+    }
     #[cfg(feature = "test-support")]
     pub fn io_stats(&self) -> RangeIoStats {
         self.inner.io_stats()
@@ -599,6 +632,11 @@ pub struct HeldRangeBatches {
     inner: Batches,
     working: QueryWorkingOwner,
     origin: RangePayment,
+}
+impl HeldRangeBatches {
+    pub(super) fn actual_rows(&self) -> u64 {
+        self.inner.stats().rows as u64
+    }
 }
 impl HeldRangeBatches {
     pub fn is_complete(&self) -> bool {

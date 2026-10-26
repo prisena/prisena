@@ -53,6 +53,12 @@ impl<T: Debug + Send + Sync + 'static> ReconciledSnapshotReservation for T {}
 
 /// One process-local, already funded caller; no executor, store or SDK here.
 pub trait ReconciledSnapshotControl: Debug + Send + Sync + 'static {
+    /// Authenticate a DV-bearing original Add against the same caller's
+    /// immutable admitted inventory. This confirms metadata identity only;
+    /// external bytes/mask construction remain the actual execution's W.
+    fn admit_original_deletion_vector(&self, _index: usize, _add: &Add) -> DeltaResult<()> {
+        Err(refused("original checked DV descriptor admission required"))
+    }
     /// Preserve this caller's original cancellation/deadline/source failure.
     fn checkpoint(&self) -> DeltaResult<()>;
     /// Optional allocation observation around only the fixed, source-free
@@ -93,6 +99,11 @@ fn plus(value: &mut usize, n: usize) -> DeltaResult<()> {
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+enum OriginalProfile {
+    NoDv,
+    ExecutionDv,
+}
 impl Snapshot {
     /// Import an already reconciled COMPLETE active inventory at exactly V.
     ///
@@ -116,6 +127,51 @@ impl Snapshot {
         metadata: &Metadata,
         active_adds: &[Add],
         control: Arc<dyn ReconciledSnapshotControl>,
+    ) -> DeltaResult<Self> {
+        Self::try_from_reconciled_profile(
+            table_root,
+            version,
+            log_segment,
+            protocol,
+            metadata,
+            active_adds,
+            control,
+            OriginalProfile::NoDv,
+        )
+    }
+    /// Import the genuine original DV descriptors without reading or decoding
+    /// their payload. Every descriptor additionally needs the original control's
+    /// admission; physical execution must use the checked original-W context.
+    /// No stats/pruning/default engine/source authority is introduced here.
+    pub fn try_from_reconciled_execution_dv(
+        table_root: &Url,
+        version: Version,
+        log_segment: &LogSegment,
+        protocol: &Protocol,
+        metadata: &Metadata,
+        active_adds: &[Add],
+        control: Arc<dyn ReconciledSnapshotControl>,
+    ) -> DeltaResult<Self> {
+        Self::try_from_reconciled_profile(
+            table_root,
+            version,
+            log_segment,
+            protocol,
+            metadata,
+            active_adds,
+            control,
+            OriginalProfile::ExecutionDv,
+        )
+    }
+    fn try_from_reconciled_profile(
+        table_root: &Url,
+        version: Version,
+        log_segment: &LogSegment,
+        protocol: &Protocol,
+        metadata: &Metadata,
+        active_adds: &[Add],
+        control: Arc<dyn ReconciledSnapshotControl>,
+        profile: OriginalProfile,
     ) -> DeltaResult<Self> {
         control.checkpoint()?;
         if table_root.query().is_some()
@@ -158,8 +214,34 @@ impl Snapshot {
                         )
                     })
             });
-        if !legacy && !v2 {
+        let dv = matches!(profile, OriginalProfile::ExecutionDv)
+            && protocol.min_reader_version() == 3
+            && protocol.min_writer_version() == 7
+            && protocol.reader_features().is_some_and(|features| {
+                features.contains(&TableFeature::DeletionVectors)
+                    && features.iter().all(|f| {
+                        matches!(
+                            f,
+                            TableFeature::DeletionVectors | TableFeature::V2Checkpoint
+                        )
+                    })
+            })
+            && protocol.writer_features().is_some_and(|features| {
+                features.contains(&TableFeature::DeletionVectors)
+                    && features.iter().all(|f| {
+                        matches!(
+                            f,
+                            TableFeature::DeletionVectors
+                                | TableFeature::V2Checkpoint
+                                | TableFeature::DomainMetadata
+                        )
+                    })
+            });
+        if matches!(profile, OriginalProfile::NoDv) && !legacy && !v2 {
             return Err(refused("NoDV protocol profile"));
+        }
+        if matches!(profile, OriginalProfile::ExecutionDv) && !dv {
+            return Err(refused("original execution DV protocol profile"));
         }
         let mut layout = ReconciledSnapshotLayout {
             active_adds: active_adds.len(),
@@ -219,7 +301,8 @@ impl Snapshot {
             plus(&mut layout.declared_string_bytes, value.len())?;
             let accepted = match key.as_str() {
                 "delta.appendOnly" => matches!(value.as_str(), "true" | "false"),
-                "delta.enableChangeDataFeed" | "delta.enableDeletionVectors" => value == "false",
+                "delta.enableChangeDataFeed" => value == "false",
+                "delta.enableDeletionVectors" => value == "false" || dv && value == "true",
                 "delta.columnMapping.mode" => value == "none",
                 "delta.checkpointPolicy" => matches!(value.as_str(), "classic" | "v2"),
                 "delta.checkpoint.writeStatsAsStruct" | "delta.checkpoint.writeStatsAsJson" => {
@@ -246,7 +329,7 @@ impl Snapshot {
                 || active_adds[..index]
                     .iter()
                     .any(|previous| previous.path == add.path)
-                || add.deletion_vector.is_some()
+                || add.deletion_vector.is_some() && !dv
                 || add.base_row_id.is_some()
                 || add.default_row_commit_version.is_some()
                 || add.clustering_provider.is_some()
@@ -260,6 +343,35 @@ impl Snapshot {
                     .any(|key| !metadata.partition_columns().contains(key))
             {
                 return Err(refused("complete partition key set"));
+            }
+            if let Some(vector) = &add.deletion_vector {
+                // Original typed fields, never a normalized/deleted descriptor.
+                // Binary framing/cardinality/highest validation precedes the
+                // official decoder later under actual execution W.
+                if vector.size_in_bytes < 12
+                    || vector.cardinality < 0
+                    || vector.offset.is_some_and(|n| n < 1)
+                    || matches!(
+                        vector.storage_type,
+                        crate::kernel::models::actions::StorageType::AbsolutePath
+                    )
+                    || matches!(
+                        vector.storage_type,
+                        crate::kernel::models::actions::StorageType::Inline
+                    ) && vector.offset.is_some()
+                    || matches!(
+                        vector.storage_type,
+                        crate::kernel::models::actions::StorageType::UuidRelativePath
+                    ) && vector.offset.is_none()
+                {
+                    return Err(refused("finite original execution DV descriptor"));
+                }
+                control.admit_original_deletion_vector(index, add)?;
+                plus(
+                    &mut layout.declared_string_bytes,
+                    vector.path_or_inline_dv.len(),
+                )?;
+                plus(&mut layout.declared_string_bytes, 1)?;
             }
             plus(&mut layout.declared_string_bytes, add.path.len())?;
             if let Some(stats) = &add.stats {
@@ -515,7 +627,34 @@ fn scan_value(field: &StructField, add: &Add) -> DeltaResult<Scalar> {
             .clone()
             .map(Scalar::String)
             .unwrap_or_else(|| Scalar::Null(field.data_type.clone())),
-        "deletionVector" => Scalar::Null(field.data_type.clone()),
+        "deletionVector" => match &add.deletion_vector {
+            None => Scalar::Null(field.data_type.clone()),
+            Some(vector) => {
+                let DataType::Struct(fields) = &field.data_type else {
+                    return Err(refused("canonical DV schema changed"));
+                };
+                let values = fields
+                    .fields()
+                    .map(|nested| match nested.name.as_str() {
+                        "storageType" => {
+                            Ok(Scalar::String(vector.storage_type.as_ref().to_owned()))
+                        }
+                        "pathOrInlineDv" => Ok(Scalar::String(vector.path_or_inline_dv.clone())),
+                        "offset" => Ok(vector
+                            .offset
+                            .map(Scalar::Integer)
+                            .unwrap_or_else(|| Scalar::Null(nested.data_type.clone()))),
+                        "sizeInBytes" => Ok(Scalar::Integer(vector.size_in_bytes)),
+                        "cardinality" => Ok(Scalar::Long(vector.cardinality)),
+                        _ => Err(refused("canonical DV field changed")),
+                    })
+                    .collect::<DeltaResult<Vec<_>>>()?;
+                Scalar::Struct(StructData::try_new(
+                    fields.fields().cloned().collect(),
+                    values,
+                )?)
+            }
+        },
         "fileConstantValues" => {
             let DataType::Struct(fields) = &field.data_type else {
                 return Err(refused("canonical constants schema changed"));

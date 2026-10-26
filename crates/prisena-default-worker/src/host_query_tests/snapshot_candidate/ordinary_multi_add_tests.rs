@@ -472,3 +472,6 @@ mod json_tail;
 
 #[path = "ordinary_checkpoint_rows_tests.rs"]
 mod ordinary_checkpoint_rows_tests;
+
+#[path = "ordinary_dv_rows_tests.rs"]
+mod ordinary_dv_rows_tests;

@@ -6,9 +6,7 @@ use delta_kernel::engine_data::{GetData, ListItem, MapItem, StringArrayAccessor}
 use deltalake_core::datafusion::datasource::listing::ListingTableUrl;
 use deltalake_core::kernel::Add;
 use deltalake_core::{DeltaResult, DeltaTableError};
-use prisena_delta::{
-    DeltaActionOrigin, DeltaInspection, DeltaSourceCandidate, classify_no_dv_source_candidate,
-};
+use prisena_delta::{DeltaActionOrigin, DeltaInspection, DeltaSourceCandidate};
 use serde::Deserialize;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
@@ -80,8 +78,12 @@ pub(super) fn canonical_root_url(text: &str) -> DeltaResult<ListingTableUrl> {
 /// This is no source/callability token; caller still needs its covered Session.
 pub(super) fn borrowed_profile(i: &DeltaInspection) -> Result<(), &'static str> {
     if !matches!(
-        classify_no_dv_source_candidate(i, || Ok::<(), std::convert::Infallible>(())),
-        Ok(DeltaSourceCandidate::FlatScalarStringPartitionNoDvV1)
+        prisena_delta::classify_local_dv_source_candidate(
+            i,
+            || Ok::<(), std::convert::Infallible>(())
+        ),
+        Ok(DeltaSourceCandidate::FlatScalarStringPartitionNoDvV1
+            | DeltaSourceCandidate::FlatScalarStringPartitionDvV1)
     ) {
         return Err("original strict source profile");
     }
@@ -217,7 +219,6 @@ pub(super) fn borrowed_profile(i: &DeltaInspection) -> Result<(), &'static str> 
     for add in &i.active_files {
         if i64::try_from(add.size).is_err()
             || add.modification_time.is_none()
-            || add.deletion_vector.is_some()
             || add.base_row_id.is_some()
             || add.default_row_commit_version.is_some()
             || add.clustering_provider.is_some()
@@ -335,7 +336,7 @@ struct AddTagsPresence<'a> {
 // An equality check over already-admitted held input, not path admission or a
 // second replay. Leaf admission already validated every escape and UTF-8 byte.
 // Compare one percent decode without constructing another path/URL/String.
-fn original_path_matches(encoded: &str, decoded: &str) -> bool {
+pub(super) fn original_path_matches(encoded: &str, decoded: &str) -> bool {
     let mut source = encoded.bytes();
     let mut expected = decoded.bytes();
     while let Some(byte) = source.next() {
@@ -511,7 +512,11 @@ pub(super) fn original_inputs_from_recipe<'a>(
                     .map(|(k, v)| (k.clone(), v.clone()))
                     .collect::<HashMap<_, _>>()
             }),
-            deletion_vector: None,
+            deletion_vector: a
+                .deletion_vector
+                .as_ref()
+                .map(|dv| super::dv_source::core_descriptor(dv))
+                .transpose()?,
             base_row_id: None,
             default_row_commit_version: None,
             clustering_provider: None,

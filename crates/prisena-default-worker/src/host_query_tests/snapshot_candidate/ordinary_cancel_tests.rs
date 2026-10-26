@@ -129,6 +129,13 @@ fn actual_delta_submitted_query_cancel_joins_source_releases_value_payment_then_
     }
     let source = Source::new();
     let root = range_fixture(&source);
+    run_cancel_source(root, 5, &[]);
+}
+fn run_cancel_source(
+    root: std::path::PathBuf,
+    recovery_first: i64,
+    extra_required: &[std::path::PathBuf],
+) {
     let path = root.join("part.parquet");
     let pause = Arc::new(PausedBatch {
         once: AtomicBool::new(true),
@@ -222,7 +229,9 @@ fn actual_delta_submitted_query_cancel_joins_source_releases_value_payment_then_
         assert!(actual.schema.upgrade().is_none());
         assert!(actual.owner.upgrade().is_none());
     }
-    assert_eq!(source_descriptor_count::<8>(&path), 1);
+    for path in std::iter::once(&path).chain(extra_required) {
+        assert_eq!(source_descriptor_count::<8>(path), 1);
+    }
     assert!(hosted.connection.is_live());
     let recovered = claim_ordinary_query_at_minimum(
         &hosted,
@@ -239,7 +248,7 @@ fn actual_delta_submitted_query_cancel_joins_source_releases_value_payment_then_
             .downcast_ref::<datafusion::arrow::array::Int64Array>()
             .unwrap()
             .value(0),
-        5
+        recovery_first
     );
     drop(batches);
     drop(recovered);
@@ -261,6 +270,46 @@ fn actual_delta_submitted_query_cancel_joins_source_releases_value_payment_then_
             .release_session_reference(&session, prisena_core::SessionReferenceKind::File)
             .unwrap()
     );
-    wait_source_closed(&path);
+    for path in std::iter::once(&path).chain(extra_required) {
+        wait_source_closed(path);
+    }
     assert!(hosted.connection.is_live());
+}
+
+#[test]
+fn actual_delta_submitted_dv_query_cancel_joins_original_mask_and_recovers() {
+    const CHILD: &str = "PRISENA_ORDINARY_DELTA_DV_CANCEL_CHILD";
+    if std::env::var(CHILD).as_deref() != Ok("v1") {
+        let full = concat!(
+            module_path!(),
+            "::actual_delta_submitted_dv_query_cancel_joins_original_mask_and_recovers"
+        );
+        let exact = full.split_once("::").unwrap().1;
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([exact, "--exact", "--nocapture", "--test-threads=1"])
+            .env(CHILD, "v1")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success(),
+            "DV cancellation child failed: {stdout}\n{stderr}"
+        );
+        assert!(
+            stdout.contains("test result: ok. 1 passed; 0 failed; 0 ignored;"),
+            "{stdout}"
+        );
+        eprintln!("DV cancellation child stdout={stdout} stderr={stderr}");
+        return;
+    }
+    use crate::host_query_tests::delta_dv_fixtures as dv;
+    let source = Source::new();
+    let root = range_fixture(&source);
+    let raw = dv::payload(dv::Kind::Array);
+    let vector = dv::install(&root, &raw, 3, false, None).unwrap();
+    // Deleted0 shifts the existing actual ordered source offset5 to value6.
+    // The original same-Job/account/Task/result-token and drain assertions are
+    // shared verbatim with the NoDV case, not replaced by a pre-execution stop.
+    run_cancel_source(root, 6, &[vector]);
 }

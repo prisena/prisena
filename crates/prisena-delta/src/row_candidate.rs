@@ -21,6 +21,8 @@ pub enum DeltaSourceCandidateRefusal {
 pub enum DeltaSourceCandidate {
     /// Only a source-closure candidate. No data payload has been admitted.
     FlatScalarStringPartitionNoDvV1,
+    /// Original DV descriptors may be inventoried, not read or admitted here.
+    FlatScalarStringPartitionDvV1,
     Unsupported(DeltaSourceCandidateRefusal),
 }
 
@@ -28,7 +30,22 @@ pub enum DeltaSourceCandidate {
 /// manufacturing a row capability. The caller's current interruption survives.
 pub fn classify_no_dv_source_candidate<E>(
     inspection: &DeltaInspection,
+    check: impl FnMut() -> Result<(), E>,
+) -> Result<DeltaSourceCandidate, E> {
+    classify_source_candidate(inspection, check, false)
+}
+/// Pure local DV descriptor eligibility. No payload/decoder/mask/row or source
+/// authority follows; native must retain the original immutable covered input.
+pub fn classify_local_dv_source_candidate<E>(
+    inspection: &DeltaInspection,
+    check: impl FnMut() -> Result<(), E>,
+) -> Result<DeltaSourceCandidate, E> {
+    classify_source_candidate(inspection, check, true)
+}
+fn classify_source_candidate<E>(
+    inspection: &DeltaInspection,
     mut check: impl FnMut() -> Result<(), E>,
+    allow_dv: bool,
 ) -> Result<DeltaSourceCandidate, E> {
     use DeltaSourceCandidate::Unsupported;
     use DeltaSourceCandidateRefusal as R;
@@ -47,7 +64,30 @@ pub fn classify_no_dv_source_candidate<E>(
             .writer_features
             .iter()
             .all(|v| matches!(v.as_str(), "v2Checkpoint" | "domainMetadata"));
-    if !legacy && !v2 {
+    let dv = allow_dv
+        && protocol.min_reader_version == 3
+        && protocol.min_writer_version == 7
+        && protocol
+            .reader_features
+            .iter()
+            .any(|v| v == "deletionVectors")
+        && protocol
+            .writer_features
+            .iter()
+            .any(|v| v == "deletionVectors")
+        && protocol
+            .reader_features
+            .iter()
+            .all(|v| matches!(v.as_str(), "deletionVectors" | "v2Checkpoint"))
+        && protocol.writer_features.iter().all(|v| {
+            matches!(
+                v.as_str(),
+                "deletionVectors" | "v2Checkpoint" | "domainMetadata"
+            )
+        })
+        && protocol.reader_features.iter().any(|v| v == "v2Checkpoint")
+            == protocol.writer_features.iter().any(|v| v == "v2Checkpoint");
+    if !legacy && !v2 && !dv {
         return Ok(Unsupported(R::Protocol));
     }
     let metadata = &inspection.metadata;
@@ -89,17 +129,17 @@ pub fn classify_no_dv_source_candidate<E>(
             return Ok(Unsupported(R::Schema));
         }
     }
-    if !neutral_configuration(&metadata.configuration, &mut check)? {
+    if !neutral_configuration(&metadata.configuration, &mut check, dv)? {
         return Ok(Unsupported(R::Configuration));
     }
     if let Some(base) = &inspection.recipe.base {
         // These are ORIGINAL base capture values, not default/current substitutes.
         // Configuration may change across a tail, but neither side may require
-        // DV, mapping, CDF or another unsupported reader interpretation.
+        // mapping, CDF or interpretations outside the selected NoDV/DV family.
         if base.state.format_provider != "parquet" || !base.state.format_options.is_empty() {
             return Ok(Unsupported(R::Format));
         }
-        if !neutral_configuration(&base.state.configuration, &mut check)? {
+        if !neutral_configuration(&base.state.configuration, &mut check, dv)? {
             return Ok(Unsupported(R::Configuration));
         }
     }
@@ -127,7 +167,7 @@ pub fn classify_no_dv_source_candidate<E>(
     }
     for add in &inspection.active_files {
         check()?;
-        if add.deletion_vector.is_some() || add.identity.deletion_vector.is_some() {
+        if !dv && (add.deletion_vector.is_some() || add.identity.deletion_vector.is_some()) {
             return Ok(Unsupported(R::DeletionVector));
         }
         if add.base_row_id.is_some() || add.default_row_commit_version.is_some() {
@@ -146,19 +186,25 @@ pub fn classify_no_dv_source_candidate<E>(
         }
     }
     check()?;
-    Ok(DeltaSourceCandidate::FlatScalarStringPartitionNoDvV1)
+    Ok(if dv {
+        DeltaSourceCandidate::FlatScalarStringPartitionDvV1
+    } else {
+        DeltaSourceCandidate::FlatScalarStringPartitionNoDvV1
+    })
 }
 
 fn neutral_configuration<E>(
     values: &std::collections::BTreeMap<String, Option<String>>,
     check: &mut impl FnMut() -> Result<(), E>,
+    dv: bool,
 ) -> Result<bool, E> {
     for (key, value) in values {
         check()?;
         let value = value.as_deref();
         let supported = match key.as_str() {
             "delta.appendOnly" => matches!(value, Some("true" | "false")),
-            "delta.enableChangeDataFeed" | "delta.enableDeletionVectors" => value == Some("false"),
+            "delta.enableChangeDataFeed" => value == Some("false"),
+            "delta.enableDeletionVectors" => value == Some("false") || dv && value == Some("true"),
             "delta.columnMapping.mode" => value == Some("none"),
             "delta.checkpointPolicy" => matches!(value, Some("classic" | "v2")),
             "delta.checkpoint.writeStatsAsStruct" | "delta.checkpoint.writeStatsAsJson" => {

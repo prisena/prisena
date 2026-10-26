@@ -31,6 +31,16 @@ use prisena_plugin_sdk::session_store::CoveredSession;
 #[cfg(feature = "test-support")]
 use super::declaration;
 use super::{DeltaAdapter, DeltaSession, row_source};
+#[path = "dv_source.rs"]
+mod dv_source;
+pub(crate) use dv_source::CapturedDvPath;
+pub(crate) fn original_dv_relative_path(
+    vector: &prisena_delta::DeltaDeletionVector,
+    root: &std::path::Path,
+    runtime: &prisena_capture::CaptureRuntime,
+) -> Result<Option<CapturedDvPath>, AdapterFailure> {
+    dv_source::observe_path(vector, root, runtime)
+}
 #[path = "constructor_diagnostics.rs"]
 mod constructor_diagnostics;
 use constructor_diagnostics::ConstructorDiagnostics;
@@ -316,6 +326,33 @@ impl fmt::Debug for Control {
     }
 }
 impl ReconciledSnapshotControl for Control {
+    fn admit_original_deletion_vector(
+        &self,
+        index: usize,
+        typed: &deltalake_core::kernel::Add,
+    ) -> DeltaResult<()> {
+        self.checkpoint()?;
+        let original = self
+            .payment
+            .held
+            .session
+            .inspection
+            .active_files
+            .get(index)
+            .ok_or_else(|| DeltaTableError::Generic("original DV Add index".into()))?;
+        let valid = typed.path == original.relative_path
+            && typed
+                .deletion_vector
+                .as_ref()
+                .zip(original.deletion_vector.as_ref())
+                .is_some_and(|(typed, original)| dv_source::core_matches(original, typed));
+        if !valid {
+            return Err(DeltaTableError::Generic(
+                "original DV descriptor binding mismatch".into(),
+            ));
+        }
+        Ok(())
+    }
     fn checkpoint(&self) -> DeltaResult<()> {
         let verified = {
             let _sdk = self.observation.sdk_scope();
@@ -778,7 +815,17 @@ impl HeldTableInput {
                     ));
                 }
             }
-            let snapshot = Snapshot::try_from_reconciled_no_dv(
+            let constructor = if inspection
+                .protocol
+                .reader_features
+                .iter()
+                .any(|feature| feature == "deletionVectors")
+            {
+                Snapshot::try_from_reconciled_execution_dv
+            } else {
+                Snapshot::try_from_reconciled_no_dv
+            };
+            let snapshot = constructor(
                 root,
                 inspection.version,
                 &segment,
@@ -854,6 +901,7 @@ struct ConstructorInputLayout {
     root_bytes: usize,
     log_bytes: usize,
     checkpoint: Option<deltalake_core::delta_datafusion::native_layout::CheckpointRecipeLayout>,
+    dv: Option<deltalake_core::delta_datafusion::native_layout::ExecutionDvInputLayout>,
 }
 impl HeldTableInput {
     // Dimensions are borrowed from this immutable original covered recipe, not
@@ -914,6 +962,33 @@ impl HeldTableInput {
             .and_then(original_input::canonical_root_text)
             .ok_or(ConstructorError::Profile("original canonical root"))?;
         let checkpoint = self.checkpoint_recipe_layout()?;
+        let dv = if matches!(
+            prisena_delta::classify_local_dv_source_candidate(i, || Ok::<
+                _,
+                std::convert::Infallible,
+            >(())),
+            Ok(prisena_delta::DeltaSourceCandidate::FlatScalarStringPartitionDvV1)
+        ) {
+            dv_source::profile(i).map_err(ConstructorError::Profile)?;
+            Some(
+                deltalake_core::delta_datafusion::native_layout::ExecutionDvInputLayout {
+                    vectors: i
+                        .active_files
+                        .iter()
+                        .filter(|add| add.deletion_vector.is_some())
+                        .count(),
+                    path_bytes: i
+                        .active_files
+                        .iter()
+                        .filter_map(|add| add.deletion_vector.as_ref())
+                        .try_fold(0, |n, dv| {
+                            constructor_add(n, dv.identity.path_or_inline.len())
+                        })?,
+                },
+            )
+        } else {
+            None
+        };
         let recipe_shape = original_input::recipe_shape(i).map_err(ConstructorError::Profile)?;
         let legacy = i.protocol.min_reader_version == 1
             && i.protocol.min_writer_version == 2
@@ -933,7 +1008,7 @@ impl HeldTableInput {
                 .all(|feature| matches!(feature.as_str(), "v2Checkpoint" | "domainMetadata"));
         // Checkpoint properties below are the actual neutral known properties;
         // no unknown-property map or input-dependent diagnostic is constructed.
-        let configuration = checkpoint.is_some()
+        let configuration = (checkpoint.is_some() || dv.is_some())
             && i.metadata.configuration.iter().all(|(key, value)| {
                 match (key.as_str(), value.as_deref()) {
                     (
@@ -946,6 +1021,7 @@ impl HeldTableInput {
                         "delta.enableChangeDataFeed" | "delta.enableDeletionVectors",
                         Some("false"),
                     ) => true,
+                    ("delta.enableDeletionVectors", Some("true")) if dv.is_some() => true,
                     ("delta.columnMapping.mode", Some("none")) => true,
                     ("delta.checkpointPolicy", Some("classic" | "v2")) => true,
                     ("delta.checkpointInterval", Some(value)) => {
@@ -954,7 +1030,7 @@ impl HeldTableInput {
                     _ => false,
                 }
             });
-        if !(legacy || v2)
+        if !(legacy || v2 || dv.is_some())
             || (!i.metadata.configuration.is_empty() && !configuration)
             || !diagnostics.admitted()
         {
@@ -1030,6 +1106,7 @@ impl HeldTableInput {
                 .iter()
                 .try_fold(0, |n, s| constructor_add(n, s.len()))?,
             add_strings,
+            dv.map_or(Ok(0), |dv| constructor_add(dv.path_bytes, dv.vectors))?,
             map_strings(&i.metadata.configuration)?,
             i.protocol
                 .reader_features
@@ -1082,6 +1159,7 @@ impl HeldTableInput {
             root_bytes: root.len(),
             log_bytes: recipe_shape.json_bytes,
             checkpoint,
+            dv,
         })
     }
     /// Derive C from the private original input before every constructor copy.
@@ -1100,12 +1178,20 @@ impl HeldTableInput {
             root_bytes,
             log_bytes,
             checkpoint,
+            dv,
         } = self.constructor_layout_input_for(diagnostics)?;
-        let old = match checkpoint {
-            None => d.direct_constructor_components(),
-            Some(recipe) => d.checkpoint_constructor_components(recipe),
+        let old = match dv {
+            Some(dv) => d.execution_dv_constructor_components(checkpoint, dv),
+            None => match checkpoint {
+                None => d.direct_constructor_components(),
+                Some(recipe) => d.checkpoint_constructor_components(recipe),
+            },
         }
         .map_err(constructor_candidate_refusal)?;
+        let dv_parts = dv
+            .map(|dv| d.execution_dv_constructor_parts(dv))
+            .transpose()
+            .map_err(constructor_candidate_refusal)?;
         let extra = match checkpoint {
             None => d.direct_constructor_additions(root_bytes, log_bytes),
             Some(recipe) => d.checkpoint_constructor_additions(root_bytes, log_bytes, recipe),
@@ -1165,6 +1251,9 @@ impl HeldTableInput {
             "held recipe path",
             "original held semantic inputs mismatch",
             "original held Add binding mismatch",
+            "original DV Add index",
+            "original DV descriptor binding mismatch",
+            "original DV scalar range",
             "original Add census exceeds profile",
             "original Add JSON provenance missing",
             "original Add checkpoint member missing",
@@ -1207,6 +1296,9 @@ impl HeldTableInput {
             extra.tags_path_strings,
             extra.provider_schema,
             extra.provider_arc,
+            dv_parts.map_or(0, |parts| parts.scalar_vectors),
+            dv_parts.map_or(0, |parts| parts.field_vectors),
+            dv_parts.map_or(0, |parts| parts.field_names),
             native_controls,
             required_error_box,
             kernel_recipe_error_box,

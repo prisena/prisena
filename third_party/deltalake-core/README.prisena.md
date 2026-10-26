@@ -540,3 +540,19 @@ existing ADDED source files and their exact inventory/patch change.
 All new checkpoint source/tests remain UNCOMPILED/UNRUN. Original payment,
 source/member binding, cold/artifact/backend qualification and full P/W gates
 remain required; no provider/Rows/Some authority follows from pure reflection.
+
+
+## Source-only original-execution deletion vectors
+
+The [DV source ledger](../../docs/research/delta-original-execution-dv-source-20261026.md)
+adds a separate genuine-descriptor typed-seed entry and explicit execution dispatch
+inside existing allowlisted files. Default KernelPlanning and the NoDV entry
+retain their behavior; the latter shares validation through a private profile
+function, so its changed implementation still requires the full locked harness.
+OriginalExecution authenticates metadata and emits markers during planning;
+actual original-W physical owners supply the official decoded mask through an
+input-bound projection receipt. No planning Data, stock handler or new decoder
+is admitted. The complete archive-derived patch/inventory remain mandatory.
+Public legacy component functions/Scalar<=8 remain unchanged. All new source,
+ABI/backend, payment/error/alias, harness and native gates remain unqualified;
+normal row declarations and policy stay None/metadata-only.

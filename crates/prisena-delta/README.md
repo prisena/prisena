@@ -299,3 +299,12 @@ this public evidence model alone grants no native source, seed or row authority.
 The source-only [checkpoint row continuation](../../docs/research/delta-checkpoint-held-rows-source-20261026.md)
 connects the immutable covered input to genuine base+tail seed geometry. New
 source/tests are uncompiled/unrun; it does not complete P4 or activate Rows.
+
+
+The source-only `classify_local_dv_source_candidate` additionally identifies
+original supported DV-feature descriptors for private held-source inventory.
+It reads no DV data and grants no official seed/decoder/row authority. The
+original NoDV classifier keeps its rejection behavior. The native first DV
+execution family and unrun tests are documented in the
+[DV ledger](../../docs/research/delta-original-execution-dv-source-20261026.md);
+none of these source declarations constitutes completed local row acceptance.

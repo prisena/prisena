@@ -63,24 +63,42 @@ pub(super) enum DvExecutionState {
         /// Object store and metadata for each child file ID.
         physical_file_identities: Arc<super::PhysicalFileIdentityMap>,
     },
+    /// Same physical guards, with mask ownership on each original input's W.
+    OriginalExecution {
+        entries: Arc<HashMap<String, DeletionVectorEntry>>,
+        physical_file_identities: Arc<super::PhysicalFileIdentityMap>,
+        files: Arc<HashSet<String>>,
+    },
 }
 
 impl DvExecutionState {
     fn is_present(&self) -> bool {
-        matches!(self, Self::Physical { .. })
+        matches!(self, Self::Physical { .. } | Self::OriginalExecution { .. })
     }
 
     fn entries(&self) -> Option<&Arc<HashMap<String, DeletionVectorEntry>>> {
         match self {
             Self::NotPresent => None,
-            Self::Physical { entries, .. } => Some(entries),
+            Self::Physical { entries, .. } | Self::OriginalExecution { entries, .. } => {
+                Some(entries)
+            }
         }
     }
 
+    fn execution_files(&self) -> Option<&Arc<HashSet<String>>> {
+        match self {
+            Self::OriginalExecution { files, .. } => Some(files),
+            _ => None,
+        }
+    }
     fn physical_file_identities(&self) -> Option<&super::PhysicalFileIdentityMap> {
         match self {
             Self::NotPresent => None,
             Self::Physical {
+                physical_file_identities,
+                ..
+            }
+            | Self::OriginalExecution {
                 physical_file_identities,
                 ..
             } => Some(physical_file_identities),
@@ -753,6 +771,7 @@ impl ExecutionPlan for DeltaScanExec {
             baseline_metrics: BaselineMetrics::new(&self.metrics, partition),
             transforms: Arc::clone(&self.transforms),
             entries: self.dv_state.entries().cloned(),
+            execution_dv_files: self.dv_state.execution_files().cloned(),
             public_file_ids: Arc::clone(&self.public_file_ids),
             input_file_id_column: self.input_file_id_column.clone(),
             file_id_column: self.file_id_column.clone(),
@@ -911,6 +930,7 @@ struct DeltaScanStream {
     transforms: Arc<HashMap<String, ExpressionRef>>,
     /// DV masks and Parquet row counts by scan file ID.
     entries: Option<Arc<HashMap<String, DeletionVectorEntry>>>,
+    execution_dv_files: Option<Arc<HashSet<String>>>,
     /// Public file paths keyed by compact scan file id.
     public_file_ids: Arc<super::PublicFileIdMap>,
     /// File id column name carried by the input batches for per file correlation.
@@ -944,14 +964,18 @@ impl DeltaScanStream {
             )?,
             None => None,
         };
-        let result = self.batch_project_inner(batch);
+        let result = self.batch_project_inner(batch, payment.as_deref());
         match payment {
             Some(payment) => payment.complete(result),
             None => result,
         }
     }
 
-    fn batch_project_inner(&mut self, batch: RecordBatch) -> Result<Vec<RecordBatch>> {
+    fn batch_project_inner(
+        &mut self,
+        batch: RecordBatch,
+        payment: Option<&dyn crate::delta_datafusion::DeltaBatchProjectionPayment>,
+    ) -> Result<Vec<RecordBatch>> {
         // Clone the metric so the timer guard does not immutably borrow `self`,
         // which would conflict with the `&mut self` calls below.
         let elapsed = self.baseline_metrics.elapsed_compute().clone();
@@ -966,7 +990,7 @@ impl DeltaScanStream {
 
         let mut results = Vec::with_capacity(file_runs.len());
         for (file_id, slice) in file_runs {
-            results.push(self.batch_project_single_file(slice, file_id, file_id_idx)?);
+            results.push(self.batch_project_single_file(slice, file_id, file_id_idx, payment)?);
         }
         Ok(results)
     }
@@ -976,13 +1000,44 @@ impl DeltaScanStream {
         batch: RecordBatch,
         file_id: String,
         mut file_id_idx: usize,
+        payment: Option<&dyn crate::delta_datafusion::DeltaBatchProjectionPayment>,
     ) -> Result<RecordBatch> {
         let mut batch = if let Some(entries) = &self.entries {
             let entry = entries.get(&file_id).ok_or_else(|| {
                 DataFusionError::Execution(format!("unknown compact file id '{file_id}'"))
             })?;
             let position_idx = batch.schema().index_of(super::PHYSICAL_POSITION_COLUMN)?;
-            let mut filtered = if let Some(mask) = &entry.keep_mask {
+            let execution_mask = if self
+                .execution_dv_files
+                .as_ref()
+                .is_some_and(|files| files.contains(&file_id))
+            {
+                let view = payment
+                    .ok_or_else(|| {
+                        internal_datafusion_err!("original execution DV has no paid input receipt")
+                    })?
+                    .checked_deletion_vector(&file_id)?
+                    .ok_or_else(|| {
+                        internal_datafusion_err!(
+                            "original execution DV has no matching original mask"
+                        )
+                    })?;
+                if view.keep_mask.len() as u64 > view.physical_rows_allocation_bound {
+                    return exec_err!("original DV mask exceeds its checked allocation bound");
+                }
+                Some(view)
+            } else {
+                None
+            };
+            let mask = execution_mask
+                .as_ref()
+                .map(|view| view.keep_mask)
+                .or(entry.keep_mask.as_deref());
+            let row_bound = execution_mask
+                .as_ref()
+                .map(|view| view.physical_rows_allocation_bound)
+                .or(entry.row_count);
+            let mut filtered = if let Some(mask) = mask {
                 let positions = batch
                     .column(position_idx)
                     .as_any()
@@ -999,7 +1054,7 @@ impl DeltaScanStream {
                         let position = u64::try_from(position).map_err(|_| {
                             DataFusionError::Execution("negative physical row position".into())
                         })?;
-                        if entry.row_count.is_some_and(|count| position >= count) {
+                        if row_bound.is_some_and(|count| position >= count) {
                             return exec_err!(
                                 "physical row position {position} exceeds file bounds"
                             );
@@ -3129,6 +3184,7 @@ mod tests {
             baseline_metrics: BaselineMetrics::new(&ExecutionPlanMetricsSet::new(), 0),
             transforms: Arc::new(HashMap::new()),
             entries,
+            execution_dv_files: None,
             public_file_ids: Arc::new(public_file_ids),
             input_file_id_column,
             file_id_column,

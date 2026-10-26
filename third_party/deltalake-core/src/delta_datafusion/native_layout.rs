@@ -1822,3 +1822,238 @@ impl ReconciledInputLayout {
         })
     }
 }
+
+/// Original held DV dimensions only, never a source/admission token.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ExecutionDvInputLayout {
+    /// Actual DV-bearing Adds, at most the actual active Add count.
+    pub vectors: usize,
+    /// Sum of original encoded inline/UUID path strings.
+    pub path_bytes: usize,
+}
+/// Additional original DV Scalar containers; builder payload is selected in
+/// execution_dv_constructor_components, not paid again by this structure.
+#[derive(Clone, Copy, Debug)]
+pub struct ExecutionDvConstructorParts {
+    /// New five-value Result collect: independent cap4 and cap8 bodies.
+    pub scalar_vectors: usize,
+    /// Original DV fields Vec5 and Scalar::Struct.data_type's separate Vec5.
+    pub field_vectors: usize,
+    /// Original DV StructData fields clone these actual five canonical names.
+    pub field_names: usize,
+}
+impl ExecutionDvInputLayout {
+    fn validate(self, input: ReconciledInputLayout) -> R<()> {
+        if self.vectors > input.active_adds
+            || self.path_bytes > 32768
+            || self.vectors == 0 && self.path_bytes != 0
+        {
+            return Err(NativeLayoutError::Profile);
+        }
+        Ok(())
+    }
+}
+impl ReconciledInputLayout {
+    /// Direct original-DV constructor counterpart. Other original seven-term
+    /// families retain their documented source geometry; the two actual DV
+    /// StringBuilder data extents replace their null-only payload branches.
+    pub fn execution_dv_constructor_components(
+        self,
+        recipe: Option<CheckpointRecipeLayout>,
+        dv: ExecutionDvInputLayout,
+    ) -> R<ReconciledConstructorLayout> {
+        dv.validate(self)?;
+        let mut parts = match recipe {
+            Some(recipe) => self.checkpoint_constructor_components(recipe)?,
+            None => self.direct_constructor_components()?,
+        };
+        let a = self.active_adds;
+        parts.seed_payload = if a == 0 {
+            0
+        } else {
+            sum([
+                string_builder(a, a, mul(3, self.path_bytes)?)?,
+                string_builder(a, a, self.stats_bytes)?,
+                string_builder(a, a, dv.vectors)?,
+                string_builder(a, a, dv.path_bytes)?,
+                string_builder(a, a, 0)?,
+                string_builder(a, self.partition_entries, self.partition_key_bytes)?,
+                string_builder(a, self.partition_entries, self.partition_value_bytes)?,
+                string_builder(a, self.tag_entries, self.tag_key_bytes)?,
+                string_builder(a, self.tag_entries, self.tag_value_bytes)?,
+                mul(5, primitive_builder::<i64>(a)?)?,
+                mul(2, primitive_builder::<i32>(a)?)?,
+                mul(2, add(mul(add(a, 1)?, 4)?, bitmap(a, a)?)?)?,
+                mul(2, bitmap(a, a)?)?,
+            ])?
+        };
+        Ok(parts)
+    }
+    /// The additional entered Scalar/field Vec requests for a genuine DV. The
+    /// outer type validation's canonical DV StructType IndexMap/name clone is
+    /// the same old source family as Null(DVType). DV Some additionally clones
+    /// its temporary fields Vec before constructing that type; pay it here.
+    pub fn execution_dv_constructor_parts(
+        self,
+        dv: ExecutionDvInputLayout,
+    ) -> R<ExecutionDvConstructorParts> {
+        self.validate()?;
+        dv.validate(self)?;
+        let schema = delta_kernel::scan::scan_row_schema();
+        let DataType::Struct(fields) = schema
+            .field("deletionVector")
+            .ok_or(NativeLayoutError::Platform)?
+            .data_type()
+        else {
+            return Err(NativeLayoutError::Platform);
+        };
+        if fields.fields().len() != 5 {
+            return Err(NativeLayoutError::Platform);
+        }
+        let names = fields
+            .fields()
+            .try_fold(0usize, |n, field| add(n, field.name.len()))?;
+        Ok(ExecutionDvConstructorParts {
+            scalar_vectors: mul(dv.vectors, add(array::<Scalar>(4)?, array::<Scalar>(8)?)?)?,
+            field_vectors: mul(dv.vectors, mul(2, array::<StructField>(5)?)?)?,
+            field_names: mul(dv.vectors, names)?,
+        })
+    }
+}
+
+impl ReconciledInputLayout {
+    /// Original flat transform controls, plus the one real DV row-number column
+    /// and its additional remove_column SchemaBuilder. The Boolean filter's
+    /// copied payload is separately paid from the authenticated actual batch.
+    /// This pure scheduling dimension grants no deletion-vector authority.
+    pub fn flat_dv_or_no_dv_transform_components(self, dv: bool) -> R<[usize; 2]> {
+        let mut parts = self.flat_row_transform_components()?;
+        if !dv {
+            return Ok(parts);
+        }
+        let original_width = add(self.fields, 1)?;
+        let width = add(original_width, 1)?;
+        let max_array = [
+            arc_bytes::<arrow::array::BooleanArray>()?,
+            arc_bytes::<Int32Array>()?,
+            arc_bytes::<Int64Array>()?,
+            arc_bytes::<StringArray>()?,
+            arc_bytes::<arrow::array::BinaryArray>()?,
+            arc_bytes::<arrow::array::DictionaryArray<arrow::datatypes::UInt16Type>>()?,
+        ]
+        .into_iter()
+        .max()
+        .ok_or(NativeLayoutError::Profile)?;
+        let run_vec_delta = vec_peak::<ArrayRef>(0, width)?
+            .checked_sub(vec_peak::<ArrayRef>(0, original_width)?)
+            .ok_or(NativeLayoutError::Arithmetic)?;
+        parts[0] = add(
+            parts[0],
+            sum([
+                max_array,
+                run_vec_delta,
+                vec_peak::<arrow::datatypes::FieldRef>(0, width)?,
+                slice_arc_bytes::<arrow::datatypes::FieldRef>(original_width)?,
+                arc_bytes::<arrow::datatypes::Schema>()?,
+            ])?,
+        )?;
+        Ok(parts)
+    }
+}
+
+/// Extra source families entered only by original-execution DVs. None of these
+/// terms is borrowed from the old empty-DV/NoStats metadata proof.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ExecutionDvPlanningParts {
+    /// Two actual descriptor-path reads: kernel ScanFileVisitor and core view.
+    pub descriptor_strings: usize,
+    /// Deferred URL markers, URL/compact-ID sets and their live payloads.
+    pub deferred_sets: usize,
+    /// Original no-mask entries and actual per-file physical identities.
+    pub physical_dv_state: usize,
+    /// True RowNumber Field/extension metadata, Fields and additional Schema.
+    pub virtual_schema: usize,
+}
+impl ReconciledInputLayout {
+    /// Source-only planning additions for the sealed original-execution mode.
+    /// <=16 marker messages use the same actual tuple and first32-slot block
+    /// already prepaid by CoreControls. No DV task is spawned or mask decoded;
+    /// the independent block proof does not authorize the stock async DV route.
+    pub fn execution_dv_planning_components(
+        self,
+        dv: ExecutionDvInputLayout,
+    ) -> R<ExecutionDvPlanningParts> {
+        self.validate()?;
+        dv.validate(self)?;
+        if dv.vectors == 0 {
+            return Ok(ExecutionDvPlanningParts {
+                descriptor_strings: 0,
+                deferred_sets: 0,
+                physical_dv_state: 0,
+                virtual_schema: 0,
+            });
+        }
+        let a = self.active_adds;
+        let d = dv.vectors;
+        let urls = add(mul(a, self.root_url_bytes)?, mul(3, self.path_bytes)?)?;
+        let entry = foreign::foreign_fields([
+            Layout::new::<Option<Vec<bool>>>(),
+            Layout::new::<Option<u64>>(),
+        ])?;
+        let entry_bucket = foreign::foreign_fields([Layout::new::<String>(), entry])?;
+        let identity = foreign::foreign_fields([
+            Layout::new::<datafusion::execution::object_store::ObjectStoreUrl>(),
+            Layout::new::<object_store::ObjectMeta>(),
+        ])?;
+        let identity_bucket = foreign::foreign_fields([Layout::new::<String>(), identity])?;
+        let entries = mul(2, hash_bytes(a, entry_bucket.size(), entry_bucket.align())?)?;
+        let identities = mul(
+            2,
+            hash_bytes(a, identity_bucket.size(), identity_bucket.align())?,
+        )?;
+        let maps = mul(2, arc_bytes::<std::collections::HashMap<String, ()>>()?)?;
+        let width = add(self.fields, 2)?;
+        let field_name = "__delta_rs_physical_position".len();
+        let extension_strings = "ARROW:extension:name".len()
+            + "parquet.virtual.row_number".len()
+            + "ARROW:extension:metadata".len();
+        Ok(ExecutionDvPlanningParts {
+            descriptor_strings: add(mul(2, dv.path_bytes)?, d)?,
+            deferred_sets: sum([
+                mul(2, growing_hash::<String>(d)?)?,
+                arc_bytes::<std::collections::HashSet<String>>()?,
+                mul(2, urls)?,
+                mul(2, d)?,
+            ])?,
+            physical_dv_state: sum([
+                entries,
+                identities,
+                maps,
+                mul(4, a)?,
+                urls,
+                mul(a, "file:///".len())?,
+            ])?,
+            virtual_schema: sum([
+                arc_bytes::<arrow::datatypes::Field>()?,
+                field_name,
+                growing_hash::<(String, String)>(2)?,
+                extension_strings,
+                array::<arrow::datatypes::FieldRef>(1)?,
+                slice_arc_bytes::<arrow::datatypes::FieldRef>(1)?,
+                vec_peak::<arrow::datatypes::FieldRef>(add(self.fields, 1)?, width)?,
+                slice_arc_bytes::<arrow::datatypes::FieldRef>(width)?,
+                arc_bytes::<arrow::datatypes::Schema>()?,
+                // Per-file no-Stats aggregation now includes the virtual slot.
+                mul(
+                    3,
+                    vec_peak::<datafusion::common::ColumnStatistics>(0, width)?
+                        .checked_sub(vec_peak::<datafusion::common::ColumnStatistics>(
+                            0,
+                            add(self.fields, 1)?,
+                        )?)
+                        .ok_or(NativeLayoutError::Arithmetic)?,
+                )?,
+            ])?,
+        })
+    }
+}

@@ -85,12 +85,36 @@ pub trait DeltaMetadataActivity: Debug + Send + 'static {
     fn checkpoint(&self) -> Result<()>;
 }
 
+/// Chooses the existing official decoder's scheduling boundary only. This
+/// value authenticates no source, input, row count, mask or payment.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DeltaDeletionVectorReadMode {
+    /// Original/default kernel load during metadata planning.
+    KernelPlanning,
+    /// The actual checked FileOpener creates a paid mask after its original W.
+    OriginalExecution,
+}
+/// A short borrow from the actual input-bound projection payment. The ceiling
+/// limits allocation; it is not a claim that all physical rows were decoded.
+/// An execution marker without this genuine receipt is always an error.
+pub struct DeltaDvMaskView<'a> {
+    /// Original official kernel keep mask. Omitted trailing positions are live.
+    pub keep_mask: &'a [bool],
+    /// Same source's checked footer/strict allocation ceiling.
+    pub physical_rows_allocation_bound: u64,
+}
+
 /// Prior payment for one actual batch projection, including its first error.
 /// Native callers bind the input to its original execution owner before this
 /// object is built. Completion must cover every newly derived owning Arrow
 /// buffer, even when no input column survives the official Delta transform.
 /// The object is process-local and supplies no source or pool authority.
 pub trait DeltaBatchProjectionPayment: Debug + Send + 'static {
+    /// Borrow a mask bound to this actual input's original execution W and
+    /// compact file identity. Default/NoDV payments supply no such authority.
+    fn checked_deletion_vector(&self, _file_id: &str) -> Result<Option<DeltaDvMaskView<'_>>> {
+        Ok(None)
+    }
     /// Runs after the actual transform has released its local temporaries.
     /// Preserve an original typed cooperative failure; other escaping causes
     /// and successful derived values retain their original covering payment.
@@ -235,9 +259,28 @@ pub trait DeltaReadContext: Debug + Send + Sync + 'static {
         Ok(None)
     }
 
-    /// Admit exact inline/external framing, Roaring structure, cardinality,
-    /// highest index and physical row bound before kernel conversion. Prepay
-    /// overlapping decoder/mask/padding costs and retain them in this context.
+    /// Legacy/default callers retain their original kernel-planning path.
+    /// OriginalExecution defers only data/mask work; original descriptor and
+    /// source identity still pass admit_deletion_vector in planning, and the
+    /// real batch must later supply its original paid projection receipt.
+    fn deletion_vector_read_mode(&self) -> DeltaDeletionVectorReadMode {
+        DeltaDeletionVectorReadMode::KernelPlanning
+    }
+
+    /// Own an invariant refusal entered only by explicit OriginalExecution.
+    /// A checked native caller returns its original prepaid first-error owner;
+    /// default stock contexts keep the ordinary static DataFusion failure.
+    /// This creates no source, decoder, payment or authority on its own.
+    fn original_execution_dv_error(&self, reason: &'static str) -> DataFusionError {
+        DataFusionError::Execution(reason.to_owned())
+    }
+
+    /// KernelPlanning admits exact framing, structure, cardinality and row
+    /// bounds and prepays the decoder/mask before its planning-time conversion.
+    /// OriginalExecution authenticates only this original descriptor/member
+    /// here. Its checked physical caller must later validate the original bytes
+    /// and prepay the official decoder/mask from its actual execution W before
+    /// conversion, then expose only an input-bound paid projection receipt.
     fn admit_deletion_vector(
         &self,
         file_url: &Url,

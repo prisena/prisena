@@ -54,4 +54,4 @@ fn validation_bytes<F>(_: &F) -> usize {
 }
 #[cfg(test)]
 #[path = "query_validation_tests.rs"]
-mod tests;
+pub(in crate::checked_rows) mod tests;

@@ -35,9 +35,14 @@ pub(super) struct RecipeMember {
     pub binding: RecipeBinding,
     pub id: TableMemberId,
 }
+pub(super) struct BoundDv {
+    pub active_index: usize,
+    pub id: TableMemberId,
+}
 pub(super) struct BoundSources {
     pub adds: Vec<BoundAdd>,
     pub metadata: Vec<RecipeMember>,
+    pub deletion_vectors: Vec<BoundDv>,
 }
 pub(super) enum RowSources {
     NotRequested,
@@ -70,8 +75,17 @@ impl PreparedSources {
         metadata: usize,
         runtime: &CaptureRuntime,
     ) -> Result<Self, AdapterFailure> {
+        Self::with_deletion_vectors(adds, metadata, 0, runtime)
+    }
+    pub fn with_deletion_vectors(
+        adds: usize,
+        metadata: usize,
+        dvs: usize,
+        runtime: &CaptureRuntime,
+    ) -> Result<Self, AdapterFailure> {
         let retained = extent::<BoundAdd>(adds)?
             .checked_add(extent::<RecipeMember>(metadata)?)
+            .and_then(|n| n.checked_add(extent::<BoundDv>(dvs).ok()?))
             .ok_or_else(allocation)?;
         // This original Open's retained admission precedes both Vec constructors.
         // The Session's independent inline shell is paid separately at final audit.
@@ -86,13 +100,21 @@ impl PreparedSources {
         metadata_records
             .try_reserve_exact(metadata)
             .map_err(|_| allocation())?;
-        if add_records.capacity() != adds || metadata_records.capacity() != metadata {
+        let mut dv_records = Vec::new();
+        dv_records
+            .try_reserve_exact(dvs)
+            .map_err(|_| allocation())?;
+        if add_records.capacity() != adds
+            || metadata_records.capacity() != metadata
+            || dv_records.capacity() != dvs
+        {
             return Err(allocation());
         }
         Ok(Self {
             sources: BoundSources {
                 adds: add_records,
                 metadata: metadata_records,
+                deletion_vectors: dv_records,
             },
             payment,
         })
@@ -111,6 +133,13 @@ impl PreparedSources {
         self.sources.adds.push(add);
         Ok(())
     }
+    pub fn push_dv(&mut self, entry: BoundDv) -> Result<(), AdapterFailure> {
+        if self.sources.deletion_vectors.len() == self.sources.deletion_vectors.capacity() {
+            return Err(allocation());
+        }
+        self.sources.deletion_vectors.push(entry);
+        Ok(())
+    }
     pub fn finish(self) -> Result<RowSources, AdapterFailure> {
         self.payment.commit().map_err(super::capture_failure)?;
         Ok(RowSources::Bound(self.sources))
@@ -125,6 +154,9 @@ impl RowSources {
         };
         extent::<BoundAdd>(sources.adds.capacity())?
             .checked_add(extent::<RecipeMember>(sources.metadata.capacity())?)
+            .and_then(|n| {
+                n.checked_add(extent::<BoundDv>(sources.deletion_vectors.capacity()).ok()?)
+            })
             .ok_or_else(allocation)
     }
     pub fn revision(
@@ -175,6 +207,21 @@ impl RowSources {
             super::input::hash_text(&mut hash, add.relative_path.as_bytes());
             hash.update(add.size.to_le_bytes());
             hash_witness(&mut hash, capture.member_witness(bound.id)?);
+        }
+        for entry in &sources.deletion_vectors {
+            check()?;
+            let add = inspection
+                .active_files
+                .get(entry.active_index)
+                .ok_or_else(|| AdapterFailure::new("deltaInvalidMetadata", "DV-source-index"))?;
+            if add.deletion_vector.is_none() {
+                return Err(AdapterFailure::new(
+                    "deltaInvalidMetadata",
+                    "DV-source-descriptor",
+                ));
+            }
+            hash.update(entry.active_index.to_le_bytes());
+            hash_witness(&mut hash, capture.member_witness(entry.id)?);
         }
         check()?;
         Ok(format!("rev·delta-held-source-v1·{:x}", hash.finalize()))

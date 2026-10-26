@@ -184,6 +184,29 @@ where
                 // Spawn tasks to read the deletion vectors from disk.
                 for (index, file) in ctx.files.iter().enumerate() {
                     if file.dv_info.has_vector() {
+                        if let Some(context) = this.read_context.as_ref()
+                            && context.deletion_vector_read_mode() == crate::delta_datafusion::DeltaDeletionVectorReadMode::OriginalExecution
+                        {
+                            let Some(descriptor) = LogicalFileView::new(scan_files.clone(), index).deletion_vector_descriptor() else {
+                                return Poll::Ready(Some(Err(metadata_failure(this.read_context.as_ref(),
+                                    context.original_execution_dv_error("original execution DV descriptor is absent"),
+                                    "deferred-dv-descriptor"))));
+                            };
+                            if let Err(error) = context.admit_deletion_vector(&file.file_url, &descriptor).and_then(|()|context.checkpoint()) {
+                                return Poll::Ready(Some(Err(metadata_failure(this.read_context.as_ref(), error, "deferred-dv-original-descriptor"))));
+                            }
+                            // Same tuple/initial32-slot block; native <=16 emits
+                            // no DV task or mask. No try_send parking is possible.
+                            if this.dv_stream.tx().try_send(Ok((file.file_url.clone(), None, None, descriptor.cardinality))).is_err() {
+                                if let Err(error) = context.checkpoint() {
+                                    return Poll::Ready(Some(Err(metadata_failure(this.read_context.as_ref(), error, "deferred-dv-queue-stop"))));
+                                }
+                                return Poll::Ready(Some(Err(metadata_failure(this.read_context.as_ref(),
+                                    context.original_execution_dv_error("original execution DV queue unavailable"),
+                                    "deferred-dv-queue"))));
+                            }
+                            continue;
+                        }
                         let engine = this.engine.clone();
                         let dv_info = file.dv_info.clone();
                         let file_url = file.file_url.clone();
@@ -202,6 +225,7 @@ where
                             )))));
                         };
                         let cardinality = descriptor.cardinality;
+
                         let table_root = this.table_root.clone();
                         let tx = this.dv_stream.tx();
                         let read_context = this.read_context.clone();

@@ -29,7 +29,8 @@ pub use budget::{DeltaLimit, DeltaOpenBudget};
 pub use checkpoint::{DeltaCheckpointInput, DeltaCheckpointMemberRequest};
 pub use prisena_json::JsonError as DeltaJsonError;
 pub use row_candidate::{
-    DeltaSourceCandidate, DeltaSourceCandidateRefusal, classify_no_dv_source_candidate,
+    DeltaSourceCandidate, DeltaSourceCandidateRefusal, classify_local_dv_source_candidate,
+    classify_no_dv_source_candidate,
 };
 pub use types::*;
 

@@ -1398,3 +1398,48 @@ mod owned_arrow_batch_tests;
 
 #[path = "flat_owned_tests.rs"]
 mod flat_owned;
+
+#[test]
+fn physical_allocation_ceiling_is_borrowed_footer_geometry_not_decoded_row_evidence() {
+    for empty in [false, true] {
+        let (bytes, _) = if empty {
+            writer_fixture(&[], false, false)
+        } else {
+            writer_fixture(&[&[1, 2], &[3]], false, false)
+        };
+        let mut control = Control::default();
+        let source = Source::whole(bytes);
+        let (range, _) = prepared(source.clone(), RangeLimits::bounded_columns(), &mut control);
+        let expected = if empty { 0 } else { 3 };
+        assert_eq!(range.physical_row_allocation_bound(), Some(expected));
+        assert_eq!(
+            source.column_calls(),
+            0,
+            "the scalar borrow cannot decode data"
+        );
+        let mut reader = range.reader(&[0], 1, control.clone()).unwrap();
+        if !empty {
+            assert!(!reader.is_complete());
+        }
+        for batch in reader.by_ref() {
+            drop(batch.unwrap());
+        }
+        assert!(reader.is_complete());
+        assert_eq!(reader.stats().rows, expected);
+        drop(reader);
+        drop(range);
+        assert_eq!(control.held(), 0);
+    }
+    let (bytes, _) = writer_fixture(&[&[1, 2], &[3]], false, true);
+    let mut control = Control::default();
+    let source = Source::whole(bytes);
+    let (range, _) = prepared(source.clone(), RangeLimits::bounded_columns(), &mut control);
+    assert_eq!(
+        range.physical_row_allocation_bound(),
+        None,
+        "contradictory explicit ordinal refuses this allocation proof"
+    );
+    assert_eq!(source.column_calls(), 0);
+    drop(range);
+    assert_eq!(control.held(), 0);
+}

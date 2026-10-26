@@ -445,6 +445,27 @@ impl<S, P, O> RangePreparedParquet<S, P, O> {
     pub fn io_stats(&self) -> RangeIoStats {
         self.inner.source.stats()
     }
+    /// Borrow a finite allocation ceiling from the already checked footer.
+    /// This is not decoded-row evidence or permission to allocate/read rows.
+    /// Actual complete traversal must still reconcile its emitted rows at EOF.
+    pub fn physical_row_allocation_bound(&self) -> Option<u64> {
+        let metadata = &self.inner.metadata;
+        let declared = u64::try_from(metadata.file_metadata().num_rows()).ok()?;
+        let mut total = 0u64;
+        for (index, group) in metadata.row_groups().iter().enumerate() {
+            // Missing optional ordinals do not define physical positions; the
+            // checked reader's actual group/row counters do. A contradictory
+            // explicit ordinal, however, cannot strengthen this bound.
+            if group
+                .ordinal()
+                .is_some_and(|ordinal| usize::try_from(ordinal).ok() != Some(index))
+            {
+                return None;
+            }
+            total = total.checked_add(u64::try_from(group.num_rows()).ok()?)?;
+        }
+        (total == declared).then_some(total)
+    }
     /// Quote only the admitted schema-only constructor and its owner storage.
     /// It adds no data/decoder/source authority or allowance on clone.
     pub fn schema_only_bytes<C: PhysicalControl>(&self, control: &mut C) -> Result<u64, C::Error> {
