@@ -101,3 +101,92 @@ published jar, establish an application reader's bounds or qualify native
 Open/Preview/Query. A failed run retains its logs/report and partial observations;
 only status `passed` plus the Java `SUCCESS` marker establishes this finite
 oracle's completion.
+
+## Read-only metadata observer
+
+`PaimonMetadataObserver.java` reads the frozen
+`test-data/paimon-standard-v1` corpus without invoking the writer, commit or
+catalog-create APIs. Its arguments are the fixture root and a **new** output
+directory. Existing outputs are refused, and output inside the fixture root is
+refused. The 77 file hashes and both inventory/provenance hashes are checked
+before and after observation. All nine runtime jar hashes must match the
+fixture provenance.
+
+The observer uses the official public `FileStoreTableFactory.create(FileIO,
+Path)` for standalone table roots. For each of the ten provenance selections,
+`copy(scan.snapshot-id)` binds the read and every returned DataSplit must name
+that exact Snapshot. Logical rows must equal the independent literal oracle.
+It reads both Manifest Lists with the official readers and passes all Manifest
+occurrences to **official `FileEntry.mergeEntries`**, rather than implementing
+the Rust leaf's reconciliation algorithm again.
+
+The JSON separately records the metadata-active files from that official merge,
+the actual batch DataSplits, seven-component file identities, Schema IDs and
+physical declarations, selected deletion-file offsets/lengths/cardinalities,
+and the selected Index Manifest's original DV ranges. Opaque optional fields
+retain nulls. Global-index metadata is outside these three fixtures and is an
+explicit refusal if encountered. Batch planning may omit or regroup metadata
+files, so the observer records both set differences and does not assume that
+DataSplits are a complete metadata-active inventory.
+
+`partitionHex`, `minKeyHex` and `maxKeyHex` use the official
+`SerializationUtils.serializeBinaryRow` representation, including its arity
+prefix, matching the original Avro bytes. Separate `partitionMemoryHex`,
+`minKeyMemoryHex` and `maxKeyMemoryHex` fields retain `BinaryRow.toBytes()`.
+The seven-component identity keeps only the serialized `partitionHex`; the
+memory representation is separate evidence on its enclosing file/split/index.
+
+One offline Maven invocation and one read-only Java invocation, from the repo
+root (the exact cached SDKMAN tools may be replaced with equivalent paths):
+
+```sh
+paimon_observer_run=$(mktemp -d /tmp/prisena-paimon-metadata-observer.XXXXXX)
+JAVA_HOME="$HOME/.sdkman/candidates/java/17.0.12-oracle" \
+  "$HOME/.sdkman/candidates/maven/3.9.11/bin/mvn" \
+  -f spikes/paimon-reintroduction/java-writer/pom.xml -B -ntp --offline \
+  org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath \
+  -Dmdep.outputFile="$paimon_observer_run/classpath.txt" compile
+paimon_observer_classpath="spikes/paimon-reintroduction/java-writer/target/classes:$(cat "$paimon_observer_run/classpath.txt")"
+"$HOME/.sdkman/candidates/java/17.0.12-oracle/bin/java" -Xmx512m \
+  -cp "$paimon_observer_classpath" org.prisena.spike.PaimonMetadataObserver \
+  test-data/paimon-standard-v1 "$paimon_observer_run/output"
+```
+
+Actual run on 2026-10-26: Maven and Java exited0; ten selections passed;
+the 77 input files remained unchanged. Output and logs are under
+`/tmp/prisena-paimon-metadata-observer-j_j89hw6`, with
+`output/observer.json` (67,179 bytes, SHA-256
+`2bdfd6cf8d448c479094a9e3fc36edabbdc67b18b8627ec4623a26be9b24ca46`).
+The source SHA-256 is
+`79196d599522e5e9025c82e93908acec9512eaf3dd494a57dac70bb09eab417b`;
+the actual loaded observer class SHA-256 is
+`7125e0e07c91f8e5b3d314a7c57979205d0353b2177f1891a506779d5b99a2bd`.
+The report records those hashes and the same nine jar identities as the writer.
+The exact JSON is frozen as
+[`METADATA_ORACLE.json`](../../../test-data/paimon-standard-v1/METADATA_ORACLE.json)
+with that byte length and SHA-256. It is a newly generated structured oracle,
+separate from the 77 original table files and their producer provenance.
+Absolute `bucketPath`, source and fixture paths remain observed evidence.
+Portable Rust comparisons use each Snapshot's complete seven-component
+metadata-active identities and Schema IDs, rather than those machine paths or
+only the number of files.
+
+The initial report remains unchanged under
+`/tmp/prisena-paimon-metadata-observer-jnggkcvr` (57,927 bytes, SHA-256
+`002fa43b1bfecffcef0eaf8ad6ed22c23125c35b0ab4b3c4680e650c021ff3b3`).
+Its Java row checks passed, but the first Rust full-identity comparison was RED:
+the oracle recorded an eight-byte in-memory empty BinaryRow where the Avro
+field retains twelve serialized bytes. This was an oracle representation
+coupling error, not a reason to alter Manifest bytes or strip a guessed prefix.
+The fresh run above uses the official serializer, retains both representations
+and replaces the frozen JSON with that new actual output. Original tables,
+LATEST hints, writer provenance, inventory and the P1 writer verification stay
+unchanged.
+
+Official metadata-active counts were append Snapshots1/2:1/2; MOR
+Snapshots1–4:1/2/3/4; DV Snapshots2/4/6/8:1/2/2/3. In these finite cases the
+batch-plan identity sets matched the independent metadata-active sets. DV
+Snapshots4/6/8 selected deletion cardinalities1/2/2. These observations do not
+establish a general equivalence between plan selection and retained metadata.
+No Rust reader, Complete codec, original allocation bill or native acceptance
+is established by this independent Java result.

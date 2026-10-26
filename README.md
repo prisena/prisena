@@ -16,7 +16,8 @@ their own. They are not part of the default product.
 A new local read-only Paimon plugin is [planned](docs/PAIMON_PLUGIN_PLAN.md)
 under [ADR-0214](docs/decisions/0214-reintroduce-local-read-only-paimon-plugin.md).
 Inspection and logical-table SQL are implementation targets; Paimon is not
-currently selectable or supported by this source tree.
+currently selectable in the application. Its bounded metadata protocol
+[leaf](crates/prisena-paimon/README.md) is an implemented prerequisite.
 
 > [!NOTE]
 > Prisena is under active development. Current support means local Parquet

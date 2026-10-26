@@ -136,6 +136,10 @@ successor notes above and the owning contract before applying an older clause.
 
 ### Foundation, scope, dependencies and build
 
+- [ADR-0215: Use bounded Paimon metadata protocols and caller-owned static Zstandard](docs/decisions/0215-use-bounded-paimon-metadata-protocols-and-static-zstd.md)
+  — selects the pure metadata leaf and a direct optional edge to the existing
+  registry codec cohort. Component tests do not grant native metadata or rows.
+
 - [ADR-0214: Reintroduce local read-only Paimon through the generic plugin path](docs/decisions/0214-reintroduce-local-read-only-paimon-plugin.md)
   — owner-authorized scope on 2026-10-26; dependency selection, implementation
   and source-bound native acceptance remain staged in the Paimon plan.

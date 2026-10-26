@@ -33,8 +33,8 @@ request authorizes commits, pushes and PR creation, not automatic merging.
 | Stage | Deliverable | Completion gate | State |
 | --- | --- | --- | --- |
 | P0 | Scope ADR, this plan, official-source research and current-document routing | Facts/links, immutable prior ADR bodies, independent review and diff check | Reviewed; open [#740](https://github.com/prisena/prisena/pull/740) |
-| P1 | Isolated exact-cohort dependency and semantic probes; historical feature/oracle inventory; choose the checked read implementation | Independent lock; DF55.1/Arrow59.3 identities; append/PK/delete/schema/codec oracle and failure evidence; original sources/licenses; no application dependency change | Planned |
-| P2 | Pure bounded `prisena-paimon` capture/reconciliation leaf and reproducible fixtures | Snapshot-first/exact schema; complete manifest closure and active identities; JSON/OCF/type/path/extent limits; malformed/one-over/cancellation tests | Planned |
+| P1 | Isolated exact-cohort dependency and semantic probes; historical feature/oracle inventory; choose the checked read implementation | Independent lock; DF55.1/Arrow59.3 identities; append/PK/delete/schema/codec oracle and failure evidence; original sources/licenses; no application dependency change | Initial probes reviewed/open [#743](https://github.com/prisena/prisena/pull/743); bounded metadata route selected in ADR-0215; full row-cohort qualification remains staged |
+| P2 | Pure bounded `prisena-paimon` capture/reconciliation leaf and reproducible fixtures | Snapshot-first/exact schema; complete manifest closure and active identities; JSON/OCF/type/path/extent limits; malformed/one-over/cancellation tests | P2a protocol/fixture implementation verified; capture-wide original funding and accepting native artifact remain required |
 | P3 | New generic metadata plugin, local development selection and retained Document pages | Generated registration/wire/selection/conformance gates; no-follow held members; atomic capture/publication; fresh confined/native Open/navigation | Planned |
 | P4 | Admitted fixed-Snapshot ordinary append Preview/Query through the actual shared runtime | Fresh scans, empty/multiple/partitioned data, schema identity, read-only SQL, original P/W funding and source fences; real Host/native Results/Plan/Profile/cancel/recovery | Planned; intermediate row profile |
 | P5 | Primary-key deduplicate MOR, deletes/DV and admitted schema evolution; reconcile all historical local features | Independent logical oracles across levels, sequence and row kinds; post-merge filters; delete-only/compaction/schema changes; each unsupported profile explicitly refuses rows; native Query acceptance | Planned; required for final milestone |
@@ -159,3 +159,38 @@ and Parquet regression. Visual changes cover system/light/dark and minimum
   checked OCF tests and current Java writer. Findings on scratch-path writes,
   lock-change exit status and malformed oracle evidence are fixed and
   rechecked. Root manifests/locks and all production sources remain unchanged.
+- The concurrent DuckDB plan had independently allocated ADR-0210. Paimon scope
+  is now ADR-0214, with its accepted body preserved byte-for-byte below the
+  corrected heading and a navigation notice at the old path. The numbering
+  follow-up `f5fda9ce` updates [#740](https://github.com/prisena/prisena/pull/740);
+  [#743](https://github.com/prisena/prisena/pull/743) includes it at `5d63c284`.
+  No PR was merged. ADR-0215 records this task's bounded-reader choice.
+- P2a adds the shell-free metadata leaf and the
+  [static-codec source guide](research/paimon-zstd-metadata-admission-20261026.md).
+  The root lock adds only this local package; all existing package records,
+  source identities/checksums and engine pins are unchanged. Optional
+  `metadata-zstd` uses the existing registry versions with experimental static
+  bindings, not a patched or ambient library. It grants no native profile.
+  The leaf consumes every admitted record/field through exact block tails;
+  schema callbacks and codec permission also apply to empty members.
+  A shared per-member decode budget does not reset at block boundaries.
+- Current official-writer fixtures preserve77 original files/88,880 bytes under
+  `test-data/paimon-standard-v1`. The reproducible Java observer invokes
+  official `FileEntry.mergeEntries` over base+delta occurrences and independently
+  checks logical rows. It records complete metadata-active identities separately
+  from planned DataSplits. Ten current Snapshot recipes match Rust by every
+  identity component plus schema/size/physical-row/sequence/delete/key evidence.
+  The initial representation-comparison RED is retained in the observer record:
+  Java `BinaryRow.toBytes()` is memory evidence, while official
+  `SerializationUtils.serializeBinaryRow` supplies the original Avro wire
+  representation, including arity. Neither source bytes nor LATEST changed.
+- P2a verification currently passes67 tests with `metadata-zstd` and51 without
+  default features; neither run ignores a test. All94 current/reference OCF
+  members normalize; all87 nonempty frames have unknown FCS and decode under
+  fixed caller capacities. Tests include exact/one-smaller output,256/257 native
+  internal blocks, hidden dictionary-ID-zero dependency, checksums, typed
+  cancellation and complete selected metadata recipes. Warnings-denied Clippy
+  passes both modes; workspace formatting passes. Independent cross-review
+  resolved the empty-OCF codec permission bug and reviewed the static unsafe
+  wrapper and independent oracle. No application/native/data-row gate is
+  claimed by this component slice.

@@ -4979,6 +4979,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "prisena-paimon"
+version = "0.1.0"
+dependencies = [
+ "prisena-json",
+ "prisena-ocf",
+ "serde_json",
+ "zstd",
+ "zstd-safe",
+]
+
+[[package]]
 name = "prisena-parquet"
 version = "0.1.0"
 dependencies = [
