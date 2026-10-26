@@ -1962,3 +1962,6 @@ mod flat_evolution_read_tests;
 
 #[path = "iceberg_identity_partition_tests.rs"]
 mod identity_partition_read_tests;
+
+#[path = "iceberg_combination_read_tests.rs"]
+mod evolution_delete_combination_tests;

@@ -102,9 +102,6 @@ pub(crate) fn task_quote(
             materializers: Materializers::default(),
         });
     }
-    if !task.deletes().is_empty() {
-        return Err(Refusal::ScalarProfile);
-    }
     let key = datafusion::parquet::arrow::PARQUET_FIELD_ID_META_KEY;
     let mut count = 0;
     let mut strings = 0;

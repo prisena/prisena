@@ -2930,3 +2930,9 @@ alias requests have separate prior debits; policy ceilings are not source sums.
 Written real Host and mechanism tests are UNCOMPILED/UNRUN. None-offset/p,
 broader DV shapes, mapping/evolution and full P4 remain unfinished. No normal
 Engine/Rows/Some, source scope, dependency or native acceptance is enabled.
+
+### 2026-10-26: finite evolution/delete and Identity/delete source composition (uncompiled)
+
+The source composes the existing missing-optional/Int32→Long data evolution with position, EQ and mixed deletion, and stable same-spec Identity with original scoped delete selection. Actual physical ordinals still drive position before EQ before the unchanged final transformer. Missing optional EQ data keys use the original visitor's NULL semantics; physical same-ID values/NULL remain authoritative. Real per-entry partition-key clones and both private index maps have separate original P terms. Delete-side promotion and each original data-side Long→Int32 scalar comparison cast are prepaid on original W.
+
+This first composition explicitly refuses out-of-range physical Int32 literals (until original binder physical-domain normalization is integrated) and missing nonNULL Identity EQ keys (until the original constant-aware compiler route is integrated). These are tracked required follow-ups, not final P6 limits. Source tests include NULL/empty/Unicode tuple sets, duplicate/wide positions, per-task partition and strict EQ/>=position sequence rules, real old/new schemas and physical IDs, default8192, RG256+1, original COUNT, transformed values/NULL last-alias, and sameHost recovery. All new Rust runtime tests are UNRUN; normal Rows remains None and full C/P/W/application/native qualification remains required.

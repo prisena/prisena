@@ -1,7 +1,7 @@
 //! Source-derived P envelope for the pinned official same-task planner.
 //!
 //! Positive slice: V1/V2, no official predicate, direct flat primitive columns,
-//! truly empty specs or one stable scalar Identity spec (without deletes), no
+//! truly empty specs or one stable scalar Identity spec with original scoped deletes, no
 //! default name mapping, Parquet data/position/equality delete entries. Required variants are explicit; no numeric fallback.
 //! This buys neither Table/FileIO construction, physical/deletes decoding nor
 //! generic async planning. Production remains None until source/cohort/owner
@@ -574,7 +574,9 @@ where
     let mut delete_payload = 0usize;
     let mut reference_key_payload = 0usize;
     let mut scoped_positions = 0usize;
-    let mut unscoped_positions = false;
+    let mut partition_positions = 0usize;
+    let mut partition_equalities = 0usize;
+    let mut partition_key_payload = 0usize;
     for (expected, (parent_index, manifest)) in occurrences.enumerate() {
         if parent_index != expected {
             return Err(Required::Occurrences);
@@ -682,6 +684,12 @@ where
                         &mut delete_payload,
                         file.key_metadata().map_or(0, <[u8]>::len),
                     )?;
+                    if entry.content_type() == DataContentType::EqualityDeletes
+                        && !file.partition().fields().is_empty()
+                    {
+                        add(&mut partition_equalities, 1)?;
+                        add(&mut partition_key_payload, partition_clone)?;
+                    }
                     if entry.content_type() == DataContentType::PositionDeletes {
                         if let Some(path) = index_reference(file, borrowed.referenced_data_file) {
                             add(&mut scoped_positions, 1)?;
@@ -690,17 +698,17 @@ where
                             // when a key equal to an earlier one already exists.
                             add(&mut reference_key_payload, string(path.len())?)?;
                         } else {
-                            unscoped_positions = true;
+                            add(&mut partition_positions, 1)?;
+                            // entry(partition.clone()) runs even for an equal
+                            // existing key. Each actual input owns its own new
+                            // Struct Vec/String clone before map insertion.
+                            add(&mut partition_key_payload, partition_clone)?;
                         }
                     }
                 }
                 _ => return Err(Required::EntryContent),
             }
         }
-    }
-
-    if partitioned && deletes != 0 {
-        return Err(Required::Partition);
     }
 
     // These are genuine private layouts returned by the inventoried source;
@@ -764,15 +772,22 @@ where
         &mut delete_index,
         m::hash(scoped_positions, named(&layouts, "InlinePosPathEntry")?)?,
     )?;
-    if unscoped_positions {
-        add(
-            &mut delete_index,
-            m::hash(1, named(&layouts, "InlinePosPartitionEntry")?)?,
-        )?;
-    }
+    // Both official maps have EXACTLY this same private tuple type:
+    // (Struct,Vec<Arc<DeleteFileContext>>). Reflect once, count each map's
+    // independent source growth; no representation mirror or shared payment.
+    let partition_entry = named(&layouts, "InlinePosPartitionEntry")?;
+    add(
+        &mut delete_index,
+        m::hash(partition_positions, partition_entry)?,
+    )?;
+    add(
+        &mut delete_index,
+        m::hash(partition_equalities, partition_entry)?,
+    )?;
+    add(&mut delete_index, partition_key_payload)?;
     add(&mut delete_index, reference_key_payload)?;
-    // eq_deletes_by_partition and dvs_by_referenced_data_file stay empty in
-    // this true-empty-partition/non-Puffin family. No backing allocation.
+    // The non-Puffin family keeps dvs_by_referenced_data_file empty. Existing
+    // grouped Vec<Arc<Context>> history above covers each delete exactly once.
 
     let mut file_tasks = m::vector(data, Layout::new::<FileScanTask>())?;
     add(&mut file_tasks, data_payload)?;

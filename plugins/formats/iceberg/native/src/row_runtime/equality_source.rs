@@ -98,6 +98,50 @@ pub(super) fn selected_deletes(task: &FileScanTask) -> bool {
     }
     true
 }
+/// Actual data key profile, including keys not selected for output. Missing
+/// optional non-Identity keys retain original visitor NULL semantics. A real
+/// nonNULL Identity constant is supplied only by the later final transformer;
+/// refuse that exact branch until its original constant-aware EQ seam exists.
+pub(super) fn data_profile(task: &FileScanTask, file: &iceberg::arrow::CheckedParquetFile) -> bool {
+    let key = datafusion::parquet::arrow::PARQUET_FIELD_ID_META_KEY;
+    for id in task
+        .deletes()
+        .iter()
+        .filter(|d| d.file_type() == DataContentType::EqualityDeletes)
+        .flat_map(|d| d.equality_ids().into_iter().flatten())
+    {
+        let Some(field) = task
+            .schema()
+            .as_struct()
+            .fields()
+            .iter()
+            .find(|f| f.id == *id)
+        else {
+            return false;
+        };
+        if !crate::official_quote::identity_partition::data_id(*id) {
+            return false;
+        }
+        let physical = file
+            .arrow_schema
+            .fields()
+            .iter()
+            .find(|f| super::projection_source::canonical_id(f.metadata().get(key), *id));
+        if physical.is_none() {
+            if field.required || field.initial_default.is_some() {
+                return false;
+            }
+            if let (Some(spec), Some(partition)) = (task.partition_spec(), task.partition())
+                && spec.fields().iter().enumerate().any(|(i, p)| {
+                    p.source_id == *id && partition.fields().get(i).is_some_and(Option::is_some)
+                })
+            {
+                return false;
+            }
+        }
+    }
+    true
+}
 /// Required physical projection-validation IDs: real output IDs UNION actual
 /// selected EQ key IDs. The native reader still decodes full physical columns;
 /// the official transformer continues to publish only original output IDs.
@@ -180,6 +224,7 @@ struct Facts {
     names: usize,
     values: usize,
     scalars: usize,
+    scalar_casts: usize,
 }
 impl Facts {
     fn plus(self, other: Self) -> Result<Self, Refusal> {
@@ -191,6 +236,7 @@ impl Facts {
             names: math(m::add(self.names, other.names))?,
             values: math(m::add(self.values, other.values))?,
             scalars: math(m::add(self.scalars, other.scalars))?,
+            scalar_casts: math(m::add(self.scalar_casts, other.scalar_casts))?,
         })
     }
 }
@@ -328,7 +374,13 @@ fn file_profile(
                 .iter()
                 .any(|before| before.metadata().get(key) == field.metadata().get(key))
             || !legal_key(target.field_type.as_ref())
-            || !super::projection_source::same_scalar(target.field_type.as_ref(), field.data_type())
+            || (!super::projection_source::same_scalar(
+                target.field_type.as_ref(),
+                field.data_type(),
+            ) && !matches!(
+                (target.field_type.as_ref(), field.data_type()),
+                (Type::Primitive(PrimitiveType::Long), DataType::Int32)
+            ))
             || field.is_nullable() == target.required
             || leaf.path().parts().len() != 1
             || leaf.path().parts()[0] != *field.name()
@@ -424,7 +476,120 @@ fn parse_bytes<H>(file: &FileShape, batches: &[RecordBatch]) -> Result<usize, Re
         q,
         mul(batches.len(), super::projection_source::batch_bytes(keys)?)?,
     ))?;
+    // Before the SAME original delete-side transformer/parser. These NEW
+    // promotion buffers do not borrow raw/helper/schema/parser/control fees.
+    for batch in batches {
+        q = math(m::add(
+            q,
+            delete_evolution_batch_bytes(&file.table, &file.ids[..file.keys], batch)?,
+        ))?;
+    }
+
     Ok(q)
+}
+pub(crate) fn delete_evolution_batch_bytes(
+    table: &SchemaRef,
+    ids: &[i32],
+    batch: &RecordBatch,
+) -> Result<usize, Refusal> {
+    let key = datafusion::parquet::arrow::PARQUET_FIELD_ID_META_KEY;
+    let mut q = 0;
+    for id in ids {
+        let target = table
+            .as_struct()
+            .fields()
+            .iter()
+            .find(|f| f.id == *id)
+            .ok_or(Refusal::ScalarProfile)?;
+        let index = batch
+            .schema_ref()
+            .fields()
+            .iter()
+            .position(|f| super::projection_source::canonical_id(f.metadata().get(key), *id))
+            .ok_or(Refusal::ScalarProfile)?;
+        let ty = batch.column(index).data_type();
+        let extra = if super::projection_source::same_scalar(&target.field_type, ty) {
+            0
+        } else if matches!(
+            (target.field_type.as_ref(), ty),
+            (Type::Primitive(PrimitiveType::Long), DataType::Int32)
+        ) {
+            super::evolution_source::promote_int32_bytes(batch.num_rows())?
+        } else {
+            return Err(Refusal::ScalarProfile);
+        };
+        q = math(m::add(q, extra))?;
+    }
+    Ok(q)
+}
+/// Original try_cast_literal casts one logical Long scalar to physical Int32
+/// per applicable predicate/batch. Default-safe numeric unary creates values
+/// and validity round64 buffers/Bytes, typed array Arc, then Scalar<ArrayRef> Arc.
+pub(crate) fn scalar_cast_bytes() -> Result<usize, Refusal> {
+    sum(&[
+        arc::<Int32Array>()?,
+        arc::<Scalar<ArrayRef>>()?,
+        mul(2, bytes(1)?)?,
+        mul(2, super::transform_quote::buffer_control_bytes()?)?,
+    ])
+}
+fn name_field<'a>(task: &'a FileScanTask, name: &str) -> Option<&'a iceberg::spec::NestedField> {
+    task.schema()
+        .as_struct()
+        .fields()
+        .iter()
+        .find(|f| {
+            if task.case_sensitive() {
+                f.name == name
+            } else {
+                f.name
+                    .chars()
+                    .flat_map(char::to_lowercase)
+                    .eq(name.chars().flat_map(char::to_lowercase))
+            }
+        })
+        .map(AsRef::as_ref)
+}
+/// Pure actual parsed tree/file guard. Logical-Long binding does not apply
+/// Datum's original physical Int32 AboveMax/BelowMin normalization. Until the
+/// physical-domain binder view is installed, reject out-of-range scalar casts
+/// BEFORE compiler/kernel entry rather than allow a NULL comparison to drop rows.
+pub(crate) fn scalar_cast_count(
+    predicate: &Predicate,
+    task: &FileScanTask,
+    file: &CheckedParquetFile,
+) -> Result<usize, Refusal> {
+    match predicate {
+        Predicate::AlwaysTrue | Predicate::AlwaysFalse => Ok(0),
+        Predicate::And(v) | Predicate::Or(v) => v
+            .inputs()
+            .iter()
+            .try_fold(0, |n, p| math(m::add(n, scalar_cast_count(p, task, file)?))),
+        Predicate::Unary(_) => Ok(0),
+        Predicate::Binary(v) if v.op() == PredicateOperator::NotEq => {
+            let target = name_field(task, v.term().name()).ok_or(Refusal::ScalarProfile)?;
+            let key = datafusion::parquet::arrow::PARQUET_FIELD_ID_META_KEY;
+            let physical =
+                file.arrow_schema.fields().iter().find(|f| {
+                    super::projection_source::canonical_id(f.metadata().get(key), target.id)
+                });
+            if matches!(
+                (target.field_type.as_ref(), physical.map(|f| f.data_type())),
+                (Type::Primitive(PrimitiveType::Long), Some(DataType::Int32))
+            ) {
+                let PrimitiveLiteral::Long(value) = v.literal().literal() else {
+                    return Err(Refusal::ScalarProfile);
+                };
+                if i32::try_from(*value).is_err() {
+                    return Err(Refusal::ScalarProfile);
+                }
+                Ok(1)
+            } else {
+                Ok(0)
+            }
+        }
+        _ => Err(Refusal::ScalarProfile),
+    }
 }
 fn compiler_bytes<H>(
     facts: Facts,
@@ -534,6 +699,7 @@ pub(super) fn batch_bytes<H: Send + Sync + 'static>(
     // including the nullable Kleene intermediate branches.
     sum(&[
         mul(facts.logical, exact::<ArrayRef>(width)?)?,
+        mul(facts.scalar_casts, scalar_cast_bytes()?)?,
         mul(mul(3, facts.nodes)?, math(m::add(bitmap, owner))?)?,
         vector::<usize>(width)?,
         exact::<ArrayRef>(width)?,
@@ -727,6 +893,11 @@ impl<H: Send + Sync + 'static, R: Fn(FundingError) -> iceberg::Error + Send + Sy
             facts = facts
                 .plus(predicate_facts(predicate).map_err(|_| self.equality_refusal())?)
                 .map_err(|_| self.equality_refusal())?;
+            facts.scalar_casts = math(m::add(
+                facts.scalar_casts,
+                scalar_cast_count(predicate, task, file).map_err(|_| self.equality_refusal())?,
+            ))
+            .map_err(|_| self.equality_refusal())?;
             count += 1;
         }
         facts.logical = facts

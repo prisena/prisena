@@ -258,3 +258,100 @@ fn canonical_no_current_planner_quotes_only_real_empty_branch_and_one_live_check
         Err(Required::Predicate)
     );
 }
+
+#[test]
+fn actual_scoped_partition_index_quote_prices_both_maps_each_duplicate_key_clone_and_original_p_one_less()
+ {
+    use iceberg::spec::{Literal, Struct};
+    let (plain, list, _) = input(true);
+    let mut previous = 0;
+    for value in ["a".to_owned(), "分区".repeat(256)] {
+        let mut source = serde_json::to_value(&plain).unwrap();
+        source["partition-specs"] = serde_json::json!([{"spec-id":0,"fields":[{"source-id":2,"field-id":1000,"name":"part_region","transform":"identity"}]}]);
+        source["last-partition-id"] = 1000.into();
+        let table: TableMetadata = serde_json::from_value(source).unwrap();
+        let fields = table.current_schema().as_struct();
+        for field in fields.fields() {
+            let _ = fields.field_by_id(field.id);
+            let _ = fields.field_by_name(&field.name);
+        }
+        let entry = |kind, path: &str, part: &str| ManifestEntry {
+            status: ManifestStatus::Added,
+            snapshot_id: Some(1),
+            sequence_number: Some(2),
+            file_sequence_number: Some(2),
+            data_file: DataFileBuilder::default()
+                .content(kind)
+                .file_path(path.to_owned())
+                .file_format(DataFileFormat::Parquet)
+                .partition(Struct::from_iter([Some(Literal::string(part))]))
+                .record_count(1)
+                .file_size_in_bytes(100)
+                .equality_ids((kind == DataContentType::EqualityDeletes).then_some(vec![1]))
+                .build()
+                .unwrap(),
+        };
+        let manifests = list
+            .entries()
+            .iter()
+            .map(|parent| {
+                let records = if parent.content == ManifestContentType::Data {
+                    vec![
+                        entry(DataContentType::Data, "data/a.parquet", &value),
+                        entry(DataContentType::Data, "data/b.parquet", "b"),
+                    ]
+                } else {
+                    vec![
+                        entry(DataContentType::PositionDeletes, "delete/p.parquet", &value),
+                        entry(
+                            DataContentType::EqualityDeletes,
+                            "delete/e0.parquet",
+                            &value,
+                        ),
+                        entry(
+                            DataContentType::EqualityDeletes,
+                            "delete/e1.parquet",
+                            &value,
+                        ),
+                        entry(DataContentType::EqualityDeletes, "delete/e2.parquet", "b"),
+                    ]
+                };
+                Manifest::new(
+                    ManifestMetadata {
+                        schema: table.current_schema().clone(),
+                        schema_id: 0,
+                        partition_spec: table.default_partition_spec().as_ref().clone(),
+                        format_version: FormatVersion::V2,
+                        content: parent.content,
+                    },
+                    records,
+                )
+            })
+            .collect::<Vec<_>>();
+        let (quote, sample) = observed(|| {
+            quote_borrowed(&table, 1, &list, manifests.iter().enumerate(), None, false)
+        });
+        let quote = quote.unwrap();
+        assert_eq!((sample.count, sample.requested), (0, 0));
+        assert_eq!(quote.delete_entries(), 4);
+        assert!(quote.delete_index() > previous);
+        previous = quote.delete_index();
+        let task = datafusion::execution::TaskContext::default();
+        let controls = QueryPlanningOwner::control_bytes().unwrap();
+        for short in [true, false] {
+            let original =
+                QueryPlanningOwner::admit(&task, controls + quote.total() - usize::from(short))
+                    .unwrap();
+            let (payment, sample) = observed(|| quote.reserve(&original));
+            assert_eq!((sample.count, sample.requested), (0, 0));
+            if short {
+                assert!(payment.is_err())
+            } else {
+                let fee = payment.unwrap();
+                assert!(original.reserve(1).is_err());
+                drop(fee);
+                assert!(quote.reserve(&original).is_ok());
+            }
+        }
+    }
+}

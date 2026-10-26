@@ -2897,3 +2897,5 @@ interfaces are still experimental.
 - Result and Arrow summaries distinguish retained items from true totals.
 
 - Iceberg source preparation adds a finite stable scalar Identity partition route through original Manifest normalization, actual planner tasks and official transformation, with distinct original C/P/W invoices and real ordinary SQL/NULL/empty/Unicode/physical-precedence/COUNT/last-alias/source-mutation test source. All new runtime/native qualification remains pending; normal Rows stays unavailable and wider partition/deletion/evolution combinations remain required.
+
+- Iceberg source preparation composes finite data evolution with position/EQ/mixed deletion and stable Identity with actual scoped indexes. Add distinct original P key/map and W delete-evolution/scalar-cast terms plus real ordinary tuple/set/sequence/ordinal/alias/recovery fixture source. New tests remain UNRUN; physical-domain literal normalization and nonNULL missing Identity EQ keys remain required follow-ups, and normal Rows stays unavailable.

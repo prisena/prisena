@@ -1369,3 +1369,6 @@ mod evolution_kernel_source_tests;
 
 #[path = "partition_source_tests.rs"]
 mod identity_partition_source_tests;
+
+#[path = "combination_source_tests.rs"]
+mod combination_original_source_tests;

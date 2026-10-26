@@ -1057,3 +1057,8 @@ pub use evolution_fixture::{FlatEvolutionFixture, write_flat_evolution_row_fixtu
 
 mod identity_fixture;
 pub use identity_fixture::{IdentityPartitionFixture, write_identity_partition_row_fixture};
+
+mod combination_fixture;
+pub use combination_fixture::{
+    EvolutionDeleteFamily, EvolutionDeleteOptions, write_evolution_delete_fixture,
+};

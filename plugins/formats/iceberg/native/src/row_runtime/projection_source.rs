@@ -49,10 +49,11 @@ fn selected_deletes(task: &FileScanTask) -> bool {
 /// ID association, nullable missing-field fill and legal Int32->Int64 promotion.
 /// No field values are generated here. Physical names remain descriptor-bound;
 /// logical names/type/nullability remain the captured selected schema's facts.
-/// The evolving family remains unpartitioned. The separate finite Identity
-/// partition profile has no spec/type evolution or deletes. Explicit defaults
-/// and name mapping stay unsupported. Existing same-schema position/EQ profiles keep
-/// their own prior W. Evolution combined with deletes remains required work.
+/// The finite nullable/Int32->Long family composes with original position/EQ
+/// filters. Stable Identity spec/source types may coexist; the actual data key
+/// profile separately refuses missing nonNULL Identity EQ keys until the
+/// original constant-aware compiler route is qualified. Defaults/name mapping,
+/// wider casts/spec evolution remain required. Each family pays its own W.
 fn profile(task: &FileScanTask, file: &CheckedParquetFile, expected: &Schema) -> bool {
     let fields = task.schema().as_struct().fields();
     let ids = task.project_field_ids();
@@ -67,6 +68,7 @@ fn profile(task: &FileScanTask, file: &CheckedParquetFile, expected: &Schema) ->
         || file.parquet_schema.num_columns() != file.arrow_schema.fields().len()
         || task.predicate().is_some()
         || !selected_deletes(task)
+        || !super::equality_source::data_profile(task, file)
         || task.name_mapping().is_some()
         || task.data_file_format() != DataFileFormat::Parquet
         || task.key_metadata().is_some()
@@ -96,7 +98,6 @@ fn profile(task: &FileScanTask, file: &CheckedParquetFile, expected: &Schema) ->
             return false;
         }
     }
-    let mut evolved = file.arrow_schema.fields().len() != fields.len();
     for (i, arrow) in file.arrow_schema.fields().iter().enumerate() {
         let Some(id) = arrow
             .metadata()
@@ -129,10 +130,6 @@ fn profile(task: &FileScanTask, file: &CheckedParquetFile, expected: &Schema) ->
         {
             return false;
         }
-        if partitioned && promoted {
-            return false;
-        }
-        evolved |= promoted;
     }
     for (i, id) in ids.iter().enumerate() {
         if ids[..i].contains(id) {
@@ -157,23 +154,15 @@ fn profile(task: &FileScanTask, file: &CheckedParquetFile, expected: &Schema) ->
             .iter()
             .any(|field| canonical_id(field.metadata().get(key), *id));
         if !present
-            && partitioned
-            && !task
-                .partition_spec()
-                .is_some_and(|s| s.fields().iter().any(|p| p.source_id == *id))
-        {
-            return false;
-        }
-        if !present
             && (ice.required || ice.initial_default.is_some())
             && !partition.materializers.fills(i)
         {
             return false;
         }
     }
-    // The original EQ predicate compilation precedes final projection. Its
-    // cross-evolution parser/kernel invoices are not inferred from this bill.
-    !evolved || task.deletes().is_empty()
+    // Final materializers use original raw geometry, which dominates rows
+    // after independent paid original position and equality filters.
+    true
 }
 
 fn fields_filter_bytes(fields: usize) -> Result<usize, Refusal> {
