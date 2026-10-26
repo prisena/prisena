@@ -202,3 +202,13 @@ probe or old acceptance is relabelled as new native evidence.
   Workers disappear. The [native record](research/hudi-properties-native-verification-20261026.md)
   binds exact artifacts and limits. H2's timeline/snapshot and H3/H4 row gates
   remain unfinished; the persistent full read-only goal stays active.
+- H2c source `7e0a02bb` adds pure bounded timeline-name declarations, preserving
+  every source occurrence, raw textual times, unknown evidence and explicit
+  unavailable legacy completion. Its complete name/work prevalidation precedes
+  the sole Vec reservation; requested-Layout regressions cover the independent
+  review finding and correction. All 38 integrated leaf tests, strict Clippy,
+  format and all 48 names in three exact official archives pass. The
+  [verification record](research/hudi-timeline-names-verification-20261026.md)
+  binds source/logs and the [leaf guide](../crates/prisena-hudi/TIMELINE.md)
+  owns the profile. No native directory capture, payload, snapshot selection or
+  row authority is added; H2's semantic/capture work remains incomplete.
