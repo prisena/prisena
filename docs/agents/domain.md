@@ -101,4 +101,7 @@ on 2026-10-24 for dependency/SDK/floor policy and its single allocator exception
 Their bodies stay verbatim; implemented selection, verified application adoption
 and native row admission remain distinct.
 ADR-0207 and ADR-0208 are accepted finite excluded source contracts; the next
-unreserved ID is ADR-0210. These statuses add no current row capability.
+unreserved ID is ADR-0213 (ADR-0212 is reserved by the active Iceberg dependency
+PR). [ADR-0210](../decisions/0210-add-local-readonly-duckdb-plugin.md) accepts the
+new DuckDB development scope; its plan gates dependency/source adoption and
+native verification. These statuses add no current row capability.

@@ -15,6 +15,12 @@ Everything below describes the implemented source tree unless it says
 only; native behavior needs the native checks in
 [Local Acceptance](LOCAL_ACCEPTANCE.md).
 
+**Planned:** local read-only DuckDB browsing, Preview and multi-table Query
+are approved under [ADR-0210](decisions/0210-add-local-readonly-duckdb-plugin.md).
+The [execution plan](DUCKDB_PLUGIN_PLAN.md) gates source/WAL/locking, dependency
+adoption and generic database bindings before an application declaration or
+support claim. The implemented plugin contracts below remain unchanged.
+
 ## What a plugin is
 
 A plugin is repository-owned and statically compiled. Its own sources are:
