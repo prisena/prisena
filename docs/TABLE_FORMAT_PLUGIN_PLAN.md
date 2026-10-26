@@ -5,6 +5,33 @@ incremental PRs, merging each after verification and independent review.
 [ADR-0188](decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md)
 owns scope; [PLUGINS.md](PLUGINS.md) owns the current plugin contracts.
 
+## Current integration status — 2026-10-26
+
+The active source integration is [#738](https://github.com/prisena/prisena/pull/738),
+at code checkpoint `6b2a059c`; its latest source packages are independently reviewed and
+statically checked, but not compiled or runtime-qualified. They include Delta
+original execution with checkpoint/JSON-tail reconciliation and genuine multi-file
+DV masks, plus Iceberg position/EQ/mixed deletes, flat schema evolution and stable
+Identity partitions. Delta Name/Id mapping and the remaining Iceberg combination
+boundaries continue in parallel candidates. Production table Rows/Preview/SQL
+remain disabled; intermediate source code is not completed local acceptance.
+
+The dependency prerequisite [#731](https://github.com/prisena/prisena/pull/731)
+has completed compiler/artifact and fresh scoped native compatibility at frozen
+`e44b5a73`. Its later `8d80a574` synchronization with main preserves both parents'
+identities and dependency edges and passes a fresh frontend build/2403 tests,
+registration/import/mark/source-cohort checks and independent merge review.
+The new workspace compile stopped at its disk guard before completion and is
+being resumed; the e44 result is not relabelled as the new source. The exact
+[dependency record](research/iceberg-application-dependency-selection-20261025.md)
+keeps source/cohort/native scopes separate.
+
+Current parallel work therefore has three concrete outputs: qualify the dependency
+PR after its main synchronization; finish and execute both formats' reader/semantic implementation;
+then activate the verified ordinary factories and complete P7/P8 presentation,
+historical-feature reconciliation and combined native acceptance. The detailed
+entries below preserve earlier sources and failures as history.
+
 ## Outcome and boundaries
 
 Deliver local Delta Lake and Iceberg inspection, bounded Preview and read-only
@@ -152,9 +179,9 @@ orders heavy compiler use; it does not serialize those implementations.
 | P1 | Independent exact-cohort dependency and semantic probes for both formats; historical local feature inventory | Locked tests and strict Clippy; DF55.1/Arrow59.3 graph; real snapshot/deletion/mapping tests; rejected capabilities recorded; application manifests unchanged | Merged [#694](https://github.com/prisena/prisena/pull/694) |
 | P2 | Generic directory recognition, bounded descriptor-relative member discovery, truthful table summary and confined source-access proof | Generated contracts; no-follow/traversal/FIFO/overflow/cancellation tests; real spawned confined Worker; all affected automated gates and native smoke | P2a merged in [#695](https://github.com/prisena/prisena/pull/695); P2b–d merged in [#696](https://github.com/prisena/prisena/pull/696) as `3a60446e`; actual table workflows remain P3/P5 gates |
 | P3 | Delta bounded log/checkpoint capture, immutable Version evidence, metadata-only generic plugin and development selection | Replay/extent/path/budget/source-change tests; paged Documents and real recordings; native Open/navigation | P3a merged [#698](https://github.com/prisena/prisena/pull/698) as `14099275`, tested source `00168e0e`; P3b-1 merged [#699](https://github.com/prisena/prisena/pull/699) as `15158676`; P3b-2 merged [#700](https://github.com/prisena/prisena/pull/700) as 4f50e993; P3b-3a merged [#701](https://github.com/prisena/prisena/pull/701) as 21975e9b; P3b-3b merged [#702](https://github.com/prisena/prisena/pull/702) as `f78197d5`, native tested source `b753ff93` |
-| P4 | Delta snapshot-correct Preview and Query, admitted local detail capabilities | Add/Remove, checkpoints, deletion vectors, mapping, partitions/schema evolution, fresh scans, SQL guard, exact Results/Plan/Profile, cancellation and revision fences; native smoke | P4a merged [#703](https://github.com/prisena/prisena/pull/703) as `81c8d0be`; P4b finite owned-source proof merged [#704](https://github.com/prisena/prisena/pull/704) as `7f45130f`, verified at `871394b9`, affected existing-caller native regression passed; production admission/integration remains required |
+| P4 | Delta snapshot-correct Preview and Query, admitted local detail capabilities | Add/Remove, checkpoints, deletion vectors, mapping, partitions/schema evolution, fresh scans, SQL guard, exact Results/Plan/Profile, cancellation and revision fences; native smoke | P4a merged [#703](https://github.com/prisena/prisena/pull/703) as `81c8d0be`; P4b finite owned-source proof merged [#704](https://github.com/prisena/prisena/pull/704) as `7f45130f`, verified at `871394b9`, affected existing-caller native regression passed; production admission/integration remains required; original executing reader and checkpoint/DV follow-ups are staged in #738, mapping continues in a separate candidate, and latest source still awaits actual compilation/runtime/native qualification |
 | P5 | Iceberg bounded metadata/manifest capture, immutable Snapshot evidence, metadata-only generic plugin and selection | Snapshot/schema/spec IDs, manifests/entries/statuses, metrics/deletes/path/budget tests; real recordings and native Open/navigation | P5b-1 selected-JSON-only automated984db983 and confined/functional native305cd0f5 checks pass; native400×270 checks pass separately at305cd0f5; fresh37454827/main638 paired and scoped native smoke pass; normal current-Snapshot list/manifest metadata factory source is now implemented but uncompiled/unverified; full C/bootstrap/ABI/closed-Worker/native acceptance and broader manifests/deletes remain required |
-| P6 | Iceberg snapshot-correct Preview and Query | Position/equality deletes and sequence rules, field IDs/schema evolution, partitions, repeated scans; exact Results/Plan/Profile, SQL guard, cancellation/revision fences; native smoke | Planned |
+| P6 | Iceberg snapshot-correct Preview and Query | Position/equality deletes and sequence rules, field IDs/schema evolution, partitions, repeated scans; exact Results/Plan/Profile, SQL guard, cancellation/revision fences; native smoke | Original executing reader, position/EQ/mixed deletes, flat evolution and stable Identity composition are staged in #738; latest source is uncompiled/unrun, broader combination boundaries and ordinary factory activation remain unfinished |
 | P7 | Complete format-owned structure/detail presentation and local feature reconciliation | Each historical local feature classified and tested or explicitly limited; all appearance modes and 400×270; no invented evidence or format branches in shared UI | Planned |
 | P8 | Combined selection, full acceptance and documentation closeout | All automated selections; confined/native workflow at recorded commits; Parquet regression; clean diff and explicit remaining limits | Planned |
 
