@@ -38,10 +38,12 @@ interfaces are still experimental.
 - Select the owner-approved inventoried official Iceberg core/provider through
   exact root Git identities and source patches (ADR-0212), retaining all previous
   external identities and adding 56 registry plus three path packages. Current
-  Rust/engine/source pins stay unchanged. Dependency metadata is verified;
-  application compile/Layout/P-C/W, complete checks and native acceptance remain
-  pending. Iceberg still reads selected JSON only; no row/source/default-product
-  capability is added. [Selection record](docs/research/iceberg-application-dependency-selection-20261025.md).
+  Rust/engine/source pins stay unchanged. Frozen `e44b5a73` passes compiler,
+  strict/selection, source-bound Complete/backend artifacts and fresh scoped
+  native compatibility on the qualified new app pair, including cancellation,
+  revision recovery, appearance/400×270 and source-FD/normal-Quit checks.
+  Format constructor/source/P-C/W and row admission remain separate. Iceberg
+  still reads selected JSON only; no row/source/default-product capability is added. [Selection record](docs/research/iceberg-application-dependency-selection-20261025.md).
 
 - Preserve bounded native sandbox tokens containing spaces or Unicode path
   bytes. The private validator keeps its nonempty/2,048-byte/NUL limits and

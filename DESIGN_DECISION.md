@@ -133,8 +133,10 @@ successor notes above and the owning contract before applying an older clause.
 
 - [ADR-0212: Adopt inventoried official Iceberg core and provider](docs/decisions/0212-adopt-inventoried-iceberg-core-and-provider.md)
   — owner-accepted on 2026-10-25: exact official core/provider inventories and
-  the reviewed 810-record root graph. Dependency selection is implemented;
-  application compile/cohort/Layout/P-C and native acceptance remain required.
+  the reviewed 810-record root graph. Frozen `e44b5a73` dependency compiler,
+  cohort and fresh scoped native compatibility pass; format constructor/source/
+  P-C/W and row admission remain separate. The [selection record](docs/research/iceberg-application-dependency-selection-20261025.md)
+  owns exact executed scope and evidence.
 - [ADR-0211: Permit the upstream Delta allocator pin exception](docs/decisions/0211-permit-upstream-delta-allocator-pin-exception.md)
   — owner-accepted policy only: alloc-stdlib 0.2.4→0.2.2, preserving the other 659
   old registry identities; lock/SDK/selected-cohort results are source-bound,

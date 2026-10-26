@@ -2108,9 +2108,20 @@ or mark this goal complete while a required native gate remains outstanding.
   1.98.1, allocator0.2.2/0.3.0 and prior source pins are unchanged. I1 and I2 TMP
   metadata pass separately; I2 adds only the provider plus core's empty default
   marker. Unfiltered offline I1's missing-Wasm-cache failure remains a non-pass.
-- Application compiled artifacts/Complete/backend/Layout/P-C/W, complete checks
-  and fresh paired native compatibility are still required. Production remains
-  JSON-only/None: no manifest/list capture, active data/deletes, Preview/SQL,
-  remote/catalog/Generate or default-product promotion. Full P5/P6/P7/P8 and
-  remaining Delta work are not completed by selecting dependencies.
+- Frozen `e44b5a73` now passes workspace1623/strict, selected Worker/wire/Host,
+  all15 frontend selections, the full4018.479s Worker matrix, confined/semantic
+  cases, current release73 Complete/backend artifacts, independent Null40/
+  Deflate41 plus54/60 artifact modes, and Delta default43/checked89/strict.
+  Original guard-stopped results stay incomplete. The current ordinary app
+  Host `27877ff8…` / Worker `d59e25dd…` is byte-bound to the qualified cohort by
+  the separate `native-postcleanup-current-05-tail` proof, with all14 guards true.
+  Fresh scoped GUI/Query/cancel/revision/appearance/400×270 compatibility now
+  passes on this pair (`native-current-02-qualified/ACCEPTANCE-FACTS.json`).
+  File/Run closure releases data FDs; Workspace closure reaches source-FD zero,
+  and normal Quit ends the Host plus all five Workers. The old `931b9e14…`
+  native results retain their independent source/artifact identity.
+- Format constructor/source/P-C/W and final review gates remain separate.
+  Production stays JSON-only/None: no manifest/list capture, active data/deletes,
+  Preview/SQL, remote/catalog/Generate or default-product promotion. Full
+  P5/P6/P7/P8 and remaining Delta work are not completed by selecting dependencies.
   [Exact graph, feature and verification record](research/iceberg-application-dependency-selection-20261025.md).

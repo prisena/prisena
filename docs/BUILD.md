@@ -48,7 +48,7 @@ The [verification record](research/delta-provider-dependency-adoption-verificati
 separates initial/repaired units, automated/core results, the exact new native
 pair/GUI scope and the final review/publication route.
 
-### Iceberg dependency selection — verification in progress
+### Iceberg dependency selection — scoped compatibility verified
 
 [ADR-0212](decisions/0212-adopt-inventoried-iceberg-core-and-provider.md), accepted
 on 2026-10-25, selects official core 0.10.1 at
@@ -72,11 +72,14 @@ Shared feature changes include Parquet encryption/ring, OCF Complete,
 reqwest JSON, numeric serde, crypto RNG, Syn3 traits/visit and UUIDv7; Apache
 Avro is new with snappy/zstandard. JSON/IndexMap/Tokio parking_lot and existing
 ArrowAvro codec aggregate lists remain unchanged. The provider enables core's
-empty `default` marker. Metadata does not qualify actual compiler artifacts,
-requested Layout or P/C/W. Source/cohort/artifact, full automated and fresh
-paired native gates remain required. The adapter still reads selected JSON
-only; no manifest/data/delete, Preview/SQL, remote or default-product authority
-is granted by dependency selection.
+empty `default` marker. Frozen `e44b5a73` passes the application compiler,
+strict/selection and source-bound Complete/backend artifact gates, plus fresh
+scoped compatibility on the qualified Host `27877ff8…` / Worker `d59e25dd…`
+pair. The selection record owns exact commands, hashes, original stopped
+attempts and native limits. Format constructor/source/P-C/W, complete capture
+and row admission remain separate. The adapter still reads selected JSON only;
+no manifest/data/delete, Preview/SQL, remote or default-product authority is
+granted by dependency qualification.
 
 ## Commands
 
