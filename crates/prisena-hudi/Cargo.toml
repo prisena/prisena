@@ -1,0 +1,10 @@
+[package]
+name = "prisena-hudi"
+version = "0.1.0"
+description = "Source-neutral bounded Java-properties evidence for Hudi preparation"
+authors = ["Prisena contributors"]
+edition = "2024"
+rust-version = "1.95"
+publish = false
+
+[dependencies]
