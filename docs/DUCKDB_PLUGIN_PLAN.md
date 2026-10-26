@@ -121,8 +121,8 @@ qualify an application feature or a native path.
 
 | Stage | Deliverable | Completion gate | State |
 | --- | --- | --- | --- |
-| P0 | Scope ADR, this plan, cited research and current-document links | Fact/link/diff checks and independent scope review | In progress |
-| P1 | Excluded exact-version source/locking/reader probe | Locked tests and warnings-denied Clippy; real clean/WAL/locked/corrupt fixtures; exact Arrow handoff, cancellation/drain and cleanup; no app dependency | Planned |
+| P0 | Scope ADR, this plan, cited research and current-document links | Fact/link/diff checks and independent scope review | Draft [#739](https://github.com/prisena/prisena/pull/739); complete for review |
+| P1 | Excluded exact-version source/locking/reader probe | Locked tests and warnings-denied Clippy; real clean/WAL/locked/corrupt fixtures; exact Arrow handoff, cancellation/drain and cleanup; no app dependency | Complete for review; 11 Rust / 15 OS tests and strict Clippy pass |
 | P2 | Proven local snapshot acquisition and dependency adoption | Source/authority and pin decisions; no-follow/lock/race/limit/error/cleanup tests; generated private wire if needed; affected native regression | Planned, depends on P1 |
 | P3 | Neutral bounded database catalog Query bindings | Rust-owned wire/generated changes, actual registered-table evidence and frontend completion; schema/name/collision/empty-catalog tests; old plugin regression and native Query smoke | Planned, depends on P1; may proceed alongside P2 |
 | P4 | DuckDB leaf and metadata-only generic plugin | Declaration/registration/selection/conformance; bounded catalog/Document and malformed-file tests; native Open and table navigation | Planned, depends on P2 |
@@ -158,6 +158,32 @@ qualify an application feature or a native path.
   duplicate table names, quoted identifiers, empty tables, NULL and supported
   scalar/nested types; document excluded types without coercing them silently.
 
+## P2 preparation from the excluded source review
+
+The candidate uses Host-acquired whole-file OFD read leases, whose ownership
+survives `SCM_RIGHTS` and unrelated closes. Original POSIX process locks do not
+provide that ownership. A lease must remain with the selected descriptor until
+the Session and in-flight readers retire. The source policy is declarative and
+neutral: the Host must not special-case a DuckDB format name or accept suffixes
+from a WebView request. Exact bounded suffix observations and frozen witnesses
+belong to the validated native Open declaration and private source contract.
+
+The current prepare path sends the source descriptor before all submission
+checks, and the Worker can retain rejected/unclaimed rights until later inbox
+eviction. That is insufficient for database-lock lifetime. P2 must retain the
+descriptor in a prepared local owner, deliver it only at Submit, and create an
+early Worker claim guard that drops on every admission refusal. Ambiguous
+send/Submit failure needs confirmed discard or epoch failure and actual reap.
+Terminal Job records must not prolong a released Session's lock. The exact
+successful/failed/rejected/duplicate/unsubmitted lifecycle needs unit and real
+writer-conflict tests before source adoption.
+
+Private scratch needs Host cleanup ownership through process reap, with
+descriptor-relative no-follow identity checks before removal. Worker Drop is
+insufficient after SIGKILL. Host-crash orphan recovery is a separate lifecycle
+case and must be explicitly implemented or left unaccepted. These are planned
+P2 changes; the excluded OS probe does not modify these application behaviors.
+
 ## Execution evidence
 
 - 2026-10-26: P0 starts from clean remote `main` at `21ed0d918a7777f78e4bc76eec1809847a4bef29`
@@ -167,3 +193,46 @@ qualify an application feature or a native path.
 - [Official-source research](research/duckdb-readonly-plugin-research-20261026.md)
   records candidate versions, C/Arrow choices and WAL/source constraints. These
   are research findings, not executed compatibility or native acceptance.
+- P0 [#739](https://github.com/prisena/prisena/pull/739) contains the scope and
+  plan at `667b0b92`. Independent review found and corrected a research sentence
+  that could exclude the accepted multi-table Query scope, and made crashed/
+  reaped-Worker snapshot cleanup explicit. Local link targets in all eight
+  changed documents exist, `git diff --check` passes and existing accepted ADR
+  bodies are unchanged. No merge was requested or performed.
+- P1's [excluded probe](../spikes/duckdb-readonly/README.md) uses an independent
+  90-package lock and unmodified published `libduckdb-sys =1.20000.0`, only
+  `bundled,capi-v1,cc` in the actual native unit. All four Arrow packages are
+  exactly 59.3.0. The application manifest and lock are byte-for-byte unchanged.
+  The published source's actual version label is `v2.0.0-dev88614`; its runtime
+  source ID `d54cbbe3df` matches the official 2.0.0 tag commit. Both exact runtime
+  values are asserted before returning an opened reader. The packaging-label
+  anomaly remains explicit for later dependency adoption.
+- Final Rust reader source SHA-256
+  `27c6693782172e61ccbd448a2f087c1bc237724349ecab3db3148308ee583cd3`
+  passes 11 tests in 4.15 seconds under pinned Rust 1.98.1, locked/offline, two
+  build jobs. One ignored subprocess helper actually runs and exits with its
+  expected crash code inside the WAL test. The measured native test executable
+  SHA-256 is `d340bc48395c458a95fc7e4f462c25c8e1c2ba6f9a548ac2ef04736d65b5d41b`.
+  The tests cover the admitted original FD through private snapshot and native
+  rows, both-direction real-engine/OFD conflicts, catalog/quoted identifiers,
+  scalar values/NULL/unsupported types and logical copy limits, effective
+  security settings, pending-created cancellation and wrapper-handle cleanup.
+  Actual committed WAL is refused by the source probe; direct native read
+  returns two rows while a blind main-file copy returns one. Original database
+  and WAL bytes remain unchanged.
+- Final Python source SHA-256
+  `adcd5bdc45e23a009d2f5af28bcf1fff4529ebca07d632dfafd4cd0a61f20b4c`
+  passes 15 tests in 1.858 seconds on macOS 27.0.1 arm64 / Python 3.12.10.
+  An independent source review found and fixed final-copy deadline and repeated
+  admission-state defects; it reran the affected OS tests. Independent Rust
+  review verified the exact native pending/chunk ownership implementation and
+  final composition, with no remaining actionable findings. These tests do
+  not qualify actual application source delivery, C++ allocator/P/W budgets,
+  DataFusion multi-table Query or native GUI behavior.
+- Probe lock SHA-256 is
+  `54b35772c2834405e9a90490ac5e199e3bdf2c5507afee98f58e92e9893b0133`.
+  Final format, diff and local-link checks pass. Earlier configuration/version
+  non-passes and the stale dependency-graph Clippy attempt are retained in the
+  probe README. Final all-target locked/offline Clippy with warnings denied
+  passes in 4m08s on the frozen source/lock. P1 is complete as an excluded
+  compatibility/source experiment; P2 application adoption has not begun.
