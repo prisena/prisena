@@ -518,7 +518,7 @@ leaf basename. The Worker independently checks received kind/mode/static cap;
 its later Session Revision is distinct from Host admission metadata. The same
 OFD survives transfer and aliases to last close, while the parent stays Host-only.
 This opt-in selected-namespace mechanism is implemented and tested with synthetic
-declarations; all six repository plugins leave it absent. It grants no complete
+declarations; all seven repository plugins leave it absent. It grants no complete
 recovery or DuckDB reader authority. Proposed
 [ADR-0217](decisions/0217-admit-declared-standalone-file-read-leases.md) owns the
 boundary and separate native gates.

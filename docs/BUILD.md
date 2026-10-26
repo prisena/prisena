@@ -582,7 +582,7 @@ operation contract's semantic revisions, not the descriptor, so it stayed v3.
 Optional native Open `localFileReadLease` policy changes the Rust operation
 catalog and adds the `declared-local-file-read-lease-admission` semantic revision.
 The native source declaration's optional `native.fileReadLease` is generated
-into the SDK manifest; all six current plugins emit `None`. Regenerate with
+into the SDK manifest; all seven current plugins emit `None`. Regenerate with
 `bun run format-plugins:write` and `bun run wire:write`. No protobuf source grant,
 WebView request or sandbox profile is widened; protocol stays v3. The exact
 contract/build identity changes, so native acceptance requires a fresh paired

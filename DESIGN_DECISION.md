@@ -42,7 +42,7 @@ same plan; it grants no DuckDB reader or row capability.
 [Proposed ADR-0217](docs/decisions/0217-admit-declared-standalone-file-read-leases.md)
 records the generic declared standalone-file lease mechanism. Its synthetic
 tests cover exact policy/path binding, OFD lifetime and selected-namespace
-negative observations. All six existing plugin policies remain absent.
+negative observations. All seven existing plugin policies remain absent.
 [Proposed ADR-0218](docs/decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md)
 separately drafts the native dependency/resource boundary; it is not adopted.
 

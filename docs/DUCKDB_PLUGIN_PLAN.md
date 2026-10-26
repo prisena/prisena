@@ -147,7 +147,7 @@ qualify an application feature or a native path.
 | P1 | Excluded exact-version source/locking/reader probe | Locked tests and warnings-denied Clippy; real clean/WAL/locked/corrupt fixtures; exact Arrow handoff, cancellation/drain and cleanup; no app dependency | Merged [#745](https://github.com/prisena/prisena/pull/745); `a74f2a7e`; excluded tests and strict Clippy pass |
 | P2 | Proven local descriptor acquisition and dependency adoption | Source/authority and pin decisions; no-follow/lock/race/limit/error/cleanup tests; generated contracts and affected native regression | P2a lifecycle and P2b generic lease implemented candidates; native reader/dependency adoption remains later |
 | P2a | Connection-bound Submit-owned descriptors, early refusal guards and Host-owned Worker scratch | Ownership/error/channel/drop/poison/reap tests, strict checks and paired native regression | Complete; integrated 30-selection matrix and scoped native Query/Quit pass; [#748](https://github.com/prisena/prisena/pull/748) merged as `384515e6` |
-| P2b | Declarative standalone OFD lease/negative-sibling admission | Exact source-policy decision; no-follow, lock, identity, bounded prepared ownership, refusal and cleanup tests; generated declaration contracts and native regression | Implemented candidate with synthetic source-policy tests; all six plugins None, broader/native qualification pending |
+| P2b | Declarative standalone OFD lease/negative-sibling admission | Exact source-policy decision; no-follow, lock, identity, bounded prepared ownership, refusal and cleanup tests; generated declaration contracts and native regression | Implemented candidate with synthetic source-policy tests; all seven plugins None after integration; broader/native qualification pending |
 | P2c | Exact published native reader dependency and application selection | Dependency decision, unchanged engine cohort, locked application/feature/artifact and native compatibility gates | Planned; no application DuckDB dependency yet |
 | P3 | Neutral bounded database catalog Query bindings | Rust-owned wire/generated changes, actual registered-table evidence and frontend completion; schema/name/collision/empty-catalog tests; old plugin regression and native Query smoke | Planned, depends on P1; may proceed alongside P2 |
 | P4 | DuckDB leaf and metadata-only generic plugin | Declaration/registration/selection/conformance; bounded catalog/Document and malformed-file tests; native Open and table navigation | Planned, depends on P2 |
@@ -498,3 +498,14 @@ flags unchanged and adds that baseline-green pressure coverage. P2b's per-call
 `MSG_DONTWAIT` is an explicit guarded-delivery policy; its concrete admission
 fix retains the original lease/deadline checks through retries. No old macOS
 blocking hang, Linux result or memory-pressure behavior is claimed here.
+
+### P2b integration baseline
+
+P2a [#748](https://github.com/prisena/prisena/pull/748) was squash-merged as
+`384515e6` after its complete automated and scoped native gates. The P2b source
+candidate `4ac4c008` was rebased onto that main, preserving the accepted
+ADR-0216 body and all final-Exit/shutdown/test repairs. The newly merged Hudi
+plugin's absent source policy was generated through `format-plugins:write`;
+all seven current declarations remain `None`. The earlier six-plugin results
+above retain their historical scope. Integrated checks/native regression are
+being rerun before publication; this adds no actual DuckDB producer or rows.
