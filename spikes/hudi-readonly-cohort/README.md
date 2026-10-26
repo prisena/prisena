@@ -159,7 +159,7 @@ native/source-budget qualification remains separate.
 | RocksDB spill enabled | Defaults preserved in source; unselected | Separate native build and bounded spill/error semantics gate |
 | Stock cloud backend features | Inherited from exact upstream dependency declarations | No remote source or transport acceptance follows from compilation |
 | Checked Arrow-Avro | Exact copied source selected | Active path and hash evidence; existing source checks plus Hudi handoff tests |
-| Public caller-owned storage | Absent upstream; no probe patch | New exact controlled source/reader seam and full reachability tests |
+| Public caller-owned storage | Absent from this H1 base; separate [H1b routing probe](caller-source/README.md) | H1b source/reader routing is fixture-tested; original P/W, frozen membership, checked decoding and native authority remain separate |
 | Production metadata/rows | Disabled | Original C/P/W, bounded decoding, revision/Required, drain and native gates |
 
 ## Archived V1 reconciliation

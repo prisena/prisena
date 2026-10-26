@@ -170,3 +170,13 @@ probe or old acceptance is relabelled as new native evidence.
 - The independent properties prerequisite is open in
   [#742](https://github.com/prisena/prisena/pull/742), source `f5a9990c`.
   It adds no external dependency or application plugin; H2 remains incomplete.
+
+- H1b packages the independently reviewed caller-source/reader-hook preparation
+  as a [separate reproducible probe](../spikes/hudi-readonly-cohort/caller-source/README.md).
+  Fresh exact-H1 extraction plus the immutable supplemental patch reproduces
+  all 539 files and 686 path/mode entries; manifests/licenses and the resolved
+  H1 graph remain unchanged. Eight routing regressions, the five original
+  compatibility controls and strict harness Clippy pass. Actual Task identity
+  is tested only on COW; generalized factory temporal semantics, original P/W,
+  frozen membership, checked decoding and application/native adoption remain
+  unqualified. Root engine pins, manifest and lock are unchanged.

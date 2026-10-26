@@ -1,0 +1,1051 @@
+{
+  "observed_date": "2026-10-26",
+  "scope": "H1b isolated source-routing/reader-hook probe; exact Task identity tested only on trusted COW fixture",
+  "base_commit": "364b2280",
+  "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+  "raw_output": "/private/tmp/prisena-hudi-caller-source-integrated-01",
+  "target_dir": "/private/tmp/prisena-hudi-cohort-target",
+  "host": "aarch64-apple-darwin",
+  "toolchain": "Rust 1.98.1",
+  "free_disk_gib_after": 30,
+  "active_packages": 384,
+  "controlled_source_tests": {
+    "passed": 8,
+    "failed": 0,
+    "ignored": 0
+  },
+  "original_cohort_tests": {
+    "passed": 5,
+    "failed": 0,
+    "ignored": 0
+  },
+  "limitations": [
+    "General execution-factory snapshot/incremental behavior and MOR time normalization unqualified",
+    "No frozen membership, checked decoding, original P/W, producer drain or alias/error lifetime qualification",
+    "No application dependency/capability/row adoption or native acceptance",
+    "Known macOS test-linker __eh_frame warning; not warnings-denied native link/distribution acceptance",
+    "Harness strict all-target Clippy only; no upstream core unit, all-feature or binding suite"
+  ],
+  "commands": [
+    {
+      "record": "check.json",
+      "record_sha256": "5ea58931dad66b8761449fe3d50755b9f6780da33c9a8bccb1931dec447b57d7",
+      "facts": {
+        "command": [
+          "cargo",
+          "+1.98.1",
+          "check",
+          "--tests",
+          "--locked",
+          "--manifest-path",
+          "/private/tmp/prisena-hudi-caller-source-integrated-01/harness/Cargo.toml",
+          "--offline"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-caller-source-integrated-01",
+        "exit_code": 0,
+        "elapsed_seconds": 7.09,
+        "environment": {
+          "CARGO_BUILD_JOBS": "2",
+          "CARGO_PROFILE_DEV_DEBUG": "0",
+          "CARGO_PROFILE_TEST_DEBUG": "0",
+          "CARGO_INCREMENTAL": "0",
+          "CARGO_TARGET_DIR": "/private/tmp/prisena-hudi-cohort-target",
+          "CARGO_NET_OFFLINE": "true"
+        },
+        "log_sha256": "bbcd0c35ce1ebca44abef461916c147a1c3ff6ad52081c3366adec781a8aec61",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "inputs": {
+          "hudi-cc5365b5-caller-source-reader-seams.patch": "b76d29bc4d11c74b21fe6219f3bb4d7df03a8631a39399f2815b5fb1c0346d3a",
+          "hudi-cc5365b5-cohort-and-reader-seams.patch": "149dd179166b74e197d3a5a12360243f9861207aed6f818700d4c54d62650f2d",
+          "source-binding.json": "1c9f1e0088aa65e56914e26c7882d2828052424d4596da8ffb9aba1cbe9493cd",
+          "Cargo.lock": "8dfc20ebe8fb55276184fa663b24b6261ea810dd666f55a4bf22521b2ca5d639",
+          "harness/Cargo.toml.in": "62a4511910e0ba777f546287205f132b39109e3c3fecd6c561ffe321b55bee32",
+          "harness/tests/controlled_source.rs": "7d983ddd7f9f6fa8294795397644ca37851f3dcaa7805bac3cfeb98d1e93b55d",
+          "verify.py": "97429bed358bf464c152a8758f8b3f13169611994ae990faa9e0fada767aeabe"
+        }
+      }
+    },
+    {
+      "record": "clippy.json",
+      "record_sha256": "6198e43c96b3b9539400379e222dccc8d6744dbcd9adc452192d58e974e595dd",
+      "facts": {
+        "command": [
+          "cargo",
+          "+1.98.1",
+          "clippy",
+          "--all-targets",
+          "--locked",
+          "--manifest-path",
+          "/private/tmp/prisena-hudi-caller-source-integrated-01/harness/Cargo.toml",
+          "--offline",
+          "--",
+          "-D",
+          "warnings"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-caller-source-integrated-01",
+        "exit_code": 0,
+        "elapsed_seconds": 22.786,
+        "environment": {
+          "CARGO_BUILD_JOBS": "2",
+          "CARGO_PROFILE_DEV_DEBUG": "0",
+          "CARGO_PROFILE_TEST_DEBUG": "0",
+          "CARGO_INCREMENTAL": "0",
+          "CARGO_TARGET_DIR": "/private/tmp/prisena-hudi-cohort-target",
+          "CARGO_NET_OFFLINE": "true"
+        },
+        "log_sha256": "90440424712c658f486ab3c4bcf8d0528888de35f813ddde32c261af51e9feff",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "inputs": {
+          "hudi-cc5365b5-caller-source-reader-seams.patch": "b76d29bc4d11c74b21fe6219f3bb4d7df03a8631a39399f2815b5fb1c0346d3a",
+          "hudi-cc5365b5-cohort-and-reader-seams.patch": "149dd179166b74e197d3a5a12360243f9861207aed6f818700d4c54d62650f2d",
+          "source-binding.json": "1c9f1e0088aa65e56914e26c7882d2828052424d4596da8ffb9aba1cbe9493cd",
+          "Cargo.lock": "8dfc20ebe8fb55276184fa663b24b6261ea810dd666f55a4bf22521b2ca5d639",
+          "harness/Cargo.toml.in": "62a4511910e0ba777f546287205f132b39109e3c3fecd6c561ffe321b55bee32",
+          "harness/tests/controlled_source.rs": "7d983ddd7f9f6fa8294795397644ca37851f3dcaa7805bac3cfeb98d1e93b55d",
+          "verify.py": "97429bed358bf464c152a8758f8b3f13169611994ae990faa9e0fada767aeabe"
+        }
+      }
+    },
+    {
+      "record": "cohort-02.json",
+      "record_sha256": "39f2add5a2baa0841c3850f82ccfb69223a4cdb2b198c133e5c89937750c8b45",
+      "facts": {
+        "command": [
+          "cargo",
+          "+1.98.1",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "/private/tmp/prisena-hudi-caller-source-integrated-01/harness/Cargo.toml",
+          "--offline",
+          "--test",
+          "cohort"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-caller-source-integrated-01",
+        "exit_code": 0,
+        "elapsed_seconds": 13.317,
+        "environment": {
+          "CARGO_BUILD_JOBS": "2",
+          "CARGO_PROFILE_DEV_DEBUG": "0",
+          "CARGO_PROFILE_TEST_DEBUG": "0",
+          "CARGO_INCREMENTAL": "0",
+          "CARGO_TARGET_DIR": "/private/tmp/prisena-hudi-cohort-target",
+          "CARGO_NET_OFFLINE": "true"
+        },
+        "log_sha256": "0c16b4b7fe07aa07cb3b7d4f618745e0055b37e3f8dca92e5541998a52bcaaf5",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "inputs": {
+          "hudi-cc5365b5-caller-source-reader-seams.patch": "b76d29bc4d11c74b21fe6219f3bb4d7df03a8631a39399f2815b5fb1c0346d3a",
+          "hudi-cc5365b5-cohort-and-reader-seams.patch": "149dd179166b74e197d3a5a12360243f9861207aed6f818700d4c54d62650f2d",
+          "source-binding.json": "1c9f1e0088aa65e56914e26c7882d2828052424d4596da8ffb9aba1cbe9493cd",
+          "Cargo.lock": "8dfc20ebe8fb55276184fa663b24b6261ea810dd666f55a4bf22521b2ca5d639",
+          "harness/Cargo.toml.in": "62a4511910e0ba777f546287205f132b39109e3c3fecd6c561ffe321b55bee32",
+          "harness/tests/controlled_source.rs": "7d983ddd7f9f6fa8294795397644ca37851f3dcaa7805bac3cfeb98d1e93b55d",
+          "verify.py": "97429bed358bf464c152a8758f8b3f13169611994ae990faa9e0fada767aeabe"
+        }
+      }
+    },
+    {
+      "record": "cohort.json",
+      "record_sha256": "f36be788b98f9d343e093cca8310d8eef3b76d8757a497ab8d2b8d68495c1226",
+      "facts": {
+        "status": "metadata-only",
+        "active_packages": 384,
+        "platform_filter": null,
+        "families": {
+          "arrow": "59.3.0",
+          "arrow-arith": "59.3.0",
+          "arrow-array": "59.3.0",
+          "arrow-avro": "59.3.0",
+          "arrow-buffer": "59.3.0",
+          "arrow-cast": "59.3.0",
+          "arrow-csv": "59.3.0",
+          "arrow-data": "59.3.0",
+          "arrow-ipc": "59.3.0",
+          "arrow-json": "59.3.0",
+          "arrow-ord": "59.3.0",
+          "arrow-row": "59.3.0",
+          "arrow-schema": "59.3.0",
+          "arrow-select": "59.3.0",
+          "arrow-string": "59.3.0",
+          "datafusion": "55.1.0",
+          "datafusion-catalog": "55.1.0",
+          "datafusion-catalog-listing": "55.1.0",
+          "datafusion-common": "55.1.0",
+          "datafusion-common-runtime": "55.1.0",
+          "datafusion-datasource": "55.1.0",
+          "datafusion-datasource-arrow": "55.1.0",
+          "datafusion-datasource-csv": "55.1.0",
+          "datafusion-datasource-json": "55.1.0",
+          "datafusion-datasource-parquet": "55.1.0",
+          "datafusion-doc": "55.1.0",
+          "datafusion-execution": "55.1.0",
+          "datafusion-expr": "55.1.0",
+          "datafusion-expr-common": "55.1.0",
+          "datafusion-functions": "55.1.0",
+          "datafusion-functions-aggregate": "55.1.0",
+          "datafusion-functions-aggregate-common": "55.1.0",
+          "datafusion-functions-nested": "55.1.0",
+          "datafusion-functions-table": "55.1.0",
+          "datafusion-functions-window": "55.1.0",
+          "datafusion-functions-window-common": "55.1.0",
+          "datafusion-macros": "55.1.0",
+          "datafusion-optimizer": "55.1.0",
+          "datafusion-physical-expr": "55.1.0",
+          "datafusion-physical-expr-adapter": "55.1.0",
+          "datafusion-physical-expr-common": "55.1.0",
+          "datafusion-physical-optimizer": "55.1.0",
+          "datafusion-physical-plan": "55.1.0",
+          "datafusion-pruning": "55.1.0",
+          "datafusion-session": "55.1.0",
+          "datafusion-sql": "55.1.0",
+          "hudi-core": "0.6.0-dev",
+          "hudi-datafusion": "0.6.0-dev",
+          "hudi-test": "0.6.0-dev",
+          "object_store": "0.13.2",
+          "parquet": "59.3.0"
+        },
+        "features": {
+          "arrow-avro": [
+            "bzip2",
+            "crc",
+            "default",
+            "deflate",
+            "flate2",
+            "snap",
+            "snappy",
+            "xz",
+            "zstd"
+          ],
+          "datafusion": [
+            "bzip2",
+            "compression",
+            "crypto_expressions",
+            "datafusion-datasource-parquet",
+            "datafusion-functions-nested",
+            "datafusion-sql",
+            "datetime_expressions",
+            "default",
+            "encoding_expressions",
+            "flate2",
+            "liblzma",
+            "nested_expressions",
+            "parquet",
+            "recursive_protection",
+            "regex_expressions",
+            "sql",
+            "sqlparser",
+            "string_expressions",
+            "unicode_expressions",
+            "zstd"
+          ],
+          "hudi-core": [
+            "datafusion",
+            "datafusion-common",
+            "datafusion-expr",
+            "datafusion-physical-expr"
+          ],
+          "hudi-datafusion": [],
+          "hudi-test": [],
+          "object_store": [
+            "aws",
+            "azure",
+            "base64",
+            "cloud",
+            "default",
+            "form_urlencoded",
+            "fs",
+            "gcp",
+            "http-body-util",
+            "httparse",
+            "hyper",
+            "md-5",
+            "quick-xml",
+            "rand",
+            "reqwest",
+            "ring",
+            "rustls-pki-types",
+            "serde",
+            "serde_json",
+            "serde_urlencoded",
+            "tokio",
+            "walkdir"
+          ],
+          "parquet": [
+            "arrow",
+            "arrow-array",
+            "arrow-buffer",
+            "arrow-data",
+            "arrow-ipc",
+            "arrow-schema",
+            "arrow-select",
+            "async",
+            "base64",
+            "brotli",
+            "default",
+            "flate2",
+            "flate2-zlib-rs",
+            "futures",
+            "lz4",
+            "lz4_flex",
+            "object_store",
+            "simdutf8",
+            "snap",
+            "tokio",
+            "zstd"
+          ]
+        },
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "inputs": {
+          "hudi-cc5365b5-caller-source-reader-seams.patch": "b76d29bc4d11c74b21fe6219f3bb4d7df03a8631a39399f2815b5fb1c0346d3a",
+          "hudi-cc5365b5-cohort-and-reader-seams.patch": "149dd179166b74e197d3a5a12360243f9861207aed6f818700d4c54d62650f2d",
+          "source-binding.json": "1c9f1e0088aa65e56914e26c7882d2828052424d4596da8ffb9aba1cbe9493cd",
+          "Cargo.lock": "8dfc20ebe8fb55276184fa663b24b6261ea810dd666f55a4bf22521b2ca5d639",
+          "harness/Cargo.toml.in": "62a4511910e0ba777f546287205f132b39109e3c3fecd6c561ffe321b55bee32",
+          "harness/tests/controlled_source.rs": "7d983ddd7f9f6fa8294795397644ca37851f3dcaa7805bac3cfeb98d1e93b55d",
+          "verify.py": "97429bed358bf464c152a8758f8b3f13169611994ae990faa9e0fada767aeabe"
+        }
+      }
+    },
+    {
+      "record": "combined-apply.json",
+      "record_sha256": "e8065bfce663edf5d905695ba1ddf09f8c742ceddcc3ff4c80d2ad292ddd01aa",
+      "facts": {
+        "command": [
+          "git",
+          "apply",
+          "/Users/xunixhuang/.codex/worktrees/hudi-reader-seams/prisena/spikes/hudi-readonly-cohort/caller-source/hudi-cc5365b5-cohort-and-reader-seams.patch"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-caller-source-integrated-01/combined-check",
+        "exit_code": 0,
+        "elapsed_seconds": 0.016,
+        "environment": {
+          "CARGO_BUILD_JOBS": "2",
+          "CARGO_PROFILE_DEV_DEBUG": "0",
+          "CARGO_PROFILE_TEST_DEBUG": "0",
+          "CARGO_INCREMENTAL": "0",
+          "CARGO_TARGET_DIR": "/private/tmp/prisena-hudi-cohort-target",
+          "CARGO_NET_OFFLINE": "true"
+        },
+        "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "inputs": {
+          "hudi-cc5365b5-caller-source-reader-seams.patch": "b76d29bc4d11c74b21fe6219f3bb4d7df03a8631a39399f2815b5fb1c0346d3a",
+          "hudi-cc5365b5-cohort-and-reader-seams.patch": "149dd179166b74e197d3a5a12360243f9861207aed6f818700d4c54d62650f2d",
+          "source-binding.json": "1c9f1e0088aa65e56914e26c7882d2828052424d4596da8ffb9aba1cbe9493cd",
+          "Cargo.lock": "8dfc20ebe8fb55276184fa663b24b6261ea810dd666f55a4bf22521b2ca5d639",
+          "harness/Cargo.toml.in": "62a4511910e0ba777f546287205f132b39109e3c3fecd6c561ffe321b55bee32",
+          "harness/tests/controlled_source.rs": "7d983ddd7f9f6fa8294795397644ca37851f3dcaa7805bac3cfeb98d1e93b55d",
+          "verify.py": "97429bed358bf464c152a8758f8b3f13169611994ae990faa9e0fada767aeabe"
+        }
+      }
+    },
+    {
+      "record": "combined-check.json",
+      "record_sha256": "f75ad1351e77cdd62f8fb6cf6c8be3fc1ec1e98f961865302802eccd3702b3f1",
+      "facts": {
+        "command": [
+          "git",
+          "apply",
+          "--check",
+          "/Users/xunixhuang/.codex/worktrees/hudi-reader-seams/prisena/spikes/hudi-readonly-cohort/caller-source/hudi-cc5365b5-cohort-and-reader-seams.patch"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-caller-source-integrated-01/combined-check",
+        "exit_code": 0,
+        "elapsed_seconds": 0.011,
+        "environment": {
+          "CARGO_BUILD_JOBS": "2",
+          "CARGO_PROFILE_DEV_DEBUG": "0",
+          "CARGO_PROFILE_TEST_DEBUG": "0",
+          "CARGO_INCREMENTAL": "0",
+          "CARGO_TARGET_DIR": "/private/tmp/prisena-hudi-cohort-target",
+          "CARGO_NET_OFFLINE": "true"
+        },
+        "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "inputs": {
+          "hudi-cc5365b5-caller-source-reader-seams.patch": "b76d29bc4d11c74b21fe6219f3bb4d7df03a8631a39399f2815b5fb1c0346d3a",
+          "hudi-cc5365b5-cohort-and-reader-seams.patch": "149dd179166b74e197d3a5a12360243f9861207aed6f818700d4c54d62650f2d",
+          "source-binding.json": "1c9f1e0088aa65e56914e26c7882d2828052424d4596da8ffb9aba1cbe9493cd",
+          "Cargo.lock": "8dfc20ebe8fb55276184fa663b24b6261ea810dd666f55a4bf22521b2ca5d639",
+          "harness/Cargo.toml.in": "62a4511910e0ba777f546287205f132b39109e3c3fecd6c561ffe321b55bee32",
+          "harness/tests/controlled_source.rs": "7d983ddd7f9f6fa8294795397644ca37851f3dcaa7805bac3cfeb98d1e93b55d",
+          "verify.py": "97429bed358bf464c152a8758f8b3f13169611994ae990faa9e0fada767aeabe"
+        }
+      }
+    },
+    {
+      "record": "controlled_source.json",
+      "record_sha256": "2cbc0728386f507a94c0eff98c3e20d38eba7dca3e590af36620b8c2ab6195e9",
+      "facts": {
+        "command": [
+          "cargo",
+          "+1.98.1",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "/private/tmp/prisena-hudi-caller-source-integrated-01/harness/Cargo.toml",
+          "--offline",
+          "--test",
+          "controlled_source"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-caller-source-integrated-01",
+        "exit_code": 0,
+        "elapsed_seconds": 18.235,
+        "environment": {
+          "CARGO_BUILD_JOBS": "2",
+          "CARGO_PROFILE_DEV_DEBUG": "0",
+          "CARGO_PROFILE_TEST_DEBUG": "0",
+          "CARGO_INCREMENTAL": "0",
+          "CARGO_TARGET_DIR": "/private/tmp/prisena-hudi-cohort-target",
+          "CARGO_NET_OFFLINE": "true"
+        },
+        "log_sha256": "82dbfa9afadd622d664ede734a3bc65c511656e505b9b7a4dbb3bff44348bb36",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "inputs": {
+          "hudi-cc5365b5-caller-source-reader-seams.patch": "b76d29bc4d11c74b21fe6219f3bb4d7df03a8631a39399f2815b5fb1c0346d3a",
+          "hudi-cc5365b5-cohort-and-reader-seams.patch": "149dd179166b74e197d3a5a12360243f9861207aed6f818700d4c54d62650f2d",
+          "source-binding.json": "1c9f1e0088aa65e56914e26c7882d2828052424d4596da8ffb9aba1cbe9493cd",
+          "Cargo.lock": "8dfc20ebe8fb55276184fa663b24b6261ea810dd666f55a4bf22521b2ca5d639",
+          "harness/Cargo.toml.in": "62a4511910e0ba777f546287205f132b39109e3c3fecd6c561ffe321b55bee32",
+          "harness/tests/controlled_source.rs": "7d983ddd7f9f6fa8294795397644ca37851f3dcaa7805bac3cfeb98d1e93b55d",
+          "verify.py": "97429bed358bf464c152a8758f8b3f13169611994ae990faa9e0fada767aeabe"
+        }
+      }
+    },
+    {
+      "record": "fmt-source.json",
+      "record_sha256": "bd87591ba408ab4cd36f0ed03cc7486da565fb2da30b103b8becc3c89f1fc7e2",
+      "facts": {
+        "command": [
+          "rustfmt",
+          "+1.98.1",
+          "--edition",
+          "2024",
+          "--check",
+          "/private/tmp/prisena-hudi-caller-source-integrated-01/upstream/crates/core/src/file_group/base_file/reader.rs",
+          "/private/tmp/prisena-hudi-caller-source-integrated-01/upstream/crates/core/src/file_group/reader.rs",
+          "/private/tmp/prisena-hudi-caller-source-integrated-01/upstream/crates/core/src/file_group/reader_v2/engine.rs",
+          "/private/tmp/prisena-hudi-caller-source-integrated-01/upstream/crates/core/src/metadata/table/mod.rs",
+          "/private/tmp/prisena-hudi-caller-source-integrated-01/upstream/crates/core/src/schema/resolver.rs",
+          "/private/tmp/prisena-hudi-caller-source-integrated-01/upstream/crates/core/src/storage/mod.rs",
+          "/private/tmp/prisena-hudi-caller-source-integrated-01/upstream/crates/core/src/table/builder.rs",
+          "/private/tmp/prisena-hudi-caller-source-integrated-01/upstream/crates/core/src/table/fs_view.rs",
+          "/private/tmp/prisena-hudi-caller-source-integrated-01/upstream/crates/core/src/table/mod.rs",
+          "/private/tmp/prisena-hudi-caller-source-integrated-01/upstream/crates/core/src/timeline/mod.rs",
+          "/private/tmp/prisena-hudi-caller-source-integrated-01/upstream/crates/datafusion/src/hudi_exec.rs",
+          "/private/tmp/prisena-hudi-caller-source-integrated-01/upstream/crates/datafusion/src/lib.rs"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-caller-source-integrated-01",
+        "exit_code": 0,
+        "elapsed_seconds": 0.189,
+        "environment": {
+          "CARGO_BUILD_JOBS": "2",
+          "CARGO_PROFILE_DEV_DEBUG": "0",
+          "CARGO_PROFILE_TEST_DEBUG": "0",
+          "CARGO_INCREMENTAL": "0",
+          "CARGO_TARGET_DIR": "/private/tmp/prisena-hudi-cohort-target",
+          "CARGO_NET_OFFLINE": "true"
+        },
+        "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "inputs": {
+          "hudi-cc5365b5-caller-source-reader-seams.patch": "b76d29bc4d11c74b21fe6219f3bb4d7df03a8631a39399f2815b5fb1c0346d3a",
+          "hudi-cc5365b5-cohort-and-reader-seams.patch": "149dd179166b74e197d3a5a12360243f9861207aed6f818700d4c54d62650f2d",
+          "source-binding.json": "1c9f1e0088aa65e56914e26c7882d2828052424d4596da8ffb9aba1cbe9493cd",
+          "Cargo.lock": "8dfc20ebe8fb55276184fa663b24b6261ea810dd666f55a4bf22521b2ca5d639",
+          "harness/Cargo.toml.in": "62a4511910e0ba777f546287205f132b39109e3c3fecd6c561ffe321b55bee32",
+          "harness/tests/controlled_source.rs": "7d983ddd7f9f6fa8294795397644ca37851f3dcaa7805bac3cfeb98d1e93b55d",
+          "verify.py": "97429bed358bf464c152a8758f8b3f13169611994ae990faa9e0fada767aeabe"
+        }
+      }
+    },
+    {
+      "record": "fmt.json",
+      "record_sha256": "b881aafbc2832a5a1c1a40941b08e329e97b00af0fa97f04858c215c4a6697c7",
+      "facts": {
+        "command": [
+          "cargo",
+          "+1.98.1",
+          "fmt",
+          "--manifest-path",
+          "/private/tmp/prisena-hudi-caller-source-integrated-01/harness/Cargo.toml",
+          "--",
+          "--check"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-caller-source-integrated-01",
+        "exit_code": 0,
+        "elapsed_seconds": 0.115,
+        "environment": {
+          "CARGO_BUILD_JOBS": "2",
+          "CARGO_PROFILE_DEV_DEBUG": "0",
+          "CARGO_PROFILE_TEST_DEBUG": "0",
+          "CARGO_INCREMENTAL": "0",
+          "CARGO_TARGET_DIR": "/private/tmp/prisena-hudi-cohort-target",
+          "CARGO_NET_OFFLINE": "true"
+        },
+        "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "inputs": {
+          "hudi-cc5365b5-caller-source-reader-seams.patch": "b76d29bc4d11c74b21fe6219f3bb4d7df03a8631a39399f2815b5fb1c0346d3a",
+          "hudi-cc5365b5-cohort-and-reader-seams.patch": "149dd179166b74e197d3a5a12360243f9861207aed6f818700d4c54d62650f2d",
+          "source-binding.json": "1c9f1e0088aa65e56914e26c7882d2828052424d4596da8ffb9aba1cbe9493cd",
+          "Cargo.lock": "8dfc20ebe8fb55276184fa663b24b6261ea810dd666f55a4bf22521b2ca5d639",
+          "harness/Cargo.toml.in": "62a4511910e0ba777f546287205f132b39109e3c3fecd6c561ffe321b55bee32",
+          "harness/tests/controlled_source.rs": "7d983ddd7f9f6fa8294795397644ca37851f3dcaa7805bac3cfeb98d1e93b55d",
+          "verify.py": "97429bed358bf464c152a8758f8b3f13169611994ae990faa9e0fada767aeabe"
+        }
+      }
+    },
+    {
+      "record": "metadata.json",
+      "record_sha256": "787086f0173d3af4788ef437b34bd8a6a36a852c59e36a0d3cadcde5f026ff22",
+      "facts": {
+        "command": [
+          "cargo",
+          "+1.98.1",
+          "metadata",
+          "--format-version",
+          "1",
+          "--locked",
+          "--manifest-path",
+          "/private/tmp/prisena-hudi-caller-source-integrated-01/harness/Cargo.toml",
+          "--offline"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-caller-source-integrated-01",
+        "exit_code": 0,
+        "elapsed_seconds": 0.322,
+        "environment": {
+          "CARGO_BUILD_JOBS": "2",
+          "CARGO_PROFILE_DEV_DEBUG": "0",
+          "CARGO_PROFILE_TEST_DEBUG": "0",
+          "CARGO_INCREMENTAL": "0",
+          "CARGO_TARGET_DIR": "/private/tmp/prisena-hudi-cohort-target",
+          "CARGO_NET_OFFLINE": "true"
+        },
+        "log_sha256": "6db37d688e42cd0864280dfc6cf3799d6c9ee10c05fa469533d89c08110a543c",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "inputs": {
+          "hudi-cc5365b5-caller-source-reader-seams.patch": "b76d29bc4d11c74b21fe6219f3bb4d7df03a8631a39399f2815b5fb1c0346d3a",
+          "hudi-cc5365b5-cohort-and-reader-seams.patch": "149dd179166b74e197d3a5a12360243f9861207aed6f818700d4c54d62650f2d",
+          "source-binding.json": "1c9f1e0088aa65e56914e26c7882d2828052424d4596da8ffb9aba1cbe9493cd",
+          "Cargo.lock": "8dfc20ebe8fb55276184fa663b24b6261ea810dd666f55a4bf22521b2ca5d639",
+          "harness/Cargo.toml.in": "62a4511910e0ba777f546287205f132b39109e3c3fecd6c561ffe321b55bee32",
+          "harness/tests/controlled_source.rs": "7d983ddd7f9f6fa8294795397644ca37851f3dcaa7805bac3cfeb98d1e93b55d",
+          "verify.py": "97429bed358bf464c152a8758f8b3f13169611994ae990faa9e0fada767aeabe"
+        }
+      }
+    },
+    {
+      "record": "patch-apply.json",
+      "record_sha256": "b917aa69478fdc0a42da49f779dc2e98690b7af3b1f5d671f929bbc76bed0fa3",
+      "facts": {
+        "command": [
+          "git",
+          "apply",
+          "/Users/xunixhuang/.codex/worktrees/hudi-reader-seams/prisena/spikes/hudi-readonly-cohort/hudi-cc5365-df551-optional-lance.patch"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-caller-source-integrated-01/upstream",
+        "exit_code": 0,
+        "elapsed_seconds": 0.010306119918823242,
+        "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "patch_sha256": "36e14fd9ebb3d66be300fcb9492eab9b650a9bf1ef6a1150b2a52cf834c3fe9f",
+        "script_sha256": "6af32337881c79a35184429b7efa3ef4d5dfe8398316874b570ceff7ed30952e",
+        "harness_test_sha256": null
+      }
+    },
+    {
+      "record": "patch-check.json",
+      "record_sha256": "a4356bb66f79a76137f4ea5a123a35bb8ca0b7e7593533f952a106d774fa53d3",
+      "facts": {
+        "command": [
+          "git",
+          "apply",
+          "--check",
+          "/Users/xunixhuang/.codex/worktrees/hudi-reader-seams/prisena/spikes/hudi-readonly-cohort/hudi-cc5365-df551-optional-lance.patch"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-caller-source-integrated-01/upstream",
+        "exit_code": 0,
+        "elapsed_seconds": 0.009682893753051758,
+        "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "patch_sha256": "36e14fd9ebb3d66be300fcb9492eab9b650a9bf1ef6a1150b2a52cf834c3fe9f",
+        "script_sha256": "6af32337881c79a35184429b7efa3ef4d5dfe8398316874b570ceff7ed30952e",
+        "harness_test_sha256": null
+      }
+    },
+    {
+      "record": "source-check-02.json",
+      "record_sha256": "aa8eb85e11ec077d66655973eccaa930c77acf91a7733e780c928639cc830f0b",
+      "facts": {
+        "status": "passed",
+        "source_files": 539,
+        "source_paths_and_modes": 686,
+        "changed_source_paths": [
+          "crates/core/src/file_group/base_file/reader.rs",
+          "crates/core/src/file_group/reader.rs",
+          "crates/core/src/file_group/reader_v2/engine.rs",
+          "crates/core/src/metadata/table/mod.rs",
+          "crates/core/src/schema/resolver.rs",
+          "crates/core/src/storage/mod.rs",
+          "crates/core/src/table/builder.rs",
+          "crates/core/src/table/fs_view.rs",
+          "crates/core/src/table/mod.rs",
+          "crates/core/src/timeline/mod.rs",
+          "crates/datafusion/src/hudi_exec.rs",
+          "crates/datafusion/src/lib.rs"
+        ],
+        "h1_graph": "identical packages, versions, sources and checksums; three existing harness direct edges added",
+        "manifests_licenses": "unchanged",
+        "application_manifest_lock": "unchanged",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "inputs": {
+          "hudi-cc5365b5-caller-source-reader-seams.patch": "b76d29bc4d11c74b21fe6219f3bb4d7df03a8631a39399f2815b5fb1c0346d3a",
+          "hudi-cc5365b5-cohort-and-reader-seams.patch": "149dd179166b74e197d3a5a12360243f9861207aed6f818700d4c54d62650f2d",
+          "source-binding.json": "1c9f1e0088aa65e56914e26c7882d2828052424d4596da8ffb9aba1cbe9493cd",
+          "Cargo.lock": "8dfc20ebe8fb55276184fa663b24b6261ea810dd666f55a4bf22521b2ca5d639",
+          "harness/Cargo.toml.in": "62a4511910e0ba777f546287205f132b39109e3c3fecd6c561ffe321b55bee32",
+          "harness/tests/controlled_source.rs": "7d983ddd7f9f6fa8294795397644ca37851f3dcaa7805bac3cfeb98d1e93b55d",
+          "verify.py": "97429bed358bf464c152a8758f8b3f13169611994ae990faa9e0fada767aeabe"
+        }
+      }
+    },
+    {
+      "record": "source-check-03.json",
+      "record_sha256": "aa8eb85e11ec077d66655973eccaa930c77acf91a7733e780c928639cc830f0b",
+      "facts": {
+        "status": "passed",
+        "source_files": 539,
+        "source_paths_and_modes": 686,
+        "changed_source_paths": [
+          "crates/core/src/file_group/base_file/reader.rs",
+          "crates/core/src/file_group/reader.rs",
+          "crates/core/src/file_group/reader_v2/engine.rs",
+          "crates/core/src/metadata/table/mod.rs",
+          "crates/core/src/schema/resolver.rs",
+          "crates/core/src/storage/mod.rs",
+          "crates/core/src/table/builder.rs",
+          "crates/core/src/table/fs_view.rs",
+          "crates/core/src/table/mod.rs",
+          "crates/core/src/timeline/mod.rs",
+          "crates/datafusion/src/hudi_exec.rs",
+          "crates/datafusion/src/lib.rs"
+        ],
+        "h1_graph": "identical packages, versions, sources and checksums; three existing harness direct edges added",
+        "manifests_licenses": "unchanged",
+        "application_manifest_lock": "unchanged",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "inputs": {
+          "hudi-cc5365b5-caller-source-reader-seams.patch": "b76d29bc4d11c74b21fe6219f3bb4d7df03a8631a39399f2815b5fb1c0346d3a",
+          "hudi-cc5365b5-cohort-and-reader-seams.patch": "149dd179166b74e197d3a5a12360243f9861207aed6f818700d4c54d62650f2d",
+          "source-binding.json": "1c9f1e0088aa65e56914e26c7882d2828052424d4596da8ffb9aba1cbe9493cd",
+          "Cargo.lock": "8dfc20ebe8fb55276184fa663b24b6261ea810dd666f55a4bf22521b2ca5d639",
+          "harness/Cargo.toml.in": "62a4511910e0ba777f546287205f132b39109e3c3fecd6c561ffe321b55bee32",
+          "harness/tests/controlled_source.rs": "7d983ddd7f9f6fa8294795397644ca37851f3dcaa7805bac3cfeb98d1e93b55d",
+          "verify.py": "97429bed358bf464c152a8758f8b3f13169611994ae990faa9e0fada767aeabe"
+        }
+      }
+    },
+    {
+      "record": "source-check-04.json",
+      "record_sha256": "aa8eb85e11ec077d66655973eccaa930c77acf91a7733e780c928639cc830f0b",
+      "facts": {
+        "status": "passed",
+        "source_files": 539,
+        "source_paths_and_modes": 686,
+        "changed_source_paths": [
+          "crates/core/src/file_group/base_file/reader.rs",
+          "crates/core/src/file_group/reader.rs",
+          "crates/core/src/file_group/reader_v2/engine.rs",
+          "crates/core/src/metadata/table/mod.rs",
+          "crates/core/src/schema/resolver.rs",
+          "crates/core/src/storage/mod.rs",
+          "crates/core/src/table/builder.rs",
+          "crates/core/src/table/fs_view.rs",
+          "crates/core/src/table/mod.rs",
+          "crates/core/src/timeline/mod.rs",
+          "crates/datafusion/src/hudi_exec.rs",
+          "crates/datafusion/src/lib.rs"
+        ],
+        "h1_graph": "identical packages, versions, sources and checksums; three existing harness direct edges added",
+        "manifests_licenses": "unchanged",
+        "application_manifest_lock": "unchanged",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "inputs": {
+          "hudi-cc5365b5-caller-source-reader-seams.patch": "b76d29bc4d11c74b21fe6219f3bb4d7df03a8631a39399f2815b5fb1c0346d3a",
+          "hudi-cc5365b5-cohort-and-reader-seams.patch": "149dd179166b74e197d3a5a12360243f9861207aed6f818700d4c54d62650f2d",
+          "source-binding.json": "1c9f1e0088aa65e56914e26c7882d2828052424d4596da8ffb9aba1cbe9493cd",
+          "Cargo.lock": "8dfc20ebe8fb55276184fa663b24b6261ea810dd666f55a4bf22521b2ca5d639",
+          "harness/Cargo.toml.in": "62a4511910e0ba777f546287205f132b39109e3c3fecd6c561ffe321b55bee32",
+          "harness/tests/controlled_source.rs": "7d983ddd7f9f6fa8294795397644ca37851f3dcaa7805bac3cfeb98d1e93b55d",
+          "verify.py": "97429bed358bf464c152a8758f8b3f13169611994ae990faa9e0fada767aeabe"
+        }
+      }
+    },
+    {
+      "record": "source-check-05.json",
+      "record_sha256": "aa8eb85e11ec077d66655973eccaa930c77acf91a7733e780c928639cc830f0b",
+      "facts": {
+        "status": "passed",
+        "source_files": 539,
+        "source_paths_and_modes": 686,
+        "changed_source_paths": [
+          "crates/core/src/file_group/base_file/reader.rs",
+          "crates/core/src/file_group/reader.rs",
+          "crates/core/src/file_group/reader_v2/engine.rs",
+          "crates/core/src/metadata/table/mod.rs",
+          "crates/core/src/schema/resolver.rs",
+          "crates/core/src/storage/mod.rs",
+          "crates/core/src/table/builder.rs",
+          "crates/core/src/table/fs_view.rs",
+          "crates/core/src/table/mod.rs",
+          "crates/core/src/timeline/mod.rs",
+          "crates/datafusion/src/hudi_exec.rs",
+          "crates/datafusion/src/lib.rs"
+        ],
+        "h1_graph": "identical packages, versions, sources and checksums; three existing harness direct edges added",
+        "manifests_licenses": "unchanged",
+        "application_manifest_lock": "unchanged",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "inputs": {
+          "hudi-cc5365b5-caller-source-reader-seams.patch": "b76d29bc4d11c74b21fe6219f3bb4d7df03a8631a39399f2815b5fb1c0346d3a",
+          "hudi-cc5365b5-cohort-and-reader-seams.patch": "149dd179166b74e197d3a5a12360243f9861207aed6f818700d4c54d62650f2d",
+          "source-binding.json": "1c9f1e0088aa65e56914e26c7882d2828052424d4596da8ffb9aba1cbe9493cd",
+          "Cargo.lock": "8dfc20ebe8fb55276184fa663b24b6261ea810dd666f55a4bf22521b2ca5d639",
+          "harness/Cargo.toml.in": "62a4511910e0ba777f546287205f132b39109e3c3fecd6c561ffe321b55bee32",
+          "harness/tests/controlled_source.rs": "7d983ddd7f9f6fa8294795397644ca37851f3dcaa7805bac3cfeb98d1e93b55d",
+          "verify.py": "97429bed358bf464c152a8758f8b3f13169611994ae990faa9e0fada767aeabe"
+        }
+      }
+    },
+    {
+      "record": "source-check-06.json",
+      "record_sha256": "aa8eb85e11ec077d66655973eccaa930c77acf91a7733e780c928639cc830f0b",
+      "facts": {
+        "status": "passed",
+        "source_files": 539,
+        "source_paths_and_modes": 686,
+        "changed_source_paths": [
+          "crates/core/src/file_group/base_file/reader.rs",
+          "crates/core/src/file_group/reader.rs",
+          "crates/core/src/file_group/reader_v2/engine.rs",
+          "crates/core/src/metadata/table/mod.rs",
+          "crates/core/src/schema/resolver.rs",
+          "crates/core/src/storage/mod.rs",
+          "crates/core/src/table/builder.rs",
+          "crates/core/src/table/fs_view.rs",
+          "crates/core/src/table/mod.rs",
+          "crates/core/src/timeline/mod.rs",
+          "crates/datafusion/src/hudi_exec.rs",
+          "crates/datafusion/src/lib.rs"
+        ],
+        "h1_graph": "identical packages, versions, sources and checksums; three existing harness direct edges added",
+        "manifests_licenses": "unchanged",
+        "application_manifest_lock": "unchanged",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "inputs": {
+          "hudi-cc5365b5-caller-source-reader-seams.patch": "b76d29bc4d11c74b21fe6219f3bb4d7df03a8631a39399f2815b5fb1c0346d3a",
+          "hudi-cc5365b5-cohort-and-reader-seams.patch": "149dd179166b74e197d3a5a12360243f9861207aed6f818700d4c54d62650f2d",
+          "source-binding.json": "1c9f1e0088aa65e56914e26c7882d2828052424d4596da8ffb9aba1cbe9493cd",
+          "Cargo.lock": "8dfc20ebe8fb55276184fa663b24b6261ea810dd666f55a4bf22521b2ca5d639",
+          "harness/Cargo.toml.in": "62a4511910e0ba777f546287205f132b39109e3c3fecd6c561ffe321b55bee32",
+          "harness/tests/controlled_source.rs": "7d983ddd7f9f6fa8294795397644ca37851f3dcaa7805bac3cfeb98d1e93b55d",
+          "verify.py": "97429bed358bf464c152a8758f8b3f13169611994ae990faa9e0fada767aeabe"
+        }
+      }
+    },
+    {
+      "record": "source-check-07.json",
+      "record_sha256": "aa8eb85e11ec077d66655973eccaa930c77acf91a7733e780c928639cc830f0b",
+      "facts": {
+        "status": "passed",
+        "source_files": 539,
+        "source_paths_and_modes": 686,
+        "changed_source_paths": [
+          "crates/core/src/file_group/base_file/reader.rs",
+          "crates/core/src/file_group/reader.rs",
+          "crates/core/src/file_group/reader_v2/engine.rs",
+          "crates/core/src/metadata/table/mod.rs",
+          "crates/core/src/schema/resolver.rs",
+          "crates/core/src/storage/mod.rs",
+          "crates/core/src/table/builder.rs",
+          "crates/core/src/table/fs_view.rs",
+          "crates/core/src/table/mod.rs",
+          "crates/core/src/timeline/mod.rs",
+          "crates/datafusion/src/hudi_exec.rs",
+          "crates/datafusion/src/lib.rs"
+        ],
+        "h1_graph": "identical packages, versions, sources and checksums; three existing harness direct edges added",
+        "manifests_licenses": "unchanged",
+        "application_manifest_lock": "unchanged",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "inputs": {
+          "hudi-cc5365b5-caller-source-reader-seams.patch": "b76d29bc4d11c74b21fe6219f3bb4d7df03a8631a39399f2815b5fb1c0346d3a",
+          "hudi-cc5365b5-cohort-and-reader-seams.patch": "149dd179166b74e197d3a5a12360243f9861207aed6f818700d4c54d62650f2d",
+          "source-binding.json": "1c9f1e0088aa65e56914e26c7882d2828052424d4596da8ffb9aba1cbe9493cd",
+          "Cargo.lock": "8dfc20ebe8fb55276184fa663b24b6261ea810dd666f55a4bf22521b2ca5d639",
+          "harness/Cargo.toml.in": "62a4511910e0ba777f546287205f132b39109e3c3fecd6c561ffe321b55bee32",
+          "harness/tests/controlled_source.rs": "7d983ddd7f9f6fa8294795397644ca37851f3dcaa7805bac3cfeb98d1e93b55d",
+          "verify.py": "97429bed358bf464c152a8758f8b3f13169611994ae990faa9e0fada767aeabe"
+        }
+      }
+    },
+    {
+      "record": "source-check.json",
+      "record_sha256": "aa8eb85e11ec077d66655973eccaa930c77acf91a7733e780c928639cc830f0b",
+      "facts": {
+        "status": "passed",
+        "source_files": 539,
+        "source_paths_and_modes": 686,
+        "changed_source_paths": [
+          "crates/core/src/file_group/base_file/reader.rs",
+          "crates/core/src/file_group/reader.rs",
+          "crates/core/src/file_group/reader_v2/engine.rs",
+          "crates/core/src/metadata/table/mod.rs",
+          "crates/core/src/schema/resolver.rs",
+          "crates/core/src/storage/mod.rs",
+          "crates/core/src/table/builder.rs",
+          "crates/core/src/table/fs_view.rs",
+          "crates/core/src/table/mod.rs",
+          "crates/core/src/timeline/mod.rs",
+          "crates/datafusion/src/hudi_exec.rs",
+          "crates/datafusion/src/lib.rs"
+        ],
+        "h1_graph": "identical packages, versions, sources and checksums; three existing harness direct edges added",
+        "manifests_licenses": "unchanged",
+        "application_manifest_lock": "unchanged",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "inputs": {
+          "hudi-cc5365b5-caller-source-reader-seams.patch": "b76d29bc4d11c74b21fe6219f3bb4d7df03a8631a39399f2815b5fb1c0346d3a",
+          "hudi-cc5365b5-cohort-and-reader-seams.patch": "149dd179166b74e197d3a5a12360243f9861207aed6f818700d4c54d62650f2d",
+          "source-binding.json": "1c9f1e0088aa65e56914e26c7882d2828052424d4596da8ffb9aba1cbe9493cd",
+          "Cargo.lock": "8dfc20ebe8fb55276184fa663b24b6261ea810dd666f55a4bf22521b2ca5d639",
+          "harness/Cargo.toml.in": "62a4511910e0ba777f546287205f132b39109e3c3fecd6c561ffe321b55bee32",
+          "harness/tests/controlled_source.rs": "7d983ddd7f9f6fa8294795397644ca37851f3dcaa7805bac3cfeb98d1e93b55d",
+          "verify.py": "97429bed358bf464c152a8758f8b3f13169611994ae990faa9e0fada767aeabe"
+        }
+      }
+    },
+    {
+      "record": "source-rejection-checks.json",
+      "record_sha256": "b1d9bc432be74d8fb111a1440976d55402cfc07883005a9b1510be60d2c91192",
+      "facts": {
+        "verifier_sha256": "97429bed358bf464c152a8758f8b3f13169611994ae990faa9e0fada767aeabe",
+        "checks": [
+          {
+            "check": "source-bytes",
+            "status": "mutation refused",
+            "exit_code": 1,
+            "log_sha256": "3ea23db3b71e3ec7be1fab7dc5e36daa52844fa67fa1d379cc48082571e02c43",
+            "restored": true
+          },
+          {
+            "check": "source-mode",
+            "status": "mutation refused",
+            "exit_code": 1,
+            "log_sha256": "3ea23db3b71e3ec7be1fab7dc5e36daa52844fa67fa1d379cc48082571e02c43",
+            "restored": true
+          },
+          {
+            "check": "harness-lock",
+            "status": "mutation refused",
+            "exit_code": 1,
+            "log_sha256": "02bc0ce422ed831c033602e8e4b08ca33a9ae88288d41e9f20cb1eaba74eda88",
+            "restored": true
+          }
+        ]
+      }
+    },
+    {
+      "record": "supplemental-apply.json",
+      "record_sha256": "558aed33c4cb3b0b55132ff2814cd4f4dafb1e7bbce235c291a72407eef0604a",
+      "facts": {
+        "command": [
+          "git",
+          "apply",
+          "/Users/xunixhuang/.codex/worktrees/hudi-reader-seams/prisena/spikes/hudi-readonly-cohort/caller-source/hudi-cc5365b5-caller-source-reader-seams.patch"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-caller-source-integrated-01/upstream",
+        "exit_code": 0,
+        "elapsed_seconds": 0.012,
+        "environment": {
+          "CARGO_BUILD_JOBS": "2",
+          "CARGO_PROFILE_DEV_DEBUG": "0",
+          "CARGO_PROFILE_TEST_DEBUG": "0",
+          "CARGO_INCREMENTAL": "0",
+          "CARGO_TARGET_DIR": "/private/tmp/prisena-hudi-cohort-target",
+          "CARGO_NET_OFFLINE": "true"
+        },
+        "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "inputs": {
+          "hudi-cc5365b5-caller-source-reader-seams.patch": "b76d29bc4d11c74b21fe6219f3bb4d7df03a8631a39399f2815b5fb1c0346d3a",
+          "hudi-cc5365b5-cohort-and-reader-seams.patch": "149dd179166b74e197d3a5a12360243f9861207aed6f818700d4c54d62650f2d",
+          "source-binding.json": "1c9f1e0088aa65e56914e26c7882d2828052424d4596da8ffb9aba1cbe9493cd",
+          "Cargo.lock": "8dfc20ebe8fb55276184fa663b24b6261ea810dd666f55a4bf22521b2ca5d639",
+          "harness/Cargo.toml.in": "62a4511910e0ba777f546287205f132b39109e3c3fecd6c561ffe321b55bee32",
+          "harness/tests/controlled_source.rs": "7d983ddd7f9f6fa8294795397644ca37851f3dcaa7805bac3cfeb98d1e93b55d",
+          "verify.py": "97429bed358bf464c152a8758f8b3f13169611994ae990faa9e0fada767aeabe"
+        }
+      }
+    },
+    {
+      "record": "supplemental-check.json",
+      "record_sha256": "ee2bb658cafb2ed5a1ad2de68e4b89a7267bea527421c78f7b80640e3a84adea",
+      "facts": {
+        "command": [
+          "git",
+          "apply",
+          "--check",
+          "/Users/xunixhuang/.codex/worktrees/hudi-reader-seams/prisena/spikes/hudi-readonly-cohort/caller-source/hudi-cc5365b5-caller-source-reader-seams.patch"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-caller-source-integrated-01/upstream",
+        "exit_code": 0,
+        "elapsed_seconds": 0.011,
+        "environment": {
+          "CARGO_BUILD_JOBS": "2",
+          "CARGO_PROFILE_DEV_DEBUG": "0",
+          "CARGO_PROFILE_TEST_DEBUG": "0",
+          "CARGO_INCREMENTAL": "0",
+          "CARGO_TARGET_DIR": "/private/tmp/prisena-hudi-cohort-target",
+          "CARGO_NET_OFFLINE": "true"
+        },
+        "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "inputs": {
+          "hudi-cc5365b5-caller-source-reader-seams.patch": "b76d29bc4d11c74b21fe6219f3bb4d7df03a8631a39399f2815b5fb1c0346d3a",
+          "hudi-cc5365b5-cohort-and-reader-seams.patch": "149dd179166b74e197d3a5a12360243f9861207aed6f818700d4c54d62650f2d",
+          "source-binding.json": "1c9f1e0088aa65e56914e26c7882d2828052424d4596da8ffb9aba1cbe9493cd",
+          "Cargo.lock": "8dfc20ebe8fb55276184fa663b24b6261ea810dd666f55a4bf22521b2ca5d639",
+          "harness/Cargo.toml.in": "62a4511910e0ba777f546287205f132b39109e3c3fecd6c561ffe321b55bee32",
+          "harness/tests/controlled_source.rs": "7d983ddd7f9f6fa8294795397644ca37851f3dcaa7805bac3cfeb98d1e93b55d",
+          "verify.py": "97429bed358bf464c152a8758f8b3f13169611994ae990faa9e0fada767aeabe"
+        }
+      }
+    }
+  ],
+  "retained_preparation_history": [
+    {
+      "path": "history/20261026-141135-clippy.log",
+      "bytes": 666,
+      "sha256": "4472ffd914f8d8dc5a647a2bd2573a29e7c61ade9d4d4b5c2c0160e1067c29f8",
+      "raw_path": "/private/tmp/prisena-hudi-reader-seam-preparation/results/20261026-141135-clippy.log",
+      "tracked": false
+    },
+    {
+      "path": "history/20261026-141135-cohort.log",
+      "bytes": 1071,
+      "sha256": "0ff70240b62bb43044eaa91881a497ae0b8f30e4485dab8fe42a8a389d2cba6e",
+      "raw_path": "/private/tmp/prisena-hudi-reader-seam-preparation/results/20261026-141135-cohort.log",
+      "tracked": false
+    },
+    {
+      "path": "history/20261026-141135-controlled-source.log",
+      "bytes": 1604,
+      "sha256": "7b35ed09971628184b92002531206c0763eee103a6752ab5c0636d61395b726e",
+      "raw_path": "/private/tmp/prisena-hudi-reader-seam-preparation/results/20261026-141135-controlled-source.log",
+      "tracked": false
+    },
+    {
+      "path": "history/20261026-141135-summary.json",
+      "bytes": 1383,
+      "sha256": "b4e077d34be2be21855b088255bdc38b65c1e1c8bc821b3742b209428b618dce",
+      "raw_path": "/private/tmp/prisena-hudi-reader-seam-preparation/results/20261026-141135-summary.json",
+      "tracked": true
+    },
+    {
+      "path": "history/20261026-141553-clippy.log",
+      "bytes": 229,
+      "sha256": "50fc030183ab71dd5c68fffd5a5ae161b17515688f092d96f055d137b8e5fe24",
+      "raw_path": "/private/tmp/prisena-hudi-reader-seam-preparation/results/20261026-141553-clippy.log",
+      "tracked": false
+    },
+    {
+      "path": "history/20261026-141553-cohort.log",
+      "bytes": 1071,
+      "sha256": "0b69924c34aefedd9d54289b5c962c3a80a99283cdc42333a9de2ab1fc53d80f",
+      "raw_path": "/private/tmp/prisena-hudi-reader-seam-preparation/results/20261026-141553-cohort.log",
+      "tracked": false
+    },
+    {
+      "path": "history/20261026-141553-controlled-source.log",
+      "bytes": 1242,
+      "sha256": "afe0ea13eacbfccab63a89753166a0ea8b5b4c1da51cc63fd4e8b6164d560e3a",
+      "raw_path": "/private/tmp/prisena-hudi-reader-seam-preparation/results/20261026-141553-controlled-source.log",
+      "tracked": false
+    },
+    {
+      "path": "history/20261026-141553-summary.json",
+      "bytes": 1383,
+      "sha256": "ea62bda9fe17d043cd323f61e3c313556df7f2e72e78c8cce32f4041009b50b4",
+      "raw_path": "/private/tmp/prisena-hudi-reader-seam-preparation/results/20261026-141553-summary.json",
+      "tracked": true
+    },
+    {
+      "path": "history/20261026-142615-controlled-source.log",
+      "bytes": 2097,
+      "sha256": "acc0aa48793cc93ecccff6956cc3e243ba3d810f67f4629879a8636089381d82",
+      "raw_path": "/private/tmp/prisena-hudi-reader-seam-preparation/results/20261026-142615-controlled-source.log",
+      "tracked": false
+    },
+    {
+      "path": "history/20261026-142615-summary.json",
+      "bytes": 657,
+      "sha256": "afd86ee5ccab01b632d1f728f1f2bb98b5a53a287d310cc1a0dc08807e6a98c2",
+      "raw_path": "/private/tmp/prisena-hudi-reader-seam-preparation/results/20261026-142615-summary.json",
+      "tracked": true
+    },
+    {
+      "path": "history/20261026-142845-clippy.log",
+      "bytes": 401,
+      "sha256": "86060b5e898ed94e8a87c410804a1c53a84d8f5e6ab77ecbcb267cc46967b02e",
+      "raw_path": "/private/tmp/prisena-hudi-reader-seam-preparation/results/20261026-142845-clippy.log",
+      "tracked": false
+    },
+    {
+      "path": "history/20261026-142845-cohort.log",
+      "bytes": 1017,
+      "sha256": "45c4daa35e7f4d852db69168625e25d86bf0e602cd3c296417df16b24cf20d1e",
+      "raw_path": "/private/tmp/prisena-hudi-reader-seam-preparation/results/20261026-142845-cohort.log",
+      "tracked": false
+    },
+    {
+      "path": "history/20261026-142845-controlled-source.log",
+      "bytes": 1559,
+      "sha256": "b8c8d337549473b67b8da173f74e6bd9bc8f6c3339478091f1675c72ff6010d4",
+      "raw_path": "/private/tmp/prisena-hudi-reader-seam-preparation/results/20261026-142845-controlled-source.log",
+      "tracked": false
+    },
+    {
+      "path": "history/20261026-142845-summary.json",
+      "bytes": 1382,
+      "sha256": "f36fbdeeb5cd051a26bcc18085ebbc74645f238a8c911ffb629bed89de2429b6",
+      "raw_path": "/private/tmp/prisena-hudi-reader-seam-preparation/results/20261026-142845-summary.json",
+      "tracked": true
+    },
+    {
+      "path": "history/mdt-partition-red-before-fix.json",
+      "bytes": 779,
+      "sha256": "6156afbae5f50d3149d4aacfa946a7d9ac77303c7a9e00e570173babc877e2a2",
+      "raw_path": "/private/tmp/prisena-hudi-reader-seam-preparation/results/mdt-partition-red-before-fix.json",
+      "tracked": true
+    },
+    {
+      "path": "history/mdt-partition-red-before-fix.log",
+      "bytes": 2567,
+      "sha256": "b992c8c56f475a246c0cb3c34ef90e7598f2c28d23265916beec3b67ef8ec693",
+      "raw_path": "/private/tmp/prisena-hudi-reader-seam-preparation/results/mdt-partition-red-before-fix.log",
+      "tracked": false
+    },
+    {
+      "path": "history/preparation-verification.json",
+      "bytes": 3040,
+      "sha256": "c472ba3f2cc058b8f74804c1df947ad98762cfa2094ac6d843ec02ab10ae9a28",
+      "raw_path": "/private/tmp/prisena-hudi-reader-seam-preparation/verification.json",
+      "tracked": true
+    }
+  ],
+  "raw_preparation_history": "/private/tmp/prisena-hudi-reader-seam-preparation/results",
+  "toolchain_details": "rustc 1.98.1 (48a229cea 2026-09-01)\nbinary: rustc\ncommit-hash: 48a229ceaefd4985c50990b14116b6d856af0985\ncommit-date: 2026-09-01\nhost: aarch64-apple-darwin\nrelease: 1.98.1\nLLVM version: 22.1.8\n"
+}
