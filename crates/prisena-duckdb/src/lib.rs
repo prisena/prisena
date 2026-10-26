@@ -3,7 +3,8 @@
 //! The optional `native` feature selects exact public C API v1, not a system
 //! library or the Arrow-60 wrapper. Managed admission is separate from the
 //! explicitly unqualified C++ heap, RSS and physical-read volume (proposed
-//! ADR-0218). No repository plugin currently uses this module.
+//! ADR-0218). The metadata-only DuckDB development plugin selects this module;
+//! paired application/native acceptance remains a separate gate.
 
 mod admission;
 #[cfg(feature = "native")]
@@ -26,8 +27,8 @@ pub use types::{PrimitiveType, TimestampUnit, TypeSupport};
 mod native;
 #[cfg(feature = "native")]
 pub use native::{
-    CatalogView, ColumnView, Database, ObjectKind, OperationControl, RowAvailability, SchemaView,
-    TableId, TableView,
+    CatalogView, ColumnView, ConstraintKind, ConstraintView, Database, ObjectKind,
+    OperationControl, RowAvailability, SchemaView, TableId, TableView,
 };
 
 pub const EXPECTED_NATIVE_VERSION: &str = "v2.0.0-dev88614";

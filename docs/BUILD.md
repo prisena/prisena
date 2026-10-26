@@ -8,9 +8,9 @@ is no staging tree, inventory, package manifest, receipt or artifact hashing.
 
 The tested tools are Bun 1.4.2 (`package.json`) and Rust 1.98.1
 (`rust-toolchain.toml`). The root manifest and lockfile select published
-DataFusion 55.1.0 with Arrow/Parquet 59.3.0. Whole-app builds and twelve affected
+DataFusion 55.1.0 with Arrow/Parquet 59.3.0. Whole-app builds and affected
 engine-dependent packages require Rust 1.95: default Worker, Parquet leaf,
-plugin SDK, Query and all eight native plugin crates. Unaffected leaf/Host
+plugin SDK, Query, DuckDB leaf and the native plugin crates. Unaffected leaf/Host
 packages retain their declared floors; checks use the pinned 1.98.1 toolchain.
 Arrow/Parquet 60 is a separate, incompatible engine migration. See
 [ADR-0161](decisions/0161-upgrade-the-published-engine-and-toolchains.md) and
@@ -115,13 +115,17 @@ passes; minimum-window Raw scrolling remains excluded. [The current-source recor
 keeps exact commands, hashes and earlier partial results separate; this remains
 dependency compatibility, with production table rows None.
 
-### Planned DuckDB development selection
+### DuckDB metadata development candidate
 
-[The DuckDB plan](DUCKDB_PLUGIN_PLAN.md) targets a separate local read-only
-development selection after dependency/source probes and adoption. There is
-no DuckDB build configuration or application dependency yet. Its reader must
-preserve the current DataFusion 55.1.0 / Arrow 59.3.0 cohort and source-built
-dependency policy; the plan does not authorize an engine upgrade.
+[The DuckDB plan](DUCKDB_PLUGIN_PLAN.md) now has a source candidate at
+`build-configs/duckdb-development.json`: Parquet plus DuckDB Open/Metadata
+Preview, with Query and Generate available for Parquet only. Its native crate
+selects the exact bundled leaf under proposed ADR-0218; locked application,
+paired Worker and GUI qualification remain pending. DuckDB Preview and Query
+are not yet declared. DataFusion 55.1.0 / Arrow 59.3.0 remain unchanged.
+The bundled native build must retain Tauri’s deployment target. For standalone
+macOS 26 qualification, explicitly set `MACOSX_DEPLOYMENT_TARGET=26.0`; an unset
+value can select the host SDK’s newer default and does not establish that floor.
 
 #### Current table source — scoped f985 native verification and passing matrix composition
 
@@ -467,6 +471,7 @@ read; the script also accepts `--config`. Both parse it with the one
 | `avro-development.json` | `parquet` and the read-only `avro` OCF plugin, Query, Parquet Generate and `testControls` |
 | `delta-development.json` | `parquet` and finite local read-only `delta`: Document Rows, bounded logical Preview and held Parquet footer inspection; read-only SQL is advertised when Query is enabled. Scoped native workflow is verified at f985 and the full feature matrix passes by explicit source composition; final review/publication remains pending. Generate remains Parquet-only; `testControls` support development Query checks |
 | `hudi-development.json` | `parquet` and bounded active-metadata `hudi` Open; scoped local native qualification at `4fc02769` in the [record](research/hudi-active-metadata-native-verification-20261027.md); the earlier properties-only record remains scoped to `c64fb874`. Query, Generate and `testControls` remain available for Parquet only |
+| `duckdb-development.json` | `parquet` and the Host-leased local DuckDB metadata candidate; application/native qualification pending. Query and Generate remain Parquet-only until DuckDB P5 |
 | `iceberg-development.json` | `parquet` and finite local read-only `iceberg`: current-Snapshot Complete metadata, labelled JSON compatibility, Document Rows, bounded logical Preview and held Parquet footer inspection; read-only SQL is advertised when Query is enabled. Scoped native workflow is verified at f985 and the full feature matrix passes by explicit source composition; final review/publication remains pending. Generate remains Parquet-only; `testControls` support development Query checks |
 | `format-development.json` | `parquet`, `orc` and `avro`, Query, Parquet Generate and `testControls`; combined local acceptance |
 | `paimon-development.json` | `parquet` and the intermediate metadata-only `paimon` plugin; Query, Generate and `testControls` apply to Parquet. Paimon native acceptance is tracked separately in the [plan](PAIMON_PLUGIN_PLAN.md) |
@@ -683,7 +688,8 @@ operation contract's semantic revisions, not the descriptor, so it stayed v3.
 Optional native Open `localFileReadLease` policy changes the Rust operation
 catalog and adds the `declared-local-file-read-lease-admission` semantic revision.
 The native source declaration's optional `native.fileReadLease` is generated
-into the SDK manifest; all seven current plugins emit `None`. Regenerate with
+into the SDK manifest; the eight existing plugins emit `None`, while the
+DuckDB metadata candidate declares its exact lease policy. Regenerate with
 `bun run format-plugins:write` and `bun run wire:write`. No protobuf source grant,
 WebView request or sandbox profile is widened; protocol stays v3. The exact
 contract/build identity changes, so native acceptance requires a fresh paired

@@ -9,6 +9,8 @@ pub struct OpenLimits {
     pub tables: usize,
     pub columns: usize,
     pub columns_per_table: usize,
+    pub constraints: usize,
+    pub constraints_per_table: usize,
     pub identifier_bytes: usize,
     pub field_bytes: usize,
     pub copied_metadata_bytes: usize,
@@ -23,6 +25,8 @@ impl Default for OpenLimits {
             tables: 256,
             columns: 4096,
             columns_per_table: 64,
+            constraints: 4096,
+            constraints_per_table: 64,
             identifier_bytes: 1024,
             field_bytes: 4096,
             copied_metadata_bytes: 8 * MIB,
@@ -42,6 +46,10 @@ impl OpenLimits {
             || self.columns > max.columns
             || self.columns_per_table == 0
             || self.columns_per_table > max.columns_per_table
+            || self.constraints == 0
+            || self.constraints > max.constraints
+            || self.constraints_per_table == 0
+            || self.constraints_per_table > max.constraints_per_table
             || self.identifier_bytes == 0
             || self.identifier_bytes > max.identifier_bytes
             || self.field_bytes == 0
@@ -102,6 +110,22 @@ mod tests {
         assert!(
             OpenLimits {
                 columns_per_table: 65,
+                ..OpenLimits::default()
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            OpenLimits {
+                constraints_per_table: 65,
+                ..OpenLimits::default()
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            OpenLimits {
+                constraints: 4097,
                 ..OpenLimits::default()
             }
             .validate()

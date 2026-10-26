@@ -61,9 +61,10 @@ and Host-only parent through the checked Submit send; after taking the lane
 lock, final identity/negative/deadline checks precede every nonblocking attempt
 and retry. Neither those checks nor the existing two-second send bound can
 renew the original absolute Open deadline. Ordinary File,
-different-policy and different-path inputs cannot satisfy that proof. All seven
-repository plugins still leave this policy absent; actual DuckDB adoption and
-paired native acceptance remain later gates.
+different-policy and different-path inputs cannot satisfy that proof. The eight
+existing plugins leave this policy absent; the new P4 DuckDB metadata candidate
+declares its exact three WAL suffixes. Application source-policy qualification
+and paired native acceptance remain required gates.
 
 This proves only the selected pinned parent/basename's declared observations
 and exclusion of cooperating writers, not object-global WAL absence or Complete
@@ -148,9 +149,9 @@ qualify an application feature or a native path.
 | P2 | Proven local descriptor acquisition and dependency adoption | Source/authority and pin decisions; no-follow/lock/race/limit/error/cleanup tests; generated contracts and affected native regression | P2a lifecycle complete and P2b generic lease verified; native reader/dependency adoption remains later |
 | P2a | Connection-bound Submit-owned descriptors, early refusal guards and Host-owned Worker scratch | Ownership/error/channel/drop/poison/reap tests, strict checks and paired native regression | Complete; integrated 30-selection matrix and scoped native Query/Quit pass; [#748](https://github.com/prisena/prisena/pull/748) merged as `384515e6` |
 | P2b | Declarative standalone OFD lease/negative-sibling admission | Exact source-policy decision; no-follow, lock, identity, bounded prepared ownership, refusal and cleanup tests; generated declaration contracts and native regression | Complete generic mechanism; current workspace/strict, 30 selections and scoped native/spawned gates pass; all seven policies None; [#765](https://github.com/prisena/prisena/pull/765) merged as `3b216dc4` |
-| P2c | Exact published native reader dependency and application selection | Dependency decision, unchanged engine cohort, locked application/feature/artifact and native compatibility gates | Planned; no application DuckDB dependency yet |
-| P3 | Neutral bounded database catalog Query bindings | Rust-owned wire/generated changes, actual registered-table evidence and frontend completion; schema/name/collision/empty-catalog tests; old plugin regression and native Query smoke | Complete neutral component under accepted ADR-0219; source-bound workspace/strict, 34-selection matrix, frontend/browser and legacy native Query/retention/Quit gates pass; later main integration has a shared-source byte audit and affected Hudi checks; PR #777 awaits final merge review |
-| P4 | DuckDB leaf and metadata-only generic plugin | Declaration/registration/selection/conformance; bounded catalog/Document and malformed-file tests; native Open and table navigation | Planned, depends on P2 |
+| P2c | Exact published native reader dependency and application selection | Dependency decision, unchanged engine cohort, locked application/feature/artifact and native compatibility gates | Exact optional dependency and metadata candidate are source-wired; leaf/plugin locked component tests and strict Clippy pass; selected Worker/application/native acceptance remains pending under Proposed ADR-0218 |
+| P3 | Neutral bounded database catalog Query bindings | Rust-owned wire/generated changes, actual registered-table evidence and frontend completion; schema/name/collision/empty-catalog tests; old plugin regression and native Query smoke | Complete neutral component under accepted ADR-0219; source-bound workspace/strict, 34-selection matrix, frontend/browser and legacy native Query/retention/Quit gates pass; later main integration has a shared-source byte audit and affected Hudi checks; [#777](https://github.com/prisena/prisena/pull/777) merged as `ca2114f0` |
+| P4 | DuckDB leaf and metadata-only generic plugin | Declaration/registration/selection/conformance; bounded catalog/Document and malformed-file tests; native Open and table navigation | Source implemented; leaf 31/1, plugin 8/1 and DuckDB-only Hosted 5 tests plus strict Clippy pass; full development selection and native gates pending |
 | P5 | Selected-table Preview and guarded multi-table Query | Exact values/types, projection, JOIN, NULL/empty/zero-column, huge cell, LIMIT/early-drop, interrupt/drain/source-change tests; bounded frame and owner/account cleanup; native Preview/Query | Planned, depends on P3/P4 |
 | P6 | Complete development acceptance and reconciled docs | Full automated matrix, confined Worker and paired native workflows; three themes/minimum window; real Browser Mock recordings, Run retention and FD/scratch/normal-Quit cleanup | Planned, depends on P5 |
 
@@ -219,6 +220,17 @@ The excluded OS probe's real writer-conflict results remain separate from
 application source-policy adoption in P2b.
 
 ## Execution evidence
+
+### P4 metadata source candidate, 2026-10-26
+
+`codex/duckdb-plugin` adds the first DuckDB Open/Metadata Preview declaration,
+exact Host file-lease policy and development selection. The generic Document
+projects schemas, base tables, unbound views, columns and normalized grouped
+constraints in fixed windows; row counts remain unknown and no Preview/Query
+capability is declared. The [source-stage record](research/duckdb-metadata-plugin-source-verification-20261026.md)
+separates completed frontend/source, locked component and in-process Hosted
+checks from pending full-selection/native/application gates. This intermediate candidate does not complete
+P4 acceptance or the full read-only Preview/Query goal.
 
 ### P3 neutral catalog component candidate, 2026-10-26
 
