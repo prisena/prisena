@@ -10,6 +10,9 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 struct Source(PathBuf);
 impl Source {
     fn new(profile: &str) -> Self {
+        Self::from_corpus("paimon-standard-v1", profile)
+    }
+    fn from_corpus(corpus: &str, profile: &str) -> Self {
         let root = std::env::temp_dir().join(format!(
             "prisena-paimon-host-{}-{}",
             std::process::id(),
@@ -29,7 +32,7 @@ impl Source {
                 }
             }
         }
-        copy(&fixture(&format!("paimon-standard-v1/{profile}")), &root);
+        copy(&fixture(&format!("{corpus}/{profile}")), &root);
         Self(root.canonicalize().unwrap())
     }
 }
@@ -100,18 +103,21 @@ fn value<'a>(page: &'a Page, label: &str) -> &'a Value {
 }
 
 #[test]
-fn paimon_real_jobs_capture_append_mor_and_dv_metadata_without_advertising_rows() {
+fn paimon_real_jobs_capture_metadata_and_advertise_qualified_append_queries() {
     for (profile, snapshot, active) in [("append", 2, 2), ("pk_mor", 4, 4), ("pk_dv", 8, 3)] {
         let source = Source::new(profile);
         let hosted = HostedPlugin::start("paimon");
         let (session, open) = open(&hosted, &source, profile).unwrap();
         assert_eq!(open.overview.file_size, None);
         assert_eq!(open.overview.modified_at, None);
-        assert!(open.overview.query_columns.is_empty() && open.overview.query_tables.is_empty());
-        assert!(
-            !hosted.describes_function("paimon.query")
-                && !hosted.describes_function("paimon.preview")
-        );
+        assert!(open.overview.query_tables.is_empty());
+        if profile == "append" {
+            assert_eq!(open.overview.query_columns, ["id", "value"]);
+        } else {
+            assert!(open.overview.query_columns.is_empty());
+        }
+        assert!(hosted.describes_function("paimon.query"));
+        assert!(!hosted.describes_function("paimon.preview"));
         assert!(hosted.live_reads.is_empty());
         let overview = projected(&hosted, &session, json!({}));
         assert_eq!(
@@ -205,7 +211,8 @@ fn paimon_spawned_confined_metadata_navigation_retention_refusal_and_recovery() 
     let _serialized = super::spawned_worker::one_spawned_worker_at_a_time();
     let hosted = HostedPlugin::spawn("paimon");
     assert!(hosted.live_reads.is_empty());
-    assert!(!hosted.describes_function("paimon.query"));
+    assert!(hosted.describes_function("paimon.query"));
+    assert!(!hosted.describes_function("paimon.preview"));
     for (profile, active) in [("append", 2), ("pk_mor", 4), ("pk_dv", 3)] {
         let source = Source::new(profile);
         let (session, _) = open(&hosted, &source, profile).unwrap();
@@ -281,3 +288,7 @@ fn paimon_empty_without_snapshot_is_a_separate_recipe_and_selected_symlinks_refu
     assert_eq!(state(&failed), JobState::Failed);
     assert!(failed.result.is_none());
 }
+
+#[cfg(feature = "query")]
+#[path = "paimon_query_tests.rs"]
+mod query_tests;

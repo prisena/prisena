@@ -271,3 +271,15 @@ and scratch ownership. Its separate verification is in progress; the earlier
 `aa5f78ce` native record is not relabelled as verification of that integration.
 P4 actual append Preview/Query, P5 primary-key merge/sequence/delete/DV/evolution
 and P6 combined/final acceptance remain required.
+
+### P4 finite append Query implementation checkpoint
+
+The native append reader and Query wiring are implemented in a separate P4
+slice, with original-Open held members, exact Task/pool P/W, field-ID mapping,
+manifest partition constants, real scans and Required final fences. Its
+[component guide](../plugins/formats/paimon/native/README.md) states finite
+ceilings, ownership, completed component/actual Host tests and remaining gates.
+The actual in-process Host cohort passes 9 Query tests and the complete selected
+Worker passes 48 tests (8 explicit ignores). This does not establish the newly
+compiled ignored spawned test, whole allocator/FD peaks or paired native Query.
+Preview and all P5 PK/sequence/delete/DV/evolution work remain required.

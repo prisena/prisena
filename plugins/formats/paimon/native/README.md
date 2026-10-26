@@ -1,13 +1,12 @@
-# Local Paimon metadata adapter
+# Local Paimon inspection and finite append Query
 
-This is the intermediate P3 adapter under the [Paimon plan](../../../../docs/PAIMON_PLUGIN_PLAN.md).
-It declares Open and Metadata Preview only, through one generic retained
-`paimon.page` Function. Preview, logical SQL and data/deletion-vector payload
-reading remain later required stages. Native acceptance is recorded separately
-from implementation and unit/Host tests. The
-[scoped metadata acceptance](../../../../docs/research/paimon-metadata-native-acceptance-20261026.md)
-is complete for the source-bound debug pair at `aa5f78ce`; it grants no Paimon
-Rows or whole Query P/W qualification.
+This adapter uses the generic plugin path and one selected Worker. Its metadata
+Open and retained Inspection Document are implemented; the latest published
+metadata acceptance is tracked in the [Paimon plan](../../../../docs/PAIMON_PLUGIN_PLAN.md).
+The append Query implementation in this slice has component and actual in-process
+Host tests. Spawned confinement, complete allocation/source qualification and
+fresh paired native Query acceptance remain gates, not established results.
+Preview and primary-key logical rows remain required later work.
 
 ## Source and Session
 
@@ -27,8 +26,9 @@ without a Snapshot has its own exact latest-Schema recipe and no invented ID0.
 Malformed selected metadata never falls back to an older recipe.
 
 Statistics side dependencies and nonempty manifest-list sidecar declarations
-are explicitly unsupported in this slice. Data-file auxiliary paths, external
-paths, partition/key BinaryRows and DV/index bodies confer no read authority.
+are explicitly unsupported in this slice. Metadata declarations alone, including data-file auxiliary/external paths,
+partition/key BinaryRows and DV/index bodies, confer no row-read authority.
+The separately bounded append admission below is the only new data-member route.
 Metadata count declarations never become measured logical row totals.
 
 Discovery observations are verified at capture completion. All Required
@@ -43,7 +43,7 @@ witnesses; hint presence/content and unrelated new schemas do not advance it.
 | Axis | Ceiling |
 | --- | --- |
 | Directory listings / raw entries per listing / aggregate raw entries | 3 / 1,024 / 2,048 |
-| Held metadata members / descriptors including directory allowance | 128 / 133 |
+| Held members (metadata and admitted data) / descriptors including directory allowance | 128 / 133 |
 | One metadata source / aggregate original metadata | 1 MiB / 8 MiB |
 | One JSON document / aggregate JSON | 64 KiB / 256 KiB |
 | Captured schemas / manifest bodies / all normalized metadata records | 16 / 96 / 16,384 |
@@ -85,10 +85,121 @@ statistics/types/indexes and conservative hidden map/number allowances. It adds
 Session/overview strings and covered-store bookkeeping, transfers retained
 ownership while the original working reservation still lives, checks Required
 sources, seals once and publishes once. These are accounting/requested-storage
-bounds, not allocator/RSS or whole-process stack limits. No Query P/W or row
-authority follows from this metadata Session.
+bounds, not allocator/RSS or whole-process stack limits. Metadata capture alone grants no Query P/W or row
+authority; append admission and Query retain the independent original payments
+described below.
 
 The optional `test-support` factory adds only a caller-owned fault observer
 after covered preparation. Actual submitted Jobs still provide source/Job
 authority; the observer mints neither and never enters the retained Session.
 The normal generated factory has no observer.
+
+## Fixed source and row admission
+
+Open discovers a current Snapshot, captures its exact referenced schemas and
+complete bounded metadata closure, and retains one covered Session. Retained
+Document pages use captured evidence. Append row admission additionally observes
+all selected data members through the original descriptor-relative
+`TableInputCapture`, without reading data payloads. Every member ID and witness
+comes from that original capture. There is no path-based provider or directory
+scan. The SDK's shared 128-member and 133-descriptor ceilings remain unchanged.
+
+`append_sources` derives a finite recipe from complete captured manifests and
+selected schema. Known unsupported profiles or capacity shortfalls preserve
+metadata with an explicit row-refusal warning. After the first data-member
+observation starts, an error aborts Open; a partially captured data closure never
+silently becomes metadata-only success. The original 64 MiB semantic Open
+prepayment remains live after decoder scratch drains and covers the bounded
+leaf recipe and native binding construction. Retained audit counts actual
+Vec/String capacities and validates SDK-minted IDs, exact witnesses, entry
+identities, declarations and the new append Revision domain.
+
+The initial Query profile admits ordinary append with explicit uncompressed
+Parquet, fixed supported bucket/options and unchanged selected data schema.
+It has at most 16 active data files and 32 flat Boolean, Int32, Int64 or UTF-8
+columns. Nullability and Parquet field IDs must agree with the exact selected
+Paimon schema. Duplicate rows remain duplicates. No-Snapshot empty tables have
+a valid zero-file recipe. Primary-key rows, row kinds, deletes, deletion vectors,
+changelog input, schema evolution and other options remain row refusals.
+An all-partition schema is explicitly refused by Query because this helper
+requires a nonempty physical projection.
+
+Partition paths and BinaryRow values use the pure bounded partition protocol.
+Read columns are mapped by field ID rather than physical position. Partition
+columns are removed from the physical projection, then injected from manifest
+BinaryRow values, following the pinned official Java reader. Stored Parquet
+partition-column values are not authoritative. SQL has no implied row order.
+
+## Actual Query ownership
+
+`append_read::bind` receives the retained covered Session and the real
+`QueryTableRequest`. Original planning P is admitted from that request's actual
+Task/pool before schema, source control and provider construction. The provider
+retains a Weak Task identity and a prepaid schema owner; it owns no strong Task
+or runtime. Each fresh scan checks that exact Task identity and resource context
+and receives original execution W from the SDK's funded blocking source.
+
+One partition scans the frozen file list sequentially. Source ranges use only
+held SDK member IDs and the original QueryTableReads. NoStats and residual
+filters prevent metadata statistics or pre-scan filtering from changing the
+answer. COUNT still executes a real nonempty physical projection. Complete EOF
+checks actual decoded row counts against declarations; LIMIT does not turn a
+partial scan into Complete evidence.
+
+| Axis | Bound |
+| --- | --- |
+| Files / logical columns | 16 / 32 |
+| Emitted batch rows | 256 |
+| File extent | 64 GiB |
+| Individual range / chunk | 64 KiB / 8 MiB |
+| Requested physical bytes / range requests per file | 32 MiB / 1024 |
+| Shared metadata / data / combined delivered-read ceilings | 512 MiB / 512 MiB / 1 GiB |
+| Checked physical helper joint working storage | 64 MiB |
+| Callback storage allowance | 64 KiB + 4 KiB |
+| Partition constant array storage / parsing temporary | 8 MiB / 16 KiB |
+
+These limits compose with the helper's independent footer, page, scalar, row
+and work bounds; see its [guide](../../../../crates/prisena-parquet-admission/README.md).
+They are source/working ceilings, not measured reads or RSS. `planning_bytes`
+and `working_bytes` quote selected native controls and simultaneously live
+storage. Their component tests are not by themselves complete native allocator
+qualification or a production Preview profile.
+
+`append_arrays` forwards every raw Arrow value, offset and null Buffer alias
+with the original physical lease and wrapper W. Slices and empty buffers keep
+payment. Source drain, last alias drop and actual Job account-zero are separate
+observations. ReadScope links are Weak; an independent payment covers the Weak
+allocation until its last drop without retaining source authority. The result
+schema owner remains paid through the shared consuming encoder, including
+empty results and encoding failure/unwind.
+
+Settlement stops and joins the producer, waits for table activity, verifies the
+original Required sources and checks Job completion before successful Results.
+Changed sources discard Results. Cancellation preserves the existing original
+Job failure; the same retained Session can recover when its source is intact.
+
+## Verification and remaining gates
+
+The exact command logs, source hashes, actual compiler artifacts and external
+lock-record comparisons are retained in these execution records:
+
+- `/private/tmp/prisena-paimon-query-only-bef__krm/results.json`: native package
+  53 default / 54 test-support tests and strict checks.
+- `/private/tmp/prisena-paimon-query-host-validation-20261026-bzqfqz0h/summary.json`:
+  9 actual Query tests, 14 selected Paimon Host tests plus 2 explicit ignores,
+  and 48 full selected Worker tests plus 8 explicit ignores; strict Clippy,
+  formatting and diff checks. All 718 external lock records are unchanged.
+
+Actual Host tests cover official append/empty/partitioned fixtures, reordered
+field IDs, extrema/null/duplicates, manifest partition authority, fresh scans,
+COUNT/filter/LIMIT/self-join, both metrics modes, held-batch cancellation and
+recovery, post-EOF source change, replacement/link refusal and MOR/DV refusal.
+They observe central Task/runtime/pool retirement, source P/W return and real
+terminal Job account-zero. The conformance test retains exact callable-operation
+coverage and now executes `paimon.query` against its real semantic fixture.
+
+The new ignored spawned confined Query test is compiled but has not run in this
+record. Native GUI, complete FD/allocator peak qualification, I/O-stage
+cancellation, Preview, PK/MOR/DV and admitted evolution remain unverified or
+unfinished as named in the plan. Historical metadata acceptance is not row
+acceptance. No browser mock is used to claim native integration.

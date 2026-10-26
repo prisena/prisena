@@ -5,6 +5,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Paimon P4 intermediate: implement finite fixed-Snapshot append Query with
+  original held-member source authority and Task/pool P/W, field-ID mapping,
+  manifest partition constants and final source fences. Component and real
+  in-process Host tests pass; spawned/native Query and complete allocator/FD
+  qualification remain gates. Preview and PK/delete/DV/evolution are unfinished;
+  see `plugins/formats/paimon/native/README.md` and `docs/PAIMON_PLUGIN_PLAN.md`.
+
 - Add a bounded Paimon append-recipe prerequisite and independent official Java
   append fixtures. This pure protocol slice does not enable Preview or Query.
 

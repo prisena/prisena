@@ -55,10 +55,18 @@ fn driver(plugin: &str) -> Driver {
         #[cfg(feature = "plugin-paimon")]
         "paimon" => Driver {
             source: "paimon-standard-v1/append",
-            rows: 0,
+            rows: 4,
             open: "paimon.open.v1",
             query_tables: &[],
-            cases: vec![case("paimon.page.v1", RetainedProjection, paimon_page)],
+            cases: vec![
+                case("paimon.page.v1", RetainedProjection, paimon_page),
+                #[cfg(feature = "query")]
+                case(
+                    "paimon.query.v1",
+                    OperationClassV1::EngineExecution,
+                    query_count,
+                ),
+            ],
         },
         #[cfg(feature = "plugin-hudi")]
         "hudi" => Driver {

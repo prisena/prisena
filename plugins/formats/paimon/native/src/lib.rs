@@ -14,6 +14,7 @@ use prisena_format_worker_runtime::{
 };
 use prisena_model::document::DocumentOverviewV1;
 use prisena_plugin_paimon_wire::{PaimonOpenRequest, PaimonPageRequest};
+use prisena_plugin_sdk::adapter::{QueryTable, QueryTableRequest};
 use prisena_plugin_sdk::document_support::{
     encode_document_page, encode_open_document, encode_outline_children,
 };
@@ -25,6 +26,10 @@ use prisena_plugin_sdk::session_store::{CoveredSession, CoveredSessionError, Ses
 use serde::Deserialize;
 
 use declaration::PaimonFunctions;
+mod append_arrays;
+mod append_binding_audit;
+mod append_read;
+mod append_sources;
 #[path = "declaration.generated.rs"]
 mod declaration;
 mod document;
@@ -35,7 +40,7 @@ const MIB: u64 = 1024 * 1024;
 const SEMANTIC_WORKING: u64 = 64 * MIB;
 const TRANSIENT_WORKING: u64 = 8 * MIB;
 const RETAINED_CEILING: u64 = 64 * MIB;
-pub(crate) const WARNING: &str = "Local metadata only: a fixed Snapshot, exact schemas and complete bounded manifest metadata. Data files and deletion-vector payloads are not read; Preview and Query are not yet admitted.";
+pub(crate) const WARNING: &str = "Open captures a fixed Snapshot, exact schemas and bounded manifest metadata without reading data or deletion-vector payloads. Read-only SQL requires the finite ordinary append profile; Preview and primary-key rows remain unadmitted.";
 
 pub(crate) struct PaimonAdapter {
     sessions: SessionStore<CoveredSession<PaimonSession>>,
@@ -47,16 +52,46 @@ struct PaimonSession {
     source: FrozenTableInput,
     inspection: input::Inspection,
     overview: DocumentOverviewV1,
+    rows: append_sources::RowAdmission,
 }
 impl PaimonSession {
     fn retained_audit(&self) -> Result<RetainedAudit, AdapterFailure> {
         let mut audit = self.source.retained_audit();
-        let semantic = self.inspection.retained_bytes()?;
+        let row_bytes = match &self.rows {
+            append_sources::RowAdmission::MetadataOnly(_) => {
+                size_of::<append_sources::RowAdmission>() as u64
+            }
+            append_sources::RowAdmission::Append(rows) => {
+                append_binding_audit::validate(rows, &self.source, &self.inspection)?;
+                rows.retained_bytes()?
+                    .checked_add(
+                        size_of::<append_sources::RowAdmission>()
+                            .checked_sub(size_of::<append_sources::RowBindings>())
+                            .ok_or_else(|| {
+                                budget_failure(
+                                    "session-retention",
+                                    "Row storage accounting overflowed.",
+                                )
+                            })? as u64,
+                    )
+                    .ok_or_else(|| {
+                        budget_failure("session-retention", "Row storage accounting overflowed.")
+                    })?
+            }
+        };
+        let semantic = self
+            .inspection
+            .retained_bytes()?
+            .checked_add(row_bytes)
+            .ok_or_else(|| {
+                budget_failure("session-retention", "Row storage accounting overflowed.")
+            })?;
         let shell = size_of::<Self>()
             .checked_sub(
                 size_of::<FrozenTableInput>()
                     + size_of::<input::Inspection>()
-                    + size_of::<DocumentOverviewV1>(),
+                    + size_of::<DocumentOverviewV1>()
+                    + size_of::<append_sources::RowAdmission>(),
             )
             .ok_or_else(|| budget_failure("session-retention", "Session accounting overflowed."))?;
         audit.retained_bytes = audit
@@ -70,10 +105,49 @@ impl PaimonSession {
     }
 }
 
+fn row_refusal_subject(reason: append_sources::RowRefusal) -> &'static str {
+    use append_sources::RowRefusal as R;
+    use prisena_paimon::append::AppendRefusal as P;
+    use prisena_paimon::manifest::ManifestLimit as M;
+    match reason {
+        R::Profile(profile) => match profile {
+            P::Version => "source version",
+            P::PrimaryKey => "primary-key merge semantics",
+            P::Options => "table options",
+            P::LogicalType => "logical column type",
+            P::SnapshotFeature => "Snapshot features",
+            P::IndexOrChangelog => "index or changelog semantics",
+            P::Deletes => "manifest delete semantics",
+            P::FileFeature => "data-file features",
+            P::SchemaEvolution => "schema evolution",
+            P::FileLayout => "data-file layout",
+            P::Partition(axis) => axis,
+        },
+        R::AppendLimit(axis) | R::UnsupportedPartition(axis) | R::PartitionLimit(axis) => axis,
+        R::ManifestLimit(axis) => match axis {
+            M::Policy => "manifest policy",
+            M::Entries => "manifest entry limit",
+            M::ManifestListEntries => "manifest-list entry limit",
+            M::TotalBytes => "manifest storage limit",
+            M::FieldBytes => "manifest field limit",
+            M::CollectionItems => "manifest collection limit",
+            M::PathBytes => "manifest path bytes",
+            M::PathComponents => "manifest path components",
+            M::OutputBytes => "manifest output limit",
+            M::Work => "manifest work limit",
+        },
+        R::InvalidPartition => "invalid partition row bytes",
+        R::WorkspaceLayout => "partition working storage layout",
+        R::MemberCapacity => "held-member limit",
+        R::DescriptorCapacity => "descriptor limit",
+        R::BindingCapacity => "row binding storage limit",
+    }
+}
+
 fn overview_retained_bytes(overview: &DocumentOverviewV1) -> Option<u64> {
-    // This metadata-only declaration constructs no Query tables. Refuse a
-    // future accidental addition until its owned columns are audited too.
-    if !overview.query_tables.is_empty() || !overview.query_columns.is_empty() {
+    // Only data is registered. Column hints own exact name copies, audited
+    // below; a future metadata table needs its own storage/coherence audit.
+    if !overview.query_tables.is_empty() {
         return None;
     }
     let mut bytes = size_of::<DocumentOverviewV1>()
@@ -103,7 +177,37 @@ fn overview_retained_bytes(overview: &DocumentOverviewV1) -> Option<u64> {
     for warning in &overview.warnings {
         bytes = bytes.checked_add(warning.capacity())?;
     }
+    for column in &overview.query_columns {
+        bytes = bytes.checked_add(column.capacity())?;
+    }
     u64::try_from(bytes).ok()
+}
+fn query_column_hints(
+    rows: &append_sources::RowAdmission,
+    inspection: &input::Inspection,
+) -> Result<Vec<String>, AdapterFailure> {
+    let append_sources::RowAdmission::Append(bindings) = rows else {
+        return Ok(Vec::new());
+    };
+    // At most 32 names of 255 bytes, constructed under the original Open
+    // semantic reservation; final Session audit observes owned capacities.
+    let mut hints = Vec::new();
+    hints
+        .try_reserve_exact(bindings.columns.len())
+        .map_err(|_| budget_failure("query-columns", "Column hint allocation was refused."))?;
+    for column in &bindings.columns {
+        let name = &inspection.schema().fields[column.field_index].name;
+        if name.is_empty() || name.chars().any(char::is_control) || hints.contains(name) {
+            continue;
+        }
+        let mut owned = String::new();
+        owned
+            .try_reserve_exact(name.len())
+            .map_err(|_| budget_failure("query-columns", "Column name allocation was refused."))?;
+        owned.push_str(name);
+        hints.push(owned);
+    }
+    Ok(hints)
 }
 impl PaimonAdapter {
     fn new(admission: Arc<SessionAdmission>) -> Self {
@@ -243,7 +347,14 @@ impl PaimonFunctions for PaimonAdapter {
             .map_err(capture_failure)?;
         context.report_timing(WorkerTimingStage::OpenSource, started.elapsed());
         let read_started = Instant::now();
-        let (inspection, capture) = input::capture(capture, &context, &runtime, root)?;
+        let (mut inspection, mut capture) = input::capture(capture, &context, &runtime, root)?;
+        // Original semantic payment is still live; all metadata decoder scratch
+        // has drained before this bounded recipe/binding overlap. The one SDK
+        // capture owns metadata and selected data descriptor holds together.
+        let rows = append_sources::capture(&inspection, &mut capture, &context)?;
+        if let append_sources::RowAdmission::Append(bindings) = &rows {
+            inspection.source_revision = bindings.revision.clone();
+        }
         context.admit_read_completion()?;
         context.report_timing(WorkerTimingStage::OpenRead, read_started.elapsed());
         let document_started = Instant::now();
@@ -251,6 +362,13 @@ impl PaimonFunctions for PaimonAdapter {
             .reserve(ResourceDelta::default().working_bytes(TRANSIENT_WORKING))
             .map_err(capture_failure)?;
         let id = format!("session-{}", job.job_id);
+        let mut warnings = vec![WARNING.into()];
+        if let append_sources::RowAdmission::MetadataOnly(reason) = &rows {
+            warnings.push(format!(
+                "No row source is admitted for this table: {}.",
+                row_refusal_subject(*reason)
+            ));
+        }
         let overview = DocumentOverviewV1 {
             session_id: id.clone(),
             source_name: root
@@ -261,8 +379,8 @@ impl PaimonFunctions for PaimonAdapter {
             source_revision: inspection.source_revision.clone(),
             file_size: None,
             modified_at: None,
-            warnings: vec![WARNING.into()],
-            query_columns: Vec::new(),
+            warnings,
+            query_columns: query_column_hints(&rows, &inspection)?,
             query_tables: Vec::new(),
         };
         let document = document::open(&inspection, &overview)?;
@@ -278,6 +396,7 @@ impl PaimonFunctions for PaimonAdapter {
             source,
             inspection,
             overview,
+            rows,
         };
         let audit = session.retained_audit()?;
         let semantic = audit
@@ -319,6 +438,29 @@ impl PaimonFunctions for PaimonAdapter {
             query_run: None,
             generation_result: None,
         })
+    }
+
+    fn query(
+        &self,
+        session_id: &str,
+        request: QueryTableRequest<'_>,
+    ) -> Result<QueryTable, AdapterFailure> {
+        let session = self
+            .sessions
+            .owned(session_id, Some(&request.window_id), "paimon-query")?;
+        let authority = request
+            .source
+            .as_ref()
+            .ok_or_else(|| AdapterFailure::new("sourceUnavailable", "paimon-query"))?;
+        if authority.is_remote()
+            || authority.local_form() != Some(AdapterLocalSourceForm::TableRoot)
+            || authority.source_reference() != session.source_reference
+        {
+            return Err(AdapterFailure::new("sessionSourceMismatch", "paimon-query"));
+        }
+        // bind admits P from the runtime's exact Task, audits the held recipe,
+        // and verifies Required members before any physical range read.
+        append_read::bind(session, request)
     }
 
     fn page(&self, projection: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure> {
@@ -388,7 +530,23 @@ mod tests {
         let before = overview_retained_bytes(&overview).unwrap();
         overview.source_path.reserve(1024);
         assert!(overview_retained_bytes(&overview).unwrap() >= before + 1024);
-        overview.query_columns.push("unexpected".into());
+        let path_grown = overview_retained_bytes(&overview).unwrap();
+        let mut column = String::with_capacity(96);
+        column.push_str("quoted column");
+        overview.query_columns = Vec::with_capacity(7);
+        overview.query_columns.push(column);
+        let extra = overview.query_columns.capacity() * size_of::<String>()
+            + overview.query_columns[0].capacity();
+        assert_eq!(
+            overview_retained_bytes(&overview),
+            Some(path_grown + extra as u64)
+        );
+        overview
+            .query_tables
+            .push(prisena_model::document::DocumentQueryTableV1 {
+                name: "unaudited".into(),
+                columns: vec![],
+            });
         assert!(overview_retained_bytes(&overview).is_none());
     }
 }

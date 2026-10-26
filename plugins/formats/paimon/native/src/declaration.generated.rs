@@ -14,7 +14,7 @@ use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, RetainedProjectionRequest,
 };
 use prisena_plugin_sdk::adapter::{
-    DefaultFormatAdapter, LocalLiveReadContext, LocalLiveReadProfile,
+    DefaultFormatAdapter, LocalLiveReadContext, LocalLiveReadProfile, QueryTable, QueryTableRequest,
 };
 use prisena_plugin_sdk::catalog::AdapterContribution;
 use prisena_plugin_sdk::plugin::{
@@ -38,6 +38,10 @@ pub const MANIFEST: PluginManifest = PluginManifest {
         DeclaredFunction {
             id: "paimon.page",
             class: OperationClassV1::RetainedProjection,
+        },
+        DeclaredFunction {
+            id: "paimon.query",
+            class: OperationClassV1::EngineExecution,
         },
         DeclaredFunction {
             id: "paimon.recognize",
@@ -87,6 +91,14 @@ pub(crate) trait PaimonFunctions: PluginSessions {
 
     /// `paimon.page`: a projection of one retained Session; no source read.
     fn page(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>;
+
+    /// `paimon.query`: bind one owned Session as the Query table `data`;
+    /// the runtime's Query service runs the SQL.
+    fn query(
+        &self,
+        session_id: &str,
+        request: QueryTableRequest<'_>,
+    ) -> Result<QueryTable, AdapterFailure>;
 }
 
 /// Serves a [`PaimonFunctions`] implementation as the declared operations.
@@ -124,6 +136,14 @@ impl<T: PaimonFunctions> DefaultFormatAdapter for PaimonPlugin<T> {
             "paimon.open.v1" => self.0.open(job, context),
             _ => Err(AdapterFailure::new("unsupported", "operation")),
         }
+    }
+
+    fn table_provider(
+        &self,
+        session_id: &str,
+        request: QueryTableRequest<'_>,
+    ) -> Result<QueryTable, AdapterFailure> {
+        self.0.query(session_id, request)
     }
 
     fn project_retained(
