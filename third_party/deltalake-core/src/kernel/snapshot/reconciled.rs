@@ -103,6 +103,7 @@ fn plus(value: &mut usize, n: usize) -> DeltaResult<()> {
 enum OriginalProfile {
     NoDv,
     ExecutionDv,
+    MappedNoDv,
 }
 impl Snapshot {
     /// Import an already reconciled COMPLETE active inventory at exactly V.
@@ -161,6 +162,30 @@ impl Snapshot {
             active_adds,
             control,
             OriginalProfile::ExecutionDv,
+        )
+    }
+    /// Separate original-input flat column-mapped NoDV import. The genuine
+    /// schemaString/configuration are interpreted by original TableConfiguration;
+    /// physical file identity, metadata ownership and execution remain caller
+    /// obligations. No stats, default reader, DV or new source is admitted.
+    pub fn try_from_reconciled_mapped_no_dv(
+        table_root: &Url,
+        version: Version,
+        log_segment: &LogSegment,
+        protocol: &Protocol,
+        metadata: &Metadata,
+        active_adds: &[Add],
+        control: Arc<dyn ReconciledSnapshotControl>,
+    ) -> DeltaResult<Self> {
+        Self::try_from_reconciled_profile(
+            table_root,
+            version,
+            log_segment,
+            protocol,
+            metadata,
+            active_adds,
+            control,
+            OriginalProfile::MappedNoDv,
         )
     }
     fn try_from_reconciled_profile(
@@ -237,6 +262,36 @@ impl Snapshot {
                         )
                     })
             });
+        let mapped = matches!(profile, OriginalProfile::MappedNoDv)
+            && ((protocol.min_reader_version() == 2
+                && protocol.min_writer_version() == 5
+                && protocol.reader_features().is_none()
+                && protocol.writer_features().is_none())
+                || (protocol.min_reader_version() == 3
+                    && protocol.min_writer_version() == 7
+                    && protocol.reader_features().is_some_and(|features| {
+                        features.contains(&TableFeature::ColumnMapping)
+                            && features.iter().all(|f| {
+                                matches!(
+                                    f,
+                                    TableFeature::ColumnMapping | TableFeature::V2Checkpoint
+                                )
+                            })
+                    })
+                    && protocol.writer_features().is_some_and(|features| {
+                        features.contains(&TableFeature::ColumnMapping)
+                            && features.iter().all(|f| {
+                                matches!(
+                                    f,
+                                    TableFeature::ColumnMapping
+                                        | TableFeature::V2Checkpoint
+                                        | TableFeature::DomainMetadata
+                                )
+                            })
+                    })));
+        if matches!(profile, OriginalProfile::MappedNoDv) && !mapped {
+            return Err(refused("mapped NoDV protocol profile"));
+        }
         if matches!(profile, OriginalProfile::NoDv) && !legacy && !v2 {
             return Err(refused("NoDV protocol profile"));
         }
@@ -303,7 +358,16 @@ impl Snapshot {
                 "delta.appendOnly" => matches!(value.as_str(), "true" | "false"),
                 "delta.enableChangeDataFeed" => value == "false",
                 "delta.enableDeletionVectors" => value == "false" || dv && value == "true",
-                "delta.columnMapping.mode" => value == "none",
+                "delta.columnMapping.mode" => {
+                    if mapped {
+                        matches!(value.as_str(), "name" | "id")
+                    } else {
+                        value == "none"
+                    }
+                }
+                "delta.columnMapping.maxColumnId" if mapped => {
+                    value.parse::<i32>().is_ok_and(|n| n > 0)
+                }
                 "delta.checkpointPolicy" => matches!(value.as_str(), "classic" | "v2"),
                 "delta.checkpoint.writeStatsAsStruct" | "delta.checkpoint.writeStatsAsJson" => {
                     matches!(value.as_str(), "true" | "false")
@@ -337,10 +401,11 @@ impl Snapshot {
                 return Err(refused("active Add identity/NoDV profile"));
             }
             if add.partition_values.len() != metadata.partition_columns().len()
-                || add
-                    .partition_values
-                    .keys()
-                    .any(|key| !metadata.partition_columns().contains(key))
+                || !mapped
+                    && add
+                        .partition_values
+                        .keys()
+                        .any(|key| !metadata.partition_columns().contains(key))
             {
                 return Err(refused("complete partition key set"));
             }
@@ -454,9 +519,19 @@ impl Snapshot {
             || schema.fields().len() > 512
             || schema.fields().any(|f| {
                 !matches!(f.data_type, DataType::Primitive(_))
-                    || f.metadata
-                        .keys()
-                        .any(|key| key.starts_with("delta.columnMapping."))
+                    || if mapped {
+                        f.metadata.len() != 2
+                            || f.metadata.keys().any(|key| {
+                                !matches!(
+                                    key.as_str(),
+                                    "delta.columnMapping.id" | "delta.columnMapping.physicalName"
+                                )
+                            })
+                    } else {
+                        f.metadata
+                            .keys()
+                            .any(|key| key.starts_with("delta.columnMapping."))
+                    }
             })
         {
             return Err(refused("flat primitive metadata profile"));
@@ -467,6 +542,21 @@ impl Snapshot {
                 .is_none_or(|f| f.data_type != DataType::STRING)
             {
                 return Err(refused("string partition profile"));
+            }
+        }
+        if mapped {
+            // Partition map keys are the genuine physical names. Resolve via
+            // original configured schema, never by logical-name substitution.
+            for add in active_adds {
+                if add.partition_values.keys().any(|key| {
+                    !metadata.partition_columns().iter().any(|logical| {
+                        schema.field(logical).is_some_and(|field| {
+                            field.physical_name(configuration.column_mapping_mode()) == key
+                        })
+                    })
+                }) {
+                    return Err(refused("complete physical partition key set"));
+                }
             }
         }
         control.checkpoint()?;

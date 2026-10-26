@@ -2969,3 +2969,18 @@ This first composition explicitly refuses out-of-range physical Int32 literals (
 After the first flat evolution/delete composition packet, the checked compiler can construct a temporary paid schema with the original logical names/IDs and actual physical Int32 types for selected Long equality keys. It invokes the original Predicate::bind, Datum::to and AboveMax/BelowMin NotEq folding before the original Arrow visitor; position→EQ→final transform remains unchanged. Original before_compile W pays changed fields/types/names/docs, Schema/field Vec, identifier/index/accessor/name-path and lowercase growth before construction, and the original Compiled owner survives bound-reference/error aliases. StructType's independent lazy lookup caches are not touched by this builder/binder route.
 
 Source tests add real ordinary Int64 min/max and both Int32 one-over boundaries against genuine old Int32 files, NULL/optional keys, COUNT/SUM/residual oracles, plus original-W builder q/q−1/zero-allocation denial. All new Rust remains uncompiled/unrun. The prior out-of-range Required boundary is removed only for this exact physical/logical family. Missing nonNULL Identity EQ keys, broader types/specs/defaults/nesting and complete P6/native qualification remain outstanding; normal Rows is still None.
+
+
+### P4 flat Name/Id and current-schema evolution — implemented source, UNCOMPILED/UNRUN
+
+The next source candidate connects genuine current Metadata and Add origins to original TableConfiguration/MakePhysical, real checked-footer ID/name evidence, original read-plan/mask/fixup and existing logical transform. It covers the finite flat mapped NoDV/nullable-add/stable-ID rename family and keeps normal Rows None. [The source record](research/delta-flat-mapping-evolution-source-20261026.md) records exact bounds, P/C/W and metadata-only helper ownership, generated actual Host tests and outstanding runtime/artifact/native gates. Nested mapping, DV intersections, broader types/defaults/partition evolution and full P4 remain unfinished; this does not close P7/P8 or replace prior acceptance.
+
+
+The flat mapping v2 source repair retains the one nullable String partition
+family, including projections containing only that generated column. Actual
+logical output metadata selects original-W evaluator/schema fees even when
+no input CM column exists; COUNT still uses real decoded cardinality. Physical
+mapping names are now ASCII case-insensitively unique in the finite pre-C
+profile, matching the original later StructType validation refusal. Raw,
+ordinary Host and final-fence/String-offset-alias regressions are written but
+UNCOMPILED/UNRUN; see the [same source record](research/delta-flat-mapping-evolution-source-20261026.md).

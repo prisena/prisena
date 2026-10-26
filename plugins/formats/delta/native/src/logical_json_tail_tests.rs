@@ -342,3 +342,6 @@ fn native_datafusion_recipe_getter_accepts_one_two_sixty_four_and_refuses_zero_s
         );
     }
 }
+
+#[path = "logical_mapping_tests.rs"]
+mod mapping_profiles;

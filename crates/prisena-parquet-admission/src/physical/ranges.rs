@@ -466,6 +466,28 @@ impl<S, P, O> RangePreparedParquet<S, P, O> {
         }
         (total == declared).then_some(total)
     }
+    /// Quote the metadata-only ArrowReaderMetadata constructor from this SAME
+    /// checked footer. Original preparation remains independently paid/owned.
+    pub fn read_metadata_flat_owned_bytes<C: PhysicalControl>(
+        &self,
+        control: &mut C,
+    ) -> Result<u64, C::Error> {
+        super::read_metadata::quote::<C::Permit, Self, C>(&self.inner.view(), control)
+    }
+    /// Build no reader and perform no source/data read or second footer parse.
+    /// A closed consumer must retain the view through all raw metadata/schema/
+    /// Field aliases, not only until the producer's stop/join boundary.
+    pub fn read_metadata_flat_owned<C: PhysicalControl>(
+        &self,
+        control: &mut C,
+    ) -> Result<super::PhysicalReadMetadata<C::Permit, Self>, C::Error> {
+        super::read_metadata::prepare(
+            self.inner.view(),
+            self.inner.metadata.clone(),
+            self.clone(),
+            control,
+        )
+    }
     /// Quote only the admitted schema-only constructor and its owner storage.
     /// It adds no data/decoder/source authority or allowance on clone.
     pub fn schema_only_bytes<C: PhysicalControl>(&self, control: &mut C) -> Result<u64, C::Error> {

@@ -1082,7 +1082,16 @@ impl DeltaScanStream {
         };
         batch.remove_column(file_id_idx);
 
-        let result = if let Some(transform) = self.transforms.get(&file_id) {
+        // Checked COUNT carries real decoded cardinality after removing the
+        // synthetic ID. With no input or target fields there is nothing to
+        // rename/insert; kernel apply_schema's StructArray::try_new cannot
+        // construct an empty-field struct with a preserved row count.
+        let empty_checked_projection = self.read_context.is_some()
+            && batch.num_columns() == 0
+            && matches!(&self.kernel_type, KernelDataType::Struct(fields) if fields.fields().next().is_none());
+        let result = if empty_checked_projection {
+            batch
+        } else if let Some(transform) = self.transforms.get(&file_id) {
             let evaluator = ARROW_HANDLER
                 .new_expression_evaluator(
                     self.scan_plan.scan.physical_schema().clone(),

@@ -80,6 +80,9 @@ pin_project! {
 
         scan_config: DeltaScanConfig,
         skip_stats: bool,
+        // Immutable per-stream metadata. Pending/EOF polls must not rebuild
+        // physical Arrow metadata and its owned CM values repeatedly.
+        physical_arrow: Option<arrow::datatypes::Schema>,
 
         file_selection: Option<&'a HashSet<String>>,
 
@@ -112,6 +115,7 @@ impl<'a, S> ScanFileStream<'a, S> {
             stream,
             scan_config,
             skip_stats: scan.skips_stats(),
+            physical_arrow: None,
             file_selection,
         }
     }
@@ -132,16 +136,23 @@ where
                 "scan-files-checkpoint",
             ))));
         }
+        if this.physical_arrow.is_none() {
+            let schema = match this
+                .kernel_scan
+                .physical_schema()
+                .as_ref()
+                .try_into_arrow()
+                .map_err(DeltaTableError::from)
+            {
+                Ok(schema) => schema,
+                Err(cause) => return Poll::Ready(Some(Err(cause))),
+            };
+            *this.physical_arrow = Some(schema);
+        }
         let physical_arrow = this
-            .kernel_scan
-            .physical_schema()
+            .physical_arrow
             .as_ref()
-            .try_into_arrow()
-            .map_err(DeltaTableError::from);
-        let physical_arrow = match physical_arrow {
-            Ok(schema) => schema,
-            Err(err) => return Poll::Ready(Some(Err(err))),
-        };
+            .expect("original immutable stream metadata initialized");
         match this.stream.poll_next(cx) {
             Poll::Ready(Some(Ok(scan_data))) => {
                 let scan_data = if let Some(selection) = this.file_selection {
@@ -279,7 +290,7 @@ where
                 // `extract_file_statistics`: empty when no column stats are emitted (#4522).
                 let unknown_stats = || {
                     if stats_projection.emits_any_column_stats() {
-                        Statistics::new_unknown(&physical_arrow)
+                        Statistics::new_unknown(physical_arrow)
                     } else {
                         Statistics {
                             num_rows: Precision::Absent,

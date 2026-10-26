@@ -33,6 +33,10 @@ use super::declaration;
 use super::{DeltaAdapter, DeltaSession, row_source};
 #[path = "dv_source.rs"]
 mod dv_source;
+#[path = "mapping_quote.rs"]
+mod mapping_quote;
+#[path = "mapping_source.rs"]
+mod mapping_source;
 pub(crate) use dv_source::CapturedDvPath;
 pub(crate) fn original_dv_relative_path(
     vector: &prisena_delta::DeltaDeletionVector,
@@ -822,6 +826,8 @@ impl HeldTableInput {
                 .any(|feature| feature == "deletionVectors")
             {
                 Snapshot::try_from_reconciled_execution_dv
+            } else if mapping_source::mode(inspection).is_some() {
+                Snapshot::try_from_reconciled_mapped_no_dv
             } else {
                 Snapshot::try_from_reconciled_no_dv
             };
@@ -902,6 +908,7 @@ struct ConstructorInputLayout {
     log_bytes: usize,
     checkpoint: Option<deltalake_core::delta_datafusion::native_layout::CheckpointRecipeLayout>,
     dv: Option<deltalake_core::delta_datafusion::native_layout::ExecutionDvInputLayout>,
+    mapping: Option<deltalake_core::delta_datafusion::native_layout::MappedInputLayout>,
 }
 impl HeldTableInput {
     // Dimensions are borrowed from this immutable original covered recipe, not
@@ -989,6 +996,7 @@ impl HeldTableInput {
         } else {
             None
         };
+        let mapping = mapping_source::layout(i)?;
         let recipe_shape = original_input::recipe_shape(i).map_err(ConstructorError::Profile)?;
         let legacy = i.protocol.min_reader_version == 1
             && i.protocol.min_writer_version == 2
@@ -1008,7 +1016,7 @@ impl HeldTableInput {
                 .all(|feature| matches!(feature.as_str(), "v2Checkpoint" | "domainMetadata"));
         // Checkpoint properties below are the actual neutral known properties;
         // no unknown-property map or input-dependent diagnostic is constructed.
-        let configuration = (checkpoint.is_some() || dv.is_some())
+        let configuration = (checkpoint.is_some() || dv.is_some() || mapping.is_some())
             && i.metadata.configuration.iter().all(|(key, value)| {
                 match (key.as_str(), value.as_deref()) {
                     (
@@ -1022,7 +1030,11 @@ impl HeldTableInput {
                         Some("false"),
                     ) => true,
                     ("delta.enableDeletionVectors", Some("true")) if dv.is_some() => true,
-                    ("delta.columnMapping.mode", Some("none")) => true,
+                    ("delta.columnMapping.mode", Some("none")) if mapping.is_none() => true,
+                    ("delta.columnMapping.mode", Some("name" | "id")) if mapping.is_some() => true,
+                    ("delta.columnMapping.maxColumnId", Some(value)) if mapping.is_some() => {
+                        value.parse::<i32>().is_ok_and(|id| id > 0)
+                    }
                     ("delta.checkpointPolicy", Some("classic" | "v2")) => true,
                     ("delta.checkpointInterval", Some(value)) => {
                         value.parse::<i64>().is_ok_and(|n| n > 0)
@@ -1030,7 +1042,7 @@ impl HeldTableInput {
                     _ => false,
                 }
             });
-        if !(legacy || v2 || dv.is_some())
+        if !(legacy || v2 || dv.is_some() || mapping.is_some())
             || (!i.metadata.configuration.is_empty() && !configuration)
             || !diagnostics.admitted()
         {
@@ -1160,6 +1172,7 @@ impl HeldTableInput {
             log_bytes: recipe_shape.json_bytes,
             checkpoint,
             dv,
+            mapping,
         })
     }
     /// Derive C from the private original input before every constructor copy.
@@ -1179,6 +1192,7 @@ impl HeldTableInput {
             log_bytes,
             checkpoint,
             dv,
+            mapping,
         } = self.constructor_layout_input_for(diagnostics)?;
         let old = match dv {
             Some(dv) => d.execution_dv_constructor_components(checkpoint, dv),
@@ -1261,6 +1275,7 @@ impl HeldTableInput {
             "original Add line missing",
             "original Add path/tags declaration mismatch",
             "fixed file URL path",
+            "original mapping mode transition is outside flat profile",
             "constructor reservation unavailable",
             "constructor reservation repeated",
             "constructor reservation absent",
@@ -1268,7 +1283,14 @@ impl HeldTableInput {
         .into_iter()
         .map(str::len)
         .fold(0, usize::max);
+        let mapped_parts = mapping
+            .map(|m| d.mapped_constructor_parts(m))
+            .transpose()
+            .map_err(constructor_candidate_refusal)?;
+        let metadata_mode_checks = mapping_source::history_quote(&self.session.inspection)?;
         let constructor_bytes = constructor_sum([
+            mapped_parts.map_or(0, |m| m.total),
+            metadata_mode_checks,
             old.controls,
             old.metadata_scalar,
             old.schema,

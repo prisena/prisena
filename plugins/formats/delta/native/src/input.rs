@@ -190,11 +190,11 @@ impl<'a> NativeInput<'a> {
         use super::row_source::{
             BoundAdd, BoundDv, PreparedSources, RecipeBinding, RecipeMember, RowSources,
         };
-        use prisena_delta::{DeltaSourceCandidate, classify_local_dv_source_candidate};
+        use prisena_delta::{DeltaSourceCandidate, classify_local_source_candidate};
         if !policy.requested() {
             return Ok(RowSources::NotRequested);
         }
-        let eligibility = classify_local_dv_source_candidate(inspection, || {
+        let eligibility = classify_local_source_candidate(inspection, || {
             self.checkpoint().map_err(|error| error.0)
         })?;
         if let DeltaSourceCandidate::Unsupported(reason) = eligibility {

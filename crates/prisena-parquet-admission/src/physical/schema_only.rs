@@ -135,6 +135,42 @@ fn quote_profile<P, O, C: PhysicalControl>(
     control: &mut C,
     flat_owned: bool,
 ) -> Result<u64, C::Error> {
+    let mut bytes = quote_construction_profile(view, control, flat_owned)?;
+    bytes = add(bytes, cursor::arc_bytes::<Owner<P, O>, C::Error>()?)?;
+    bytes = add(bytes, cursor::arc_bytes::<SchemaDescriptor, C::Error>()?)?;
+    // Only the schema-only API clones the descriptor: shared Type/column Arcs,
+    // one column-pointer Vec and one leaf_to_base Vec, not another source tree.
+    bytes = add(
+        bytes,
+        mul(
+            view.schema().num_columns(),
+            size_of::<Arc<Type>>() + size_of::<usize>(),
+        )?,
+    )?;
+    if add(view.metadata_allowance, bytes)? > view.limits.max_working_bytes {
+        return Err(PhysicalError::Limit("schema-only joint working bytes"));
+    }
+    control.checkpoint().map_err(PhysicalError::Interrupted)?;
+    Ok(bytes)
+}
+/// Shared *constructor* requests only. No schema-only Owner, source/metadata
+/// tree clone or descriptor bill is used to pay a different consumer.
+pub(super) fn quote_flat_construction<C: PhysicalControl>(
+    view: &PreparedView<'_>,
+    control: &mut C,
+) -> Result<u64, C::Error> {
+    quote_construction_profile(view, control, true)
+}
+/// The existing complete Parquet59.3 source upper, additionally wrapped in the
+/// actual Arc allocation pattern. This is not reflection of its private ABI.
+pub(super) fn root_field_owner_bytes<E>() -> Result<u64, E> {
+    cursor::arc_bytes::<ParquetFieldUpper, E>()
+}
+fn quote_construction_profile<C: PhysicalControl>(
+    view: &PreparedView<'_>,
+    control: &mut C,
+    flat_owned: bool,
+) -> Result<u64, C::Error> {
     control.checkpoint().map_err(PhysicalError::Interrupted)?;
     let schema = view.schema();
     let fields = schema.root_schema().get_fields();
@@ -180,15 +216,7 @@ fn quote_profile<P, O, C: PhysicalControl>(
         &mut work,
         control,
     )?;
-    let mut bytes = cursor::arc_bytes::<Owner<P, O>, C::Error>()?;
-    bytes = add(bytes, cursor::arc_bytes::<Schema, C::Error>()?)?;
-    bytes = add(bytes, cursor::arc_bytes::<SchemaDescriptor, C::Error>()?)?;
-    // SchemaDescriptor::clone: shared Type/ColumnDescriptor Arcs, exactly one
-    // column-pointer Vec and one leaf_to_base usize Vec, not a second tree.
-    bytes = add(
-        bytes,
-        mul(fields.len(), size_of::<Arc<Type>>() + size_of::<usize>())?,
-    )?;
+    let mut bytes = cursor::arc_bytes::<Schema, C::Error>()?;
     // complex::visit_struct allocates SchemaBuilder Vec + children Vec; its
     // finish copies FieldRefs into an Arc slice while both Vecs still overlap.
     bytes = add(
@@ -212,10 +240,6 @@ fn quote_profile<P, O, C: PhysicalControl>(
             bytes = add(bytes, (PARQUET_FIELD_ID_META_KEY.len() + 32) as u64)?;
         }
     }
-    if add(view.metadata_allowance, bytes)? > view.limits.max_working_bytes {
-        return Err(PhysicalError::Limit("schema-only joint working bytes"));
-    }
-    control.checkpoint().map_err(PhysicalError::Interrupted)?;
     Ok(bytes)
 }
 pub(super) fn prepare<C: PhysicalControl, O>(

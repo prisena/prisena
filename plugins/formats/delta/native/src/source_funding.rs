@@ -1,8 +1,8 @@
 //! Input-bound original-P subdivision for the direct reconciled constructor.
 //! No complete logical/physical/execution/framer budget or row grant lives here.
 use super::{
-    ConstructorDiagnostics, ConstructorError, HeldTableInput, constructor_candidate_refusal,
-    constructor_sum,
+    ConstructorDiagnostics, ConstructorError, HeldTableInput, constructor_add,
+    constructor_candidate_refusal, constructor_sum,
 };
 use prisena_plugin_sdk::local_table::query_reads::QueryTableReads;
 
@@ -206,7 +206,7 @@ impl FundedQueryInput {
         deltalake_core::delta_datafusion::native_layout::NativeMetadataKernelParts,
         ConstructorError,
     > {
-        match self
+        let mut parts = match self
             .fixture
             .control
             .payment
@@ -216,7 +216,19 @@ impl FundedQueryInput {
             None => self.layout.native_metadata_kernel_components(),
             Some(recipe) => self.layout.checkpoint_metadata_kernel_components(recipe),
         }
-        .map_err(constructor_candidate_refusal)
+        .map_err(constructor_candidate_refusal)?;
+        if let Some(mapping) =
+            super::mapping_source::layout(&self.fixture._payment.held.session.inspection)?
+        {
+            parts.kernel[6] = constructor_add(
+                parts.kernel[6],
+                self.layout
+                    .mapped_planning_parts(mapping)
+                    .map_err(constructor_candidate_refusal)?
+                    .total,
+            )?;
+        }
+        Ok(parts)
     }
     pub(super) fn metadata_datafusion_parts(&self) -> Result<[usize; 6], ConstructorError> {
         match self
@@ -335,13 +347,24 @@ impl HeldTableInput {
         diagnostics: ConstructorDiagnostics,
     ) -> Result<MetadataPlanningParts, ConstructorError> {
         let input = self.constructor_layout_input_for(diagnostics)?;
+        let mut kernel = match input.checkpoint {
+            None => input.parts.native_metadata_kernel_components(),
+            Some(recipe) => input.parts.checkpoint_metadata_kernel_components(recipe),
+        }
+        .map_err(constructor_candidate_refusal)?;
+        if let Some(mapping) = input.mapping {
+            kernel.kernel[6] = constructor_add(
+                kernel.kernel[6],
+                input
+                    .parts
+                    .mapped_planning_parts(mapping)
+                    .map_err(constructor_candidate_refusal)?
+                    .total,
+            )?;
+        }
         Ok(MetadataPlanningParts {
             core: metadata_core_parts()?,
-            kernel: match input.checkpoint {
-                None => input.parts.native_metadata_kernel_components(),
-                Some(recipe) => input.parts.checkpoint_metadata_kernel_components(recipe),
-            }
-            .map_err(constructor_candidate_refusal)?,
+            kernel,
             arrow: input
                 .parts
                 .arrow_components()

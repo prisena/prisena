@@ -101,8 +101,9 @@ fn base_name(i: &DeltaInspection, index: usize, member: &DeltaCheckpointMember) 
     }
 }
 /// Exactly the original complete base and contiguous captured tail. Bounds are
-/// unchanged leaf ceilings; this recipe check does not cover metadata evolution.
-/// Schema/DV eligibility remains a separate original-input check.
+/// unchanged leaf ceilings. Current bounded NoDV schema can differ from the
+/// original base; DV retains its old same-schema guard. Both real schemas remain
+/// captured, and physical compatibility is checked from each actual data file.
 pub(super) fn profile(i: &DeltaInspection) -> Result<Shape, &'static str> {
     let mut json_bytes = 0usize;
     let mut actions = 0usize;
@@ -125,7 +126,12 @@ pub(super) fn profile(i: &DeltaInspection) -> Result<Shape, &'static str> {
                 || base.sidecars.len() > MAX_SIDECARS
                 || base.state.protocol != i.protocol
                 || base.state.metadata.id != i.metadata.id
-                || base.state.metadata.schema_string != i.metadata.schema.raw
+                || (i
+                    .protocol
+                    .reader_features
+                    .iter()
+                    .any(|feature| feature == "deletionVectors")
+                    && base.state.metadata.schema_string != i.metadata.schema.raw)
                 || base.state.metadata.partition_columns != i.metadata.partition_columns
                 || base
                     .checkpoint_metadata
@@ -134,7 +140,7 @@ pub(super) fn profile(i: &DeltaInspection) -> Result<Shape, &'static str> {
                 || base.format != DeltaCheckpointFormat::V1 && base.checkpoint_metadata.is_none()
                 || base.sidecars.len() != base.sidecar_declarations.len()
             {
-                return Err("original checkpoint state/NoEvolution profile");
+                return Err("original checkpoint state/profile");
             }
             let count = match base.instance {
                 DeltaCheckpointInstance::Multipart { parts } => parts as usize,

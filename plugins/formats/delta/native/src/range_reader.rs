@@ -50,6 +50,10 @@ struct Payment {
 pub enum RangeError {
     Invalid(&'static str),
     Funding(FundingError),
+    Mapping {
+        cause: delta_kernel::Error,
+        _fee: WorkingLease,
+    },
     Source(TableReadError),
     // Move the original typed SDK cause, including its exact funded Shared Arc.
     // Do not replace it with a Box/message before returning to the SDK producer.
@@ -72,6 +76,7 @@ impl fmt::Display for RangeError {
         match self {
             Self::Invalid(s) => f.write_str(s),
             Self::Funding(e) => e.fmt(f),
+            Self::Mapping { cause, .. } => cause.fmt(f),
             Self::Source(e) => e.fmt(f),
             Self::Checkpoint(e) => e.fmt(f),
             Self::Paid { cause, .. } => cause.fmt(f),
@@ -82,6 +87,7 @@ impl std::error::Error for RangeError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Funding(e) => Some(e),
+            Self::Mapping { cause, .. } => Some(cause),
             Self::Source(e) => Some(e),
             Self::Checkpoint(e) => Some(e),
             Self::Paid { cause, .. } => Some(cause.as_ref()),
@@ -524,6 +530,18 @@ pub struct HeldRangePrepared {
     scope: HeldRangeScope,
     working: Option<QueryWorkingOwner>,
 }
+/// Borrow-only metadata view over the original checked footer. Its internal
+/// helper owner retains the original prepared source and original P permit.
+pub(in crate::checked_rows) struct HeldReadMetadata(
+    physical::PhysicalReadMetadata<Permit, Prepared>,
+);
+impl HeldReadMetadata {
+    pub(in crate::checked_rows) fn metadata(
+        &self,
+    ) -> &deltalake_core::parquet::arrow::arrow_reader::ArrowReaderMetadata {
+        self.0.metadata()
+    }
+}
 enum OutputOwnership {
     #[cfg(feature = "test-support")]
     Generic,
@@ -532,6 +550,25 @@ enum OutputOwnership {
 impl HeldRangePrepared {
     pub fn schema(&self) -> &deltalake_core::parquet::schema::types::SchemaDescriptor {
         self.inner.schema()
+    }
+    pub(in crate::checked_rows) fn mapping_read_metadata(
+        &self,
+        checkpoint: ScanCheckpoint,
+    ) -> Result<HeldReadMetadata, PhysicalError<RangeError>> {
+        let mut control = Control::planning(self.scope.clone());
+        control.checkpoint = Some(checkpoint);
+        self.inner
+            .read_metadata_flat_owned(&mut control)
+            .map(HeldReadMetadata)
+    }
+    pub(in crate::checked_rows) fn mapping_error(
+        &self,
+        error: PhysicalError<RangeError>,
+    ) -> RangeError {
+        match original_checkpoint_error(error) {
+            Ok(cause) => RangeError::Checkpoint(cause),
+            Err(cause) => self.scope.paid(cause),
+        }
     }
     /// Scalar rejection ceiling only; actual decoded rows are checked at EOF.
     pub(super) fn physical_row_allocation_bound(&self) -> Option<u64> {

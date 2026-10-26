@@ -78,15 +78,17 @@ pub(super) fn canonical_root_url(text: &str) -> DeltaResult<ListingTableUrl> {
 /// This is no source/callability token; caller still needs its covered Session.
 pub(super) fn borrowed_profile(i: &DeltaInspection) -> Result<(), &'static str> {
     if !matches!(
-        prisena_delta::classify_local_dv_source_candidate(
+        prisena_delta::classify_local_source_candidate(
             i,
             || Ok::<(), std::convert::Infallible>(())
         ),
         Ok(DeltaSourceCandidate::FlatScalarStringPartitionNoDvV1
-            | DeltaSourceCandidate::FlatScalarStringPartitionDvV1)
+            | DeltaSourceCandidate::FlatScalarStringPartitionDvV1
+            | DeltaSourceCandidate::FlatScalarStringPartitionMappedV1)
     ) {
         return Err("original strict source profile");
     }
+    let mapped = super::mapping_source::mode(i).is_some();
     let recipe = recipe::profile(i)?;
     if i.active_files.len() > MAX_ACTIVE_ADDS
         || !byte_domain(recipe.json_bytes, i.metadata.schema.raw.len())
@@ -133,11 +135,18 @@ pub(super) fn borrowed_profile(i: &DeltaInspection) -> Result<(), &'static str> 
                 .is_some_and(|p| p != &i.protocol)
             || commit.metadata_change.as_ref().is_some_and(|m| {
                 m.id != i.metadata.id
-                    || m.schema_string != i.metadata.schema.raw
+                    || (i
+                        .protocol
+                        .reader_features
+                        .iter()
+                        .any(|feature| feature == "deletionVectors")
+                        && m.schema_string != i.metadata.schema.raw)
                     || m.partition_columns != i.metadata.partition_columns
             })
         {
-            return Err("same Protocol/schema/partitions plus Add/Remove/CommitInfo");
+            return Err(
+                "same Protocol/table/partitions plus bounded metadata/Add/Remove/CommitInfo",
+            );
         }
     }
     recipe::origins(i)?;
@@ -179,11 +188,13 @@ pub(super) fn borrowed_profile(i: &DeltaInspection) -> Result<(), &'static str> 
             || ty != Some(node.data_type.as_str())
             || node.name.is_empty()
             || node.name.len() > 64
-            || !node
-                .name
-                .bytes()
-                .enumerate()
-                .all(|(j, b)| b == b'_' || b.is_ascii_alphabetic() || j > 0 && b.is_ascii_digit())
+            || if mapped {
+                node.name.chars().any(char::is_control)
+            } else {
+                !node.name.bytes().enumerate().all(|(j, b)| {
+                    b == b'_' || b.is_ascii_alphabetic() || j > 0 && b.is_ascii_digit()
+                })
+            }
             || node
                 .name
                 .get(..11)
@@ -195,12 +206,50 @@ pub(super) fn borrowed_profile(i: &DeltaInspection) -> Result<(), &'static str> 
             || !field
                 .get("metadata")
                 .and_then(|v| v.as_object())
-                .is_some_and(|v| v.is_empty())
-            || i.metadata.schema.nodes[1..n + 1]
-                .iter()
-                .any(|old| old.name.eq_ignore_ascii_case(&node.name))
+                .is_some_and(|v| {
+                    if mapped {
+                        v.len() == 2
+                            && v.get("delta.columnMapping.id").and_then(|v| v.as_u64())
+                                == node.mapping_id
+                            && v.get("delta.columnMapping.physicalName")
+                                .and_then(|v| v.as_str())
+                                == node.physical_name.as_deref()
+                            && node
+                                .mapping_id
+                                .is_some_and(|id| (1..=i32::MAX as u64).contains(&id))
+                            && node.physical_name.as_deref().is_some_and(|name| {
+                                !name.is_empty()
+                                    && name.len() <= 64
+                                    && name.bytes().all(|b| {
+                                        b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')
+                                    })
+                                    && !name
+                                        .get(..11)
+                                        .is_some_and(|p| p.eq_ignore_ascii_case("__delta_rs_"))
+                            })
+                            && !i.metadata.schema.nodes[1..n + 1].iter().any(|old| {
+                                old.mapping_id == node.mapping_id
+                                    || old
+                                        .physical_name
+                                        .as_deref()
+                                        .zip(node.physical_name.as_deref())
+                                        .is_some_and(|(old, current)| {
+                                            old.eq_ignore_ascii_case(current)
+                                        })
+                            })
+                    } else {
+                        v.is_empty()
+                    }
+                })
+            || i.metadata.schema.nodes[1..n + 1].iter().any(|old| {
+                if mapped {
+                    super::mapping_source::logical_names_overlap(&old.name, &node.name)
+                } else {
+                    old.name.eq_ignore_ascii_case(&node.name)
+                }
+            })
         {
-            return Err("flat explicit unique ASCII field profile");
+            return Err("flat unique logical/physical field and original CM metadata profile");
         }
     }
     for name in &i.metadata.partition_columns {
@@ -435,6 +484,8 @@ pub(super) fn original_inputs_from_recipe<'a>(
     i: &DeltaInspection,
     held_member: impl FnMut(RecipeMember) -> DeltaResult<&'a [u8]>,
 ) -> DeltaResult<OriginalInputs> {
+    let mut held_member = held_member;
+    super::mapping_source::validate_history(i, &mut held_member)?;
     validate_original_add_sources(i, held_member)?;
     let reader = Int(i32::try_from(i.protocol.min_reader_version)
         .map_err(|_| delta_kernel::Error::generic("original reader version"))?);

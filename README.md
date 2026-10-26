@@ -317,3 +317,6 @@ native-smoke checklist for a given change.
 Version `0.1.0` is a development build. No license file has been selected;
 redistribution and an open-source release require an explicit license decision
 from the repository owner. Third-party material retains its own licenses.
+
+
+The next Delta source checkpoint adds finite flat Name/Id mapping and current NoDV nullable-add/stable-ID rename through the original official provider/read plan. It is uncompiled/unverified; normal Delta remains metadata-only. [Scope and source gates](docs/research/delta-flat-mapping-evolution-source-20261026.md) distinguish this implementation from completed local acceptance.

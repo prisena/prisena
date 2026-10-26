@@ -1252,7 +1252,28 @@ impl DeltaReadContext for Scope {
         // The ordinal is this scope's serialized actual admission count.
         self.retain_planning_request_with(PlanningKind::CoreExecution, |ordinal| {
             plan.native_execution_parts(ordinal)
-                .map(|parts| parts.total)
+                .and_then(|parts| {
+                    let mapped = super::mapping_source::mode(
+                        &self.input.fixture._payment.held.session.inspection,
+                    )
+                    .is_some();
+                    let metadata = if mapped {
+                        native_layout::mapped_logical_metadata_clone(
+                            &self
+                                .input
+                                .fixture
+                                .snapshot
+                                .table_configuration()
+                                .logical_schema(),
+                        )?
+                    } else {
+                        0
+                    };
+                    parts
+                        .total
+                        .checked_add(metadata)
+                        .ok_or(native_layout::NativeLayoutError::Arithmetic)
+                })
                 .map_err(|cause| self.typed_error(cause))
         })
     }
@@ -1332,12 +1353,18 @@ impl DeltaReadContext for Scope {
                 .find_map(|token| token.match_input(input, file_id, &self.payment))
                 .ok_or_else(|| self.error("projected input has no original held execution token"))?
         };
-        let parts = self
-            .input
-            .layout
-            .flat_dv_or_no_dv_transform_components(self.original_dv_input())
-            .map_err(super::constructor_candidate_refusal)
-            .map_err(|cause| self.typed_error(cause))?;
+        let mapped =
+            super::mapping_source::mode(&self.input.fixture._payment.held.session.inspection)
+                .is_some();
+        let parts = if mapped {
+            self.input.layout.mapped_row_transform_components()
+        } else {
+            self.input
+                .layout
+                .flat_dv_or_no_dv_transform_components(self.original_dv_input())
+        }
+        .map_err(super::constructor_candidate_refusal)
+        .map_err(|cause| self.typed_error(cause))?;
         super::range_reader::projection_payment(
             origin,
             input,
@@ -1808,18 +1835,45 @@ impl FileFactory {
             None
         };
         let mut selected = Vec::with_capacity(width.max(1));
-        for field in self.source.schema.file_schema().fields() {
-            let found = prepared.schema().columns().iter().position(|column| {
-                column.path().parts().len() == 1 && column.name() == field.name()
-            });
-            match found {
-                Some(index) => selected.push(index),
-                // An older file may lack a newly introduced nullable field.
-                // Its NULL payload is separately paid from this same W after
-                // real helper rows are known; it cannot supply cardinality.
-                None if scope.input.ranges().allows_missing_nullable(field) => {}
-                None => {
-                    return Err(scope.error("non-null Delta field is absent from physical file"));
+        let inspection = &scope.input.fixture._payment.held.session.inspection;
+        let mapping = if let Some(mode) = super::mapping_source::mode(inspection) {
+            if scope.original_dv_input() {
+                return Err(scope.error("DV and mapping intersection requires separate admission"));
+            }
+            super::mapping_source::prepare(
+                &prepared,
+                &scope
+                    .input
+                    .fixture
+                    .snapshot
+                    .table_configuration()
+                    .physical_schema(),
+                self.source.schema.file_schema().fields(),
+                mode,
+                &working,
+                &checkpoint,
+                &mut selected,
+            )
+            .map_err(|cause| scope.range_error(cause))?
+        } else {
+            None
+        };
+        if mapping.is_none() {
+            for field in self.source.schema.file_schema().fields() {
+                let found = prepared.schema().columns().iter().position(|column| {
+                    column.path().parts().len() == 1 && column.name() == field.name()
+                });
+                match found {
+                    Some(index) => selected.push(index),
+                    // An older file may lack a newly introduced nullable field.
+                    // Its NULL payload is separately paid from this same W after
+                    // real helper rows are known; it cannot supply cardinality.
+                    None if scope.input.ranges().allows_missing_nullable(field) => {}
+                    None => {
+                        return Err(
+                            scope.error("non-null Delta field is absent from physical file")
+                        );
+                    }
                 }
             }
         }
@@ -1841,6 +1895,7 @@ impl FileFactory {
         Ok(Box::new(FileRows {
             rows,
             dv_mask,
+            mapping,
             source: self.source.clone(),
             id: id.clone(),
             stopped: false,
@@ -1853,6 +1908,7 @@ impl FileFactory {
 struct FileRows {
     rows: super::range_reader::HeldRangeBatches,
     dv_mask: Option<Arc<super::dv_source::PaidMask>>,
+    mapping: Option<Arc<super::mapping_source::ReadPlan>>,
     source: Arc<CheckedFileSource>,
     id: String,
     stopped: bool,
@@ -1881,7 +1937,15 @@ impl Iterator for FileRows {
                     }
                 }
                 let ranges = scope.input.ranges();
-                let delivery = if self.source.schema.virtual_columns().is_empty() {
+                let delivery = if let Some(mapping) = &self.mapping {
+                    ranges.forward_mapped_file_batch(
+                        batch,
+                        self.source.schema.table_schema().clone(),
+                        &self.id,
+                        scope.payment.clone(),
+                        mapping.clone(),
+                    )
+                } else if self.source.schema.virtual_columns().is_empty() {
                     ranges.forward_file_batch(
                         batch,
                         self.source.schema.table_schema().clone(),

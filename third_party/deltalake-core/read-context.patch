@@ -17,7 +17,7 @@
  impl From<DeltaTableError> for DataFusionError {
 --- a/src/delta_datafusion/native_layout.rs
 +++ b/src/delta_datafusion/native_layout.rs
-@@ -0,0 +1,2059 @@
+@@ -0,0 +1,2410 @@
 +//! Pure requested-Layout components for the closed native reconciled profile.
 +//! No pool, constructor, registry, I/O or user-derived global cache lives here.
 +//! Component arithmetic does not itself grant source/provider/row authority.
@@ -2076,6 +2076,357 @@
 +            ])?,
 +        })
 +    }
++}
++
++/// Source extents of the separate closed flat column-mapped NoDV family.
++/// A quote is not evidence that a caller has admitted the original metadata.
++#[derive(Clone, Copy, Debug, Default)]
++pub struct MappedInputLayout {
++    pub physical_name_bytes: usize,
++    pub id_digits: usize,
++    /// Additional non-ASCII lowercase RawVec growth, derived without allocation
++    /// from each actual logical name; old initial name body stays separate.
++    pub logical_lowercase_growth: usize,
++}
++#[derive(Clone, Copy, Debug)]
++pub struct MappedConstructorParts {
++    pub metadata_maps: usize,
++    pub metadata_strings: usize,
++    pub failed_number_attempts: usize,
++    pub logical_lowercase_growth: usize,
++    pub mapping_validation: usize,
++    pub provider_metadata: usize,
++    pub physical_names: usize,
++    pub total: usize,
++}
++fn mapped_metadata_payload(
++    fields: usize,
++    physical: usize,
++    maps_per_field: usize,
++    parquet_id: bool,
++) -> R<usize> {
++    use delta_kernel::schema::MetadataValue;
++    let entries = if parquet_id { 3 } else { 2 };
++    let keys = "delta.columnMapping.id".len()
++        + "delta.columnMapping.physicalName".len()
++        + if parquet_id {
++            "parquet.field.id".len()
++        } else {
++            0
++        };
++    mul(
++        maps_per_field,
++        sum([
++            mul(fields, h::<(String, MetadataValue)>(entries)?)?,
++            mul(fields, keys)?,
++            physical,
++        ])?,
++    )
++}
++impl ReconciledInputLayout {
++    /// Additional original-C requests; the old empty-metadata constructor body
++    /// is unchanged. Current JSON has exactly two original CM keys per field.
++    pub fn mapped_constructor_parts(self, mapped: MappedInputLayout) -> R<MappedConstructorParts> {
++        self.validate()?;
++        let f = self.fields;
++        if mapped.physical_name_bytes == 0
++            || mapped.physical_name_bytes > mul(f, 64)?
++            || mapped.id_digits < f
++            || mapped.id_digits > mul(f, 10)?
++            || mapped.logical_lowercase_growth > mul(mul(f, 64)?, 48)?
++        {
++            return Err(NativeLayoutError::Profile);
++        }
++        let p = mapped.physical_name_bytes;
++        let k2 = "delta.columnMapping.id".len() + "delta.columnMapping.physicalName".len();
++        // parse logical; logical_to_physical_metadata clone; with_name clone;
++        // logical subset clone. The parsed map can grow, so add its previous
++        // table as well. with_metadata's moved map and physical subset each
++        // own a three-entry table. No String copy is charged for moved entries.
++        let metadata_maps = sum([
++            mul(
++                mul(5, f)?,
++                h::<(String, delta_kernel::schema::MetadataValue)>(2)?,
++            )?,
++            mul(
++                mul(2, f)?,
++                h::<(String, delta_kernel::schema::MetadataValue)>(3)?,
++            )?,
++        ])?;
++        // Four original-key copies + physical-subset original keys; inserted
++        // parquet key + its subset clone. Untagged String Content and its
++        // successful String clone are separate, giving six physical payloads.
++        let metadata_strings = sum([
++            mul(mul(5, f)?, k2)?,
++            mul(mul(2, f)?, "parquet.field.id".len())?,
++            mul(6, p)?,
++        ])?;
++        // MetadataValue is untagged Number,String,... . Every physicalName
++        // first tries i64, creates one serde_json owning error, then succeeds
++        // as String. Source ErrorCode has only Io(Error), Message(Box<str>) or
++        // empty variants; ErrorImpl adds line/column. Format request history
++        // includes growth plus into_boxed_str's distinct final shrink body.
++        let code = foreign::foreign_variants([
++            Layout::new::<std::io::Error>(),
++            Layout::new::<Box<str>>(),
++        ])?;
++        let error =
++            foreign::foreign_fields([code, Layout::new::<usize>(), Layout::new::<usize>()])?;
++        // Full geometric formatter requests <=4*final, plus final shrink.
++        let failed_number_attempts = sum([
++            mul(f, error.size())?,
++            mul(
++                5,
++                add(mul(f, "invalid type: string \"\", expected i64".len())?, p)?,
++            )?,
++        ])?;
++        let mapping_validation = sum([
++            growing_hash::<(i64, &str)>(f)?,
++            growing_hash::<(&str, &str)>(f)?,
++        ])?;
++        // DeltaScanNext::new's one logical TryIntoArrow: metadata HashMap2,
++        // all original keys, physicalName values and serde_json::to_string's
++        // Vec::with_capacity(128) for each numeric id (then String reuses it).
++        let provider_metadata = sum([
++            mul(f, h::<(String, String)>(2)?)?,
++            mul(f, k2)?,
++            p,
++            mul(f, 128)?,
++        ])?;
++        // Physical root and physical-data subset each own field+IndexMap key.
++        // Existing empty-metadata logical-name families remain separate.
++        let physical_names = mul(4, p)?;
++        let total = sum([
++            metadata_maps,
++            metadata_strings,
++            failed_number_attempts,
++            mapping_validation,
++            provider_metadata,
++            physical_names,
++            // Only parsed logical StructType::try_new needs Unicode folding;
++            // physical and subset constructors use ASCII/new_unchecked.
++            mapped.logical_lowercase_growth,
++        ])?;
++        Ok(MappedConstructorParts {
++            metadata_maps,
++            metadata_strings,
++            failed_number_attempts,
++            logical_lowercase_growth: mapped.logical_lowercase_growth,
++            mapping_validation,
++            provider_metadata,
++            physical_names,
++            total,
++        })
++    }
++}
++/// Actual selected kernel physical schema projection, prior original W. The
++/// public original StructType::project clones metadata; this is not a resolver.
++pub fn mapped_projection_bytes(schema: &StructType) -> R<usize> {
++    use delta_kernel::schema::{MetadataValue, PrimitiveType};
++    let f = schema.fields().len();
++    if f > 16
++        || schema.fields().any(|field| {
++            !matches!(
++                field.data_type(),
++                DataType::Primitive(
++                    PrimitiveType::Boolean
++                        | PrimitiveType::Integer
++                        | PrimitiveType::Long
++                        | PrimitiveType::String
++                        | PrimitiveType::Binary
++                )
++            )
++        })
++    {
++        return Err(NativeLayoutError::Profile);
++    }
++    let mut dynamic = 0;
++    for field in schema.fields() {
++        dynamic = add(dynamic, mul(3, field.name().len())?)?;
++        dynamic = add(
++            dynamic,
++            h::<(String, MetadataValue)>(field.metadata().len())?,
++        )?;
++        for (key, value) in field.metadata() {
++            dynamic = add(dynamic, key.len())?;
++            match value {
++                MetadataValue::Number(_) => {}
++                MetadataValue::String(text) => dynamic = add(dynamic, text.len())?,
++                _ => return Err(NativeLayoutError::Profile),
++            }
++        }
++    }
++    sum([
++        arc_bytes::<StructType>()?,
++        index_map::<String, StructField>(f)?,
++        growing_hash::<String>(f)?,
++        vec_peak::<StructField>(0, f)?,
++        array::<&str>(f)?,
++        dynamic,
++        "struct".len(),
++    ])
++}
++
++#[derive(Clone, Copy, Debug)]
++pub struct MappedPlanningParts {
++    pub logical_projection: usize,
++    pub physical_rewrite: usize,
++    pub parsed_metadata: usize,
++    pub arrow_metadata: usize,
++    pub physical_names: usize,
++    pub empty_transform: usize,
++    pub total: usize,
++}
++impl ReconciledInputLayout {
++    /// Mapping-dependent additions to the existing finite NoStats scan source
++    /// families. Stats schema request units retain their full source upper even
++    /// when a nullable/count transform drops annotations. No predicates enter.
++    pub fn mapped_planning_parts(self, mapped: MappedInputLayout) -> R<MappedPlanningParts> {
++        self.mapped_constructor_parts(mapped)?;
++        let f = self.fields;
++        let p = mapped.physical_name_bytes;
++        let k2 = "delta.columnMapping.id".len() + "delta.columnMapping.physicalName".len();
++        let k3 = k2 + "parquet.field.id".len();
++        let logical_projection = add(
++            mapped_metadata_payload(f, p, 1, false)?,
++            mapped.logical_lowercase_growth,
++        )?;
++        // StateInfo invokes a NEW MakePhysical per field: one seen-id table
++        // each, two original-metadata clones and a moved three-key table.
++        let physical_rewrite = sum([
++            mul(f, h::<(i64, &str)>(1)?)?,
++            mapped_metadata_payload(f, p, 2, false)?,
++            mul(f, h::<(String, delta_kernel::schema::MetadataValue)>(3)?)?,
++            mul(f, "parquet.field.id".len())?,
++        ])?;
++        // parsed_input_schema's five forward stats units + three conversion
++        // units are independently allocated; up to three CM entries survive
++        // each source unit. Back-conversion retains the original CM id as a
++        // String; parquet.field.id alone is parsed to Number.
++        let parsed_metadata = sum([
++            mapped_metadata_payload(f, p, 8, true)?,
++            mul(3, mapped.id_digits)?,
++            // Five forward/three conversion schema source units may each
++            // validate original logical names. Keep their fold growth owned
++            // by these same units, even when a transform strips annotations.
++            mul(8, mapped.logical_lowercase_growth)?,
++        ])?;
++        // One logical conversion in KernelScanPlan::try_new; two physical
++        // conversions (plan and once-only ScanFileStream cache). The existing
++        // stats_arrow six field-unit rounds are each bounded by the same
++        // actual mapped metadata (three per original field).
++        let arrow_metadata = sum([
++            mul(f, h::<(String, String)>(2)?)?,
++            mul(f, k2)?,
++            p,
++            mul(f, 128)?,
++            mul(
++                2,
++                sum([
++                    mul(f, h::<(String, String)>(3)?)?,
++                    mul(f, k3)?,
++                    p,
++                    mul(mul(2, f)?, 128)?,
++                ])?,
++            )?,
++            mul(
++                6,
++                sum([
++                    mul(f, h::<(String, String)>(3)?)?,
++                    mul(f, k3)?,
++                    p,
++                    mul(mul(2, f)?, 128)?,
++                ])?,
++            )?,
++        ])?;
++        // MakePhysical's moved new field name, last_physical_field clone,
++        // new StructType key and its ASCII lowercase: four name units. Stats traversal path
++        // plus owned ColumnName: two. Plan+replay TryIntoArrow field names:
++        // two. At most one partition transform predecessor: bounded by one
++        // complete field-name unit. Each is additional to old logical extents.
++        let physical_names = sum([mul(4, p)?, mul(2, p)?, mul(2, p)?, p])?;
++        // Mapping without a partition still creates Some(Arc<TransformSpec>)
++        // and one real empty StructPatch Expression Arc for each active Add.
++        let empty_transform = if self.partition_columns == 0 {
++            sum([
++                arc_bytes::<Vec<()>>()?,
++                mul(
++                    self.active_adds,
++                    arc_bytes::<delta_kernel::expressions::Expression>()?,
++                )?,
++            ])?
++        } else {
++            0
++        };
++        let total = sum([
++            logical_projection,
++            physical_rewrite,
++            parsed_metadata,
++            arrow_metadata,
++            physical_names,
++            empty_transform,
++        ])?;
++        Ok(MappedPlanningParts {
++            logical_projection,
++            physical_rewrite,
++            parsed_metadata,
++            arrow_metadata,
++            physical_names,
++            empty_transform,
++            total,
++        })
++    }
++    /// The actual mapping transform exists even when there is no partition.
++    /// Retains old flat_row_transform_components body and DV interpretation.
++    pub fn mapped_row_transform_components(self) -> R<[usize; 2]> {
++        let [mut fixed, variable] = self.flat_row_transform_components()?;
++        if self.partition_columns == 0 {
++            let f = self.fields;
++            fixed = add(
++                fixed,
++                sum([
++                    arc_bytes::<delta_kernel::engine::arrow_expression::DefaultExpressionEvaluator>(
++                    )?,
++                    size_of::<StructType>(),
++                    index_map::<String, StructField>(f)?,
++                    mul(2, self.field_name_bytes)?,
++                    6,
++                    // Empty StructPatch skips evaluate_expression and directly
++                    // invokes apply_schema once. Payload buffers are borrowed.
++                    mul(f, arc_bytes::<arrow::datatypes::Field>()?)?,
++                    vec_peak::<arrow::datatypes::Field>(0, f)?,
++                    slice_arc_bytes::<arrow::datatypes::FieldRef>(f)?,
++                    self.field_name_bytes,
++                    mul(3, vec_peak::<ArrayRef>(0, f)?)?,
++                    arc_bytes::<StructArray>()?,
++                    arc_bytes::<arrow::datatypes::Schema>()?,
++                    size_of::<delta_kernel::engine::arrow_data::ArrowEngineData>(),
++                ])?,
++            )?;
++        }
++        Ok([fixed, variable])
++    }
++}
++/// Additional current logical field-metadata clone, independent of old empty
++/// schema controls. Used before DeltaScanStream's output_type and evaluator
++/// deep clones. Does not construct an output, adapter or permission.
++pub fn mapped_logical_metadata_clone(schema: &StructType) -> R<usize> {
++    let mut q = 0;
++    for field in schema.fields() {
++        q = add(
++            q,
++            h::<(String, delta_kernel::schema::MetadataValue)>(field.metadata().len())?,
++        )?;
++        for (key, value) in field.metadata() {
++            q = add(q, key.len())?;
++            match value {
++                delta_kernel::schema::MetadataValue::Number(_) => {}
++                delta_kernel::schema::MetadataValue::String(text) => q = add(q, text.len())?,
++                _ => return Err(NativeLayoutError::Profile),
++            }
++        }
++    }
++    Ok(q)
 +}
 --- a/src/delta_datafusion/native_layout_datafusion.rs
 +++ b/src/delta_datafusion/native_layout_datafusion.rs
@@ -4617,7 +4968,25 @@
                              return exec_err!(
                                  "physical row position {position} exceeds file bounds"
                              );
-@@ -905,6 +1164,9 @@
+@@ -823,7 +1082,16 @@
+         };
+         batch.remove_column(file_id_idx);
+ 
+-        let result = if let Some(transform) = self.transforms.get(&file_id) {
++        // Checked COUNT carries real decoded cardinality after removing the
++        // synthetic ID. With no input or target fields there is nothing to
++        // rename/insert; kernel apply_schema's StructArray::try_new cannot
++        // construct an empty-field struct with a preserved row count.
++        let empty_checked_projection = self.read_context.is_some()
++            && batch.num_columns() == 0
++            && matches!(&self.kernel_type, KernelDataType::Struct(fields) if fields.fields().next().is_none());
++        let result = if empty_checked_projection {
++            batch
++        } else if let Some(transform) = self.transforms.get(&file_id) {
+             let evaluator = ARROW_HANDLER
+                 .new_expression_evaluator(
+                     self.scan_plan.scan.physical_schema().clone(),
+@@ -905,6 +1173,9 @@
      type Item = Result<RecordBatch>;
  
      fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
@@ -4627,7 +4996,7 @@
          if let Some(batch) = self.pending.pop_front() {
              return self
                  .baseline_metrics
-@@ -1049,6 +1311,13 @@
+@@ -1049,6 +1320,13 @@
      runs.push((file_id, batch.slice(start, batch.num_rows() - start)));
  
      Ok(runs)
@@ -4641,7 +5010,7 @@
  }
  
  #[cfg(test)]
-@@ -2907,12 +3176,15 @@
+@@ -2907,12 +3185,15 @@
              )
          });
          DeltaScanStream {
@@ -5556,15 +5925,18 @@
      },
  };
  
-@@ -75,6 +79,7 @@
+@@ -75,6 +79,10 @@
          kernel_scan: Arc<KernelScan>,
  
          scan_config: DeltaScanConfig,
 +        skip_stats: bool,
++        // Immutable per-stream metadata. Pending/EOF polls must not rebuild
++        // physical Arrow metadata and its owned CM values repeatedly.
++        physical_arrow: Option<arrow::datatypes::Schema>,
  
          file_selection: Option<&'a HashSet<String>>,
  
-@@ -82,6 +87,9 @@
+@@ -82,6 +90,9 @@
  
          #[pin]
          stream: S,
@@ -5574,7 +5946,7 @@
      }
  }
  
-@@ -91,16 +99,19 @@
+@@ -91,16 +102,20 @@
          scan: &Arc<Scan>,
          scan_config: DeltaScanConfig,
          file_selection: Option<&'a HashSet<String>>,
@@ -5591,10 +5963,11 @@
              stream,
              scan_config,
 +            skip_stats: scan.skips_stats(),
++            physical_arrow: None,
              file_selection,
          }
      }
-@@ -114,6 +125,13 @@
+@@ -114,20 +129,39 @@
  
      fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
          let this = self.project();
@@ -5605,10 +5978,31 @@
 +                "scan-files-checkpoint",
 +            ))));
 +        }
++        if this.physical_arrow.is_none() {
++            let schema = match this
++                .kernel_scan
++                .physical_schema()
++                .as_ref()
++                .try_into_arrow()
++                .map_err(DeltaTableError::from)
++            {
++                Ok(schema) => schema,
++                Err(cause) => return Poll::Ready(Some(Err(cause))),
++            };
++            *this.physical_arrow = Some(schema);
++        }
          let physical_arrow = this
-             .kernel_scan
-             .physical_schema()
-@@ -127,7 +145,12 @@
+-            .kernel_scan
+-            .physical_schema()
++            .physical_arrow
+             .as_ref()
+-            .try_into_arrow()
+-            .map_err(DeltaTableError::from);
+-        let physical_arrow = match physical_arrow {
+-            Ok(schema) => schema,
+-            Err(err) => return Poll::Ready(Some(Err(err))),
+-        };
++            .expect("original immutable stream metadata initialized");
          match this.stream.poll_next(cx) {
              Poll::Ready(Some(Ok(scan_data))) => {
                  let scan_data = if let Some(selection) = this.file_selection {
@@ -5622,7 +6016,7 @@
                          Ok(scan_data) => scan_data,
                          Err(err) => return Poll::Ready(Some(Err(err))),
                      }
-@@ -136,12 +159,21 @@
+@@ -136,12 +170,21 @@
                  };
  
                  let ctx = match scan_data
@@ -5646,7 +6040,7 @@
                  };
  
                  let (data, selection_vector) = scan_data.scan_files.into_parts();
-@@ -152,6 +184,29 @@
+@@ -152,6 +195,29 @@
                  // Spawn tasks to read the deletion vectors from disk.
                  for (index, file) in ctx.files.iter().enumerate() {
                      if file.dv_info.has_vector() {
@@ -5676,7 +6070,7 @@
                          let engine = this.engine.clone();
                          let dv_info = file.dv_info.clone();
                          let file_url = file.file_url.clone();
-@@ -161,20 +216,28 @@
+@@ -161,20 +227,28 @@
                                  .num_records()
                                  .map(|count| count as u64)
                          });
@@ -5709,7 +6103,7 @@
                              let _ = tx.blocking_send(Ok((file_url, dv, num_records, cardinality)));
                              Ok(())
                          };
-@@ -184,7 +247,11 @@
+@@ -184,7 +258,11 @@
  
                  this.metrics.num_scanned += ctx.count;
  
@@ -5722,7 +6116,7 @@
                      Ok(projection) => projection,
                      Err(err) => return Poll::Ready(Some(Err(err))),
                  };
-@@ -195,8 +262,11 @@
+@@ -195,8 +273,11 @@
                  };
  
                  // Parse statistics (will skip parsing for unreferenced columns)
@@ -5736,7 +6130,16 @@
  
                  let mut file_statistics = extract_file_statistics(
                      this.kernel_scan,
-@@ -449,15 +519,18 @@
+@@ -209,7 +290,7 @@
+                 // `extract_file_statistics`: empty when no column stats are emitted (#4522).
+                 let unknown_stats = || {
+                     if stats_projection.emits_any_column_stats() {
+-                        Statistics::new_unknown(&physical_arrow)
++                        Statistics::new_unknown(physical_arrow)
+                     } else {
+                         Statistics {
+                             num_rows: Precision::Absent,
+@@ -449,15 +530,18 @@
      /// Errors encountered during the scan.
      errs: DataFusionErrorBuilder,
      count: usize,
@@ -5756,7 +6159,7 @@
          }
      }
  
-@@ -471,6 +544,7 @@
+@@ -471,6 +555,7 @@
              files,
              errs,
              count,
@@ -5764,7 +6167,7 @@
          } = self;
          errs.error_or(())?;
          Ok(ScanContext {
-@@ -478,6 +552,7 @@
+@@ -478,6 +563,7 @@
              files,
              errs: DataFusionErrorBuilder::new(),
              count,
@@ -5772,7 +6175,7 @@
          })
      }
  }
-@@ -495,6 +570,7 @@
+@@ -495,6 +581,7 @@
      mut scan_data: ScanMetadata,
      table_root: &Url,
      file_selection: &HashSet<String>,
@@ -5780,7 +6183,7 @@
  ) -> DeltaResult<ScanMetadata> {
      let (data, mut selection_vector) = scan_data.scan_files.into_parts();
      let batch: RecordBatch = ArrowEngineData::try_from_engine_data(data)?.into();
-@@ -504,10 +580,10 @@
+@@ -504,10 +591,10 @@
  
      for (idx, select) in selection_vector.iter_mut().enumerate() {
          if *select {
@@ -5795,7 +6198,7 @@
              *select = file_selection.contains(file_url.as_str());
          }
      }
-@@ -525,6 +601,11 @@
+@@ -525,6 +612,11 @@
              return;
          }
      };
@@ -5807,7 +6210,7 @@
  
      ctx.files.push(ScanFileContextInner {
          dv_info: scan_file.dv_info,
-@@ -534,6 +615,13 @@
+@@ -534,6 +626,13 @@
          num_records: scan_file.stats.map(|stats| stats.num_records),
      });
      ctx.count += 1;
@@ -5821,7 +6224,7 @@
  }
  
  #[cfg(test)]
-@@ -559,14 +647,14 @@
+@@ -559,14 +658,14 @@
  
      #[test]
      fn test_scan_context_error_or_returns_error_for_invalid_path() {
@@ -6147,7 +6550,7 @@
              ))
 --- a/src/kernel/snapshot/reconciled.rs
 +++ b/src/kernel/snapshot/reconciled.rs
-@@ -0,0 +1,703 @@
+@@ -0,0 +1,793 @@
 +//! Process-local import of a complete, already reconciled fixed-Version state.
 +//!
 +//! This is a trusted typed handoff, not log authentication/replay. Callers pay
@@ -6253,6 +6656,7 @@
 +enum OriginalProfile {
 +    NoDv,
 +    ExecutionDv,
++    MappedNoDv,
 +}
 +impl Snapshot {
 +    /// Import an already reconciled COMPLETE active inventory at exactly V.
@@ -6311,6 +6715,30 @@
 +            active_adds,
 +            control,
 +            OriginalProfile::ExecutionDv,
++        )
++    }
++    /// Separate original-input flat column-mapped NoDV import. The genuine
++    /// schemaString/configuration are interpreted by original TableConfiguration;
++    /// physical file identity, metadata ownership and execution remain caller
++    /// obligations. No stats, default reader, DV or new source is admitted.
++    pub fn try_from_reconciled_mapped_no_dv(
++        table_root: &Url,
++        version: Version,
++        log_segment: &LogSegment,
++        protocol: &Protocol,
++        metadata: &Metadata,
++        active_adds: &[Add],
++        control: Arc<dyn ReconciledSnapshotControl>,
++    ) -> DeltaResult<Self> {
++        Self::try_from_reconciled_profile(
++            table_root,
++            version,
++            log_segment,
++            protocol,
++            metadata,
++            active_adds,
++            control,
++            OriginalProfile::MappedNoDv,
 +        )
 +    }
 +    fn try_from_reconciled_profile(
@@ -6387,6 +6815,36 @@
 +                        )
 +                    })
 +            });
++        let mapped = matches!(profile, OriginalProfile::MappedNoDv)
++            && ((protocol.min_reader_version() == 2
++                && protocol.min_writer_version() == 5
++                && protocol.reader_features().is_none()
++                && protocol.writer_features().is_none())
++                || (protocol.min_reader_version() == 3
++                    && protocol.min_writer_version() == 7
++                    && protocol.reader_features().is_some_and(|features| {
++                        features.contains(&TableFeature::ColumnMapping)
++                            && features.iter().all(|f| {
++                                matches!(
++                                    f,
++                                    TableFeature::ColumnMapping | TableFeature::V2Checkpoint
++                                )
++                            })
++                    })
++                    && protocol.writer_features().is_some_and(|features| {
++                        features.contains(&TableFeature::ColumnMapping)
++                            && features.iter().all(|f| {
++                                matches!(
++                                    f,
++                                    TableFeature::ColumnMapping
++                                        | TableFeature::V2Checkpoint
++                                        | TableFeature::DomainMetadata
++                                )
++                            })
++                    })));
++        if matches!(profile, OriginalProfile::MappedNoDv) && !mapped {
++            return Err(refused("mapped NoDV protocol profile"));
++        }
 +        if matches!(profile, OriginalProfile::NoDv) && !legacy && !v2 {
 +            return Err(refused("NoDV protocol profile"));
 +        }
@@ -6453,7 +6911,16 @@
 +                "delta.appendOnly" => matches!(value.as_str(), "true" | "false"),
 +                "delta.enableChangeDataFeed" => value == "false",
 +                "delta.enableDeletionVectors" => value == "false" || dv && value == "true",
-+                "delta.columnMapping.mode" => value == "none",
++                "delta.columnMapping.mode" => {
++                    if mapped {
++                        matches!(value.as_str(), "name" | "id")
++                    } else {
++                        value == "none"
++                    }
++                }
++                "delta.columnMapping.maxColumnId" if mapped => {
++                    value.parse::<i32>().is_ok_and(|n| n > 0)
++                }
 +                "delta.checkpointPolicy" => matches!(value.as_str(), "classic" | "v2"),
 +                "delta.checkpoint.writeStatsAsStruct" | "delta.checkpoint.writeStatsAsJson" => {
 +                    matches!(value.as_str(), "true" | "false")
@@ -6487,10 +6954,11 @@
 +                return Err(refused("active Add identity/NoDV profile"));
 +            }
 +            if add.partition_values.len() != metadata.partition_columns().len()
-+                || add
-+                    .partition_values
-+                    .keys()
-+                    .any(|key| !metadata.partition_columns().contains(key))
++                || !mapped
++                    && add
++                        .partition_values
++                        .keys()
++                        .any(|key| !metadata.partition_columns().contains(key))
 +            {
 +                return Err(refused("complete partition key set"));
 +            }
@@ -6604,9 +7072,19 @@
 +            || schema.fields().len() > 512
 +            || schema.fields().any(|f| {
 +                !matches!(f.data_type, DataType::Primitive(_))
-+                    || f.metadata
-+                        .keys()
-+                        .any(|key| key.starts_with("delta.columnMapping."))
++                    || if mapped {
++                        f.metadata.len() != 2
++                            || f.metadata.keys().any(|key| {
++                                !matches!(
++                                    key.as_str(),
++                                    "delta.columnMapping.id" | "delta.columnMapping.physicalName"
++                                )
++                            })
++                    } else {
++                        f.metadata
++                            .keys()
++                            .any(|key| key.starts_with("delta.columnMapping."))
++                    }
 +            })
 +        {
 +            return Err(refused("flat primitive metadata profile"));
@@ -6617,6 +7095,21 @@
 +                .is_none_or(|f| f.data_type != DataType::STRING)
 +            {
 +                return Err(refused("string partition profile"));
++            }
++        }
++        if mapped {
++            // Partition map keys are the genuine physical names. Resolve via
++            // original configured schema, never by logical-name substitution.
++            for add in active_adds {
++                if add.partition_values.keys().any(|key| {
++                    !metadata.partition_columns().iter().any(|logical| {
++                        schema.field(logical).is_some_and(|field| {
++                            field.physical_name(configuration.column_mapping_mode()) == key
++                        })
++                    })
++                }) {
++                    return Err(refused("complete physical partition key set"));
++                }
 +            }
 +        }
 +        control.checkpoint()?;

@@ -2090,3 +2090,6 @@ escrow through real framing. Actual decoded rows remain the row carrier for
 COUNT and projections containing only added fields. This source is uncompiled/
 unverified and grants no normal factory Rows capability; partition/composite
 delete/default and broader evolution qualification remains required.
+
+
+The uncompiled Delta mapping source retains an original checked metadata view, original official read-plan and original per-batch normalization under the source-authenticated BatchOwner. Raw physical evidence precedes target-schema application; the existing Delta transform supplies logical names. A per-stream physical Arrow schema now survives Pending/EOF polls, with the original checkpoint on every poll. The actual new controls/metadata and first errors need source/artifact/requested-Layout requalification; previous ABI/native evidence does not qualify this implementation. See [the source record](research/delta-flat-mapping-evolution-source-20261026.md).

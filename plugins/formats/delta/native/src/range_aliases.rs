@@ -23,13 +23,28 @@ use std::{
     sync::{Arc, Weak, atomic::AtomicUsize},
 };
 
+struct MappedBatch {
+    batch: RecordBatch,
+    _plan: Arc<super::super::mapping_source::ReadPlan>,
+    _fee: WorkingLease,
+}
 struct BatchOwner {
+    // Fixed arrays may alias raw payload. Destroy them before the original
+    // helper lease; the final owner must not refund raw W between these drops.
+    mapped: Option<MappedBatch>,
     original: HeldRangeBatch,
     additional: Vec<ArrayRef>,
     dv_mask: Option<Arc<super::super::dv_source::PaidMask>>,
     _source_payment: Option<Arc<super::super::query_execution::PlanningPayment>>,
     // Payload and its original physical lease drop before forwarding credit.
     _forwarding: WorkingLease,
+}
+impl BatchOwner {
+    fn data(&self) -> &RecordBatch {
+        self.mapped
+            .as_ref()
+            .map_or(&self.original.batch, |mapped| &mapped.batch)
+    }
 }
 #[derive(Clone)]
 enum BufferCover {
@@ -156,6 +171,7 @@ impl HeldRangeBatch {
         let first_physical_row = self.first_physical_row;
         let owner = Arc::new(BatchOwner {
             original: self,
+            mapped: None,
             additional: Vec::new(),
             dv_mask: None,
             _source_payment: None,
@@ -248,7 +264,7 @@ impl HeldRangeScope {
         file_id: &str,
         payment: Arc<super::super::query_execution::PlanningPayment>,
     ) -> Result<ForwardedFileBatch, RangeError> {
-        self.forward_file_batch_inner(original, schema, file_id, payment, None, false)
+        self.forward_file_batch_inner(original, schema, file_id, payment, None, false, None)
     }
     pub(in crate::checked_rows) fn forward_dv_file_batch(
         &self,
@@ -258,7 +274,17 @@ impl HeldRangeScope {
         payment: Arc<super::super::query_execution::PlanningPayment>,
         mask: Option<Arc<super::super::dv_source::PaidMask>>,
     ) -> Result<ForwardedFileBatch, RangeError> {
-        self.forward_file_batch_inner(original, schema, file_id, payment, mask, true)
+        self.forward_file_batch_inner(original, schema, file_id, payment, mask, true, None)
+    }
+    pub(in crate::checked_rows) fn forward_mapped_file_batch(
+        &self,
+        original: HeldRangeBatch,
+        schema: SchemaRef,
+        file_id: &str,
+        payment: Arc<super::super::query_execution::PlanningPayment>,
+        plan: Arc<super::super::mapping_source::ReadPlan>,
+    ) -> Result<ForwardedFileBatch, RangeError> {
+        self.forward_file_batch_inner(original, schema, file_id, payment, None, false, Some(plan))
     }
     fn forward_file_batch_inner(
         &self,
@@ -268,7 +294,40 @@ impl HeldRangeScope {
         payment: Arc<super::super::query_execution::PlanningPayment>,
         mask: Option<Arc<super::super::dv_source::PaidMask>>,
         physical_position: bool,
+        mapping: Option<Arc<super::super::mapping_source::ReadPlan>>,
     ) -> Result<ForwardedFileBatch, RangeError> {
+        // Authenticate the genuine helper input before any normalization. No
+        // caller can stamp an unrelated RecordBatch with this original origin.
+        if !Arc::ptr_eq(&self.payment.0, &original.origin.0)
+            || physical_position && mapping.is_some()
+        {
+            return Err(RangeError::Invalid("mapped batch original source identity"));
+        }
+        let mapped = if let Some(plan) = mapping {
+            let quote =
+                super::super::mapping_quote::batch(&plan.requested, &original.batch)?.total()?;
+            let fee = original.working.reserve(quote)?;
+            let fixed = match delta_kernel::engine::arrow_utils::fixup_parquet_read(
+                original.batch.clone(),
+                &plan.reorder,
+                None,
+                None,
+                Some(&plan.requested),
+            ) {
+                Ok(data) => data.into(),
+                Err(cause) => return Err(super::super::mapping_source::paid(cause, fee)),
+            };
+            Some(MappedBatch {
+                batch: fixed,
+                _plan: plan,
+                _fee: fee,
+            })
+        } else {
+            None
+        };
+        let data = mapped
+            .as_ref()
+            .map_or(&original.batch, |mapped| &mapped.batch);
         let ordinal = usize::from(physical_position);
         let id_index = schema
             .fields()
@@ -285,8 +344,7 @@ impl HeldRangeScope {
             {
                 return Err(RangeError::Invalid("official DV ordinal profile"));
             }
-            if original
-                .batch
+            if data
                 .schema()
                 .fields()
                 .iter()
@@ -318,15 +376,14 @@ impl HeldRangeScope {
         }
         let mut missing = 0usize;
         for field in &schema.fields()[..id_index] {
-            let index = original
-                .batch
+            let index = data
                 .schema_ref()
                 .fields()
                 .iter()
                 .position(|actual| field.name() == actual.name());
             match index {
                 Some(index) => {
-                    let array = original.batch.column(index);
+                    let array = data.column(index);
                     if array.data_type() != field.data_type()
                         || (!field.is_nullable() && array.null_count() != 0)
                     {
@@ -336,7 +393,7 @@ impl HeldRangeScope {
                     }
                 }
                 None if self.allows_missing_nullable(field) => {
-                    missing_columns::requested_bytes(field.data_type(), original.batch.num_rows())?;
+                    missing_columns::requested_bytes(field.data_type(), data.num_rows())?;
                     missing = sum(missing, 1)?;
                 }
                 None => {
@@ -346,7 +403,7 @@ impl HeldRangeScope {
                 }
             }
         }
-        let rows = original.batch.num_rows();
+        let rows = data.num_rows();
         // Builder requests: key Vec<u16>[rows]; StringBuilder offsets cap2,
         // value bytes exactly id.len(), finish resets offsets to cap4. Finished
         // keys/offsets/value buffers own three Arrow headers. No null is added.
@@ -396,14 +453,13 @@ impl HeldRangeScope {
                 .size(),
         )?;
         for field in &schema.fields()[..id_index] {
-            let actual = original
-                .batch
+            let actual = data
                 .schema_ref()
                 .fields()
                 .iter()
                 .position(|actual| actual.name() == field.name());
             let (body, buffers) = match actual {
-                Some(index) => array_bytes(original.batch.column(index).as_ref())?,
+                Some(index) => array_bytes(data.column(index).as_ref())?,
                 None => {
                     amount = sum(
                         amount,
@@ -466,8 +522,7 @@ impl HeldRangeScope {
         let forwarding = original.working.reserve(amount)?;
         let mut additional = Vec::with_capacity(missing + 1 + ordinal);
         for field in &schema.fields()[..id_index] {
-            if !original
-                .batch
+            if !data
                 .schema_ref()
                 .fields()
                 .iter()
@@ -493,6 +548,7 @@ impl HeldRangeScope {
         additional.push(dictionary);
         let owner = Arc::new(BatchOwner {
             original,
+            mapped,
             additional,
             dv_mask: mask,
             _source_payment: Some(payment),
@@ -505,14 +561,13 @@ impl HeldRangeScope {
         let mut missing_index = 0usize;
         for field in &schema.fields()[..id_index] {
             let index = owner
-                .original
-                .batch
+                .data()
                 .schema_ref()
                 .fields()
                 .iter()
                 .position(|actual| actual.name() == field.name());
             let array = match index {
-                Some(index) => owner.original.batch.column(index),
+                Some(index) => owner.data().column(index),
                 None => {
                     let array = &owner.additional[missing_index];
                     missing_index += 1;
@@ -797,8 +852,9 @@ pub(in crate::checked_rows) fn projection_payment(
     } else {
         0
     };
+    let mapping = super::super::mapping_source::projection_metadata(output)?;
     let core = sum(
-        sum(parts[0], filter)?,
+        sum(sum(parts[0], mapping)?, filter)?,
         rows.checked_mul(parts[1])
             .ok_or(RangeError::Invalid("row transformation extent"))?,
     )?;

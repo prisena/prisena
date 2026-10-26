@@ -3681,3 +3681,6 @@ receipt through their actual last aliases, including a wholly new NULL output.
 Schema/source authority remains original P and the held-member/actual-Task path;
 this stage quote authorizes no new read or ordinary callable. Its real ordinary
 Job tests still require execution and the full table migration gates.
+
+
+The unverified Delta mapped-source continuation retains original typed current Metadata and true Add provenance, resolves real physical ID/name evidence with the official plan/fixer inside original Fn4, and retains the original helper/normalization W through all forwarded Buffer aliases. The footer metadata view is metadata-only and prior P-paid; it is not a default reader/source grant. Normal declarations and six local profiles stay None. See [source scope and gates](research/delta-flat-mapping-evolution-source-20261026.md).

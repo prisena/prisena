@@ -12,6 +12,7 @@ mod pages;
 mod payload;
 mod prepared;
 mod ranges;
+mod read_metadata;
 mod reader;
 mod schema_only;
 
@@ -24,6 +25,7 @@ pub use ranges::{
     ExactRangeSource, RangeBatchLease, RangeBatches, RangeIoStats, RangeLimits, RangePhysicalBatch,
     RangePreparedParquet, RangePurpose, SchemaRangeBatches, prepare_ranges,
 };
+pub use read_metadata::PhysicalReadMetadata;
 pub use reader::PhysicalReadStats;
 pub use schema_only::{PhysicalSchema, PhysicalSchemaLease};
 

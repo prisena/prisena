@@ -1443,3 +1443,6 @@ fn physical_allocation_ceiling_is_borrowed_footer_geometry_not_decoded_row_evide
     drop(range);
     assert_eq!(control.held(), 0);
 }
+
+#[path = "read_metadata_tests.rs"]
+mod read_metadata_tests;

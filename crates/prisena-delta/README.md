@@ -308,3 +308,6 @@ original NoDV classifier keeps its rejection behavior. The native first DV
 execution family and unrun tests are documented in the
 [DV ledger](../../docs/research/delta-original-execution-dv-source-20261026.md);
 none of these source declarations constitutes completed local row acceptance.
+
+
+`classify_local_source_candidate` additionally recognizes a closed flat mapped NoDV inventory candidate while the old NoDV/DV classifiers retain their previous refusals. It checks original qualified protocols/id/physical-name metadata and physical partition keys; it grants no reader/row/source authority. The native [source continuation](../../docs/research/delta-flat-mapping-evolution-source-20261026.md) retains raw history-mode proof and current-schema interpretation. It remains uncompiled/unrun, and nested/DV intersections and normal row activation remain pending.

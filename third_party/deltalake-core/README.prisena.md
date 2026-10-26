@@ -556,3 +556,6 @@ is admitted. The complete archive-derived patch/inventory remain mandatory.
 Public legacy component functions/Scalar<=8 remain unchanged. All new source,
 ABI/backend, payment/error/alias, harness and native gates remain unqualified;
 normal row declarations and policy stay None/metadata-only.
+
+
+The uncompiled [flat mapping/evolution continuation](../../docs/research/delta-flat-mapping-evolution-source-20261026.md) adds a separate original mapped NoDV typed import, additive CM source terms and one physical Arrow schema owned by the actual replay stream. Existing source policy, legacy calculators, NoStats/DV routes and production None profiles stay unchanged. The new source/Layout requires fresh locked default/checked-data/strict/cohort and actual application qualification; old PASS evidence does not qualify it.

@@ -440,3 +440,6 @@ re-measured after the Lead review fixed a Worker send-path loss, has complete
 capture coverage and qualified warm and process-cold Recording/Watching comparisons;
 block-to-block variance exceeds any capture effect they could resolve. Native GUI acceptance has since passed; it found and
 fixed a WebKit state-update defect and nullable export fields ([#606](https://github.com/prisena/prisena/pull/606), [#607](https://github.com/prisena/prisena/pull/607)).
+
+
+The source-only Delta flat mapping/evolution family uses original field IDs/physical names and current schema over genuine held files, with prior C/P/W and last-alias ownership. It has not been compiled or natively accepted and does not activate production Rows. Nested/DV intersections, broader evolution, CDF/child-file reconciliation and complete P4/P7/P8 remain pending; see [its source record](research/delta-flat-mapping-evolution-source-20261026.md).
