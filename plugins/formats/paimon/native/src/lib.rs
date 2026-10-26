@@ -140,7 +140,7 @@ fn request<T: for<'de> Deserialize<'de>>(bytes: &[u8], subject: &str) -> Result<
 }
 fn result(private_result: Vec<u8>) -> AdapterResult {
     AdapterResult {
-        private_result,
+        private_result: private_result.into(),
         published_session_id: None,
         query_run: None,
         generation_result: None,
@@ -314,7 +314,7 @@ impl PaimonFunctions for PaimonAdapter {
         context.report_timing(WorkerTimingStage::OpenDocument, document_started.elapsed());
         context.report_progress("publish", 1, Some(1));
         Ok(AdapterResult {
-            private_result,
+            private_result: private_result.into(),
             published_session_id: Some(id),
             query_run: None,
             generation_result: None,

@@ -3191,3 +3191,13 @@ exposes only crate-internal functions and keeps the same paid String, count
 bounds, invoices and policies. Independent source review and exact application/
 format checks pass; the repaired source still needs actual compilation and
 runtime/native qualification. The original failed source/logs remain unchanged.
+
+
+The actual `35082dc8` Worker all-target check exited101 after12.096s on two
+inherited Paimon adapter Vec-to-AdapterPayload assignments, after checking the
+Delta native library. Those two sites and the equivalent inherited Hudi Open
+site now move the same Vec through the existing allocation-free From<Vec>
+carrier conversion, matching other legacy plugins. No compiled-local receiver,
+source permission, capability or new credit is provided; the runtime's strict
+current-issuer LiveRead return rule is unchanged. The failed run remains a
+non-pass and the next actual check is still required.
