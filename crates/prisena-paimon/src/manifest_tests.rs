@@ -516,3 +516,39 @@ fn empty_snapshot_and_delete_only_have_no_fabricated_active_or_logical_rows() {
     assert!(result.active_indices.is_empty());
     assert_eq!((result.observed_adds, result.observed_deletes), (0, 1));
 }
+
+#[test]
+fn stream_validation_preserves_duplicate_identities_without_imposing_batch_membership() {
+    let repeated = vec![entry("change.parquet", FileKind::Add); 2];
+    assert!(validate_entries(&repeated, ManifestLimits::default(), live).is_ok());
+    assert!(matches!(
+        reconcile(&repeated, ManifestLimits::default(), live),
+        Err(ManifestError::DuplicateIdentity { .. })
+    ));
+    let mut invalid = repeated.clone();
+    invalid[1].file.file_size = -1;
+    assert!(matches!(
+        validate_entries(&invalid, ManifestLimits::default(), live),
+        Err(ManifestError::Invalid {
+            record: 1,
+            field: ManifestField::FileSize
+        })
+    ));
+    assert!(matches!(
+        validate_entries(
+            &repeated,
+            ManifestLimits {
+                max_entries: 1,
+                ..ManifestLimits::default()
+            },
+            live
+        ),
+        Err(ManifestError::Limit(ManifestLimit::Entries))
+    ));
+    assert_eq!(
+        validate_entries(&repeated, ManifestLimits::default(), || Err(
+            "canceled-original"
+        )),
+        Err(ManifestError::Interrupted("canceled-original"))
+    );
+}

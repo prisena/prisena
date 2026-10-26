@@ -734,6 +734,30 @@ pub fn validate_manifest_list<E>(
     Ok(summary)
 }
 
+/// Validate bounded declarations without imposing a batch active-set recipe.
+/// Changelog records retain their own stream role: repeated identities are
+/// permitted here and no ADD/DELETE net state or logical count is produced.
+pub fn validate_entries<E>(
+    entries: &[ManifestEntry],
+    limits: ManifestLimits,
+    mut checkpoint: impl FnMut() -> Result<(), E>,
+) -> Result<(), ManifestError<E>> {
+    let mut budget = Budget::new(limits, &mut checkpoint)?;
+    if entries.len() > limits.max_entries {
+        return Err(ManifestError::Limit(ManifestLimit::Entries));
+    }
+    budget.storage(
+        entries
+            .len()
+            .checked_mul(size_of::<ManifestEntry>())
+            .ok_or(ManifestError::Limit(ManifestLimit::TotalBytes))?,
+    )?;
+    for (index, entry) in entries.iter().enumerate() {
+        validate_entry(entry, index, &mut budget)?;
+    }
+    Ok(())
+}
+
 /// Net every selected base+delta record by COMPLETE identifier, independent of
 /// manifest/record order. An ADD and DELETE of one identity cancel even when
 /// their non-identity stats differ (DELETE metadata may legitimately drop stats).

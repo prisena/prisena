@@ -1,0 +1,17 @@
+[package]
+name = "prisena-duckdb-fd-feasibility"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+libduckdb-sys = { version = "=1.20000.0", default-features = false, features = ["bundled", "capi-v1"] }
+arrow-array = "=59.3.0"
+arrow-buffer = "=59.3.0"
+arrow-data = "=59.3.0"
+arrow-schema = "=59.3.0"
+libc = "0.2"
+serde_json = "1"
+prisena-format-plugin-contract = { path = "../../crates/prisena-format-plugin-contract" }

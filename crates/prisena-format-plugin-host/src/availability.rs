@@ -72,6 +72,7 @@ struct SelectedOperation {
     operation_key: String,
     function_id: String,
     class: OperationClassV1,
+    local_file_read_lease: Option<prisena_format_plugin_contract::LocalFileReadLeasePolicyV1>,
 }
 
 /// A choice from this supervisor's described plugins. It binds an operation
@@ -100,6 +101,11 @@ impl ValidatedOperationSelection {
     }
     pub fn class(&self) -> OperationClassV1 {
         self.operation.class
+    }
+    pub fn local_file_read_lease(
+        &self,
+    ) -> Option<&prisena_format_plugin_contract::LocalFileReadLeasePolicyV1> {
+        self.operation.local_file_read_lease.as_ref()
     }
 }
 
@@ -208,6 +214,7 @@ impl EntryState {
                         operation_key: operation.operation_key.clone(),
                         function_id: operation.function_id.clone(),
                         class: operation.class,
+                        local_file_read_lease: operation.local_file_read_lease.clone(),
                     })
                     .collect();
                 state.plugin = Some(Arc::new(*plugin));
@@ -1330,6 +1337,46 @@ mod tests {
                 .recognize_relative(&root, Path::new("data.parquet")),
             RecognitionOutcome::Recognized { format_id, .. } if format_id == "parquet"
         ));
+    }
+
+    #[test]
+    fn a_validated_open_selection_freezes_its_native_file_lease_policy() {
+        use prisena_format_plugin_contract::{
+            LocalFileReadLeaseModeV1, LocalFileReadLeasePolicyV1, OperationAuthorityKindV1,
+        };
+        let policy = LocalFileReadLeasePolicyV1 {
+            mode: LocalFileReadLeaseModeV1::SharedOfdWholeFile,
+            maximum_source_bytes: 1024,
+            absent_suffixes: vec![".wal".into()],
+        };
+        let mut plugin = plugin_description("parquet");
+        let open = plugin
+            .operation_catalog
+            .operations
+            .iter_mut()
+            .find(|operation| operation.operation_key == "lifecycle.open")
+            .unwrap();
+        open.required_authority = vec![OperationAuthorityKindV1::LocalFileRead];
+        open.local_file_read_lease = Some(policy.clone());
+        let supervisor = supervisor_for(
+            Path::new("/fake/prisena-default-worker"),
+            vec![plugin],
+            BUILD_ID,
+        );
+        let selection = supervisor
+            .resolve_operation_for_provider(PARQUET, "lifecycle.open")
+            .unwrap();
+        assert_eq!(selection.local_file_read_lease(), Some(&policy));
+        assert!(
+            supervisor
+                .resolve_operation_for_provider(PARQUET, "lifecycle.query")
+                .unwrap()
+                .local_file_read_lease()
+                .is_none()
+        );
+        supervisor
+            .validate_local_source_shape(&selection, InspectionTargetShapeV1::File)
+            .unwrap();
     }
 
     #[test]

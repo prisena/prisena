@@ -75,12 +75,13 @@ plugin ([ADR-0214](decisions/0214-reintroduce-local-read-only-paimon-plugin.md))
 The [Paimon plan](PAIMON_PLUGIN_PLAN.md) tracks bounded inspection and
 Snapshot-correct Preview/SQL, including primary-key merge/delete targets.
 Metadata-only and append-only stages are intermediate. Writing, remote access,
-catalogs and default-product inclusion remain outside that work. Its pure
-metadata protocols and current official-writer fixture/identity comparisons
-are implemented under
+catalogs and default-product inclusion remain outside that work. Its pure metadata protocols and current
+official-writer fixture/identity comparisons are implemented under
 [ADR-0215](decisions/0215-use-bounded-paimon-metadata-protocols-and-static-zstd.md);
-no application selection, official core/provider adoption or native Paimon
-Open/Preview/Query is enabled yet.
+`paimon-development.json` now selects the intermediate metadata-only declaration
+and retained Document. [Scoped local metadata acceptance](research/paimon-metadata-native-acceptance-20261026.md)
+is complete at `aa5f78ce`; no official core/provider or logical-row reader is
+adopted. Preview/Query and final read-only acceptance remain incomplete.
 
 Help a technically experienced data engineer answer three questions without
 switching between command-line tools:

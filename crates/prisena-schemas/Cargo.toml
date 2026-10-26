@@ -16,5 +16,6 @@ prisena-core = { path = "../prisena-core" }
 prisena-format-plugin-contract = { path = "../prisena-format-plugin-contract" }
 prisena-model = { path = "../prisena-model" }
 prisena-plugin-parquet-wire = { path = "../../plugins/formats/parquet/wire" }
+prisena-plugin-paimon-wire = { path = "../../plugins/formats/paimon/wire" }
 schemars = "0.8.22"
 serde_json = "1"
