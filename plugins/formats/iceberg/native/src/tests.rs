@@ -175,6 +175,7 @@ fn landing_document_and_all_projection_pages_validate_without_rows_or_fabricated
         warnings: vec![WARNING.into()],
         query_columns: Vec::new(),
         query_tables: Vec::new(),
+        query_catalog: None,
     };
     let document = document::open(
         &i,

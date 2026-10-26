@@ -18,7 +18,8 @@ use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, RetainedProjectionRequest,
 };
 use prisena_plugin_sdk::adapter::{
-    DefaultFormatAdapter, GuardFuture, QueryTable, QueryTableGuard, QueryTableRequest,
+    DefaultFormatAdapter, GuardFuture, QueryBinding, QueryCatalog, QueryTable, QueryTableGuard,
+    QueryTableRequest, SchemaQueryTable,
 };
 use prisena_plugin_sdk::catalog::AdapterContribution;
 use prisena_plugin_sdk::query_funding::{PlanningLease, QueryPlanningOwner};
@@ -720,4 +721,192 @@ fn retained_metadata_keeps_its_real_rows_and_write_admission_still_stops_binding
         assert_eq!(probe.stops.load(Ordering::SeqCst), 1);
         next_count(&hosted, &session);
     }
+}
+
+/// Fixed test-only catalog aliases over the existing admitted Parquet reader.
+/// The existing preparation probe witnesses its original funded controls and
+/// actual TaskContext; this is no DuckDB reader or new native P/W qualification.
+struct CatalogPreparationAdapter(PreparationAdapter);
+
+impl DefaultFormatAdapter for CatalogPreparationAdapter {
+    fn contribution(&self, platform: &PlatformIdentity) -> AdapterContribution {
+        let mut contribution = self.0.contribution(platform);
+        for query in contribution
+            .operations
+            .iter_mut()
+            .filter_map(|operation| operation.operation.query.as_mut())
+        {
+            query.table_layout =
+                prisena_format_plugin_contract::QueryTableLayoutV1::SchemaQualified;
+        }
+        contribution
+    }
+    fn execute(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        let mut result = self.0.execute(job, context)?;
+        if result.published_session_id.is_some() {
+            use prisena_model::document::{
+                DocumentQueryCatalogTableV1, DocumentQueryCatalogV1, OpenDocumentResultV1,
+                QueryRelationV1,
+            };
+            let mut open: OpenDocumentResultV1 =
+                serde_json::from_slice(&result.private_result).unwrap();
+            open.overview.query_columns.clear();
+            open.overview.query_tables.clear();
+            open.overview.query_catalog = Some(DocumentQueryCatalogV1 {
+                tables: ["left", "right"]
+                    .into_iter()
+                    .map(|schema| DocumentQueryCatalogTableV1 {
+                        relation: QueryRelationV1 {
+                            schema: schema.into(),
+                            table: "data".into(),
+                        },
+                        columns: vec![],
+                    })
+                    .collect(),
+                default_table: None,
+            });
+            open.validate().unwrap();
+            result.private_result = serde_json::to_vec(&open).unwrap();
+        }
+        Ok(result)
+    }
+    fn query_binding(
+        &self,
+        session: &str,
+        request: QueryTableRequest<'_>,
+    ) -> Result<QueryBinding, AdapterFailure> {
+        assert!(
+            !request
+                .task_context
+                .session_config()
+                .options()
+                .catalog
+                .information_schema
+        );
+        let table = self.0.table_provider(session, request)?;
+        Ok(QueryBinding::Schemas(QueryCatalog {
+            tables: ["left", "right"]
+                .into_iter()
+                .map(|schema| SchemaQueryTable {
+                    schema: schema.into(),
+                    table: "data".into(),
+                    provider: Arc::clone(&table.provider),
+                })
+                .collect(),
+            source_revision: table.source_revision,
+            revision_id: table.revision_id,
+            binding_profile_id: table.binding_profile_id,
+            guard: table.guard,
+        }))
+    }
+    fn project_retained(
+        &self,
+        request: RetainedProjectionRequest,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        self.0.project_retained(request)
+    }
+    fn release_session(&self, id: &str) {
+        self.0.release_session(id);
+    }
+    fn release_owner(&self, owner: &OwnerReference) {
+        self.0.release_owner(owner);
+    }
+    fn revoke_connection_revision(&self, revision: &str) -> Result<(), AdapterFailure> {
+        self.0.revoke_connection_revision(revision)
+    }
+}
+
+fn hosted_catalog(probe: &Arc<Probe>) -> HostedPlugin {
+    let compiled = crate::plugin_factories::COMPILED
+        .iter()
+        .find(|plugin| plugin.manifest.id == "parquet")
+        .unwrap();
+    let manifest = prisena_plugin_sdk::plugin::PluginManifest {
+        query_table_layout: prisena_format_plugin_contract::QueryTableLayoutV1::SchemaQualified,
+        ..compiled.manifest
+    };
+    let native = (compiled.create)(Arc::new(
+        prisena_plugin_sdk::session_admission::SessionAdmission::default(),
+    ));
+    let adapter = Arc::new(CatalogPreparationAdapter(PreparationAdapter {
+        inner: native,
+        probe: Arc::clone(probe),
+    }));
+    let assembly =
+        crate::adapter::assemble_worker(&native_platform(), adapter, Some(&manifest)).unwrap();
+    HostedPlugin::serve("parquet", manifest.provider_id(), assembly, None)
+}
+
+#[test]
+fn schema_catalog_join_uses_actual_job_context_source_guard_and_account_close() {
+    let probe = Arc::new(Probe::new(Mode::Rows, TEST_PLANNING_BYTES));
+    let hosted = hosted_catalog(&probe);
+    let session = hosted.open_demo();
+    let job = hosted.submit_query(
+        &session,
+        "SELECT COUNT(*) FROM \"left\".data a JOIN \"right\".data b ON a.trip_id=b.trip_id",
+    );
+    let claimed = hosted.claim_succeeded_query(&job);
+    let (header, _, batches) = decode_frame(&claimed.frame);
+    assert_eq!(
+        header["tables"],
+        serde_json::json!(["\"left\".\"data\"", "\"right\".\"data\""])
+    );
+    assert_eq!(
+        batches[0]
+            .column(0)
+            .as_any()
+            .downcast_ref::<datafusion::arrow::array::Int64Array>()
+            .unwrap()
+            .value(0),
+        6000
+    );
+    assert_eq!(probe.constructors.load(Ordering::SeqCst), 1);
+    assert_eq!(probe.scans.load(Ordering::SeqCst), 2);
+    assert!(probe.executions.load(Ordering::SeqCst) >= 2);
+    assert_eq!(probe.final_checks.load(Ordering::SeqCst), 1);
+    assert_eq!(probe.stops.load(Ordering::SeqCst), 1);
+    assert!(
+        hosted.connection.is_live(),
+        "the real Query account closed at zero"
+    );
+}
+
+#[test]
+fn canceling_a_genuine_schema_catalog_join_drains_the_actual_job_and_preserves_its_connection() {
+    let probe = Arc::new(Probe::new(Mode::Rows, TEST_PLANNING_BYTES));
+    let hosted = hosted_catalog(&probe);
+    let session = hosted.open_demo();
+    let job = hosted.submit_query(&session, "SELECT SUM(sqrt(CAST(a.trip_id AS DOUBLE)*CAST(b.trip_id AS DOUBLE)*CAST(c.trip_id AS DOUBLE))) FROM \"left\".data a CROSS JOIN \"right\".data b CROSS JOIN \"left\".data c");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while probe.executions.load(Ordering::SeqCst) < 3 {
+        assert!(
+            Instant::now() < deadline,
+            "the real catalog JOIN did not execute all scans"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    hosted.workbench.cancel_job(&job).unwrap();
+    assert_eq!(state(&hosted.wait_terminal(&job)), JobState::Canceled);
+    assert_eq!(probe.constructors.load(Ordering::SeqCst), 1);
+    assert_eq!(probe.final_checks.load(Ordering::SeqCst), 0);
+    assert_eq!(probe.stops.load(Ordering::SeqCst), 1);
+    assert!(
+        hosted.connection.is_live(),
+        "all actual Query owners drained before account close"
+    );
+    let next = hosted.query(&session, "SELECT COUNT(*) FROM \"right\".data");
+    assert_eq!(
+        decode_frame(&next).2[0]
+            .column(0)
+            .as_any()
+            .downcast_ref::<datafusion::arrow::array::Int64Array>()
+            .unwrap()
+            .value(0),
+        6000
+    );
 }
