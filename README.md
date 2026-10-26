@@ -19,6 +19,11 @@ Inspection and logical-table SQL are implementation targets; Paimon is not
 currently selectable in the application. Its bounded metadata protocol
 [leaf](crates/prisena-paimon/README.md) is an implemented prerequisite.
 
+Local read-only Hudi is now planned through that same plugin path
+([execution plan](docs/HUDI_PLUGIN_PLAN.md)). Its Open/inspection and COW/MOR
+Preview/SQL stages are not implemented or accepted yet. No Hudi write or
+Generate capability is planned.
+
 > [!NOTE]
 > Prisena is under active development. Current support means local Parquet
 > workflows in the development application; it does not imply a production

@@ -1,0 +1,1074 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -38,31 +38,31 @@
+ 
+ [workspace.dependencies]
+ # arrow
+-arrow = { version = "59.2.0" }
+-arrow-arith = { version = "59.2.0" }
+-arrow-array = { version = "59.2.0" }
+-arrow-buffer = { version = "59.2.0" }
+-arrow-cast = { version = "59.2.0" }
+-arrow-ipc = { version = "59.2.0" }
+-arrow-json = { version = "59.2.0" }
+-arrow-ord = { version = "59.2.0" }
+-arrow-row = { version = "59.2.0" }
+-arrow-schema = { version = "59.2.0", features = ["serde"] }
+-arrow-select = { version = "59.2.0" }
++arrow = { version = "=59.3.0" }
++arrow-arith = { version = "=59.3.0" }
++arrow-array = { version = "=59.3.0" }
++arrow-buffer = { version = "=59.3.0" }
++arrow-cast = { version = "=59.3.0" }
++arrow-ipc = { version = "=59.3.0" }
++arrow-json = { version = "=59.3.0" }
++arrow-ord = { version = "=59.3.0" }
++arrow-row = { version = "=59.3.0" }
++arrow-schema = { version = "=59.3.0", features = ["serde"] }
++arrow-select = { version = "=59.3.0" }
+ object_store = { version = "0.13.2", features = ["aws", "azure", "gcp"] }
+-parquet = { version = "59.2.0", features = ["async", "object_store"] }
++parquet = { version = "=59.3.0", features = ["async", "object_store"] }
+ 
+ # avro
+-arrow-avro = { version = "59.2.0" }
++arrow-avro = { version = "=59.3.0" }
+ apache-avro = { version = "0.21", features = ["derive"] }
+ apache-avro-derive = { version = "0.21" }
+ 
+ # datafusion
+-datafusion = { version = "55.2" }
+-datafusion-expr = { version = "55.2" }
+-datafusion-common = { version = "55.2" }
+-datafusion-physical-expr = { version = "55.2" }
+-datafusion-ffi = { version = "55.2" }
++datafusion = { version = "=55.1.0" }
++datafusion-expr = { version = "=55.1.0" }
++datafusion-common = { version = "=55.1.0" }
++datafusion-physical-expr = { version = "=55.1.0" }
++datafusion-ffi = { version = "=55.1.0" }
+ 
+ # serde
+ percent-encoding = { version = "2" }
+--- a/crates/core/Cargo.toml
++++ b/crates/core/Cargo.toml
+@@ -87,22 +87,19 @@
+ # compression
+ flate2 = { workspace = true }
+ 
+-# lance
+-# lance-encoding and lance-file generate Rust code from .proto files via
+-# prost-build at compile time, which shells out to `protoc`. Any build of
+-# hudi-core (CI, Docker, local dev, downstream consumers) must therefore
+-# have `protoc` available on PATH — there is no opt-out.
+-lance-core = { version = "11.0.0" }
+-lance-encoding = { version = "11.0.0" }
+-lance-file = { version = "11.0.0" }
+-lance-io = { version = "11.0.0" }
++# Lance requires protoc and a second Arrow major. Keep upstream default
++# behavior, but let Parquet-only consumers omit this backend explicitly.
++lance-core = { version = "11.0.0", optional = true }
++lance-encoding = { version = "11.0.0", optional = true }
++lance-file = { version = "11.0.0", optional = true }
++lance-io = { version = "11.0.0", optional = true }
+ # Lance 11 is built on arrow 58 while the workspace is on 59. These are the
+ # arrow crates Lance's API speaks, renamed so the Lance reader can export its
+ # batches through the Arrow C data interface and import them as the
+ # workspace's arrow; see `file_group::base_file::lance_arrow`. Drop them once a
+ # Lance release shares the workspace's arrow major.
+-arrow-array-lance = { package = "arrow-array", version = "58", features = ["ffi"] }
+-arrow-schema-lance = { package = "arrow-schema", version = "58", features = ["ffi"] }
++arrow-array-lance = { package = "arrow-array", version = "58", features = ["ffi"], optional = true }
++arrow-schema-lance = { package = "arrow-schema", version = "58", features = ["ffi"], optional = true }
+ 
+ # datafusion
+ datafusion = { workspace = true, optional = true }
+@@ -126,7 +123,11 @@
+ result_large_err = "allow"
+ 
+ [features]
+-default = ["spill-rocksdb"]
++default = ["spill-rocksdb", "lance"]
++lance = [
++    "dep:lance-core", "dep:lance-encoding", "dep:lance-file", "dep:lance-io",
++    "dep:arrow-array-lance", "dep:arrow-schema-lance",
++]
+ 
+ # The merge-on-read merge map's on-disk tier, which it spills to when a file
+ # group's log records exceed `hoodie.memory.merge.max.size`.
+--- a/crates/core/src/file_group/base_file/mod.rs
++++ b/crates/core/src/file_group/base_file/mod.rs
+@@ -17,7 +17,9 @@
+  * under the License.
+  */
+ pub mod hfile;
++#[cfg(feature = "lance")]
+ pub mod lance;
++#[cfg(feature = "lance")]
+ mod lance_arrow;
+ pub mod parquet;
+ pub mod reader;
+--- a/crates/core/src/file_group/base_file/reader.rs
++++ b/crates/core/src/file_group/base_file/reader.rs
+@@ -315,6 +315,19 @@
+     storage: &Arc<Storage>,
+     format: &BaseFileFormatValue,
+ ) -> Result<Arc<dyn BaseFileReader>> {
++    if let Some(factory) = &storage.base_file_reader_factory {
++        return factory.create(storage, format);
++    }
++    create_default_base_file_reader(storage, format)
++}
++
++/// Stock implementation for callers deliberately delegating an admitted format.
++/// Calling this function bypasses a custom hook; ordinary readers use the
++/// dispatching `create_base_file_reader` entrypoint instead.
++pub fn create_default_base_file_reader(
++    storage: &Arc<Storage>,
++    format: &BaseFileFormatValue,
++) -> Result<Arc<dyn BaseFileReader>> {
+     match format {
+         BaseFileFormatValue::Parquet => Ok(Arc::new(super::parquet::ParquetBaseFileReader::new(
+             storage.clone(),
+@@ -322,9 +335,21 @@
+         BaseFileFormatValue::HFile => Ok(Arc::new(super::hfile::HFileBaseFileReader::new(
+             storage.clone(),
+         ))),
++        BaseFileFormatValue::Lance if storage.caller_owned => Err(
++            crate::storage::error::StorageError::UnsupportedBaseFileFormat(
++                "Lance has no caller-owned source reader".to_string(),
++            ),
++        ),
++        #[cfg(feature = "lance")]
+         BaseFileFormatValue::Lance => Ok(Arc::new(super::lance::LanceBaseFileReader::new(
+             storage.clone(),
+         ))),
++        #[cfg(not(feature = "lance"))]
++        BaseFileFormatValue::Lance => Err(
++            crate::storage::error::StorageError::UnsupportedBaseFileFormat(
++                "Lance base files require the lance feature".to_string(),
++            ),
++        ),
+     }
+ }
+ 
+@@ -355,10 +380,24 @@
+             .expect("the factory serves HFile like any other format");
+     }
+ 
++    #[cfg(feature = "lance")]
+     #[test]
+     fn test_create_base_file_reader_lance() {
+         let storage = test_storage();
+         let result = create_base_file_reader(&storage, &BaseFileFormatValue::Lance);
+         assert!(result.is_ok());
+     }
+-}
++
++    #[cfg(not(feature = "lance"))]
++    #[test]
++    fn test_create_base_file_reader_lance_without_feature_refuses() {
++        let storage = test_storage();
++        let error = create_base_file_reader(&storage, &BaseFileFormatValue::Lance)
++            .err()
++            .expect("Lance must refuse without its feature");
++        assert!(
++            matches!(error, crate::storage::error::StorageError::UnsupportedBaseFileFormat(message)
++            if message.contains("lance feature"))
++        );
++    }
++}
+--- a/crates/core/src/file_group/reader.rs
++++ b/crates/core/src/file_group/reader.rs
+@@ -107,6 +107,20 @@
+         final_opts.extend(extra_hudi_opts);
+         let hudi_configs = Arc::new(HudiConfigs::new(final_opts));
+         let storage = Storage::new(Arc::new(storage_opts), hudi_configs.clone())?;
++        Self::new_with_storage(hudi_configs, HashMap::new(), storage)
++    }
++
++    /// Construct without URI/option resolution, retaining the supplied source
++    /// and physical-reader hook. Caller configs are already resolved.
++    pub fn new_with_storage(
++        hudi_configs: Arc<HudiConfigs>,
++        extra_hudi_opts: HashMap<String, String>,
++        storage: Arc<Storage>,
++    ) -> Result<Self> {
++        let mut final_opts = hudi_configs.as_options();
++        final_opts.extend(extra_hudi_opts);
++        let storage = storage.with_hudi_configs(Arc::new(HudiConfigs::new(final_opts)));
++        let hudi_configs = storage.hudi_configs.clone();
+         let format = BaseFileFormatValue::resolve_from_configs(&hudi_configs, None)?;
+         let base_file_reader = Self::create_optional_base_file_reader(&storage, &format)?;
+ 
+@@ -118,6 +132,23 @@
+             data_schema_override: None,
+             completion_gate_inputs: None,
+         })
++    }
++
++    /// Rebind physical base reads for an execution while preserving this
++    /// prepared reader's source, resolved schema and committed-instant gates.
++    /// The factory can retain the execution's original working ownership;
++    /// constructing it and its output still requires caller admission.
++    pub fn with_base_file_reader_factory(
++        &self,
++        factory: Arc<dyn crate::storage::BaseFileReaderFactory>,
++    ) -> Result<Self> {
++        let storage = self.storage.with_base_file_reader_factory(factory);
++        let base_file_reader =
++            Self::create_optional_base_file_reader(&storage, &self.base_file_format)?;
++        let mut reader = self.clone();
++        reader.storage = storage;
++        reader.base_file_reader = base_file_reader;
++        Ok(reader)
+     }
+ 
+     /// Creates a new reader with the given base URI and options.
+@@ -2646,6 +2677,7 @@
+     /// end-to-end Lance test, which only compares the two versions' rows, would
+     /// still pass. Asserting `None` here with the fixture's configuration loaded
+     /// is what pins that this fixture reaches version 2 at all.
++    #[cfg(feature = "lance")]
+     #[tokio::test]
+     async fn test_version_two_admits_the_lance_fixtures_own_base_file() -> Result<()> {
+         use std::fs::canonicalize;
+--- a/crates/core/src/file_group/reader_v2/engine.rs
++++ b/crates/core/src/file_group/reader_v2/engine.rs
+@@ -25,7 +25,6 @@
+ use crate::Result;
+ use crate::config::table::BaseFileFormatValue;
+ use crate::error::CoreError;
+-use crate::file_group::base_file::hfile::HFileBaseFileReader;
+ use crate::file_group::base_file::reader::{
+     BaseFileReadOptions, BaseFileReader, create_base_file_reader,
+ };
+@@ -419,13 +418,6 @@
+         } else {
+             BaseFileFormatValue::from_str(&self.reader_context.base_file_format)?
+         };
+-        // The shared factory refuses HFile, which is what keeps the legacy
+-        // reader from serving it; this reader has its own.
+-        if matches!(format, BaseFileFormatValue::HFile) {
+-            return Ok(std::sync::Arc::new(HFileBaseFileReader::new(
+-                self.storage.clone(),
+-            )));
+-        }
+         Ok(create_base_file_reader(&self.storage, &format)?)
+     }
+ 
+--- a/crates/core/src/metadata/table/mod.rs
++++ b/crates/core/src/metadata/table/mod.rs
+@@ -155,11 +155,20 @@
+         }
+ 
+         let mdt_url = join_url_segments(&self.base_url(), &[".hoodie", "metadata"])?;
+-        Table::new_with_options(
+-            mdt_url.as_str(),
+-            [(PartitionFields.as_ref(), METADATA_TABLE_PARTITION_FIELD)],
+-        )
+-        .await
++        if self.file_system_view.storage.caller_owned {
++            crate::table::builder::TableBuilder::from_storage(
++                self.file_system_view.storage.at_child_url(mdt_url),
++            )
++            .with_hudi_option(PartitionFields.as_ref(), METADATA_TABLE_PARTITION_FIELD)
++            .build()
++            .await
++        } else {
++            Table::new_with_options(
++                mdt_url.as_str(),
++                [(PartitionFields.as_ref(), METADATA_TABLE_PARTITION_FIELD)],
++            )
++            .await
++        }
+     }
+ 
+     /// Fetch records from the `files` partition of metadata table
+@@ -400,7 +409,17 @@
+                 .into_iter()
+                 .chain(opts.hudi_options.clone()),
+         ));
+-        let storage = Storage::new(Arc::new(self.storage_options()), configs.clone())?;
++        // Per-read configs must not reconstruct a caller's source or discard
++        // its physical reader hook after slice discovery used that source.
++        let storage = if self.file_system_view.storage.caller_owned
++            || self.file_system_view.storage.has_base_file_reader_factory()
++        {
++            self.file_system_view
++                .storage
++                .with_hudi_configs(configs.clone())
++        } else {
++            Storage::new(Arc::new(self.storage_options()), configs.clone())?
++        };
+ 
+         // About 2.1x the cost of the reader it replaces on this table's own `files`
+         // partition, measured by `v2_reader::tests::reader_cost_on_a_metadata_slice`,
+--- a/crates/core/src/schema/resolver.rs
++++ b/crates/core/src/schema/resolver.rs
+@@ -20,8 +20,7 @@
+ use crate::config::table::BaseFileFormatValue;
+ use crate::config::table::HudiTableConfig;
+ use crate::error::{CoreError, Result};
+-use crate::file_group::base_file::lance::LanceBaseFileReader;
+-use crate::file_group::base_file::parquet::ParquetBaseFileReader;
++use crate::file_group::base_file::reader::create_base_file_reader;
+ use crate::metadata::commit::HoodieCommitMetadata;
+ use crate::schema::{prepend_meta_fields, prepend_meta_fields_to_avro_schema_str};
+ use crate::storage::Storage;
+@@ -177,16 +176,10 @@
+ /// extensions so callers can fall through to the next resolution step.
+ async fn read_schema_by_extension(path: &str, storage: &Arc<Storage>) -> Result<Option<Schema>> {
+     match BaseFileFormatValue::from_extension(path) {
+-        Some(BaseFileFormatValue::Parquet) => Ok(Some(
+-            ParquetBaseFileReader::new(storage.clone())
+-                .get_schema(path)
+-                .await?,
+-        )),
+-        Some(BaseFileFormatValue::Lance) => Ok(Some(
+-            LanceBaseFileReader::new(storage.clone())
+-                .get_schema(path)
+-                .await?,
+-        )),
++        Some(format @ (BaseFileFormatValue::Parquet | BaseFileFormatValue::Lance)) => {
++            let reader = create_base_file_reader(storage, &format)?;
++            Ok(Some(reader.read_schema(path).await?.as_ref().clone()))
++        }
+         _ => Ok(None),
+     }
+ }
+@@ -304,6 +297,7 @@
+         assert_eq!(schema, Some("test_schema".to_string()));
+     }
+ 
++    #[cfg(feature = "lance")]
+     #[tokio::test]
+     async fn test_resolve_schema_from_base_file_lance_path() {
+         use hudi_test::SampleTable;
+--- a/crates/core/src/storage/error.rs
++++ b/crates/core/src/storage/error.rs
+@@ -49,6 +49,7 @@
+     #[error(transparent)]
+     ParquetError(#[from] parquet::errors::ParquetError),
+ 
++    #[cfg(feature = "lance")]
+     #[error(transparent)]
+     LanceError(#[from] lance_core::Error),
+ 
+--- a/crates/core/src/storage/mod.rs
++++ b/crates/core/src/storage/mod.rs
+@@ -81,6 +81,7 @@
+ pub struct Storage {
+     pub(crate) base_url: Arc<Url>,
+     pub(crate) object_store: Arc<dyn ObjectStore>,
++    #[cfg(any(feature = "lance", test))]
+     pub(crate) options: Arc<HashMap<String, String>>,
+     pub(crate) hudi_configs: Arc<HudiConfigs>,
+     /// Read-volume counters for the base-file reads made through this
+@@ -94,6 +95,23 @@
+     /// counters. The `object_store` inside could not carry them: it is shared
+     /// even wider, so its counts would be everyone's.
+     pub(crate) read_volume: Arc<ReadVolume>,
++    pub(crate) caller_owned: bool,
++    pub(crate) base_file_reader_factory: Option<Arc<dyn BaseFileReaderFactory>>,
++}
++
++/// Constructs a base-file reader over the caller's source.
++///
++/// This hook applies to both file-group reader versions and regular base-file
++/// formats. Returning an error refuses the read; it never falls back to a stock
++/// reader. It supplies no memory, source-admission or alias-lifetime guarantee.
++/// A checked implementation must retain its original caller-owned payment.
++pub trait BaseFileReaderFactory: std::fmt::Debug + Send + Sync {
++    /// Return the reader selected by the caller, or refuse this format.
++    fn create(
++        &self,
++        storage: &Arc<Storage>,
++        format: &crate::config::table::BaseFileFormatValue,
++    ) -> Result<Arc<dyn crate::file_group::base_file::reader::BaseFileReader>>;
+ }
+ 
+ /// Read-volume counters for one [`Storage`]'s lifetime.
+@@ -241,9 +259,12 @@
+             Ok((object_store, _)) => Ok(Arc::new(Storage {
+                 base_url: Arc::new(base_url),
+                 object_store: Arc::new(object_store),
++                #[cfg(any(feature = "lance", test))]
+                 options,
+                 hudi_configs,
+                 read_volume: Arc::new(ReadVolume::default()),
++                caller_owned: false,
++                base_file_reader_factory: None,
+             })),
+             Err(e) => Err(Creation(format!("Failed to create storage: {e}"))),
+         }
+@@ -257,24 +278,64 @@
+ 
+     /// Build storage over a caller-supplied object store.
+     ///
+-    /// Test-only, so a test can wrap the real store and observe the requests a
+-    /// reader makes. Note that a wrapper takes the trait's default `get_ranges`,
+-    /// which coalesces, where `LocalFileSystem` overrides it and does not: the
+-    /// counts a test sees are therefore the ones an object store would serve, not
+-    /// the ones the local filesystem would.
+-    #[cfg(test)]
+-    pub(crate) fn new_with_object_store(
++    /// The URL is a namespace within this exact store, not permission to open
++    /// another store. No environment, global config or storage-option resolver
++    /// runs. The caller must enforce frozen-member/revision authority and deny
++    /// mutations as appropriate. This constructor alone establishes no budgets.
++    pub fn new_with_object_store(
+         base_url: Url,
+         object_store: Arc<dyn ObjectStore>,
+         hudi_configs: Arc<HudiConfigs>,
+     ) -> Arc<Storage> {
++        let mut configs = hudi_configs.as_options();
++        configs.insert(
++            HudiTableConfig::BasePath.as_ref().to_string(),
++            base_url.to_string(),
++        );
+         Arc::new(Storage {
+             base_url: Arc::new(base_url),
+             object_store,
++            #[cfg(any(feature = "lance", test))]
+             options: Arc::new(HashMap::new()),
+-            hudi_configs,
++            hudi_configs: Arc::new(HudiConfigs::new(configs)),
+             read_volume: Arc::new(ReadVolume::default()),
++            caller_owned: true,
++            base_file_reader_factory: None,
+         })
++    }
++
++    /// Attach a reader hook without replacing the caller's source.
++    pub fn with_base_file_reader_factory(
++        self: &Arc<Self>,
++        factory: Arc<dyn BaseFileReaderFactory>,
++    ) -> Arc<Self> {
++        let mut storage = self.as_ref().clone();
++        storage.base_file_reader_factory = Some(factory);
++        Arc::new(storage)
++    }
++
++    /// Whether base-file reads must dispatch through a caller's reader hook.
++    pub fn has_base_file_reader_factory(&self) -> bool {
++        self.base_file_reader_factory.is_some()
++    }
++
++    pub(crate) fn with_hudi_configs(&self, configs: Arc<HudiConfigs>) -> Arc<Self> {
++        let mut options = configs.as_options();
++        options.insert(
++            HudiTableConfig::BasePath.as_ref().to_string(),
++            self.base_url.to_string(),
++        );
++        let mut storage = self.clone();
++        storage.hudi_configs = Arc::new(HudiConfigs::new(options));
++        Arc::new(storage)
++    }
++
++    pub(crate) fn at_child_url(&self, url: Url) -> Arc<Self> {
++        let mut storage = self.clone();
++        storage.base_url = Arc::new(url);
++        // A child table owns its own properties. Retain the selected store and
++        // hooks, but do not inherit the data table's schema/merge declarations.
++        storage.with_hudi_configs(Arc::new(HudiConfigs::empty()))
+     }
+ 
+     #[cfg(test)]
+@@ -319,6 +380,11 @@
+     }
+ 
+     pub async fn get_file_data_from_absolute_path(&self, absolute_path: &str) -> Result<Bytes> {
++        if self.caller_owned {
++            return Err(InvalidPath(
++                "absolute-path reads are disabled on a caller-owned source".to_string(),
++            ));
++        }
+         let obj_path = ObjPath::from_absolute_path(PathBuf::from(absolute_path))?;
+         let result = self.object_store.get(&obj_path).await?;
+         let bytes = result.bytes().await?;
+--- a/crates/core/src/table/builder.rs
++++ b/crates/core/src/table/builder.rs
+@@ -38,6 +38,7 @@
+ #[derive(Debug, Clone)]
+ pub struct TableBuilder {
+     option_resolver: OptionResolver,
++    storage: Option<Arc<Storage>>,
+ }
+ 
+ /// Resolver for options including Hudi options, storage options, and generic options.
+@@ -98,13 +99,37 @@
+     /// Create Hudi table builder from base table uri
+     pub fn from_base_uri(base_uri: &str) -> Self {
+         let option_resolver = OptionResolver::new(base_uri);
+-        TableBuilder { option_resolver }
++        TableBuilder {
++            option_resolver,
++            storage: None,
++        }
++    }
++
++    /// Build through one caller-owned source, including properties, timeline,
++    /// file discovery and subsequent readers. Ambient environment/defaults and
++    /// storage-option overrides are deliberately unavailable on this route.
++    pub fn from_storage(storage: Arc<Storage>) -> Self {
++        let mut held = storage.as_ref().clone();
++        held.caller_owned = true;
++        let storage = Arc::new(held);
++        let mut option_resolver = OptionResolver::new(storage.base_url.as_str());
++        option_resolver.hudi_options = storage.hudi_configs.as_options();
++        Self {
++            option_resolver,
++            storage: Some(storage),
++        }
+     }
+ 
+     pub async fn build(&mut self) -> Result<Table> {
+         let option_resolver = &mut self.option_resolver;
+ 
+-        option_resolver.resolve_options().await?;
++        if let Some(storage) = &self.storage {
++            option_resolver
++                .resolve_options_with_storage(storage.clone())
++                .await?;
++        } else {
++            option_resolver.resolve_options().await?;
++        }
+ 
+         // A read config is dropped from the table's own configs only when it
+         // selects WHICH read to perform — those are meaningful per call, and one
+@@ -127,11 +152,18 @@
+ 
+         let storage_options = Arc::from(self.option_resolver.storage_options.clone());
+ 
+-        let timeline =
+-            Timeline::new_from_storage(hudi_configs.clone(), storage_options.clone()).await?;
+-
+-        let file_system_view =
+-            FileSystemView::new(hudi_configs.clone(), storage_options.clone()).await?;
++        let (timeline, file_system_view) = if let Some(storage) = &self.storage {
++            let storage = storage.with_hudi_configs(hudi_configs.clone());
++            (
++                Timeline::new_with_storage(hudi_configs.clone(), storage.clone()).await?,
++                FileSystemView::with_storage(hudi_configs.clone(), storage),
++            )
++        } else {
++            (
++                Timeline::new_from_storage(hudi_configs.clone(), storage_options.clone()).await?,
++                FileSystemView::new(hudi_configs.clone(), storage_options.clone()).await?,
++            )
++        };
+ 
+         Ok(Table {
+             hudi_configs,
+@@ -228,6 +260,22 @@
+         validate_configs(&hudi_configs)
+     }
+ 
++    async fn resolve_options_with_storage(&mut self, storage: Arc<Storage>) -> Result<()> {
++        self.resolve_user_provided_options();
++        if !self.storage_options.is_empty() {
++            return Err(crate::error::CoreError::InvalidValue(
++                "storage options cannot replace a caller-owned source".to_string(),
++            ));
++        }
++        Self::imbue_table_properties(&mut self.hudi_options, storage).await?;
++        // A source property cannot redirect the caller's already-selected store.
++        self.hudi_options.insert(
++            HudiTableConfig::BasePath.as_ref().to_string(),
++            self.base_uri.clone(),
++        );
++        validate_configs(&HudiConfigs::new(self.hudi_options.iter()))
++    }
++
+     fn resolve_user_provided_options(&mut self) {
+         // Insert the base path into hudi options since it is explicitly provided
+         self.hudi_options.insert(
+@@ -335,7 +383,10 @@
+ 
+     fn create_table_builder() -> TableBuilder {
+         let option_resolver = OptionResolver::new("test_uri");
+-        TableBuilder { option_resolver }
++        TableBuilder {
++            option_resolver,
++            storage: None,
++        }
+     }
+ 
+     #[test]
+--- a/crates/core/src/table/fs_view.rs
++++ b/crates/core/src/table/fs_view.rs
+@@ -75,12 +75,15 @@
+         storage_options: Arc<HashMap<String, String>>,
+     ) -> Result<Self> {
+         let storage = Storage::new(storage_options.clone(), hudi_configs.clone())?;
+-        let partition_to_file_groups = Arc::new(DashMap::new());
+-        Ok(FileSystemView {
++        Ok(Self::with_storage(hudi_configs, storage))
++    }
++
++    pub(crate) fn with_storage(hudi_configs: Arc<HudiConfigs>, storage: Arc<Storage>) -> Self {
++        FileSystemView {
+             hudi_configs,
+             storage,
+-            partition_to_file_groups,
+-        })
++            partition_to_file_groups: Arc::new(DashMap::new()),
++        }
+     }
+ 
+     /// Load file groups from the appropriate source (storage or metadata table records)
+@@ -175,7 +178,7 @@
+         as_of_timestamp: &str,
+         configured_base_file_format: Option<&BaseFileFormatValue>,
+     ) -> Vec<FileGroup> {
+-        if file_pruner.is_empty() {
++        if file_pruner.is_empty() || self.storage.has_base_file_reader_factory() {
+             return file_groups;
+         }
+ 
+--- a/crates/core/src/table/mod.rs
++++ b/crates/core/src/table/mod.rs
+@@ -233,6 +233,9 @@
+         &self,
+         sample_at_timestamp: &str,
+     ) -> Option<&FileStatsEstimator> {
++        if self.file_system_view.storage.has_base_file_reader_factory() {
++            return None;
++        }
+         if let Some(estimator) = self.cached_estimator.get() {
+             return Some(estimator);
+         }
+@@ -325,6 +328,16 @@
+         self.hudi_configs.as_options()
+     }
+ 
++    /// Whether this table retains a caller-selected source rather than a URI recipe.
++    pub fn has_caller_owned_source(&self) -> bool {
++        self.file_system_view.storage.caller_owned
++    }
++
++    /// Whether physical base reads must use the caller's injected reader.
++    pub fn has_base_file_reader_factory(&self) -> bool {
++        self.file_system_view.storage.has_base_file_reader_factory()
++    }
++
+     pub fn storage_options(&self) -> HashMap<String, String> {
+         self.storage_options.as_ref().clone()
+     }
+@@ -854,7 +867,20 @@
+         for (k, v) in extra_storage_overrides {
+             storage_opts.insert(k.as_ref().to_string(), v.into());
+         }
+-        FileGroupReader::new_with_overrides(self.hudi_configs.clone(), hudi_opts, storage_opts)
++        if self.file_system_view.storage.caller_owned {
++            if !storage_opts.is_empty() {
++                return Err(CoreError::InvalidValue(
++                    "storage options cannot replace a caller-owned source".to_string(),
++                ));
++            }
++            FileGroupReader::new_with_storage(
++                self.hudi_configs.clone(),
++                hudi_opts,
++                self.file_system_view.storage.clone(),
++            )
++        } else {
++            FileGroupReader::new_with_overrides(self.hudi_configs.clone(), hudi_opts, storage_opts)
++        }
+     }
+ 
+     /// The scan's memory budget, when the table set one.
+--- a/crates/core/src/timeline/mod.rs
++++ b/crates/core/src/timeline/mod.rs
+@@ -118,6 +118,13 @@
+         storage_options: Arc<HashMap<String, String>>,
+     ) -> Result<Self> {
+         let storage = Storage::new(storage_options.clone(), hudi_configs.clone())?;
++        Self::new_with_storage(hudi_configs, storage).await
++    }
++
++    pub(crate) async fn new_with_storage(
++        hudi_configs: Arc<HudiConfigs>,
++        storage: Arc<Storage>,
++    ) -> Result<Self> {
+         let mut timeline = TimelineBuilder::new(hudi_configs, storage).build().await?;
+         // Every state, not just completed: one listing then yields both the
+         // completed commits and the archival boundary. See
+--- a/crates/datafusion/Cargo.toml
++++ b/crates/datafusion/Cargo.toml
+@@ -28,7 +28,8 @@
+ repository.workspace = true
+ 
+ [features]
+-default = ["spill-rocksdb"]
++default = ["spill-rocksdb", "lance"]
++lance = ["hudi-core/lance"]
+ # Forwarded so a consumer reaching hudi-core through this crate can still drop
+ # the merge map's on-disk tier. Taking hudi-core with its defaults here would
+ # re-enable that tier through feature unification whatever the umbrella crate
+--- a/crates/datafusion/src/hudi_exec.rs
++++ b/crates/datafusion/src/hudi_exec.rs
+@@ -42,7 +42,7 @@
+ use futures::stream::{self, BoxStream, TryStreamExt};
+ use futures::{Stream, StreamExt};
+ 
+-use crate::{external_error, inexact_usize_from_u64};
++use crate::{ExecutionReaderFactory, external_error, inexact_usize_from_u64};
+ use hudi_core::file_group::file_slice::FileSlice;
+ use hudi_core::file_group::reader::FileGroupReader;
+ use hudi_core::table::ReadOptions;
+@@ -54,10 +54,16 @@
+ /// queries where base + log file merging is required. Parquet-only
+ /// COW and MOR read-optimized queries continue to use DataFusion's
+ /// native `ParquetSource` path for row-group/page-level pruning.
++#[derive(Clone, Debug)]
++enum ReaderSource {
++    Ready(Arc<FileGroupReader>),
++    Factory(Arc<dyn ExecutionReaderFactory>),
++}
++
+ #[derive(Debug)]
+ pub struct HudiScanExec {
+     file_slice_partitions: Vec<Arc<Vec<FileSlice>>>,
+-    file_group_reader: Arc<FileGroupReader>,
++    file_group_reader: ReaderSource,
+     read_options: ReadOptions,
+     input_partitions: usize,
+     file_slice_read_concurrency: usize,
+@@ -111,6 +117,52 @@
+     pub fn new(
+         file_slice_partitions: Vec<Vec<FileSlice>>,
+         file_group_reader: Arc<FileGroupReader>,
++        read_options: ReadOptions,
++        input_partitions: usize,
++        file_slice_read_concurrency: usize,
++        schema: SchemaRef,
++        projection: Option<Vec<usize>>,
++        limit: Option<usize>,
++    ) -> Self {
++        Self::new_inner(
++            file_slice_partitions,
++            ReaderSource::Ready(file_group_reader),
++            read_options,
++            input_partitions,
++            file_slice_read_concurrency,
++            schema,
++            projection,
++            limit,
++        )
++    }
++
++    #[allow(clippy::too_many_arguments)]
++    pub fn new_with_reader_factory(
++        file_slice_partitions: Vec<Vec<FileSlice>>,
++        factory: Arc<dyn ExecutionReaderFactory>,
++        read_options: ReadOptions,
++        input_partitions: usize,
++        file_slice_read_concurrency: usize,
++        schema: SchemaRef,
++        projection: Option<Vec<usize>>,
++        limit: Option<usize>,
++    ) -> Self {
++        Self::new_inner(
++            file_slice_partitions,
++            ReaderSource::Factory(factory),
++            read_options,
++            input_partitions,
++            file_slice_read_concurrency,
++            schema,
++            projection,
++            limit,
++        )
++    }
++
++    #[allow(clippy::too_many_arguments)]
++    fn new_inner(
++        file_slice_partitions: Vec<Vec<FileSlice>>,
++        file_group_reader: ReaderSource,
+         read_options: ReadOptions,
+         input_partitions: usize,
+         file_slice_read_concurrency: usize,
+@@ -334,7 +386,12 @@
+             )));
+         }
+ 
+-        let reader = self.file_group_reader.clone();
++        let reader = match &self.file_group_reader {
++            ReaderSource::Ready(reader) => reader.clone(),
++            ReaderSource::Factory(factory) => {
++                factory.create(context.clone(), &self.read_options)?
++            }
++        };
+         let options = self.read_options.clone();
+         // The plan-time budget cannot see what else is running. Registering with
+         // the pool lets this scan account for what it is about to hold and, when
+--- a/crates/datafusion/src/lib.rs
++++ b/crates/datafusion/src/lib.rs
+@@ -152,6 +152,7 @@
+     file_slice_read_concurrency: usize,
+     /// Explicit base file format from table config, if present.
+     base_file_format: Option<BaseFileFormatValue>,
++    execution_reader_factory: Option<Arc<dyn ExecutionReaderFactory>>,
+ }
+ 
+ impl std::fmt::Debug for HudiDataSource {
+@@ -171,21 +172,24 @@
+     }
+ }
+ 
++/// Creates a fresh reader for one real DataFusion partition execution.
++///
++/// The exact execution TaskContext is forwarded unchanged. This is the point
++/// where an adapter can admit original Query working ownership before creating
++/// checked physical readers. A returned error refuses execution. The factory
++/// must retain original planning/working/source ownership through every alias
++/// and arrange actual drain; this interface supplies no payment or drain itself.
++pub trait ExecutionReaderFactory: Debug + Send + Sync {
++    /// Admit and construct one reader for this exact execution Task.
++    fn create(
++        &self,
++        context: Arc<datafusion::execution::TaskContext>,
++        options: &ReadOptions,
++    ) -> Result<Arc<hudi_core::file_group::reader::FileGroupReader>>;
++}
++
+ impl HudiDataSource {
+-    pub async fn new(base_uri: &str) -> Result<Self> {
+-        Self::new_with_options(base_uri, empty_options()).await
+-    }
+-
+-    pub async fn new_with_options<I, K, V>(base_uri: &str, options: I) -> Result<Self>
+-    where
+-        I: IntoIterator<Item = (K, V)>,
+-        K: AsRef<str>,
+-        V: Into<String>,
+-    {
+-        let all_options: Vec<(String, String)> = options
+-            .into_iter()
+-            .map(|(k, v)| (k.as_ref().to_string(), v.into()))
+-            .collect();
++    fn provider_read_options(all_options: &[(String, String)]) -> Result<(usize, bool, usize)> {
+         let input_partitions: usize = match all_options
+             .iter()
+             .find(|(k, _)| k == InputPartitions.as_ref())
+@@ -231,10 +235,57 @@
+             }
+             None => default_file_slice_read_concurrency(),
+         };
++        Ok((
++            input_partitions,
++            read_optimized_mode,
++            file_slice_read_concurrency,
++        ))
++    }
++
++    pub async fn new(base_uri: &str) -> Result<Self> {
++        Self::new_with_options(base_uri, empty_options()).await
++    }
++
++    pub async fn new_with_options<I, K, V>(base_uri: &str, options: I) -> Result<Self>
++    where
++        I: IntoIterator<Item = (K, V)>,
++        K: AsRef<str>,
++        V: Into<String>,
++    {
++        let all_options: Vec<(String, String)> = options
++            .into_iter()
++            .map(|(k, v)| (k.as_ref().to_string(), v.into()))
++            .collect();
++        // Refuse malformed provider settings before any source I/O, as on the
++        // URI constructor's original path.
++        Self::provider_read_options(&all_options)?;
++        let table = HudiTable::new_with_options(
++            base_uri,
++            all_options
++                .iter()
++                .map(|(key, value)| (key.as_str(), value.as_str())),
++        )
++        .await
++        .map_err(|e| external_error("Failed to create Hudi table", e))?;
++        Self::from_table(table, all_options).await
++    }
++
++    /// Preserve an already selected table/source rather than reopening its URI.
++    /// Metadata/schema/stat construction still uses this table and must be
++    /// admitted by the caller before entering this constructor.
++    pub async fn from_table<I, K, V>(table: HudiTable, options: I) -> Result<Self>
++    where
++        I: IntoIterator<Item = (K, V)>,
++        K: AsRef<str>,
++        V: Into<String>,
++    {
++        let all_options: Vec<(String, String)> = options
++            .into_iter()
++            .map(|(k, v)| (k.as_ref().to_string(), v.into()))
++            .collect();
++        let (input_partitions, read_optimized_mode, file_slice_read_concurrency) =
++            Self::provider_read_options(&all_options)?;
+         let options = all_options.iter().cloned().collect();
+-        let table = HudiTable::new_with_options(base_uri, all_options)
+-            .await
+-            .map_err(|e| external_error("Failed to create Hudi table", e))?;
+ 
+         let base_file_format =
+             BaseFileFormatValue::from_configs(&table.hudi_configs).map_err(|e| {
+@@ -301,10 +352,22 @@
+             read_optimized_mode,
+             file_slice_read_concurrency,
+             base_file_format,
++            execution_reader_factory: None,
+         })
+     }
+ 
+-    /// Returns the table location needed to reconstruct this provider.
++    /// Use a fresh caller-controlled reader for each actual execution. Both
++    /// COW and MOR then take HudiScanExec; native ParquetSource cannot bypass it.
++    pub fn with_execution_reader_factory(
++        mut self,
++        factory: Arc<dyn ExecutionReaderFactory>,
++    ) -> Self {
++        self.execution_reader_factory = Some(factory);
++        self
++    }
++
++    /// Returns the table's source namespace. This display URL cannot reconstruct
++    /// caller-owned storage or its authority.
+     pub fn base_uri(&self) -> String {
+         self.table.base_url().to_string()
+     }
+@@ -336,6 +399,12 @@
+         read_optimized: bool,
+     ) -> Result<ReadOptions> {
+         let mut read_options = ReadOptions::new()
++            .with_hudi_options(self.options.iter().filter(|(key, _)| {
++                matches!(
++                    hudi_core::config::read::HudiReadConfig::scope_of_key(key),
++                    Some(hudi_core::config::read::ReadConfigScope::TableOrRead)
++                )
++            }))
+             .with_filters(pushdown_filters)
+             .map_err(|e| external_error("Invalid pushdown filter", e))?;
+         if read_optimized {
+@@ -416,6 +485,12 @@
+         read_options: &ReadOptions,
+         file_slices: &[FileSlice],
+     ) -> Result<bool> {
++        if self.execution_reader_factory.is_some()
++            || self.table.has_caller_owned_source()
++            || self.table.has_base_file_reader_factory()
++        {
++            return Ok(false);
++        }
+         let parquet_base_files = match &self.base_file_format {
+             Some(format) => matches!(format, BaseFileFormatValue::Parquet),
+             None => Self::file_slices_are_parquet(file_slices)?,
+@@ -651,6 +726,12 @@
+         &self,
+         read_options: &ReadOptions,
+     ) -> Result<Option<bool>> {
++        if self.execution_reader_factory.is_some()
++            || self.table.has_caller_owned_source()
++            || self.table.has_base_file_reader_factory()
++        {
++            return Ok(Some(false));
++        }
+         if self.table.is_mor()
+             && !read_options
+                 .is_read_optimized()
+@@ -779,13 +860,6 @@
+         // setup sees the same query context. Dropped partition filters are only
+         // stripped from the per-slice options passed into HudiScanExec below,
+         // before FileGroupReader validates base-file batch schemas.
+-        let file_group_reader = Arc::new(
+-            self.table
+-                .create_file_group_reader_with_options(Some(&read_options), empty_options())
+-                .await
+-                .map_err(|e| external_error("Failed to create FileGroupReader", e))?,
+-        );
+-
+         let mut hudi_read_options =
+             Self::read_options_for_hudi_exec(&self.table.hudi_configs, &read_options);
+         if let Some(proj) = projection {
+@@ -796,6 +870,24 @@
+             hudi_read_options = hudi_read_options.with_projection(col_names);
+         }
+ 
++        if let Some(factory) = &self.execution_reader_factory {
++            return Ok(Arc::new(HudiScanExec::new_with_reader_factory(
++                file_slices,
++                factory.clone(),
++                hudi_read_options,
++                input_partitions,
++                file_slice_read_concurrency,
++                self.schema.clone(),
++                projection.cloned(),
++                limit,
++            )));
++        }
++        let file_group_reader = Arc::new(
++            self.table
++                .create_file_group_reader_with_options(Some(&read_options), empty_options())
++                .await
++                .map_err(|e| external_error("Failed to create FileGroupReader", e))?,
++        );
+         Ok(Arc::new(HudiScanExec::new(
+             file_slices,
+             file_group_reader,
+@@ -881,7 +973,14 @@
+         // URIs. Per-scan invocation is intentional: `TableProvider` has no
+         // registration hook called by the SessionContext, and direct callers
+         // (`HudiDataSource::new`) wouldn't have a chance to call it otherwise.
+-        self.table.register_storage(state.runtime_env().clone());
++        // Caller-owned stores stay with the source; a runtime registry would
++        // retain them and collide with unrelated tables sharing a URL authority.
++        if self.execution_reader_factory.is_none()
++            && !self.table.has_caller_owned_source()
++            && !self.table.has_base_file_reader_factory()
++        {
++            self.table.register_storage(state.runtime_env().clone());
++        }
+ 
+         let input_partitions = self.get_input_partitions_for_scan(state);
+ 
+@@ -1081,7 +1180,9 @@
+     use datafusion::logical_expr::BinaryExpr;
+     use datafusion::prelude::SessionContext;
+     use hudi_test::QuickstartTripsTable;
+-    use hudi_test::SampleTable::{V6Nonpartitioned, V6SimplekeygenNonhivestyle, V9LanceTxnsSimple};
++    #[cfg(feature = "lance")]
++    use hudi_test::SampleTable::V9LanceTxnsSimple;
++    use hudi_test::SampleTable::{V6Nonpartitioned, V6SimplekeygenNonhivestyle};
+ 
+     use crate::HudiDataSource;
+ 
+@@ -1625,6 +1726,7 @@
+         assert_scan_filter(&filters, "id", ">", &["1"]);
+     }
+ 
++    #[cfg(feature = "lance")]
+     #[tokio::test]
+     async fn test_scan_lance_keeps_partition_and_non_partition_filters_for_hudi_exec() {
+         let hudi = HudiDataSource::new(V9LanceTxnsSimple.url_to_cow().as_str())
+--- a/crates/hudi/Cargo.toml
++++ b/crates/hudi/Cargo.toml
+@@ -32,7 +32,8 @@
+ hudi-datafusion = { version = "0.6.0-dev", path = "../datafusion", optional = true, default-features = false }
+ 
+ [features]
+-default = ["spill-rocksdb"]
++default = ["spill-rocksdb", "lance"]
++lance = ["hudi-core/lance", "hudi-datafusion?/lance"]
+ # On by default, so this crate and everything downstream of it keep the merge
+ # map's on-disk tier unless they say otherwise. Forwarded rather than left to
+ # hudi-core's own default because a consumer can only opt out of a feature its
+--- a/crates/test/Cargo.toml
++++ b/crates/test/Cargo.toml
+@@ -40,7 +40,7 @@
+ 
+ # datafusion (optional, for verification helpers)
+ datafusion = { workspace = true, optional = true }
+-hudi-datafusion = { path = "../datafusion", optional = true }
++hudi-datafusion = { path = "../datafusion", optional = true, default-features = false }
+ 
+ # serde (reading the gold_options manifests shipped inside fixtures)
+ serde = { workspace = true }

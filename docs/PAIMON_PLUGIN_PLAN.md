@@ -27,14 +27,18 @@ primary-key profile, subject to exact reader/admission gates.
 
 Each row is a reviewable slice; split further when a source change, dependency
 policy or native gate warrants it. Open dependent PRs against their predecessor
-when it is unmerged; record that dependency in the PR. The owner's current
-request authorizes commits, pushes and PR creation, not automatic merging.
+when it is unmerged; record that dependency in the PR. The owner's subsequent
+instruction authorizes commits, pushes and PR creation, and permits completed,
+verified PRs to be squash-merged in dependency order, including future stages.
+This changes publication procedure only; independent review and every stage's
+applicable automated and native completion gates still apply. The earlier
+no-automatic-merge statement in ADR-0214 remains its original historical body.
 
 | Stage | Deliverable | Completion gate | State |
 | --- | --- | --- | --- |
-| P0 | Scope ADR, this plan, official-source research and current-document routing | Facts/links, immutable prior ADR bodies, independent review and diff check | Reviewed; open [#740](https://github.com/prisena/prisena/pull/740) |
-| P1 | Isolated exact-cohort dependency and semantic probes; historical feature/oracle inventory; choose the checked read implementation | Independent lock; DF55.1/Arrow59.3 identities; append/PK/delete/schema/codec oracle and failure evidence; original sources/licenses; no application dependency change | Initial probes reviewed/open [#743](https://github.com/prisena/prisena/pull/743); bounded metadata route selected in ADR-0215; full row-cohort qualification remains staged |
-| P2 | Pure bounded `prisena-paimon` capture/reconciliation leaf and reproducible fixtures | Snapshot-first/exact schema; complete manifest closure and active identities; JSON/OCF/type/path/extent limits; malformed/one-over/cancellation tests | P2a protocol/fixture implementation verified; capture-wide original funding and accepting native artifact remain required |
+| P0 | Scope ADR, this plan, official-source research and current-document routing | Facts/links, immutable prior ADR bodies, independent review and diff check | Squash-merged [#740](https://github.com/prisena/prisena/pull/740) at `d2a13ec2` |
+| P1 | Isolated exact-cohort dependency and semantic probes; historical feature/oracle inventory; choose the checked read implementation | Independent lock; DF55.1/Arrow59.3 identities; append/PK/delete/schema/codec oracle and failure evidence; original sources/licenses; no application dependency change | Initial probes squash-merged [#743](https://github.com/prisena/prisena/pull/743) at `500cb9ec`; bounded metadata route selected in ADR-0215; full row-cohort qualification remains staged |
+| P2 | Pure bounded `prisena-paimon` capture/reconciliation leaf and reproducible fixtures | Snapshot-first/exact schema; complete manifest closure and active identities; JSON/OCF/type/path/extent limits; malformed/one-over/cancellation tests | P2a protocol/fixture implementation verified; open [#746](https://github.com/prisena/prisena/pull/746); capture-wide original funding and accepting native artifact remain required |
 | P3 | New generic metadata plugin, local development selection and retained Document pages | Generated registration/wire/selection/conformance gates; no-follow held members; atomic capture/publication; fresh confined/native Open/navigation | Planned |
 | P4 | Admitted fixed-Snapshot ordinary append Preview/Query through the actual shared runtime | Fresh scans, empty/multiple/partitioned data, schema identity, read-only SQL, original P/W funding and source fences; real Host/native Results/Plan/Profile/cancel/recovery | Planned; intermediate row profile |
 | P5 | Primary-key deduplicate MOR, deletes/DV and admitted schema evolution; reconcile all historical local features | Independent logical oracles across levels, sequence and row kinds; post-merge filters; delete-only/compaction/schema changes; each unsupported profile explicitly refuses rows; native Query acceptance | Planned; required for final milestone |
@@ -141,8 +145,11 @@ and Parquet regression. Visual changes cover system/light/dark and minimum
   conflicting research-stage table; it now links this canonical plan and the
   reviewer confirmed the finding resolved. No application or native check
   is claimed for this documentation-only slice.
-- P0 is published as [#740](https://github.com/prisena/prisena/pull/740) at
-  `9353dd45`. P1a is stacked against its branch and remains a partial P1
+- P0 was first published as [#740](https://github.com/prisena/prisena/pull/740)
+  at `9353dd45`, then squash-merged on 2026-10-26 as
+  `d2a13ec2630c5f60a8ecbadef68a92fd12c37393`. The initial-probe slice
+  [#743](https://github.com/prisena/prisena/pull/743) was then squash-merged as
+  `500cb9ec6a638911050179fe623303b946dbcdd3`; it remains a partial P1
   delivery: [source candidate report](../spikes/paimon-reintroduction/SOURCE_PROBE_REPORT.md),
   complete archived fixture identities/literal oracles, and
   [current OCF compatibility](../spikes/paimon-reintroduction/ocf-probe/README.md).
@@ -158,13 +165,15 @@ and Parquet regression. Visual changes cover system/light/dark and minimum
   Independent cross-review covers the source probe, historical fixtures,
   checked OCF tests and current Java writer. Findings on scratch-path writes,
   lock-change exit status and malformed oracle evidence are fixed and
-  rechecked. Root manifests/locks and all production sources remain unchanged.
+  rechecked. This P1 probe slice changes neither root manifests/locks nor
+  production sources.
 - The concurrent DuckDB plan had independently allocated ADR-0210. Paimon scope
   is now ADR-0214, with its accepted body preserved byte-for-byte below the
   corrected heading and a navigation notice at the old path. The numbering
   follow-up `f5fda9ce` updates [#740](https://github.com/prisena/prisena/pull/740);
   [#743](https://github.com/prisena/prisena/pull/743) includes it at `5d63c284`.
-  No PR was merged. ADR-0215 records this task's bounded-reader choice.
+  At that numbering checkpoint no PR had been merged; the later P0/P1 merges
+  are recorded above. ADR-0215 records this task's bounded-reader choice.
 - P2a adds the shell-free metadata leaf and the
   [static-codec source guide](research/paimon-zstd-metadata-admission-20261026.md).
   The root lock adds only this local package; all existing package records,
@@ -195,7 +204,8 @@ and Parquet regression. Visual changes cover system/light/dark and minimum
   wrapper and independent oracle. No application/native/data-row gate is
   claimed by this component slice.
 - P2a is published in [#746](https://github.com/prisena/prisena/pull/746),
-  stacked on #743. The tested protocol/fixture source is `d80f3d24`; this
+  initially stacked on #743 and now retargeted to main after that predecessor
+  merged. The tested protocol/fixture source is `d80f3d24`; this
   publication-ledger follow-up changes documentation only. The next work is
   original capture-wide admission and the normal native metadata plugin,
   followed by the unchanged Preview/Query and PK/delete/DV completion gates.

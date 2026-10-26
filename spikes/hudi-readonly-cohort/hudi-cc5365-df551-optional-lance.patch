@@ -1,0 +1,283 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -38,31 +38,31 @@
+ 
+ [workspace.dependencies]
+ # arrow
+-arrow = { version = "59.2.0" }
+-arrow-arith = { version = "59.2.0" }
+-arrow-array = { version = "59.2.0" }
+-arrow-buffer = { version = "59.2.0" }
+-arrow-cast = { version = "59.2.0" }
+-arrow-ipc = { version = "59.2.0" }
+-arrow-json = { version = "59.2.0" }
+-arrow-ord = { version = "59.2.0" }
+-arrow-row = { version = "59.2.0" }
+-arrow-schema = { version = "59.2.0", features = ["serde"] }
+-arrow-select = { version = "59.2.0" }
++arrow = { version = "=59.3.0" }
++arrow-arith = { version = "=59.3.0" }
++arrow-array = { version = "=59.3.0" }
++arrow-buffer = { version = "=59.3.0" }
++arrow-cast = { version = "=59.3.0" }
++arrow-ipc = { version = "=59.3.0" }
++arrow-json = { version = "=59.3.0" }
++arrow-ord = { version = "=59.3.0" }
++arrow-row = { version = "=59.3.0" }
++arrow-schema = { version = "=59.3.0", features = ["serde"] }
++arrow-select = { version = "=59.3.0" }
+ object_store = { version = "0.13.2", features = ["aws", "azure", "gcp"] }
+-parquet = { version = "59.2.0", features = ["async", "object_store"] }
++parquet = { version = "=59.3.0", features = ["async", "object_store"] }
+ 
+ # avro
+-arrow-avro = { version = "59.2.0" }
++arrow-avro = { version = "=59.3.0" }
+ apache-avro = { version = "0.21", features = ["derive"] }
+ apache-avro-derive = { version = "0.21" }
+ 
+ # datafusion
+-datafusion = { version = "55.2" }
+-datafusion-expr = { version = "55.2" }
+-datafusion-common = { version = "55.2" }
+-datafusion-physical-expr = { version = "55.2" }
+-datafusion-ffi = { version = "55.2" }
++datafusion = { version = "=55.1.0" }
++datafusion-expr = { version = "=55.1.0" }
++datafusion-common = { version = "=55.1.0" }
++datafusion-physical-expr = { version = "=55.1.0" }
++datafusion-ffi = { version = "=55.1.0" }
+ 
+ # serde
+ percent-encoding = { version = "2" }
+--- a/crates/core/Cargo.toml
++++ b/crates/core/Cargo.toml
+@@ -87,22 +87,19 @@
+ # compression
+ flate2 = { workspace = true }
+ 
+-# lance
+-# lance-encoding and lance-file generate Rust code from .proto files via
+-# prost-build at compile time, which shells out to `protoc`. Any build of
+-# hudi-core (CI, Docker, local dev, downstream consumers) must therefore
+-# have `protoc` available on PATH — there is no opt-out.
+-lance-core = { version = "11.0.0" }
+-lance-encoding = { version = "11.0.0" }
+-lance-file = { version = "11.0.0" }
+-lance-io = { version = "11.0.0" }
++# Lance requires protoc and a second Arrow major. Keep upstream default
++# behavior, but let Parquet-only consumers omit this backend explicitly.
++lance-core = { version = "11.0.0", optional = true }
++lance-encoding = { version = "11.0.0", optional = true }
++lance-file = { version = "11.0.0", optional = true }
++lance-io = { version = "11.0.0", optional = true }
+ # Lance 11 is built on arrow 58 while the workspace is on 59. These are the
+ # arrow crates Lance's API speaks, renamed so the Lance reader can export its
+ # batches through the Arrow C data interface and import them as the
+ # workspace's arrow; see `file_group::base_file::lance_arrow`. Drop them once a
+ # Lance release shares the workspace's arrow major.
+-arrow-array-lance = { package = "arrow-array", version = "58", features = ["ffi"] }
+-arrow-schema-lance = { package = "arrow-schema", version = "58", features = ["ffi"] }
++arrow-array-lance = { package = "arrow-array", version = "58", features = ["ffi"], optional = true }
++arrow-schema-lance = { package = "arrow-schema", version = "58", features = ["ffi"], optional = true }
+ 
+ # datafusion
+ datafusion = { workspace = true, optional = true }
+@@ -126,7 +123,11 @@
+ result_large_err = "allow"
+ 
+ [features]
+-default = ["spill-rocksdb"]
++default = ["spill-rocksdb", "lance"]
++lance = [
++    "dep:lance-core", "dep:lance-encoding", "dep:lance-file", "dep:lance-io",
++    "dep:arrow-array-lance", "dep:arrow-schema-lance",
++]
+ 
+ # The merge-on-read merge map's on-disk tier, which it spills to when a file
+ # group's log records exceed `hoodie.memory.merge.max.size`.
+--- a/crates/core/src/file_group/base_file/mod.rs
++++ b/crates/core/src/file_group/base_file/mod.rs
+@@ -17,7 +17,9 @@
+  * under the License.
+  */
+ pub mod hfile;
++#[cfg(feature = "lance")]
+ pub mod lance;
++#[cfg(feature = "lance")]
+ mod lance_arrow;
+ pub mod parquet;
+ pub mod reader;
+--- a/crates/core/src/file_group/base_file/reader.rs
++++ b/crates/core/src/file_group/base_file/reader.rs
+@@ -322,9 +322,16 @@
+         BaseFileFormatValue::HFile => Ok(Arc::new(super::hfile::HFileBaseFileReader::new(
+             storage.clone(),
+         ))),
++        #[cfg(feature = "lance")]
+         BaseFileFormatValue::Lance => Ok(Arc::new(super::lance::LanceBaseFileReader::new(
+             storage.clone(),
+         ))),
++        #[cfg(not(feature = "lance"))]
++        BaseFileFormatValue::Lance => Err(
++            crate::storage::error::StorageError::UnsupportedBaseFileFormat(
++                "Lance base files require the lance feature".to_string(),
++            ),
++        ),
+     }
+ }
+ 
+@@ -355,10 +362,24 @@
+             .expect("the factory serves HFile like any other format");
+     }
+ 
++    #[cfg(feature = "lance")]
+     #[test]
+     fn test_create_base_file_reader_lance() {
+         let storage = test_storage();
+         let result = create_base_file_reader(&storage, &BaseFileFormatValue::Lance);
+         assert!(result.is_ok());
+     }
+-}
++
++    #[cfg(not(feature = "lance"))]
++    #[test]
++    fn test_create_base_file_reader_lance_without_feature_refuses() {
++        let storage = test_storage();
++        let error = create_base_file_reader(&storage, &BaseFileFormatValue::Lance)
++            .err()
++            .expect("Lance must refuse without its feature");
++        assert!(
++            matches!(error, crate::storage::error::StorageError::UnsupportedBaseFileFormat(message)
++            if message.contains("lance feature"))
++        );
++    }
++}
+--- a/crates/core/src/file_group/reader.rs
++++ b/crates/core/src/file_group/reader.rs
+@@ -2646,6 +2646,7 @@
+     /// end-to-end Lance test, which only compares the two versions' rows, would
+     /// still pass. Asserting `None` here with the fixture's configuration loaded
+     /// is what pins that this fixture reaches version 2 at all.
++    #[cfg(feature = "lance")]
+     #[tokio::test]
+     async fn test_version_two_admits_the_lance_fixtures_own_base_file() -> Result<()> {
+         use std::fs::canonicalize;
+--- a/crates/core/src/schema/resolver.rs
++++ b/crates/core/src/schema/resolver.rs
+@@ -20,6 +20,7 @@
+ use crate::config::table::BaseFileFormatValue;
+ use crate::config::table::HudiTableConfig;
+ use crate::error::{CoreError, Result};
++#[cfg(feature = "lance")]
+ use crate::file_group::base_file::lance::LanceBaseFileReader;
+ use crate::file_group::base_file::parquet::ParquetBaseFileReader;
+ use crate::metadata::commit::HoodieCommitMetadata;
+@@ -182,10 +183,15 @@
+                 .get_schema(path)
+                 .await?,
+         )),
++        #[cfg(feature = "lance")]
+         Some(BaseFileFormatValue::Lance) => Ok(Some(
+             LanceBaseFileReader::new(storage.clone())
+                 .get_schema(path)
+                 .await?,
++        )),
++        #[cfg(not(feature = "lance"))]
++        Some(BaseFileFormatValue::Lance) => Err(CoreError::Unsupported(
++            "Lance base files require the lance feature".to_string(),
+         )),
+         _ => Ok(None),
+     }
+@@ -304,6 +310,7 @@
+         assert_eq!(schema, Some("test_schema".to_string()));
+     }
+ 
++    #[cfg(feature = "lance")]
+     #[tokio::test]
+     async fn test_resolve_schema_from_base_file_lance_path() {
+         use hudi_test::SampleTable;
+--- a/crates/core/src/storage/error.rs
++++ b/crates/core/src/storage/error.rs
+@@ -49,6 +49,7 @@
+     #[error(transparent)]
+     ParquetError(#[from] parquet::errors::ParquetError),
+ 
++    #[cfg(feature = "lance")]
+     #[error(transparent)]
+     LanceError(#[from] lance_core::Error),
+ 
+--- a/crates/core/src/storage/mod.rs
++++ b/crates/core/src/storage/mod.rs
+@@ -81,6 +81,7 @@
+ pub struct Storage {
+     pub(crate) base_url: Arc<Url>,
+     pub(crate) object_store: Arc<dyn ObjectStore>,
++    #[cfg(any(feature = "lance", test))]
+     pub(crate) options: Arc<HashMap<String, String>>,
+     pub(crate) hudi_configs: Arc<HudiConfigs>,
+     /// Read-volume counters for the base-file reads made through this
+@@ -241,6 +242,7 @@
+             Ok((object_store, _)) => Ok(Arc::new(Storage {
+                 base_url: Arc::new(base_url),
+                 object_store: Arc::new(object_store),
++                #[cfg(any(feature = "lance", test))]
+                 options,
+                 hudi_configs,
+                 read_volume: Arc::new(ReadVolume::default()),
+--- a/crates/datafusion/Cargo.toml
++++ b/crates/datafusion/Cargo.toml
+@@ -28,7 +28,8 @@
+ repository.workspace = true
+ 
+ [features]
+-default = ["spill-rocksdb"]
++default = ["spill-rocksdb", "lance"]
++lance = ["hudi-core/lance"]
+ # Forwarded so a consumer reaching hudi-core through this crate can still drop
+ # the merge map's on-disk tier. Taking hudi-core with its defaults here would
+ # re-enable that tier through feature unification whatever the umbrella crate
+--- a/crates/datafusion/src/lib.rs
++++ b/crates/datafusion/src/lib.rs
+@@ -1081,7 +1081,9 @@
+     use datafusion::logical_expr::BinaryExpr;
+     use datafusion::prelude::SessionContext;
+     use hudi_test::QuickstartTripsTable;
+-    use hudi_test::SampleTable::{V6Nonpartitioned, V6SimplekeygenNonhivestyle, V9LanceTxnsSimple};
++    #[cfg(feature = "lance")]
++    use hudi_test::SampleTable::V9LanceTxnsSimple;
++    use hudi_test::SampleTable::{V6Nonpartitioned, V6SimplekeygenNonhivestyle};
+ 
+     use crate::HudiDataSource;
+ 
+@@ -1625,6 +1627,7 @@
+         assert_scan_filter(&filters, "id", ">", &["1"]);
+     }
+ 
++    #[cfg(feature = "lance")]
+     #[tokio::test]
+     async fn test_scan_lance_keeps_partition_and_non_partition_filters_for_hudi_exec() {
+         let hudi = HudiDataSource::new(V9LanceTxnsSimple.url_to_cow().as_str())
+--- a/crates/hudi/Cargo.toml
++++ b/crates/hudi/Cargo.toml
+@@ -32,7 +32,8 @@
+ hudi-datafusion = { version = "0.6.0-dev", path = "../datafusion", optional = true, default-features = false }
+ 
+ [features]
+-default = ["spill-rocksdb"]
++default = ["spill-rocksdb", "lance"]
++lance = ["hudi-core/lance", "hudi-datafusion?/lance"]
+ # On by default, so this crate and everything downstream of it keep the merge
+ # map's on-disk tier unless they say otherwise. Forwarded rather than left to
+ # hudi-core's own default because a consumer can only opt out of a feature its
+--- a/crates/test/Cargo.toml
++++ b/crates/test/Cargo.toml
+@@ -40,7 +40,7 @@
+ 
+ # datafusion (optional, for verification helpers)
+ datafusion = { workspace = true, optional = true }
+-hudi-datafusion = { path = "../datafusion", optional = true }
++hudi-datafusion = { path = "../datafusion", optional = true, default-features = false }
+ 
+ # serde (reading the gold_options manifests shipped inside fixtures)
+ serde = { workspace = true }

@@ -4927,6 +4927,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "prisena-hudi"
+version = "0.1.0"
+
+[[package]]
 name = "prisena-iceberg"
 version = "0.1.0"
 dependencies = [

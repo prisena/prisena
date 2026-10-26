@@ -1,0 +1,972 @@
+{
+  "status": "isolated compile and trusted official-fixture query proof only",
+  "observed_date": "2026-10-26",
+  "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+  "archive_sha256": "59f28c314c9557bdcd992cc1444d9f116d8464f07c33aa66fc086d8dfeaca084",
+  "patch_sha256": "36e14fd9ebb3d66be300fcb9492eab9b650a9bf1ef6a1150b2a52cf834c3fe9f",
+  "final_harness_sha256": "2aef9b7b7424a242e13cf842576a377d35ec90026332d4bca1f4fde572032e4f",
+  "standalone_lock_sha256": "14c2413f7a391993bc831b8f545a26721ffdbb0b32ad48e546142f2d9a240828",
+  "graph": {
+    "status": "metadata-only",
+    "families": {
+      "arrow": "59.3.0",
+      "arrow-arith": "59.3.0",
+      "arrow-array": "59.3.0",
+      "arrow-avro": "59.3.0",
+      "arrow-buffer": "59.3.0",
+      "arrow-cast": "59.3.0",
+      "arrow-csv": "59.3.0",
+      "arrow-data": "59.3.0",
+      "arrow-ipc": "59.3.0",
+      "arrow-json": "59.3.0",
+      "arrow-ord": "59.3.0",
+      "arrow-row": "59.3.0",
+      "arrow-schema": "59.3.0",
+      "arrow-select": "59.3.0",
+      "arrow-string": "59.3.0",
+      "datafusion": "55.1.0",
+      "datafusion-catalog": "55.1.0",
+      "datafusion-catalog-listing": "55.1.0",
+      "datafusion-common": "55.1.0",
+      "datafusion-common-runtime": "55.1.0",
+      "datafusion-datasource": "55.1.0",
+      "datafusion-datasource-arrow": "55.1.0",
+      "datafusion-datasource-csv": "55.1.0",
+      "datafusion-datasource-json": "55.1.0",
+      "datafusion-datasource-parquet": "55.1.0",
+      "datafusion-doc": "55.1.0",
+      "datafusion-execution": "55.1.0",
+      "datafusion-expr": "55.1.0",
+      "datafusion-expr-common": "55.1.0",
+      "datafusion-functions": "55.1.0",
+      "datafusion-functions-aggregate": "55.1.0",
+      "datafusion-functions-aggregate-common": "55.1.0",
+      "datafusion-functions-nested": "55.1.0",
+      "datafusion-functions-table": "55.1.0",
+      "datafusion-functions-window": "55.1.0",
+      "datafusion-functions-window-common": "55.1.0",
+      "datafusion-macros": "55.1.0",
+      "datafusion-optimizer": "55.1.0",
+      "datafusion-physical-expr": "55.1.0",
+      "datafusion-physical-expr-adapter": "55.1.0",
+      "datafusion-physical-expr-common": "55.1.0",
+      "datafusion-physical-optimizer": "55.1.0",
+      "datafusion-physical-plan": "55.1.0",
+      "datafusion-pruning": "55.1.0",
+      "datafusion-session": "55.1.0",
+      "datafusion-sql": "55.1.0",
+      "hudi-core": "0.6.0-dev",
+      "hudi-datafusion": "0.6.0-dev",
+      "hudi-test": "0.6.0-dev",
+      "object_store": "0.13.2",
+      "parquet": "59.3.0"
+    },
+    "active_packages": 384,
+    "lock_sha256": "14c2413f7a391993bc831b8f545a26721ffdbb0b32ad48e546142f2d9a240828",
+    "platform_filter": null,
+    "features": {
+      "arrow-avro": [
+        "bzip2",
+        "crc",
+        "default",
+        "deflate",
+        "flate2",
+        "snap",
+        "snappy",
+        "xz",
+        "zstd"
+      ],
+      "datafusion": [
+        "bzip2",
+        "compression",
+        "crypto_expressions",
+        "datafusion-datasource-parquet",
+        "datafusion-functions-nested",
+        "datafusion-sql",
+        "datetime_expressions",
+        "default",
+        "encoding_expressions",
+        "flate2",
+        "liblzma",
+        "nested_expressions",
+        "parquet",
+        "recursive_protection",
+        "regex_expressions",
+        "sql",
+        "sqlparser",
+        "string_expressions",
+        "unicode_expressions",
+        "zstd"
+      ],
+      "hudi-core": [
+        "datafusion",
+        "datafusion-common",
+        "datafusion-expr",
+        "datafusion-physical-expr"
+      ],
+      "hudi-datafusion": [],
+      "hudi-test": [],
+      "object_store": [
+        "aws",
+        "azure",
+        "base64",
+        "cloud",
+        "default",
+        "form_urlencoded",
+        "fs",
+        "gcp",
+        "http-body-util",
+        "httparse",
+        "hyper",
+        "md-5",
+        "quick-xml",
+        "rand",
+        "reqwest",
+        "ring",
+        "rustls-pki-types",
+        "serde",
+        "serde_json",
+        "serde_urlencoded",
+        "tokio",
+        "walkdir"
+      ],
+      "parquet": [
+        "arrow",
+        "arrow-array",
+        "arrow-buffer",
+        "arrow-data",
+        "arrow-ipc",
+        "arrow-schema",
+        "arrow-select",
+        "async",
+        "base64",
+        "brotli",
+        "default",
+        "flate2",
+        "flate2-zlib-rs",
+        "futures",
+        "lz4",
+        "lz4_flex",
+        "object_store",
+        "simdutf8",
+        "snap",
+        "tokio",
+        "zstd"
+      ]
+    },
+    "excluded": [
+      "Lance",
+      "Arrow 58",
+      "RocksDB",
+      "prost-build"
+    ]
+  },
+  "historical_graph_guard_failure": {
+    "status": "refused version drift after successful Cargo metadata child",
+    "raw_log_sha256": "2284c4fc086b12c0553307ca420fd7bda6a2300e68536d61d055e5c178df2095",
+    "unaccepted_versions": {
+      "datafusion-common-runtime": "55.2.0",
+      "datafusion-doc": "55.2.0",
+      "datafusion-macros": "55.2.0"
+    }
+  },
+  "unqualified": [
+    "application dependency adoption",
+    "caller-owned storage",
+    "complete metadata admission",
+    "original C/P/W",
+    "checked native physical reads",
+    "full MOR families",
+    "all features",
+    "native GUI",
+    "remote",
+    "default promotion",
+    "distribution"
+  ],
+  "command_records": [
+    {
+      "path": "/private/tmp/prisena-hudi-cohort-run-01/results/lock.json",
+      "sha256": "59cb734c3a55059816067c4665a3987dea55a11c753419eee7e1941089f813d3",
+      "record": {
+        "command": [
+          "cargo",
+          "+1.98.1",
+          "generate-lockfile",
+          "--manifest-path",
+          "/private/tmp/prisena-hudi-cohort-run-01/harness/Cargo.toml",
+          "--offline"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-cohort-run-01",
+        "exit_code": 0,
+        "elapsed_seconds": 0.4561319351196289,
+        "log_sha256": "b91c9777e226cc65309cddbe165e175745d6db6981c7ff7856eac45614784ffd",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "patch_sha256": "9bf44e3901441800ffda8afb8c8b017d66ca536fa4de1aedbdf454713dca2c6d"
+      }
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-cohort-run-01/results/metadata-cargo-tls-failure.json",
+      "sha256": "90ddb70a26743964bd948a2eeee02f6bc601d85f01d4da46fdd113117bd52be5",
+      "record": {
+        "command": [
+          "cargo",
+          "+1.98.1",
+          "metadata",
+          "--locked",
+          "--format-version",
+          "1",
+          "--manifest-path",
+          "/private/tmp/prisena-hudi-cohort-run-01/harness/Cargo.toml"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-cohort-run-01",
+        "exit_code": 101,
+        "elapsed_seconds": 51.09258198738098,
+        "log_sha256": "6fb6894da878362b85d44f189517bfb8e94e1e0ec92df7b03750af45c907d64e",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "patch_sha256": "9bf44e3901441800ffda8afb8c8b017d66ca536fa4de1aedbdf454713dca2c6d",
+        "script_sha256": "5f6424c30ffd20ba46deb1a94670a621aa8e9997e79bb984b28d0b2ce2658751",
+        "harness_test_sha256": "0b80ac825defe5d235c228f54dee883eb60600c854cd33dacc572a468773e332"
+      }
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-cohort-run-01/results/metadata-initial-offline.json",
+      "sha256": "7c1d4c6d2a6f37aa8c694f7e4d9a53b31c4925e4d2fdc11aef47f81fc0d51f72",
+      "record": {
+        "command": [
+          "cargo",
+          "+1.98.1",
+          "metadata",
+          "--locked",
+          "--format-version",
+          "1",
+          "--manifest-path",
+          "/private/tmp/prisena-hudi-cohort-run-01/harness/Cargo.toml",
+          "--offline"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-cohort-run-01",
+        "exit_code": 101,
+        "elapsed_seconds": 0.2110610008239746,
+        "log_sha256": "b4ab5c88f60c7276b4e7457fc633633f72cd87c3c5548ed38b6ead661f246038",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "patch_sha256": "9bf44e3901441800ffda8afb8c8b017d66ca536fa4de1aedbdf454713dca2c6d"
+      }
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-cohort-run-01/results/metadata-transitive-drift.json",
+      "sha256": "89492e23ef70327363ffceeaec9a540ee9a3df4a7798017f152e0d5ba28a6f8b",
+      "record": {
+        "command": [
+          "cargo",
+          "+1.98.1",
+          "metadata",
+          "--locked",
+          "--format-version",
+          "1",
+          "--manifest-path",
+          "/private/tmp/prisena-hudi-cohort-run-01/harness/Cargo.toml",
+          "--offline"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-cohort-run-01",
+        "exit_code": 0,
+        "elapsed_seconds": 0.23897814750671387,
+        "log_sha256": "2284c4fc086b12c0553307ca420fd7bda6a2300e68536d61d055e5c178df2095",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "patch_sha256": "9bf44e3901441800ffda8afb8c8b017d66ca536fa4de1aedbdf454713dca2c6d",
+        "script_sha256": "5f6424c30ffd20ba46deb1a94670a621aa8e9997e79bb984b28d0b2ce2658751",
+        "harness_test_sha256": "0b80ac825defe5d235c228f54dee883eb60600c854cd33dacc572a468773e332"
+      }
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-cohort-run-01/results/metadata.json",
+      "sha256": "02c176aed124418604bab4edca86d03620f2c9e9ff089168158cef67783ea5c4",
+      "record": {
+        "command": [
+          "cargo",
+          "+1.98.1",
+          "metadata",
+          "--locked",
+          "--format-version",
+          "1",
+          "--manifest-path",
+          "/private/tmp/prisena-hudi-cohort-run-01/harness/Cargo.toml",
+          "--offline"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-cohort-run-01",
+        "exit_code": 0,
+        "elapsed_seconds": 0.23775696754455566,
+        "log_sha256": "fbd2953bed13ae9bb1810c38ecf40ab55ed9d706e63e21512ae9cb2ea74a803d",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "patch_sha256": "9bf44e3901441800ffda8afb8c8b017d66ca536fa4de1aedbdf454713dca2c6d",
+        "script_sha256": "5f6424c30ffd20ba46deb1a94670a621aa8e9997e79bb984b28d0b2ce2658751",
+        "harness_test_sha256": "0b80ac825defe5d235c228f54dee883eb60600c854cd33dacc572a468773e332"
+      }
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-cohort-run-01/results/patch-apply.json",
+      "sha256": "fc9bed1040ee4213e26ea9561ebe2d29b3067108130509c4ce01be39d47f51e7",
+      "record": {
+        "command": [
+          "git",
+          "apply",
+          "/private/tmp/prisena-hudi-probe-stage/hudi-cc5365-df551-optional-lance.patch"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-cohort-run-01/upstream",
+        "exit_code": 0,
+        "elapsed_seconds": 0.009984016418457031,
+        "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "patch_sha256": "9bf44e3901441800ffda8afb8c8b017d66ca536fa4de1aedbdf454713dca2c6d"
+      }
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-cohort-run-01/results/patch-check.json",
+      "sha256": "6800d7a92a519106b0d958116ca3404c187615e00c2a64c938c48bf6dafd1925",
+      "record": {
+        "command": [
+          "git",
+          "apply",
+          "--check",
+          "/private/tmp/prisena-hudi-probe-stage/hudi-cc5365-df551-optional-lance.patch"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-cohort-run-01/upstream",
+        "exit_code": 0,
+        "elapsed_seconds": 0.00927734375,
+        "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "patch_sha256": "9bf44e3901441800ffda8afb8c8b017d66ca536fa4de1aedbdf454713dca2c6d"
+      }
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-cohort-run-02/results/check.json",
+      "sha256": "752516a6f9d860fcb540e1c0c36cb37c422cbb55d8bc8423c3907b945e9a4d5c",
+      "record": {
+        "command": [
+          "cargo",
+          "+1.98.1",
+          "check",
+          "--locked",
+          "--manifest-path",
+          "/private/tmp/prisena-hudi-cohort-run-02/harness/Cargo.toml",
+          "--tests",
+          "--offline"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-cohort-run-02",
+        "exit_code": 0,
+        "elapsed_seconds": 112.91310572624207,
+        "log_sha256": "db69bf660ce378f9385c5d8775382c4b81dddd804f82bcd26310cd05d694d5f6",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "patch_sha256": "9bf44e3901441800ffda8afb8c8b017d66ca536fa4de1aedbdf454713dca2c6d",
+        "script_sha256": "b5a6483e0efb937e3eef169a526c5978826e90d6efd968b3ac94e09aa9ffcc6e",
+        "harness_test_sha256": "0b80ac825defe5d235c228f54dee883eb60600c854cd33dacc572a468773e332"
+      }
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-cohort-run-02/results/fmt-02.json",
+      "sha256": "aa70ba31fd5456e213573b39e98e6cf3123ba3be19fb85a5a9a27b4eec152f7f",
+      "record": {
+        "command": [
+          "cargo",
+          "+1.98.1",
+          "fmt",
+          "--manifest-path",
+          "/private/tmp/prisena-hudi-cohort-run-02/harness/Cargo.toml",
+          "--",
+          "--check"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-cohort-run-02",
+        "exit_code": 0,
+        "elapsed_seconds": 0.09708499908447266,
+        "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "patch_sha256": "9bf44e3901441800ffda8afb8c8b017d66ca536fa4de1aedbdf454713dca2c6d",
+        "script_sha256": "21e21959a6deb5fb2afa50293412eeecb2df454a477569a3cd6ef62fcf4e8567",
+        "harness_test_sha256": "0b80ac825defe5d235c228f54dee883eb60600c854cd33dacc572a468773e332"
+      }
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-cohort-run-02/results/fmt-03.json",
+      "sha256": "2792e90ee8d18cc3e9f1ae868c682c588cd0d5dbfe60201e22ee025b77530bf7",
+      "record": {
+        "command": [
+          "cargo",
+          "+1.98.1",
+          "fmt",
+          "--manifest-path",
+          "/private/tmp/prisena-hudi-cohort-run-02/harness/Cargo.toml",
+          "--",
+          "--check"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-cohort-run-02",
+        "exit_code": 0,
+        "elapsed_seconds": 0.08716106414794922,
+        "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "patch_sha256": "9bf44e3901441800ffda8afb8c8b017d66ca536fa4de1aedbdf454713dca2c6d",
+        "script_sha256": "21e21959a6deb5fb2afa50293412eeecb2df454a477569a3cd6ef62fcf4e8567",
+        "harness_test_sha256": "ccae32c65eea319ad0d1b01627878a70f65457420a2ee18bd21fae281fdefa0d"
+      }
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-cohort-run-02/results/fmt.json",
+      "sha256": "511539bf306d55fd6364b317db912648c9d353ece1ccf628f70ff30cc8012abf",
+      "record": {
+        "command": [
+          "cargo",
+          "+1.98.1",
+          "fmt",
+          "--manifest-path",
+          "/private/tmp/prisena-hudi-cohort-run-02/harness/Cargo.toml",
+          "--",
+          "--check"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-cohort-run-02",
+        "exit_code": 0,
+        "elapsed_seconds": 0.09866905212402344,
+        "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "patch_sha256": "9bf44e3901441800ffda8afb8c8b017d66ca536fa4de1aedbdf454713dca2c6d",
+        "script_sha256": "d8541dfe87d3cc1188ee2cff786f0fcd5e6a1523ed409f7e69431ad9b6d9b018",
+        "harness_test_sha256": "0b80ac825defe5d235c228f54dee883eb60600c854cd33dacc572a468773e332"
+      }
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-cohort-run-02/results/lock.json",
+      "sha256": "284287736fe7b44ca97f6ff6141911e41625a57119ca6ab58b647e955868d661",
+      "record": {
+        "command": [
+          "cargo",
+          "+1.98.1",
+          "generate-lockfile",
+          "--manifest-path",
+          "/private/tmp/prisena-hudi-cohort-run-02/harness/Cargo.toml",
+          "--offline"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-cohort-run-02",
+        "exit_code": 0,
+        "elapsed_seconds": 0.41408300399780273,
+        "log_sha256": "b55ec85b237ce14b8dd7aa8698cc922bd9c66624a0d0bfbb63b92357e9e2a15b",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "patch_sha256": "9bf44e3901441800ffda8afb8c8b017d66ca536fa4de1aedbdf454713dca2c6d",
+        "script_sha256": "d8541dfe87d3cc1188ee2cff786f0fcd5e6a1523ed409f7e69431ad9b6d9b018",
+        "harness_test_sha256": "0b80ac825defe5d235c228f54dee883eb60600c854cd33dacc572a468773e332"
+      }
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-cohort-run-02/results/metadata-02.json",
+      "sha256": "7aa9299ca2bb8f488629a59edee90c63c6262103cb470171cdf320a3a076d9ad",
+      "record": {
+        "command": [
+          "cargo",
+          "+1.98.1",
+          "metadata",
+          "--locked",
+          "--format-version",
+          "1",
+          "--manifest-path",
+          "/private/tmp/prisena-hudi-cohort-run-02/harness/Cargo.toml",
+          "--offline"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-cohort-run-02",
+        "exit_code": 0,
+        "elapsed_seconds": 0.24194884300231934,
+        "log_sha256": "28e635d9e966023e01eac42387151f5ce71977e1c73b78f2f7677abc61c284c7",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "patch_sha256": "9bf44e3901441800ffda8afb8c8b017d66ca536fa4de1aedbdf454713dca2c6d",
+        "script_sha256": "21e21959a6deb5fb2afa50293412eeecb2df454a477569a3cd6ef62fcf4e8567",
+        "harness_test_sha256": "0b80ac825defe5d235c228f54dee883eb60600c854cd33dacc572a468773e332"
+      }
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-cohort-run-02/results/metadata.json",
+      "sha256": "f7a34c0cd6fc24b0273831a7d06df19b351a0f1f59626258c03e9c2dda745d0c",
+      "record": {
+        "command": [
+          "cargo",
+          "+1.98.1",
+          "metadata",
+          "--locked",
+          "--format-version",
+          "1",
+          "--manifest-path",
+          "/private/tmp/prisena-hudi-cohort-run-02/harness/Cargo.toml",
+          "--offline"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-cohort-run-02",
+        "exit_code": 0,
+        "elapsed_seconds": 0.22842907905578613,
+        "log_sha256": "28e635d9e966023e01eac42387151f5ce71977e1c73b78f2f7677abc61c284c7",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "patch_sha256": "9bf44e3901441800ffda8afb8c8b017d66ca536fa4de1aedbdf454713dca2c6d",
+        "script_sha256": "d8541dfe87d3cc1188ee2cff786f0fcd5e6a1523ed409f7e69431ad9b6d9b018",
+        "harness_test_sha256": "0b80ac825defe5d235c228f54dee883eb60600c854cd33dacc572a468773e332"
+      }
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-cohort-run-02/results/patch-apply.json",
+      "sha256": "564d52c9fa2ee94faa2ec8622599c4aacc952c5889aecea334fd4f8670c3f2fc",
+      "record": {
+        "command": [
+          "git",
+          "apply",
+          "/private/tmp/prisena-hudi-probe-stage/hudi-cc5365-df551-optional-lance.patch"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-cohort-run-02/upstream",
+        "exit_code": 0,
+        "elapsed_seconds": 0.010859012603759766,
+        "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "patch_sha256": "9bf44e3901441800ffda8afb8c8b017d66ca536fa4de1aedbdf454713dca2c6d",
+        "script_sha256": "d8541dfe87d3cc1188ee2cff786f0fcd5e6a1523ed409f7e69431ad9b6d9b018",
+        "harness_test_sha256": null
+      }
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-cohort-run-02/results/patch-check.json",
+      "sha256": "3af3e2542938641f3510c8688af8ee5d0d49a803f82287f9fb978fd1902d0c3c",
+      "record": {
+        "command": [
+          "git",
+          "apply",
+          "--check",
+          "/private/tmp/prisena-hudi-probe-stage/hudi-cc5365-df551-optional-lance.patch"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-cohort-run-02/upstream",
+        "exit_code": 0,
+        "elapsed_seconds": 0.009288787841796875,
+        "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "patch_sha256": "9bf44e3901441800ffda8afb8c8b017d66ca536fa4de1aedbdf454713dca2c6d",
+        "script_sha256": "d8541dfe87d3cc1188ee2cff786f0fcd5e6a1523ed409f7e69431ad9b6d9b018",
+        "harness_test_sha256": null
+      }
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-cohort-run-02/results/test-02.json",
+      "sha256": "b91b04d577bd7b6628582ebb851dcdc537d5a1408886c0acb8d980cdb3c4b47e",
+      "record": {
+        "command": [
+          "cargo",
+          "+1.98.1",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "/private/tmp/prisena-hudi-cohort-run-02/harness/Cargo.toml",
+          "--offline"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-cohort-run-02",
+        "exit_code": 0,
+        "elapsed_seconds": 5.434246778488159,
+        "log_sha256": "d2f20277a37c88093f984c3a90db7c28521e90d4b9e3de9a05084dbeb55c319d",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "patch_sha256": "9bf44e3901441800ffda8afb8c8b017d66ca536fa4de1aedbdf454713dca2c6d",
+        "script_sha256": "21e21959a6deb5fb2afa50293412eeecb2df454a477569a3cd6ef62fcf4e8567",
+        "harness_test_sha256": "ccae32c65eea319ad0d1b01627878a70f65457420a2ee18bd21fae281fdefa0d"
+      }
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-cohort-run-02/results/test.json",
+      "sha256": "e88c7c495b20b76c84d037a3eed7960c97e4900e3ab9fe4398630e8877530e07",
+      "record": {
+        "command": [
+          "cargo",
+          "+1.98.1",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "/private/tmp/prisena-hudi-cohort-run-02/harness/Cargo.toml",
+          "--offline"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-cohort-run-02",
+        "exit_code": 0,
+        "elapsed_seconds": 178.03556299209595,
+        "log_sha256": "68dcafdc310ca7d3b2b9ed1aee16abfeaf28fbbf57593c6e77313379e4554c30",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "patch_sha256": "9bf44e3901441800ffda8afb8c8b017d66ca536fa4de1aedbdf454713dca2c6d",
+        "script_sha256": "21e21959a6deb5fb2afa50293412eeecb2df454a477569a3cd6ef62fcf4e8567",
+        "harness_test_sha256": "0b80ac825defe5d235c228f54dee883eb60600c854cd33dacc572a468773e332"
+      }
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-cohort-run-03/results/check-02.json",
+      "sha256": "4077abc7e6166f19adcb9dd1a257b7270e75ef4a17eece0c0627161d24443b10",
+      "record": {
+        "command": [
+          "cargo",
+          "+1.98.1",
+          "check",
+          "--locked",
+          "--manifest-path",
+          "/private/tmp/prisena-hudi-cohort-run-03/harness/Cargo.toml",
+          "--tests",
+          "--offline"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-cohort-run-03",
+        "exit_code": 0,
+        "elapsed_seconds": 0.4348752498626709,
+        "log_sha256": "8057f1b285c2a29517ef33368e56a6716fce90ef265986c249b56088031ac69b",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "patch_sha256": "36e14fd9ebb3d66be300fcb9492eab9b650a9bf1ef6a1150b2a52cf834c3fe9f",
+        "script_sha256": "6af32337881c79a35184429b7efa3ef4d5dfe8398316874b570ceff7ed30952e",
+        "harness_test_sha256": "2aef9b7b7424a242e13cf842576a377d35ec90026332d4bca1f4fde572032e4f"
+      }
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-cohort-run-03/results/check.json",
+      "sha256": "d13a55e349c54f71aad1fdee552518daec0ea815c40a9eaa0bec623022e27e84",
+      "record": {
+        "command": [
+          "cargo",
+          "+1.98.1",
+          "check",
+          "--locked",
+          "--manifest-path",
+          "/private/tmp/prisena-hudi-cohort-run-03/harness/Cargo.toml",
+          "--tests",
+          "--offline"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-cohort-run-03",
+        "exit_code": 0,
+        "elapsed_seconds": 5.71589994430542,
+        "log_sha256": "ce8ff958f905909814d2c874d1ed3a7e55526d09a4aef11fbc79a675dfe41a17",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "patch_sha256": "36e14fd9ebb3d66be300fcb9492eab9b650a9bf1ef6a1150b2a52cf834c3fe9f",
+        "script_sha256": "21e21959a6deb5fb2afa50293412eeecb2df454a477569a3cd6ef62fcf4e8567",
+        "harness_test_sha256": "ccae32c65eea319ad0d1b01627878a70f65457420a2ee18bd21fae281fdefa0d"
+      }
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-cohort-run-03/results/clippy.json",
+      "sha256": "89a984126617d76073f1d963821f5d7c6f2b9c237cc1840f0df3ced7804f0d68",
+      "record": {
+        "command": [
+          "cargo",
+          "+1.98.1",
+          "clippy",
+          "--all-targets",
+          "--locked",
+          "--manifest-path",
+          "/private/tmp/prisena-hudi-cohort-run-03/harness/Cargo.toml",
+          "--offline",
+          "--",
+          "-D",
+          "warnings"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-cohort-run-03",
+        "exit_code": 0,
+        "elapsed_seconds": 0.5158300399780273,
+        "log_sha256": "82650a33ffe1a7b3a78161676c394a6cfb0c291cdf8b86d227e3def61e8b98a3",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "patch_sha256": "36e14fd9ebb3d66be300fcb9492eab9b650a9bf1ef6a1150b2a52cf834c3fe9f",
+        "script_sha256": "6af32337881c79a35184429b7efa3ef4d5dfe8398316874b570ceff7ed30952e",
+        "harness_test_sha256": "2aef9b7b7424a242e13cf842576a377d35ec90026332d4bca1f4fde572032e4f"
+      }
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-cohort-run-03/results/fmt.json",
+      "sha256": "801a5912ae9275e83d8647d22d84e882e4219016560885441f58c08ba35a7948",
+      "record": {
+        "command": [
+          "cargo",
+          "+1.98.1",
+          "fmt",
+          "--manifest-path",
+          "/private/tmp/prisena-hudi-cohort-run-03/harness/Cargo.toml",
+          "--",
+          "--check"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-cohort-run-03",
+        "exit_code": 0,
+        "elapsed_seconds": 0.09488320350646973,
+        "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "patch_sha256": "36e14fd9ebb3d66be300fcb9492eab9b650a9bf1ef6a1150b2a52cf834c3fe9f",
+        "script_sha256": "6af32337881c79a35184429b7efa3ef4d5dfe8398316874b570ceff7ed30952e",
+        "harness_test_sha256": "2aef9b7b7424a242e13cf842576a377d35ec90026332d4bca1f4fde572032e4f"
+      }
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-cohort-run-03/results/metadata-02.json",
+      "sha256": "a9b058c58845de9dbf8db77d88fea9b66d133898ceafd8d5a518056223d48bf2",
+      "record": {
+        "command": [
+          "cargo",
+          "+1.98.1",
+          "metadata",
+          "--locked",
+          "--format-version",
+          "1",
+          "--manifest-path",
+          "/private/tmp/prisena-hudi-cohort-run-03/harness/Cargo.toml",
+          "--offline"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-cohort-run-03",
+        "exit_code": 0,
+        "elapsed_seconds": 0.23108196258544922,
+        "log_sha256": "6a866c39be7717ae495e161f57e1ea28bc601858242df1469a72e6efb3a70972",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "patch_sha256": "36e14fd9ebb3d66be300fcb9492eab9b650a9bf1ef6a1150b2a52cf834c3fe9f",
+        "script_sha256": "6af32337881c79a35184429b7efa3ef4d5dfe8398316874b570ceff7ed30952e",
+        "harness_test_sha256": "2aef9b7b7424a242e13cf842576a377d35ec90026332d4bca1f4fde572032e4f"
+      }
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-cohort-run-03/results/metadata.json",
+      "sha256": "37fee73d939aea38ccc6b25d4a8c139cfcbe7386647490f6f83b591f577ede73",
+      "record": {
+        "command": [
+          "cargo",
+          "+1.98.1",
+          "metadata",
+          "--locked",
+          "--format-version",
+          "1",
+          "--manifest-path",
+          "/private/tmp/prisena-hudi-cohort-run-03/harness/Cargo.toml",
+          "--offline"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-cohort-run-03",
+        "exit_code": 0,
+        "elapsed_seconds": 0.23263120651245117,
+        "log_sha256": "6a866c39be7717ae495e161f57e1ea28bc601858242df1469a72e6efb3a70972",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "patch_sha256": "36e14fd9ebb3d66be300fcb9492eab9b650a9bf1ef6a1150b2a52cf834c3fe9f",
+        "script_sha256": "21e21959a6deb5fb2afa50293412eeecb2df454a477569a3cd6ef62fcf4e8567",
+        "harness_test_sha256": "ccae32c65eea319ad0d1b01627878a70f65457420a2ee18bd21fae281fdefa0d"
+      }
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-cohort-run-03/results/patch-apply.json",
+      "sha256": "3d99ea564cb9736b32d214e78257ceea1a17c1e96e4ce29fde70e057c97e2f40",
+      "record": {
+        "command": [
+          "git",
+          "apply",
+          "/private/tmp/prisena-hudi-probe-stage/hudi-cc5365-df551-optional-lance.patch"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-cohort-run-03/upstream",
+        "exit_code": 0,
+        "elapsed_seconds": 0.009300947189331055,
+        "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "patch_sha256": "36e14fd9ebb3d66be300fcb9492eab9b650a9bf1ef6a1150b2a52cf834c3fe9f",
+        "script_sha256": "21e21959a6deb5fb2afa50293412eeecb2df454a477569a3cd6ef62fcf4e8567",
+        "harness_test_sha256": null
+      }
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-cohort-run-03/results/patch-check.json",
+      "sha256": "39cbd15a5ee0e8210bab9cabe3725490e83466bdcedf434c9006d3e04c8c8109",
+      "record": {
+        "command": [
+          "git",
+          "apply",
+          "--check",
+          "/private/tmp/prisena-hudi-probe-stage/hudi-cc5365-df551-optional-lance.patch"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-cohort-run-03/upstream",
+        "exit_code": 0,
+        "elapsed_seconds": 0.008580923080444336,
+        "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "patch_sha256": "36e14fd9ebb3d66be300fcb9492eab9b650a9bf1ef6a1150b2a52cf834c3fe9f",
+        "script_sha256": "21e21959a6deb5fb2afa50293412eeecb2df454a477569a3cd6ef62fcf4e8567",
+        "harness_test_sha256": null
+      }
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-cohort-run-03/results/test-02.json",
+      "sha256": "f290c98fd6ab222f6c1dd15c240f951d35ab6d2dd9273cec6c24e7fd37dbccfa",
+      "record": {
+        "command": [
+          "cargo",
+          "+1.98.1",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "/private/tmp/prisena-hudi-cohort-run-03/harness/Cargo.toml",
+          "--offline"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-cohort-run-03",
+        "exit_code": 0,
+        "elapsed_seconds": 5.679391860961914,
+        "log_sha256": "d883c9ef1ec0fcb471965a07fddb824625b659df2bc6a58c9892ade1f6ee7535",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "patch_sha256": "36e14fd9ebb3d66be300fcb9492eab9b650a9bf1ef6a1150b2a52cf834c3fe9f",
+        "script_sha256": "6af32337881c79a35184429b7efa3ef4d5dfe8398316874b570ceff7ed30952e",
+        "harness_test_sha256": "2aef9b7b7424a242e13cf842576a377d35ec90026332d4bca1f4fde572032e4f"
+      }
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-cohort-run-03/results/test.json",
+      "sha256": "67fe4486a716424e83fa918f6c57426f15144f81377ec7c76a0393b9b8559340",
+      "record": {
+        "command": [
+          "cargo",
+          "+1.98.1",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "/private/tmp/prisena-hudi-cohort-run-03/harness/Cargo.toml",
+          "--offline"
+        ],
+        "cwd": "/private/tmp/prisena-hudi-cohort-run-03",
+        "exit_code": 0,
+        "elapsed_seconds": 14.94800591468811,
+        "log_sha256": "0cfcd382372744c9e7651680713fbc59ef39430d5ff51edbc9be53e363450314",
+        "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+        "patch_sha256": "36e14fd9ebb3d66be300fcb9492eab9b650a9bf1ef6a1150b2a52cf834c3fe9f",
+        "script_sha256": "21e21959a6deb5fb2afa50293412eeecb2df454a477569a3cd6ef62fcf4e8567",
+        "harness_test_sha256": "ccae32c65eea319ad0d1b01627878a70f65457420a2ee18bd21fae281fdefa0d"
+      }
+    }
+  ],
+  "history": {
+    "compiler_check": {
+      "passed": true,
+      "test_definitions": 4,
+      "seconds": 112.91310572624207,
+      "log_sha256": "db69bf660ce378f9385c5d8775382c4b81dddd804f82bcd26310cd05d694d5f6"
+    },
+    "initial_four_test_execution": {
+      "passed": 4,
+      "failed": 0,
+      "ignored": 0,
+      "total_seconds": 178.03556299209595,
+      "log_sha256": "68dcafdc310ca7d3b2b9ed1aee16abfeaf28fbbf57593c6e77313379e4554c30"
+    },
+    "final_five_test_execution": {
+      "passed": 5,
+      "failed": 0,
+      "ignored": 0,
+      "total_seconds": 5.434246778488159,
+      "log_sha256": "d2f20277a37c88093f984c3a90db7c28521e90d4b9e3de9a05084dbeb55c319d"
+    },
+    "historical_four_test_source": {
+      "path": "/private/tmp/prisena-hudi-cohort-run-01/harness/tests/cohort.rs",
+      "sha256": "0b80ac825defe5d235c228f54dee883eb60600c854cd33dacc572a468773e332"
+    }
+  },
+  "final_script_sha256": "6af32337881c79a35184429b7efa3ef4d5dfe8398316874b570ceff7ed30952e",
+  "final_source": {
+    "run": "/private/tmp/prisena-hudi-cohort-run-03",
+    "source_binding_sha256": "09a5d9f1cdc262efc0b8b5a286a2754c216cc76fbd588756658235dc0dc1062a",
+    "original_inventory_sha256": "280e6192474ffef243ccc5fbed6326a827a4adc722e6ab84df8495a287df4ee9",
+    "checked_avro_inventory_sha256": "49932a6c9e9aad46d31c622fbb6723202b40e11bab018a7a872224bf828a1e86",
+    "archive_feature_inputs_sha256": "5a44c0fc29034c14717c4bf5ad00d611166163fd7bfc3221ee712f51805a15ac",
+    "fixture_policy": "Fresh extraction from currently inventoried official ZIP for every fixture per test; MOR snapshot and read-optimized share one fresh table"
+  },
+  "final_commands": {
+    "metadata": {
+      "command": [
+        "cargo",
+        "+1.98.1",
+        "metadata",
+        "--locked",
+        "--format-version",
+        "1",
+        "--manifest-path",
+        "/private/tmp/prisena-hudi-cohort-run-03/harness/Cargo.toml",
+        "--offline"
+      ],
+      "cwd": "/private/tmp/prisena-hudi-cohort-run-03",
+      "exit_code": 0,
+      "elapsed_seconds": 0.23108196258544922,
+      "log_sha256": "6a866c39be7717ae495e161f57e1ea28bc601858242df1469a72e6efb3a70972",
+      "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+      "patch_sha256": "36e14fd9ebb3d66be300fcb9492eab9b650a9bf1ef6a1150b2a52cf834c3fe9f",
+      "script_sha256": "6af32337881c79a35184429b7efa3ef4d5dfe8398316874b570ceff7ed30952e",
+      "harness_test_sha256": "2aef9b7b7424a242e13cf842576a377d35ec90026332d4bca1f4fde572032e4f"
+    },
+    "fmt": {
+      "command": [
+        "cargo",
+        "+1.98.1",
+        "fmt",
+        "--manifest-path",
+        "/private/tmp/prisena-hudi-cohort-run-03/harness/Cargo.toml",
+        "--",
+        "--check"
+      ],
+      "cwd": "/private/tmp/prisena-hudi-cohort-run-03",
+      "exit_code": 0,
+      "elapsed_seconds": 0.09488320350646973,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+      "patch_sha256": "36e14fd9ebb3d66be300fcb9492eab9b650a9bf1ef6a1150b2a52cf834c3fe9f",
+      "script_sha256": "6af32337881c79a35184429b7efa3ef4d5dfe8398316874b570ceff7ed30952e",
+      "harness_test_sha256": "2aef9b7b7424a242e13cf842576a377d35ec90026332d4bca1f4fde572032e4f"
+    },
+    "check": {
+      "command": [
+        "cargo",
+        "+1.98.1",
+        "check",
+        "--locked",
+        "--manifest-path",
+        "/private/tmp/prisena-hudi-cohort-run-03/harness/Cargo.toml",
+        "--tests",
+        "--offline"
+      ],
+      "cwd": "/private/tmp/prisena-hudi-cohort-run-03",
+      "exit_code": 0,
+      "elapsed_seconds": 0.4348752498626709,
+      "log_sha256": "8057f1b285c2a29517ef33368e56a6716fce90ef265986c249b56088031ac69b",
+      "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+      "patch_sha256": "36e14fd9ebb3d66be300fcb9492eab9b650a9bf1ef6a1150b2a52cf834c3fe9f",
+      "script_sha256": "6af32337881c79a35184429b7efa3ef4d5dfe8398316874b570ceff7ed30952e",
+      "harness_test_sha256": "2aef9b7b7424a242e13cf842576a377d35ec90026332d4bca1f4fde572032e4f"
+    },
+    "clippy": {
+      "command": [
+        "cargo",
+        "+1.98.1",
+        "clippy",
+        "--all-targets",
+        "--locked",
+        "--manifest-path",
+        "/private/tmp/prisena-hudi-cohort-run-03/harness/Cargo.toml",
+        "--offline",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "cwd": "/private/tmp/prisena-hudi-cohort-run-03",
+      "exit_code": 0,
+      "elapsed_seconds": 0.5158300399780273,
+      "log_sha256": "82650a33ffe1a7b3a78161676c394a6cfb0c291cdf8b86d227e3def61e8b98a3",
+      "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+      "patch_sha256": "36e14fd9ebb3d66be300fcb9492eab9b650a9bf1ef6a1150b2a52cf834c3fe9f",
+      "script_sha256": "6af32337881c79a35184429b7efa3ef4d5dfe8398316874b570ceff7ed30952e",
+      "harness_test_sha256": "2aef9b7b7424a242e13cf842576a377d35ec90026332d4bca1f4fde572032e4f"
+    },
+    "test": {
+      "command": [
+        "cargo",
+        "+1.98.1",
+        "test",
+        "--locked",
+        "--manifest-path",
+        "/private/tmp/prisena-hudi-cohort-run-03/harness/Cargo.toml",
+        "--offline"
+      ],
+      "cwd": "/private/tmp/prisena-hudi-cohort-run-03",
+      "exit_code": 0,
+      "elapsed_seconds": 5.679391860961914,
+      "log_sha256": "d883c9ef1ec0fcb471965a07fddb824625b659df2bc6a58c9892ade1f6ee7535",
+      "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+      "patch_sha256": "36e14fd9ebb3d66be300fcb9492eab9b650a9bf1ef6a1150b2a52cf834c3fe9f",
+      "script_sha256": "6af32337881c79a35184429b7efa3ef4d5dfe8398316874b570ceff7ed30952e",
+      "harness_test_sha256": "2aef9b7b7424a242e13cf842576a377d35ec90026332d4bca1f4fde572032e4f"
+    }
+  },
+  "final_five_test_execution": {
+    "passed": 5,
+    "failed": 0,
+    "ignored": 0,
+    "total_seconds": 5.679391860961914,
+    "execution_seconds": 0.13,
+    "log_sha256": "d883c9ef1ec0fcb471965a07fddb824625b659df2bc6a58c9892ade1f6ee7535",
+    "fresh_extraction": true,
+    "linker_warning": "macOS ld __eh_frame section too large for compact unwind encoding; not native link/distribution acceptance"
+  }
+}

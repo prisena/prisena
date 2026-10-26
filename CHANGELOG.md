@@ -5,6 +5,20 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add an isolated exact-source Hudi dependency probe on DF55.1/Arrow59.3, with
+  complete source inventories, an optional-Lance patch, independent locked
+  graph and five fresh-fixture/control tests. COW and MOR compatibility results
+  do not adopt an application provider or grant native source/row authority.
+- Add a dependency-free bounded Hudi properties prerequisite: Java InputStream
+  decoding, ordered duplicate evidence, last-value lookup, exact source ranges,
+  typed limits and interruption, and an explicit unpaired-surrogate refusal.
+  This leaf does not validate/open a Hudi table or enable Preview/Query.
+
+- Plan a local read-only Hudi development plugin through the current generic
+  Inspection Document and Query path, delivering COW before MOR snapshot reads
+  through incremental PRs. The scope decision and execution plan add no
+  application capability or dependency; writes and Generate remain excluded.
+
 - Add a finite direct-constructor C source ledger and add independently
   paid configuration/visitor/canonical-field/validation-type/encoded-path request
   families. Source-separated real-Job observations, actual Required-prefix

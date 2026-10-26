@@ -26,6 +26,14 @@ The plan records completed local development acceptance, tested revisions and
 remaining verification/release limits.
 The default product remains Parquet.
 
+On 2026-10-26 the owner requested a local read-only Hudi development plugin
+through the current generic path
+([ADR-0213](decisions/0213-reintroduce-local-read-only-hudi-plugin.md)).
+The [Hudi execution plan](HUDI_PLUGIN_PLAN.md) separates Open/metadata,
+COW snapshot Preview/SQL, MOR merging and fresh integrated acceptance.
+This is approved scope, with no implemented Hudi plugin or native acceptance
+yet. Writes, Generate, remote stores, catalogs and default inclusion are deferred.
+
 On 2026-10-22 the owner approved local read-only Delta Lake and Iceberg
 development plugins through the same generic path
 ([ADR-0188](decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md)).
@@ -48,6 +56,12 @@ is source-bound; the [migration plan](TABLE_FORMAT_PLUGIN_PLAN.md) retains the
 unfinished Preview/SQL, Iceberg and combined stages. Remote stores, catalogs,
 Generate and default inclusion are deferred.
 
+On 2026-10-26 the owner approved local read-only DuckDB inspection and Query
+through the generic plugin path. [ADR-0210](decisions/0210-add-local-readonly-duckdb-plugin.md)
+and the [execution plan](DUCKDB_PLUGIN_PLAN.md) define the staged development
+scope and prerequisites. No DuckDB application dependency, plugin or native
+support is implemented at the plan stage; Parquet remains the default product.
+
 ## Product focus
 
 On 2026-10-26 the owner authorized a new local read-only Paimon development
@@ -55,8 +69,9 @@ plugin ([ADR-0214](decisions/0214-reintroduce-local-read-only-paimon-plugin.md))
 The [Paimon plan](PAIMON_PLUGIN_PLAN.md) tracks bounded inspection and
 Snapshot-correct Preview/SQL, including primary-key merge/delete targets.
 Metadata-only and append-only stages are intermediate. Writing, remote access,
-catalogs and default-product inclusion remain outside that work. Its pure metadata protocols and current
-official-writer fixture/identity comparisons are implemented under
+catalogs and default-product inclusion remain outside that work. Its pure
+metadata protocols and current official-writer fixture/identity comparisons
+are implemented under
 [ADR-0215](decisions/0215-use-bounded-paimon-metadata-protocols-and-static-zstd.md);
 no application selection, official core/provider adoption or native Paimon
 Open/Preview/Query is enabled yet.
