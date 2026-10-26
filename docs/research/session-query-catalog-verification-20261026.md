@@ -73,8 +73,54 @@ Earlier red facts and corrected-fixture history stay beside it. The owned
 in-app tab was closed and its viewport reset. The verified owned Vite listener
 was stopped; port 1443 has no listener. No unrelated browser process was killed.
 
-The current full Worker selection matrix, paired existing-caller native Query
-regression and final publication review remain pending. A native
-SchemaQualified DuckDB workflow belongs to P5. This synthetic presentation
-reads no source, executes no Query and accepts no new native reader authority;
-ADR-0219 remains Proposed.
+The browser fixture reads no source and executes no Query. A native
+SchemaQualified DuckDB workflow belongs to P5; the observations above grant
+no new native reader authority.
+
+## Completed earlier integrated cohort
+
+Clean source `800ff94dc312d339bc627c375fbeded57798dd49` subsequently passes
+the canonical 30-selection Worker matrix: 54 suites, 2,085 passed, zero failed
+and 289 ignored. All 42 Cargo test commands, graph checks and strict checks
+finish successfully. The first matrix attempt stopped at its own 4 GiB disk
+guard after 31 suites (630 passed, 50 ignored); that incomplete attempt remains
+a nonpass. The successful retry retires only the exact executable named by a
+fully successful Cargo test command, after exclusive existing Cargo locks and
+an absence-of-open-process check. It uses no age/glob deletion or source,
+feature or graph substitution. The exact-output cleanup ledger records 42
+retirements; `.scratch/p3-matrix-800-summary.json` binds counts and log hashes.
+
+The fresh signed native pair at that same clean source has Host SHA-256
+`40c78b4e7ac892b8a34fb6ba5f364458e5199dc43ae73dbbf3396fbd49366a89`
+and Worker SHA-256
+`aff38624496fbcf57270bfcac6e26a9c9f6ee50875fabcfbae7c209f6483e18b`.
+Actual native Open observes 6,000 rows/12 Row Groups and Preview 0–49. Queries
+observe COUNT(data)=6,000 (25 ms, four plan phases/255 metric observations),
+COUNT(row_groups)=12 (18 ms), four public information-schema bindings (20 ms),
+and data CROSS JOIN row_groups=72,000 (19 ms) with actual tablesRead
+`data,row_groups`. Closing File preserves the retained Run result; closing all
+four Runs changes the same live Host/Worker's source descriptors from one to
+zero. Ordinary Cmd+Q removes both processes and the exact Worker scratch
+(dev 16777232, ino 537462881). Pair/process/FD and UI observations are retained
+under `.scratch/p3-native-20261026/`. The earlier chooser history mismatch was
+noticed before Open and corrected by verifying the intended disposable path;
+it is not counted as a successful Open. Independent Standards and Spec reviews
+of this cohort report zero actionable findings.
+
+## Current Paimon coexistence integration
+
+The candidate is now rebased onto main `2e3697e8`, which adds the independent
+Paimon metadata work [#749](https://github.com/prisena/prisena/pull/749) and
+[#774](https://github.com/prisena/prisena/pull/774). The Paimon plugin keeps its
+metadata-only scope, absent lease policy and legacy Query layout. Its Overview
+constructors explicitly omit catalog hints; its retained-overview audit also
+refuses an unexpected catalog so new owned allocations cannot bypass that
+audit. Official generation combines all eight native declarations and 100
+Rust-owned schemas. Accepted ADR-0216/0217 bodies and the merged Host/source
+implementation remain unchanged.
+
+The completed `800ff94d` matrix/native results are historical qualification of
+that source, not of this later integration. Current full workspace/strict,
+34-selection Worker matrix, frontend and paired native regressions remain
+required. ADR-0219 stays Proposed until those gates complete. No result in this
+record establishes application DuckDB rows or a SchemaQualified native reader.

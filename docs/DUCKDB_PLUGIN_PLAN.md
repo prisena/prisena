@@ -299,8 +299,22 @@ The integrated Rust source `f21c4ee4` subsequently passes 1,814 workspace tests
 with 28 ignored across 71 suites and strict Clippy after normal icon setup;
 the earlier missing-icon setup failure is not counted. The Rust source is
 unchanged by `48f9af75`, whose final frontend suite passes 2,416 tests/37,694
-assertions, build and 17 selections. The fresh Worker matrix and scoped native
-regression remain separate gates before acceptance; ADR-0219 stays Proposed.
+assertions, build and 17 selections. At clean `800ff94d`, the subsequent
+canonical 30-selection Worker matrix passes 54 suites/2,085 tests with 289
+ignored, graph and strict checks. Its first disk-guard stop remains an
+incomplete nonpass. The paired native legacy regression at that same source
+passes Open/Preview, data/metadata/information-schema queries and their JOIN,
+retained Run/source-FD release and ordinary Quit/scratch cleanup. The
+[verification record](research/session-query-catalog-verification-20261026.md)
+binds the exact pair and evidence scopes.
+
+A later rebase preserves main `2e3697e8`'s independent Paimon metadata plugin
+and current acceptance records. Its absent catalog compatibility fields,
+legacy layout and retained-overview audit refusal are explicit; official
+outputs now include eight declarations and 100 Rust-owned schemas. Historical
+`800ff94d` results do not qualify this newer integration. Current workspace,
+34-selection Worker matrix, frontend and paired native gates remain pending;
+ADR-0219 stays Proposed and no DuckDB row capability is inferred.
 
 - 2026-10-26: P0 starts from clean remote `main` at `21ed0d918a7777f78e4bc76eec1809847a4bef29`
   in the isolated `duckdb-readonly` managed worktree. GitHub API confirms that
