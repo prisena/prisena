@@ -13,6 +13,11 @@ their source is preserved on the Git branch `archive/v1-formats-20260926`. CSV, 
 through the generic Inspection Document path, with no frontend modules of
 their own. They are not part of the default product.
 
+A new local read-only Paimon plugin is [planned](docs/PAIMON_PLUGIN_PLAN.md)
+under [ADR-0210](docs/decisions/0210-reintroduce-local-read-only-paimon-plugin.md).
+Inspection and logical-table SQL are implementation targets; Paimon is not
+currently selectable or supported by this source tree.
+
 > [!NOTE]
 > Prisena is under active development. Current support means local Parquet
 > workflows in the development application; it does not imply a production

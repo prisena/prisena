@@ -27,6 +27,11 @@ Numbered navigation notices are not decision bodies.
 
 ## Partially superseded records that still carry constraints
 
+- [ADR-0210](docs/decisions/0210-reintroduce-local-read-only-paimon-plugin.md)
+  authorizes a new local read-only Paimon development plugin through the generic
+  path. [The Paimon plan](docs/PAIMON_PLUGIN_PLAN.md) separates scope, staged
+  implementation and native evidence. P0 grants no implementation support.
+
 - [ADR-0188](docs/decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md)
   authorizes local read-only Delta Lake and Iceberg development plugins;
   [the migration plan](docs/TABLE_FORMAT_PLUGIN_PLAN.md) records implementation
@@ -130,6 +135,10 @@ claim that every historical clause remains implemented or in force. Read the
 successor notes above and the owning contract before applying an older clause.
 
 ### Foundation, scope, dependencies and build
+
+- [ADR-0210: Reintroduce local read-only Paimon through the generic plugin path](docs/decisions/0210-reintroduce-local-read-only-paimon-plugin.md)
+  — owner-authorized scope on 2026-10-26; dependency selection, implementation
+  and source-bound native acceptance remain staged in the Paimon plan.
 
 - [ADR-0211: Permit the upstream Delta allocator pin exception](docs/decisions/0211-permit-upstream-delta-allocator-pin-exception.md)
   — owner-accepted policy only: alloc-stdlib 0.2.4→0.2.2, preserving the other 659
@@ -334,7 +343,9 @@ successor notes above and the owning contract before applying an older clause.
 
 ## Record policy
 
-The next unreserved record is **ADR-0210**; archived numbers remain reserved.
+ADR-0210 now owns Paimon read-only scope. ADR-0212 is reserved by the active
+Iceberg dependency PR [#731](https://github.com/prisena/prisena/pull/731);
+the next unreserved record is **ADR-0213**. Archived numbers remain reserved.
 ADR-0205 records the gated source-closure proposal in this checkout; ADR-0206 records the proposed optional actual local LiveRead context contract;
 its compiled mechanism/component evidence grants no production profile or row
 authority. The owner accepted ADR-0209 and ADR-0211's native Delta dependency/

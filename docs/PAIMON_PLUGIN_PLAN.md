@@ -1,0 +1,143 @@
+# Paimon read-only plugin
+
+Approved on 2026-10-26 by the repository owner's request to plan, establish a
+goal and deliver incremental pull requests. [ADR-0210](decisions/0210-reintroduce-local-read-only-paimon-plugin.md)
+owns scope; [PLUGINS.md](PLUGINS.md) owns the generic implementation contract.
+**Planning only:** no Paimon declaration, application dependency, build
+selection or new native acceptance exists at P0.
+
+## Outcome and scope
+
+Deliver a local read-only `paimon` development plugin with bounded inspection,
+Preview and SQL through the Inspection Document and shared Query/Run path.
+Keep Parquet as the default product. Writing, Generate, remote stores,
+catalogs and product promotion are outside this goal.
+
+The final milestone includes ordinary append tables and primary-key
+deduplicate merge-on-read tables, with sequence/row-kind/delete correctness,
+partitions and admitted schema evolution. Append-only SQL is an intermediate
+slice. Every other merge engine, deletion-vector variant, bucket mode,
+physical format or schema conversion gets an explicit tested support/refusal
+entry. Missing row support must remain visible while admitted metadata is
+inspectable. Metadata-only Open or a directory-wide file scan cannot complete
+this goal. Deletion-vector application is a required target for the ordinary
+primary-key profile, subject to exact reader/admission gates.
+
+## PR sequence
+
+Each row is a reviewable slice; split further when a source change, dependency
+policy or native gate warrants it. Open dependent PRs against their predecessor
+when it is unmerged; record that dependency in the PR. The owner's current
+request authorizes commits, pushes and PR creation, not automatic merging.
+
+| Stage | Deliverable | Completion gate | State |
+| --- | --- | --- | --- |
+| P0 | Scope ADR, this plan, official-source research and current-document routing | Facts/links, immutable prior ADR bodies, independent review and diff check | In progress |
+| P1 | Isolated exact-cohort dependency and semantic probes; historical feature/oracle inventory; choose the checked read implementation | Independent lock; DF55.1/Arrow59.3 identities; append/PK/delete/schema/codec oracle and failure evidence; original sources/licenses; no application dependency change | Planned |
+| P2 | Pure bounded `prisena-paimon` capture/reconciliation leaf and reproducible fixtures | Snapshot-first/exact schema; complete manifest closure and active identities; JSON/OCF/type/path/extent limits; malformed/one-over/cancellation tests | Planned |
+| P3 | New generic metadata plugin, local development selection and retained Document pages | Generated registration/wire/selection/conformance gates; no-follow held members; atomic capture/publication; fresh confined/native Open/navigation | Planned |
+| P4 | Admitted fixed-Snapshot ordinary append Preview/Query through the actual shared runtime | Fresh scans, empty/multiple/partitioned data, schema identity, read-only SQL, original P/W funding and source fences; real Host/native Results/Plan/Profile/cancel/recovery | Planned; intermediate row profile |
+| P5 | Primary-key deduplicate MOR, deletes/DV and admitted schema evolution; reconcile all historical local features | Independent logical oracles across levels, sequence and row kinds; post-merge filters; delete-only/compaction/schema changes; each unsupported profile explicitly refuses rows; native Query acceptance | Planned; required for final milestone |
+| P6 | Complete bounded presentation, combined selection and final acceptance | All affected automated gates, three appearance modes/400×270, native Open/Preview/Query/lifetime and Parquet regression; tested commits and precise limitations recorded | Planned |
+
+P1 must settle the dependency route from measured evidence. Official
+`paimon-rust` v0.4.0 is a candidate, not an adopted application dependency;
+the [research record](research/paimon-read-only-plugin-research-20261026.md)
+tracks its immutable source, engine mismatch and semantic risks. A dependency
+pin, source patch or new shared authority contract needs its own decision and
+reproducible source/cohort gates. Retain the application's existing pins and
+lockfile until that choice is recorded.
+
+## Implementation seams and source rules
+
+- `crates/prisena-paimon` owns pure schema/Snapshot/manifest interpretation and
+  the selected active-file recipe. It owns no native source, Session or Query
+  runtime. Use bounded neutral JSON/OCF/physical helpers where qualified; the
+  Worker leaf-isolation gate prevents depending on another format's leaf.
+- `plugins/formats/paimon/plugin.json`, its SDK-based `native/` crate and
+  optional `i18n/` catalog are the plugin. Add the Worker's optional dependency
+  and `plugin-paimon` feature, a development build configuration, generated
+  registration and conformance fixtures. Declare only implemented capabilities.
+  Shared Host/Workbench code remains format generic.
+- Discover the current Snapshot first, then capture its exact referenced
+  Schema and complete manifest-list/manifest closure. An empty table with no
+  Snapshot needs a separate valid metadata/zero-row recipe. Never select a
+  newer unreferenced Schema or silently fall back from malformed selected
+  metadata. Base and delta manifests are both authoritative for a batch scan.
+- Reconciliation uses the format's complete file identity, including level
+  and auxiliary identities; filename-only or occurrence-order deletion is
+  insufficient. Snapshot record counts remain declarations, not measured
+  logical row totals. PK rows require merge/sequence/row-kind semantics;
+  filtering raw versions before merge must not change the logical answer.
+- All discovery/reads derive from the delivered table-root descriptor and
+  existing read-only confined extension. `TableInputCapture` freezes selected
+  metadata and held members. Latest discovery uses Discovery observations;
+  selected metadata/data/delete/index inputs and necessary negative
+  observations use Required observations. Reject escapes, links, special
+  files, foreign authorities and unsupported external paths before I/O.
+- Freeze the Snapshot/Schema and exact member witnesses into the Revision.
+  New commits do not silently advance a Session. Changed/expired Required
+  inputs refuse live reads; retained projections continue from captured
+  evidence. Open Latest acquires a fresh Session. Document tables and raw
+  bytes use the existing paged/windowed contracts.
+- Query binds the retained Session using the actual `QueryTableRequest`,
+  central Task/runtime and original planning/execution P/W accounts. Providers
+  receive checked readers, never display paths or SQL. Source constructors,
+  schema/value/error storage, readers and aliases keep their original payment;
+  shutdown joins actual source activity before final Required verification.
+  Use the shared read-only guard, exact executed plan and Run transport.
+- Before capture/row adoption, the owning leaf/source guide must specify
+  numeric ceilings for discovery, metadata bytes/members, JSON/OCF/schema
+  work, decoded records, active files, source handles, row/codec working
+  storage and retained evidence. Limits must precede allocation/I/O and have
+  exact/one-smaller or one-over tests. A parser/provider success alone does
+  not qualify complete source accounting or containment.
+
+## Semantic and acceptance matrix
+
+P1 inventories archived cases as reference evidence and regenerates small
+fixtures with a pinned official writer plus independent expected logical
+rows. Preserve fixture provenance and the canonical Parquet fixture.
+
+| Family | Required checks |
+| --- | --- |
+| Snapshot/metadata | Exact referenced Schema, base+delta manifests, ADD/DELETE identity, compaction/level changes, empty/no-Snapshot, missing/corrupt selected member and history coverage |
+| Append | Multiple files/buckets/partitions, empty data, duplicates retained, schema evolution and supported physical codecs/types |
+| Primary key | Deduplicate MOR, sequence ties, insert/update/delete row kinds, old/new levels, DV/compaction, predicates after merge; explicit refusal of unadmitted partial-update/aggregation/first-row modes |
+| Extended declarations | Avro/ORC data, changelog side files, dynamic bucket/HASH index, data evolution, row tracking, managed blobs, external paths and other options classified as implemented-and-verified or explicitly limited |
+| Source/limits | Symlink/traversal/FIFO/non-UTF8, metadata/decompression/schema limits, FD limits, Required in-place mutation/replacement/expiry, new commits and Open Latest |
+| Query/lifetime | Repeated SELECT/count/filter/projection/aggregation/LIMIT/self-join, SQL write rejection, cancellation/recovery, shared concurrency, final source fence, retained Runs and last-owner FD release |
+
+Use normal-factory sources through the real Host/Worker path. Fixture hooks,
+standalone probes and Browser Mock establish only their named test scope.
+The [local acceptance workflow](LOCAL_ACCEPTANCE.md) owns the native gate.
+Record commands, actual tested Git commits, artifact selection and remaining
+limitations separately for each PR. Use independent review before publication;
+fix actionable findings and re-run affected checks.
+
+Application changes require Rust format, locked unit tests and warnings-denied
+Clippy, frontend build/Bun tests, wire and plugin generation/import gates,
+frontend selection, engine-free Host and Worker feature/conformance gates.
+Source/dependency changes also require their exact inventories and locked
+independent harnesses. Native changes require fresh paired/confined Open,
+inspection, Preview/Query, cancellation/source change, Session/Run/FD retirement
+and Parquet regression. Visual changes cover system/light/dark and minimum
+400×270 windows. Documentation-only slices use facts, links and diff checks.
+
+## Execution ledger
+
+- P0 starts from clean `origin/main` `21ed0d918a7777f78e4bc76eec1809847a4bef29`
+  in the dedicated `paimon-readonly` worktree. The active Delta/Iceberg stack
+  ([#731](https://github.com/prisena/prisena/pull/731),
+  [#734](https://github.com/prisena/prisena/pull/734),
+  [#736](https://github.com/prisena/prisena/pull/736),
+  [#738](https://github.com/prisena/prisena/pull/738)) remains separate.
+  Any later reuse must name its merged or stacked dependency and requalify
+  the combined cohort. Initial free space is approximately 107 GiB; target
+  cleanup is unnecessary at this checkpoint.
+- The P0 document checks resolve all 344 relative links in the nine changed
+  Markdown files, preserve the original ADR-0155 bytes after removing only
+  its new preface, and pass `git diff --check`. Independent review found one
+  conflicting research-stage table; it now links this canonical plan and the
+  reviewer confirmed the finding resolved. No application or native check
+  is claimed for this documentation-only slice.
