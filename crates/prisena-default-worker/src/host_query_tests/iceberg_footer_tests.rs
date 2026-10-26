@@ -436,3 +436,6 @@ fn ordinary_footer_repeated_parent_occurrences_and_real_eight_item_windows_have_
     accounts_retired(&seen);
     released(&hosted, &session, &source);
 }
+
+#[path = "iceberg_footer_boundary_tests.rs"]
+mod boundaries;

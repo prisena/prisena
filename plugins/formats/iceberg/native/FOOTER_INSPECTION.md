@@ -126,3 +126,64 @@ non-Parquet child details are explicitly unavailable in this finite scope.
 ADR0188 permits a precise limitation plus tests; these are not silently moved
 to remote scope or an unconditional requirement to add new decoders. P7/P8
 completion still requires the final cross-feature limits/tests and actual gates.
+
+
+## Real-callback boundary observer source (unexecuted followup)
+
+The test-support-only scoped observer is installed by the existing Host wrapper
+around the SAME generated callback. It borrows actual Task/Job/private Scope;
+ordinary factory state and payload types gain nothing. A null atomic slot is
+the ordinary None fast path; no Mutex/TLS or native heap is initialized by it.
+The ordinary None and foreign-Job constructor path calls its original run directly,
+without catch_unwind or measurement initialization. Three static atomics and a
+documented reader grace period keep the temporary
+shared pointer alive, clear on unwind and prevent cross-Job delivery. Handler
+storage is ordinary Host test setup, not an unpriced native model allocation.
+
+The only test Support fields added to Funding/Scope are the existing admitted
+usize total, on the synchronous stack. Prepared/Member/Control, SDK envelopes,
+physical byte owners and original result owner Layouts do not gain fields.
+Model's accumulated validation subtotal is also stack-only. All source-derived
+fee formulas/numeric policies stay unchanged; model operations now bracket the
+SAME original reserves/constructors. Controls' actual Vec measurement uses only
+its exact typed array fee, excluding unused error-family credit; map, validation,
+Box, String, formatter, typed Vec and schema-version requests are independent.
+
+For actual P q/q−1 a short-lived MemoryConsumer on that actual pool leaves Q
+or Q−1 available around the REAL QueryPlanningOwner admission. For model q/q−1,
+a private stack loan takes existing original-P credit (found by bounded real
+reserve/drop trials), leaving n or n−1 around the REAL next reserve. Neither
+amount nor policy is replaced. Loans are never returned to a handler, and drop
+immediately after that exact operation on success/error/unwind. No P/source
+getter, new account, Task, Job, reader or source authority is exposed.
+
+Nine ordinary Host boundary tests are written, UNCOMPILED_UNRUN: actual pool P
+q/q−1; model q/q−1 before the real controls constructor; prior real callback's
+retired Weak receipt against the shared production task predicate; first actual
+footer range cancellation; Required member change AFTER successful model/encoding
+but BEFORE final fence/newOpen recovery; all-five per-constructor Layout requests;
+ordinary None/cross-Job scope filtering and the ACTUAL callback-returned native
+AdapterPayload alias after Task/account/Session/source release; exact original
+payload-ledger payment remains through its last alias and drops to0 only after
+its final Drop (fresh existing policy-ACK usage readings, not Host byte copies);
+observer unwind and account0/recovery; actual constructor observation panic
+with paired allocator stop and preservation of the original panic over a secondary
+cleanup-handler panic. The test-support wrapper resumes the original panic into
+the runtime; no production error route changes. One matching-observer reader
+registration covers the complete Before/run/After constructor pair; scope clear
+cannot split that pair or leave its measurement trace armed. A running synchronous Task is borrowed
+strongly by the SDK and cannot legitimately expire midcallback: the expired
+case uses a genuine already-retired receipt, never a fabricated replacement Task.
+
+The all-five allocator case reuses the Worker's existing unique global allocator
+and fixed TLS family trace. Four existing test-module/bridge edits expose only
+scoped start/end scalar counts; no second allocator, Trace clone in the measured
+region or changes to existing capture APIs occur. Each actual constructor is
+compared with its OWN prior family; validation is compared with the sum of its
+actual operation scratch charges. Other cohorts' whole-C/allocator/ABI proof is
+still required; this all-five test cannot qualify Iceberg-only automatically.
+
+These are source tests, not execution results. Full current closed-Worker,
+q/q−1/native allocator/cohort, first-error and native gates remain unpassed until
+Root runs the exact new source. Original packages and all earlier failures remain
+historical; no old native acceptance is relabelled.

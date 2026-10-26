@@ -1088,3 +1088,10 @@ mod combination_fixture;
 pub use combination_fixture::{
     EvolutionDeleteFamily, EvolutionDeleteOptions, write_evolution_delete_fixture,
 };
+
+/// Scoped synchronous observation only; no adapter/funding/source constructor.
+pub mod footer_observation {
+    pub use crate::footer_inspection::observation::{
+        Handler, Kind, Observer, Stage, View, is_clear,
+    };
+}

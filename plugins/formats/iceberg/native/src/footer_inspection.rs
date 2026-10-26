@@ -2,6 +2,9 @@
 //! No provider/rows, second capture, path reopen or sealed Open control.
 #[path = "footer_document.rs"]
 mod document;
+#[cfg(feature = "test-support")]
+#[path = "footer_observation.rs"]
+pub(crate) mod observation;
 #[path = "footer_source.rs"]
 mod source;
 use crate::row_runtime::MemberRole;
@@ -281,9 +284,17 @@ pub(crate) fn execute(
         ));
     }
     let scope = funding.open(&actual, member).map_err(|e| failure(&e))?;
+    #[cfg(feature = "test-support")]
+    observation::point(scope.job(), scope.probe(), observation::Stage::Bound);
     let outcome = (|| {
         let prepared = scope.prepare().map_err(|e| failure(&e))?;
         let reads = scope.snapshot();
+        #[cfg(feature = "test-support")]
+        observation::point(
+            scope.job(),
+            scope.probe(),
+            observation::Stage::AfterPrepared,
+        );
         if reads.data_delivered != 0 {
             return Err(refused("data-read"));
         }
@@ -296,10 +307,14 @@ pub(crate) fn execute(
         )?;
         drop(prepared);
         model.checkpoint()?;
-        value
-            .validate()
-            .map_err(|_| refused("document-validation"))?;
+        model.validate(&value)?;
         let size = document::encoded_size(&value)?;
+        #[cfg(feature = "test-support")]
+        observation::point(
+            scope.job(),
+            scope.probe(),
+            observation::Stage::BeforeEncoding,
+        );
         if size as u64 > receiver.frozen_bounds().payload_bytes {
             return Err(AdapterFailure::new("resultTooLarge", "iceberg-footer"));
         }
@@ -318,8 +333,18 @@ pub(crate) fn execute(
         drop(model);
         Ok::<_, AdapterFailure>(writer)
     })();
+    #[cfg(feature = "test-support")]
+    observation::point(scope.job(), scope.probe(), observation::Stage::BeforeFinal);
     scope.request_close();
     let final_check = actual.runtime.block_on(scope.finish());
+    #[cfg(feature = "test-support")]
+    observation::point(
+        scope.job(),
+        scope.probe(),
+        observation::Stage::AfterFinal {
+            accepted: final_check.is_ok(),
+        },
+    );
     let writer = outcome?;
     let fence = final_check.map_err(|e| failure(&e))?;
     if fence.metadata_in_flight != 0 || fence.data_in_flight != 0 || fence.data_delivered != 0 {

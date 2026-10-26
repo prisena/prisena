@@ -35,6 +35,34 @@ pub(super) struct Funding<'a> {
     task: Weak<TaskContext>,
     current: &'a AdapterJob,
     context: &'a JobExecutionContext,
+    #[cfg(feature = "test-support")]
+    total: usize,
+}
+pub(super) fn check_task_receipt(
+    expected: &Weak<TaskContext>,
+    receipt: &Weak<TaskContext>,
+) -> Result<(), RangeError> {
+    ensure_live_task(expected)?;
+    ensure_live_task(receipt)?;
+    if !Weak::ptr_eq(expected, receipt) {
+        return Err(RangeError::Refused("Different actual footer Task"));
+    }
+    Ok(())
+}
+fn ensure_live_task(task: &Weak<TaskContext>) -> Result<(), RangeError> {
+    if task.strong_count() == 0 {
+        Err(RangeError::Refused("Retired actual footer Task"))
+    } else {
+        Ok(())
+    }
+}
+#[cfg(feature = "test-support")]
+#[derive(Clone, Copy)]
+pub(super) struct Borrowed<'a> {
+    pub(super) source: &'a QuerySource,
+    pub(super) task: &'a Weak<TaskContext>,
+    pub(super) total: Option<usize>,
+    pub(super) identity: usize,
 }
 fn add(a: usize, b: usize) -> Result<usize, RangeError> {
     a.checked_add(b)
@@ -77,6 +105,12 @@ impl<'a> Funding<'a> {
                 "Current local held member account required",
             ));
         }
+        #[cfg(feature = "test-support")]
+        let planning = super::observation::admission(context, actual.task_context, total, || {
+            QueryPlanningOwner::admit(actual.task_context, total)
+        })
+        .map_err(RangeError::Checkpoint)?;
+        #[cfg(not(feature = "test-support"))]
         let planning = QueryPlanningOwner::admit(actual.task_context, total)
             .map_err(RangeError::Checkpoint)?;
         Ok(Self {
@@ -85,15 +119,15 @@ impl<'a> Funding<'a> {
             task: Arc::downgrade(actual.task_context),
             current,
             context,
+            #[cfg(feature = "test-support")]
+            total,
         })
     }
     pub(super) fn reserve(&self, bytes: usize) -> Result<PlanningLease, RangeError> {
         if self.context.is_cancelled() {
             return Err(RangeError::Cancelled);
         }
-        if self.task.strong_count() == 0 {
-            return Err(RangeError::Refused("Retired actual footer Task"));
-        }
+        ensure_live_task(&self.task)?;
         self.planning.reserve(bytes).map_err(Into::into)
     }
     /// Selectors/role/extent/current revision have already passed without I/O.
@@ -103,9 +137,7 @@ impl<'a> Funding<'a> {
         actual: &LocalLiveReadContext<'_>,
         member: BoundMember,
     ) -> Result<Scope, RangeError> {
-        if !std::ptr::eq(self.task.as_ptr(), actual.task_context.as_ref()) {
-            return Err(RangeError::Refused("Different actual footer Task"));
-        }
+        check_task_receipt(&self.task, &Arc::downgrade(actual.task_context))?;
         let own = self
             .session
             .row_members()
@@ -150,6 +182,8 @@ impl<'a> Funding<'a> {
             task: self.task,
             job: self.context.clone(),
             member,
+            #[cfg(feature = "test-support")]
+            total: self.total,
         })
     }
 }
@@ -161,16 +195,29 @@ pub(super) struct Scope {
     task: Weak<TaskContext>,
     job: JobExecutionContext,
     member: BoundMember,
+    #[cfg(feature = "test-support")]
+    total: usize,
 }
 impl Scope {
+    #[cfg(feature = "test-support")]
+    pub(super) fn probe(&self) -> Borrowed<'_> {
+        Borrowed {
+            source: &self.source,
+            task: &self.task,
+            total: Some(self.total),
+            identity: Arc::as_ptr(&self.session) as usize,
+        }
+    }
+    #[cfg(feature = "test-support")]
+    pub(super) fn job(&self) -> &JobExecutionContext {
+        &self.job
+    }
     fn checkpoint(&self) -> Result<(), RangeError> {
         if self.job.is_cancelled() {
             self.source.request_close();
             return Err(RangeError::Cancelled);
         }
-        if self.task.strong_count() == 0 {
-            return Err(RangeError::Refused("Retired actual footer Task"));
-        }
+        ensure_live_task(&self.task)?;
         if let Some(cause) = self.source.reads().first_failure() {
             return Err(RangeError::Source(cause));
         }
@@ -227,9 +274,7 @@ impl PhysicalControl for Control {
             self.source.request_close();
             return Err(RangeError::Cancelled);
         }
-        if self.task.strong_count() == 0 {
-            return Err(RangeError::Refused("Retired actual footer Task"));
-        }
+        ensure_live_task(&self.task)?;
         if let Some(cause) = self.source.reads().first_failure() {
             return Err(RangeError::Source(cause));
         }
@@ -297,6 +342,17 @@ impl ExactRangeSource for Member {
             scratch,
             &self.job,
         )?;
+        #[cfg(feature = "test-support")]
+        super::observation::point(
+            &self.job,
+            Borrowed {
+                source: &self.source,
+                task: &self.task,
+                total: None,
+                identity: Arc::as_ptr(&self.session) as usize,
+            },
+            super::observation::Stage::AfterRangeReturned,
+        );
         control.checkpoint()?;
         Ok(bytes)
     }

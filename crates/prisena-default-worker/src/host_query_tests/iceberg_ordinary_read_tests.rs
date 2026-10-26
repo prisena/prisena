@@ -19,6 +19,14 @@ struct LocalSeen {
     account: prisena_format_worker_runtime::LocalExecutionHandle,
     task: Weak<datafusion::execution::TaskContext>,
 }
+// One explicitly requested alias of the actual nominal result carrier. It
+// contains no context/issuer/Task/P/W/source or decoded byte copy.
+struct FooterPayloadAlias {
+    payload: prisena_format_worker_runtime::AdapterPayload,
+    original_ptr: usize,
+    paid: u64,
+    job: String,
+}
 #[derive(Default)]
 struct Seen {
     opens: AtomicUsize,
@@ -26,7 +34,11 @@ struct Seen {
     local: Mutex<Vec<LocalSeen>>,
     // Host-side scheduling probe only. The actual generated callback/Task/P
     // still executes; this grants no fixture source or funding constructor.
+    footer_observer:
+        Mutex<Option<Arc<prisena_plugin_iceberg::capture_probe::footer_observation::Handler>>>,
     footer_pause: Mutex<Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>>,
+    retain_footer_payload: std::sync::atomic::AtomicBool,
+    footer_payload: Mutex<Option<FooterPayloadAlias>>,
 }
 struct Observe {
     inner: Arc<dyn DefaultFormatAdapter>,
@@ -69,7 +81,48 @@ impl DefaultFormatAdapter for Observe {
                 resume.recv_timeout(Duration::from_secs(30)).unwrap();
             }
         }
-        self.inner.execute_local_live_read(job, context, actual)
+        let retained = (job.operation_key == "iceberg.physical.v1"
+            && self
+                .seen
+                .retain_footer_payload
+                .swap(false, Ordering::AcqRel))
+        .then(|| {
+            (
+                job.job_id.clone(),
+                context.live_read_result_receiver().unwrap().clone(),
+            )
+        });
+        let handler = self.seen.footer_observer.lock().unwrap().take();
+        let result = if let Some(handler) = handler {
+            let observer = prisena_plugin_iceberg::capture_probe::footer_observation::Observer::new(
+                context.clone(),
+                handler,
+            );
+            observer
+                .with(|| self.inner.execute_local_live_read(job, context, actual))
+                .expect("one scoped actual footer observer")
+        } else {
+            self.inner.execute_local_live_read(job, context, actual)
+        };
+        if let Some((job, receiver)) = retained {
+            if let Ok(result) = &result {
+                let original_ptr = result.private_result.as_ref().as_ptr() as usize;
+                // The real direct LiveRead variant shares its original Arc;
+                // no Vec, Shared wrapper, alternate mint or result replacement.
+                let payload = result.private_result.clone();
+                assert_eq!(payload.as_ref().as_ptr() as usize, original_ptr);
+                let paid = receiver.encoded_bytes_quote(payload.len()).unwrap();
+                let mut slot = self.seen.footer_payload.lock().unwrap();
+                assert!(slot.is_none(), "one opt-in native result alias only");
+                *slot = Some(FooterPayloadAlias {
+                    payload,
+                    original_ptr,
+                    paid,
+                    job,
+                });
+            }
+        }
+        result
     }
     fn table_provider(
         &self,

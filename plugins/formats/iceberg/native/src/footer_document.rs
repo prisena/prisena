@@ -10,6 +10,50 @@ use prisena_plugin_sdk::query_funding::PlanningLease;
 use serde::Serialize;
 use std::{alloc::Layout, fmt, io, mem::size_of};
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Kind {
+    Controls,
+    TypedVec,
+    Text,
+    Format,
+    Map,
+    Validation,
+    Box,
+    Schema,
+}
+fn reserve(
+    scope: &Scope,
+    kind: Kind,
+    bytes: usize,
+) -> Result<PlanningLease, crate::row_runtime::ranges::RangeError> {
+    #[cfg(feature = "test-support")]
+    {
+        super::observation::reserve(scope.job(), scope.probe(), kind, bytes, || {
+            scope.reserve_model(bytes)
+        })
+    }
+    #[cfg(not(feature = "test-support"))]
+    {
+        let _ = kind;
+        scope.reserve_model(bytes)
+    }
+}
+fn construct<T>(
+    scope: &Scope,
+    kind: Kind,
+    bytes: usize,
+    run: impl FnOnce() -> Result<T, AdapterFailure>,
+) -> Result<T, AdapterFailure> {
+    #[cfg(feature = "test-support")]
+    {
+        super::observation::constructor(scope.job(), scope.probe(), kind, bytes, run)
+    }
+    #[cfg(not(feature = "test-support"))]
+    {
+        let _ = (scope, kind, bytes);
+        run()
+    }
+}
 pub(super) const WINDOW: usize = 8;
 const CELL: usize = 512;
 const ROWS: usize = 20;
@@ -116,23 +160,36 @@ pub(super) struct Model<'a> {
     scope: &'a Scope,
     payments: Vec<PlanningLease>,
     _controls: PlanningLease,
+    validation_bytes: usize,
 }
 impl<'a> Model<'a> {
     pub(super) fn new(scope: &'a Scope) -> Result<Self, AdapterFailure> {
-        let controls = scope
-            .reserve_model(add(array::<PlanningLease>(REQUESTS)?, error_bytes())?)
-            .map_err(|e| super::failure(&e))?;
-        let mut payments = Vec::new();
-        payments
-            .try_reserve_exact(REQUESTS)
-            .map_err(|_| refused())?;
-        if payments.capacity() != REQUESTS {
-            return Err(refused());
-        }
+        let controls = reserve(
+            scope,
+            Kind::Controls,
+            add(array::<PlanningLease>(REQUESTS)?, error_bytes())?,
+        )
+        .map_err(|e| super::failure(&e))?;
+        let payments = construct(
+            scope,
+            Kind::Controls,
+            array::<PlanningLease>(REQUESTS)?,
+            || {
+                let mut payments = Vec::new();
+                payments
+                    .try_reserve_exact(REQUESTS)
+                    .map_err(|_| refused())?;
+                if payments.capacity() != REQUESTS {
+                    return Err(refused());
+                }
+                Ok(payments)
+            },
+        )?;
         Ok(Self {
             scope,
             payments,
             _controls: controls,
+            validation_bytes: 0,
         })
     }
     pub(super) fn checkpoint(&self) -> Result<(), AdapterFailure> {
@@ -141,47 +198,65 @@ impl<'a> Model<'a> {
             .map(drop)
             .map_err(|e| super::failure(&e))
     }
-    fn pay(&mut self, n: usize) -> Result<(), AdapterFailure> {
+    fn pay(&mut self, n: usize, kind: Kind) -> Result<(), AdapterFailure> {
         if self.payments.len() == REQUESTS || n > largest_request()? {
             return Err(refused());
         }
-        let p = self
-            .scope
-            .reserve_model(n)
-            .map_err(|e| super::failure(&e))?;
+        let p = reserve(self.scope, kind, n).map_err(|e| super::failure(&e))?;
         self.payments.push(p);
         Ok(())
     }
     fn vec<T>(&mut self, n: usize) -> Result<Vec<T>, AdapterFailure> {
-        self.pay(array::<T>(n)?)?;
-        let mut v = Vec::new();
-        v.try_reserve_exact(n).map_err(|_| refused())?;
-        if size_of::<T>() != 0 && v.capacity() != n {
-            return Err(refused());
-        }
-        Ok(v)
+        let bytes = array::<T>(n)?;
+        self.pay(bytes, Kind::TypedVec)?;
+        construct(self.scope, Kind::TypedVec, bytes, || {
+            let mut v = Vec::new();
+            v.try_reserve_exact(n).map_err(|_| refused())?;
+            if size_of::<T>() != 0 && v.capacity() != n {
+                return Err(refused());
+            }
+            Ok(v)
+        })
     }
     fn string(&mut self, text: &str) -> Result<String, AdapterFailure> {
-        self.pay(text.len())?;
-        let mut v = String::new();
-        v.try_reserve_exact(text.len()).map_err(|_| refused())?;
-        if v.capacity() != text.len() {
-            return Err(refused());
-        }
-        v.push_str(text);
-        Ok(v)
+        self.pay(text.len(), Kind::Text)?;
+        construct(self.scope, Kind::Text, text.len(), || {
+            let mut v = String::new();
+            v.try_reserve_exact(text.len()).map_err(|_| refused())?;
+            if v.capacity() != text.len() {
+                return Err(refused());
+            }
+            v.push_str(text);
+            Ok(v)
+        })
     }
     fn format(&mut self, args: fmt::Arguments<'_>) -> Result<String, AdapterFailure> {
         let mut n = Count::default();
         fmt::write(&mut n, args).map_err(|_| refused())?;
-        self.pay(n.0)?;
-        let mut v = String::new();
-        v.try_reserve_exact(n.0).map_err(|_| refused())?;
-        if v.capacity() != n.0 {
-            return Err(refused());
-        }
-        fmt::write(&mut Fixed(&mut v), args).map_err(|_| refused())?;
-        Ok(v)
+        self.pay(n.0, Kind::Format)?;
+        construct(self.scope, Kind::Format, n.0, || {
+            let mut v = String::new();
+            v.try_reserve_exact(n.0).map_err(|_| refused())?;
+            if v.capacity() != n.0 {
+                return Err(refused());
+            }
+            fmt::write(&mut Fixed(&mut v), args).map_err(|_| refused())?;
+            Ok(v)
+        })
+    }
+    pub(super) fn validate(&self, value: &DocumentPageResultV1) -> Result<(), AdapterFailure> {
+        construct(self.scope, Kind::Validation, self.validation_bytes, || {
+            value
+                .validate()
+                .map_err(|_| super::refused("document-validation"))
+        })
+    }
+    fn envelope(&mut self, page: Page) -> Result<DocumentPageResultV1, AdapterFailure> {
+        let bytes = prisena_model::document::DOCUMENT_PAGE_SCHEMA_V1.len();
+        self.pay(bytes, Kind::Schema)?;
+        construct(self.scope, Kind::Schema, bytes, || {
+            Ok(DocumentPageResultV1::new(page))
+        })
     }
     fn text(&mut self, s: &str) -> Result<Value, AdapterFailure> {
         if clean(s) {
@@ -263,11 +338,16 @@ impl<'a> Model<'a> {
             + section.name().len()
             + r.revision.len()
             + 4 * 10;
-        self.pay(add(map_bytes()?, strings)?)?;
+        let map_quote = add(map_bytes()?, strings)?;
+        self.pay(map_quote, Kind::Map)?;
         // Actual OperationRef validator serializes this exact private request
         // once. u32 max +64B revision encode in<=256B (source test below).
-        self.pay(4 * MAX_OPERATION_BYTES)?;
-        let request = serde_json::to_value(load).map_err(|_| refused())?;
+        let validation = 4 * MAX_OPERATION_BYTES;
+        self.pay(validation, Kind::Validation)?;
+        self.validation_bytes = add(self.validation_bytes, validation)?;
+        let request = construct(self.scope, Kind::Map, map_quote, || {
+            serde_json::to_value(load).map_err(|_| refused())
+        })?;
         let id = self.format(format_args!(
             "iceberg-held-{}-{}-{}-{}-rg-{}-window-{}",
             r.occurrence,
@@ -280,7 +360,7 @@ impl<'a> Model<'a> {
         let title = self.string(label)?;
         let icon = self.string("dataFile")?;
         let function = self.string("iceberg.physical")?;
-        self.pay(size_of::<PageDescriptor>())?;
+        self.pay(size_of::<PageDescriptor>(), Kind::Box)?;
         let descriptor = PageDescriptor {
             id,
             title,
@@ -289,13 +369,14 @@ impl<'a> Model<'a> {
             breadcrumbs: Vec::new(),
             load: OperationRef::with_request(function, request),
         };
+        let descriptor = construct(self.scope, Kind::Box, size_of::<PageDescriptor>(), || {
+            Ok(Box::new(descriptor))
+        })?;
         let label = self.string(label)?;
         let icon = self.string("dataFile")?;
         Ok(Value::icon_link(
             label,
-            LinkTarget::DeferredPage {
-                page: Box::new(descriptor),
-            },
+            LinkTarget::DeferredPage { page: descriptor },
             icon,
         ))
     }
@@ -642,8 +723,7 @@ pub(super) fn page(
     ))?;
     let icon = model.string("dataFile")?;
     let kind = model.string("Physical footer declarations")?;
-    model.pay(prisena_model::document::DOCUMENT_PAGE_SCHEMA_V1.len())?;
-    let value = DocumentPageResultV1::new(Page {
+    let value = model.envelope(Page {
         id,
         title,
         icon: Some(icon),
@@ -654,7 +734,7 @@ pub(super) fn page(
         blocks,
         load: None,
         detail: None,
-    });
+    })?;
     Ok(value)
 }
 pub(super) fn encoded_size(value: &DocumentPageResultV1) -> Result<usize, AdapterFailure> {

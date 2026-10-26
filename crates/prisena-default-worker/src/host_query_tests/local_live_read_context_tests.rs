@@ -1272,4 +1272,4 @@ fn open_other_table(workbench: &Workbench, source: &Source) -> String {
 
 // Disposable SnapshotClone component experiment; no dependency adoption.
 #[path = "snapshot_candidate/snapshot_clone_tests.rs"]
-mod snapshot_clone_candidate;
+pub(in crate::host_query_tests) mod snapshot_clone_candidate;
