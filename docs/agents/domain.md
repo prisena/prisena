@@ -113,7 +113,12 @@ ADR-0212 remains reserved for Iceberg [PR #731](https://github.com/prisena/prise
 selects the bounded Paimon metadata leaf and existing-registry static-Zstandard
 component; native capture and row acceptance remain gated.
 [ADR-0216](../decisions/0216-own-prepared-descriptors-and-worker-scratch.md)
-records Submit-owned rights and reap-bound Worker scratch. DuckDB source-lease
-and native dependency proposals reserve ADR-0217/0218 in the active work.
-P3 reserves ADR-0219 for neutral database Query bindings. The next unreserved
-ID is ADR-0220. These statuses add no current row capability.
+records Submit-owned rights and reap-bound Worker scratch.
+[ADR-0217](../decisions/0217-admit-declared-standalone-file-read-leases.md)
+accepts the declared standalone lease mechanism; the native DuckDB dependency and
+resource proposal remains [ADR-0218](../decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md).
+ADR-0219 remains reserved for P3 neutral database Query bindings.
+[ADR-0220](../decisions/0220-retain-original-query-value-owners-through-result-encoding.md)
+owns the shared retained Query value handoff. ADR-0221 remains reserved for the Paimon signed INT8
+work. The next unreserved ID is ADR-0222.
+These statuses add no current row capability.

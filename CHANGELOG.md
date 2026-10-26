@@ -5,11 +5,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
-- Preserve optional prepaid Query result owners through Arrow consumption,
-  including empty payloads, and lend the actual TaskContext Arc for Weak
-  execution identity. Original P/W charges remain separate from source drain
-  and runtime retirement. Paimon Preview/SQL and full native P/W qualification
-  remain gated; this lifecycle slice grants no row capability.
+- Retain an original admitted Query value hold through cloned/sliced results,
+  empty schemas and final IPC encoding, while preserving source shutdown and
+  final verification order. The optional shared SDK handoff and focused component
+  checks are recorded in [the verification record](docs/research/query-retained-value-ownership-verification-20261026.md);
+  fresh native Query and full application acceptance remain pending. Shared
+  binding now borrows the exact Task Arc for Weak identity; settlement preserves
+  payload-before-payment cleanup even if its first source stop unwinds.
 
 - Add the intermediate local `paimon` metadata plugin through the generic
   declaration, development selection, generated wire requests and retained
