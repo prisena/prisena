@@ -943,6 +943,7 @@ export type OperationFailureStage = ("planning" | "execution" | "projection");
  * via the `definition` "OperatorMetricsV1".
  */
 export type OperatorMetricsV1 = ("exposed" | "notExposed");
+export type PaimonPageSection = ("overview" | "schema" | "snapshot" | "manifests" | "files" | "index" | "raw");
 export type PerformanceArchitectureV1 = ("arm64" | "x86_64" | "unknown");
 export type PerformanceBaselineArchitectureV1 = ("arm64" | "x86_64");
 export type PerformanceBaselineBlockV1 = ("a1" | "b1" | "b2" | "a2");
@@ -1793,6 +1794,8 @@ export interface WireRoots {
     readonly NewPluginOperationSelection: NewPluginOperationSelection;
     readonly OpenDocumentResultV1: OpenDocumentResultV1;
     readonly OpenRootDisposition: OpenRootDisposition;
+    readonly PaimonOpenRequest: PaimonOpenRequest;
+    readonly PaimonPageRequest: PaimonPageRequest;
     readonly PerformanceBaselineFileV1: PerformanceBaselineFileV1;
     readonly PerformanceBuildProofV1: PerformanceBuildProofV1;
     readonly PerformanceCaptureControlRequestV1: PerformanceCaptureControlRequestV1;
@@ -3346,6 +3349,17 @@ export interface OperationFailureV1 {
 export interface OperatorParentV1 {
     readonly input: number;
     readonly parent: number;
+}
+export interface PaimonOpenRequest {
+}
+export interface PaimonPageRequest {
+    readonly field?: string;
+    readonly item?: number;
+    readonly member?: number;
+    readonly offset: number;
+    readonly outline: boolean;
+    readonly rawOffset: number;
+    readonly section: PaimonPageSection;
 }
 export interface PerformanceAppVersionV1 {
     readonly buildMetadata: boolean;

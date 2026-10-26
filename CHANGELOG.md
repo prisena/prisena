@@ -5,6 +5,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add the intermediate local `paimon` metadata plugin through the generic
+  declaration, development selection, generated wire requests and retained
+  Inspection Document. Snapshot/schema and complete bounded manifest metadata
+  are captured through held native members. Native acceptance is pending;
+  Preview/SQL and primary-key merge/delete semantics remain required stages
+  in the [Paimon plan](docs/PAIMON_PLUGIN_PLAN.md).
+
 - Add a finite direct-constructor C source ledger and add independently
   paid configuration/visitor/canonical-field/validation-type/encoded-path request
   families. Source-separated real-Job observations, actual Required-prefix

@@ -360,6 +360,7 @@ read; the script also accepts `--config`. Both parse it with the one
 | `delta-development.json` | `parquet` and the metadata-only local `delta` table plugin; Query, Generate and `testControls` remain available for Parquet |
 | `iceberg-development.json` | `parquet` and the selected-JSON-only local `iceberg` table plugin; Query, Generate and `testControls` remain available for Parquet; automated984db983 and confined/functional native305cd0f5 checks pass; native Iceberg400×270 checks pass separately at305cd0f5; fresh37454827/main638 paired and scoped native smoke pass |
 | `format-development.json` | `parquet`, `orc` and `avro`, Query, Parquet Generate and `testControls`; combined local acceptance |
+| `paimon-development.json` | `parquet` and the intermediate metadata-only `paimon` plugin; Query, Generate and `testControls` apply to Parquet. Paimon native acceptance is tracked separately in the [plan](PAIMON_PLUGIN_PLAN.md) |
 
 Iceberg raw projections keep at most 8 KiB of original source per UTF-8 window.
 Representable windows display original JSON; legal DEL/C1 bytes that Code cannot

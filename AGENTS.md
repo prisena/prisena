@@ -60,7 +60,7 @@ build contracts; consult the ledger when reviewing that migration.
   the one plugin guide, before changing plugin composition, Worker ownership,
   Inspection Document presentation, or Run presentation. Every plugin is
   presented through its
-  Inspection Document. Six `plugins/formats/<id>/plugin.json` documents
+  Inspection Document. Seven `plugins/formats/<id>/plugin.json` documents
   (schema `prisena-format-plugin-source-v10`) exist: `parquet`, the default
   product, whose frontend module adds only its Quick Look block renderer and
   SQL defaults; `csv`, a development-only plugin with no frontend module
@@ -69,7 +69,10 @@ build contracts; consult the ledger when reviewing that migration.
   corresponding local read-only OCF plugin (`build-configs/avro-development.json`);
   `delta` is an intermediate local metadata-only table plugin
   (`build-configs/delta-development.json`); `iceberg` is the intermediate
-  selected-JSON-only table plugin (`build-configs/iceberg-development.json`).
+  selected-JSON-only table plugin (`build-configs/iceberg-development.json`);
+  `paimon` is the intermediate bounded local metadata plugin
+  (`build-configs/paimon-development.json`), with native acceptance tracked
+  separately in `docs/PAIMON_PLUGIN_PLAN.md`.
   Capability subsets and several plugins of one format are unit-tested with
   synthetic declarations, not with extra repository plugins. Nothing else
   enumerates formats; a new format is one declaration with its native crate
@@ -90,8 +93,9 @@ build contracts; consult the ledger when reviewing that migration.
   append-only stages are intermediate; the plan owns logical-row targets and
   source-bound acceptance. Before changing Paimon JSON, OCF, normalization,
   reconciliation or codec bounds, read `crates/prisena-paimon/README.md`.
-  Pure metadata protocols are implemented; the application plugin and native
-  Open/Preview/Query acceptance remain separate stages. ADR-0215 owns its
+  Pure metadata protocols and the metadata-only application declaration are
+  implemented; native Open acceptance and Preview/Query remain separate stages.
+  ADR-0215 owns its
   existing-registry static-Zstandard component selection and remaining gates.
   **Delta/Iceberg migration:** ADR-0188 authorizes local read-only development
   plugins. Before changing their dependencies, directory recognition/source

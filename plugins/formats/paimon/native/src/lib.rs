@@ -1,0 +1,394 @@
+//! Local, bounded Paimon metadata through the format-generic plugin path.
+use std::mem::size_of;
+use std::sync::Arc;
+use std::time::Instant;
+
+use prisena_capture::{
+    CaptureFailure, CaptureLimits, CaptureRuntime, ResourceDelta, RetainedAudit,
+};
+use prisena_format_plugin_contract::grpc_wire::OwnerReference;
+use prisena_format_plugin_contract::{OperationDiagnosticV1, OperationFailureStage};
+use prisena_format_worker_runtime::{
+    AdapterFailure, AdapterJob, AdapterLocalSourceForm, AdapterResult, JobExecutionContext,
+    RetainedProjectionRequest, WorkerTimingStage,
+};
+use prisena_model::document::DocumentOverviewV1;
+use prisena_plugin_paimon_wire::{PaimonOpenRequest, PaimonPageRequest};
+use prisena_plugin_sdk::document_support::{
+    encode_document_page, encode_open_document, encode_outline_children,
+};
+use prisena_plugin_sdk::local_table::{FrozenTableInput, TableInputCapture};
+use prisena_plugin_sdk::plugin::PluginSessions;
+use prisena_plugin_sdk::plugin_support::decode;
+use prisena_plugin_sdk::session_admission::SessionAdmission;
+use prisena_plugin_sdk::session_store::{CoveredSession, CoveredSessionError, SessionStore};
+use serde::Deserialize;
+
+use declaration::PaimonFunctions;
+#[path = "declaration.generated.rs"]
+mod declaration;
+mod document;
+mod input;
+pub use declaration::{MANIFEST, create};
+
+const MIB: u64 = 1024 * 1024;
+const SEMANTIC_WORKING: u64 = 64 * MIB;
+const TRANSIENT_WORKING: u64 = 8 * MIB;
+const RETAINED_CEILING: u64 = 64 * MIB;
+pub(crate) const WARNING: &str = "Local metadata only: a fixed Snapshot, exact schemas and complete bounded manifest metadata. Data files and deletion-vector payloads are not read; Preview and Query are not yet admitted.";
+
+pub(crate) struct PaimonAdapter {
+    sessions: SessionStore<CoveredSession<PaimonSession>>,
+    #[cfg(feature = "test-support")]
+    before_final_fence: Option<Arc<dyn Fn() + Send + Sync>>,
+}
+struct PaimonSession {
+    source_reference: String,
+    source: FrozenTableInput,
+    inspection: input::Inspection,
+    overview: DocumentOverviewV1,
+}
+impl PaimonSession {
+    fn retained_audit(&self) -> Result<RetainedAudit, AdapterFailure> {
+        let mut audit = self.source.retained_audit();
+        let semantic = self.inspection.retained_bytes()?;
+        let shell = size_of::<Self>()
+            .checked_sub(
+                size_of::<FrozenTableInput>()
+                    + size_of::<input::Inspection>()
+                    + size_of::<DocumentOverviewV1>(),
+            )
+            .ok_or_else(|| budget_failure("session-retention", "Session accounting overflowed."))?;
+        audit.retained_bytes = audit
+            .retained_bytes
+            .checked_add(semantic)
+            .and_then(|bytes| bytes.checked_add(shell as u64))
+            .and_then(|bytes| bytes.checked_add(self.source_reference.capacity() as u64))
+            .and_then(|bytes| bytes.checked_add(overview_retained_bytes(&self.overview)?))
+            .ok_or_else(|| budget_failure("session-retention", "Session accounting overflowed."))?;
+        Ok(audit)
+    }
+}
+
+fn overview_retained_bytes(overview: &DocumentOverviewV1) -> Option<u64> {
+    // This metadata-only declaration constructs no Query tables. Refuse a
+    // future accidental addition until its owned columns are audited too.
+    if !overview.query_tables.is_empty() || !overview.query_columns.is_empty() {
+        return None;
+    }
+    let mut bytes = size_of::<DocumentOverviewV1>()
+        .checked_add(overview.session_id.capacity())?
+        .checked_add(overview.source_name.capacity())?
+        .checked_add(overview.source_path.capacity())?
+        .checked_add(overview.source_revision.capacity())?
+        .checked_add(overview.modified_at.as_ref().map_or(0, String::capacity))?
+        .checked_add(
+            overview
+                .warnings
+                .capacity()
+                .checked_mul(size_of::<String>())?,
+        )?
+        .checked_add(
+            overview
+                .query_columns
+                .capacity()
+                .checked_mul(size_of::<String>())?,
+        )?
+        .checked_add(
+            overview
+                .query_tables
+                .capacity()
+                .checked_mul(size_of::<prisena_model::document::DocumentQueryTableV1>())?,
+        )?;
+    for warning in &overview.warnings {
+        bytes = bytes.checked_add(warning.capacity())?;
+    }
+    u64::try_from(bytes).ok()
+}
+impl PaimonAdapter {
+    fn new(admission: Arc<SessionAdmission>) -> Self {
+        Self {
+            sessions: SessionStore::new(admission),
+            #[cfg(feature = "test-support")]
+            before_final_fence: None,
+        }
+    }
+}
+
+/// Fault injection after covered preparation, over the normal submitted Job's
+/// delivered source. Observer storage belongs to the test caller, creates no
+/// source/Job authority and is never retained by the captured Session.
+#[cfg(feature = "test-support")]
+pub fn create_with_final_fence_observer(
+    admission: Arc<SessionAdmission>,
+    observer: Arc<dyn Fn() + Send + Sync>,
+) -> Arc<dyn prisena_plugin_sdk::adapter::DefaultFormatAdapter> {
+    let mut adapter = PaimonAdapter::new(admission);
+    adapter.before_final_fence = Some(observer);
+    Arc::new(declaration::PaimonPlugin(adapter))
+}
+
+fn request<T: for<'de> Deserialize<'de>>(bytes: &[u8], subject: &str) -> Result<T, AdapterFailure> {
+    if bytes
+        .iter()
+        .find(|byte| !matches!(byte, b' ' | b'\r' | b'\n' | b'\t'))
+        != Some(&b'{')
+    {
+        return Err(AdapterFailure::new("privateSchemaMismatch", subject));
+    }
+    decode(bytes, subject)
+}
+fn result(private_result: Vec<u8>) -> AdapterResult {
+    AdapterResult {
+        private_result,
+        published_session_id: None,
+        query_run: None,
+        generation_result: None,
+    }
+}
+pub(crate) fn diagnostic(code: &str, subject: &str, message: &str) -> AdapterFailure {
+    AdapterFailure::new(code, subject).with_diagnostic(OperationDiagnosticV1::public_message(
+        OperationFailureStage::Execution,
+        message,
+    ))
+}
+pub(crate) fn budget_failure(subject: &str, message: &str) -> AdapterFailure {
+    diagnostic("paimonBudgetExceeded", subject, message)
+}
+pub(crate) fn capture_failure(error: CaptureFailure) -> AdapterFailure {
+    match error {
+        CaptureFailure::Canceled => AdapterFailure::canceled(),
+        CaptureFailure::DeadlineExceeded { .. } => {
+            AdapterFailure::new("openDeadlineExceeded", "paimon")
+        }
+        error => budget_failure(
+            "capture",
+            &format!("Paimon bounded capture could not complete: {error}"),
+        ),
+    }
+}
+fn publication_failure(error: CoveredSessionError) -> AdapterFailure {
+    match error {
+        CoveredSessionError::Capture(error) => capture_failure(error),
+        CoveredSessionError::Admission(error) => error,
+    }
+}
+
+impl PaimonFunctions for PaimonAdapter {
+    fn open(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        let _: PaimonOpenRequest = request(&job.private_request, "paimon-open")?;
+        let started = Instant::now();
+        let authority = job
+            .source
+            .as_ref()
+            .filter(|source| {
+                !source.is_remote()
+                    && source.local_form() == Some(AdapterLocalSourceForm::TableRoot)
+            })
+            .ok_or_else(|| AdapterFailure::new("unsupportedSource", "paimon-local-table-root"))?;
+        // Display label only. TableInputCapture obtains all authority from the
+        // delivered root descriptor, never by reopening this display path.
+        let root = authority
+            .local_table_root_path()
+            .ok_or_else(|| AdapterFailure::new("sourceUnavailable", "table-root"))?;
+        let owner = job
+            .owner
+            .window_id
+            .as_deref()
+            .ok_or_else(|| AdapterFailure::new("missingOwner", "window"))?;
+        let retained_limit = RETAINED_CEILING
+            .min(
+                job.read_policy
+                    .session_retained_mib
+                    .checked_mul(MIB)
+                    .ok_or_else(|| AdapterFailure::new("invalidReadPolicy", "retention"))?,
+            )
+            .min(self.sessions.retained_headroom(job.read_policy)?);
+        if retained_limit == 0 {
+            return Err(AdapterFailure::new("sessionRetentionLimit", "paimon"));
+        }
+        let deadline_millis = job
+            .read_policy
+            .open_deadline_seconds
+            .checked_mul(1000)
+            .filter(|millis| *millis > 0)
+            .ok_or_else(|| AdapterFailure::new("invalidReadPolicy", "deadline"))?;
+        let limits = input::table_input_limits();
+        let runtime = CaptureRuntime::new(
+            "paimon-metadata-input-v1",
+            CaptureLimits {
+                retained_bytes: retained_limit,
+                accounted_high_water_bytes: retained_limit + SEMANTIC_WORKING + TRANSIENT_WORKING,
+                metadata_source_read_bytes: limits.max_metadata_bytes,
+                witnessed_subjects: (limits.max_raw_entries + limits.max_members) as u64,
+                provider_paths: (limits.max_raw_entries + limits.max_members) as u64,
+                opaque_handles: limits.max_descriptors as u64,
+                deadline_millis,
+                max_blocking_tasks: 1,
+                max_open_subjects: 1,
+            },
+        )
+        .map_err(capture_failure)?;
+        context.authorize_read_attempt()?;
+        let capture = TableInputCapture::new(authority.clone(), runtime.clone(), limits)?;
+        // This original Open account pays before constructing any semantic
+        // arena, decoder scratch or normalized container. The final retained
+        // graph is independently audited and transferred while payment lives.
+        let semantic_working = runtime
+            .reserve(ResourceDelta::default().working_bytes(SEMANTIC_WORKING))
+            .map_err(capture_failure)?;
+        context.report_timing(WorkerTimingStage::OpenSource, started.elapsed());
+        let read_started = Instant::now();
+        let (inspection, capture) = input::capture(capture, &context, &runtime, root)?;
+        context.admit_read_completion()?;
+        context.report_timing(WorkerTimingStage::OpenRead, read_started.elapsed());
+        let document_started = Instant::now();
+        let document_working = runtime
+            .reserve(ResourceDelta::default().working_bytes(TRANSIENT_WORKING))
+            .map_err(capture_failure)?;
+        let id = format!("session-{}", job.job_id);
+        let overview = DocumentOverviewV1 {
+            session_id: id.clone(),
+            source_name: root
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "Paimon table".into()),
+            source_path: root.display().to_string(),
+            source_revision: inspection.source_revision.clone(),
+            file_size: None,
+            modified_at: None,
+            warnings: vec![WARNING.into()],
+            query_columns: Vec::new(),
+            query_tables: Vec::new(),
+        };
+        let document = document::open(&inspection, &overview)?;
+        let private_result = encode_open_document(overview.clone(), document)?;
+        if private_result.len() as u64 > job.result_policy.payload_bytes {
+            return Err(AdapterFailure::new("resultTooLarge", "paimon-document"));
+        }
+        // All discovery and Required observations must agree after encoding
+        // and before the one atomic covered Session publication.
+        let source = capture.finish(&mut || context.authorize_read_attempt())?;
+        let session = PaimonSession {
+            source_reference: authority.source_reference().to_owned(),
+            source,
+            inspection,
+            overview,
+        };
+        let audit = session.retained_audit()?;
+        let semantic = audit
+            .retained_bytes
+            .checked_sub(session.source.retained_audit().retained_bytes)
+            .ok_or_else(|| budget_failure("retention", "Final semantic accounting overflowed."))?;
+        runtime
+            .reserve(ResourceDelta::default().retained_bytes(semantic))
+            .map_err(capture_failure)?
+            .commit()
+            .map_err(capture_failure)?;
+        let publication = self
+            .sessions
+            .prepare_covered(&runtime, &id, owner, audit, job.read_policy, session)
+            .map_err(publication_failure)?;
+        let audit = publication.retained_audit(publication.session().retained_audit()?)?;
+        #[cfg(feature = "test-support")]
+        if let Some(observer) = &self.before_final_fence {
+            observer();
+        }
+        // Preparation constructs the retained bookkeeping after finish().
+        // Recheck the fixed Required inputs after that work, at the final
+        // publication fence; Job authorization alone is not a member witness.
+        publication
+            .session()
+            .source
+            .verify(&runtime, &mut || context.authorize_read_attempt())?;
+        drop(document_working);
+        drop(semantic_working);
+        runtime.seal(audit).map_err(capture_failure)?;
+        runtime.check_live().map_err(capture_failure)?;
+        context.admit_read_completion()?;
+        self.sessions.publish_covered(publication)?;
+        context.report_timing(WorkerTimingStage::OpenDocument, document_started.elapsed());
+        context.report_progress("publish", 1, Some(1));
+        Ok(AdapterResult {
+            private_result,
+            published_session_id: Some(id),
+            query_run: None,
+            generation_result: None,
+        })
+    }
+
+    fn page(&self, projection: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure> {
+        let own: PaimonPageRequest = request(&projection.private_request, "paimon-page")?;
+        if own.field.as_ref().is_some_and(|field| field.len() > 64) {
+            return Err(AdapterFailure::new("invalidRequest", "paimon-field"));
+        }
+        let session = self.sessions.get(&projection.session_id, "paimon-page")?;
+        let bytes = if own.outline {
+            let (nodes, more) = document::outline(&session.inspection, &own)?;
+            encode_outline_children(nodes, more)?
+        } else {
+            encode_document_page(document::project(
+                &session.inspection,
+                &session.overview,
+                &own,
+            )?)?
+        };
+        Ok(result(bytes))
+    }
+}
+impl PluginSessions for PaimonAdapter {
+    fn release_session(&self, session_id: &str) {
+        self.sessions.release_session(session_id);
+    }
+    fn release_owner(&self, owner: &OwnerReference) {
+        self.sessions.release_owner(owner);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_does_not_accept_a_webview_path_or_snapshot_selection() {
+        assert!(request::<PaimonOpenRequest>(b"{}", "open").is_ok());
+        for input in [
+            b"[]".as_slice(),
+            b"null",
+            br#"{"path":"/tmp/table"}"#,
+            br#"{"snapshot":1}"#,
+            b"{} {}",
+        ] {
+            assert_eq!(
+                request::<PaimonOpenRequest>(input, "open")
+                    .unwrap_err()
+                    .code,
+                "privateSchemaMismatch"
+            );
+        }
+    }
+
+    #[test]
+    fn retained_overview_audit_counts_owned_capacity_and_refuses_unaudited_query_tables() {
+        let mut overview = DocumentOverviewV1 {
+            session_id: String::with_capacity(64),
+            source_name: "fixture".into(),
+            source_path: "/tmp/fixture".into(),
+            source_revision: "revision".into(),
+            file_size: None,
+            modified_at: None,
+            warnings: vec![WARNING.into()],
+            query_columns: Vec::new(),
+            query_tables: Vec::new(),
+        };
+        let before = overview_retained_bytes(&overview).unwrap();
+        overview.source_path.reserve(1024);
+        assert!(overview_retained_bytes(&overview).unwrap() >= before + 1024);
+        overview.query_columns.push("unexpected".into());
+        assert!(overview_retained_bytes(&overview).is_none());
+    }
+}

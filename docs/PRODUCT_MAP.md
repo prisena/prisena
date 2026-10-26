@@ -58,8 +58,9 @@ Metadata-only and append-only stages are intermediate. Writing, remote access,
 catalogs and default-product inclusion remain outside that work. Its pure metadata protocols and current
 official-writer fixture/identity comparisons are implemented under
 [ADR-0215](decisions/0215-use-bounded-paimon-metadata-protocols-and-static-zstd.md);
-no application selection, official core/provider adoption or native Paimon
-Open/Preview/Query is enabled yet.
+`paimon-development.json` now selects the intermediate metadata-only declaration
+and retained Document. Native acceptance is pending; no official core/provider
+or logical-row reader is adopted. Preview/Query remain incomplete.
 
 Help a technically experienced data engineer answer three questions without
 switching between command-line tools:

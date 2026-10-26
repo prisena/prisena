@@ -78,6 +78,19 @@ runs even for an empty member; unsupported codecs refuse before callbacks.
 Every record and field is consumed and block tails must be empty. Callbacks
 borrow ephemeral values; new owned copies require their own prior payment.
 Every referenced member still needs one capture-wide budget and source fence.
+`visit_records_with_decoded_limit` accepts the caller's remaining decoded-byte
+allowance and checks each block's cumulative bytes before record construction
+or visitor copies. The per-member 4 MiB ceiling still applies.
+
+Before this finite record-family check, neutral OCF admission limits each
+encoded schema JSON string, metadata key and generated schema path to **2 KiB**.
+The complete writer-schema document remains at **32 KiB**, with at most 512
+neutral graph nodes and type depth 24; neutral JSON preflight permits at most
+8,192 nodes/items and depth 72. Named references remain graph IDs without
+definition expansion. Oversized strings/paths return a Limit, not malformed
+syntax. Neutral Value trees, graph construction, named/set indexes, active
+paths/namespaces, old/new growth and errors need prior caller scratch; the
+8 MiB retained-framing limit alone is not that construction payment.
 
 The official default writer uses Zstandard metadata. The optional
 `metadata-zstd` feature does not by itself qualify its static workspace,
@@ -114,6 +127,11 @@ combined**. It nets the full DELETE-identity set against ADDs, independent of
 record/list ordering. The complete identity is:
 
 `partition bytes, bucket, level, filename, extra-files array, embedded index, external path`
+
+`validate_entries` applies the same bounded per-record declarations without
+merging identities. Changelog capture uses this validation-only interface:
+it preserves repeated stream identities and produces neither batch active
+membership nor a logical row count.
 
 Array order and absent versus present-empty index bytes remain significant.
 Filename-only matching loses same-name level promotions. Sequential

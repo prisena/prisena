@@ -3,8 +3,9 @@
 Approved on 2026-10-26 by the repository owner's request to plan, establish a
 goal and deliver incremental pull requests. [ADR-0214](decisions/0214-reintroduce-local-read-only-paimon-plugin.md)
 owns scope; [PLUGINS.md](PLUGINS.md) owns the generic implementation contract.
-**Planning only:** no Paimon declaration, application dependency, build
-selection or new native acceptance exists at P0.
+P0 was planning only. P2 implements bounded metadata protocols and fixtures;
+P3 is implementing the metadata-only declaration, source capture and Document.
+Native acceptance remains a separate required gate.
 
 ## Outcome and scope
 
@@ -35,7 +36,7 @@ request authorizes commits, pushes and PR creation, not automatic merging.
 | P0 | Scope ADR, this plan, official-source research and current-document routing | Facts/links, immutable prior ADR bodies, independent review and diff check | Reviewed; open [#740](https://github.com/prisena/prisena/pull/740) |
 | P1 | Isolated exact-cohort dependency and semantic probes; historical feature/oracle inventory; choose the checked read implementation | Independent lock; DF55.1/Arrow59.3 identities; append/PK/delete/schema/codec oracle and failure evidence; original sources/licenses; no application dependency change | Initial probes reviewed/open [#743](https://github.com/prisena/prisena/pull/743); bounded metadata route selected in ADR-0215; full row-cohort qualification remains staged |
 | P2 | Pure bounded `prisena-paimon` capture/reconciliation leaf and reproducible fixtures | Snapshot-first/exact schema; complete manifest closure and active identities; JSON/OCF/type/path/extent limits; malformed/one-over/cancellation tests | P2a protocol/fixture implementation verified; capture-wide original funding and accepting native artifact remain required |
-| P3 | New generic metadata plugin, local development selection and retained Document pages | Generated registration/wire/selection/conformance gates; no-follow held members; atomic capture/publication; fresh confined/native Open/navigation | Planned |
+| P3 | New generic metadata plugin, local development selection and retained Document pages | Generated registration/wire/selection/conformance gates; no-follow held members; atomic capture/publication; fresh confined/native Open/navigation | Implementation in progress; native acceptance pending |
 | P4 | Admitted fixed-Snapshot ordinary append Preview/Query through the actual shared runtime | Fresh scans, empty/multiple/partitioned data, schema identity, read-only SQL, original P/W funding and source fences; real Host/native Results/Plan/Profile/cancel/recovery | Planned; intermediate row profile |
 | P5 | Primary-key deduplicate MOR, deletes/DV and admitted schema evolution; reconcile all historical local features | Independent logical oracles across levels, sequence and row kinds; post-merge filters; delete-only/compaction/schema changes; each unsupported profile explicitly refuses rows; native Query acceptance | Planned; required for final milestone |
 | P6 | Complete bounded presentation, combined selection and final acceptance | All affected automated gates, three appearance modes/400×270, native Open/Preview/Query/lifetime and Parquet regression; tested commits and precise limitations recorded | Planned |

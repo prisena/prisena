@@ -31,6 +31,11 @@ pub(crate) const COMPILED: &[crate::plugin::CompiledPlugin] = &[
         manifest: prisena_plugin_orc::MANIFEST,
         create: prisena_plugin_orc::create,
     },
+    #[cfg(feature = "plugin-paimon")]
+    crate::plugin::CompiledPlugin {
+        manifest: prisena_plugin_paimon::MANIFEST,
+        create: prisena_plugin_paimon::create,
+    },
     #[cfg(feature = "plugin-parquet")]
     crate::plugin::CompiledPlugin {
         manifest: prisena_plugin_parquet::MANIFEST,

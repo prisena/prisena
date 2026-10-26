@@ -1,0 +1,570 @@
+//! Synthetic source-free retained facts; these tests grant no native source.
+use super::super::input::{IndexCapture, ListCapture, ManifestCapture, Member, SchemaCapture};
+use super::*;
+use prisena_format_worker_runtime::LocalSourceWitness;
+use prisena_model::document::DocumentPageResultV1;
+use prisena_paimon::{
+    json as paimon_json,
+    manifest::{DataFileMeta, ManifestListEntry, SnapshotFiles},
+    normalize::DeletionVectorRange,
+};
+use std::sync::Arc;
+
+const WIDE: i64 = 9_007_199_254_740_993;
+
+fn member(relative: &str, kind: MemberKind, bytes: Vec<u8>) -> Member {
+    Member {
+        relative: relative.into(),
+        witness: LocalSourceWitness {
+            device: u64::MAX,
+            inode: u64::MAX - 1,
+            length: bytes.len() as u64,
+            modified_seconds: 0,
+            modified_nanoseconds: 0,
+            changed_seconds: 0,
+            changed_nanoseconds: 0,
+        },
+        kind,
+        bytes: Arc::from(bytes),
+    }
+}
+fn inspection() -> Inspection {
+    let schema_bytes=serde_json::to_vec(&json!({"version":3,"id":WIDE,"fields":(0..205).map(|ordinal|json!({"id":ordinal,"name":format!("field_{ordinal}"),"type":"STRING","description":if ordinal==0{"full description"}else{""}})).collect::<Vec<_>>(),"highestFieldId":204,"partitionKeys":[],"primaryKeys":[],"options":(0..105).map(|ordinal|(format!("option_{ordinal:03}"),format!("value_{ordinal}"))).collect::<std::collections::BTreeMap<_,_>>(),"comment":"retained comment","timeMillis":0})).unwrap();
+    let schema = paimon_json::parse_schema(&schema_bytes, WIDE, || Ok::<_, ()>(())).unwrap();
+    let snapshot_bytes=serde_json::to_vec(&json!({"version":3,"id":WIDE,"schemaId":WIDE,"baseManifestList":"manifest-list-base","baseManifestListSize":12,"deltaManifestList":"manifest-list-delta","deltaManifestListSize":13,"commitUser":"writer","commitKind":"COMPACT","commitIdentifier":i64::MAX,"timeMillis":0,"totalRecordCount":i64::MAX,"deltaRecordCount":-2,"nextRowId":0,"uuid":"exact-uuid","writerVersion":"java-test","properties":{},"logOffsets":{}})).unwrap();
+    let snapshot = paimon_json::parse_snapshot(&snapshot_bytes, WIDE, || Ok::<_, ()>(())).unwrap();
+    let entries = (0..205)
+        .map(|ordinal| ManifestEntry {
+            version: 2,
+            kind: FileKind::Add,
+            partition: vec![0; 12],
+            bucket: 0,
+            total_buckets: 1,
+            file: DataFileMeta {
+                file_name: format!("data-{ordinal}.parquet"),
+                file_size: i64::MAX,
+                row_count: -1,
+                min_key: vec![0xab; RAW_BYTES + 7],
+                max_key: vec![0xcd; 9],
+                key_stats: Some(BinaryTableStats {
+                    min_values: vec![0; 12],
+                    max_values: vec![1; 12],
+                    null_counts: None,
+                }),
+                value_stats: None,
+                min_sequence_number: i64::MIN,
+                max_sequence_number: i64::MAX,
+                schema_id: WIDE,
+                level: 0,
+                extra_files: vec![],
+                creation_time_millis: None,
+                delete_row_count: None,
+                embedded_index: Some(vec![]),
+                file_source: Some(0),
+                value_stats_cols: None,
+                external_path: None,
+                first_row_id: None,
+                write_cols: None,
+                write_cols_sequences: None,
+            },
+        })
+        .collect();
+    let list_entry = ManifestListEntry {
+        version: 2,
+        file_name: "manifest-one".into(),
+        file_size: i64::MAX,
+        num_added_files: 205,
+        num_deleted_files: 0,
+        partition_stats: Some(BinaryTableStats {
+            min_values: vec![0; 12],
+            max_values: vec![0; 12],
+            null_counts: Some(vec![]),
+        }),
+        schema_id: WIDE,
+        min_bucket: Some(0),
+        max_bucket: Some(0),
+        min_level: Some(0),
+        max_level: Some(4),
+        min_row_id: Some(WIDE),
+        max_row_id: Some(WIDE + 10),
+        total_buckets: Some(1),
+        extra_files: Some(vec![]),
+    };
+    let index_entry = IndexManifestEntry {
+        version: 1,
+        kind: FileKind::Add,
+        partition: vec![0; 12],
+        bucket: 0,
+        index_type: "DELETION_VECTORS".into(),
+        file_name: "index-one".into(),
+        file_size: 33,
+        row_count: 205,
+        deletion_vector_ranges: Some(
+            (0..205)
+                .map(|ordinal| {
+                    Some(DeletionVectorRange {
+                        data_file_name: format!("data-{ordinal}.parquet"),
+                        offset: 1,
+                        length: 24,
+                        cardinality: Some(WIDE),
+                    })
+                })
+                .collect(),
+        ),
+        external_path: None,
+        global_index: None,
+    };
+    Inspection {
+        source_revision: "paimon-metadata-test".into(),
+        snapshot: Some(snapshot),
+        snapshot_member: Some(1),
+        schemas: vec![SchemaCapture { member: 0, schema }],
+        members: vec![
+            member("schema/schema-test", MemberKind::Schema, schema_bytes),
+            member(
+                "snapshot/snapshot-test",
+                MemberKind::Snapshot,
+                snapshot_bytes,
+            ),
+            member(
+                "manifest/manifest-list-base",
+                MemberKind::ManifestList,
+                b"Obj\x01list".to_vec(),
+            ),
+            member(
+                "manifest/manifest-one",
+                MemberKind::Manifest,
+                b"Obj\x01manifest".to_vec(),
+            ),
+            member(
+                "manifest/index-manifest-one",
+                MemberKind::IndexManifest,
+                b"Obj\x01index".to_vec(),
+            ),
+        ],
+        lists: vec![ListCapture {
+            role: ListRole::Base,
+            member: 2,
+            entries: vec![list_entry],
+        }],
+        manifests: vec![ManifestCapture {
+            role: ListRole::Base,
+            list: 0,
+            list_entry: 0,
+            member: 3,
+            entries: 0..205,
+        }],
+        entries,
+        changelog_entries: vec![],
+        indexes: vec![IndexCapture {
+            member: 4,
+            entries: vec![index_entry],
+        }],
+        files: SnapshotFiles {
+            active_indices: (0..205).collect(),
+            observed_adds: 205,
+            observed_deletes: 0,
+            ..Default::default()
+        },
+        latest_hint: Some(1),
+        decoded_bytes: 1234,
+    }
+}
+fn overview_value() -> DocumentOverviewV1 {
+    DocumentOverviewV1 {
+        session_id: "source-free-test".into(),
+        source_name: "Synthetic table".into(),
+        source_path: "/synthetic/table".into(),
+        source_revision: "paimon-metadata-test".into(),
+        file_size: None,
+        modified_at: None,
+        warnings: vec![LIMITATION.into()],
+        query_columns: vec![],
+        query_tables: vec![],
+    }
+}
+fn checked(i: &Inspection, request: PageRequest) -> Page {
+    let result = project(i, &overview_value(), &request).unwrap();
+    result.validate().unwrap();
+    let envelope = DocumentPageResultV1::new(result.clone());
+    envelope.validate().unwrap();
+    assert!(serde_json::to_vec(&envelope).unwrap().len() < 2 * 1024 * 1024);
+    result
+}
+fn rows(page: &Page) -> &Vec<Vec<Value>> {
+    page.blocks
+        .iter()
+        .find_map(|block| {
+            if let Block::Table { rows, .. } = block {
+                Some(rows)
+            } else {
+                None
+            }
+        })
+        .unwrap()
+}
+fn only_code(page: &Page) -> &str {
+    page.blocks
+        .iter()
+        .find_map(|block| {
+            if let Block::Code { text, .. } = block {
+                Some(text.as_str())
+            } else {
+                None
+            }
+        })
+        .unwrap()
+}
+fn assert_safe_numbers(value: &serde_json::Value) {
+    match value {
+        serde_json::Value::Number(number) => {
+            assert!(number.as_f64().unwrap().abs() <= MAX_EXACT_INTEGER as f64);
+        }
+        serde_json::Value::Array(values) => values.iter().for_each(assert_safe_numbers),
+        serde_json::Value::Object(values) => values.values().for_each(assert_safe_numbers),
+        _ => (),
+    }
+}
+
+#[test]
+fn open_and_all_retained_sections_validate_without_query_or_invented_table_facts() {
+    let i = inspection();
+    let overview = overview_value();
+    let document = open(&i, &overview).unwrap();
+    document.validate().unwrap();
+    assert_eq!(document.pages[0].id, "overview");
+    assert!(
+        document.pages[1..]
+            .iter()
+            .all(|page| page.load.as_ref().unwrap().function_id == "paimon.page")
+    );
+    for section in [
+        Section::Overview,
+        Section::Schema,
+        Section::Snapshot,
+        Section::Manifests,
+        Section::Files,
+        Section::Index,
+        Section::Raw,
+    ] {
+        let page = checked(&i, request(section));
+        let value = serde_json::to_value(&page).unwrap();
+        assert_safe_numbers(&value);
+        assert!(!value.to_string().contains("paimon.preview"));
+        assert!(!value.to_string().contains("paimon.query"));
+    }
+    assert_eq!(overview.file_size, None);
+    assert_eq!(overview.modified_at, None);
+    assert!(overview.query_columns.is_empty());
+}
+
+#[test]
+fn schema_fields_options_files_manifest_records_and_dv_ranges_page_at_100() {
+    let i = inspection();
+    for mut r in [
+        PageRequest {
+            section: Section::Schema,
+            member: Some(0),
+            ..Default::default()
+        },
+        PageRequest {
+            section: Section::Schema,
+            member: Some(0),
+            field: Some("options".into()),
+            ..Default::default()
+        },
+        PageRequest {
+            section: Section::Files,
+            ..Default::default()
+        },
+        PageRequest {
+            section: Section::Manifests,
+            member: Some(3),
+            ..Default::default()
+        },
+        PageRequest {
+            section: Section::Index,
+            member: Some(4),
+            item: Some(0),
+            ..Default::default()
+        },
+    ] {
+        let first = checked(&i, r.clone());
+        assert_eq!(rows(&first).len(), 100);
+        let more = first
+            .blocks
+            .iter()
+            .find_map(|block| {
+                if let Block::Table { more, .. } = block {
+                    more.as_ref()
+                } else {
+                    None
+                }
+            })
+            .unwrap();
+        assert_eq!(more.function_id, "paimon.page");
+        r = serde_json::from_value(more.request.clone()).unwrap();
+        assert_eq!(r.offset, 100);
+        let second = checked(&i, r);
+        assert!(rows(&second).len() <= 100);
+    }
+}
+
+#[test]
+fn every_manifest_list_declaration_is_exposed_and_opaque_values_have_windows() {
+    let i = inspection();
+    let r = PageRequest {
+        section: Section::Manifests,
+        member: Some(2),
+        item: Some(0),
+        ..Default::default()
+    };
+    let page = checked(&i, r.clone());
+    let text = serde_json::to_string(&page).unwrap();
+    for label in [
+        "Record version",
+        "Declared manifest bytes",
+        "Declared added files",
+        "Declared deleted files",
+        "Manifest Schema ID",
+        "Minimum bucket",
+        "Maximum bucket",
+        "Minimum level",
+        "Maximum level",
+        "Minimum row ID",
+        "Maximum row ID",
+        "Declared total buckets",
+        "Partition statistics",
+        "Extra files",
+    ] {
+        assert!(text.contains(label), "{label}");
+    }
+    for field in [
+        "listFileName",
+        "listExtraFiles",
+        "listStatsMin",
+        "listStatsMax",
+        "listStatsNullCounts",
+    ] {
+        let page = checked(&i, field_request(&r, field));
+        assert!(!page.blocks.is_empty());
+    }
+}
+
+#[test]
+fn every_seven_part_file_identity_and_full_field_representation_remain_accessible() {
+    let i = inspection();
+    let r = PageRequest {
+        section: Section::Files,
+        item: Some(0),
+        ..Default::default()
+    };
+    let detail = checked(&i, r.clone());
+    let body = serde_json::to_string(&detail).unwrap();
+    assert!(body.contains(&WIDE.to_string()));
+    assert!(body.contains(&i64::MAX.to_string()));
+    assert!(body.contains(&i64::MIN.to_string()));
+    assert_safe_numbers(&serde_json::to_value(detail).unwrap());
+    for field in [
+        "partition",
+        "fileName",
+        "minKey",
+        "maxKey",
+        "extraFiles",
+        "keyStatsMin",
+        "keyStatsMax",
+        "keyStatsNullCounts",
+        "embeddedIndex",
+    ] {
+        checked(&i, field_request(&r, field));
+    }
+    let first = checked(&i, field_request(&r, "minKey"));
+    assert_eq!(only_code(&first).len(), RAW_BYTES * 2);
+    let mut next = field_request(&r, "minKey");
+    next.raw_offset = RAW_BYTES as u32;
+    assert_eq!(
+        only_code(&checked(&i, next)),
+        hex_of(&i.entries[0].file.min_key[RAW_BYTES..])
+    );
+}
+
+#[test]
+fn raw_windows_keep_exact_utf8_boundaries_and_label_control_bytes_as_hex() {
+    let mut r = raw_request(0);
+    let text = format!("{}中tail", "a".repeat(RAW_BYTES - 1));
+    let first = code_window(
+        &r,
+        text.as_bytes(),
+        "Captured source",
+        BlockProvenance::SourceArtifact,
+    )
+    .unwrap();
+    assert_eq!(
+        only_code(&first).as_bytes(),
+        &text.as_bytes()[..RAW_BYTES - 1]
+    );
+    r.raw_offset = (RAW_BYTES - 1) as u32;
+    let second = code_window(
+        &r,
+        text.as_bytes(),
+        "Captured source",
+        BlockProvenance::SourceArtifact,
+    )
+    .unwrap();
+    assert_eq!(only_code(&second), "中tail");
+    r.raw_offset = RAW_BYTES as u32;
+    assert!(
+        code_window(
+            &r,
+            text.as_bytes(),
+            "Captured source",
+            BlockProvenance::SourceArtifact
+        )
+        .is_err()
+    );
+    let control = b"{\"validJsonString\":\"\x7f\"}";
+    let page = code_window(
+        &raw_request(0),
+        control,
+        "Captured source",
+        BlockProvenance::SourceArtifact,
+    )
+    .unwrap();
+    assert_eq!(only_code(&page), hex_of(control));
+    assert!(
+        serde_json::to_string(&page)
+            .unwrap()
+            .contains("captured source bytes")
+    );
+    let decoded = code_window(
+        &PageRequest {
+            section: Section::Schema,
+            member: Some(0),
+            field: Some("comment".into()),
+            ..Default::default()
+        },
+        b"decoded comment",
+        "Decoded value",
+        BlockProvenance::DecoderNative,
+    )
+    .unwrap();
+    assert!(
+        serde_json::to_string(&decoded)
+            .unwrap()
+            .contains("Decoded field UTF-8")
+    );
+    assert!(
+        !serde_json::to_string(&decoded)
+            .unwrap()
+            .contains("Original UTF-8")
+    );
+}
+
+#[test]
+fn lazy_outline_has_bounded_nodes_and_preserves_generated_routing() {
+    let i = inspection();
+    let r = PageRequest {
+        section: Section::Files,
+        outline: true,
+        ..Default::default()
+    };
+    let (nodes, more) = outline(&i, &r).unwrap();
+    assert_eq!(nodes.len(), 100);
+    assert!(more.is_some());
+    for node in nodes {
+        let descriptor = node.deferred_page.unwrap();
+        assert_eq!(descriptor.load.function_id, "paimon.page");
+        let request = serde_json::from_value(descriptor.load.request).unwrap();
+        checked(&i, request);
+    }
+    let next: PageRequest = serde_json::from_value(more.unwrap().request).unwrap();
+    assert_eq!(next.offset, 100);
+    assert_eq!(outline(&i, &next).unwrap().0.len(), 100);
+}
+
+#[test]
+fn decoded_projection_writer_refuses_before_exceeding_its_cap_and_dv_borrows() {
+    assert_eq!(
+        json_bytes(&"x".repeat(MAX_DECODED_PROJECTION_BYTES - 2))
+            .unwrap()
+            .len(),
+        MAX_DECODED_PROJECTION_BYTES
+    );
+    let error = json_bytes(&"x".repeat(MAX_DECODED_PROJECTION_BYTES)).unwrap_err();
+    assert_eq!(error.code, "fieldProjectionTooLarge");
+    let mut i = inspection();
+    i.indexes[0].entries[0].deletion_vector_ranges = Some(
+        (0..4096)
+            .map(|_| {
+                Some(DeletionVectorRange {
+                    data_file_name: "x".repeat(80),
+                    offset: 1,
+                    length: 24,
+                    cardinality: Some(1),
+                })
+            })
+            .collect(),
+    );
+    assert_eq!(
+        index_fields(&i.indexes[0].entries[0], "dvRanges")
+            .unwrap_err()
+            .code,
+        "fieldProjectionTooLarge"
+    );
+}
+
+#[test]
+fn invalid_echoed_requests_and_no_snapshot_are_explicit() {
+    let mut i = inspection();
+    for r in [
+        PageRequest {
+            section: Section::Files,
+            offset: 205,
+            ..Default::default()
+        },
+        PageRequest {
+            section: Section::Files,
+            item: Some(u32::MAX),
+            ..Default::default()
+        },
+        PageRequest {
+            section: Section::Raw,
+            member: Some(u32::MAX),
+            ..Default::default()
+        },
+        PageRequest {
+            section: Section::Manifests,
+            member: Some(3),
+            item: Some(u32::MAX),
+            ..Default::default()
+        },
+        PageRequest {
+            section: Section::Schema,
+            member: Some(0),
+            field: Some("unknown".into()),
+            ..Default::default()
+        },
+        PageRequest {
+            section: Section::Snapshot,
+            raw_offset: 1,
+            ..Default::default()
+        },
+    ] {
+        assert!(project(&i, &overview_value(), &r).is_err());
+    }
+    i.snapshot = None;
+    i.snapshot_member = None;
+    i.entries.clear();
+    i.files = SnapshotFiles::default();
+    let page = checked(&i, request(Section::Snapshot));
+    assert!(
+        serde_json::to_string(&page)
+            .unwrap()
+            .contains("No Snapshot")
+    );
+    assert!(
+        serde_json::to_string(&page)
+            .unwrap()
+            .contains("Preview and Query are not admitted")
+    );
+}

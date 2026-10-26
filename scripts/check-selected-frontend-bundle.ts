@@ -223,6 +223,7 @@ async function main(): Promise<void> {
       schemaVersion: "prisena-build-selection-v2", plugins: ["iceberg"], formats: [], query: false, generate: [],
     }));
     const profiles: Profile[] = [
+      { name: "paimon-development", configPath: join(repositoryRoot, "build-configs/paimon-development.json"), plugins: ["parquet", "paimon"], query: true, generate: true },
       { name: "iceberg-only", configPath: icebergOnlyConfig, plugins: ["iceberg"], query: false, generate: false },
       { name: "iceberg-development", configPath: join(repositoryRoot, "build-configs/iceberg-development.json"), plugins: ["parquet", "iceberg"], query: true, generate: true },
       { name: "delta-only", configPath: deltaOnlyConfig, plugins: ["delta"], query: false, generate: false },

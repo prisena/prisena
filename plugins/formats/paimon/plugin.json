@@ -1,0 +1,28 @@
+{
+  "schemaVersion": "prisena-format-plugin-source-v10",
+  "id": "paimon",
+  "formatId": "paimon",
+  "targetKind": "paimonTable",
+  "targetShape": "directory",
+  "capabilities": ["open", "metadataPreview"],
+  "functions": {
+    "paimon.open": "open",
+    "paimon.page": "retainedProjection",
+    "paimon.recognize": "control"
+  },
+  "sources": ["localDirectory"],
+  "recognition": {
+    "directory": {
+      "markers": [{"path": "schema", "kind": "directory"}]
+    }
+  },
+  "open": {
+    "label": "app.paimonTable",
+    "hint": "app.paimonLocalHint",
+    "icon": "folder",
+    "order": 70,
+    "picker": "directory"
+  },
+  "messages": {"entry": "i18n/en.ts", "moduleExport": "paimonMessages"},
+  "native": {"adapter": "PaimonAdapter"}
+}
