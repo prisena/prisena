@@ -432,6 +432,11 @@ impl CheckedEqualityCompilation {
         for predicate in this.predicates() {
             combined = combined.and(predicate.clone());
         }
+        // A real absent Identity key is constant for this actual Task, but it
+        // is not NULL merely because its physical column is absent. Fold only
+        // those leaves through the original project/bind/evaluator chain.
+        // Physical columns (including their NULLs) never enter this branch.
+        let combined = equality_identity_constants(task, file, control, combined)?;
         // Native before_compile has already paid this exact temporary view's
         // fields/indexes/accessors. Keep the logical names/IDs but bind legal
         // Long keys against actual physical Int32 domains. The original binder
@@ -516,6 +521,129 @@ fn equality_binding_schema(
             .with_fields(fields)
             .build()?,
     ))
+}
+// Borrow only the actual selected key/source spec/typed partition. No path,
+// placeholder DataFile, new grant, metadata clone or physical value is inferred.
+fn equality_identity_part<'a>(
+    task: &'a FileScanTask,
+    file: &CheckedParquetFile,
+    name: &str,
+) -> Option<&'a crate::spec::PartitionField> {
+    let field = task.schema().as_struct().fields().iter().find(|field| {
+        if task.case_sensitive() {
+            field.name == name
+        } else {
+            field
+                .name
+                .chars()
+                .flat_map(char::to_lowercase)
+                .eq(name.chars().flat_map(char::to_lowercase))
+        }
+    })?;
+    if !task.deletes().iter().any(|delete| {
+        delete.file_type() == DataContentType::EqualityDeletes
+            && delete
+                .equality_ids()
+                .is_some_and(|ids| ids.contains(&field.id))
+    }) || file.arrow_schema.fields().iter().any(|physical| {
+        physical
+            .metadata()
+            .get(PARQUET_FIELD_ID_META_KEY)
+            .is_some_and(|id| id.parse::<i32>() == Ok(field.id))
+    }) {
+        return None;
+    }
+    let (Some(spec), Some(partition)) = (task.partition_spec(), task.partition()) else {
+        return None;
+    };
+    spec.fields()
+        .iter()
+        .zip(partition.fields())
+        .find_map(|(part, value)| {
+            (part.source_id == field.id
+                && part.transform == crate::spec::Transform::Identity
+                && matches!(value, Some(crate::spec::Literal::Primitive(_))))
+            .then_some(part)
+        })
+}
+fn fold_equality_identity_leaf(
+    predicate: &crate::expr::Predicate,
+    task: &FileScanTask,
+    file: &CheckedParquetFile,
+    schema: &crate::spec::SchemaRef,
+    control: &dyn CheckedEqualityControl,
+) -> Result<crate::expr::Predicate> {
+    use crate::expr::{BoundPredicate, Predicate};
+    let name = match predicate {
+        Predicate::And(expr) => {
+            let [left, right] = expr.inputs();
+            return Ok(
+                fold_equality_identity_leaf(left, task, file, schema, control)?.and(
+                    fold_equality_identity_leaf(right, task, file, schema, control)?,
+                ),
+            );
+        }
+        Predicate::Or(expr) => {
+            let [left, right] = expr.inputs();
+            return Ok(
+                fold_equality_identity_leaf(left, task, file, schema, control)?.or(
+                    fold_equality_identity_leaf(right, task, file, schema, control)?,
+                ),
+            );
+        }
+        Predicate::AlwaysTrue | Predicate::AlwaysFalse => return Ok(predicate.clone()),
+        Predicate::Unary(expr) => expr.term().name(),
+        Predicate::Binary(expr) => expr.term().name(),
+        _ => return Err(control.equality_refusal()),
+    };
+    let Some(part) = equality_identity_part(task, file, name) else {
+        return Ok(predicate.clone());
+    };
+    let bound = predicate.bind(task.schema_ref(), task.case_sensitive())?;
+    match bound {
+        BoundPredicate::AlwaysTrue => return Ok(Predicate::AlwaysTrue),
+        BoundPredicate::AlwaysFalse => return Ok(Predicate::AlwaysFalse),
+        _ => (),
+    }
+    let projected = part
+        .transform
+        .project(&part.name, &bound)?
+        .ok_or_else(|| control.equality_refusal())?;
+    let bound = projected.bind(schema.clone(), true)?;
+    let partition = task.partition().ok_or_else(|| control.equality_refusal())?;
+    let value = crate::expr::visitors::expression_evaluator::ExpressionEvaluator::new(bound)
+        .eval_partition(partition)?;
+    Ok(if value {
+        Predicate::AlwaysTrue
+    } else {
+        Predicate::AlwaysFalse
+    })
+}
+fn equality_identity_constants(
+    task: &FileScanTask,
+    file: &CheckedParquetFile,
+    control: &dyn CheckedEqualityControl,
+    predicate: crate::expr::Predicate,
+) -> Result<crate::expr::Predicate> {
+    let required = task
+        .schema()
+        .as_struct()
+        .fields()
+        .iter()
+        .any(|field| equality_identity_part(task, file, &field.name).is_some());
+    if !required {
+        return Ok(predicate);
+    }
+    let spec = task
+        .partition_spec()
+        .ok_or_else(|| control.equality_refusal())?;
+    let fields = spec.partition_type(task.schema())?;
+    let schema = Arc::new(
+        crate::spec::Schema::builder()
+            .with_fields(fields.fields().iter().cloned())
+            .build()?,
+    );
+    fold_equality_identity_leaf(&predicate, task, file, &schema, control)
 }
 /// Same-account prior payments for the actual official equality loader/parser/
 /// binder/Arrow program. No source, profile or native authority is supplied.

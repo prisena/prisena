@@ -973,8 +973,8 @@
     "upstream": "2043a84acdbaf061530c7a41da63f814e3e21bcf62360023efc2ba92189734b4"
   },
   "crates/iceberg/src/arrow/reader/checked.rs": {
-    "bytes": 49944,
-    "checked": "13ec179b728141e64eea47d23d573c121bb00950f315229847f64d1dc435cae6",
+    "bytes": 54840,
+    "checked": "9b935afc6d8b76b9d9cdff71020ea643d07a93a425a4c9abc9e00608bc63fbeb",
     "kind": "file",
     "mode": "100644",
     "upstream": null
@@ -1344,8 +1344,8 @@
     "upstream": "70a3558af7bddaa5c17a3b794f2eb65a8ffe3845065f379868a92ec51a54d47e"
   },
   "crates/iceberg/src/expr/visitors/expression_evaluator.rs": {
-    "bytes": 25114,
-    "checked": "3e0d04a656922a67fa17785a4e9a51c86c42945151344c53f74d4e9888f8c88a",
+    "bytes": 26647,
+    "checked": "81b1a764c189d3150b9ef0a0eaf85c0ec3426d3ba83319f1dd175a2eaec3062b",
     "kind": "file",
     "mode": "100644",
     "upstream": "3e0d04a656922a67fa17785a4e9a51c86c42945151344c53f74d4e9888f8c88a"

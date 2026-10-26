@@ -4,6 +4,8 @@
 use iceberg::scan::FileScanTask;
 use iceberg::spec::{DataContentType, DataFileFormat, PrimitiveType, Type};
 
+pub(crate) mod identity_constants;
+
 pub(super) const MAX_EQUALITY_ROWS: usize = 16;
 pub(super) const MAX_EQUALITY_FILES: usize = 16;
 pub(super) const MAX_FIELDS: usize = 16;
@@ -99,9 +101,9 @@ pub(super) fn selected_deletes(task: &FileScanTask) -> bool {
     true
 }
 /// Actual data key profile, including keys not selected for output. Missing
-/// optional non-Identity keys retain original visitor NULL semantics. A real
-/// nonNULL Identity constant is supplied only by the later final transformer;
-/// refuse that exact branch until its original constant-aware EQ seam exists.
+/// optional non-Identity keys retain original visitor NULL semantics. Actual
+/// absent/nonNULL Identity key leaves use the paid original project/bind/typed
+/// partition evaluator. A physically present value, including NULL, always wins.
 pub(super) fn data_profile(task: &FileScanTask, file: &iceberg::arrow::CheckedParquetFile) -> bool {
     let key = datafusion::parquet::arrow::PARQUET_FIELD_ID_META_KEY;
     for id in task
@@ -127,17 +129,11 @@ pub(super) fn data_profile(task: &FileScanTask, file: &iceberg::arrow::CheckedPa
             .fields()
             .iter()
             .find(|f| super::projection_source::canonical_id(f.metadata().get(key), *id));
-        if physical.is_none() {
-            if field.required || field.initial_default.is_some() {
-                return false;
-            }
-            if let (Some(spec), Some(partition)) = (task.partition_spec(), task.partition())
-                && spec.fields().iter().enumerate().any(|(i, p)| {
-                    p.source_id == *id && partition.fields().get(i).is_some_and(Option::is_some)
-                })
-            {
-                return false;
-            }
+        if physical.is_none()
+            && (field.initial_default.is_some()
+                || (field.required && identity_constants::key(task, file, &field.name).is_none()))
+        {
+            return false;
         }
     }
     true
@@ -997,7 +993,12 @@ impl<H: Send + Sync + 'static, R: Fn(FundingError) -> iceberg::Error + Send + Sy
             .nodes
             .checked_add(count.saturating_sub(1))
             .ok_or_else(|| self.equality_refusal())?;
-        let payment = self.issue(compiler_bytes::<H>(facts, task, file))?;
+        let payment = self.issue(compiler_bytes::<H>(facts, task, file).and_then(|q| {
+            sum(&[
+                q,
+                identity_constants::compile_bytes(compilation, task, file)?,
+            ])
+        }))?;
         Ok(Arc::new(Payment {
             _input: None,
             file: None,

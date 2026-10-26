@@ -1372,3 +1372,6 @@ mod identity_partition_source_tests;
 
 #[path = "combination_source_tests.rs"]
 mod combination_original_source_tests;
+
+#[path = "identity_equality_source_tests.rs"]
+mod identity_equality_original_source_tests;

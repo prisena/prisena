@@ -36,6 +36,7 @@ SOURCES = {
             "crates/iceberg/src/scan/cache.rs",
             "crates/iceberg/src/scan/mod.rs",
             "crates/iceberg/src/expr/accessor.rs",
+            "crates/iceberg/src/expr/visitors/expression_evaluator.rs",
             "crates/iceberg/src/spec/datatypes.rs",
             "crates/iceberg/src/spec/manifest/_serde.rs",
             "crates/iceberg/src/spec/manifest/mod.rs",

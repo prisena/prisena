@@ -19,6 +19,8 @@ struct Case {
     family: Family,
     identity: bool,
     null_partition_a: bool,
+    empty_partition_a: bool,
+    required_region: bool,
     physical_region: bool,
     region_key: bool,
     out_of_range_key: Option<i64>,
@@ -41,7 +43,11 @@ fn output_region(case: Case, file: usize, row: usize) -> Option<String> {
         region(file, row)
     } else if case.identity && !(file == 0 && case.null_partition_a) {
         Some(if file == 0 {
-            "manifest-A".into()
+            if case.empty_partition_a {
+                String::new()
+            } else {
+                "manifest-A".into()
+            }
         } else {
             "分区-B".into()
         })
@@ -51,7 +57,7 @@ fn output_region(case: Case, file: usize, row: usize) -> Option<String> {
 }
 fn equality_keys(file: usize, case: Case) -> Vec<(Option<i64>, Option<String>)> {
     if case.region_key {
-        return if file == 0 {
+        let mut rows = if file == 0 {
             vec![
                 (None, None),
                 (None, Some(String::new())),
@@ -61,6 +67,10 @@ fn equality_keys(file: usize, case: Case) -> Vec<(Option<i64>, Option<String>)> 
         } else {
             vec![(None, Some("physical-1-002".into())), (None, None)]
         };
+        if case.required_region {
+            rows.retain(|r| r.1.is_some());
+        }
+        return rows;
     }
     if let Some(value) = case.out_of_range_key
         && file == 0
@@ -194,7 +204,12 @@ fn fixture(case: Case) -> CompleteSource {
             let keys = equality_keys(file, case);
             if case.region_key {
                 return body(
-                    Arc::new(Schema::new(vec![field("old_region", DataType::Utf8, 2)])),
+                    Arc::new(Schema::new(vec![
+                        Field::new("old_region", DataType::Utf8, !case.required_region)
+                            .with_metadata(
+                                [(PARQUET_FIELD_ID_META_KEY.to_owned(), "2".into())].into(),
+                            ),
+                    ])),
                     vec![Arc::new(StringArray::from_iter(
                         keys.iter().map(|k| k.1.as_deref()),
                     ))],
@@ -269,6 +284,8 @@ fn fixture(case: Case) -> CompleteSource {
             family: case.family,
             identity: case.identity,
             null_partition_a: case.null_partition_a,
+            empty_partition_a: case.empty_partition_a,
+            required_region: case.required_region,
             existing_sequence: case.sequence_a,
             new_data_sequence: case.sequence_b,
         },
@@ -594,6 +611,8 @@ fn case(family: Family, identity: bool) -> Case {
         family,
         identity,
         null_partition_a: false,
+        empty_partition_a: false,
+        required_region: false,
         physical_region: !identity,
         region_key: false,
         out_of_range_key: None,
@@ -622,6 +641,7 @@ fn assert_rows(hosted: &HostedPlugin, session: &str, case: Case) {
             ("extra", &DataType::Utf8)
         ]
     );
+    assert_eq!(schema.field(1).is_nullable(), !case.required_region);
     assert_eq!(header["coverage"]["retainedRows"], expected.len().min(500));
     assert_eq!(header["coverage"]["totalRows"], expected.len());
     assert_eq!(rows(&batches), expected.len().min(500));
@@ -730,82 +750,71 @@ fn ordinary_evolution_position_eq_mixed_and_real_identity_scope_follow_original_
 #[test]
 fn actual_mixed_evolution_promoted_values_and_missing_eq_key_null_last_alias_keep_same_w_after_final_required_inside_job()
  {
-    let mut case = case(Family::Mixed, true);
-    case.sequence_b = 6;
-    let fixture = fixture(case);
-    let records = Arc::new(Mutex::new(Vec::new()));
-    let drops = Arc::new(AtomicUsize::new(0));
-    let seen = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let (hosted, capture, admission) = start_ready(
-        read_callback(),
-        query(
-            records.clone(),
-            true,
-            Arc::new(Mutex::new(Raw::default())),
-            drops.clone(),
-            seen.clone(),
-            None,
-        ),
-    );
-    let session = open_ready(&hosted, &fixture);
-    let result = hosted.claim_function_query(
-        ready_read::QUERY,
-        &session,
-        "SELECT COUNT(id) AS ids, COUNT(extra) AS extra FROM data",
-    );
-    let (_, _, batches) = decode_frame(&result.frame);
-    assert_eq!(
-        scalar(&batches[0], 0),
-        oracle(case).iter().filter(|r| r.2.is_some()).count() as i64
-    );
-    assert_eq!(scalar(&batches[0], 1), 0);
-    assert!(seen.load(Ordering::Acquire));
-    assert_eq!(drops.load(Ordering::Acquire), 1);
-    assert_retired(&records);
-    release(&hosted, &capture, &admission, &fixture, &session);
+    for constants in [false, true] {
+        let mut case = case(Family::Mixed, true);
+        case.sequence_b = 6;
+        case.region_key = constants;
+        let fixture = fixture(case);
+        let records = Arc::new(Mutex::new(Vec::new()));
+        let drops = Arc::new(AtomicUsize::new(0));
+        let seen = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (hosted, capture, admission) = start_ready(
+            read_callback(),
+            query(
+                records.clone(),
+                true,
+                Arc::new(Mutex::new(Raw::default())),
+                drops.clone(),
+                seen.clone(),
+                None,
+            ),
+        );
+        let session = open_ready(&hosted, &fixture);
+        let result = hosted.claim_function_query(
+            ready_read::QUERY,
+            &session,
+            "SELECT COUNT(id) AS ids, COUNT(extra) AS extra FROM data",
+        );
+        let (_, _, batches) = decode_frame(&result.frame);
+        assert_eq!(
+            scalar(&batches[0], 0),
+            oracle(case).iter().filter(|r| r.2.is_some()).count() as i64
+        );
+        assert_eq!(scalar(&batches[0], 1), 0);
+        assert!(seen.load(Ordering::Acquire));
+        assert_eq!(drops.load(Ordering::Acquire), 1);
+        assert_retired(&records);
+        release(&hosted, &capture, &admission, &fixture, &session);
+    }
 }
 #[test]
-fn missing_nonnull_identity_eq_key_refuses_truthfully_then_same_host_recovers() {
-    let mut missing = case(Family::Mixed, true);
-    missing.region_key = true;
-    missing.physical_region = false;
-    missing.sequence_b = 6;
+fn absent_identity_eq_key_uses_actual_typed_nonnull_empty_null_and_required_constants_in_same_host()
+{
+    let mut nonnull = case(Family::Mixed, true);
+    nonnull.region_key = true;
+    nonnull.sequence_b = 6;
+    let mut empty = nonnull;
+    empty.empty_partition_a = true;
+    let mut null_equal = nonnull;
+    null_equal.null_partition_a = true;
+    null_equal.sequence_a = 5;
+    let mut required = nonnull;
+    required.required_region = true;
     let records = Arc::new(Mutex::new(Vec::new()));
     let (hosted, capture, admission) = start_ready(read_callback(), ordinary(records.clone()));
-    {
-        let invalid = missing;
-        let invalid_source = fixture(invalid);
-        let session = open_ready(&hosted, &invalid_source);
-        let job = hosted.submit_function_query(ready_read::QUERY, &session, "SELECT * FROM data");
-        let terminal = hosted.wait_terminal(&job);
-        assert_eq!(state(&terminal), JobState::Failed, "{terminal:?}");
-        let reference = terminal.result.expect("actual failed Run evidence");
-        assert_eq!(reference.encoded_bytes, 0);
-        let (_, segment) = run_evidence_segment(&hosted, &job);
-        assert!(
-            segment_records(&segment)
-                .iter()
-                .any(|r| r["record"] == "planPhase")
-        );
-        hosted
-            .workbench
-            .accept_decoded_result(&job, reference)
-            .unwrap();
-        assert_retired(&records);
-        release(&hosted, &capture, &admission, &invalid_source, &session);
-        let mut valid = case(Family::Mixed, true);
-        valid.sequence_b = 6;
-        let valid_source = fixture(valid);
-        let session = open_ready(&hosted, &valid_source);
+    for case in [nonnull, empty, null_equal, required] {
+        let fixture = fixture(case);
+        let session = open_ready(&hosted, &fixture);
+        assert_rows(&hosted, &session, case);
         let result = hosted.claim_function_query(
             ready_read::QUERY,
             &session,
             "SELECT COUNT(*) AS n FROM data",
         );
         let (_, _, batches) = decode_frame(&result.frame);
-        assert_eq!(scalar(&batches[0], 0), oracle(valid).len() as i64);
+        assert_eq!(scalar(&batches[0], 0), oracle(case).len() as i64);
         assert_retired(&records);
-        release(&hosted, &capture, &admission, &valid_source, &session);
+        release(&hosted, &capture, &admission, &fixture, &session);
     }
 }
 

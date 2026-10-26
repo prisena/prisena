@@ -11,6 +11,8 @@ pub struct EvolutionDeleteOptions {
     pub family: EvolutionDeleteFamily,
     pub identity: bool,
     pub null_partition_a: bool,
+    pub empty_partition_a: bool,
+    pub required_region: bool,
     pub existing_sequence: i64,
     pub new_data_sequence: i64,
 }
@@ -43,6 +45,8 @@ pub fn write_evolution_delete_fixture(
         family,
         identity,
         null_partition_a,
+        empty_partition_a,
+        required_region,
         existing_sequence,
         new_data_sequence,
     } = options;
@@ -50,11 +54,12 @@ pub fn write_evolution_delete_fixture(
         {"id":1,"name":"id_before_rename","required":false,"type":"int"},
         {"id":2,"name":"region","required":false,"type":"string"}
     ]});
-    let logical = serde_json::json!({"type":"struct","schema-id":1,"fields":[
+    let mut logical = serde_json::json!({"type":"struct","schema-id":1,"fields":[
         {"id":1,"name":"id","required":false,"type":"long"},
         {"id":2,"name":"region","required":false,"type":"string"},
         {"id":3,"name":"extra","required":false,"type":"string"}
     ]});
+    logical["fields"][1]["required"] = required_region.into();
     let mut setup = logical.clone();
     setup["schema-id"] = 0.into();
     let setup = serde_json::to_string(&setup)?;
@@ -132,6 +137,8 @@ pub fn write_evolution_delete_fixture(
                             1,
                             Box::new(Value::String(if status == 1 {
                                 "分区-B".into()
+                            } else if empty_partition_a {
+                                String::new()
                             } else {
                                 "manifest-A".into()
                             })),
