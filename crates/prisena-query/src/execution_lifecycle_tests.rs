@@ -558,3 +558,132 @@ async fn a_stream_poll_panic_preserves_the_owner_and_consumes_its_attempt() {
     drop(planned);
     assert!(root.upgrade().is_none());
 }
+
+#[tokio::test]
+async fn value_owner_outlives_exact_plan_and_retained_results_on_all_run_outcomes() {
+    struct Owner {
+        drops: Arc<AtomicUsize>,
+        root: std::sync::Mutex<Option<std::sync::Weak<dyn ExecutionPlan>>>,
+    }
+    impl Drop for Owner {
+        fn drop(&mut self) {
+            assert!(
+                self.root
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .is_none_or(|root| root.upgrade().is_none()),
+                "the executed graph drops before the value payment"
+            );
+            self.drops.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    for mode in [
+        Mode::Success,
+        Mode::ZeroPartitions,
+        Mode::ExecutionFailure,
+        Mode::Pending,
+        Mode::PlanningFailure,
+    ] {
+        let (context, _) = context(mode);
+        let dataframe = context.sql("SELECT 1 AS value").await.unwrap();
+        let drops = Arc::new(AtomicUsize::new(0));
+        let owner = Arc::new(Owner {
+            drops: Arc::clone(&drops),
+            root: Default::default(),
+        });
+        let weak = Arc::downgrade(&owner);
+        let attempt = crate::prepare_datafusion_run_with_value_owner(
+            Some(crate::RetainedValueOwner::from_arc(owner)),
+            dataframe,
+            "value-owner",
+            ExecutionRetentionLimits::managed_defaults(10),
+            ExecutionCooperation::EngineDefault,
+            None,
+            None,
+        )
+        .await;
+        let mut planned = match attempt {
+            Err(error) => {
+                assert!(matches!(mode, Mode::PlanningFailure));
+                assert_eq!(error.stage(), ExecutionRunErrorStage::Planning);
+                assert_eq!(drops.load(Ordering::SeqCst), 1);
+                continue;
+            }
+            Ok(planned) => planned,
+        };
+        let root = Arc::downgrade(planned.executed_plan().root());
+        *weak.upgrade().unwrap().root.lock().unwrap() = Some(root.clone());
+        if matches!(mode, Mode::Pending) {
+            let mut drain = Box::pin(planned.drain(context.task_ctx(), None, None));
+            assert!(futures::poll!(drain.as_mut()).is_pending());
+            drop(drain);
+            assert!(weak.upgrade().is_some());
+            drop(planned);
+        } else {
+            let result = planned.drain(context.task_ctx(), None, None).await;
+            assert_eq!(result.is_err(), matches!(mode, Mode::ExecutionFailure));
+            let capture = planned.capture_executed(ExecutedCaptureRequest {
+                runtime_metrics: RuntimeMetricsCapture::Off,
+                budget_bytes: 0,
+                stop: &|| false,
+                spill: false,
+            });
+            let output = planned
+                .into_output(capture.artifact, capture.spill)
+                .unwrap();
+            assert!(root.upgrade().is_none());
+            match output {
+                RunOutput::Succeeded(output) => {
+                    assert!(weak.upgrade().is_some());
+                    assert!(!output.retained.encode().unwrap().is_empty());
+                    drop(output);
+                }
+                RunOutput::Ended(_) => assert!(matches!(mode, Mode::ExecutionFailure)),
+            }
+        }
+        assert!(weak.upgrade().is_none());
+        assert_eq!(drops.load(Ordering::SeqCst), 1);
+    }
+}
+
+#[tokio::test]
+async fn an_unpolled_preparation_drops_its_dataframe_before_the_value_owner() {
+    struct Owner {
+        // The DataFrame's SessionState alone retains this optimizer rule's
+        // control after the context and external control have been dropped.
+        control: std::sync::Weak<Control>,
+        drops: Arc<AtomicUsize>,
+    }
+    impl Drop for Owner {
+        fn drop(&mut self) {
+            assert!(
+                self.control.upgrade().is_none(),
+                "DataFrame state drops before payment"
+            );
+            self.drops.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    let (context, control) = context(Mode::Success);
+    let dataframe = context.sql("SELECT 1 AS value").await.unwrap();
+    let weak = Arc::downgrade(&control);
+    drop(context);
+    drop(control);
+    assert!(weak.upgrade().is_some());
+    let drops = Arc::new(AtomicUsize::new(0));
+    let future = crate::prepare_datafusion_run_with_value_owner(
+        Some(crate::RetainedValueOwner::from_arc(Arc::new(Owner {
+            control: weak.clone(),
+            drops: Arc::clone(&drops),
+        }))),
+        dataframe,
+        "unpolled-value-owner",
+        ExecutionRetentionLimits::managed_defaults(10),
+        ExecutionCooperation::EngineDefault,
+        None,
+        None,
+    );
+    drop(future);
+    assert!(weak.upgrade().is_none());
+    assert_eq!(drops.load(Ordering::SeqCst), 1);
+}

@@ -38,7 +38,7 @@
   "sourceFiles": [
     {
       "path": "Cargo.lock",
-      "sha256": "098b449daafea0d58054bbbfba0f94ca9d608bc0c2a6ed0c191318b110241f42"
+      "sha256": "4c7d44a2c4b3428626e30de387907e8307be2f920800ad6d175c3a879b89d38b"
     },
     {
       "path": "Cargo.toml",
@@ -300,5 +300,14 @@
       "path": "rust-toolchain.toml",
       "sha256": "b14aec16b3f084db5f85273f1903b30fbeb83b5f0aae0f9ed9acf504b6c52da7"
     }
-  ]
+  ],
+  "buildInputRequalification": {
+    "previousRecordSha256": "49fb9876c6390861547edac03053a4405251f66d68bbcd9e4b00ca6ef2c4b999",
+    "previousQualifiedMain": "f13ac7d9520c2e6dd485b5b671cedd3a94fe13ed",
+    "inheritedMain": "2e3697e8e4d78b6420736991531e7c71b2be5e03",
+    "changedInputs": [
+      "Cargo.lock"
+    ],
+    "reason": "Inherited Paimon native/wire local packages and edges only; external resolved source/version/checksum tuples and every Hudi/JSON runtime/test/verifier input unchanged. Fresh current tests, source/fixture and combined application gates required; prior record remains preserved at its Git commit."
+  }
 }
