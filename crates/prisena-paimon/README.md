@@ -123,7 +123,8 @@ and unknown statistic items remain distinct from known empty/zero values.
 `row_count == -1` preserves the official unknown sentinel. Reconciliation keeps
 partition and key BinaryRow identity bytes opaque. The separate finite
 partition protocol below interprets partition bytes only when supplied with the
-exact selected Schema; key rows and merge semantics remain unimplemented.
+exact selected Schema; key BinaryRow decoding remains unimplemented. The pure
+merge component below consumes separately admitted typed keys and values.
 
 `validate_manifest_list` checks the complete selected list records and refuses
 repeated manifest names. `reconcile` receives **all base and delta entries
@@ -395,3 +396,84 @@ under [paimon-standard-v1](../../test-data/paimon-standard-v1/PROVENANCE.json).
 These tests perform no Paimon data/DV decoding or SQL. The original signed
 compaction delta, same-name level promotion, old/new per-file Schema IDs and
 nonempty versus empty successor DV declarations remain separate cases.
+
+## Pure PK deduplicate prerequisite
+
+`merge::deduplicate` consumes all caller-admitted versions of the selected input
+and returns indices of surviving add representatives in ascending signed INT32
+key order. This is a pure protocol component: it performs no reads, decoding,
+Arrow construction, source verification, deletion-vector application or schema
+evolution. The caller must prove complete membership and versions, apply required
+DVs, normalize the selected Schema and map the key and complete logical values
+before entry. Filtering, projection that loses merge/equality fields and LIMIT
+must follow the global merge. No source/native row capability follows from this
+component or its supplied-row counts.
+
+The initial key is one non-null `i32`; complete values are nullable BOOLEAN,
+INT, BIGINT or borrowed UTF-8 STRING. `Row::internal_sequence` is the original
+signed Java `long`, including its negative domain, and `Row::kind` preserves the
+hidden signed byte: INSERT=0/UPDATE_AFTER=2 are adds; UPDATE_BEFORE=1/DELETE=3 are
+retracts. Full replacement permits nulls in surviving nullable columns; it does
+not implement partial update. NOT NULL is checked on surviving adds. Retract
+payloads can contain nulls while retaining their physical type/arity bounds.
+
+Default deduplicate compares key, optional user sequence, signed internal
+sequence and add/retract status. The only admitted configured user sequence is
+one non-null BIGINT value field, ascending or descending; descending reverses
+only that field, and internal sequence still breaks ties in ascending order.
+`Sequence::Internal` means an explicitly absent user comparator. Configured
+empty, missing, multiple, wrong-type or null user fields refuse instead of
+falling back. Nullable values in the user-sequence field refuse even in an
+ignored retract. Snapshot ordering, compound/other keys and partial-update,
+aggregate, first-row or unknown engines remain unsupported. The BIGINT user
+sequence evidence is the official component observer, not a writer-level
+user-sequence table fixture.
+
+At equal effective sequence, an add beats a retract. A newer winning retract
+removes the key; `ignore_delete` skips retracts before choosing a winner. Two
+maximum-rank adds with unequal complete logical values refuse as
+`AmbiguousEqualSequence`: the official heap and loser-tree observations have no
+common stable physical winner. Equivalent tied adds may select any original
+representative, including INSERT versus UPDATE_AFTER; the result makes no
+unique physical-provenance claim. Older conflicting adds shadowed by a strictly
+newer add or retract do not determine the result. File level, compaction,
+filename and input order provide no extra precedence.
+
+`merge::storage_quote(row_count, limits)` is allocation-free and quotes three
+caller-provided `usize` prefixes (`order`, `sort`, `output`) plus the inline
+result. Check it before allocating these buffers. It excludes the already paid
+input rows/value slices/strings, caller spare capacities, callback/error
+storage, allocator controls, stack and any native P/W total. Safe Rust keeps the
+three mutable buffers distinct. The merge allocates no heap, borrows all input
+values and preserves the original typed interruption. These properties do not
+retroactively fund input construction or qualify a native allocator cohort.
+
+| Pure merge axis | Default hard ceiling; callers may narrow |
+| --- | --- |
+| Supplied versions / complete value columns | 16,384 / 32 |
+| One STRING / one row's logical value bytes | 64 KiB / 2 MiB |
+| Aggregate logical value bytes / signed INT32 key bytes | 16 MiB / 64 KiB |
+| Three requested index prefixes plus inline result | 1 MiB |
+| Cumulative charged work | 64 Mi steps |
+
+Logical byte counts are BOOLEAN=1, INT=4, BIGINT=8, UTF-8 length and NULL=0,
+including every supplied version. They are not Rust container storage or measured source bytes.
+All arithmetic and requested Layouts are checked. A fallible bottom-up merge
+sort checkpoints comparisons and copies without an uninterruptible standard
+sort. Fixed key/sequence comparisons are precharged; exact STRING equality
+charges both byte lengths before comparison. All fallible checks precede
+`output` mutation. The final precharged bounded copy follows the last cooperative
+checkpoint. Scratch contents are unspecified on failure.
+The callback and limits remain the caller's cooperative controls, not a runtime
+join or source final fence.
+
+Tests consume all 32 literal official sort observations and actual physical rows
+for eight PK Snapshot reader cases. DV cases use the observer's independently
+verified deleted-ordinal masks as a **caller-provided input projection**. A
+separate counterexample shows an unapplied DV can resurrect a row; these tests
+qualify neither DV parsing nor native source completeness. Permutations,
+repetition, signed extrema, delete-only/ignore-delete, ambiguous adds, nullable
+replacement, post-merge filtering, exact/one-less limits and typed cancellation
+supplement those oracles. A thread-local System-allocator witness checks zero
+requests inside success, late refusal and every observed cancellation point;
+fixture/input/buffer/error construction happens outside that measured region.
