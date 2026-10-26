@@ -13,3 +13,12 @@ third_party/orc-rust/checked-reader.patch whitespace=-blank-at-eol
 # Preserve the inventoried core archive transcript and unified-diff context.
 third_party/deltalake-core/typescript whitespace=-blank-at-eol
 third_party/deltalake-core/read-context.patch whitespace=-blank-at-eol
+
+# Finite HDFS proof: preserve exact captured patch context and upstream Java
+# whitespace, including unchanged lines in the executed modified source.
+spikes/hdfs-service-ticket-gss-proof/client/hdfs-native-proof.patch whitespace=-blank-at-eol
+spikes/hdfs-service-ticket-gss-proof/native/mit-patch/explicit-profile-cache-only.patch whitespace=-blank-at-eol
+spikes/hdfs-service-ticket-gss-proof/server/hadoop-3.5.0-gss.patch whitespace=-blank-at-eol
+spikes/hdfs-service-ticket-gss-proof/evidence/historical-retry-terminal-fix.patch whitespace=-blank-at-eol
+spikes/hdfs-service-ticket-gss-proof/server/upstream/org/apache/hadoop/hdfs/protocol/datatransfer/sasl/SaslDataTransferServer.java whitespace=-blank-at-eol
+spikes/hdfs-service-ticket-gss-proof/server/src/org/apache/hadoop/hdfs/protocol/datatransfer/sasl/SaslDataTransferServer.java whitespace=-blank-at-eol

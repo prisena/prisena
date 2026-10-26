@@ -1,5 +1,11 @@
 # Native HDFS service-ticket-only GSSAPI: limited source feasibility
 
+**Later evidence:** the owner subsequently authorized the finite native
+prototype. Its [verification record](hdfs-service-ticket-gss-verification-20261027.md)
+reports the actual controlled-server result and remaining gates. The source-only
+findings below describe the pre-experiment investigation; their “unrun”
+statements are historical.
+
 > **Published research snapshot.** Observations and non-execution statements
 > below refer to the named investigation and exact source cohort, not every
 > later HDFS task. See the [publication ledger](hdfs-foundation-publication-20261026.md)

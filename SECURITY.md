@@ -108,6 +108,15 @@ new Worker authentication grant is approved for application adoption. The exact
 token-only, dual-privacy,
 cipher, cancellation/drain and native cohort remain adoption gates.
 
+A separately authorized [finite service-ticket/GSSAPI experiment](docs/research/hdfs-service-ticket-gss-verification-20261027.md)
+observed modern encrypted and authenticated native reads with a controlled
+DataNode patch and no Worker TGT/keytab/KDC grant. Its service credentials,
+modified sandbox and server patch are proposed boundary changes, not application
+policy. File-backed profile reload, multi-Job isolation, full source/allocation
+funding and cancellation/drain remain unqualified. Generated experiment
+credentials and owned services were removed; the sanitized receipt records
+cleanup after the finite service lease expired.
+
 ## Worker delegation and plugin boundaries
 
 Every selected plugin compiles into one Worker binary, `prisena-default-worker`,

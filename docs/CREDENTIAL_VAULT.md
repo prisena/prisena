@@ -25,6 +25,12 @@ implement this policy; source/cipher/proof/native gates remain required in the
 [HDFS map](https://github.com/prisena/prisena/issues/752). Existing AWS behavior,
 vault protection, storage limits and engine pin are unchanged.
 
+The owner-authorized [finite GSSAPI prototype](research/hdfs-service-ticket-gss-verification-20261027.md)
+used synthetic keytabs and Host-issued exact service credentials outside the
+application. Those credentials include session keys and change the proposed
+Worker boundary. The prototype does not import keytabs into the vault, replace
+ADR-0221 or qualify its process-global, file-backed configuration for production.
+
 ## Using saved credentials
 
 Create or edit a Connection and select **Saved credential · local vault**. Save

@@ -1,0 +1,214 @@
+--- a/src/lib/gssapi/krb5/acquire_cred.c
++++ b/src/lib/gssapi/krb5/acquire_cred.c
+@@ -688,6 +688,19 @@
+     krb5_data pwdata, pwcopy;
+     int caller_ccname = 0;
+ 
++#ifdef PRISENA_GSS_EXPLICIT_PROFILE_PROOF
++    /* Proof-only initiators: explicit cache, no default names/keytabs/login. */
++    if (req_ccache == NULL || password != GSS_C_NO_BUFFER || client_keytab != NULL) {
++        *minor_status = EINVAL;
++        return GSS_S_NO_CRED;
++    }
++    code = krb5_cc_dup(context, req_ccache, &cred->ccache);
++    if (code == 0)
++        code = scan_ccache(context, cred, TRUE);
++    *minor_status = code;
++    return code == 0 ? GSS_S_COMPLETE : GSS_S_NO_CRED;
++#endif
++
+     /* Get ccache from caller if available. */
+     if (GSS_ERROR(kg_sync_ccache_name(context, minor_status)))
+         return GSS_S_FAILURE;
+--- a/src/lib/gssapi/krb5/gssapiP_krb5.h
++++ b/src/lib/gssapi/krb5/gssapiP_krb5.h
+@@ -1079,6 +1079,14 @@
+ gss_krb5int_ccache_name(OM_uint32 *minor_status, const gss_OID, const gss_OID,
+                         const gss_buffer_t);
+ 
++/* Non-upstream proof OID under the reserved example enterprise 32473. */
++#define PRISENA_GSS_ENCTYPE_OID_LENGTH 12
++#define PRISENA_GSS_ENCTYPE_OID "\x2b\x06\x01\x04\x01\x81\xfd\x59\x01\x86\x08\x01"
++#ifdef PRISENA_GSS_EXPLICIT_PROFILE_PROOF
++OM_uint32 prisena_gss_inq_enctype(OM_uint32 *, const gss_ctx_id_t,
++                                 const gss_OID, gss_buffer_set_t *);
++#endif
++
+ #define GSS_KRB5_INQ_SSPI_SESSION_KEY_OID_LENGTH 11
+ #define GSS_KRB5_INQ_SSPI_SESSION_KEY_OID "\x2a\x86\x48\x86\xf7\x12\x01\x02\x02\x05\x05"
+ #define GSS_KRB5_INQ_ODBC_SESSION_KEY_OID_LENGTH 11
+--- a/src/lib/gssapi/krb5/gssapi_krb5.c
++++ b/src/lib/gssapi/krb5/gssapi_krb5.c
+@@ -323,6 +323,12 @@
+     gss_OID_desc oid;
+     OM_uint32 (*func)(OM_uint32 *, const gss_ctx_id_t, const gss_OID, gss_buffer_set_t *);
+ } krb5_gss_inquire_sec_context_by_oid_ops[] = {
++#ifdef PRISENA_GSS_EXPLICIT_PROFILE_PROOF
++    {
++        {PRISENA_GSS_ENCTYPE_OID_LENGTH, PRISENA_GSS_ENCTYPE_OID},
++        prisena_gss_inq_enctype
++    },
++#endif
+     {
+         {GSS_KRB5_GET_TKT_FLAGS_OID_LENGTH, GSS_KRB5_GET_TKT_FLAGS_OID},
+         gss_krb5int_get_tkt_flags
+--- a/src/lib/gssapi/krb5/gssapi_krb5.h
++++ b/src/lib/gssapi/krb5/gssapi_krb5.h
+@@ -291,6 +291,16 @@
+ OM_uint32 KRB5_CALLCONV
+ gsskrb5_extract_authtime_from_sec_context(OM_uint32 *, gss_ctx_id_t, krb5_timestamp *);
+ 
++/* Non-upstream proof OID. Result is one four-byte big-endian enctype only;
++ * it never exports key bytes or consumes the context. Not a deployed OID. */
++#define PRISENA_GSS_ENCTYPE_OID_LENGTH 12
++#define PRISENA_GSS_ENCTYPE_OID "\x2b\x06\x01\x04\x01\x81\xfd\x59\x01\x86\x08\x01"
++
++/* Non-upstream, finite proof ABI. Stub returns ENOTSUP without proof flag. */
++struct _profile_t;
++krb5_error_code KRB5_CALLCONV
++prisena_gss_set_profile(struct _profile_t *profile);
++
+ OM_uint32 KRB5_CALLCONV
+ gss_krb5_import_cred(OM_uint32 *minor_status,
+                      krb5_ccache id,
+--- a/src/lib/gssapi/krb5/init_sec_context.c
++++ b/src/lib/gssapi/krb5/init_sec_context.c
+@@ -124,10 +124,18 @@
+ {
+     krb5_error_code     code;
+     krb5_creds          in_creds, evidence_creds, mcreds, *result_creds = NULL;
++#ifdef PRISENA_GSS_EXPLICIT_PROFILE_PROOF
++    krb5_flags          flags = KRB5_GC_CACHED;
++#else
+     krb5_flags          flags = 0;
++#endif
+     krb5_principal_data server_data;
+ 
+     *out_creds = NULL;
++#ifdef PRISENA_GSS_EXPLICIT_PROFILE_PROOF
++    if (cred->impersonator != NULL || cred->iakerb_mech)
++        return EINVAL;
++#endif
+ 
+     k5_mutex_assert_locked(&cred->lock);
+     memset(&in_creds, 0, sizeof(krb5_creds));
+@@ -992,6 +1000,53 @@
+ static int kdc_flag = 0;
+ #endif
+ 
++#ifdef PRISENA_GSS_EXPLICIT_PROFILE_PROOF
++/* Finite proof only: one immutable explicit profile for this process. */
++static profile_t prisena_profile = NULL;
++static char *prisena_profile_text = NULL;
++#endif
++
++krb5_error_code KRB5_CALLCONV
++prisena_gss_set_profile(profile_t profile)
++{
++#ifndef PRISENA_GSS_EXPLICIT_PROFILE_PROOF
++    (void)profile;
++    return ENOTSUP;
++#else
++    krb5_error_code code;
++    char *text = NULL;
++    krb5_context copy_context = NULL;
++
++    if (profile == NULL)
++        return EINVAL;
++    code = gss_krb5int_initialize_library();
++    if (code)
++        return code;
++    code = profile_flush_to_buffer(profile, &text);
++    if (code)
++        return code;
++    k5_mutex_lock(&kg_kdc_flag_mutex);
++    if (prisena_profile != NULL) {
++        code = strcmp(prisena_profile_text, text) == 0 ? 0 : EINVAL;
++    } else {
++        code = krb5_init_context_profile(profile, KRB5_INIT_CONTEXT_SECURE,
++                                         &copy_context);
++        if (code == 0)
++            code = krb5_get_profile(copy_context, &prisena_profile);
++        if (copy_context != NULL)
++            krb5_free_context(copy_context);
++        if (code == 0) {
++            prisena_profile_text = text;
++            text = NULL;
++        }
++    }
++    k5_mutex_unlock(&kg_kdc_flag_mutex);
++    if (text != NULL)
++        profile_free_buffer(profile, text);
++    return code;
++#endif
++}
++
+ krb5_error_code
+ krb5_gss_init_context (krb5_context *ctxp)
+ {
+@@ -1003,6 +1058,16 @@
+     err = gss_krb5int_initialize_library();
+     if (err)
+         return err;
++#ifdef PRISENA_GSS_EXPLICIT_PROFILE_PROOF
++    k5_mutex_lock(&kg_kdc_flag_mutex);
++    if (prisena_profile == NULL)
++        err = KRB5_CONFIG_CANTOPEN;
++    else
++        err = krb5_init_context_profile(prisena_profile,
++                                       KRB5_INIT_CONTEXT_SECURE, ctxp);
++    k5_mutex_unlock(&kg_kdc_flag_mutex);
++    return err;
++#endif
+ #ifndef _WIN32
+     k5_mutex_lock(&kg_kdc_flag_mutex);
+     is_kdc = kdc_flag;
+--- a/src/lib/gssapi/krb5/inq_context.c
++++ b/src/lib/gssapi/krb5/inq_context.c
+@@ -364,3 +364,39 @@
+ 
+     return generic_gss_add_buffer_set_member(minor_status, &ssfbuf, data_set);
+ }
++
++#ifdef PRISENA_GSS_EXPLICIT_PROFILE_PROOF
++/* Metadata only. Selection matches SSPI inquiry without copying its key. */
++OM_uint32
++prisena_gss_inq_enctype(OM_uint32 *minor_status,
++                        const gss_ctx_id_t context_handle,
++                        const gss_OID desired_object,
++                        gss_buffer_set_t *data_set)
++{
++    krb5_gss_ctx_id_t ctx = (krb5_gss_ctx_id_t)context_handle;
++    krb5_key key;
++    uint32_t enctype;
++    unsigned char bytes[4];
++    gss_buffer_desc metadata;
++
++    if (desired_object->length != PRISENA_GSS_ENCTYPE_OID_LENGTH ||
++        memcmp(desired_object->elements, PRISENA_GSS_ENCTYPE_OID,
++               PRISENA_GSS_ENCTYPE_OID_LENGTH) != 0)
++        return GSS_S_UNAVAILABLE;
++    if (ctx->terminated || !ctx->established) {
++        *minor_status = KG_CTX_INCOMPLETE;
++        return GSS_S_NO_CONTEXT;
++    }
++    key = ctx->have_acceptor_subkey ? ctx->acceptor_subkey : ctx->subkey;
++    if (key == NULL)
++        return GSS_S_NO_CONTEXT;
++    enctype = (uint32_t)key->keyblock.enctype;
++    bytes[0] = (unsigned char)(enctype >> 24);
++    bytes[1] = (unsigned char)(enctype >> 16);
++    bytes[2] = (unsigned char)(enctype >> 8);
++    bytes[3] = (unsigned char)enctype;
++    metadata.value = bytes;
++    metadata.length = sizeof(bytes);
++    return generic_gss_add_buffer_set_member(minor_status, &metadata, data_set);
++}
++#endif
+--- a/src/lib/gssapi/libgssapi_krb5.exports
++++ b/src/lib/gssapi/libgssapi_krb5.exports
+@@ -166,3 +166,4 @@
+ gss_add_cred_from
+ gss_store_cred_into
+ gssint_g_seqstate_init
++prisena_gss_set_profile
