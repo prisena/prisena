@@ -27,13 +27,17 @@ primary-key profile, subject to exact reader/admission gates.
 
 Each row is a reviewable slice; split further when a source change, dependency
 policy or native gate warrants it. Open dependent PRs against their predecessor
-when it is unmerged; record that dependency in the PR. The owner's current
-request authorizes commits, pushes and PR creation, not automatic merging.
+when it is unmerged; record that dependency in the PR. The owner's subsequent
+instruction authorizes commits, pushes and PR creation, and permits completed,
+verified PRs to be squash-merged in dependency order, including future stages.
+This changes publication procedure only; independent review and every stage's
+applicable automated and native completion gates still apply. The earlier
+no-automatic-merge statement in ADR-0214 remains its original historical body.
 
 | Stage | Deliverable | Completion gate | State |
 | --- | --- | --- | --- |
-| P0 | Scope ADR, this plan, official-source research and current-document routing | Facts/links, immutable prior ADR bodies, independent review and diff check | Reviewed; open [#740](https://github.com/prisena/prisena/pull/740) |
-| P1 | Isolated exact-cohort dependency and semantic probes; historical feature/oracle inventory; choose the checked read implementation | Independent lock; DF55.1/Arrow59.3 identities; append/PK/delete/schema/codec oracle and failure evidence; original sources/licenses; no application dependency change | Planned |
+| P0 | Scope ADR, this plan, official-source research and current-document routing | Facts/links, immutable prior ADR bodies, independent review and diff check | Squash-merged [#740](https://github.com/prisena/prisena/pull/740) at `d2a13ec2` |
+| P1 | Isolated exact-cohort dependency and semantic probes; historical feature/oracle inventory; choose the checked read implementation | Independent lock; DF55.1/Arrow59.3 identities; append/PK/delete/schema/codec oracle and failure evidence; original sources/licenses; no application dependency change | Initial probes reviewed; open [#743](https://github.com/prisena/prisena/pull/743); remaining P1 gates pending |
 | P2 | Pure bounded `prisena-paimon` capture/reconciliation leaf and reproducible fixtures | Snapshot-first/exact schema; complete manifest closure and active identities; JSON/OCF/type/path/extent limits; malformed/one-over/cancellation tests | Planned |
 | P3 | New generic metadata plugin, local development selection and retained Document pages | Generated registration/wire/selection/conformance gates; no-follow held members; atomic capture/publication; fresh confined/native Open/navigation | Planned |
 | P4 | Admitted fixed-Snapshot ordinary append Preview/Query through the actual shared runtime | Fresh scans, empty/multiple/partitioned data, schema identity, read-only SQL, original P/W funding and source fences; real Host/native Results/Plan/Profile/cancel/recovery | Planned; intermediate row profile |
@@ -141,9 +145,11 @@ and Parquet regression. Visual changes cover system/light/dark and minimum
   conflicting research-stage table; it now links this canonical plan and the
   reviewer confirmed the finding resolved. No application or native check
   is claimed for this documentation-only slice.
-- P0 is published as [#740](https://github.com/prisena/prisena/pull/740) at
-  `9353dd45`. P1a is stacked against its branch and remains a partial P1
-  delivery: [source candidate report](../spikes/paimon-reintroduction/SOURCE_PROBE_REPORT.md),
+- P0 was first published as [#740](https://github.com/prisena/prisena/pull/740)
+  at `9353dd45`, then squash-merged on 2026-10-26 as
+  `d2a13ec2630c5f60a8ecbadef68a92fd12c37393`. Initial probes remain open in
+  [#743](https://github.com/prisena/prisena/pull/743), now based on main, as a
+  partial P1 delivery: [source candidate report](../spikes/paimon-reintroduction/SOURCE_PROBE_REPORT.md),
   complete archived fixture identities/literal oracles, and
   [current OCF compatibility](../spikes/paimon-reintroduction/ocf-probe/README.md).
   Both official source archives match across938 files/17,639,161 bytes.
@@ -158,4 +164,5 @@ and Parquet regression. Visual changes cover system/light/dark and minimum
   Independent cross-review covers the source probe, historical fixtures,
   checked OCF tests and current Java writer. Findings on scratch-path writes,
   lock-change exit status and malformed oracle evidence are fixed and
-  rechecked. Root manifests/locks and all production sources remain unchanged.
+  rechecked. This P1 probe slice changes neither root manifests/locks nor
+  production sources.

@@ -18,6 +18,11 @@ under [ADR-0214](docs/decisions/0214-reintroduce-local-read-only-paimon-plugin.m
 Inspection and logical-table SQL are implementation targets; Paimon is not
 currently selectable or supported by this source tree.
 
+Local read-only Hudi is now planned through that same plugin path
+([execution plan](docs/HUDI_PLUGIN_PLAN.md)). Its Open/inspection and COW/MOR
+Preview/SQL stages are not implemented or accepted yet. No Hudi write or
+Generate capability is planned.
+
 > [!NOTE]
 > Prisena is under active development. Current support means local Parquet
 > workflows in the development application; it does not imply a production
