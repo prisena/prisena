@@ -9,15 +9,46 @@ use std::io::{self, IoSlice};
 use std::mem::MaybeUninit;
 use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd};
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixDatagram;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use rustix::io::Errno;
 use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
 
 /// How long a send waits for the Worker to drain a full lane.
 const SEND_DEADLINE: Duration = Duration::from_secs(2);
+
+/// Preserve the native selection's literal basename. Only its parent is
+/// canonicalized; the final component is opened no-follow and identity checked.
+/// This observation does not acquire a file lease or satisfy a lease policy.
+pub fn open_selected_standalone_file(path: &Path) -> io::Result<(PathBuf, File)> {
+    open_selected_file_observing(path, || {})
+}
+
+fn open_selected_file_observing(
+    path: &Path,
+    after_observation: impl FnOnce(),
+) -> io::Result<(PathBuf, File)> {
+    let refused = || io::Error::other("selected source changed or is not a regular file");
+    let observed = std::fs::symlink_metadata(path)?;
+    if observed.file_type().is_symlink() || !observed.is_file() {
+        return Err(refused());
+    }
+    let name = path.file_name().ok_or_else(refused)?;
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    after_observation();
+    let canonical = parent.canonicalize()?.join(name);
+    let descriptor = open_without_links(&canonical, false)?;
+    let actual = descriptor.metadata()?;
+    if actual.dev() != observed.dev() || actual.ino() != observed.ino() {
+        return Err(refused());
+    }
+    Ok((canonical, descriptor))
+}
 
 /// Open the absolute `path` component by component from `/`, following no
 /// symbolic link anywhere on it, as a directory or as a regular file. A
@@ -92,33 +123,90 @@ pub(crate) fn send(
     ticket: &str,
     descriptor: BorrowedFd<'_>,
 ) -> io::Result<()> {
+    match send_checked(lane, ticket, descriptor, || {
+        Ok::<_, std::convert::Infallible>(())
+    }) {
+        Ok(()) => Ok(()),
+        Err(CheckedSendError::Io(error)) => Err(error),
+        Err(CheckedSendError::Check(impossible)) => match impossible {},
+    }
+}
+
+pub(crate) enum CheckedSendError<E> {
+    /// No successful send occurred; each earlier attempt returned would-block.
+    Check(E),
+    /// A transport error or partial result retains the existing epoch fence.
+    Io(io::Error),
+}
+
+pub(crate) fn send_checked<E>(
+    lane: &UnixDatagram,
+    ticket: &str,
+    descriptor: BorrowedFd<'_>,
+    checkpoint: impl FnMut() -> Result<(), E>,
+) -> Result<(), CheckedSendError<E>> {
+    send_observing(lane, ticket, descriptor, checkpoint, send_once, || {
+        std::thread::sleep(Duration::from_millis(5));
+    })
+}
+
+fn send_once(lane: &UnixDatagram, ticket: &str, descriptor: BorrowedFd<'_>) -> io::Result<usize> {
     let rights = [descriptor];
+    let mut space = [MaybeUninit::<u8>::uninit(); rustix::cmsg_space!(ScmRights(1))];
+    let mut control = SendAncillaryBuffer::new(&mut space);
+    if !control.push(SendAncillaryMessage::ScmRights(&rights)) {
+        return Err(io::Error::other("descriptor does not fit its message"));
+    }
+    sendmsg(
+        lane,
+        &[IoSlice::new(ticket.as_bytes())],
+        &mut control,
+        SendFlags::DONTWAIT,
+    )
+    .map_err(Into::into)
+}
+
+pub(crate) fn send_observing<E>(
+    lane: &UnixDatagram,
+    ticket: &str,
+    descriptor: BorrowedFd<'_>,
+    mut checkpoint: impl FnMut() -> Result<(), E>,
+    mut attempt: impl FnMut(&UnixDatagram, &str, BorrowedFd<'_>) -> io::Result<usize>,
+    mut wait: impl FnMut(),
+) -> Result<(), CheckedSendError<E>> {
     let deadline = Instant::now() + SEND_DEADLINE;
     loop {
-        let mut space = [MaybeUninit::<u8>::uninit(); rustix::cmsg_space!(ScmRights(1))];
-        let mut control = SendAncillaryBuffer::new(&mut space);
-        if !control.push(SendAncillaryMessage::ScmRights(&rights)) {
-            return Err(io::Error::other("descriptor does not fit its message"));
+        // Run after lane-lock acquisition and after every failed attempt/wait.
+        // A successful send is terminal, so Check can never hide sent rights.
+        checkpoint().map_err(CheckedSendError::Check)?;
+        if Instant::now() >= deadline {
+            return Err(CheckedSendError::Io(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "descriptor send deadline",
+            )));
         }
-        match sendmsg(
-            lane,
-            &[IoSlice::new(ticket.as_bytes())],
-            &mut control,
-            SendFlags::empty(),
-        ) {
+        match attempt(lane, ticket, descriptor) {
             Ok(sent) if sent == ticket.len() => return Ok(()),
-            Ok(_) => return Err(io::Error::other("descriptor ticket was cut")),
-            // A full lane drains as the Worker claims; wait for it briefly.
-            Err(Errno::NOBUFS | Errno::AGAIN) if Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(5));
+            Ok(_) => {
+                return Err(CheckedSendError::Io(io::Error::other(
+                    "descriptor ticket was cut",
+                )));
             }
-            Err(error) => return Err(error.into()),
+            // A full lane drains as the Worker claims; wait for it briefly.
+            Err(error)
+                if matches!(error.raw_os_error(), Some(libc::ENOBUFS | libc::EAGAIN))
+                    && Instant::now() < deadline =>
+            {
+                wait();
+            }
+            Err(error) => return Err(CheckedSendError::Io(error)),
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
     use std::fs::File;
     use std::io::IoSliceMut;
     use std::os::fd::AsFd;
@@ -126,6 +214,87 @@ mod tests {
     use rustix::net::{RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, recvmsg};
 
     use super::*;
+
+    #[test]
+    fn retries_check_the_same_absolute_deadline_before_committing_a_datagram() {
+        let (host, receiver) = UnixDatagram::pair().unwrap();
+        receiver.set_nonblocking(true).unwrap();
+        let file = File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")).unwrap();
+        let now = Instant::now();
+        let deadline = now + Duration::from_secs(1);
+        let clock = Cell::new(now);
+        let attempts = Cell::new(0);
+        let result = send_observing(
+            &host,
+            "0123456789abcdef0123456789abcdef",
+            file.as_fd(),
+            || {
+                if clock.get() >= deadline {
+                    Err("expired")
+                } else {
+                    Ok(())
+                }
+            },
+            |_, _, _| {
+                attempts.set(attempts.get() + 1);
+                Err(io::Error::from_raw_os_error(libc::EAGAIN))
+            },
+            || clock.set(deadline),
+        );
+        assert!(matches!(result, Err(CheckedSendError::Check("expired"))));
+        assert_eq!(attempts.get(), 1);
+        assert_eq!(
+            receiver.recv(&mut [0; 64]).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        // The same lane accepts a later independently admitted delivery.
+        send(&host, "fedcba9876543210fedcba9876543210", file.as_fd()).unwrap();
+        assert_eq!(receiver.recv(&mut [0; 64]).unwrap(), 32);
+    }
+
+    #[test]
+    fn a_selected_file_canonicalizes_its_parent_and_never_a_leaf_alias() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let real = root.join("real");
+        std::fs::create_dir(&real).unwrap();
+        let selected = real.join("selected.db");
+        std::fs::write(&selected, b"selected").unwrap();
+        std::os::unix::fs::symlink(&real, root.join("parent-alias")).unwrap();
+        let (path, descriptor) =
+            open_selected_standalone_file(&root.join("parent-alias/selected.db")).unwrap();
+        assert_eq!(path, selected);
+        assert_eq!(
+            descriptor.metadata().unwrap().ino(),
+            selected.metadata().unwrap().ino()
+        );
+        std::os::unix::fs::symlink(&selected, real.join("leaf-alias.db")).unwrap();
+        assert!(open_selected_standalone_file(&real.join("leaf-alias.db")).is_err());
+    }
+
+    #[test]
+    fn a_selection_race_cannot_launder_a_leaf_alias_or_replacement_basename() {
+        for linked in [true, false] {
+            let directory = tempfile::tempdir().unwrap();
+            let root = directory.path().canonicalize().unwrap();
+            let selected = root.join("selected.db");
+            let other = root.join("other.db");
+            std::fs::write(&selected, b"selected").unwrap();
+            std::fs::write(&other, b"other").unwrap();
+            assert!(
+                open_selected_file_observing(&selected, || {
+                    std::fs::rename(&selected, root.join("previous.db")).unwrap();
+                    if linked {
+                        std::os::unix::fs::symlink(&other, &selected).unwrap();
+                    } else {
+                        std::fs::write(&selected, b"replacement").unwrap();
+                    }
+                })
+                .is_err()
+            );
+            assert_eq!(std::fs::read(&other).unwrap(), b"other");
+        }
+    }
 
     #[test]
     fn a_source_opens_only_on_a_path_without_links() {

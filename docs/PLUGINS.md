@@ -514,6 +514,20 @@ authorizes one explicitly chosen root plus one contained metadata file.
 `targetShape` still decides the generated target shape. See
 [ADR-0190](decisions/0190-recognize-directory-targets-and-select-explicit-metadata.md).
 
+An optional native-only `native.fileReadLease` declares an Open admission policy
+for a file target whose only source is `localFile`. Its closed fields are
+`mode: "sharedOfdWholeFile"`, a nonnegative safe-integer `maximumSourceBytes`,
+and `absentSuffixes`: zero to four unique literal suffixes sorted by UTF-8 bytes,
+each nonempty, at most 32 UTF-8 bytes and containing no NUL, `/` or `\`.
+The generator emits `DeclaredFileReadLease` into the native manifest; the SDK
+puts its typed policy only on Open's `OperationDeclarationV1`. Native catalog
+validation additionally caps source bytes at `i64::MAX`. The policy is retained
+by validated operation selection and deferred Opening routes. It introduces no
+WebView request flag and no source path or FD number. All six current repository
+plugins omit it; synthetic declarations test its mechanism only. Proposed
+[ADR-0217](decisions/0217-admit-declared-standalone-file-read-leases.md) and the
+[DuckDB plan](DUCKDB_PLUGIN_PLAN.md) separate implementation from native adoption.
+
 The `csv` declaration needs no frontend module:
 
 ```json
@@ -688,6 +702,31 @@ public plugin interface.
   live reads and Query recheck the Revision and fail with a source failure
   (`sourceChanged`) when the object changed in place. Every read is
   positional, so the Jobs of a Session never move each other's offset.
+- An Open with `localFileReadLease` accepts only the real Host-acquired
+  `FileReadLease` under its exact frozen policy and selected native path; an
+  ordinary `File` cannot satisfy it. File selection preserves the literal final
+  basename, canonicalizes its parent and opens the leaf no-follow with an
+  identity check. The Host requires a read-only regular file with nlink one,
+  a nonblocking whole-file shared OFD lock and the declared byte cap. It probes
+  only exact basename-plus-suffix siblings relative to its pinned parent FD,
+  using no-follow `fstatat`; only ENOENT qualifies absence. Before any right is
+  sent it repeats identity/negative observations under the original absolute
+  Open admission deadline. The full lease/parent stays owned through the send;
+  after taking the lane lock it repeats these checks before every nonblocking
+  attempt and retry, also bounded by the existing two-second send limit. Known
+  local checkpoint refusal commits no right and keeps the epoch; transport or
+  partial-send ambiguity still retires it. Each leased prepared source holds one additional
+  Host-only parent FD within the existing shared 64-right preparation quota;
+  no parent or sibling authority reaches the Worker. The Worker checks the
+  received regular-file/read-only kind and static cap, then observes its own
+  Session Revision. Host metadata is a separate earlier observation. OFD
+  ownership survives queued/received rights and issued aliases until last
+  close; no explicit unlock or successful-Session deadline expiry is added.
+  Open Latest prepares a fresh lease. These observations cover the selected
+  parent/basename namespace, not global WAL absence, historical alias recovery
+  or Complete crash recovery. Unsupported locks, multiple hard links, present
+  siblings and observation errors refuse; no directory scan or path fallback
+  widens authority. No current plugin enables this policy.
 - Table directory observations fence member discovery; they are not a table
   Revision. A format must freeze its selected Version/Snapshot, metadata/member
   witnesses and required negative observations before publication. Root moves

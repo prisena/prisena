@@ -28,6 +28,40 @@
       ],
       "type": "string"
     },
+    "LocalFileReadLeaseModeV1": {
+      "enum": [
+        "sharedOfdWholeFile"
+      ],
+      "type": "string"
+    },
+    "LocalFileReadLeasePolicyV1": {
+      "additionalProperties": false,
+      "description": "Native Open admission only; no source path, descriptor number or secret.",
+      "properties": {
+        "absentSuffixes": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 4,
+          "type": "array"
+        },
+        "maximumSourceBytes": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mode": {
+          "$ref": "#/definitions/LocalFileReadLeaseModeV1"
+        }
+      },
+      "required": [
+        "absentSuffixes",
+        "maximumSourceBytes",
+        "mode"
+      ],
+      "type": "object"
+    },
     "OperationAuthorityKindV1": {
       "enum": [
         "localFileRead",
@@ -119,6 +153,14 @@
         },
         "functionId": {
           "type": "string"
+        },
+        "localFileReadLease": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/LocalFileReadLeasePolicyV1"
+            }
+          ],
+          "description": "Optional, closed admission for a standalone local-file Open only."
         },
         "maxRequestBytes": {
           "format": "uint32",

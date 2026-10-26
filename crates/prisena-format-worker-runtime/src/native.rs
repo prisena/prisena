@@ -608,6 +608,7 @@ mod tests {
                     cancellable: true,
                     requires_execution_permit: false,
                     required_authority: vec![OperationAuthorityKindV1::LocalFileRead],
+                    local_file_read_lease: None,
                     opened_target_kind: Some(
                         prisena_format_plugin_contract::InspectionTargetKindV1::from_static(
                             "parquetFile",
