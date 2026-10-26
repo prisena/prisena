@@ -1,0 +1,35 @@
+{
+  "scope": "excluded exact two-class proof; no application/provider adoption",
+  "sourceCommit": "dbcc7cd797100e6b32cd84f85b53a5193a5f9af0",
+  "sourcePatchSha256": "ff02e74dd95a3a3b532d28e2210c4ab7a2b9a7a56245b997f9a7e67c05f7e61e",
+  "javaVersion": "openjdk version \"17.0.18\" 2026-01-20\nOpenJDK Runtime Environment Temurin-17.0.18+8 (build 17.0.18+8)\nOpenJDK 64-Bit Server VM Temurin-17.0.18+8 (build 17.0.18+8, mixed mode, sharing)\n",
+  "frameBoundsTest": "HANDSHAKE_FRAME_BOUNDS checks=8 passed=true noNetwork=true\n",
+  "frameBoundsTestSourceSha256": "c6cbeca9a876c1352eb7cb3c1fbc1e27ca8d6093732f8332626d80a332944cbe",
+  "patchJarSha256": "8af4ebf0e1ab376309046c7084ea9817a7f6c492860a61ae5a96f6abbab8829a",
+  "classesSha256": {
+    "org/apache/hadoop/hdfs/protocol/datatransfer/sasl/SaslDataTransferServer$1.class": "9dcd93a6c5d236548d2dc4bec40656c07367250e8513f1b73f0da8db949bed4e",
+    "org/apache/hadoop/hdfs/protocol/datatransfer/sasl/SaslDataTransferServer$2.class": "90008c61150a6f021bc8311640065f19ca7fe9017640f3e6a095b5bcb0128d29",
+    "org/apache/hadoop/hdfs/protocol/datatransfer/sasl/SaslDataTransferServer$PasswordFunction.class": "c134bc8877f1324b305e0fab4f8caf4b9878d02bdfb80e9c0233fa2d47f196af",
+    "org/apache/hadoop/hdfs/protocol/datatransfer/sasl/SaslDataTransferServer$SaslServerCallbackHandler.class": "238d82752e8029028f718d47a5a3ef06ae9b2558edcc834837619f95d2237efa",
+    "org/apache/hadoop/hdfs/protocol/datatransfer/sasl/SaslDataTransferServer.class": "8fffb81b738d7be21a344c57876fd4d4a95e4a93205499e07477898154edc822",
+    "org/apache/hadoop/hdfs/protocol/datatransfer/sasl/SaslParticipant.class": "f2879c9fb805ac76f7f3aa7bf537f0bf74635738c2aba3febcb29b51d9f6d67e"
+  },
+  "unmodifiedTokenAuthorizationClasses": {
+    "org/apache/hadoop/hdfs/server/datanode/DataXceiver.class": {
+      "jar": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-3.5.0.jar",
+      "sha256": "55c4f9418cdb4fafece5a606a1b2a1f824daa6df4376a26273d8f8a920fe14d2"
+    },
+    "org/apache/hadoop/hdfs/security/token/block/BlockTokenSecretManager.class": {
+      "jar": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-3.5.0.jar",
+      "sha256": "54959352c55abaaf7445441a8c01b293e8731a7f34f32491c031e4914d7fc2a3"
+    },
+    "org/apache/hadoop/security/token/SecretManager.class": {
+      "jar": "/opt/hadoop/share/hadoop/common/hadoop-common-3.5.0.jar",
+      "sha256": "e5198191f369577faa094b3ebf68587a05c6f1beca7c1aa3d2382524e45fee95"
+    },
+    "org/apache/hadoop/security/token/delegation/AbstractDelegationTokenSecretManager.class": {
+      "jar": "/opt/hadoop/share/hadoop/common/hadoop-common-3.5.0.jar",
+      "sha256": "93c8c506b41007328e51379ca8ea8896fba6eaf5ab2b5fd07bd21b62c9b32913"
+    }
+  }
+}

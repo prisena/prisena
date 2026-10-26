@@ -13,6 +13,36 @@ the complete bounded active namespace and original raw instant bytes, with all
 existing inline Properties/Timeline/hex/Bytes windows. Property values never
 grant paths or source authority. Other profiles remain labelled properties.
 
+## Raw metadata compatibility and earlier acceptance
+
+The earlier active-metadata Open has scoped exact-source confined and paired
+native qualification at `4fc02769` in its
+[record](../../../../docs/research/hudi-active-metadata-native-verification-20261027.md).
+That source's acceptance remains separate from this added frozen-recipe capture.
+The full [Hudi plan](../../../../docs/HUDI_PLUGIN_PLAN.md) distinguishes them.
+
+The fixed active profiles are exact declared6/1 at `.hoodie`, and8/2 or9/2 at
+`.hoodie/timeline` with absent/default `hoodie.timeline.path`. Other declarations
+remain labelled properties-only. Layout-2 absence comes from the complete
+parent listing before member I/O; an actual SDK failure never becomes absence.
+Names retain original listing ordinals/kinds/witnesses and exact UTF-8 hex.
+Requested/completion/action/state are filename declarations; mtime does not
+supply an unadmitted completion. Canonical payloads remain original raw bytes,
+including empty members; unknown noncanonical payloads stay unread.
+
+All pages are inline:16-occurrence Properties windows,16-entry active catalog
+windows and at most8KiB original bytes per raw window, complete hex Code/Bytes
+and original offsets. There is no deferred metadata/source callback. Long/control
+properties use complete Code or labelled UTF-8 hex; duplicates and original
+intervals retain last-key lookup semantics. Observed lengths outside exact
+numeric display range retain their exact decimal in an explicit absence.
+Completed canonical metadata is Required; pending members and namespace evidence
+are Discovery. Capture's original final fence checks both. No checksum/table
+validity, payload/schema semantics, active-file recipe or logical rows follows
+from these raw declarations. The COW path below has additional complete-source
+requirements and uses the current policy ceilings, even when semantics fall back
+to labelled raw evidence.
+
 ## Native COW capture and frozen behavior
 
 Declared6/1/COPY_ON_WRITE candidates use `cow_capture` and the actual
@@ -127,7 +157,9 @@ PRISENA_HUDI_UPSTREAM_ROOT=<inventoried-hudi-rs> cargo test -p prisena-default-w
 adapter/capture path; it exposes no source/Job/runtime/grant constructor. Normal
 production factory carries no observer. It is not source, payment or row proof.
 Registration remains generated; no new declaration/capability/wire/schema or
-engine/provider pin is added. Full affected matrix, exact-source confined Worker,
-paired GUI/retirement/source/cancel gates and independent review remain required.
+engine/provider pin is added. At frozen source `ffd7350`, full workspace1,870/0
+(28 ignored), strict workspace/all-targets and format pass with unchanged source.
+The Worker feature matrix is pending coordinated resources; exact-source confined
+Worker and paired GUI/retirement/source/cancel qualification remain required.
 Checked schema/physical Parquet, actual original Query P/W, source/producer drain,
 Arrow alias lifetime/account-zero and COW/MOR Preview/Query remain future stages.

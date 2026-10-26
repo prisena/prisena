@@ -118,7 +118,7 @@ then quit. The [table ledger](TABLE_FORMAT_PLUGIN_PLAN.md) records exact
 tested sources/hashes and completed observations; this checklist performs no
 acceptance and does not complete the later row/Iceberg stages.
 
-## Hudi active-metadata native workflow (acceptance pending)
+## Hudi active-metadata native workflow
 
 Use `build-configs/hudi-development.json` with a fresh matched app/Worker pair.
 The source adds bounded active metadata to the earlier properties-only Open;
@@ -153,6 +153,14 @@ prove source FDs retire on the same live Workers, then normal Quit. Recheck
 Parquet Preview/COUNT/Plan/Profile/Generate in the same selection. Record exact
 commit, artifact/build identities and observations in a new source-bound record;
 this workflow itself is not acceptance and does not complete H2–H6.
+
+The [2026-10-27 active-metadata record](research/hudi-active-metadata-native-verification-20261027.md)
+binds completed scoped qualification to clean source `4fc02769` and its matched
+debug App/Worker: full automated/34-selection checks, actual confined gate,
+v6/v8/v9/raw/Bytes, native themes/minimum window, source-change/refusal/recovery,
+Parquet regression, same-live-process source-FD retirement and normal Quit/reap
+with scratch removal. The later documentation-only merge preserves every
+compiled input. No frozen COW recipe, Hudi Preview/SQL or MOR acceptance follows.
 
 ## Historical Hudi properties-only native workflow
 

@@ -33,7 +33,8 @@ The [Hudi execution plan](HUDI_PLUGIN_PLAN.md) separates Open/metadata,
 COW snapshot Preview/SQL, MOR merging and fresh integrated acceptance.
 The intermediate Open-only source presents literal local `hoodie.properties`,
 bounded active filename declarations and original-byte pages. The new fixed
-active namespace/raw capture is implemented but awaits fresh native acceptance;
+active namespace/raw capture has scoped native qualification at `4fc02769`
+([record](research/hudi-active-metadata-native-verification-20261027.md));
 it performs no transition or payload-semantic reduction. The older properties-only
 native qualification at `c64fb874` remains separately scoped
 ([native record](research/hudi-properties-native-verification-20261026.md)).
@@ -319,7 +320,7 @@ Parquet writer's controls and output semantics.
 | `csv` | Open, Metadata Preview, Data Preview, Query | Development only (`csv-development.json`); no frontend module |
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream/index detail and Bytes | Local read-only development (`orc-development.json`); no frontend module |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes/detail | Local read-only OCF development (`avro-development.json`); no frontend module |
-| `hudi` | Open with inline properties, active filename declarations and captured raw/Bytes windows | Active-metadata development source (`hudi-development.json`); fresh native qualification pending, no table validity, snapshot, Preview, Query or Generate |
+| `hudi` | Open with inline properties, active filename declarations and captured raw/Bytes windows | Active-metadata development source (`hudi-development.json`); scoped local native qualification at `4fc02769`, no table validity, snapshot, Preview, Query or Generate |
 | `delta` | Open and Metadata Preview: Version-bound Schema, History, Files, Metadata, checkpoint members/Bytes and retained state | Local metadata-only development (`delta-development.json`); complete JSON from 0 or a checked base plus contiguous tail is required; Preview and Query remain in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) |
 | `iceberg` | Open and Metadata Preview: selected v1/v2 JSON declarations, schemas, snapshots, history, refs, specs/orders and raw JSON | Local JSON-only development (`iceberg-development.json`); explicit root/member selection, no latest discovery or manifest/data/delete access; automated984db983 and confined/functional native305cd0f5 checks pass; native400×270 checks pass separately at305cd0f5; fresh37454827/main638 paired and scoped native smoke pass; Preview/Query and full P5/P6 remain in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) |
 
@@ -355,6 +356,26 @@ A Session retains the exact accepted Connection Revision and source binding;
 editing a Connection does not silently retarget existing work. Remote body reads
 remain contained Worker operations. See [S3 remote reading](S3_REMOTE_READING.md)
 for the implemented slice and its separate release gates.
+
+The owner selected a checked Rust native HDFS route with application-delivered
+MIT Kerberos on 2026-10-26
+([ADR-0220](decisions/0220-choose-checked-native-hdfs-and-bundled-kerberos.md)).
+Its first acceptance cohort is macOS Apple Silicon, Hadoop 3.5.0, one NameNode
+and ordinary replicated single Parquet files, requiring privacy on both RPC and
+data transfer. This is approved planning scope: HDFS is not implemented or
+adopted by the application. The accepted
+[credential policy](decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md)
+selects a vault-owned native keytab import, Host acquisition and token-only
+Worker delivery; it is not implemented. Exact checked dependencies, algorithm
+admission, source contracts, credential integration/proof and native
+Open/Preview/SQL acceptance remain gated in the
+[HDFS decision map](https://github.com/prisena/prisena/issues/752).
+
+A separately authorized [service-ticket GSSAPI prototype](research/hdfs-service-ticket-gss-verification-20261027.md)
+proved finite protected native range reads with a controlled DataNode patch.
+It explores a replacement for token-only Worker delivery. Stock-server
+compatibility, immutable per-Job configuration, source authority, budgets/drain
+and application adoption remain unresolved; the prototype adds no product capability.
 
 Saved credentials use one application-wide SQLCipher vault. Master password is
 the default. The explicit public-key mode remains labelled weak protection;
