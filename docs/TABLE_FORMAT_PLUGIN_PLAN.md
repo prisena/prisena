@@ -3263,3 +3263,19 @@ so the unsuffixed9_000_000_007 defaulted to i32 and overflowed. The fixture now
 uses the identical value with explicit i64 suffix; all assertions are unchanged.
 Root independently checked the actual API and single-line repair. The original
 failed run is retained; fresh compilation and runtime checks remain required.
+
+
+The actual `580f613d` native/leaf all-target check reaches Delta libtest and
+exits101 after9.048s with four test errors. The two-file repair imports the
+actual public writer-options module, moves the original metadata once from a
+caller-initialized fixture lock, and rebuilds negative metadata through real
+schemaString/NDJSON replay. The frozen JSON wrapper remains immutable; original
+W/q−1/last-alias/account assertions remain, with an explicit single invocation.
+Independent source review has no confirmed findings; fresh compilation/runtime
+is pending. At580 the frontend build and all2406 Bun tests (0 failures,37668
+assertions) pass, along with registration/imports/marks and both source/cohort
+checks. The combined wrapper retains a false whole-result flag because the
+existing mark reproducibility test rewrites four byte-identical generated files
+and changes their mtimes. The separate content projection verifies every source
+path, byte and mode, all other guards and original records unchanged; no timestamp
+restoration or native/runtime qualification is inferred.

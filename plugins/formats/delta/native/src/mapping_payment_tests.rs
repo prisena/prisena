@@ -7,14 +7,21 @@ use deltalake_core::arrow::datatypes::{Field, Schema};
 use deltalake_core::arrow::record_batch::RecordBatch;
 use deltalake_core::datafusion::prelude::SessionContext;
 use deltalake_core::parquet::arrow::{
-    ArrowWriter, ArrowWriterOptions,
+    ArrowWriter,
     arrow_reader::{ArrowReaderMetadata, ArrowReaderOptions},
+    arrow_writer::ArrowWriterOptions,
 };
 use prisena_plugin_sdk::{
     blocking_source::{funded_blocking_batch_source, funded_source_execution_control_bytes},
     query_funding::QueryPlanningOwner,
 };
-use std::{collections::HashMap, sync::Mutex};
+use std::{
+    collections::HashMap,
+    sync::{
+        Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
 fn fixture(with_id: bool, name: &str) -> (SchemaRef, ArrowReaderMetadata) {
     let target = delta_kernel::schema::StructField::not_null("col-v", KernelType::LONG)
         .with_metadata([
@@ -73,11 +80,22 @@ async fn actual_plan_q_minus_one_stops_before_allocation_and_original_w_lives_to
         let p = QueryPlanningOwner::admit(&task, 256 * 1024).unwrap();
         let slot = Arc::new(Mutex::new(None));
         let answer = slot.clone();
+        // Caller setup warms this fixture-only lock and borrows the schema.
+        // The Fn factory takes the original metadata once, never clones it.
+        let metadata = Mutex::new(Some(metadata));
+        let output_schema = metadata.lock().unwrap().as_ref().unwrap().schema().clone();
+        let invocations = Arc::new(AtomicUsize::new(0));
+        let actual_invocations = invocations.clone();
         let source = funded_blocking_batch_source(
-            metadata.schema().clone(),
+            output_schema,
             funded_source_execution_control_bytes().unwrap() + owner + q - usize::from(short),
             p.clone(),
             move |_, _, working| {
+                assert_eq!(
+                    actual_invocations.fetch_add(1, Ordering::AcqRel),
+                    0,
+                    "this actual source execution invokes its fixture factory once"
+                );
                 let owner_fee = working.reserve(owner).unwrap();
                 let (fee, requests) = observed(|| working.reserve(q));
                 assert_eq!(requests, Requests::default());
@@ -88,6 +106,11 @@ async fn actual_plan_q_minus_one_stops_before_allocation_and_original_w_lives_to
                     }
                     Ok(fee) => {
                         assert!(!short);
+                        let metadata = metadata
+                            .lock()
+                            .unwrap()
+                            .take()
+                            .expect("the one real factory takes the original metadata");
                         let ((ordering, mask), actual) =
                             observed(|| parquet_read_plan(&requested, &metadata).unwrap());
                         assert!(actual.count > 0);
@@ -113,6 +136,7 @@ async fn actual_plan_q_minus_one_stops_before_allocation_and_original_w_lives_to
                 .is_none()
         );
         source.drain.close_and_wait().await.unwrap();
+        assert_eq!(invocations.load(Ordering::Acquire), 1);
         let result = slot.lock().unwrap().take().unwrap();
         drop(stream);
         drop(source);

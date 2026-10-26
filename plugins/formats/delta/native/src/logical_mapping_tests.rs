@@ -92,6 +92,18 @@ fn original_captured_metadata_mode_transition_is_refused_after_paid_parse() {
         .unwrap();
     assert!(error.to_string().contains("mapping mode transition"));
 }
+// Change the raw last metadata action, then let the real leaf rebuild its
+// immutable admitted JSON. No mutable DeltaJsonValue or hand-built admitted tree.
+fn logs_with_current_schema_change(change: impl FnOnce(&mut Value)) -> Vec<Vec<u8>> {
+    let mut original = logs("id");
+    let mut action = metadata("id", true, true);
+    let mut schema: Value =
+        serde_json::from_str(action["metaData"]["schemaString"].as_str().unwrap()).unwrap();
+    change(&mut schema);
+    action["metaData"]["schemaString"] = json!(schema.to_string());
+    original[2] = ndjson(&[action]);
+    original
+}
 #[test]
 fn mapped_borrowed_raw_proof_rejects_duplicate_id_and_noncanonical_field_metadata() {
     let i = inspect_logs(&logs("id")).unwrap();
@@ -100,16 +112,34 @@ fn mapped_borrowed_raw_proof_rejects_duplicate_id_and_noncanonical_field_metadat
         let mut changed = i.clone();
         match case {
             0 => {
+                // Genuine duplicate raw IDs already fail the leaf's schema
+                // admission. The borrowed guard separately rejects a corrupted
+                // typed node that disagrees with that immutable original JSON.
+                let duplicate = logs_with_current_schema_change(|schema| {
+                    schema["fields"][1]["metadata"]["delta.columnMapping.id"] = json!(1);
+                });
+                assert!(matches!(
+                    inspect_logs(&duplicate),
+                    Err(prisena_delta::DeltaError::Invalid {
+                        subject: "schema",
+                        reason: "duplicate column mapping ID",
+                    })
+                ));
                 changed.metadata.schema.nodes[2].mapping_id = Some(1);
-                changed.metadata.schema.json["fields"][1]["metadata"]["delta.columnMapping.id"] =
-                    json!(1);
             }
             1 => {
                 changed.metadata.schema.nodes[1].physical_name = Some("value".into());
             }
             2 => {
-                changed.metadata.schema.json["fields"][0]["metadata"]["delta.columnMapping.nested.ids"] =
-                    json!({"x.element":3});
+                let noncanonical = logs_with_current_schema_change(|schema| {
+                    schema["fields"][0]["metadata"]["delta.columnMapping.nested.ids"] =
+                        json!({"x.element":3});
+                });
+                changed = inspect_logs(&noncanonical).unwrap();
+                assert_eq!(
+                    changed.metadata.schema.json["fields"][0]["metadata"]["delta.columnMapping.nested.ids"],
+                    json!({"x.element":3})
+                );
             }
             _ => {
                 changed.metadata.schema.nodes[1].mapping_id = Some(i32::MAX as u64 + 1);
