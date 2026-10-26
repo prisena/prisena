@@ -13,3 +13,6 @@ third_party/orc-rust/checked-reader.patch whitespace=-blank-at-eol
 # Preserve the inventoried core archive transcript and unified-diff context.
 third_party/deltalake-core/typescript whitespace=-blank-at-eol
 third_party/deltalake-core/read-context.patch whitespace=-blank-at-eol
+
+# Preserve the exact upstream Roaring format reference, including trailing spaces.
+test-data/paimon-dv-bitmap32-v1/format-reference/README.md whitespace=-blank-at-eol

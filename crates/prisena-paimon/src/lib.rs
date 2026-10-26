@@ -6,6 +6,7 @@
 
 pub mod append;
 pub mod avro;
+pub mod deletion_vector;
 pub mod json;
 pub mod manifest;
 pub mod normalize;
