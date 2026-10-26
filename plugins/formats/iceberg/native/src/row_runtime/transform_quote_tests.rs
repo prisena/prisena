@@ -1055,7 +1055,7 @@ async fn delete_task_source_quotes_fresh_filter_state_before_original_w_and_refu
             DataContentType::PositionDeletes,
             None,
             None,
-            Some(vec![1]),
+            Some(vec![1].into_boxed_slice()),
             None,
             None,
         ),

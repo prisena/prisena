@@ -3211,3 +3211,15 @@ guard for observation, validation and return. Original source/Task/P/W/raw-alias
 first-error/final-fence/FD assertions remain; no production source or invoice
 changes. Independent source review and format/exact-apply checks pass. This
 repair is not a compiled or runtime result; the failed record remains unchanged.
+
+
+At exact `e30a7b8c`, the combined five-format Worker all-target typecheck
+passes in14.116s. This includes Worker test compilation, not runtime execution.
+The broader seven-package/all-feature native and leaf unit-target typecheck
+then exits101 in128.985s on one Iceberg fixture type mismatch: the actual
+FileScanTaskDeleteFile API owns optional boxed metadata bytes, while the fixture
+passed a Vec. Its single-line repair converts the same nonempty fixture before
+the measured operation. The metadata refusal and zero-allocation assertions
+remain exact. Root independently checked the API, patch and placement; format
+checks pass. The failed run remains preserved, and the repaired source still
+requires a fresh actual check and runtime/native qualification.
