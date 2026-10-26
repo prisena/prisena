@@ -1,5 +1,15 @@
 # Iceberg application dependency selection — 2026-10-25
 
+The subsequent synchronization with main `2e3697e8`, code source `ce45a741`,
+is being validated. It adds main's already selected Paimon plugin/wire local
+packages, yielding815 records with exact identity and resolved dependency-edge
+unions of both parents and no new external identity. Cargo references are
+resolved in each parent's graph before comparing edges; optional version
+qualification in dependency strings is not a distinct edge. New main includes
+shared descriptor/scratch/file-lease code. The completed8d gates below retain
+their original source and do not qualify that new combined code; its affected
+checks are pending.
+
 Owner-accepted policy: [ADR-0212](../decisions/0212-adopt-inventoried-iceberg-core-and-provider.md).
 Final dependency compatibility now passes at code source `8d80a574773c062762c29448baac525a2a3a424a`
 and lock `37c8d213971c0ba1ec838442b7e6cc7cf744a5336d69e26d7d471d0de2dbc5ba`.
