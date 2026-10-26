@@ -1071,6 +1071,28 @@ scope. Final review/publication are tracked in [#724](https://github.com/prisena
 Original P/W and last-alias ownership are unchanged
 (ADR-0209/0211); these component results supply no total provider budget or rows.
 
+The source-only `query_funding::QueryEncodingScope` is a separate one-use
+output-encoding W entrance: a native ordinary/Local witness first authenticates
+the real Job/Task/source, then `bind(original_P, &actual_Task_Arc, derived_W)`
+validates original resources and records that exact Task allocation. `enter`
+requires the same P and exact Task and consumes its attempt even on refusal.
+It reuses the same actual pool/account W admission with zero source-driver bytes;
+it adds no producer, runtime, thread, account or authority. Old P remains a
+resource-only identity contract. All W leases still keep their original P.
+
+The companion `rows_frame_funding::flat_rows_frame_quote(&schema, &RowsWindow)`
+borrows the actual flat schema/metadata and <=100-row window; its derived W
+includes SDK controls and the named existing retainer, UTF8/Binary truncation,
+header, IPC/FlatBuffers and temporary error requests. UTF8 uses up to four bytes
+per character; Binary retains the original byte rule. The funded direct encoder
+reserves that source sum before asking its iterator for a batch, and drops its
+temporary Arrow/model/encoding values before refund on return or unwind. Final
+bytes require the independent actual LiveRead result receiver; they carry no
+source P/W. Native input/source buffers, stop/drain/final Required and work before
+this entrance keep their separate original payments. This closed <=16-column
+encoder source implementation and its tests are uncompiled/unrun; it supplies no
+normal plugin capability, whole P/W, allocator/cohort or native qualification.
+
 The additive `funded_task_table_blocking_batch_source` passes its four-argument
 factory `(batch_size, checkpoint, original_W, &actual_TaskContext_Arc)` only
 inside the actual funded blocking execution. Its pure

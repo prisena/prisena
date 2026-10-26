@@ -678,6 +678,17 @@ runtime/pool/exact immutable options, explicitly distinct from full Session or
 source authority. Opaque DF/Tokio task/engine wrappers and scheduler/tracing
 remain owned/drained by the existing runtime, outside this source/RSS account.
 The single source producer/drain and existing legacy paths are shared.
+The source-only one-use `QueryEncodingScope` additionally binds a witnessed
+actual Task allocation to the same original P before output encoding. Its enter
+uses the original actual pool/account and zero source-driver bytes; it starts
+no producer/runtime/account and does not change P's resource-only contract.
+The shared closed flat Rows source quote derives W from actual schema/metadata,
+<=100 rows and named original retainer/header/default IPC/FlatBuffers requests,
+including four-byte UTF8 characters and original Binary truncation. Its prior
+lease lasts through all temporary encoding values on return/error/unwind.
+Separately paid final LiveRead receiver bytes retain no source P/W. Source
+aliases, drain/final Required and native adoption remain separate; these new
+shared source/tests have not been compiled or run.
 An additive Fn4 funded-table entrance also borrows the exact executing
 TaskContext Arc alongside the same original W. The queued/running producer
 holds that Arc only through its actual cleanup, before dropping W/P and source
