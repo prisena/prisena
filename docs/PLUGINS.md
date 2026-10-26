@@ -2295,6 +2295,10 @@ exit.
   depth 32 and a two-second cooperative deadline. Host-crash orphan recovery
   is not implemented. [ADR-0214](decisions/0214-own-prepared-descriptors-and-worker-scratch.md)
   records this candidate contract and its separate native gates.
+  Shutdown completion follows Worker joins and outstanding tasks, not the
+  initial admission fence; concurrent shutdown callers join that completion.
+  The native shell also joins synchronously on final `Exit`, since AppKit Quit
+  can skip `ExitRequested` and process exit does not run Rust owner Drop.
 - The profile denies by default beyond Apple's `system.sb`. Files are
   readable and writable only in the scratch directory and wherever a sandbox
   extension it holds allows.

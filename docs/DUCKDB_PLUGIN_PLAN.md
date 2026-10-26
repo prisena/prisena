@@ -330,6 +330,26 @@ it, allowing a reentrant native exit request to bypass waiting.
 The follow-up separates `shutdown_complete` from the admission fence and makes
 concurrent shutdown calls join the same completion. The real supervised-Worker
 regression changed from red to green; the full Host suite passes 93 tests with
-six ignored, and strict Host library/test Clippy passes. A rebuilt matching
-native pair must still pass the original minimal GUI Quit reproduction before
-P2a can be accepted. ADR-0214 remains proposed and #748 remains a draft.
+six ignored, and strict Host library/test Clippy passes. This fixed a real
+concurrent-shutdown defect but did not fix ordinary native Quit by itself:
+source `75fccb40` still failed through both Cmd+Q and the application's Quit
+menu. A temporary tagged trace observed `Ready → Exit` with shutdown still
+pending, and no `ExitRequested`. The default AppKit Quit selector reaches the
+final exit event directly; the application had cleaned up only in the
+preventable-request branch.
+
+The next follow-up shares one shutdown routine between both branches. The
+preventable request keeps its asynchronous wait; final `RunEvent::Exit` joins
+shutdown synchronously before the native callback returns. An actual
+`Ready → Exit` regression first failed with skipped cleanup, then passed with
+the synchronous branch. All 128 Tauri unit tests pass (four ignored), and
+strict Tauri all-target Clippy passes. Temporary trace instrumentation is
+removed from source; its ignored logs and source snapshot remain diagnostic
+evidence. A fresh matching build must still pass the original GUI reproduction
+before P2a is accepted. ADR-0214 and #748 remain proposed/draft pending that gate.
+
+The owner subsequently authorized merging completed PRs. P0 #739 merged as
+`d1464728`; P1 #745 merged as `a74f2a7e`. The repository permits squash merges
+only. P1 was rebased with an identical file tree before merging; P2a was then
+rebased onto main. Main had independently gained Hudi planning documents,
+which introduced no application-code change into this native regression.

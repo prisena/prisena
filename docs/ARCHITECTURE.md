@@ -510,6 +510,9 @@ before confinement. After leader reap and an empty process group, Host cleanup
 uses descriptor-relative no-follow traversal with 16,384 work checks, depth 32
 and a two-second cooperative deadline. Replaced/moved roots and cleanup failures
 are reported; Host-crash orphan recovery is not implemented.
+Native exit waits for supervisor completion rather than its initial admission
+fence. The shell joins on final `Exit` as well as a prevented `ExitRequested`,
+because AppKit Quit can bypass the request event and process exit skips owner Drop.
 [ADR-0214](decisions/0214-own-prepared-descriptors-and-worker-scratch.md) records
 this implementation candidate and its independent acceptance gates.
 

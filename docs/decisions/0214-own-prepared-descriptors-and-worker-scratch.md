@@ -74,6 +74,11 @@ these ownership requirements; it grants no application read lease or rows.
    exit remains pending until Worker shutdown joins and outstanding tasks
    finish. Concurrent shutdown callers wait for that same completion before
    returning, including a reentrant native exit request.
+   The native shell also joins this cleanup synchronously on final `Exit`:
+   AppKit Quit can omit `ExitRequested`, and final exit cannot rely on an
+   asynchronous task or Rust owner Drop before process termination. Existing
+   Worker deadlines apply; this is not a new hard application-wide latency
+   bound over filesystem calls, reaping or outstanding task completion.
 
 The bootstrap argument and descriptor-lifetime semantics participate in the
 operation contract identity. A newly built Host and Worker must agree; old
