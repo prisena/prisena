@@ -303,7 +303,7 @@ source/payment/fence gates and P6 combined acceptance remain incomplete.
 
 ## P5 checked INT8 helper prerequisite — 2026-10-26
 
-[ADR-0221](decisions/0221-admit-explicit-flat-signed-int8-range-reading.md)
+[ADR-0223](decisions/0223-admit-explicit-flat-signed-int8-range-reading.md)
 selects the source-neutral named
 `RangePreparedParquet::reader_with_flat_signed_int8` method. It adds only flat
 physical INT32 with explicit signed `INTEGER(8,true)` and validates every PLAIN

@@ -1,3 +1,19 @@
+**ADR-0222: Canonical retained Query value record identity**
+
+> **Identity correction — 2026-10-27.** This accepted shared Query record was first
+> written under provisional ADR-0220. Published main assigned that number to
+> the HDFS route decision. ADR-0222 is the canonical identity; the complete
+> originally accepted record below is preserved byte for byte, including its
+> provisional heading and links. This correction changes no accepted policy.
+> Code implementation and component verification remain in
+> [draft PR #772](https://github.com/prisena/prisena/pull/772).
+> Production Some-profile adoption, combined application qualification and native
+> Query/row acceptance remain pending. This allocation adds documentation only.
+
+Original accepted body SHA-256: `ae235494b5e41ff316517461c197b7348074e124ef274e44ece117563d368ab5`.
+
+---
+
 # ADR-0220: Retain original Query value owners through result encoding
 
 - **Date:** 2026-10-26
