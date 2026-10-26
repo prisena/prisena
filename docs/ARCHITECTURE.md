@@ -593,6 +593,20 @@ and result claims continue. Pure terminal results do not block activation.
 After finalization and zero-account cleanup, the scheduler atomically activates
 the latest target. Withdrawal to effective values cancels the barrier.
 
+Query retained values have a separate opt-in original hold
+([ADR-0222](decisions/0222-retain-original-query-value-owners-through-result-encoding.md)).
+The SDK guard lends an already-admitted value-only Arc before SQL/planning;
+Query retention moves its hold into the result, including an empty typed schema,
+and keeps it through final bounded IPC encoding or errors. Source stop/drain and
+final verification still precede publication; schemas/batches release before
+payment, and all value/error aliases precede original account-zero. This hold
+contains no source/guard/Task/runtime and grants neither new credit nor source
+or row authority. Binding borrows the one actual Task Arc and records only
+Weak identity. At settlement, the source hold is established before the planned
+attempt so a first-stop unwind drops plan/context values before the source's
+original payment. Public bare Arrow/schema extraction needs independent covering
+owners; retainer lifetime is not a buffer-attached W proof.
+
 Weighted Query heads retain Window FIFO. The first head unable to fit receives
 fixed max(P−1,0) successful-start bypass credits for the then-pending P Windows.
 Later arrivals do not renew them. When credits run out, starts wait for that

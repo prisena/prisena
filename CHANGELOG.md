@@ -5,6 +5,14 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Retain an original admitted Query value hold through cloned/sliced results,
+  empty schemas and final IPC encoding, while preserving source shutdown and
+  final verification order. The optional shared SDK handoff and focused component
+  checks are recorded in [the verification record](docs/research/query-retained-value-ownership-verification-20261026.md);
+  fresh native Query and full application acceptance remain pending. Shared
+  binding now borrows the exact Task Arc for Weak identity; settlement preserves
+  payload-before-payment cleanup even if its first source stop unwinds.
+
 - Add the intermediate local `paimon` metadata plugin through the generic
   declaration, development selection, generated wire requests and retained
   Inspection Document. Snapshot/schema and complete bounded manifest metadata
