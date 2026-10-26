@@ -280,7 +280,10 @@ slice, with original-Open held members, exact Task/pool P/W, field-ID mapping,
 manifest partition constants, real scans and Required final fences. Its
 [component guide](../plugins/formats/paimon/native/README.md) states finite
 ceilings, ownership, completed component/actual Host tests and remaining gates.
-The actual in-process Host cohort passes 9 Query tests and the complete selected
-Worker passes 48 tests (8 explicit ignores). This does not establish the newly
-compiled ignored spawned test, whole allocator/FD peaks or paired native Query.
+The expanded [component verification](research/paimon-append-query-component-verification-20261026.md)
+passes 56/57 native tests, 51 selected Worker tests (8 explicit ignores), scoped
+source-constructor requested-Layout and actual FD/failure/retirement checks.
+The 9 semantic Query cases remain included. The ignored spawned test, actual
+release/artifact cohort and paired native Query remain unverified. These scoped
+measurements are not whole-process/RSS or universal fixture-peak claims.
 Preview and all P5 PK/sequence/delete/DV/evolution work remain required.

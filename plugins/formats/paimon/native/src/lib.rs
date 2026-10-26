@@ -1,4 +1,4 @@
-//! Local, bounded Paimon metadata through the format-generic plugin path.
+//! Local bounded Paimon inspection and finite ordinary-append Query.
 use std::mem::size_of;
 use std::sync::Arc;
 use std::time::Instant;
@@ -30,6 +30,8 @@ mod append_arrays;
 mod append_binding_audit;
 mod append_read;
 mod append_sources;
+#[cfg(test)]
+mod append_test_alloc;
 #[path = "declaration.generated.rs"]
 mod declaration;
 mod document;
@@ -46,6 +48,8 @@ pub(crate) struct PaimonAdapter {
     sessions: SessionStore<CoveredSession<PaimonSession>>,
     #[cfg(feature = "test-support")]
     before_final_fence: Option<Arc<dyn Fn() + Send + Sync>>,
+    #[cfg(feature = "test-support")]
+    native_access_observer: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 struct PaimonSession {
     source_reference: String,
@@ -215,6 +219,8 @@ impl PaimonAdapter {
             sessions: SessionStore::new(admission),
             #[cfg(feature = "test-support")]
             before_final_fence: None,
+            #[cfg(feature = "test-support")]
+            native_access_observer: None,
         }
     }
 }
@@ -229,6 +235,18 @@ pub fn create_with_final_fence_observer(
 ) -> Arc<dyn prisena_plugin_sdk::adapter::DefaultFormatAdapter> {
     let mut adapter = PaimonAdapter::new(admission);
     adapter.before_final_fence = Some(observer);
+    Arc::new(declaration::PaimonPlugin(adapter))
+}
+
+/// Caller-paid, source-free kernel FD observation at actual native access
+/// checkpoints. The original submitted Job/capture still owns all authority.
+#[cfg(feature = "test-support")]
+pub fn create_with_native_access_observer(
+    admission: Arc<SessionAdmission>,
+    observer: Arc<dyn Fn() + Send + Sync>,
+) -> Arc<dyn prisena_plugin_sdk::adapter::DefaultFormatAdapter> {
+    let mut adapter = PaimonAdapter::new(admission);
+    adapter.native_access_observer = Some(observer);
     Arc::new(declaration::PaimonPlugin(adapter))
 }
 
@@ -338,6 +356,19 @@ impl PaimonFunctions for PaimonAdapter {
         )
         .map_err(capture_failure)?;
         context.authorize_read_attempt()?;
+        #[cfg(feature = "test-support")]
+        let capture = if let Some(observer) = &self.native_access_observer {
+            prisena_plugin_sdk::local_table::capture_with_native_access_observer(
+                &job,
+                &context,
+                runtime.clone(),
+                limits,
+                Arc::clone(observer),
+            )?
+        } else {
+            TableInputCapture::new(authority.clone(), runtime.clone(), limits)?
+        };
+        #[cfg(not(feature = "test-support"))]
         let capture = TableInputCapture::new(authority.clone(), runtime.clone(), limits)?;
         // This original Open account pays before constructing any semantic
         // arena, decoder scratch or normalized container. The final retained

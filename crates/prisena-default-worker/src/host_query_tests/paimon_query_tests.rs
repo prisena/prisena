@@ -686,3 +686,49 @@ fn paimon_spawned_confined_query_rows_required_data_refusal_and_same_process_rec
         vec![child]
     );
 }
+
+#[cfg(target_os = "macos")]
+#[path = "paimon_fd_tests.rs"]
+mod fd_tests;
+
+#[test]
+fn paimon_actual_owned_physical_error_retires_original_values_schema_and_account_before_recovery() {
+    let source = Source::new("append");
+    let path = data_files(&source).remove(0);
+    let mut bytes = std::fs::read(&path).unwrap();
+    let length = bytes.len();
+    bytes[0] ^= 1;
+    std::fs::write(&path, bytes).unwrap();
+    assert_eq!(std::fs::metadata(&path).unwrap().len(), length as u64);
+    // Damage precedes ordinary Open: the real held witnesses are fresh, so
+    // Required verification succeeds and the actual checked reader must reject
+    // the malformed payload through its native owning-error path.
+    let observed = Arc::new(probe::Probe::default());
+    let (hosted, ledger) = probe::hosted(&observed);
+    let (session, _) = open(&hosted, &source, "physical-owning-error").unwrap();
+    let before = projected(&hosted, &session, json!({"section":"files"}));
+    let job = hosted.submit_function_query("paimon.query", &session, "SELECT * FROM data");
+    let terminal = hosted.wait_terminal(&job);
+    assert_eq!(state(&terminal), JobState::Failed, "{terminal:?}");
+    assert_eq!(
+        failure_code(&terminal).as_deref(),
+        Some("paimonPhysicalReadFailed")
+    );
+    assert!(
+        observed.executions.load(Ordering::SeqCst) > 0,
+        "the actual native source executed"
+    );
+    assert_eq!(observed.returned.load(Ordering::SeqCst), 1);
+    no_results(&hosted, &job, &terminal);
+    observed.retired();
+    zero(&ledger);
+    assert_eq!(
+        projected(&hosted, &session, json!({"section":"files"})),
+        before
+    );
+    let valid = Source::new("append");
+    let (next, _) = open(&hosted, &valid, "physical-error-recovery").unwrap();
+    let count = claimed(&hosted, &ledger, &next, "SELECT COUNT(*) FROM data", "off");
+    assert_eq!(result_rows(&count), vec![vec![json!(4)]]);
+    assert_eq!(observed.returned.load(Ordering::SeqCst), 2);
+}

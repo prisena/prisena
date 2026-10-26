@@ -135,8 +135,8 @@ Preview and PK/delete/DV stages are tracked in the
 `PRISENA_BUILD_CONFIG=build-configs/paimon-development.json bun run dev` and
 choose **Paimon table**, then its local table root.
 
-Seven plugins are declared under `plugins/formats/`: the default `parquet`
-plugin (all five capabilities) and development `csv`, `orc`, `avro`, `delta`, `iceberg` and `paimon` plugins.
+Eight plugins are declared under `plugins/formats/`: the default `parquet`
+plugin (all five capabilities) and development `csv`, `orc`, `avro`, `delta`, `iceberg`, `paimon` and `hudi` plugins.
 The development plugins have no frontend modules: the Workbench presents the
 Inspection Document each Worker returns. See the
 [Product Map](docs/PRODUCT_MAP.md) for current scope and

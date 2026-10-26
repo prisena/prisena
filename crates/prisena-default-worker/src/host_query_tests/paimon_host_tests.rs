@@ -103,7 +103,7 @@ fn value<'a>(page: &'a Page, label: &str) -> &'a Value {
 }
 
 #[test]
-fn paimon_real_jobs_capture_metadata_and_advertise_qualified_append_queries() {
+fn paimon_real_jobs_capture_metadata_and_advertise_finite_append_queries() {
     for (profile, snapshot, active) in [("append", 2, 2), ("pk_mor", 4, 4), ("pk_dv", 8, 3)] {
         let source = Source::new(profile);
         let hosted = HostedPlugin::start("paimon");

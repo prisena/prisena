@@ -320,7 +320,18 @@ async fn exact_original_w_wrapper_quote_accepts_and_one_less_refuses_before_cons
                     .reserve(W - controls - PHYSICAL_BYTES - available)
                     .unwrap();
                 let before = CONSTRUCTION_STEPS.with(std::cell::Cell::get);
-                let result = forward(input, Arc::clone(&logical), &working);
+                let (result, trace) = super::super::append_test_alloc::capture(|| {
+                    forward(input, Arc::clone(&logical), &working)
+                });
+                assert!(
+                    trace.peak <= quote,
+                    "actual wrapper Layouts: {trace:?}; quote={quote}"
+                );
+                assert_eq!(
+                    trace.count == 0,
+                    one_less,
+                    "original-W refusal precedes every wrapper request"
+                );
                 observed.assertion_ran.store(true, Ordering::Release);
                 if one_less {
                     assert!(matches!(
@@ -455,11 +466,22 @@ async fn partial_constructor_unwind_drops_all_payloads_before_original_physical_
             planning.clone(),
             move |_, _, working| -> datafusion::common::Result<BlockingBatches> {
                 let input = physical(&working, &observed, Arc::clone(&physical_schema));
+                let quote = requested_wrapper_bytes(&input, &logical).unwrap();
                 PANIC_AT_STEP.with(|selected| selected.set(Some(stage)));
-                let result = catch_unwind(AssertUnwindSafe(|| {
-                    forward(input, Arc::clone(&logical), &working)
-                }));
+                let (result, trace) = super::super::append_test_alloc::capture(|| {
+                    catch_unwind(AssertUnwindSafe(|| {
+                        forward(input, Arc::clone(&logical), &working)
+                    }))
+                });
                 PANIC_AT_STEP.with(|selected| selected.set(None));
+                assert!(
+                    trace.peak <= quote,
+                    "unwind step {stage}: {trace:?}; quote={quote}"
+                );
+                assert_eq!(
+                    trace.live, 0,
+                    "all new source containers freed at unwind step {stage}: {trace:?}"
+                );
                 assert!(result.is_err(), "stage {stage} was reached");
                 assert_eq!(observed.physical_drops.load(Ordering::Acquire), 1);
                 assert_eq!(observed.live_buffers.load(Ordering::Acquire), 0);

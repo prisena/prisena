@@ -3,9 +3,10 @@
 This adapter uses the generic plugin path and one selected Worker. Its metadata
 Open and retained Inspection Document are implemented; the latest published
 metadata acceptance is tracked in the [Paimon plan](../../../../docs/PAIMON_PLUGIN_PLAN.md).
-The append Query implementation in this slice has component and actual in-process
-Host tests. Spawned confinement, complete allocation/source qualification and
-fresh paired native Query acceptance remain gates, not established results.
+The append Query implementation has component/source-constructor qualification
+and actual in-process Host tests, recorded in the
+[component verification](../../../../docs/research/paimon-append-query-component-verification-20261026.md).
+Spawned confinement and fresh paired native Query acceptance remain gates.
 Preview and primary-key logical rows remain required later work.
 
 ## Source and Session
@@ -92,7 +93,12 @@ described below.
 The optional `test-support` factory adds only a caller-owned fault observer
 after covered preparation. Actual submitted Jobs still provide source/Job
 authority; the observer mints neither and never enters the retained Session.
-The normal generated factory has no observer.
+The separate native-access observer factory samples original source gates and
+native open/list checkpoints for real kernel FD and failure tests. It captures
+no source/Job/Task/runtime owner; its storage is caller-paid. The existing
+listing-only SDK helper keeps its original behavior. Only the test factory's
+source-access wrapper retains this observation callback. The normal generated
+factory has no observer.
 
 ## Fixed source and row admission
 
@@ -184,7 +190,8 @@ The exact command logs, source hashes, actual compiler artifacts and external
 lock-record comparisons are retained in these execution records:
 
 - `/private/tmp/prisena-paimon-query-only-bef__krm/results.json`: native package
-  53 default / 54 test-support tests and strict checks.
+  53 default / 54 test-support tests and strict checks, before the expanded
+  qualification below.
 - `/private/tmp/prisena-paimon-query-host-validation-20261026-bzqfqz0h/summary.json`:
   9 actual Query tests, 14 selected Paimon Host tests plus 2 explicit ignores,
   and 48 full selected Worker tests plus 8 explicit ignores; strict Clippy,
@@ -198,8 +205,13 @@ They observe central Task/runtime/pool retirement, source P/W return and real
 terminal Job account-zero. The conformance test retains exact callable-operation
 coverage and now executes `paimon.query` against its real semantic fixture.
 
+The expanded source/constructor qualification passes 56/57 native tests and
+both strict modes, 51 selected Worker tests (8 explicit ignores), 10 SDK source
+fences and the old native listing caller. Fresh scoped requested-Layout and
+actual kernel FD witnesses, owning physical-error/account-zero recovery and
+precise measurement limits are recorded in the component verification above.
+
 The new ignored spawned confined Query test is compiled but has not run in this
-record. Native GUI, complete FD/allocator peak qualification, I/O-stage
-cancellation, Preview, PK/MOR/DV and admitted evolution remain unverified or
-unfinished as named in the plan. Historical metadata acceptance is not row
+record. Native GUI, the actual release/artifact cohort, blocked-I/O cancellation,
+Preview, PK/MOR/DV and admitted evolution remain separate or unfinished gates. Historical metadata acceptance is not row
 acceptance. No browser mock is used to claim native integration.

@@ -25,7 +25,6 @@ use prisena_paimon::{json, manifest};
 use prisena_plugin_sdk::adapter::DefaultFormatAdapter;
 use prisena_plugin_sdk::plugin::PluginSessions;
 use prisena_plugin_sdk::table_source_test_support::capture_with_native_listing_observer;
-use std::cell::Cell;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::{UnixDatagram, UnixStream};
@@ -34,52 +33,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-// Count only synchronous successful validation, after all real source/fixture
-// construction. This selected test unit's System requests are not a native
-// allocator/backend, callback, machine-stack or whole-Open qualification.
-struct AuditAllocator;
-thread_local! {
-    static TRACK: Cell<bool> = const { Cell::new(false) };
-    static REQUESTS: Cell<usize> = const { Cell::new(0) };
-}
-fn allocation() {
-    if TRACK.try_with(Cell::get).unwrap_or(false) {
-        let _ = REQUESTS.try_with(|count| count.set(count.get().saturating_add(1)));
-    }
-}
-#[global_allocator]
-static ALLOCATOR: AuditAllocator = AuditAllocator;
-unsafe impl std::alloc::GlobalAlloc for AuditAllocator {
-    unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
-        allocation();
-        unsafe { std::alloc::GlobalAlloc::alloc(&std::alloc::System, layout) }
-    }
-    unsafe fn alloc_zeroed(&self, layout: std::alloc::Layout) -> *mut u8 {
-        allocation();
-        unsafe { std::alloc::GlobalAlloc::alloc_zeroed(&std::alloc::System, layout) }
-    }
-    unsafe fn realloc(&self, pointer: *mut u8, layout: std::alloc::Layout, size: usize) -> *mut u8 {
-        allocation();
-        unsafe { std::alloc::GlobalAlloc::realloc(&std::alloc::System, pointer, layout, size) }
-    }
-    unsafe fn dealloc(&self, pointer: *mut u8, layout: std::alloc::Layout) {
-        unsafe { std::alloc::GlobalAlloc::dealloc(&std::alloc::System, pointer, layout) }
-    }
-}
-fn measured<T>(run: impl FnOnce() -> T) -> (T, usize) {
-    struct Reset;
-    impl Drop for Reset {
-        fn drop(&mut self) {
-            TRACK.with(|active| active.set(false));
-        }
-    }
-    REQUESTS.with(|count| count.set(0));
-    TRACK.with(|active| active.set(true));
-    let reset = Reset;
-    let result = run();
-    drop(reset);
-    (result, REQUESTS.with(Cell::get))
-}
+use super::super::append_test_alloc::measured;
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
 const WINDOW: &str = "window-binding-unit";

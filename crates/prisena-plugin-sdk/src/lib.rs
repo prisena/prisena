@@ -46,7 +46,9 @@ pub mod tabular_frame;
 /// authority constructor or default application surface is added.
 #[cfg(feature = "test-support")]
 pub mod table_source_test_support {
-    pub use crate::local_table::capture_with_native_listing_observer;
+    pub use crate::local_table::{
+        capture_with_native_access_observer, capture_with_native_listing_observer,
+    };
     pub use bytes::Bytes;
     pub use prisena_capture::{CaptureLimits, CaptureRuntime, ResourceDelta};
 }

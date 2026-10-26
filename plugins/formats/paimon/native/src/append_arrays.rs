@@ -438,7 +438,9 @@ thread_local! {
 fn test_construction_step(step: u8) {
     CONSTRUCTION_STEPS.with(|count| count.set(count.get() + 1));
     PANIC_AT_STEP.with(|selected| {
-        assert_ne!(selected.get(), Some(step), "test-only constructor unwind");
+        super::append_test_alloc::test_framework(|| {
+            assert_ne!(selected.get(), Some(step), "test-only constructor unwind");
+        });
     });
 }
 

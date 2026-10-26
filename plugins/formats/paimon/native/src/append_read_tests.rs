@@ -716,3 +716,6 @@ async fn actual_original_w_wrapper_shortfall_is_memory_exhaustion_not_a_value_ha
     drop(current);
     assert_eq!(pool.reserved(), 0);
 }
+
+#[path = "append_read_allocation_tests.rs"]
+mod allocation_tests;
