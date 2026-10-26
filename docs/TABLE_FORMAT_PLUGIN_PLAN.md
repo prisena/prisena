@@ -8,21 +8,28 @@ owns scope; [PLUGINS.md](PLUGINS.md) owns the current plugin contracts.
 ## Current integration status — 2026-10-26
 
 The active source integration is [#738](https://github.com/prisena/prisena/pull/738),
-at code checkpoint `6b2a059c`; its latest source packages are independently reviewed and
-statically checked, but not compiled or runtime-qualified. They include Delta
-original execution with checkpoint/JSON-tail reconciliation and genuine multi-file
-DV masks, plus Iceberg position/EQ/mixed deletes, flat schema evolution and stable
-Identity partitions. Delta Name/Id mapping and the remaining Iceberg combination
-boundaries continue in parallel candidates. Production table Rows/Preview/SQL
-remain disabled; intermediate source code is not completed local acceptance.
+at code checkpoint `fd76c983`. Independent source review and static checks cover
+Delta checkpoint/JSON-tail reconciliation, multi-file DV masks, finite flat
+Name/Id mapping/evolution, and Iceberg position/EQ/mixed deletes, flat evolution,
+stable Identity partitions and typed missing Identity equality keys. The shared
+source-free local result receiver and actual-Task/original-P encoding scope are
+also integrated. All these new Rust paths/tests still need actual compilation
+and runtime qualification. Ordinary Delta and Iceberg Open/Preview/SQL activation
+is being prepared in separate candidates; production table Rows/Preview/SQL
+remain disabled. Source integration is not completed local acceptance.
 
 The dependency prerequisite [#731](https://github.com/prisena/prisena/pull/731)
-has completed compiler/artifact and fresh scoped native compatibility at frozen
-`e44b5a73`. Its later `8d80a574` synchronization with main preserves both parents'
-identities and dependency edges and passes a fresh frontend build/2403 tests,
-registration/import/mark/source-cohort checks and independent merge review.
-The new workspace compile stopped at its disk guard before completion and is
-being resumed; the e44 result is not relabelled as the new source. The exact
+completed compiler/artifact and fresh scoped native compatibility at frozen
+`e44b5a73`. Its later `8d80a574` main synchronization preserves both parents'
+identities and dependency edges. New frontend build/2403 Bun tests, workspace
+1726 cases (24 ignored), strict Clippy, selected five-format Worker165 tests,
+wire/Host, all84 Worker matrix commands and17 frontend selections pass at8d.
+Closed unchanged standalone harness evidence remains explicitly e44 through a
+reviewed exact input/graph/compiler/byte equivalence record; it is not a new run.
+The new8d source-stamped actual OCF build and complete73-artifact/backend gate
+pass. Its ordinary app build also passes; the new Worker binding, confined tests
+and fresh native compatibility remain pending. Original disk-stopped rounds
+remain failed records. The exact
 [dependency record](research/iceberg-application-dependency-selection-20261025.md)
 keeps source/cohort/native scopes separate.
 
