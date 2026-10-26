@@ -5,6 +5,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Record the historical Paimon Query lifetime prerequisite's component and
+  native Parquet/metadata regression, including a retained filtered-join
+  cancellation failure reproduced in the earlier accepted P3 cohort. The
+  [record](docs/research/paimon-query-lifetime-native-regression-20261026.md)
+  does not qualify the later unified owner or Paimon Rows.
+
 - Retain an original admitted Query value hold through cloned/sliced results,
   empty schemas and final IPC encoding, while preserving source shutdown and
   final verification order. The optional shared SDK handoff and focused component
