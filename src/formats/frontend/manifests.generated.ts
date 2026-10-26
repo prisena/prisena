@@ -253,6 +253,7 @@ export const PLUGIN_MANIFEST_DELTA = Object.freeze({
     "delta.history",
     "delta.metadata",
     "delta.open",
+    "delta.physical",
     "delta.preview",
     "delta.query",
     "delta.raw",

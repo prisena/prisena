@@ -115,6 +115,7 @@ fn driver(plugin: &str) -> Driver {
                 case("delta.bytes.v1", RetainedProjection, delta_checkpoint_bytes),
                 case("delta.state.v1", RetainedProjection, delta_state),
                 case("delta.value.v1", RetainedProjection, delta_value),
+                case("delta.physical.v1", LiveRead, delta_held_footer),
                 case("delta.preview.v1", LiveRead, delta_ordinary_rows),
                 #[cfg(feature = "query")]
                 case(
@@ -669,6 +670,71 @@ fn delta_ordinary_rows(
         hosted
             .workbench
             .release_session_reference(&session, prisena_core::SessionReferenceKind::File)
+            .unwrap()
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while super::delta_documents::ordinary_source_descriptors(&root) != 0
+        && Instant::now() < deadline
+    {
+        std::thread::yield_now();
+    }
+    assert_eq!(
+        super::delta_documents::ordinary_source_descriptors(&root),
+        0
+    );
+    assert!(hosted.connection.is_live());
+}
+#[cfg(feature = "plugin-delta")]
+fn delta_held_footer(
+    hosted: &HostedPlugin,
+    _: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    // The original metadata fixture intentionally does not hold a row member.
+    // Reuse the same real ordinary writer, not a new source or provider facade.
+    let source = super::delta_documents::Source::new();
+    let root = source.root.join("held-footer-conformance");
+    super::delta_documents::write_ordinary_conformance(&root);
+    let root = root.canonicalize().unwrap();
+    let (session, bytes) =
+        super::delta_documents::open_table(hosted, &root, "conformance-delta-held-footer", b"{}")
+            .unwrap();
+    let open: OpenDocumentResultV1 = serde_json::from_slice(&bytes).unwrap();
+    open.validate().unwrap();
+    let result = page(
+        hosted,
+        &session,
+        operation,
+        json!({"activeFile":0,"section":"overview","offset":0,
+            "rowGroup":null,"revision":open.overview.source_revision}),
+        "delta-held-data-0-overview-rg-4294967295-window-0",
+    );
+    let text = |label: &str| {
+        result
+            .blocks
+            .iter()
+            .find_map(|block| {
+                if let Block::KeyValues { rows, .. } = block {
+                    rows.iter().find_map(|row| match &row.value {
+                        Value::Text { value, .. } if row.label == label => Some(value.as_str()),
+                        _ => None,
+                    })
+                } else {
+                    None
+                }
+            })
+            .unwrap()
+    };
+    assert_eq!(text("Declared physical rows"), "601");
+    assert_eq!(text("Footer Row Group records"), "10");
+    assert_eq!(text("Statistics coverage"), "NotCaptured");
+    assert!(text("Metadata bytes returned").parse::<u64>().unwrap() > 0);
+    assert_eq!(text("Data bytes returned"), "0");
+    assert!(
+        hosted
+            .workbench
+            .release_session_reference(&session, prisena_core::SessionReferenceKind::File,)
             .unwrap()
     );
     let deadline = Instant::now() + Duration::from_secs(5);

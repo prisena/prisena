@@ -111,7 +111,147 @@ pub struct HeldRangeScope {
     reads: QueryTableReads,
     job: JobExecutionContext,
 }
+// Only footer_funding constructs this token. Private fields, no Clone/From,
+// and a consuming scope entry prevent replacing P with another admission.
+pub(super) struct FooterFunding<'a> {
+    planning: QueryPlanningOwner,
+    task: std::sync::Weak<deltalake_core::datafusion::execution::TaskContext>,
+    current: &'a prisena_format_worker_runtime::AdapterJob,
+    job: &'a JobExecutionContext,
+    held: &'a HeldTableInput,
+}
+impl FooterFunding<'_> {
+    /// Closed consumer's decoder/model lease from this same private issuer.
+    pub(super) fn reserve_model(&self, bytes: usize) -> Result<PlanningLease, RangeError> {
+        Ok(self.planning.reserve(bytes)?)
+    }
+    fn validate(
+        &self,
+        actual: &Arc<deltalake_core::datafusion::execution::TaskContext>,
+    ) -> Result<(), RangeError> {
+        validate_footer_issuer(&self.task, &self.planning, actual)
+    }
+}
+fn validate_footer_issuer(
+    task: &std::sync::Weak<deltalake_core::datafusion::execution::TaskContext>,
+    planning: &QueryPlanningOwner,
+    actual: &Arc<deltalake_core::datafusion::execution::TaskContext>,
+) -> Result<(), RangeError> {
+    if !std::sync::Weak::ptr_eq(task, &Arc::downgrade(actual)) {
+        return Err(RangeError::Invalid("different original footer Task"));
+    }
+    planning.validate_resource_context(actual)?;
+    Ok(())
+}
 impl HeldTableInput {
+    /// Three concrete setup/verification families for this original input.
+    /// Helper requests and the output model have independent source invoices.
+    pub(super) fn footer_source_planning(&self) -> Result<usize, RangeError> {
+        if !matches!(
+            &self.session.row_sources,
+            crate::row_source::RowSources::Bound(_)
+        ) {
+            return Err(RangeError::Invalid("held active-Add closure required"));
+        }
+        QueryTableReads::control_bytes()?
+            .checked_add(QueryTableReads::required_verification_attempt_bytes(
+                &self.session.source,
+            )?)
+            .and_then(|n| n.checked_add(range_scope_control_parts().ok()?.total))
+            .ok_or(RangeError::Invalid("footer source-control arithmetic"))
+    }
+    /// The only footer-P issuer. No existing or caller-supplied P is accepted.
+    /// The private nominal token binds this exact real Task and this callback's
+    /// Job/context before source/control allocations or any member I/O.
+    pub(super) fn footer_funding<'a>(
+        &'a self,
+        actual: &prisena_plugin_sdk::adapter::LocalLiveReadContext<'_>,
+        current: &'a prisena_format_worker_runtime::AdapterJob,
+        job: &'a JobExecutionContext,
+        total: usize,
+    ) -> Result<FooterFunding<'a>, RangeError> {
+        self.footer_source_planning()?;
+        let account = current
+            .local_execution
+            .as_ref()
+            .ok_or(RangeError::Invalid("actual local Job required"))?;
+        if !account.belongs_to(
+            &current.job_id,
+            &current.worker_group_id,
+            &current.process_epoch,
+        ) {
+            return Err(RangeError::Invalid("different local Job account"));
+        }
+        actual
+            .with_current_default_state(|_| ())
+            .map_err(|_| RangeError::Invalid("different original local Task"))?;
+        let planning = QueryPlanningOwner::admit(actual.task_context, total)
+            .map_err(RangeError::Checkpoint)?;
+        Ok(FooterFunding {
+            planning,
+            task: Arc::downgrade(actual.task_context),
+            current,
+            job,
+            held: self,
+        })
+    }
+    /// Consume the unique real-callback token; no bare P, alternate issuer,
+    /// original-Task argument or independent Job/context can be substituted.
+    /// This does not construct an official Delta provider or reuse Open C.
+    pub(super) fn footer_range_scope(
+        &self,
+        actual: &prisena_plugin_sdk::adapter::LocalLiveReadContext<'_>,
+        funding: FooterFunding<'_>,
+        limits: prisena_plugin_sdk::local_table::query_reads::QueryReadLimits,
+    ) -> Result<HeldRangeScope, RangeError> {
+        funding.validate(actual.task_context)?;
+        if !Arc::ptr_eq(&self.session, &funding.held.session) {
+            return Err(RangeError::Invalid("different original footer input"));
+        }
+        self.footer_source_planning()?;
+        if limits.data_bytes != 0 || limits.metadata_bytes != limits.total_bytes {
+            return Err(RangeError::Invalid("metadata-only policy required"));
+        }
+        // The nominal token keeps the actual mint's current account immutable.
+        let account = funding
+            .current
+            .local_execution
+            .as_ref()
+            .ok_or(RangeError::Invalid("actual local Job required"))?;
+        if !account.belongs_to(
+            &funding.current.job_id,
+            &funding.current.worker_group_id,
+            &funding.current.process_epoch,
+        ) {
+            return Err(RangeError::Invalid("different local Job account"));
+        }
+        let FooterFunding {
+            planning,
+            task: _,
+            current: _,
+            job,
+            held: _,
+        } = funding;
+        let storage = planning.reserve(range_scope_control_parts()?.total)?;
+        let reads = QueryTableReads::new(
+            &self.session.source,
+            planning.clone(),
+            actual.task_context,
+            limits,
+        )?;
+        reads.verify_required(&self.session.source, job)?;
+        Ok(HeldRangeScope {
+            payment: RangePayment(Arc::new(Payment {
+                held: self.clone(),
+                planning,
+                schema: None,
+                _constructor: None,
+                _storage: storage,
+            })),
+            reads,
+            job: job.clone(),
+        })
+    }
     /// Call only on the actual callback with its original Job/context/P. The
     /// actual central Task is checked before making source/control storage.
     #[cfg(feature = "test-support")]
@@ -231,6 +371,10 @@ impl ReconciledProvider {
     }
 }
 impl HeldRangeScope {
+    /// Borrow only this immutable scope's original issuer, never another P.
+    pub(super) fn footer_planning(&self) -> &QueryPlanningOwner {
+        &self.payment.0.planning
+    }
     fn bind(
         &self,
         active_index: usize,
@@ -384,6 +528,39 @@ impl HeldRangeScope {
         }
     }
 }
+/// Borrow an original native/SDK Job cause from already-paid error wrappers.
+/// No clone, formatting, allocation or current-state inference occurs here.
+pub(super) fn original_job_failure<'a>(
+    error: &'a (dyn std::error::Error + 'static),
+) -> Option<&'a prisena_format_worker_runtime::AdapterFailure> {
+    let mut cause = error;
+    loop {
+        // PhysicalError preserves Interrupted in its enum, but its generic
+        // std::error::Error implementation exposes no source() method. Borrow
+        // the real native cause explicitly; never format or rebox it.
+        if let Some(
+            PhysicalError::Interrupted(inner)
+            | PhysicalError::Footer(FooterError::Interrupted(inner)),
+        ) = cause.downcast_ref::<PhysicalError<RangeError>>()
+        {
+            cause = inner;
+            continue;
+        }
+        if let Some(original) = cause.downcast_ref::<JobFailure>() {
+            return Some(&original.0);
+        }
+        if let Some(original) = cause.downcast_ref::<super::SourceFailure>() {
+            return Some(&original.0);
+        }
+        if let Some(read) = cause.downcast_ref::<TableReadError>()
+            && let Some(original) = read.adapter_failure()
+        {
+            return Some(original);
+        }
+        cause = cause.source()?;
+    }
+}
+
 fn original_checkpoint_error(
     error: PhysicalError<RangeError>,
 ) -> Result<DataFusionError, PhysicalError<RangeError>> {
@@ -548,6 +725,10 @@ enum OutputOwnership {
     FlatOwned,
 }
 impl HeldRangePrepared {
+    /// Borrow only the original helper metadata; no schema/owner clone or I/O.
+    pub(super) fn footer_evidence(&self) -> physical::FooterEvidence<'_> {
+        self.inner.footer_evidence()
+    }
     pub fn schema(&self) -> &deltalake_core::parquet::schema::types::SchemaDescriptor {
         self.inner.schema()
     }
@@ -756,6 +937,78 @@ mod tests {
         }
         for (start, end) in [(3, 2), (0, 65537), (u64::MAX, 0)] {
             assert!(checked_request(65536, &(start..end), 69632).is_err());
+        }
+    }
+    #[test]
+    fn footer_nominal_issuer_rejects_same_resources_foreign_task_and_its_separate_p() {
+        use deltalake_core::datafusion::execution::TaskContext;
+        use std::collections::HashMap;
+        let actual = Arc::new(TaskContext::default());
+        let foreign = Arc::new(TaskContext::new(
+            None,
+            "same-resources-foreign-task".to_owned(),
+            actual.session_config().clone(),
+            HashMap::new(),
+            HashMap::new(),
+            HashMap::new(),
+            HashMap::new(),
+            actual.runtime_env(),
+        ));
+        let p =
+            QueryPlanningOwner::admit(&actual, QueryPlanningOwner::control_bytes().unwrap() + 4096)
+                .unwrap();
+        let foreign_p = QueryPlanningOwner::admit(
+            &foreign,
+            QueryPlanningOwner::control_bytes().unwrap() + 4096,
+        )
+        .unwrap();
+        // Resource comparison really accepts both. The nominal source entry
+        // checks the exact Task before its first reserve or any source I/O.
+        assert_eq!(p.validate_resource_context(&foreign), Ok(()));
+        assert_eq!(foreign_p.validate_resource_context(&actual), Ok(()));
+        let issuer = Arc::downgrade(&actual);
+        let (refused, allocations) = super::super::query_validation::tests::observed(|| {
+            (
+                validate_footer_issuer(&issuer, &p, &foreign),
+                validate_footer_issuer(&issuer, &foreign_p, &foreign),
+            )
+        });
+        assert!(matches!(
+            refused.0,
+            Err(RangeError::Invalid("different original footer Task"))
+        ));
+        assert!(matches!(
+            refused.1,
+            Err(RangeError::Invalid("different original footer Task"))
+        ));
+        assert_eq!(
+            allocations,
+            super::super::query_validation::tests::Requests::default()
+        );
+        assert!(validate_footer_issuer(&issuer, &p, &actual).is_ok());
+        // A separate admission on even this actual Task has no conversion into
+        // FooterFunding: only the real callback's mint owns those private fields.
+        // That same-Task/P exclusion is a closed API/source property, not a
+        // claimed owner comparison by ResourceBinding.
+    }
+    #[test]
+    fn footer_borrowed_original_job_cause_crosses_both_physical_interrupt_wrappers() {
+        for footer in [false, true] {
+            let cause = RangeError::Checkpoint(DataFusionError::External(Box::new(JobFailure(
+                prisena_format_worker_runtime::AdapterFailure::canceled(),
+            ))));
+            let error = if footer {
+                PhysicalError::Footer(FooterError::Interrupted(cause))
+            } else {
+                PhysicalError::Interrupted(cause)
+            };
+            let (borrowed, requests) =
+                super::super::query_validation::tests::observed(|| original_job_failure(&error));
+            assert_eq!(borrowed.unwrap().code, "canceled");
+            assert_eq!(
+                requests,
+                super::super::query_validation::tests::Requests::default()
+            );
         }
     }
 }

@@ -3223,3 +3223,35 @@ the measured operation. The metadata refusal and zero-allocation assertions
 remain exact. Root independently checked the API, patch and placement; format
 checks pass. The failed run remains preserved, and the repaired source still
 requires a fresh actual check and runtime/native qualification.
+
+
+### P7-B held Delta Parquet footer consumer — source candidate, UNRUN
+
+A proposed `delta.physical` local LiveRead resolves only an already captured
+`RowSources::Bound` active-Add ordinal. Its Document action is added only for
+that admitted held closure; other files/CDF are not reopened or acquired.
+The runtime's actual callback mints one private footer-P token directly from
+its exact Task, original Job/context and same covered input. A bare/fresh P or
+same-resources foreign Task cannot be substituted. SDK controls/Required,
+checked range metadata, request decoding and the finite8-record model have
+separate prior original-P source invoices; final fixed-writer bytes use only
+the actual source-free LiveRead result receiver. No provider/Delta constructor,
+rows/SQL/physical Preview/Page/Bytes, independent account, new FD, standalone
+lease or source capture timing is introduced.
+
+The borrowed helper footer supplies physical source names/IDs/annotations,
+Row Groups and Column Chunk declarations. Schema annotations/encoding sets
+retain the published checked representation; statistics are explicitly
+NotCaptured even for real files carrying statistics. Declared physical rows,
+I/O counters and table-logical rows remain distinct; oversize source values
+report an explicit representation shortfall. Member/role/section/group/window
+page IDs and finite navigation prevent one window replacing another.
+Prepared metadata/model/error owners drain before final Required and actual
+local account retirement; durable encoded payload aliases carry no source/P.
+New native q/q−1/Task identity/model tests and real2RG Host/refusal/cancel/final
+mutation/recovery/FD/encoded-alias tests are written but UNCOMPILED_UNRUN.
+The same-P token/closed caller, concrete invoices, generator output, both helper
+modes and affected Worker/native gates still require independent review and
+actual execution. This finite footer slice does not complete P7-B or native
+acceptance; Iceberg consumers, Page/Bytes/physical Preview, unheld CDF and
+ORC/Avro member handling remain unfinished.

@@ -27,6 +27,9 @@ mod actions_tests;
 pub(super) mod checkpoint_fixtures;
 #[path = "delta_checkpoint_host_tests.rs"]
 mod checkpoint_tests;
+#[cfg(all(feature = "query", target_os = "macos"))]
+#[path = "delta_footer_host_tests.rs"]
+mod footer_host_tests;
 #[path = "delta_large_version_tests.rs"]
 mod large_version_tests;
 #[cfg(all(feature = "query", target_os = "macos"))]

@@ -54,6 +54,8 @@ pub(crate) struct DeltaAdapter {
     sessions: SessionStore<CoveredSession<DeltaSession>>,
     row_source_policy: row_source::RowSourcePolicy,
     #[cfg(feature = "test-support")]
+    footer_observer: Option<FooterReadObserver>,
+    #[cfg(feature = "test-support")]
     checked_query_override: Option<checked_rows::checked_query_binding::CheckedQueryPolicy>,
     #[cfg(feature = "test-support")]
     checked_batch_hook: Option<Arc<dyn Fn() + Send + Sync>>,
@@ -122,6 +124,8 @@ impl DeltaAdapter {
             sessions: SessionStore::new(admission),
             row_source_policy: row_source::RowSourcePolicy::LOCAL_ROWS,
             #[cfg(feature = "test-support")]
+            footer_observer: None,
+            #[cfg(feature = "test-support")]
             checked_query_override: None,
             #[cfg(feature = "test-support")]
             checked_batch_hook: None,
@@ -131,6 +135,30 @@ impl DeltaAdapter {
             logical_fixture_inbox: None,
         }
     }
+}
+
+/// Caller-owned observation after the real checked footer has been prepared.
+/// It receives copied read counters only, no source/FD/Task/P/value authority.
+#[cfg(feature = "test-support")]
+pub type FooterReadObserver = Arc<
+    dyn Fn(
+            prisena_plugin_sdk::local_table::query_reads::QueryReadSnapshot,
+        ) -> Result<(), AdapterFailure>
+        + Send
+        + Sync,
+>;
+
+/// Same local ordinary policy and implementation, with one explicit test-only
+/// observation before the real final fence. The normal generated factory has
+/// None; this observer cannot replace source reads, Task or funding.
+#[cfg(feature = "test-support")]
+pub fn create_footer_observer_probe(
+    admission: Arc<SessionAdmission>,
+    observer: FooterReadObserver,
+) -> Arc<dyn prisena_plugin_sdk::adapter::DefaultFormatAdapter> {
+    let mut adapter = DeltaAdapter::new(admission);
+    adapter.footer_observer = Some(observer);
+    Arc::new(declaration::DeltaPlugin(adapter))
 }
 
 /// Caller-paid observer storage used only by explicit submitted-Job probes.
@@ -331,9 +359,13 @@ impl DeltaFunctions for DeltaAdapter {
         &self,
         operation_key: &str,
     ) -> Option<prisena_plugin_sdk::adapter::LocalLiveReadProfile> {
-        (operation_key == "delta.preview.v1" && self.row_source_policy.requested())
-            .then(checked_rows::preview::profile)
-            .flatten()
+        if !self.row_source_policy.requested() {
+            return None;
+        }
+        match operation_key {
+            "delta.preview.v1" | "delta.physical.v1" => checked_rows::preview::profile(),
+            _ => None,
+        }
     }
     fn execute_local_live_read(
         &self,
@@ -341,7 +373,26 @@ impl DeltaFunctions for DeltaAdapter {
         context: JobExecutionContext,
         actual: prisena_plugin_sdk::adapter::LocalLiveReadContext<'_>,
     ) -> Result<AdapterResult, AdapterFailure> {
-        checked_rows::preview::execute(self, job, context, actual)
+        match job.operation_key.as_str() {
+            "delta.physical.v1" => {
+                checked_rows::footer_inspection::execute(self, job, context, actual)
+            }
+            "delta.preview.v1" => checked_rows::preview::execute(self, job, context, actual),
+            _ => Err(AdapterFailure::new(
+                "unsupportedOperation",
+                "delta-local-read",
+            )),
+        }
+    }
+    fn physical(
+        &self,
+        _job: AdapterJob,
+        _context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        Err(AdapterFailure::new(
+            "localExecutionRequired",
+            "delta-physical-footer",
+        ))
     }
     fn preview(
         &self,

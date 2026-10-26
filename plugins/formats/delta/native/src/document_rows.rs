@@ -11,7 +11,7 @@ use prisena_model::document::{
 };
 use std::{alloc::Layout, mem::size_of, sync::Arc};
 
-const ROW_COVERAGE: &str = "Open captured the bounded metadata recipe and holds the eligible active data and DV descriptors. Preview and read-only SQL decode rows only when requested and revalidate this same source. No snapshot row total is inferred from metadata. CDF row reading and child-file inspection remain unavailable.";
+const ROW_COVERAGE: &str = "Open captured the bounded metadata recipe and holds the eligible active data and DV descriptors. Preview and read-only SQL decode rows only when requested and revalidate this same source. No snapshot row total is inferred from metadata. CDF row reading and Page/Bytes/physical Preview remain unavailable. The held-file footer action reads only already held active Add members.";
 fn failure() -> AdapterFailure {
     super::budget_failure(
         "document-rows",
@@ -71,6 +71,19 @@ pub(super) fn install(
     } else {
         0
     };
+    let footer_member = match rows {
+        RowSources::Bound(bound) if admitted => bound.adds.first().map(|add| add.active_index),
+        _ => None,
+    };
+    let footer_navigation = if footer_member.is_some() {
+        crate::checked_rows::footer_inspection::navigation_bytes(
+            &overview.source_revision,
+            &first.actions,
+            first.actions.capacity(),
+        )?
+    } else {
+        0
+    };
     let warning = rows.refusal();
     let warning_vec =
         if warning.is_some() && overview.warnings.len() == overview.warnings.capacity() {
@@ -93,6 +106,7 @@ pub(super) fn install(
     })?;
     let bytes = sum([
         columns_bytes,
+        footer_navigation,
         new_blocks,
         warning_vec,
         warning_clones,
@@ -153,6 +167,16 @@ pub(super) fn install(
             tone: None,
             provenance: None,
         });
+    }
+    if let Some(active) = footer_member {
+        let first = document.pages.first_mut().ok_or_else(failure)?;
+        first.actions.try_reserve_exact(1).map_err(|_| failure())?;
+        first
+            .actions
+            .push(crate::checked_rows::footer_inspection::navigation(
+                u32::try_from(active).map_err(|_| failure())?,
+                &overview.source_revision,
+            )?);
     }
     Ok(payment)
 }

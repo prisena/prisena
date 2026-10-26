@@ -53,6 +53,8 @@ use constructor_diagnostics::ConstructorDiagnostics;
 mod checked_evaluation;
 #[path = "checked_query_binding.rs"]
 pub(crate) mod checked_query_binding;
+#[path = "footer_inspection.rs"]
+pub(super) mod footer_inspection;
 #[cfg(feature = "test-support")]
 #[path = "ordinary_query_probe.rs"]
 pub mod ordinary_query_probe;
