@@ -123,6 +123,26 @@ impl From<WorkerConnectionError> for SelectedHostError {
             return result;
         }
         let (code, subject) = match error {
+            WorkerConnectionError::FileReadLease(kind) => {
+                let mut result = Self::new(SelectedHostErrorCode::InvalidAuthority, "source");
+                let code = match kind {
+                    prisena_format_plugin_host::FileReadLeaseErrorKind::SourceChanged => {
+                        "sourceChanged"
+                    }
+                    prisena_format_plugin_host::FileReadLeaseErrorKind::DeadlineExceeded => {
+                        "openDeadlineExceeded"
+                    }
+                    _ => kind.code(),
+                };
+                result.operation_failure =
+                    Some(prisena_format_plugin_contract::OperationFailureV1 {
+                        code: code.into(),
+                        subject: "source".into(),
+                        diagnostic: None,
+                        detail_omitted: false,
+                    });
+                return result;
+            }
             WorkerConnectionError::InvalidConfiguration
             | WorkerConnectionError::InvalidRequest
             | WorkerConnectionError::HandshakeMismatch => {
@@ -1387,6 +1407,7 @@ struct ProviderOperation {
     operation_key: String,
     function_id: String,
     class: OperationClassV1,
+    local_file_read_lease: Option<prisena_format_plugin_contract::LocalFileReadLeasePolicyV1>,
 }
 
 impl ProviderOperation {
@@ -1398,6 +1419,7 @@ impl ProviderOperation {
             operation_key: selection.operation_key().into(),
             function_id: selection.function_id().into(),
             class: selection.class(),
+            local_file_read_lease: selection.local_file_read_lease().cloned(),
         }
     }
 
@@ -1409,6 +1431,7 @@ impl ProviderOperation {
             operation_key: route.declaration.operation_key.clone(),
             function_id: route.declaration.function_id.clone(),
             class: route.declaration.class,
+            local_file_read_lease: route.declaration.local_file_read_lease.clone(),
         }
     }
 
@@ -1418,6 +1441,7 @@ impl ProviderOperation {
             && self.operation_key == route.declaration.operation_key
             && self.function_id == route.declaration.function_id
             && self.class == route.declaration.class
+            && self.local_file_read_lease == route.declaration.local_file_read_lease
     }
 }
 
@@ -1449,6 +1473,8 @@ impl OpeningRoute {
             Self::AwaitingProvider(selection) => selection.matches(route),
             Self::Bound(bound) => {
                 bound.declaration.operation_key == route.declaration.operation_key
+                    && bound.declaration.local_file_read_lease
+                        == route.declaration.local_file_read_lease
                     && same_worker_epoch(bound, route)
             }
         }
@@ -2542,13 +2568,27 @@ impl Workbench {
         };
         // Preparation retains exact local rights; only Submit delivers them.
         let (source_authority, source_descriptor) = match (opening, source.as_ref()) {
-            (true, Some(source)) => Some(match source.prepare_local_grant()? {
-                Some(prepared) => {
-                    let (wire, descriptor) = prepared.into_parts();
-                    (wire, Some(descriptor))
-                }
-                None => (source.wire(), None),
-            }),
+            (true, Some(source)) => Some(
+                match source.prepare_local_grant_with_policy(
+                    route.declaration.local_file_read_lease.as_ref(),
+                    Instant::now()
+                        .checked_add(Duration::from_secs(
+                            policy.values().open_read.open_deadline_seconds,
+                        ))
+                        .ok_or_else(|| {
+                            SelectedHostError::new(
+                                SelectedHostErrorCode::InvalidState,
+                                "open-deadline",
+                            )
+                        })?,
+                )? {
+                    Some(prepared) => {
+                        let (wire, descriptor) = prepared.into_parts();
+                        (wire, Some(descriptor))
+                    }
+                    None => (source.wire(), None),
+                },
+            ),
             _ => None,
         }
         .map_or((None, None), |(wire, descriptor)| (Some(wire), descriptor));
@@ -2612,7 +2652,14 @@ impl Workbench {
             None => route.connection.prepare_job_with_policy(request, policy),
         }?;
         if let Some(descriptor) = source_descriptor {
-            prepared = prepared.with_source_descriptor(descriptor)?;
+            prepared = match descriptor {
+                crate::source_authority::PreparedLocalDescriptor::Plain(file) => {
+                    prepared.with_source_descriptor(file)?
+                }
+                crate::source_authority::PreparedLocalDescriptor::Leased(lease) => {
+                    prepared.with_source_lease(*lease)?
+                }
+            };
         }
         if let Some(descriptor) = output_descriptor {
             prepared = prepared.with_output_descriptor(descriptor)?;
@@ -6508,6 +6555,50 @@ mod tests {
             assert!(!valid_worker_reference(invalid));
         }
         assert!(!valid_worker_reference(&"a".repeat(97)));
+    }
+
+    #[test]
+    fn a_deferred_provider_route_refuses_a_changed_source_lease_policy() {
+        use prisena_format_plugin_contract::{
+            LocalFileReadLeaseModeV1, LocalFileReadLeasePolicyV1,
+        };
+        let registry = FormatWorkerRegistry::default();
+        let (worker, runtime) = connected_worker("epoch-source-policy", 1);
+        registry
+            .register_connection(
+                "test.parquet.worker".into(),
+                "entry-policy".into(),
+                "epoch-source-policy".into(),
+                Arc::clone(&worker),
+            )
+            .unwrap();
+        let mut route = registry.route("lifecycle.open").unwrap();
+        let plain = ProviderOperation::bound(&route);
+        assert!(plain.matches(&route));
+        let bound_plain = OpeningRoute::Bound(Box::new(route.clone()));
+        assert!(bound_plain.can_bind(&route));
+        let policy = LocalFileReadLeasePolicyV1 {
+            mode: LocalFileReadLeaseModeV1::SharedOfdWholeFile,
+            maximum_source_bytes: 1024,
+            absent_suffixes: vec![".wal".into()],
+        };
+        route.declaration.local_file_read_lease = Some(policy);
+        assert!(!plain.matches(&route));
+        assert!(!bound_plain.can_bind(&route));
+        let leased = ProviderOperation::bound(&route);
+        assert!(OpeningRoute::AwaitingProvider(Box::new(leased.clone())).can_bind(&route));
+        route
+            .declaration
+            .local_file_read_lease
+            .as_mut()
+            .unwrap()
+            .absent_suffixes
+            .clear();
+        assert!(!leased.matches(&route));
+        route.declaration.local_file_read_lease = None;
+        assert!(!leased.matches(&route));
+        worker.shutdown().unwrap();
+        runtime.join().unwrap().unwrap();
     }
 
     #[test]

@@ -101,7 +101,7 @@ pub fn declared_contribution(manifest: &PluginManifest) -> AdapterContribution {
                 OperationClassV1::Generation => vec![OperationAuthorityKindV1::OutputTransaction],
                 OperationClassV1::RetainedProjection | OperationClassV1::Control => Vec::new(),
             };
-            declared_operation(
+            let mut operation = declared_operation(
                 manifest.format_id,
                 &target,
                 function.id,
@@ -109,7 +109,12 @@ pub fn declared_contribution(manifest: &PluginManifest) -> AdapterContribution {
                 required_authority,
                 manifest.query_settings,
                 &mut profiles,
-            )
+            );
+            if function.class == OperationClassV1::Open {
+                operation.operation.local_file_read_lease =
+                    manifest.local_file_read_lease.map(|lease| lease.policy());
+            }
+            operation
         })
         .collect();
     AdapterContribution {
@@ -225,6 +230,7 @@ fn declared_operation(
             ),
             requires_execution_permit: class == OperationClassV1::EngineExecution,
             required_authority,
+            local_file_read_lease: None,
             opened_target_kind: (class == OperationClassV1::Open).then(|| target.clone()),
             query,
         },
@@ -350,6 +356,7 @@ mod tests {
             declared("csvprobe.recognize", OperationClassV1::Control),
             declared("csvprobe.schema", OperationClassV1::RetainedProjection),
         ],
+        local_file_read_lease: None,
         source_authorities: &[
             OperationAuthorityKindV1::LocalFileRead,
             OperationAuthorityKindV1::RemoteRead,

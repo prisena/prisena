@@ -796,6 +796,7 @@ export type HighRefreshRateApplication = ("pending" | "applied" | "unavailable" 
  * via the `definition` "InspectionTargetShapeV1".
  */
 export type InspectionTargetShapeV1 = ("file" | "directory");
+export type LocalFileReadLeaseModeV1 = "sharedOfdWholeFile";
 export type LocalOpenSourceCancelResponse = boolean;
 /**
  * The reply of `pick_local_open_source`.
@@ -3099,6 +3100,20 @@ export interface InspectionDocument {
     readonly title: string;
 }
 /**
+ * Native Open admission only; no source path, descriptor number or secret.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "LocalFileReadLeasePolicyV1".
+ */
+export interface LocalFileReadLeasePolicyV1 {
+    /**
+     * @maxItems 4
+     */
+    readonly absentSuffixes: readonly string[];
+    readonly maximumSourceBytes: number;
+    readonly mode: LocalFileReadLeaseModeV1;
+}
+/**
  * An existing local directory Entry, resolved natively before and after the chooser.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
@@ -3309,6 +3324,10 @@ export interface OperationDeclarationV1 {
     readonly cancellable: boolean;
     readonly class: OperationClassV1;
     readonly functionId: string;
+    /**
+     * Optional, closed admission for a standalone local-file Open only.
+     */
+    readonly localFileReadLease?: LocalFileReadLeasePolicyV1;
     readonly maxRequestBytes: number;
     readonly maxResponseBytes: number;
     /**
