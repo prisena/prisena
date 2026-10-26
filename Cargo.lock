@@ -4829,6 +4829,7 @@ dependencies = [
  "prisena-plugin-avro",
  "prisena-plugin-csv",
  "prisena-plugin-delta",
+ "prisena-plugin-hudi",
  "prisena-plugin-iceberg",
  "prisena-plugin-orc",
  "prisena-plugin-parquet",
@@ -5063,6 +5064,21 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tokio",
+]
+
+[[package]]
+name = "prisena-plugin-hudi"
+version = "0.1.0"
+dependencies = [
+ "prisena-capture",
+ "prisena-format-plugin-contract",
+ "prisena-format-worker-runtime",
+ "prisena-hudi",
+ "prisena-model",
+ "prisena-plugin-sdk",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]

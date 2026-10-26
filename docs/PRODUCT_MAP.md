@@ -31,8 +31,11 @@ through the current generic path
 ([ADR-0213](decisions/0213-reintroduce-local-read-only-hudi-plugin.md)).
 The [Hudi execution plan](HUDI_PLUGIN_PLAN.md) separates Open/metadata,
 COW snapshot Preview/SQL, MOR merging and fresh integrated acceptance.
-This is approved scope, with no implemented Hudi plugin or native acceptance
-yet. Writes, Generate, remote stores, catalogs and default inclusion are deferred.
+An intermediate Open-only source captures and presents the literal local
+`hoodie.properties` as bounded inline properties/original-byte pages. This
+source awaits application/native qualification and proves no table validity,
+timeline, snapshot, active-file inventory, Preview or Query. Writes, Generate,
+remote stores, catalogs and default inclusion are deferred.
 
 On 2026-10-22 the owner approved local read-only Delta Lake and Iceberg
 development plugins through the same generic path
@@ -294,6 +297,7 @@ Parquet writer's controls and output semantics.
 | `csv` | Open, Metadata Preview, Data Preview, Query | Development only (`csv-development.json`); no frontend module |
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream/index detail and Bytes | Local read-only development (`orc-development.json`); no frontend module |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes/detail | Local read-only OCF development (`avro-development.json`); no frontend module |
+| `hudi` | Open with inline properties and captured raw/Bytes windows | Properties-only development source (`hudi-development.json`); application/native qualification pending, no table validity, timeline, snapshot, Preview, Query or Generate |
 | `delta` | Open and Metadata Preview: Version-bound Schema, History, Files, Metadata, checkpoint members/Bytes and retained state | Local metadata-only development (`delta-development.json`); complete JSON from 0 or a checked base plus contiguous tail is required; Preview and Query remain in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) |
 | `iceberg` | Open and Metadata Preview: selected v1/v2 JSON declarations, schemas, snapshots, history, refs, specs/orders and raw JSON | Local JSON-only development (`iceberg-development.json`); explicit root/member selection, no latest discovery or manifest/data/delete access; automated984db983 and confined/functional native305cd0f5 checks pass; native400×270 checks pass separately at305cd0f5; fresh37454827/main638 paired and scoped native smoke pass; Preview/Query and full P5/P6 remain in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) |
 

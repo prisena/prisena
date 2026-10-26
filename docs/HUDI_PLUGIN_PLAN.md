@@ -36,8 +36,8 @@ combined checks pass. The owner requested PRs, not automatic merges.
 | Stage | Deliverable | Completion gate | State |
 | --- | --- | --- | --- |
 | H0 | Scope ADR, this plan, current-document routing, persistent goal | Facts, relative links, unchanged historical ADR bodies, diff check and independent review | Open [#741](https://github.com/prisena/prisena/pull/741), reviewed |
-| H1 | Official-source research, archived capability reconciliation, exact engine-cohort probes and independent oracle fixtures | Locked probes against DF 55.1.0 / Arrow-Parquet 59.3.0; source/feature inventory; explicit supported/refused matrix and failed gates | Research recorded; isolated probe in progress |
-| H2 | Bounded source-neutral Hudi leaf and local metadata plugin, declaration, generated registration, development selection | Properties/timeline/parser limits, actual frozen instant and file-slice recipe, path/revision/cancel tests, Host conformance, generated/selection gates and confined native Open | H2a properties leaf prepared; plugin/table semantics remain planned |
+| H1 | Official-source research, archived capability reconciliation, exact engine-cohort probes and independent oracle fixtures | Locked probes against DF 55.1.0 / Arrow-Parquet 59.3.0; source/feature inventory; explicit supported/refused matrix and failed gates | Isolated source/cohort and five fresh-fixture/control tests verified in [#744](https://github.com/prisena/prisena/pull/744); application adoption separate |
+| H2 | Bounded source-neutral Hudi leaf and local metadata plugin, declaration, generated registration, development selection | Properties/timeline/parser limits, actual frozen instant and file-slice recipe, path/revision/cancel tests, Host conformance, generated/selection gates and confined native Open | H2a open in [#742](https://github.com/prisena/prisena/pull/742); H2b properties-only Open source integrated, native acceptance pending; timeline/table semantics unfinished |
 | H3 | Correct COW snapshot source, Preview and shared read-only Query | Checked physical handoff; original source P/W; exact results, partitions/schema/replace/rollback cases, source changes, cancellation, actual drain and native Query/Run smoke | Planned |
 | H4 | MOR snapshot reads with admitted log blocks, record merging and deletes | Independent oracle comparison; supported merge/schema/log/codec matrix; malformed/unsupported refusal and original alias/error/source lifetime checks | Planned |
 | H5 | Complete inspection presentation and historical feature reconciliation | Paged Properties/Schema/Timeline/File groups/File slices/metadata/Bytes as supported by real evidence; real Worker recordings; every historical feature accounted for | Planned |
@@ -168,3 +168,22 @@ probe or old acceptance is relabelled as new native evidence.
   The [properties qualification](research/hudi-properties-verification-20261026.md)
   records 21 integrated units, strict Clippy, format/lock checks and the tracked
   14,394-case Java oracle. No native or application integration is claimed.
+- H2b prepares an Open-only plugin over one literal properties member. The
+  existing declaration requires a metadata Function for `metadataPreview`, so
+  this inline slice declares only Open/recognize and carries all properties,
+  original hex and Bytes pages in the Open Document. It uses no deferred
+  request, new Tauri permission, Hudi provider or property-directed source path.
+  Worker registration is generated and the development selection keeps ordinary
+  Parquet Query/Generate. The canonical Parquet fixture is unchanged.
+- The actual native source passes 14 units and strict all-target Clippy,
+  including requested-Layout error/Document observers and bounded provenance
+  regressions. Independent review's derived-fact provenance finding was fixed.
+  The final frontend build and 2,403 Bun tests pass. Host/conformance8, strict
+  Worker Clippy, actual Worker recording1, wire98/schema2, engine-free Host and
+  Hudi-only/development/default bundle gates pass. Only Hudi recordings are
+  added; 223 original recordings remain hash-identical. Browser presentation
+  checks cover System/Light/Dark, Properties/raw/Bytes, final-byte navigation
+  and a scrollable400×270 CSS viewport. See the
+  [Open source record](research/hudi-properties-open-verification-20261026.md).
+  The full workspace/Worker matrix and confined/native acceptance remain
+  pending. These checks do not complete H2 or Hudi snapshot/Query acceptance.

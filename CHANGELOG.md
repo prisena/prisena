@@ -5,6 +5,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Prepare a generic local Hudi properties-only Open plugin with inline decoded
+  occurrences and original hex/Bytes pages, a development selection and bounded
+  descriptor-backed capture. Application/native qualification is pending;
+  timeline/snapshot inspection, Preview and Query remain unfinished.
+
 - Add a dependency-free bounded Hudi properties prerequisite: Java InputStream
   decoding, ordered duplicate evidence, last-value lookup, exact source ranges,
   typed limits and interruption, and an explicit unpaired-surrogate refusal.

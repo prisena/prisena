@@ -116,6 +116,36 @@ then quit. The [table ledger](TABLE_FORMAT_PLUGIN_PLAN.md) records exact
 tested sources/hashes and completed observations; this checklist performs no
 acceptance and does not complete the later row/Iceberg stages.
 
+## Hudi properties-only native workflow
+
+The intermediate selection is `build-configs/hudi-development.json`. Run the
+paired native app with `PRISENA_BUILD_CONFIG=build-configs/hudi-development.json
+bun run dev`, and open a disposable directory copy of
+`test-data/hudi-properties-only` using **Hudi table**. Canceling its native
+directory picker must leave no Session. This fixture contains properties only,
+not a valid Hudi snapshot. The [Hudi plan](HUDI_PLUGIN_PLAN.md) owns actual
+source-bound checks; this checklist performs no acceptance.
+
+Open must visibly say properties-only, with no checksum/table-validity,
+timeline, schema, snapshot, active-file or logical-row evidence. Common table
+file size/source modification time stay absent. Overview shows the captured
+member and its actual source/decoded/occurrence counts. Properties preserves all
+12 ordered occurrences, including `first` then `last` for the duplicate key,
+`onetwo` for continuation and `数据` for the Unicode escapes. Schema JSON is a
+property declaration, not an admitted Schema. Raw hex and the full captured
+Bytes window must match the literal member, including its escaped source.
+
+All properties/raw/Bytes pages arrive inline. Removing or changing the source
+after Open must not change their retained evidence or cause a later source
+read. Open Latest makes a fresh Session/Revision, and refuses a missing,
+symlinked, FIFO, directory or malformed selected member without fallback.
+Property values that look like paths remain declarations. Query/Preview and
+Generate are absent for Hudi; ordinary Parquet Query/Generate remain available
+in this selection. Check error recovery, File/Window release and actual Worker
+source-FD retirement. Check system/light/dark, keyboard navigation and 400×270.
+These checks qualify only this Open slice; COW/MOR rows and the full Hudi goal
+remain separate stages.
+
 ## Iceberg selected-JSON native workflow
 
 Use `PRISENA_BUILD_CONFIG=build-configs/iceberg-development.json bun run dev`.
