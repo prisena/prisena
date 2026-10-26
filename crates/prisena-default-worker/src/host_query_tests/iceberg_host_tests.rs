@@ -459,7 +459,7 @@ fn iceberg_spawned_worker_binds_only_explicit_metadata_and_recovers_after_refusa
     let _serialized = super::spawned_worker::one_spawned_worker_at_a_time();
     let source = Source::new();
     let hosted = HostedPlugin::spawn("iceberg");
-    assert_eq!(hosted.live_reads, ["iceberg.preview"]);
+    assert_eq!(hosted.live_reads, ["iceberg.physical", "iceberg.preview"]);
     assert!(hosted.describes_function("iceberg.preview"));
     assert!(hosted.describes_function("iceberg.query"));
 

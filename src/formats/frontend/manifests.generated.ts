@@ -293,6 +293,7 @@ export const PLUGIN_MANIFEST_ICEBERG = Object.freeze({
     "iceberg.history",
     "iceberg.metadata",
     "iceberg.open",
+    "iceberg.physical",
     "iceberg.preview",
     "iceberg.query",
     "iceberg.raw",

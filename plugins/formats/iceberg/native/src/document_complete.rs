@@ -35,7 +35,7 @@ pub const CELL_BYTES: usize = 512;
 pub const MAX_ENCODED_BYTES: usize = 2 * 1024 * 1024;
 const OMITTED: &str =
     "Source value omitted from this 512-byte cell; original captured evidence is retained";
-const CAVEAT: &str = "Manifest counts and entry records are source declarations, not executed rows. Descriptor closure alone does not prove decoded rows or applied deletes; Preview and Query validate the same held source while executing.";
+const CAVEAT: &str = "Manifest counts and entry records are source declarations, not executed rows. Descriptor closure alone does not prove decoded rows or applied deletes; logical Preview and Query validate the same held source. Already-held Parquet footer declarations are separate. Table-member Page/Bytes/physical Preview and ORC/Avro child details are unavailable.";
 const TITLE: &str = "Captured Iceberg snapshot";
 const ROOT_SECTIONS: [Section; 7] = [
     Section::Overview,
@@ -478,6 +478,9 @@ trait Evidence {
     fn occurrence(&self, index: usize) -> Option<Occurrence<'_>>;
     fn member_count(&self) -> Option<usize>;
     fn member(&self, index: usize) -> Option<Member>;
+    fn member_revision(&self) -> Option<[u8; 32]> {
+        None
+    }
 }
 impl Evidence for RetainedSnapshot {
     fn inspection(&self) -> &IcebergInspection {
@@ -502,6 +505,9 @@ impl Evidence for RetainedSnapshot {
             parent: self.parent(v)?,
             manifest: v.manifest(),
         })
+    }
+    fn member_revision(&self) -> Option<[u8; 32]> {
+        Some(self.revision())
     }
     fn member_count(&self) -> Option<usize> {
         self.row_members().map(|v| v.len())
@@ -543,6 +549,9 @@ impl Evidence for CapturedSnapshot<prisena_capture::CaptureReservation> {
             manifest: v.manifest(),
         })
     }
+    fn member_revision(&self) -> Option<[u8; 32]> {
+        Some(self.revision())
+    }
     fn member_count(&self) -> Option<usize> {
         self.row_members()
             .map(<[crate::row_runtime::BoundMember]>::len)
@@ -564,6 +573,12 @@ enum Cell<'a> {
     Unsigned(u64),
     Missing(&'static str),
     Link(&'static str, Section),
+    PhysicalLink {
+        occurrence: u32,
+        entry: u32,
+        role: MemberRole,
+        revision: [u8; 32],
+    },
 }
 fn clean(s: &str, max: usize) -> bool {
     s.len() <= max
@@ -652,14 +667,21 @@ fn columns(s: Section) -> &'static [&'static str] {
             "Declared bytes",
             "Detail",
         ],
-        Section::Members => &["Occurrence", "Entry", "Held role", "Observed extent"],
+        Section::Members => &[
+            "Occurrence",
+            "Entry",
+            "Held role",
+            "Observed extent",
+            "Physical footer",
+        ],
         Section::EntryCollection { .. } => &["Field ID or position", "Retained declaration"],
         Section::EntryValue { .. } => &[],
     }
 }
 fn column_kind(section: Section, index: usize) -> ValueKind {
     match (section, index) {
-        (Section::ManifestList, 8 | 9)
+        (Section::Members, 4)
+        | (Section::ManifestList, 8 | 9)
         | (Section::ManifestEntries { .. } | Section::DeleteEntries { .. }, 9) => ValueKind::Link,
         (
             Section::EntryCollection {
@@ -752,6 +774,12 @@ fn value(c: Cell<'_>) -> Value {
         Cell::Signed(v) => Value::text(v.to_string()),
         Cell::Unsigned(v) => Value::text(v.to_string()),
         Cell::Missing(v) => Value::absent(v),
+        Cell::PhysicalLink {
+            occurrence,
+            entry,
+            role,
+            revision,
+        } => crate::footer_inspection::navigation(occurrence, entry, role, revision),
         Cell::Link(label, section) => Value::icon_link(
             label,
             LinkTarget::DeferredPage {
@@ -1053,6 +1081,19 @@ fn visit(
                             MemberRole::EqualityDelete => "Held equality-delete descriptor",
                         }),
                         Cell::Unsigned(v.length),
+                        match (
+                            u32::try_from(v.occurrence),
+                            u32::try_from(v.entry),
+                            e.member_revision(),
+                        ) {
+                            (Ok(occurrence), Ok(entry), Some(revision)) => Cell::PhysicalLink {
+                                occurrence,
+                                entry,
+                                role: v.role,
+                                revision,
+                            },
+                            _ => Cell::Missing("No current held footer identity"),
+                        },
                     ]);
                 }
             }
@@ -1197,8 +1238,11 @@ impl Budget {
         Ok(())
     }
     fn operation(&mut self) -> Result<(), Refusal> {
-        // Request has2 root fields; an externally tagged entry section adds
-        // one wrapper and one occurrence object. At most3 maps of <=4 items.
+        // Retained requests use at most3 maps; entry wrappers have<=4 fields.
+        // A held footer link instead has one seven-field primitive map. The
+        // same three complete-node/capacity7 terms dominate that single map;
+        // four u32 decimal strings and two64B revision copies also fit the
+        // named request String family below. No footer read is authorized here.
         // The selected serde_json Map is BTree or preserve_order IndexMap.
         // One internal BTree node overbounds each such map's single leaf.
         // Four IndexMap entries may select capacity7, with8 raw-index buckets;
@@ -1248,6 +1292,10 @@ impl Budget {
             Cell::Missing(v) => self.text(v.len()),
             Cell::Link(label, _) => {
                 self.text(label.len())?;
+                self.descriptor()
+            }
+            Cell::PhysicalLink { .. } => {
+                self.text("Held physical Parquet footer".len())?;
                 self.descriptor()
             }
         }

@@ -527,7 +527,7 @@ pub(super) fn cdf(
     facts_rows.push(fact(m, "Declared configuration value", v)?);
     let v = absent(
         m,
-        "No admitted historical CDF payload reader; this is a declaration inventory",
+        "No admitted historical CDF payload reader; historical CDF rows are unavailable in this local plugin. This is a declaration inventory, not a CDF SQL table",
     )?;
     facts_rows.push(fact(m, "Readable CDF version range", v)?);
     let v = text(m, historical_refusal(i))?;

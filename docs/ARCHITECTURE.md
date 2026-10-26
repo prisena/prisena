@@ -2233,3 +2233,16 @@ passes only a mutable borrow of the independent fixed result writer; original
 source/value retirement still precedes receiver mint and runtime seal. No
 capability, permission, dependency or numeric policy changes. All combined Rust
 and native qualification for this candidate remains unrun.
+
+
+The source-only Iceberg held-footer metadata consumer lives in native
+`footer_inspection`, private `footer_source` and `footer_document`. Its one
+consumed nominal token binds exact actual Task Weak and same original P/Job/
+CoveredSession; no SDK issuer, account, provider, executor or path opener is
+added. QueryTableReads performs initial/final Required and synchronous Metadata
+reads over the existing opaque BoundMember; ColumnChunk is refused. Borrowed
+helper footer declarations are copied into an original-P bounded model and
+streamed into the distinct LiveRead fixed sink, then source/model/P retire before
+mint. Pages preserve occurrence, entry, role, section, group and eight-item
+window identity; counters are ObservedRead and physical declarations are
+SourceArtifact. Whole native funding/Worker/artifact/GUI qualification is pending.

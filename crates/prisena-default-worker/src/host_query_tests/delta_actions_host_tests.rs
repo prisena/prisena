@@ -107,6 +107,10 @@ fn delta_host_original_action_routes_and_declared_cdf_inventory_are_frozen_sourc
     assert!(
         matches!(value(&cdf,"Readable CDF version range"),Value::Absent{reason}if reason.contains("No admitted historical CDF"))
     );
+    assert!(matches!(
+        value(&cdf, "Readable CDF version range"),
+        Value::Absent { reason } if reason.contains("historical CDF rows are unavailable")
+    ));
     assert_eq!(rows(&cdf).len(), 2);
     assert_eq!(rows(&cdf)[0][4], Value::text("17"));
     assert_eq!(rows(&cdf)[1][4], Value::text("19"));
@@ -278,6 +282,17 @@ fn delta_host_action_requests_reject_exact_foreign_identities_then_recover() {
         (
             "delta.actions.v1",
             json!({"path":"outside"}),
+            "privateSchemaMismatch",
+        ),
+        // CDF is retained declaration inspection, never an alternate row reader.
+        (
+            "delta.cdf.v1",
+            json!({"rows":true}),
+            "privateSchemaMismatch",
+        ),
+        (
+            "delta.cdf.v1",
+            json!({"preview":{}}),
             "privateSchemaMismatch",
         ),
         ("delta.cdf.v1", json!({"offset":2}), "invalidWindow"),

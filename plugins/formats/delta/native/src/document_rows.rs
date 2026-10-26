@@ -11,7 +11,7 @@ use prisena_model::document::{
 };
 use std::{alloc::Layout, mem::size_of, sync::Arc};
 
-const ROW_COVERAGE: &str = "Open captured the bounded metadata recipe and holds the eligible active data and DV descriptors. Preview and read-only SQL decode rows only when requested and revalidate this same source. No snapshot row total is inferred from metadata. CDF row reading and Page/Bytes/physical Preview remain unavailable. The held-file footer action reads only already held active Add members.";
+const ROW_COVERAGE: &str = "Open captured the bounded metadata recipe and holds the eligible active data and DV descriptors. Preview and read-only SQL decode rows only when requested and revalidate this same source. No snapshot row total is inferred from metadata. Historical CDF rows are unavailable in this local plugin. Table-member Page detail, Bytes and physical Preview are unavailable; this does not remove captured log/checkpoint byte windows or logical table Preview and SQL. The held-file footer action reads declarations only from already held active Add members.";
 fn failure() -> AdapterFailure {
     super::budget_failure(
         "document-rows",

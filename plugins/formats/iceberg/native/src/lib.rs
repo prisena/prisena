@@ -34,6 +34,7 @@ pub mod capture_probe;
 mod declaration;
 mod document;
 pub mod document_complete;
+mod footer_inspection;
 pub mod local_reference;
 mod metadata_adapter;
 pub mod ocf_import;
@@ -250,7 +251,7 @@ impl IcebergFunctions for IcebergAdapter {
         &self,
         operation_key: &str,
     ) -> Option<prisena_plugin_sdk::adapter::LocalLiveReadProfile> {
-        if operation_key != "iceberg.preview.v1" {
+        if !matches!(operation_key, "iceberg.preview.v1" | "iceberg.physical.v1") {
             return None;
         }
         Some(prisena_plugin_sdk::adapter::LocalLiveReadProfile {
@@ -275,10 +276,21 @@ impl IcebergFunctions for IcebergAdapter {
         context: JobExecutionContext,
         actual: prisena_plugin_sdk::adapter::LocalLiveReadContext<'_>,
     ) -> Result<AdapterResult, AdapterFailure> {
-        if job.operation_key != "iceberg.preview.v1" {
-            return Err(AdapterFailure::new("unsupported", "local-live-read"));
+        match job.operation_key.as_str() {
+            "iceberg.preview.v1" => ordinary_preview::execute(self, job, context, actual),
+            "iceberg.physical.v1" => footer_inspection::execute(self, job, context, actual),
+            _ => Err(AdapterFailure::new("unsupported", "local-live-read")),
         }
-        ordinary_preview::execute(self, job, context, actual)
+    }
+    fn physical(
+        &self,
+        _: AdapterJob,
+        _: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        Err(AdapterFailure::new(
+            "localExecutionRequired",
+            "iceberg-footer",
+        ))
     }
     fn preview(
         &self,

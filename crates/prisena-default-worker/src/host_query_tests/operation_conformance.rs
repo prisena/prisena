@@ -89,6 +89,7 @@ fn driver(plugin: &str) -> Driver {
                 ),
                 case("iceberg.raw.v1", RetainedProjection, iceberg_raw),
                 case("iceberg.preview.v1", LiveRead, iceberg_ordinary_rows),
+                case("iceberg.physical.v1", LiveRead, iceberg_ordinary_rows),
                 #[cfg(feature = "query")]
                 case(
                     "iceberg.query.v1",
@@ -328,6 +329,111 @@ fn outline(
     });
 }
 
+// These retired member routes are deliberately not restored by the local table
+// plugins. In particular delta.bytes is a different, retained metadata operation.
+const UNAVAILABLE_MEMBER_FUNCTIONS: [&str; 6] = [
+    "child.parquet.preview",
+    "child.parquet.page-introspect",
+    "child.orc.preview",
+    "child.orc.stream-introspect",
+    "child.avro.preview",
+    "child.avro.block-detail",
+];
+
+#[test]
+fn table_local_limits_preserve_logical_functions_and_exclude_retired_member_routes() {
+    for plugin in crate::plugin_factories::COMPILED
+        .iter()
+        .filter(|plugin| matches!(plugin.manifest.id, "delta" | "iceberg"))
+    {
+        let assembly = crate::ServedPlugin::Declared(plugin)
+            .assemble(&native_platform())
+            .unwrap();
+        let operations = &assembly.catalog().operation_catalog().operations;
+        let name = plugin.manifest.id;
+        let class = |function: &str| {
+            operations
+                .iter()
+                .find(|operation| operation.function_id == function)
+                .map(|operation| operation.class)
+        };
+        assert_eq!(
+            class(&format!("{name}.preview")),
+            Some(OperationClassV1::LiveRead)
+        );
+        #[cfg(feature = "query")]
+        assert_eq!(
+            class(&format!("{name}.query")),
+            Some(OperationClassV1::EngineExecution)
+        );
+        for suffix in UNAVAILABLE_MEMBER_FUNCTIONS {
+            assert_eq!(class(&format!("{name}.{suffix}")), None);
+        }
+        if name == "delta" {
+            assert_eq!(
+                class("delta.cdf"),
+                Some(OperationClassV1::RetainedProjection)
+            );
+            assert_eq!(
+                class("delta.bytes"),
+                Some(OperationClassV1::RetainedProjection)
+            );
+            assert_eq!(class("delta.cdf.rows"), None);
+        } else {
+            assert_eq!(
+                class("iceberg.raw"),
+                Some(OperationClassV1::RetainedProjection)
+            );
+        }
+    }
+}
+
+fn table_local_limit_refusals_recover_same_session(
+    hosted: &HostedPlugin,
+    session: &str,
+    plugin: &str,
+) {
+    use prisena_core::SelectedHostErrorCode;
+    let sessions = hosted.workbench.ownership_snapshot().sessions;
+    let mut unavailable = UNAVAILABLE_MEMBER_FUNCTIONS.to_vec();
+    if plugin == "delta" {
+        unavailable.push("cdf.rows");
+    }
+    for suffix in unavailable {
+        let function = format!("{plugin}.{suffix}");
+        assert!(!hosted.describes_function(&function));
+        let refused = hosted
+            .workbench
+            .submit_job(
+                &format!("{function}.v1"),
+                &FormatJobTarget::Session {
+                    session_handle: session.into(),
+                },
+                PrivateFormatPayload::new(b"{}".to_vec()).unwrap(),
+                HostedPlugin::policy(),
+            )
+            .unwrap_err();
+        assert_eq!(refused.code, SelectedHostErrorCode::UnknownOperation);
+        assert!(
+            refused.operation_failure.is_none(),
+            "no Worker read was dispatched"
+        );
+        assert_eq!(hosted.workbench.ownership_snapshot().sessions, sessions);
+        let payload = hosted
+            .workbench
+            .project_retained(
+                &format!("{plugin}.schema.v1"),
+                session,
+                PrivateFormatPayload::new(b"{}".to_vec()).unwrap(),
+            )
+            .unwrap();
+        let recovered: DocumentPageResultV1 = serde_json::from_slice(payload.as_bytes()).unwrap();
+        recovered.validate().unwrap();
+        assert_eq!(recovered.page.id, "schema");
+        assert!(hosted.connection.is_live());
+    }
+}
+
 #[test]
 fn every_compiled_operation_has_a_successful_semantic_fixture() {
     for plugin in crate::plugin_factories::COMPILED {
@@ -440,6 +546,9 @@ fn every_compiled_operation_has_a_successful_semantic_fixture() {
         });
         let session = receipt.attachment.unwrap().session_handle;
         assert!(!open.overview.session_id.is_empty());
+        if matches!(plugin.manifest.id, "delta" | "iceberg") {
+            table_local_limit_refusals_recover_same_session(&hosted, &session, plugin.manifest.id);
+        }
         for case in &driver.cases {
             let operation = declarations
                 .iter()
@@ -702,6 +811,12 @@ fn delta_held_footer(
             .unwrap();
     let open: OpenDocumentResultV1 = serde_json::from_slice(&bytes).unwrap();
     open.validate().unwrap();
+    assert!(open.document.pages.iter().flat_map(|page| &page.blocks).any(|block| {
+        matches!(block, Block::Warnings { items, scope, .. }
+            if scope.as_deref() == Some("Replay coverage")
+                && items.iter().any(|item| item.contains("Historical CDF rows are unavailable")
+                    && item.contains("Table-member Page detail, Bytes and physical Preview are unavailable")))
+    }));
     let result = page(
         hosted,
         &session,

@@ -244,6 +244,17 @@ fn refused() -> AdapterFailure {
     AdapterFailure::new("icebergCaptureProbeRefused", "probe")
 }
 impl IcebergFunctions for CaptureAdapter {
+    fn physical(
+        &self,
+        _: prisena_format_worker_runtime::AdapterJob,
+        _: prisena_format_worker_runtime::JobExecutionContext,
+    ) -> Result<
+        prisena_format_worker_runtime::AdapterResult,
+        prisena_format_worker_runtime::AdapterFailure,
+    > {
+        Err(refused())
+    }
+
     fn preview(
         &self,
         _: AdapterJob,

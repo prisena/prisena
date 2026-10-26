@@ -56,6 +56,16 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `iceberg` | Open, Metadata Preview, finite source candidate Preview/Query; no frontend module | Local development (`iceberg-development.json`); Complete/ordinary row sources are implemented but uncompiled/unqualified. Labelled JSON compatibility remains. Existing confined/functional/minimum/native acceptance covers selected JSON only; [migration gates](TABLE_FORMAT_PLUGIN_PLAN.md) precede adoption, and the full read-only plugin remains unfinished |
 | `hudi` | Open with properties/raw/Bytes pages inline; no frontend module | Properties-only development (`build-configs/hudi-development.json`); scoped native qualification at `c64fb874` is recorded in [the Hudi plan](HUDI_PLUGIN_PLAN.md); no table validity, timeline, snapshot, Preview, Query or Generate |
 
+Delta/Iceberg local detail has a finite contract: historical Delta CDF rows,
+table-member Page detail, stored Bytes, physical Preview, ORC/Avro child detail
+are unavailable. `delta.cdf` remains retained
+configuration/declaration inspection; `delta.bytes` remains captured metadata
+byte windows, not a data-member read. Held-Parquet footer declarations use only
+an already held member and do not grant physical rows or Page/Bytes access.
+Logical table Preview/read-only SQL and independent standalone plugins retain
+their separate contracts. These limits require catalog/refusal/recovery and
+native qualification; no new acceptance is implied by the source change.
+
 The `paimon-development.json` configuration selects the intermediate metadata
 `paimon` declaration. It uses one retained `paimon.page`
 Function for section/member/field windows; its requests are generated from the
@@ -3924,3 +3934,15 @@ added. Historical CDF rows remain explicitly unsupported; an optional
 restoration would require historical members and official CDF Task/C/P/W.
 Source/tests are UNCOMPILED_UNRUN until the actual integrated Worker and native
 gates pass.
+
+
+The source-only `iceberg.physical` LiveRead Function returns a DocumentPage for
+an existing owned Session's held Parquet data/position/EQ member. Its private
+selector carries occurrence, entry, role, section, group, offset and exact parent
+metadata revision; it accepts no path or member/extent grant. An eight-item
+Schema/RowGroup/Column window uses original source P, metadata-only helper reads
+and actual Task/Job/Required/drain. Pure encoded output uses the current
+LiveRead receiver after source retirement. Statistics remain NotCaptured; no
+Page/Bytes, physical Preview, decode or new file/source family follows. This
+new ordinary Function and its source tests are uncompiled/unrun candidates, not
+new native acceptance or completion of table migration.

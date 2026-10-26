@@ -327,6 +327,9 @@ fn delta_generated_held_footer_refuses_unknown_foreign_revision_bad_window_and_r
         request("foreign-revision", "overview", None),
         request(&da.overview.source_revision, "schema", None),
         request(&da.overview.source_revision, "columns", Some(99)),
+        request(&da.overview.source_revision, "pages", None),
+        request(&da.overview.source_revision, "bytes", None),
+        request(&da.overview.source_revision, "physicalPreview", None),
     ] {
         if bad["revision"] == da.overview.source_revision && bad["section"] == "overview" {
             bad["activeFile"] = 99.into();
@@ -334,7 +337,17 @@ fn delta_generated_held_footer_refuses_unknown_foreign_revision_bad_window_and_r
         if bad["section"] == "schema" {
             bad["offset"] = 1.into();
         }
+        let unavailable_mode = matches!(
+            bad["section"].as_str(),
+            Some("pages" | "bytes" | "physicalPreview")
+        );
         let failed = h.live_read("delta.physical.v1", &sa, bad).unwrap_err();
+        if unavailable_mode {
+            assert_eq!(
+                failed.failure.as_ref().unwrap().code.as_deref(),
+                Some("privateSchemaMismatch")
+            );
+        }
         assert_eq!(state(&failed), JobState::Failed);
         assert!(failed.result.is_none());
         zero(&o);

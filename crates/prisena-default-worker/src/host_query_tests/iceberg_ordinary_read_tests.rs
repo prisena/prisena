@@ -24,6 +24,9 @@ struct Seen {
     opens: AtomicUsize,
     query: Mutex<Vec<QuerySeen>>,
     local: Mutex<Vec<LocalSeen>>,
+    // Host-side scheduling probe only. The actual generated callback/Task/P
+    // still executes; this grants no fixture source or funding constructor.
+    footer_pause: Mutex<Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>>,
 }
 struct Observe {
     inner: Arc<dyn DefaultFormatAdapter>,
@@ -59,6 +62,13 @@ impl DefaultFormatAdapter for Observe {
             account: job.local_execution.as_ref().unwrap().clone(),
             task: Arc::downgrade(actual.task_context),
         });
+        if job.operation_key == "iceberg.physical.v1" {
+            let pause = self.seen.footer_pause.lock().unwrap().take();
+            if let Some((entered, resume)) = pause {
+                entered.send(()).unwrap();
+                resume.recv_timeout(Duration::from_secs(30)).unwrap();
+            }
+        }
         self.inner.execute_local_live_read(job, context, actual)
     }
     fn table_provider(
@@ -431,3 +441,6 @@ fn generated_explicit_none_uses_true_empty_plan_and_undeclared_stays_metadata_wi
         released(&hosted, &session, &source);
     }
 }
+
+#[path = "iceberg_footer_tests.rs"]
+mod physical_footer;

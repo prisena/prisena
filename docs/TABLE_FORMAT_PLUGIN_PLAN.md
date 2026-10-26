@@ -3318,3 +3318,43 @@ metadata/no-read/unavailable-row assertions remain unchanged. The original revie
 and supplemental finding remain preserved. This closes the source discrepancy;
 actual Worker runtime execution is still required. Iceberg's corresponding
 ignored spawned-Worker expectation is tracked in its footer candidate.
+
+
+### P7-B Iceberg held Parquet footer consumer — source candidate
+
+`iceberg.physical` now has an ordinary metadata LiveRead source candidate for
+existing row-eligible held data/position/EQ Parquet occurrences. The member
+Document links to eight-record Schema/RowGroup/Column footer pages with exact
+occurrence/entry/role/group/window IDs. Native private funding binds the actual
+Task/P/Session/Job, reads Metadata only, final-verifies the same Required closure
+and drops source P before the pure fixed result receiver mints. Statistics are
+NotCaptured and no logical rows, Page boundaries, deletes or physical Preview
+are inferred. The [source ledger](../plugins/formats/iceberg/native/FOOTER_INSPECTION.md)
+records precise limits, request families, real Host test sources and remaining
+whole-P q/q−1/artifact/closed-Worker/native gates. All new Rust is
+UNCOMPILED_UNRUN. This does not complete P7-B/P7/P8 or admit new captures,
+non-Parquet children, history, remote sources, Page/Bytes or row decoding.
+
+
+### Final finite local detail limits — source implementation, runtime pending
+
+ADR-0188 and the P1/P7 inventory allow each historical local feature to be
+carried forward with tests or given an exact tested restriction. The local
+read-only scope keeps logical table Preview and read-only SQL mandatory for its
+admitted finite families. The following are final limits of this profile,
+not additional reader implementations promised by P7:
+
+| Surface | Local contract |
+| --- | --- |
+| Delta historical CDF rows | Unavailable. `delta.cdf` inspects captured declarations/configuration/range diagnostics; it grants no historical payload reads and is not a CDF SQL table. Current table `data` remains separate. |
+| Table-member Page detail, stored Bytes and physical Preview | Unavailable for both table plugins. The finite held-Parquet footer view states schema/Row Group/Column Chunk declarations only, without Page or row claims. Iceberg's separate footer candidate requires its own adoption and qualification. |
+| Table-member ORC/Avro details | Unavailable. No V1 child routes or standalone-file lease are borrowed to read table members. Independent ORC/Avro plugins and an independently authorized file Open keep their own contracts. Whole-table ORC/Avro SQL is not added. |
+| Existing captured metadata bytes | Preserved: Delta log/checkpoint byte windows and retained raw JSON/value windows remain distinct from unavailable data-member Bytes. |
+
+This closes the scope choice, not implementation acceptance. Current user
+coverage and catalog/refusal/recovery tests must agree with these limits. The
+new tests and text changes are UNRUN; current-source compiler, source-invoice,
+combined runtime, native Document/Run/theme/minimum-window and resource gates
+remain required. Unsupported cannot become empty rows, fabricated counts,
+source changes or a broad source grant. No remote/catalog/Generate/default
+promotion boundary changes.

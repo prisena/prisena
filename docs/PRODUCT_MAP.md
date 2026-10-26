@@ -491,8 +491,14 @@ physical line and byte span; action details expose8KiB original byte windows.
 CDC declarations retain each occurrence's original path, size, partitions and
 origin even when paths repeat. Checkpoint state continues to establish no
 earlier JSON history or original Add Version. CDF configuration/range
-diagnostics are declaration evidence; readable CDF range remains absent pending
-a historical source closure and original-paid official checked CDF execution.
+diagnostics are declaration evidence; historical CDF rows are unavailable in
+this finite local profile and the readable CDF range remains absent. This is not
+a CDF SQL table or historical payload-read grant.
 These source changes and new tests are UNCOMPILED_UNRUN, not native acceptance.
-The historical CDF row limitation and physical-child local reconciliation are
-not part of remote/catalog deferral; the unadopted row proposal is optional.
+The finite local detail limits are explicit: table-member Page detail, Bytes,
+physical Preview and ORC/Avro child detail are unavailable.
+Held-Parquet footer declarations are separate from logical table Preview/SQL;
+Delta's captured log/checkpoint bytes and retained raw JSON remain available.
+Independent ORC/Avro plugins retain their own file authority. These limits do not
+remove the required logical Preview/SQL and final native/resource acceptance.
+Catalog/refusal/recovery regressions for this scope are written but UNRUN.

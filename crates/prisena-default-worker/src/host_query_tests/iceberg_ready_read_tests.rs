@@ -135,6 +135,55 @@ pub(super) fn ordinary_conformance(hosted: &HostedPlugin, function: &str) {
         .unwrap()
         .session_handle;
     match function {
+        "iceberg.physical" => {
+            use prisena_model::document::{Block, DocumentPageResultV1, LinkTarget, Value};
+            let members = hosted.project(
+                "iceberg.metadata.v1",
+                &session,
+                br#"{"completeSection":"members","offset":0}"#,
+            );
+            let members: DocumentPageResultV1 = serde_json::from_value(members).unwrap();
+            let descriptor = members
+                .page
+                .blocks
+                .into_iter()
+                .find_map(|b| match b {
+                    Block::Table { rows, .. } => rows
+                        .into_iter()
+                        .flat_map(|r| r.into_iter())
+                        .find_map(|v| match v {
+                            Value::Link {
+                                target: LinkTarget::DeferredPage { page },
+                                ..
+                            } if page.load.function_id == "iceberg.physical" => Some(page),
+                            _ => None,
+                        }),
+                    _ => None,
+                })
+                .unwrap();
+            let bytes = hosted
+                .live_read("iceberg.physical.v1", &session, descriptor.load.request)
+                .unwrap();
+            let page: DocumentPageResultV1 = serde_json::from_slice(&bytes).unwrap();
+            page.validate().unwrap();
+            assert_eq!(page.page.id, descriptor.id);
+            let rows = page
+                .page
+                .blocks
+                .iter()
+                .find_map(|b| match b {
+                    Block::KeyValues {
+                        title: Some(t),
+                        rows,
+                        ..
+                    } if t == "Source read counters" => Some(rows),
+                    _ => None,
+                })
+                .unwrap();
+            assert!(rows.iter().any(|r| r.label == "Metadata bytes returned" && matches!(&r.value, Value::Text { value, .. } if value.parse::<u64>().unwrap() > 0)));
+            assert!(rows.iter().any(|r| r.label == "Data bytes returned"
+                && matches!(&r.value, Value::Text { value, .. } if value == "0")));
+        }
         "iceberg.preview" => {
             let frame = hosted
                 .live_read(

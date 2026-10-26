@@ -70,8 +70,11 @@ normalized encoding sets and explicit NotCaptured statistics. Read counters are
 ObservedRead; footer declarations are SourceArtifact. A parent revision is the
 existing held-source witness digest, not a new content hash. No table-logical
 row total or observed Data Page extent is inferred. The initial view is a finite
-footer subset; complete raw schema/footer presence, metadata extensions, Page
-records/indexes/Bytes and physical rows still need their checked seams.
+footer subset; complete raw schema/footer presence and metadata extensions remain outside this
+finite view. Table-member Page detail, Bytes and physical Preview, and historical
+CDF rows are explicitly unavailable in this local profile; they are not promises
+to restore every V1 child reader. Existing captured log/checkpoint byte windows
+and logical table Preview/read-only SQL keep their separate contracts.
 
 Written but UNRUN: native source-model q/q−1 and pure quote allocation checks,
 private nominal same-resources foreign-Task/separate-P negative, distinct page

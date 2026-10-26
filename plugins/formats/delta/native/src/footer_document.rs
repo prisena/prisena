@@ -13,7 +13,7 @@ use std::{alloc::Layout, fmt, mem::size_of};
 pub(super) const WINDOW: usize = 8;
 const ENTITY_ROWS: usize = 20;
 const SHORT: &str = "Source value exceeds this text window; full value is not represented here.";
-const SCOPE: &str = "Physical Parquet footer declarations from this held active Add. No table-logical rows, DV application, Page boundaries, indexes or physical Preview are inferred. Encoding/column/size statistics are NotCaptured.";
+const SCOPE: &str = "Physical Parquet footer declarations from this held active Add. Historical CDF rows and table-member Page detail, Bytes and physical Preview are unavailable in this local plugin. No table-logical rows, DV application or Page boundaries are inferred. Encoding/column/size statistics are NotCaptured.";
 const MAX_OPERATION_JSON: usize = 256;
 
 pub(super) fn refused() -> AdapterFailure {

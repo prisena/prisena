@@ -863,3 +863,31 @@ fn actual_complete_and_legacy_producer_requests_use_the_closed_private_router() 
         );
     }
 }
+
+#[test]
+fn local_child_limits_are_explicit_in_the_real_model_and_derived_encoding_quote() {
+    let f = fixture();
+    for complete_section in [Section::Overview, Section::Members] {
+        let r = Request {
+            complete_section,
+            offset: 0,
+        };
+        let quote = budget_page(&f, r).unwrap().finish().unwrap();
+        let value = DocumentPageResultV1::new(page_view(&f, r).unwrap());
+        value.validate().unwrap();
+        let actual = serde_json::to_vec(&value).unwrap();
+        assert!(actual.len() <= quote.encoded_limit);
+        let text = std::str::from_utf8(&actual).unwrap();
+        assert!(text.contains(
+            "Table-member Page/Bytes/physical Preview and ORC/Avro child details are unavailable"
+        ));
+        assert!(text.contains("logical Preview and Query"));
+    }
+    assert!(CAVEAT.len() <= CELL_BYTES);
+    let mut original = Budget::default();
+    original.text(CAVEAT.len()).unwrap();
+    let mut shorter = Budget::default();
+    shorter.text(CAVEAT.len() - 1).unwrap();
+    assert!(original.model > shorter.model);
+    assert!(original.strings > shorter.strings);
+}

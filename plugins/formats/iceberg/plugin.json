@@ -9,6 +9,7 @@
     "iceberg.history": "retainedProjection",
     "iceberg.metadata": "retainedProjection",
     "iceberg.open": "open",
+    "iceberg.physical": "liveRead",
     "iceberg.preview": "liveRead",
     "iceberg.query": "engineExecution",
     "iceberg.raw": "retainedProjection",
