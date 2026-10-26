@@ -115,4 +115,5 @@ component; native capture and row acceptance remain gated.
 [ADR-0216](../decisions/0216-own-prepared-descriptors-and-worker-scratch.md)
 records Submit-owned rights and reap-bound Worker scratch. DuckDB source-lease
 and native dependency proposals reserve ADR-0217/0218 in the active work.
-The next unreserved ID is ADR-0219. These statuses add no current row capability.
+P3 reserves ADR-0219 for neutral database Query bindings. The next unreserved
+ID is ADR-0220. These statuses add no current row capability.

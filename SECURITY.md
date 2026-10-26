@@ -161,6 +161,18 @@ snapshot. Tokens remain private native capabilities and are redacted in Debug.
 Source release drops the consumed extension and fences new reads/publication;
 it cannot recall opened descriptors or copied bytes. Overlapping grants can
 keep the same subtree readable to the process after one Session releases it.
+The optional native Open file-lease policy is currently enabled only by
+synthetic tests. The Host acquires a real shared OFD lease on a read-only,
+nlink-one regular file, checks the frozen byte cap and finite no-follow exact
+suffix observations, and revalidates before any right is sent. The original
+admission deadline cannot be renewed. Its pinned parent FD remains Host-only;
+the Worker receives the original source OFD and checks kind/access mode/cap.
+The policy covers its selected parent/basename namespace and cooperating writers,
+not object-global WAL absence or historical/out-of-namespace recovery. It is
+neither an atomic filesystem snapshot nor a defense against uncooperative
+in-place writes. All current plugin policies remain absent; proposed
+[ADR-0217](docs/decisions/0217-admit-declared-standalone-file-read-leases.md)
+grants no application DuckDB dependency or row authority.
 Remote reading
 Jobs acquire fresh job-bound credentials after capacity is reserved, through the
 Session's original Binding/Connection Revision. The owning Worker alone reads object bodies,

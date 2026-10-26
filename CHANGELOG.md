@@ -25,7 +25,10 @@ interfaces are still experimental.
   declaration, development selection, generated wire requests and retained
   Inspection Document. Snapshot/schema and complete bounded manifest metadata
   are captured through held native members. Scoped local metadata acceptance
-  is complete at `aa5f78ce` ([record](docs/research/paimon-metadata-native-acceptance-20261026.md));
+  is complete at `aa5f78ce` ([record](docs/research/paimon-metadata-native-acceptance-20261026.md)),
+  with fresh `2af3261e` [main-integration acceptance](docs/research/paimon-metadata-main-integration-acceptance-20261026.md)
+  covering Host descriptor/scratch ownership, Worker loss/recovery, running Query
+  Quit and existing Parquet generation/query regressions.
   Preview/SQL and primary-key merge/delete semantics remain required stages
   in the [Paimon plan](docs/PAIMON_PLUGIN_PLAN.md).
   Typed decoded readings use decoder provenance; only original byte windows

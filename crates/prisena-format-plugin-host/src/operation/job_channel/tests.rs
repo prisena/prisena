@@ -367,10 +367,29 @@ impl Hosted {
         policy: JobRuntimePolicy,
         open_response_bytes: Option<u32>,
     ) -> Self {
+        Self::start_with_source_policy(epoch, policy, open_response_bytes, None)
+    }
+
+    fn start_with_source_policy(
+        epoch: &str,
+        policy: JobRuntimePolicy,
+        open_response_bytes: Option<u32>,
+        source_policy: Option<crate::contract::LocalFileReadLeasePolicyV1>,
+    ) -> Self {
         let mut catalog = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
             operating_system: std::env::consts::OS.into(),
             architecture: std::env::consts::ARCH.into(),
         });
+        if let Some(policy) = source_policy {
+            let open = catalog
+                .operations
+                .iter_mut()
+                .find(|operation| operation.class == crate::contract::OperationClassV1::Open)
+                .unwrap();
+            open.required_authority =
+                vec![crate::contract::OperationAuthorityKindV1::LocalFileRead];
+            open.local_file_read_lease = Some(policy);
+        }
         if let Some(bytes) = open_response_bytes {
             for operation in &mut catalog.operations {
                 if operation.operation_key == "lifecycle.open" {
@@ -639,6 +658,75 @@ fn terminal(snapshot: &JobSnapshot) -> bool {
         state(snapshot),
         JobState::Succeeded | JobState::Failed | JobState::Canceled
     )
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_synthetic_lease_survives_submit_and_session_ownership_until_orphan_release() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().canonicalize().unwrap().join("selected.db");
+    std::fs::write(&path, b"selected").unwrap();
+    let policy = super::super::tests::lease_policy();
+    let hosted = Hosted::start_with_source_policy(
+        "epoch-channel-lease",
+        JobRuntimePolicy::default(),
+        None,
+        Some(policy.clone()),
+    );
+    let prepared = hosted
+        .prepare(
+            serde_json::json!({}),
+            source_authority::Scope::Local(LocalSourceAuthority {
+                form: LocalSourceForm::StandaloneFile as i32,
+                canonical_path: path.as_os_str().as_bytes().to_vec(),
+                canonical_metadata_path: Vec::new(),
+                descriptor_ticket: None,
+                sandbox_extension: None,
+            }),
+        )
+        .with_source_lease(super::super::tests::source_lease(&path, &policy))
+        .unwrap();
+    assert!(!super::super::tests::writer_available(&path));
+    let mut job = hosted.submit(&prepared);
+    let finished = Hosted::wait_for(&mut job, terminal);
+    assert_eq!(state(&finished), JobState::Succeeded, "{finished:?}");
+    assert_eq!(
+        hosted
+            .connection
+            .inner
+            .prepared_rights
+            .load(Ordering::Acquire),
+        0
+    );
+    drop(prepared);
+    assert!(!super::super::tests::writer_available(&path));
+    let session = finished
+        .result
+        .as_ref()
+        .and_then(|result| result.published_session.as_ref())
+        .and_then(|session| session.session_id.clone())
+        .unwrap();
+    job.discard_result(finished.result.unwrap()).unwrap();
+    Hosted::wait_for(&mut job, |snapshot| {
+        snapshot.result_disposition == ResultDisposition::Discarded as i32
+    });
+    let deadline = Instant::now() + WAIT;
+    while !super::super::tests::writer_available(&path) {
+        assert!(
+            Instant::now() < deadline,
+            "released Session retained its source lease"
+        );
+        std::thread::yield_now();
+    }
+    assert!(
+        hosted
+            .adapter
+            .released_sessions
+            .lock()
+            .unwrap()
+            .contains(&session)
+    );
+    assert!(hosted.connection.is_live());
 }
 
 #[test]

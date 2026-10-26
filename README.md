@@ -15,12 +15,14 @@ their own. They are not part of the default product.
 
 A new local read-only Paimon plugin is [in development](docs/PAIMON_PLUGIN_PLAN.md)
 under [ADR-0214](docs/decisions/0214-reintroduce-local-read-only-paimon-plugin.md).
-`paimon-development.json` adds its intermediate metadata-only Open and retained
-Inspection Document: selected Snapshot, exact schemas, manifest metadata,
-active-file identities, index declarations and original captured bytes.
-Its [scoped local metadata acceptance](docs/research/paimon-metadata-native-acceptance-20261026.md)
-is complete at `aa5f78ce`. Preview and logical-table SQL, including primary-key
-merge/delete semantics, remain required implementation stages.
+`paimon-development.json` adds retained inspection of the selected Snapshot,
+exact schemas, manifest metadata, active-file identities, index declarations and
+captured bytes. Metadata has [fresh scoped native acceptance](docs/research/paimon-metadata-main-integration-acceptance-20261026.md)
+at `2af3261e`. Finite ordinary-append SQL is implemented with component and actual
+Host tests; complete row qualification and fresh native Query acceptance remain
+pending. Preview and primary-key merge/delete/DV semantics remain required
+implementation stages. The [adapter guide](plugins/formats/paimon/native/README.md)
+states the finite profile and explicit row refusals.
 
 Local read-only Hudi is now planned through that same plugin path
 ([execution plan](docs/HUDI_PLUGIN_PLAN.md)). A properties-only Open source
@@ -126,8 +128,9 @@ capabilities from native acceptance. The default product remains Parquet.
 | Delta Lake (local table directory) | `delta-development.json`: bounded JSON or complete checked checkpoint/base-plus-tail replay; Overview, Schema, History, Files, Metadata, checkpoint members/Bytes and retained state; metadata only. Preview and SQL remain migration stages |
 | Iceberg (local root and selected metadata JSON) | `iceberg-development.json`: bounded v1/v2 JSON declarations, schemas, snapshots, logs, refs, specs/orders and captured JSON; metadata only. Manifest/data/delete reads, Preview and SQL remain migration stages; automated984db983 and confined/functional native305cd0f5 checks pass; native400×270 checks pass in a separate305cd0f5 cohort; fresh37454827/main638 paired and selected-JSON/Parquet native smoke pass |
 
-Paimon (`paimon-development.json`) currently adds bounded metadata inspection
-only; native acceptance and logical-row stages are tracked in the
+Paimon (`paimon-development.json`) adds bounded metadata inspection and an
+intermediate finite append Query implementation. Row/native qualification,
+Preview and PK/delete/DV stages are tracked in the
 [Paimon plan](docs/PAIMON_PLUGIN_PLAN.md). Start its development selection with
 `PRISENA_BUILD_CONFIG=build-configs/paimon-development.json bun run dev` and
 choose **Paimon table**, then its local table root.

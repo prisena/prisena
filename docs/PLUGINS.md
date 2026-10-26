@@ -51,17 +51,21 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `csv` | Open, Metadata Preview, Data Preview, Query; no frontend module | Development only (`build-configs/csv-development.json`) |
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream Bytes; no frontend module | Development only (`build-configs/orc-development.json`) |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes; no frontend module | Development only (`build-configs/avro-development.json`) |
-| `paimon` | Open, Metadata Preview; no frontend module | Intermediate local metadata development (`build-configs/paimon-development.json`); native acceptance pending |
+| `paimon` | Open, Metadata Preview, Query; no frontend module | Intermediate local development (`build-configs/paimon-development.json`); metadata native acceptance complete, finite append Query qualification pending |
 | `delta` | Open, Metadata Preview; no frontend module | Metadata-only local development (`build-configs/delta-development.json`) |
 | `iceberg` | Open, Metadata Preview; no frontend module | Selected-JSON-only local development (`build-configs/iceberg-development.json`); confined/functional native305cd0f5 and its separate400×270 cohort pass; fresh37454827/main638 paired and scoped native smoke also pass |
 | `hudi` | Open with properties/raw/Bytes pages inline; no frontend module | Properties-only source preparation (`build-configs/hudi-development.json`), application/native qualification pending; no table validity, timeline, snapshot, Preview, Query or Generate |
 
-The `paimon-development.json` configuration selects the intermediate metadata
-`paimon` declaration. It uses one retained `paimon.page`
-Function for section/member/field windows; its requests are generated from the
-engine-free `prisena-plugin-paimon-wire` crate. No frontend module, Preview or
-Query is declared. The [Paimon plan](PAIMON_PLUGIN_PLAN.md) separates its current
-implementation from pending native acceptance and required logical-row stages.
+The `paimon-development.json` configuration selects the intermediate `paimon`
+declaration. Its retained `paimon.page` Function serves section/member/field
+windows; requests come from the engine-free `prisena-plugin-paimon-wire` crate.
+The finite ordinary-append Query uses the shared EngineExecution path and exact
+held-member source authority. Unsupported row profiles retain inspectable
+metadata and refuse Query. The [adapter guide](../plugins/formats/paimon/native/README.md)
+states limits and component/actual Host evidence; full row qualification and
+fresh native Query remain gates. No frontend module or Preview is declared.
+The [Paimon plan](PAIMON_PLUGIN_PLAN.md) tracks remaining PK/delete/DV/evolution
+and final native stages separately from completed metadata acceptance.
 
 These are the only declarations. Capability subsets and several plugins of one
 format are unit-tested with synthetic declarations (`tests/sourceOnlyPlugin.ts`,
@@ -522,6 +526,20 @@ authorizes one explicitly chosen root plus one contained metadata file.
 `targetShape` still decides the generated target shape. See
 [ADR-0190](decisions/0190-recognize-directory-targets-and-select-explicit-metadata.md).
 
+An optional native-only `native.fileReadLease` declares an Open admission policy
+for a file target whose only source is `localFile`. Its closed fields are
+`mode: "sharedOfdWholeFile"`, a nonnegative safe-integer `maximumSourceBytes`,
+and `absentSuffixes`: zero to four unique literal suffixes sorted by UTF-8 bytes,
+each nonempty, at most 32 UTF-8 bytes and containing no NUL, `/` or `\`.
+The generator emits `DeclaredFileReadLease` into the native manifest; the SDK
+puts its typed policy only on Open's `OperationDeclarationV1`. Native catalog
+validation additionally caps source bytes at `i64::MAX`. The policy is retained
+by validated operation selection and deferred Opening routes. It introduces no
+WebView request flag and no source path or FD number. All seven current repository
+plugins omit it; synthetic declarations test its mechanism only.
+[ADR-0217](decisions/0217-admit-declared-standalone-file-read-leases.md) and the
+[DuckDB plan](DUCKDB_PLUGIN_PLAN.md) separate implementation from native adoption.
+
 The `csv` declaration needs no frontend module:
 
 ```json
@@ -696,6 +714,31 @@ public plugin interface.
   live reads and Query recheck the Revision and fail with a source failure
   (`sourceChanged`) when the object changed in place. Every read is
   positional, so the Jobs of a Session never move each other's offset.
+- An Open with `localFileReadLease` accepts only the real Host-acquired
+  `FileReadLease` under its exact frozen policy and selected native path; an
+  ordinary `File` cannot satisfy it. File selection preserves the literal final
+  basename, canonicalizes its parent and opens the leaf no-follow with an
+  identity check. The Host requires a read-only regular file with nlink one,
+  a nonblocking whole-file shared OFD lock and the declared byte cap. It probes
+  only exact basename-plus-suffix siblings relative to its pinned parent FD,
+  using no-follow `fstatat`; only ENOENT qualifies absence. Before any right is
+  sent it repeats identity/negative observations under the original absolute
+  Open admission deadline. The full lease/parent stays owned through the send;
+  after taking the lane lock it repeats these checks before every nonblocking
+  attempt and retry, also bounded by the existing two-second send limit. Known
+  local checkpoint refusal commits no right and keeps the epoch; transport or
+  partial-send ambiguity still retires it. Each leased prepared source holds one additional
+  Host-only parent FD within the existing shared 64-right preparation quota;
+  no parent or sibling authority reaches the Worker. The Worker checks the
+  received regular-file/read-only kind and static cap, then observes its own
+  Session Revision. Host metadata is a separate earlier observation. OFD
+  ownership survives queued/received rights and issued aliases until last
+  close; no explicit unlock or successful-Session deadline expiry is added.
+  Open Latest prepares a fresh lease. These observations cover the selected
+  parent/basename namespace, not global WAL absence, historical alias recovery
+  or Complete crash recovery. Unsupported locks, multiple hard links, present
+  siblings and observation errors refuse; no directory scan or path fallback
+  widens authority. No current plugin enables this policy.
 - Table directory observations fence member discovery; they are not a table
   Revision. A format must freeze its selected Version/Snapshot, metadata/member
   witnesses and required negative observations before publication. Root moves

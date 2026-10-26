@@ -76,10 +76,14 @@ Metadata-only and append-only stages are intermediate. Writing, remote access,
 catalogs and default-product inclusion remain outside that work. Its pure metadata protocols and current
 official-writer fixture/identity comparisons are implemented under
 [ADR-0215](decisions/0215-use-bounded-paimon-metadata-protocols-and-static-zstd.md);
-`paimon-development.json` now selects the intermediate metadata-only declaration
-and retained Document. [Scoped local metadata acceptance](research/paimon-metadata-native-acceptance-20261026.md)
-is complete at `aa5f78ce`; no official core/provider or logical-row reader is
-adopted. Preview/Query and final read-only acceptance remain incomplete.
+`paimon-development.json` selects the retained Document and finite append Query
+declaration. Metadata has [fresh scoped native acceptance](research/paimon-metadata-main-integration-acceptance-20261026.md)
+at `2af3261e`. The private append reader has component and actual Host tests;
+complete source/allocator qualification and fresh native Query acceptance remain
+pending. Its [guide](../plugins/formats/paimon/native/README.md) owns the finite
+profile and explicit row refusals. Preview, primary-key merge/delete/DV/evolution
+and final read-only acceptance remain incomplete. No official Paimon core/provider
+is selected as an application dependency.
 
 Help a technically experienced data engineer answer three questions without
 switching between command-line tools:

@@ -5,8 +5,9 @@ goal and deliver incremental pull requests. [ADR-0214](decisions/0214-reintroduc
 owns scope; [PLUGINS.md](PLUGINS.md) owns the generic implementation contract.
 P0 was planning only. P2 implements bounded metadata protocols and fixtures;
 P3 completes the metadata-only declaration, source capture, Document and scoped
-local native acceptance at `aa5f78ce`. Preview/Query and the final read-only
-milestone remain incomplete.
+local native acceptance at `aa5f78ce`, refreshed at `2af3261e` after main's
+Host ownership changes ([record](research/paimon-metadata-main-integration-acceptance-20261026.md)).
+Preview/Query and the final read-only milestone remain incomplete.
 
 ## Outcome and scope
 
@@ -41,8 +42,8 @@ no-automatic-merge statement in ADR-0214 remains its original historical body.
 | P0 | Scope ADR, this plan, official-source research and current-document routing | Facts/links, immutable prior ADR bodies, independent review and diff check | Squash-merged [#740](https://github.com/prisena/prisena/pull/740) at `d2a13ec2` |
 | P1 | Isolated exact-cohort dependency and semantic probes; historical feature/oracle inventory; choose the checked read implementation | Independent lock; DF55.1/Arrow59.3 identities; append/PK/delete/schema/codec oracle and failure evidence; original sources/licenses; no application dependency change | Initial probes squash-merged [#743](https://github.com/prisena/prisena/pull/743) at `500cb9ec`; bounded metadata route selected in ADR-0215; full row-cohort qualification remains staged |
 | P2 | Pure bounded `prisena-paimon` capture/reconciliation leaf and reproducible fixtures | Snapshot-first/exact schema; complete manifest closure and active identities; JSON/OCF/type/path/extent limits; malformed/one-over/cancellation tests | P2a protocol/fixture prerequisite squash-merged [#746](https://github.com/prisena/prisena/pull/746) at `f4bd8278`; P3 closes finite metadata capture funding and accepting-artifact follow-up; Query/row P/W remains separate |
-| P3 | New generic metadata plugin, local development selection and retained Document pages | Generated registration/wire/selection/conformance gates; no-follow held members; atomic capture/publication; fresh confined/native Open/navigation | Complete; scoped metadata native verification at `aa5f78ce` ([record](research/paimon-metadata-native-acceptance-20261026.md)); [#749](https://github.com/prisena/prisena/pull/749) records publication status |
-| P4 | Admitted fixed-Snapshot ordinary append Preview/Query through the actual shared runtime | Fresh scans, empty/multiple/partitioned data, schema identity, read-only SQL, original P/W funding and source fences; real Host/native Results/Plan/Profile/cancel/recovery | Prerequisites implemented/in review below; actual Preview/Query still unadmitted |
+| P3 | New generic metadata plugin, local development selection and retained Document pages | Generated registration/wire/selection/conformance gates; no-follow held members; atomic capture/publication; fresh confined/native Open/navigation | Complete; scoped metadata native verification at `aa5f78ce` ([historical record](research/paimon-metadata-native-acceptance-20261026.md)) and fresh main-integration verification at `2af3261e` ([record](research/paimon-metadata-main-integration-acceptance-20261026.md)); [#749](https://github.com/prisena/prisena/pull/749) records publication status |
+| P4 | Admitted fixed-Snapshot ordinary append Preview/Query through the actual shared runtime | Fresh scans, empty/multiple/partitioned data, schema identity, read-only SQL, original P/W funding and source fences; real Host/native Results/Plan/Profile/cancel/recovery | Finite append Query and prerequisites implemented with component/actual Host tests; spawned/native/allocator qualification and Preview remain incomplete |
 | P5 | Primary-key deduplicate MOR, deletes/DV and admitted schema evolution; reconcile all historical local features | Independent logical oracles across levels, sequence and row kinds; post-merge filters; delete-only/compaction/schema changes; each unsupported profile explicitly refuses rows; native Query acceptance | Planned; required for final milestone |
 | P6 | Complete bounded presentation, combined selection and final acceptance | All affected automated gates, three appearance modes/400×270, native Open/Preview/Query/lifetime and Parquet regression; tested commits and precise limitations recorded | Planned |
 

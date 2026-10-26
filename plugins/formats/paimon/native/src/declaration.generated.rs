@@ -49,6 +49,7 @@ pub const MANIFEST: PluginManifest = PluginManifest {
         },
     ],
     source_authorities: &[OperationAuthorityKindV1::LocalDirectoryRead],
+    local_file_read_lease: None,
     recognition: PluginRecognition {
         directory_markers: &[PluginRecognitionMarker {
             path: "schema",
