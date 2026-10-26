@@ -1,0 +1,785 @@
+{
+  "schemaVersion": "prisena-hudi-active-metadata-native-checks-v1",
+  "observedDates": [
+    "2026-10-26",
+    "2026-10-27"
+  ],
+  "qualifiedSource": "4fc02769b04a1475089cd5cfe41ca5ce859153c5",
+  "qualifiedTree": "38b9c9cf994035eb5e2c16b1816ec480a4d7d215",
+  "documentationHeadBeforeRecord": "18db67a74e8c9ee9965424c68bfd333007dabcee",
+  "scope": "Local development H2e bounded active metadata Open only; no snapshot/row/Preview/Query/Generate authority; no release or remote acceptance",
+  "pairedArtifacts": {
+    "files": [
+      {
+        "relative": "Contents/MacOS/prisena",
+        "bytes": 90659040,
+        "sha256": "e4c6b75ee9ba68b61a1372d8dae142b8ac53bad6d7e42bd34ee06c8815d57cf8"
+      },
+      {
+        "relative": "Contents/MacOS/prisena-default-worker",
+        "bytes": 383111632,
+        "sha256": "60d15763287fdd965e96caba0fee469d9420edb98251b2b4b395b9ccb9d833be"
+      },
+      {
+        "relative": "Contents/Info.plist",
+        "bytes": 1014,
+        "sha256": "3fb24cdc25245daa14c4d5b6117073d5c0be58fb9904595add9fff785bc7446f"
+      }
+    ],
+    "buildId": "5c2d74848b122d51",
+    "protocol": "prisena-worker-protocol-v3",
+    "plugins": [
+      "hudi",
+      "parquet"
+    ],
+    "buildCommand": [
+      "bun",
+      "run",
+      "--bun",
+      "tauri",
+      "build",
+      "--debug",
+      "--bundles",
+      "app",
+      "--config",
+      "src-tauri/tauri.bundle.conf.json",
+      "--config",
+      "{\"build\": {\"beforeBuildCommand\": \"bun run icon && bun run scripts/build-worker.ts --sidecar && bun run build\"}}"
+    ],
+    "buildLogSha256": "0bb77ee9ed8091211ae17ad383887700121b9ac549271df26b67311c31057005",
+    "buildElapsedSeconds": 56.48733433301095
+  },
+  "automated": {
+    "fmt": {
+      "command": [
+        "cargo",
+        "+1.98.1",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "exitCode": 0,
+      "sourceBefore": {
+        "head": "4fc02769b04a1475089cd5cfe41ca5ce859153c5",
+        "status": ""
+      },
+      "sourceAfter": {
+        "head": "4fc02769b04a1475089cd5cfe41ca5ce859153c5",
+        "status": ""
+      },
+      "elapsedSeconds": 2.797,
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "testTotals": {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "groups": 0
+      }
+    },
+    "registration": {
+      "command": [
+        "bun",
+        "run",
+        "format-plugins:check"
+      ],
+      "exitCode": 0,
+      "sourceBefore": {
+        "head": "4fc02769b04a1475089cd5cfe41ca5ce859153c5",
+        "status": ""
+      },
+      "sourceAfter": {
+        "head": "4fc02769b04a1475089cd5cfe41ca5ce859153c5",
+        "status": ""
+      },
+      "elapsedSeconds": 0.701,
+      "logSha256": "1c8f808ae7ecc943a4ee2ff6c71fe9f3fe015910ce21dbde06d4f94d1cd2c238",
+      "testTotals": {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "groups": 0
+      }
+    },
+    "wire": {
+      "command": [
+        "bun",
+        "run",
+        "wire:check"
+      ],
+      "exitCode": 0,
+      "sourceBefore": {
+        "head": "4fc02769b04a1475089cd5cfe41ca5ce859153c5",
+        "status": ""
+      },
+      "sourceAfter": {
+        "head": "4fc02769b04a1475089cd5cfe41ca5ce859153c5",
+        "status": ""
+      },
+      "elapsedSeconds": 21.292,
+      "logSha256": "426130609e24752a0fc4146bab7edd79e678da7a88b3cb73ec366f1113a8bb9b",
+      "testTotals": {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "groups": 0
+      }
+    },
+    "frontend_build": {
+      "command": [
+        "bun",
+        "run",
+        "build"
+      ],
+      "exitCode": 0,
+      "sourceBefore": {
+        "head": "4fc02769b04a1475089cd5cfe41ca5ce859153c5",
+        "status": ""
+      },
+      "sourceAfter": {
+        "head": "4fc02769b04a1475089cd5cfe41ca5ce859153c5",
+        "status": ""
+      },
+      "elapsedSeconds": 24.873,
+      "logSha256": "842742505ba1703083db20a9ada4b807c249d23b8afe969b83bed1bf64c99c28",
+      "testTotals": {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "groups": 0
+      }
+    },
+    "frontend_tests": {
+      "command": [
+        "bun",
+        "test",
+        "tests"
+      ],
+      "exitCode": 0,
+      "sourceBefore": {
+        "head": "4fc02769b04a1475089cd5cfe41ca5ce859153c5",
+        "status": ""
+      },
+      "sourceAfter": {
+        "head": "4fc02769b04a1475089cd5cfe41ca5ce859153c5",
+        "status": ""
+      },
+      "elapsedSeconds": 46.043,
+      "logSha256": "3eebbc5a4924db1c5d2140cad6e00d876aac4a0e99f6ba553f8cb44879006197",
+      "testTotals": {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "groups": 0
+      }
+    },
+    "plugin_imports": {
+      "command": [
+        "bun",
+        "run",
+        "plugin-imports:check"
+      ],
+      "exitCode": 0,
+      "sourceBefore": {
+        "head": "4fc02769b04a1475089cd5cfe41ca5ce859153c5",
+        "status": ""
+      },
+      "sourceAfter": {
+        "head": "4fc02769b04a1475089cd5cfe41ca5ce859153c5",
+        "status": ""
+      },
+      "elapsedSeconds": 1.003,
+      "logSha256": "145d00b913911f444f7f2e6b872a29cbe4a5a5f3aaaf2b5b011df0bf42c6091c",
+      "testTotals": {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "groups": 0
+      }
+    },
+    "frontend_selection": {
+      "command": [
+        "bun",
+        "run",
+        "frontend-selection:check"
+      ],
+      "exitCode": 0,
+      "sourceBefore": {
+        "head": "4fc02769b04a1475089cd5cfe41ca5ce859153c5",
+        "status": ""
+      },
+      "sourceAfter": {
+        "head": "4fc02769b04a1475089cd5cfe41ca5ce859153c5",
+        "status": ""
+      },
+      "elapsedSeconds": 45.251,
+      "logSha256": "ad8ffcced7e445e1859f675aa055c347a00e8cf9200d9d13e3a209735369a2f9",
+      "testTotals": {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "groups": 0
+      }
+    },
+    "host_graph": {
+      "command": [
+        "bun",
+        "run",
+        "format-host:check"
+      ],
+      "exitCode": 0,
+      "sourceBefore": {
+        "head": "4fc02769b04a1475089cd5cfe41ca5ce859153c5",
+        "status": ""
+      },
+      "sourceAfter": {
+        "head": "4fc02769b04a1475089cd5cfe41ca5ce859153c5",
+        "status": ""
+      },
+      "elapsedSeconds": 3.949,
+      "logSha256": "a2c989b2684807916ba9db606709af7003c33602e12733d5eb4804c2fdde7b94",
+      "testTotals": {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "groups": 0
+      }
+    },
+    "workspace_test": {
+      "command": [
+        "cargo",
+        "+1.98.1",
+        "test",
+        "--workspace",
+        "--locked",
+        "--offline"
+      ],
+      "exitCode": 0,
+      "sourceBefore": {
+        "head": "4fc02769b04a1475089cd5cfe41ca5ce859153c5",
+        "status": ""
+      },
+      "sourceAfter": {
+        "head": "4fc02769b04a1475089cd5cfe41ca5ce859153c5",
+        "status": ""
+      },
+      "elapsedSeconds": 290.784,
+      "logSha256": "b9d80cf8ca4640688de2d3a6697c1c14c5803284088626f68f5464409a7d5140",
+      "testTotals": {
+        "passed": 1862,
+        "failed": 0,
+        "ignored": 28,
+        "groups": 75
+      }
+    },
+    "workspace_clippy": {
+      "command": [
+        "cargo",
+        "+1.98.1",
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--locked",
+        "--offline",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exitCode": 0,
+      "sourceBefore": {
+        "head": "4fc02769b04a1475089cd5cfe41ca5ce859153c5",
+        "status": ""
+      },
+      "sourceAfter": {
+        "head": "4fc02769b04a1475089cd5cfe41ca5ce859153c5",
+        "status": ""
+      },
+      "elapsedSeconds": 89.816,
+      "logSha256": "ea374c705a2d3391fc4f64131358a57254ad1e974abb5c93df308de3846dfdea",
+      "testTotals": {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "groups": 0
+      }
+    },
+    "worker_matrix": {
+      "command": [
+        "bun",
+        "run",
+        "default-worker:check"
+      ],
+      "exitCode": 0,
+      "sourceBefore": {
+        "head": "4fc02769b04a1475089cd5cfe41ca5ce859153c5",
+        "status": ""
+      },
+      "sourceAfter": {
+        "head": "4fc02769b04a1475089cd5cfe41ca5ce859153c5",
+        "status": ""
+      },
+      "elapsedSeconds": 1257.743,
+      "logSha256": "aab7dbb65b5b7a0538fc808319cc5d61e2712b29e584c05a61708d5ce30ebc65",
+      "testTotals": {
+        "passed": 2121,
+        "failed": 0,
+        "ignored": 319,
+        "groups": 62
+      }
+    },
+    "confined_hudi": {
+      "command": [
+        "cargo",
+        "+1.98.1",
+        "test",
+        "-p",
+        "prisena-default-worker",
+        "--locked",
+        "--offline",
+        "--no-default-features",
+        "--features",
+        "plugin-hudi,plugin-parquet,query,generate,query-test-controls",
+        "--lib",
+        "hudi_spawned_worker",
+        "--",
+        "--ignored",
+        "--nocapture"
+      ],
+      "exitCode": 0,
+      "sourceBefore": {
+        "head": "4fc02769b04a1475089cd5cfe41ca5ce859153c5",
+        "status": ""
+      },
+      "sourceAfter": {
+        "head": "4fc02769b04a1475089cd5cfe41ca5ce859153c5",
+        "status": ""
+      },
+      "elapsedSeconds": 203.685,
+      "logSha256": "98fc83bca364c30fb3074c72a05bb473b6aab2b0e67100191e81b4f86322a22f",
+      "testTotals": {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "groups": 1
+      }
+    }
+  },
+  "workerSelections": {
+    "test": 34,
+    "clippy": 34
+  },
+  "artifactOrigins": {
+    "actualLocalDepfiles": 855,
+    "compilerLocalArtifactEvents": 1169,
+    "originRecordSha256": "34ef944c70564030e5684ab2baaf959f662b734da48f104c817e6a4d79cf0c55",
+    "recordedLocalInputPaths": 583,
+    "normalizedLocalInputFiles": 581,
+    "pathCountingNote": "Original sealed RESULTS distinctLocalInputs counts distinct captured path spellings; two ../ aliases normalize to already-listed files."
+  },
+  "confined": {
+    "pid": 26635,
+    "passed": 1,
+    "failed": 0,
+    "filtered": 127,
+    "testSeconds": 2.97,
+    "observation": "Actual post-Seatbelt v6/v8/v9, zero/8193-byte windows, original properties and nine active refusals, same-process recovery, source-FD retirement and reaping"
+  },
+  "native": {
+    "hostPid": 25850,
+    "hudiPid": 32021,
+    "parquetPid": 50622,
+    "pickerCancellationPublishesNoSession": true,
+    "v6": {
+      "propertiesBytes": 2722,
+      "occurrences": 14,
+      "layout": 1,
+      "derivedPaddedPayloadBytes": 8193,
+      "finalWindowOffset": 8192,
+      "finalByteHex": "20",
+      "oldRevision": "hudi-metadata-sha256:0e7d6404ab1294d27da4cafc5a2befdc638745c46860961506d2d45732ebc252",
+      "recoveredRevision": "hudi-metadata-sha256:053472bcd56582c3ba8d1471a9e4b0a96149c61410d79e16227a7cea636dc9ff"
+    },
+    "v8": {
+      "propertiesBytes": 2988,
+      "occurrences": 20,
+      "layout": 2,
+      "namespaceEntries": 7,
+      "canonicalPayloads": 6,
+      "emptyRequestedRendered": true,
+      "completedRawMagic": "4f626a01",
+      "revision": "hudi-metadata-sha256:7a48f9577f9b92d65195cba89d0dcce175538738c5e689ba5ea2b37dfef9d4ea"
+    },
+    "v9": {
+      "propertiesBytes": 1918,
+      "occurrences": 19,
+      "layout": 2,
+      "namespaceEntries": 34,
+      "canonicalPayloads": 33,
+      "catalogWindowsObserved": [
+        [
+          0,
+          16
+        ],
+        [
+          16,
+          32
+        ],
+        [
+          32,
+          34
+        ]
+      ],
+      "lastRawPayloadBytes": 4822,
+      "revision": "hudi-metadata-sha256:3ec3568af8d95aa680658b3190ff1c0cc0bfa9b95e2b806f69120ae97b52a3ae",
+      "unchangedReopenRevisionStable": true
+    },
+    "minimumWindow": {
+      "logical": [
+        400,
+        270
+      ],
+      "capturedPixels": [
+        800,
+        540
+      ],
+      "appearances": [
+        "System",
+        "Light",
+        "Dark"
+      ],
+      "restoredLogical": [
+        1440,
+        920
+      ],
+      "restoredAppearance": "System",
+      "appleScriptAuthorization": "Human explicitly allowed only window sizing/readback for this isolated task App; other UI uses CUA",
+      "combinedAxScreenshotCaveat": "Combined call expanded window; separate AX and screenshot preserve measured minimum"
+    },
+    "sourceChange": {
+      "retainedRawUnchanged": true,
+      "oversizeRefusal": "hudiTimelineCaptureRefused",
+      "missingPropertiesRefusal": "sourceTreeNotFound",
+      "sameHudiWorkerRecovered": true,
+      "exactDisposableSourceRestored": true
+    },
+    "parquetRegression": {
+      "preview": [
+        0,
+        49,
+        6000
+      ],
+      "count": 6000,
+      "planPhases": 4,
+      "metricObservations": 255,
+      "executedOperators": 6,
+      "writeSql": "DELETE FROM data",
+      "writeSqlRefused": "queryPlanningFailed (sql)",
+      "heldMetricsOffCanceled": true,
+      "postCancelCount": 6000,
+      "generatedNationCount": 25,
+      "generatedNationKeySum": 300,
+      "generatedNationMetricObservations": 256,
+      "retainedRunAfterFileClose": true
+    },
+    "sameLiveProcessesZeroSourceREG": true,
+    "normalQuitAndReap": {
+      "action": "CUA Command-Q; no force termination",
+      "pids": [
+        25850,
+        32021,
+        50622
+      ],
+      "psExit": 1,
+      "psStdout": "",
+      "allOriginalPidsAbsent": true,
+      "scratchPaths": [
+        "/private/var/folders/m1/3pjmjzbx1dx3dlfk83fn2qyc0000gn/T/prisena-worker-1dadf5ec4f0a3d7aaabfd5cfa96a5301",
+        "/private/var/folders/m1/3pjmjzbx1dx3dlfk83fn2qyc0000gn/T/prisena-worker-764230de675844af87269b9ea686606d"
+      ],
+      "allOriginalScratchAbsent": true,
+      "utc": "2026-10-26T16:32:42.278437+00:00"
+    }
+  },
+  "independentReview": {
+    "remainingStandards": 0,
+    "remainingSpec": 0,
+    "scope": "Native production static delta/whole current Document review; author-owned Host tests explicitly excluded; no independent GUI or broad execution claim",
+    "nativeGuideCorrectionVerified": true
+  },
+  "evidenceReferences": {
+    "RESULTS.json": {
+      "path": "/private/tmp/prisena-hudi-4fc02769-validation/RESULTS.json",
+      "bytes": 21095,
+      "sha256": "a1acd93b35c2c50285c739a4d901d961079531ea7446de17753679bcd1716a75"
+    },
+    "artifact-origins.json": {
+      "path": "/private/tmp/prisena-hudi-4fc02769-validation/artifact-origins.json",
+      "bytes": 2038208,
+      "sha256": "34ef944c70564030e5684ab2baaf959f662b734da48f104c817e6a4d79cf0c55"
+    },
+    "complete-preserved-bundle-proof.json": {
+      "path": "/private/tmp/prisena-hudi-4fc02769-native/complete-preserved-bundle-proof.json",
+      "bytes": 1231,
+      "sha256": "b629ee8b26a40786a833ef9dfaa1eecb6ecbdbd4b2e89b7b051b1b6daadf2c8f"
+    },
+    "fixture-binding.json": {
+      "path": "/private/tmp/prisena-hudi-4fc02769-native/fixture-binding.json",
+      "bytes": 19580,
+      "sha256": "a6df81c20a6f0158bde73e6e2f1d5dbbd394d12dc2850f18d47efd89c74a9f34"
+    },
+    "minimum-window-readback.json": {
+      "path": "/private/tmp/prisena-hudi-4fc02769-native/minimum-window-readback.json",
+      "bytes": 673,
+      "sha256": "03bc65ae39571732173021d0b02805b9e53ada8753e2e463d0f597c706829e95"
+    },
+    "restored-window-readback.json": {
+      "path": "/private/tmp/prisena-hudi-4fc02769-native/restored-window-readback.json",
+      "bytes": 405,
+      "sha256": "3a25c3839f72e6142ebb387508e450b1943e5a8c365afdfa5d2eefcc83257c85"
+    },
+    "mutation.json": {
+      "path": "/private/tmp/prisena-hudi-4fc02769-native/source-controls/mutation.json",
+      "bytes": 1392,
+      "sha256": "31af8e1279f8d73c76fb0a329c145bf82633ef1122422d1544c4c55a6cc35cd7"
+    },
+    "properties-removed.json": {
+      "path": "/private/tmp/prisena-hudi-4fc02769-native/source-controls/properties-removed.json",
+      "bytes": 473,
+      "sha256": "f551b201f7891728a02d1333cc49518b0bf7b171be206b720a893818c5ba936a"
+    },
+    "restored-source.json": {
+      "path": "/private/tmp/prisena-hudi-4fc02769-native/source-controls/restored-source.json",
+      "bytes": 519,
+      "sha256": "03135d53011d6e431c522cf5972aacd79bff15ffd3d92272dc67785971938809"
+    },
+    "fd-release.json": {
+      "path": "/private/tmp/prisena-hudi-4fc02769-native/source-controls/fd-release.json",
+      "bytes": 547,
+      "sha256": "783cdd81af4d78c6924d359e51811f7d087b747fa50fcdccac3e3617bb8d3e40"
+    },
+    "all-tabs-closed-fd-release.json": {
+      "path": "/private/tmp/prisena-hudi-4fc02769-native/all-tabs-closed-fd-release.json",
+      "bytes": 702,
+      "sha256": "dc7d43be7f337f835a15f8ac2a7f4a8963f24162ebdd06a61489511a05a21def"
+    },
+    "final-before-quit.json": {
+      "path": "/private/tmp/prisena-hudi-4fc02769-native/final-before-quit.json",
+      "bytes": 1944,
+      "sha256": "777867abab002cdff75a7316239ec2b322aabfb622ca068f54797b7706b9ca7d"
+    },
+    "normal-quit-reap.json": {
+      "path": "/private/tmp/prisena-hudi-4fc02769-native/normal-quit-reap.json",
+      "bytes": 498,
+      "sha256": "6598569498c50e1214c4ef78a9b5ad22c0bb9100d571aefe21ede5b538ab9d66"
+    },
+    "documentation-forward-merge.json": {
+      "path": "/private/tmp/prisena-hudi-4fc02769-native/documentation-forward-merge.json",
+      "bytes": 4122,
+      "sha256": "b976d4df51a972c7230d8ab896687ebd093aeb314fbbcba9b69039370754f1b9"
+    },
+    "REVIEW.json": {
+      "path": "/private/tmp/prisena-hudi-metadata-final-delta-review/REVIEW.json",
+      "bytes": 8109,
+      "sha256": "23493522d66547deee9dabe879a91aded8fdef7118e14713542d4d513b570456"
+    },
+    "final-fixture-integrity.json": {
+      "path": "/private/tmp/prisena-hudi-4fc02769-native/final-fixture-integrity.json",
+      "bytes": 159,
+      "sha256": "c61bc3846a6d737e113102885cae4e751830fd328fe2012e8675f2cefb82ba69"
+    }
+  },
+  "uiEvidence": [
+    {
+      "file": "all-native-tabs-closed.jpg",
+      "bytes": 271350,
+      "sha256": "f45100c9aa37db5507fd8a28dadaa6ebe4aabbb492fedb171eb26ffd11ad09c8"
+    },
+    {
+      "file": "before-normal-quit.jpg",
+      "bytes": 257172,
+      "sha256": "1ed48cdc12b8af026a6a64610c338ed3f61cfeb4c83b0857ae6a74655c7f1298"
+    },
+    {
+      "file": "hudi-picker-cancel-start.jpg",
+      "bytes": 257279,
+      "sha256": "6b4f5538ea2dd0bc0756b8582fd01c6140bb01f32e9b88fff10543e168461d38"
+    },
+    {
+      "file": "minimum-bytes-dark.jpg",
+      "bytes": 59595,
+      "sha256": "cdbdf31c560cd6559c4368f3763d7df3986afd24ccaada8e1415905b7a965887"
+    },
+    {
+      "file": "minimum-bytes-light.jpg",
+      "bytes": 61437,
+      "sha256": "6835ae4c4bf2428efece3720075704e7c7eb6c3c65d06661a60ca820aa3cd745"
+    },
+    {
+      "file": "minimum-catalog-system.jpg",
+      "bytes": 76664,
+      "sha256": "1e706f20138d26769a3be53e4e5f09d9d88103f39ff4e831a7aa628f8b25079b"
+    },
+    {
+      "file": "minimum-final-byte-bytes-end-system.jpg",
+      "bytes": 60471,
+      "sha256": "20987a72077e86bf413c6d5d737a4848fe997657852b205a34746ff251de0768"
+    },
+    {
+      "file": "minimum-final-byte-bytes-system.jpg",
+      "bytes": 72322,
+      "sha256": "fe51d9442567104935258d9e7d12183ba87c6b87bc8cb5fdac1ef8f938c4bd77"
+    },
+    {
+      "file": "minimum-final-byte-raw-system.jpg",
+      "bytes": 82110,
+      "sha256": "6535da232b975a35ffcafc159cfc2c5d7a877558b16fe2660d71d82216da391f"
+    },
+    {
+      "file": "minimum-overview-end-system.jpg",
+      "bytes": 76317,
+      "sha256": "6188aaa9cdc151585332311b6b3f268336d41f29efc5ce033c92f348991b0e87"
+    },
+    {
+      "file": "minimum-overview-system.jpg",
+      "bytes": 73198,
+      "sha256": "7bcc8786150a12d9200eb6d17b7c64747189015417c8dcfe3677fa3b6fd1949c"
+    },
+    {
+      "file": "minimum-panel-shown-system.jpg",
+      "bytes": 45788,
+      "sha256": "0887660df3359efee01aa2ce369ebc9a730e4399e4175002b4e0211e34284064"
+    },
+    {
+      "file": "oversize-payload-refused.jpg",
+      "bytes": 274115,
+      "sha256": "1ed301e36e7931e1ecacca8faf1939d22226de7d9eb2c92f02cff37c89191474"
+    },
+    {
+      "file": "overview-system-max-after-ax.jpg",
+      "bytes": 708391,
+      "sha256": "528ba96774597f9863e7a4cfb66c3b7b33eef5187d95bcd326a9c2c042e1740a"
+    },
+    {
+      "file": "parquet-cancel-recovery.jpg",
+      "bytes": 429491,
+      "sha256": "05e201ba3651dd2986737e41e41f170b1cc08925d18cb22733c4c121da5258e5"
+    },
+    {
+      "file": "parquet-count-plan.jpg",
+      "bytes": 620020,
+      "sha256": "96e56fa62fa218017087831a574691e4789ff25e2e449daa7452b694962f09cb"
+    },
+    {
+      "file": "parquet-generated-nation-query.jpg",
+      "bytes": 566607,
+      "sha256": "f4f86ce6c4ccf2240c1407c853e7d6302b1ab57e010b74781b5655fea1717182"
+    },
+    {
+      "file": "parquet-generated-nation.jpg",
+      "bytes": 443135,
+      "sha256": "a84c7ff1bfa0171285f1ce237280c86a0c40d502f5c418dbfed5dc1becc856e4"
+    },
+    {
+      "file": "parquet-held-query-canceled.jpg",
+      "bytes": 298213,
+      "sha256": "68a4ba385bb5bba483e7fd90ac167cdfc319015e4a6a34162f56f6f6669af5fa"
+    },
+    {
+      "file": "parquet-held-query-running.jpg",
+      "bytes": 317020,
+      "sha256": "1a01f0b94230dbdbd89e6764b86ecdec775b8cda4153b070a83f6beae6b34771"
+    },
+    {
+      "file": "parquet-preview.jpg",
+      "bytes": 626736,
+      "sha256": "eb568e6c475d19a81abb07b5ddc540b5dbd98ad6a2b2a40f5bcfe79237aece87"
+    },
+    {
+      "file": "parquet-profile.jpg",
+      "bytes": 550294,
+      "sha256": "4f12c8dd4cbb7c1ec1f33ce85819d80d2ebf88fe020562ef685f7502d501ca91"
+    },
+    {
+      "file": "parquet-readonly-refusal.jpg",
+      "bytes": 311500,
+      "sha256": "494dd71093ebc972a888d11ce3b82c0e4108c6be49008f6956ef828b7ecd8432"
+    },
+    {
+      "file": "parquet-retained-run-after-file-close.jpg",
+      "bytes": 537275,
+      "sha256": "7b206bd9cc861dcc27584b351c505553f66338f677717427fec73af8ed030fe4"
+    },
+    {
+      "file": "required-properties-missing-refused.jpg",
+      "bytes": 257556,
+      "sha256": "5b69a887fc39a0ec38d8518f680d62ed9c7723096980077c8b3d2ed3870e8af3"
+    },
+    {
+      "file": "retained-raw-after-mutation.jpg",
+      "bytes": 392841,
+      "sha256": "3ced2373e260f193e74fd6241af2ce58d3ebeeda5ca9c10cbc659a023331c21a"
+    },
+    {
+      "file": "same-worker-recovered-new-revision.jpg",
+      "bytes": 396992,
+      "sha256": "f490f8fdae85eaa6e5d9394e89bd318afcbcd2bdecbbb7d2a483e645cd121340"
+    },
+    {
+      "file": "v8-active-namespace.jpg",
+      "bytes": 591874,
+      "sha256": "93070cec958fc94c47459c8bc568b762548697221cb8511d53460906f7c17b7e"
+    },
+    {
+      "file": "v8-empty-requested-raw.jpg",
+      "bytes": 370792,
+      "sha256": "1b86c010ce34b81b92e0ddef8b99c55a174dd54add2c0828924ce2799330817a"
+    },
+    {
+      "file": "v8-ocf-raw.jpg",
+      "bytes": 450161,
+      "sha256": "02f7fd83a3a25f69c1794c5455bb7407b044d48b2a2a92e5964f5d2a9b6ed47b"
+    },
+    {
+      "file": "v8-overview.jpg",
+      "bytes": 504972,
+      "sha256": "f3ecd8d4f8731a60ca65a64ba47e506a9993592874ed218699fdcf4f0dfaf025"
+    },
+    {
+      "file": "v9-last-commit-raw.jpg",
+      "bytes": 488048,
+      "sha256": "b7f415514fa27e04b6956edfee5aaab88937e6740677a1dd8e93e1e3a993dc27"
+    },
+    {
+      "file": "v9-namespace-first-window.jpg",
+      "bytes": 638538,
+      "sha256": "474902a71e24e2de09edcbcadfd790b301a372c38e67ff187a13268f4a60dfe7"
+    },
+    {
+      "file": "v9-namespace-last-window.jpg",
+      "bytes": 493663,
+      "sha256": "9abc96cddf8b3a10ddcec3f86862914a1d0e05ac62b87d030c9c02165fa67790"
+    },
+    {
+      "file": "v9-namespace-middle-window.jpg",
+      "bytes": 643994,
+      "sha256": "4216c391b69f4bad53ddddc6448a603f70905de8d8c3fa7cbf36e1af3e2e32fb"
+    },
+    {
+      "file": "v9-overview.jpg",
+      "bytes": 544852,
+      "sha256": "1206c6685e6db642488511e8e433ff770cbb3940822d4fb6106f8edd21e509ae"
+    }
+  ],
+  "unqualifiedHistory": [
+    "Earlier cross-worktree shared-target attempt selected stale local path packages; those runs and paired artifacts remain unqualified",
+    "Historical c64fb874 properties-only acceptance is separate"
+  ],
+  "remaining": [
+    "Native frozen COW recipe qualification",
+    "Checked Parquet/schema admission and actual original P/W",
+    "Hudi COW Preview/SQL",
+    "Correct MOR snapshot merge",
+    "Full H0-H6 acceptance"
+  ],
+  "sealedUtc": "2026-10-26T16:35:15.727163+00:00"
+}

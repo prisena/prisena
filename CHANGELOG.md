@@ -22,6 +22,17 @@ interfaces are still experimental.
   Worker scratch cleanup through actual process reap, including native Quit.
   Rejected rights and retired source grants release their owners explicitly.
 
+- Extend the local Hudi development Open source with bounded fixed active
+  namespace capture, original filename declarations and inline raw instant
+  payload windows. This source has no state reduction, archived history,
+  payload/schema interpretation, snapshot or row authority. Exact-source confined
+  and paired local native qualification passes at `4fc02769`, including themes/
+  minimum window, source changes/recovery, Parquet regression and normal
+  retirement. Properties-only acceptance stays bound to its earlier source.
+- Add source-neutral bounded Hudi v6 commit/replacecommit declarations over the
+  shared JSON grammar, preserving original ranges and unknown nodes without a
+  DOM or heap strings. It enables no application snapshot, Preview or Query.
+
 - Add a generic local Hudi properties-only Open plugin with inline decoded
   occurrences and original hex/Bytes pages, a development selection and bounded
   descriptor-backed capture. Scoped properties-only native qualification is

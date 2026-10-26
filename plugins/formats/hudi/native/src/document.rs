@@ -425,3 +425,7 @@ pub(super) fn open(
         .collect();
     InspectionDocumentV1::new("Hudi properties", outline, pages)
 }
+
+#[path = "document_timeline.rs"]
+mod timeline;
+pub(super) use timeline::{append as append_timeline, working_quote as timeline_working_quote};
