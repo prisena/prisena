@@ -296,6 +296,7 @@ fn lifecycle_query_implementation_v1() -> QueryImplementationDeclarationV1 {
         sha256: digest_bytes(format!("prisena-lifecycle:{profile_id}").as_bytes()),
     };
     QueryImplementationDeclarationV1 {
+        table_layout: Default::default(),
         accepted_target_kinds: vec![LIFECYCLE_TARGET],
         engine_id: "datafusion".into(),
         engine_display_name: "DataFusion".into(),

@@ -495,6 +495,7 @@ nothing else but its native crate, `native/`, its optional wire crate,
 | `generator` | `{entry, moduleExport}`: a `.ts` file under the plugin's `generator/` (`generator/parquet.ts`), present exactly when `generate` is declared; one Generator per format |
 | `messages` | Optional `{entry, moduleExport}`: a `.ts` file under the plugin's `i18n/` (`i18n/en.ts`) exporting the plugin's own message catalog, merged into the application's when the plugin is selected; the declaration's own keys (`open.label` and the rest) may be in it |
 | `querySettings` | Optional, requires `query`: 1–16 switches the plugin adds to the Query Engine domain, each `{key, kind: "boolean", displayName, default, label, description, note?, engineKeys}`. `key` is a lower-camel identifier the engine does not own (`memoryLimitMib`, `diskSpill`, `executorThreads`, `targetPartitions`, `batchSize`), stored as `queryEngine.<key>`; `displayName` is the English name its Query declaration states; the message keys are the application's or the plugin's own; `engineKeys` are 1–8 DataFusion configuration keys (`datafusion.execution.parquet.pushdown_filters`) the shared executor assigns the value. Plugins that declare one key declare it identically |
+| `queryTableLayout` | Optional closed native layout: `dataWithMetadata` (default) or `schemaQualified` (requires `query`). The latter generates a `QueryBinding` callback and disables the engine's virtual `information_schema` before constructing the actual Query context |
 | `levels` | Optional, 1–4 structural levels of the plugin's documents in palette-slot order, each `{id, icons}`: a lower-camel `id` a table column's `level` names, and 1–32 bound Workbench icons the level's pages, cards, crumbs and Outline rows name. The first level is drawn in the slot `level-1` (`--level-1`), and so on; the target's `open.icon` is the file and no level's. Across plugins an id or an icon takes one slot. Parquet declares `rowGroup`, `columnChunk` and `page` |
 | `native.adapter` | The adapter struct at the root of the native crate `native/` (package `prisena-plugin-<id>`), whose `src/lib.rs` defines it and includes the generated `declaration.generated.rs` |
 
@@ -611,7 +612,7 @@ it (`page-introspect` is `page_introspect`), whose signature its class decides:
 | --- | --- | --- |
 | `open`, `liveRead`, `generation` | `fn <name>(&self, job: AdapterJob, context: JobExecutionContext) -> Result<AdapterResult, AdapterFailure>` | Decode the private request and serve the Job; return an `AdapterResult` (private bytes, an optional published Session, an optional generation envelope) or an `AdapterFailure` code and subject. A generation method exists only with the `generate` feature |
 | `retainedProjection` | `fn <name>(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>` | Answer one zero-source-I/O projection of a retained Session |
-| `engineExecution` | `fn <name>(&self, session_id: &str, request: QueryTableRequest<'_>) -> Result<QueryTable, AdapterFailure>` | Bind one retained Session as a DataFusion table for one Query Job (below) |
+| `engineExecution` | `fn <name>(&self, session_id: &str, request: QueryTableRequest<'_>) -> Result<QueryTable, AdapterFailure>`; `Result<QueryBinding, AdapterFailure>` for `schemaQualified` | Bind one retained Session in its declared Query layout for one Query Job (below) |
 | `control` | none | `recognize` is the Host's |
 
 `PluginSessions` adds the methods every plugin implements beside its Functions:
@@ -848,7 +849,7 @@ Covered publication supplies the original retention mechanism; actual table
 provider tasks must hold it through cleanup. A table Preview resource policy
 and provider adoption remain separate required integration work.
 
-A plugin that declares Query writes no Query handler. Its `query` method
+A plugin that declares Query writes no Query handler. Its legacy `query` method
 (behind the runtime's `table_provider`) returns a `QueryTable`: the DataFusion provider, the
 Session's source Revision (restated by the Run), the bound table profile and a
 `QueryTableGuard` that validates the Revision after execution and explains an
@@ -1139,6 +1140,57 @@ engine failures `queryExecutionFailed` or the recorded source failure. Typed
 SQL-parser and schema planning errors may include the bounded public detail
 described below; other engine failures retain their fixed code. Plugins never
 see SQL and define no Run type.
+
+Database producers opt into `queryTableLayout: "schemaQualified"`. The generated
+Query callback then returns `QueryBinding::Schemas(QueryCatalog)` through
+`DefaultFormatAdapter::query_binding`; the default hook wraps existing
+`table_provider` results as `QueryBinding::Data`. The declaration's closed
+`QueryTableLayoutV1` is frozen before the actual SessionContext/TaskContext is
+created and must match the returned binding. A schema-qualified Query has no
+injected `data` table or engine `information_schema`: source schemas named
+`public`, `datafusion`, `system` or `information_schema`, and a source table
+named `data`, retain their ordinary source identities.
+The layout-owned `datafusion.catalog.information_schema` option cannot be a
+plugin switch: the generator, native catalog admission and settings decoder
+refuse it. The context constructor reapplies the layout policy after all
+declared engine assignments, before the actual TaskContext is created.
+
+`QueryCatalog` carries at most 256 `SchemaQueryTable` providers, the common
+Revision/profile facts and one aggregate `QueryTableGuard`. Each raw schema
+and table component is 1–1,024 UTF-8 bytes without control characters. Exact
+duplicate pairs, oversized names/counts and layout mismatches refuse the whole
+binding; an empty set is valid. `query_registration.rs` admits one common
+facts/guard owner and registers components programmatically, without parsing,
+splitting or normalizing SQL strings. Only the fresh context's known-empty
+default schema may be merged; an existing provider is never accepted as a
+replacement. All providers keep the same actual Query resources and existing
+stop, drain, final-source and account-zero duties. Registration itself does
+not authorize source reads, qualify a native reader or create P/W credit.
+SQL identifiers follow DataFusion semantics; quoting preserves source spelling.
+This layout does not promise another database engine's case-folding dialect.
+
+Run `tables` remains a bounded list of opaque evidence labels: legacy names
+remain unchanged; catalog labels quote and escape each component separately
+as `"schema"."table"` (at most 4,101 UTF-8 bytes, at most 256 labels). The
+actual logical plan, including subqueries, is intersected with full resolved
+catalog/schema/table registration keys. Aliases and self-joins are deduplicated
+in registration order; `SELECT 1` reports no source relation. Reading a real
+source `information_schema.tables` reports that source relation.
+
+The Open overview's optional Rust-owned `queryCatalog` states the same callable
+relations, raw column-path components and an optional explicit default relation.
+It is mutually exclusive with legacy `queryColumns`/`queryTables`; a present
+empty catalog means zero tables. Unknown defaults, duplicate relations/paths,
+more than 4,096 column paths in total or paths deeper than 16 components refuse
+the Document. Raw hint text and canonical encoded catalog JSON each have a
+1 MiB ceiling, independent of the Open result's existing transport bound.
+`document_support::query_catalog` derives hints from provider schemas and fails
+rather than truncating a callable catalog. Lists/maps create no invented member
+path. Catalog completion quotes components without guessing a default table
+from SQL text or merging unrelated page/window hints. An explicit default
+starts `SELECT * FROM "schema"."table" LIMIT 100`; absent defaults, including
+empty catalogs, start `SELECT 1`. These neutral interfaces select no DuckDB
+dependency, provider or native row authority.
 
 To write such a table, keep each column's SQL name, Arrow type, nullability
 and the function that builds it from the retained rows in one list, and derive
@@ -2105,7 +2157,7 @@ Runs, Documents and Arrow tables, never a format's pages:
   pointed page, and the renderer lights its node for it, so the Quick Look
   (a Row Group's regions of the file's layout included) and the Outline
   light one page. Each surface clears only its own pointing.
-- Query needs nothing: the draft starts as `SELECT * FROM data LIMIT 100`
+- Legacy Query needs nothing: the draft starts as `SELECT * FROM data LIMIT 100`
   unless the frontend module writes its own, and completion offers the Open's
   `queryColumns`, the document's column hints and loaded windows' columns.
   The Open's `queryTables` are completed too, each table's columns after its
@@ -2113,6 +2165,9 @@ Runs, Documents and Arrow tables, never a format's pages:
   the draft reads after `FROM` or `JOIN` (`data` when it reads several or
   none). The Query editor lists them under the `data` binding, and a Run's
   Properties names the tables it read as its Table Bindings.
+  A schema-qualified overview instead supplies its bounded `queryCatalog`;
+  completion/help/defaults retain those exact identities and never fabricate a
+  `data` binding. An absent explicit catalog default starts `SELECT 1`.
   Every Run is one shared
   `QueryRun`, admitted only for the Session's frozen producer when it declares
   Query, and presented by the shared Run page and its Tools: Results (Rows

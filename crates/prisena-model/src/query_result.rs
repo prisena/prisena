@@ -18,8 +18,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::DataTypeFamily;
-use crate::document::{MAX_QUERY_TABLES, QUERY_TABLE_NAME_PATTERN};
-use crate::wire::NON_EMPTY_PATTERN;
+use crate::document::MAX_QUERY_CATALOG_TABLES;
+use crate::wire::{LABEL_PATTERN, NON_EMPTY_PATTERN};
 
 /// `schemaVersion` of a Query Run frame header.
 pub const QUERY_RUN_RESULT_SCHEMA_V3: &str = "prisena-query-run-result-v3";
@@ -34,8 +34,10 @@ pub const MAX_RESULT_COLUMNS: usize = 4_096;
 pub const MAX_BATCH_SUMMARIES: usize = 4_096;
 /// Observed engine options one Query frame may carry.
 pub const MAX_OBSERVED_OPTIONS: usize = 1_024;
-/// Session tables one Query frame may name: `data` and the tables beside it.
-pub const MAX_RUN_TABLES: usize = 1 + MAX_QUERY_TABLES;
+/// Actual source relations read by a Query, in registered order.
+pub const MAX_RUN_TABLES: usize = MAX_QUERY_CATALOG_TABLES;
+/// Two fully escaped 1,024-byte identifier components plus quotes and dot.
+pub const MAX_RUN_TABLE_LABEL_BYTES: usize = 4_101;
 /// Characters of a run, revision, batch or option identity.
 pub const MAX_IDENTITY_CHARS: usize = 256;
 /// Characters of a Query's SQL.
@@ -217,13 +219,12 @@ pub struct QueryRunResultHeaderV3<'a> {
     /// The Session's source Revision, restated.
     #[schemars(regex = "NON_EMPTY_PATTERN", length(max = "MAX_IDENTITY_CHARS"))]
     pub target_revision: &'a str,
-    /// The Session tables the statement's plan reads, subqueries included:
-    /// `data` first when it reads it, then the tables beside it in the order
-    /// the plugin registers them. Empty when it reads none, such as
-    /// `SELECT 1` or a read of `information_schema` alone.
+    /// Opaque labels for the registered source relations the actual plan reads,
+    /// subqueries included. Legacy names remain bare; database labels quote
+    /// each schema/table component. Empty when no registered source is read.
     #[schemars(
         length(max = "MAX_RUN_TABLES"),
-        inner(regex = "QUERY_TABLE_NAME_PATTERN")
+        inner(regex = "LABEL_PATTERN", length(max = "MAX_RUN_TABLE_LABEL_BYTES"))
     )]
     pub tables: &'a [String],
     #[schemars(regex = "NON_EMPTY_PATTERN", length(max = "MAX_ENGINE_VERSION_CHARS"))]

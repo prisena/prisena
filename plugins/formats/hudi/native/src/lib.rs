@@ -353,6 +353,7 @@ impl HudiFunctions for HudiAdapter {
             warnings: vec![WARNING.into()],
             query_columns: Vec::new(),
             query_tables: Vec::new(),
+            query_catalog: None,
         };
         let document = document::open(&inspection, bytes, &overview);
         let private_result = result_payload(

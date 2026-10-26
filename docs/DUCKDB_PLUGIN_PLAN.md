@@ -147,9 +147,9 @@ qualify an application feature or a native path.
 | P1 | Excluded exact-version source/locking/reader probe | Locked tests and warnings-denied Clippy; real clean/WAL/locked/corrupt fixtures; exact Arrow handoff, cancellation/drain and cleanup; no app dependency | Merged [#745](https://github.com/prisena/prisena/pull/745); `a74f2a7e`; excluded tests and strict Clippy pass |
 | P2 | Proven local descriptor acquisition and dependency adoption | Source/authority and pin decisions; no-follow/lock/race/limit/error/cleanup tests; generated contracts and affected native regression | P2a lifecycle complete and P2b generic lease verified; native reader/dependency adoption remains later |
 | P2a | Connection-bound Submit-owned descriptors, early refusal guards and Host-owned Worker scratch | Ownership/error/channel/drop/poison/reap tests, strict checks and paired native regression | Complete; integrated 30-selection matrix and scoped native Query/Quit pass; [#748](https://github.com/prisena/prisena/pull/748) merged as `384515e6` |
-| P2b | Declarative standalone OFD lease/negative-sibling admission | Exact source-policy decision; no-follow, lock, identity, bounded prepared ownership, refusal and cleanup tests; generated declaration contracts and native regression | Complete generic mechanism; current workspace/strict, 30 selections and scoped native/spawned gates pass; all seven policies None; [#765](https://github.com/prisena/prisena/pull/765) ready to merge |
+| P2b | Declarative standalone OFD lease/negative-sibling admission | Exact source-policy decision; no-follow, lock, identity, bounded prepared ownership, refusal and cleanup tests; generated declaration contracts and native regression | Complete generic mechanism; current workspace/strict, 30 selections and scoped native/spawned gates pass; all seven policies None; [#765](https://github.com/prisena/prisena/pull/765) merged as `3b216dc4` |
 | P2c | Exact published native reader dependency and application selection | Dependency decision, unchanged engine cohort, locked application/feature/artifact and native compatibility gates | Planned; no application DuckDB dependency yet |
-| P3 | Neutral bounded database catalog Query bindings | Rust-owned wire/generated changes, actual registered-table evidence and frontend completion; schema/name/collision/empty-catalog tests; old plugin regression and native Query smoke | Planned, depends on P1; may proceed alongside P2 |
+| P3 | Neutral bounded database catalog Query bindings | Rust-owned wire/generated changes, actual registered-table evidence and frontend completion; schema/name/collision/empty-catalog tests; old plugin regression and native Query smoke | Implemented candidate under Proposed ADR-0219; rebase contract/generated/typecheck gates pass; original component results remain historical; integrated broad/presentation/native gates pending |
 | P4 | DuckDB leaf and metadata-only generic plugin | Declaration/registration/selection/conformance; bounded catalog/Document and malformed-file tests; native Open and table navigation | Planned, depends on P2 |
 | P5 | Selected-table Preview and guarded multi-table Query | Exact values/types, projection, JOIN, NULL/empty/zero-column, huge cell, LIMIT/early-drop, interrupt/drain/source-change tests; bounded frame and owner/account cleanup; native Preview/Query | Planned, depends on P3/P4 |
 | P6 | Complete development acceptance and reconciled docs | Full automated matrix, confined Worker and paired native workflows; three themes/minimum window; real Browser Mock recordings, Run retention and FD/scratch/normal-Quit cleanup | Planned, depends on P5 |
@@ -219,6 +219,77 @@ The excluded OS probe's real writer-conflict results remain separate from
 application source-policy adoption in P2b.
 
 ## Execution evidence
+
+### P3 neutral catalog component candidate, 2026-10-26
+
+The original `codex/duckdb-query-catalog` component candidate was committed as
+`3a2b6fe4` from `7c451f22`. The scoped results below describe that historical
+cohort, not qualification of the subsequently integrated source. Integration
+now uses main `3b216dc4`, including merged P2a [#748](https://github.com/prisena/prisena/pull/748),
+P2b [#765](https://github.com/prisena/prisena/pull/765) and the independent Hudi
+leaf-caller change [#770](https://github.com/prisena/prisena/pull/770).
+[Proposed ADR-0219](decisions/0219-bind-session-query-catalogs-with-qualified-relations.md)
+records the cross-cutting layout/wire decision. No application DuckDB reader,
+dependency, plugin selection or native row support is introduced here.
+
+The source implements the compatible `query_binding` hook, declaration-selected
+layouts before the actual TaskContext, full-key programmatic registration and
+bounded plan-derived labels. New synthetic retained-provider tests cover two
+schemas with equal bare names, exact JOIN values, CTE/scalar subqueries,
+self-join deduplication, quoted Unicode/dots/quotes, reserved-like schema names,
+empty catalogs, exact UTF-8/count limits, owning rejection/final failure and
+interrupted-drain provider/account cleanup. Test-only schema aliases over the
+existing Parquet reader additionally traverse the real Host/Worker Job channel:
+JOIN COUNT 6,000, exact TaskContext/pool/options, original preparation/source
+guard and account close, genuine running triple-sum cancellation and a
+subsequent COUNT 6,000. They are in-process component tests, not a native
+DuckDB artifact or reader-budget qualification.
+
+That cohort's locked/offline, jobs 1, Rust 1.98.1 checks passed: contract 49, model 67;
+SDK all-features 137; Query all-features 70 with 2 ignored; one selected
+Parquet/Query Worker cohort 107 with 16 ignored. The initial focused executor 22/1
+ignored and preparation 7 are subsets of that Worker result. SDK/Query and
+selected Worker all-targets Clippy with warnings denied pass. Existing
+inventoried Delta dependency warnings and the Apple linker unwind advisory
+remain recorded; no dependency patch or warning-suppression workaround was
+introduced. The initial default SDK build was deliberately interrupted before
+linking to choose the one all-features SDK cohort; it is no test result.
+
+The original generator suite passed 15 tests. Frontend typecheck, 117 focused tests
+(836 assertions), and the frontend-only bundle pass. Generated checks confirm
+98 Rust schemas, both TypeScript outputs and all 12 plugin generated outputs.
+Legacy Open JSON omits absent catalog hints; Browser Mock recordings were not
+edited or re-recorded. No engine cohort, Cargo lock or source/output authority changes.
+
+A disposable synthetic browser fixture passes 9 DOM/AX checks for a 65-table
+catalog in a 400×270 Query pane within a normal light Chrome viewport, including
+32/32/1 pages, quoting, focus and no horizontal overflow. Exact whole-viewport,
+dark/system and empty-catalog browser checks remain unqualified after browser
+control timeouts; the owned tab and Vite server were retired. Component tests
+cover empty/default behavior, but are not substitutes for those visual gates.
+An initial independent backend review reported no concrete findings. A later
+focused review found one P2 issue: declared engine options could override the
+layout's `information_schema` flag before TaskContext construction, with refusal
+only at registration. Actual TaskContext and native declaration counterexamples
+and the generator test failed before the fix. The layout is now reapplied after
+engine assignments, while generator/native/settings validation rejects this
+reserved option; no existing repository plugin assigns it. The selected public
+native-admission regression avoids the lifecycle-gated private helper (an initial
+filter there executed zero tests and was not counted as evidence). This late
+finding/fix does not turn the initial review into a claimed final zero-finding
+review. A separate independent review of the final policy delta reports no
+concrete remaining findings. Rebase integration retains both declared native
+lease and Query-layout policies, regenerates all seven native declarations and
+wire outputs, and adds Hudi's absent catalog compatibility fields. On the
+integrated candidate, locked/offline jobs-1 contract 50, model 67 and schema 6
+tests pass; generator 16 tests/298 assertions, typecheck, rustfmt, 98 schemas/two
+wire outputs, 13 plugin outputs and diff checks pass. An independent auto-merge
+audit found no source-policy/lifecycle regression; accepted ADR-0216/0217 bodies
+and the merged Host/source implementation are unchanged. These bounded rebase
+checks do not requalify the historical SDK/Query/Worker execution results.
+Full integrated workspace/selection checks, complete
+presentation smoke and scoped native regression remain separate gates before
+acceptance; ADR-0219 stays Proposed.
 
 - 2026-10-26: P0 starts from clean remote `main` at `21ed0d918a7777f78e4bc76eec1809847a4bef29`
   in the isolated `duckdb-readonly` managed worktree. GitHub API confirms that

@@ -363,8 +363,12 @@ An accepted-next query-analysis scope that would own a SQL draft, explicit Table
 _Avoid_: File query, global query, Execution Run
 
 **Table Binding**:
-The association in one Query Context from a SQL-visible relation name to one exact Inspection Target and Target Revision under the access context required to query it.
+The association in a Session's Query or a future Query Context from a SQL-visible relation identity to one exact Inspection Target and Target Revision under the access context required to query it. Several native schema/table relations may belong to the same Session and Target Revision.
 _Avoid_: Active file, selected tab, inferred catalog entry
+
+**Session Query Catalog**:
+The complete set of SQL-visible relations one Session can bind from its Target Revision, with column-path hints and an optional explicit default relation. It combines no Target Revisions and creates no Query Context.
+_Avoid_: Workspace catalog, discovered database list, Query Context
 
 **Inspection Target**:
 A typed, resolved subject of inspection, rooted at either one file or one table reference whose native authority resolves its state. An Inspection Session, rather than the Target itself, binds one observed Target Revision.

@@ -974,6 +974,7 @@ pub(crate) fn document_overview(
             .collect(),
         query_columns: query_columns(arrow_schema),
         query_tables: query_tables(metadata_tables),
+        query_catalog: None,
     }
 }
 

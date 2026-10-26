@@ -34,7 +34,8 @@ export function QueryFailureAlert({ failure, tables, refused = false, announce =
           <p>{t("query.failurePlanningGuidance")}</p>
           <p className="query-error__tables">
             <span>{t("query.failureTables")}</span>
-            {tables.map((name) => <code key={name}>{name}</code>)}
+            {tables.length === 0 ? <span>{t("query.catalogEmpty")}</span>
+              : tables.map((name) => <code key={name} title={name.length > 64 ? name : undefined}>{name}</code>)}
           </p>
         </>
       )}

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { pluginRenderPerformance } from "../../api/pluginRenderPerformance";
+import { documentQueryTableLabels } from "../../queryCatalog";
 import { useI18n } from "../../i18n";
 import type {
   InspectionRoute,
@@ -79,7 +80,7 @@ export function RunPage({ session, execution, route, onNavigate, onSelectView, o
     <div className="run-page__outcome">
       <QueryFailureAlert
         failure={execution.failure}
-        tables={["data", ...(session.document.overview.queryTables ?? []).map((table) => table.name)]}
+        tables={documentQueryTableLabels(session.document.overview)}
       />
     </div>
   ) : execution.state === "canceled" ? (

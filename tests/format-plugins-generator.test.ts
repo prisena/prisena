@@ -104,6 +104,49 @@ function fixture(manifests: readonly Record<string, unknown>[], features = ["plu
 }
 
 describe("format-plugin generator", () => {
+  test("the layout-owned information schema option is not a plugin switch", () => {
+    expect(rejection(manifest({
+      capabilities: ["open", "query"],
+      functions: {
+        "csvprobe.open": "open",
+        "csvprobe.query": "engineExecution",
+        "csvprobe.recognize": "control",
+      },
+      querySettings: [{
+        key: "exposeInformationSchema", kind: "boolean", displayName: "Override layout",
+        default: true, label: "workspace.openFile", description: "workspace.openFileHelp",
+        engineKeys: ["datafusion.catalog.information_schema"],
+      }],
+    }))).toContain("owned by the Query table layout");
+  });
+
+  test("schema-qualified Query layout is closed and changes only its binding seam", () => {
+    expect(parseManifest(manifest()).queryTableLayout).toBe("dataWithMetadata");
+    expect(rejection(manifest({ queryTableLayout: "schemaQualified" })))
+      .toContain("requires capability query");
+    expect(rejection(manifest({ queryTableLayout: "arbitrary" })))
+      .toContain("queryTableLayout");
+    const repository = fixture([manifest({
+      capabilities: ["open", "query"],
+      functions: {
+        "csvprobe.open": "open",
+        "csvprobe.query": "engineExecution",
+        "csvprobe.recognize": "control",
+      },
+      queryTableLayout: "schemaQualified",
+    })]);
+    try {
+      const declaration = renderOutputs(repository.root)
+        .find((file) => file.path === declarationOutput("csv-probe"))!.content;
+      expect(declaration).toContain("query_table_layout: QueryTableLayoutV1::SchemaQualified");
+      expect(declaration).toContain("fn query_binding(");
+      expect(declaration).toContain("Result<QueryBinding, AdapterFailure>");
+      expect(declaration).not.toContain("fn table_provider(");
+    } finally {
+      repository.close();
+    }
+  });
+
   test("the repository declarations validate and their outputs are current", () => {
     const manifests = loadManifests(repositoryRoot);
     expect(manifests.length).toBeGreaterThan(0);

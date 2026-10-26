@@ -166,6 +166,7 @@ fn open_mutant(bytes: Vec<u8>) -> Result<(), AdapterFailure> {
         warnings: warnings.clone(),
         query_columns: query_columns(&schema),
         query_tables: Vec::new(),
+        query_catalog: None,
     };
     // The document never reads the source; any open regular file serves.
     let manifest = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
