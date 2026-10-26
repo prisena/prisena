@@ -189,7 +189,9 @@ impl DeltaInspection {
             if let Some(stats) = &file.stats {
                 a.value(stats)?;
             }
-            a.string_map(&file.tags)?;
+            if let Some(tags) = &file.tags {
+                a.string_map(tags)?;
+            }
             a.optional(&file.clustering_provider)?;
         }
         a.vec(&self.tombstones)?;
@@ -216,6 +218,17 @@ impl DeltaInspection {
             a.string(&domain.configuration)?;
         }
         if let Some(base) = &self.recipe.base {
+            a.protocol(&base.state.protocol)?;
+            a.string(&base.state.metadata.id)?;
+            a.string(&base.state.metadata.schema_string)?;
+            a.strings(&base.state.metadata.partition_columns)?;
+            a.string(&base.state.format_provider)?;
+            a.map(&base.state.format_options)?;
+            for (key, value) in &base.state.format_options {
+                a.string(key)?;
+                a.value(value)?;
+            }
+            a.string_map(&base.state.configuration)?;
             if let DeltaCheckpointInstance::Uuid { filename } = &base.instance {
                 a.string(filename)?;
             }
@@ -490,4 +503,26 @@ pub(crate) mod allocation_tests {
         assert!(peak as u64 <= json_heap_allowance(&stats).unwrap());
         assert!(retained as u64 <= semantic);
     }
+}
+
+/// Original capture's copy invoice for the exact retained base metadata subset.
+/// Stack visitor only; no clone/collection/allocation precedes the reservation.
+#[cfg(any(feature = "checkpoints", test))]
+pub(crate) fn checkpoint_state_copy_allowance(
+    protocol: &DeltaProtocol,
+    metadata: &DeltaMetadata,
+) -> Result<u64, DeltaAllowanceOverflow> {
+    let mut a = Account::default();
+    a.protocol(protocol)?;
+    a.string(&metadata.id)?;
+    a.string(&metadata.schema.raw)?;
+    a.strings(&metadata.partition_columns)?;
+    a.string(&metadata.format_provider)?;
+    a.map(&metadata.format_options)?;
+    for (key, value) in &metadata.format_options {
+        a.string(key)?;
+        a.value(value)?;
+    }
+    a.string_map(&metadata.configuration)?;
+    Ok(a.0)
 }

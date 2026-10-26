@@ -321,6 +321,41 @@ impl Reducer {
         self.base_finished = true;
         Ok(())
     }
+    /// Preserve the actual completed base before tail actions can replace it.
+    /// The original meter prepays every clone String/Vec request first.
+    #[cfg(any(feature = "checkpoints", test))]
+    pub(crate) fn checkpoint_state<I: DeltaInput>(
+        &self,
+        input: &mut I,
+        meter: &mut Meter<'_>,
+    ) -> Result<DeltaCheckpointState, DeltaError<I::Error>> {
+        input.checkpoint().map_err(DeltaError::Input)?;
+        if self.failed || !self.base_finished {
+            return Err(invalid("checkpoint", "base state is not complete"));
+        }
+        let protocol = self
+            .protocol
+            .as_ref()
+            .ok_or_else(|| invalid("checkpoint", "base protocol missing"))?;
+        let metadata = self
+            .metadata
+            .as_ref()
+            .ok_or_else(|| invalid("checkpoint", "base metadata missing"))?;
+        let bytes = crate::allowance::checkpoint_state_copy_allowance(protocol, metadata)
+            .map_err(|_| DeltaError::Allocation)?;
+        meter.retain(bytes)?;
+        Ok(DeltaCheckpointState {
+            protocol: protocol.clone(),
+            metadata: DeltaMetadataChange {
+                id: metadata.id.clone(),
+                schema_string: metadata.schema.raw.clone(),
+                partition_columns: metadata.partition_columns.clone(),
+            },
+            format_provider: metadata.format_provider.clone(),
+            format_options: metadata.format_options.clone(),
+            configuration: metadata.configuration.clone(),
+        })
+    }
     pub(crate) fn finish_json_commit<I: DeltaInput>(
         &mut self,
         input: &mut I,

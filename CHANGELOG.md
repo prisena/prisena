@@ -5,6 +5,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Prepare original Delta checkpoint base+tail seeds for the held checked reader,
+  preserving Add tags absence/null/empty, actual pre-tail metadata inputs and
+  Required multipart/sidecar ownership. Add bounded recipe C/P and real Host
+  regression source; all new Rust is uncompiled/unrun and normal Rows stays off.
+
 - Prepare finite mixed Iceberg position/equality deletes through the same
   official Task-local parsers/filter pipeline and existing original payments.
   Add source-only bounds, both Task/manifest order checks and real Host

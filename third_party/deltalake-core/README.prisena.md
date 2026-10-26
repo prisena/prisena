@@ -524,3 +524,19 @@ remain exact. All9 new native/Host source tests are uncompiled/unrun. Full sourc
 cohort/locked harness/strict, actual C/P/W/error/alias/Worker and native acceptance
 remain required. This source slice does not accept checkpoint/DV/mapping/schema-
 evolution or complete production rows/read-only scope.
+
+
+## Source-only native checkpoint recipe counterpart
+
+The [held checkpoint source continuation](../../docs/research/delta-checkpoint-held-rows-source-20261026.md)
+adds pure `CheckpointRecipeLayout` counterparts to the existing direct C and
+native kernel/DF metadata getters. It prices actual classic/multipart/UUID root
+and JSON-tail URL/ParsedLogPath histories, borrowing sidecars solely as held
+Required evidence. The existing public seven components/global Scalar<=8
+predicate, legacy functions and JSON native1..64 domain remain unchanged.
+Actual kernel0.28.1 source derives each naming/clone/first-error branch; no
+checkpoint decoder, Snapshot shortcut or stock handler is added. Only three
+existing ADDED source files and their exact inventory/patch change.
+All new checkpoint source/tests remain UNCOMPILED/UNRUN. Original payment,
+source/member binding, cold/artifact/backend qualification and full P/W gates
+remain required; no provider/Rows/Some authority follows from pure reflection.

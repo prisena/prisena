@@ -970,14 +970,16 @@ impl Scope {
     fn prepay_metadata_scan(&self) -> Result<()> {
         self.checkpoint()?;
         let parts = self.input.layout;
-        let kernel = parts
-            .native_metadata_kernel_components()
+        let kernel = self
+            .input
+            .metadata_kernel_parts()
             .map_err(|cause| self.typed_error(cause))?;
         let arrow = parts
             .arrow_components()
             .map_err(|cause| self.typed_error(cause))?;
-        let df = parts
-            .native_metadata_datafusion_components()
+        let df = self
+            .input
+            .metadata_datafusion_parts()
             .map_err(|cause| self.typed_error(cause))?;
         let core = super::source_funding::metadata_core_parts()
             .map_err(|cause| self.typed_error(cause))?;
@@ -1227,8 +1229,7 @@ impl DeltaReadContext for Scope {
             .ok_or_else(|| self.error("original Delta scope has ended"))?;
         let metric_set = self
             .input
-            .layout
-            .native_metadata_datafusion_components()
+            .metadata_datafusion_parts()
             .map_err(|cause| self.typed_error(cause))?[4];
         let controls = native_layout::arc_bytes::<CheckedFileSource>()
             .and_then(|bytes| {

@@ -280,3 +280,22 @@ explicit test-support factory until actual row activation passes its gates.
 records those in-process source tests and the separate normal metadata binary's
 native regression, retained Runs, source-FD release and normal Quit. This grants
 no Delta Preview/SQL or actual strict confined/native row acceptance.
+
+
+## Original Add presence and pre-tail checkpoint subset
+
+The retained Add `tags` is now `Option<BTreeMap<String, Option<String>>>`:
+missing/null is `None`; an actual `{}` is `Some(empty)`. JSON and typed Parquet
+capture preserve this distinction before the existing reducer. Other tag maps
+keep their existing contracts. Consumers must count/iterate the actual inner
+map, not Option's0/1 shape. Documents label absence separately from count0.
+
+`DeltaCheckpointRecipe.state` retains the original pre-tail Protocol and
+id/schemaString/partition subset plus actual format provider/options and
+configuration. It is not complete base Metadata. The same original capture
+meter prepays the clone before the tail, and the semantic audit accounts for
+its actual owned values. Raw members and true action origins remain retained;
+this public evidence model alone grants no native source, seed or row authority.
+The source-only [checkpoint row continuation](../../docs/research/delta-checkpoint-held-rows-source-20261026.md)
+connects the immutable covered input to genuine base+tail seed geometry. New
+source/tests are uncompiled/unrun; it does not complete P4 or activate Rows.

@@ -2855,3 +2855,20 @@ control and alive sources before taking Values. Source-only tests hold the
 actual mutex across original runtime cancellation or independent alive refusal,
 then verify original typed cause, unconsumed Values and fee last-Drop. These new
 prefix/wait tests remain UNCOMPILED/UNRUN with this whole packet.
+
+
+### P4 source candidate: original checkpoint base plus contiguous tail (UNRUN)
+
+The [checkpoint continuation ledger](research/delta-checkpoint-held-rows-source-20261026.md)
+now prepares genuine V1 single/multipart and V2 inline/sidecar checkpoint state
+for the same held original NoDV/NoMapping/NoEvolution rows, including zero-Add
+and multi-file input. Original Add tags retain absent/null versus declared-empty
+semantics at capture, and an explicitly named base metadata subset precedes the
+real tail. Root/part/sidecar/tail/data Required members, original Task/P/C/W and
+last-alias/drain/final-fence contracts remain. Direct C and kernel/DF metadata
+quotes have separately bounded checkpoint counterparts; JSON1..64 stays intact.
+Actual default-settings ordinary Host, exact C q/q−1, missing/mutated member and
+same-Host new-Open recovery tests are written but UNCOMPILED/UNRUN. No new native
+acceptance or complete C/P/W qualification is recorded. Normal declarations and
+policy remain metadata-only/Rows None; DV, mapping, evolution and complete P4
+and the approved remaining read-only scope are still required.

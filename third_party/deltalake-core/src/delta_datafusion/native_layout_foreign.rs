@@ -381,6 +381,19 @@ pub(super) fn scan_file_partition_map(input: &ReconciledInputLayout) -> R<usize>
 /// The same source field/variant inventory on the separately qualified native
 /// Scalar16/Expression16 profile. This does not relax the older/global gate.
 pub(super) fn native_components(input: &ReconciledInputLayout) -> R<ForeignComponents> {
+    native_components_for(input, 64)
+}
+pub(super) fn checkpoint_components(
+    input: &ReconciledInputLayout,
+    recipe: super::CheckpointRecipeLayout,
+) -> R<ForeignComponents> {
+    recipe.validate(*input)?;
+    native_components_for(input, 128)
+}
+fn native_components_for(
+    input: &ReconciledInputLayout,
+    recipe_limit: usize,
+) -> R<ForeignComponents> {
     native_read_profile(input)?;
     if !cfg!(all(
         target_os = "macos",
@@ -390,7 +403,7 @@ pub(super) fn native_components(input: &ReconciledInputLayout) -> R<ForeignCompo
         || align_of::<Scalar>() != 16
         || !(1..=16).contains(&input.fields)
         || input.active_adds > 16
-        || !(1..=64).contains(&input.recipe_members)
+        || !(1..=recipe_limit).contains(&input.recipe_members)
         || input.schema_json_bytes > 8192
     {
         return Err(NativeLayoutError::Profile);

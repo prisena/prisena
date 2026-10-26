@@ -461,6 +461,19 @@ impl ReconciledInputLayout {
         {
             return Err(NativeLayoutError::Profile);
         }
+        self.direct_components()
+    }
+    /// Source-reflected counterpart for an actual complete checkpoint recipe.
+    /// Counters must come from the caller's original captured recipe; no caller
+    /// dimensions alone grant source/row or original-payment authority.
+    pub fn checkpoint_constructor_components(
+        self,
+        recipe: CheckpointRecipeLayout,
+    ) -> R<ReconciledConstructorLayout> {
+        recipe.validate(self)?;
+        self.direct_components()
+    }
+    fn direct_components(self) -> R<ReconciledConstructorLayout> {
         let mut parts = self.constructor_components()?;
         if self.active_adds == 0 {
             parts.canonical_scalars = 0;
@@ -726,7 +739,17 @@ impl ReconciledInputLayout {
     /// Sealed native Expr/Scalar-align16 metadata families and independent
     /// StateInfo paths; grants no complete planning/execution or row authority.
     pub fn native_metadata_kernel_components(self) -> R<NativeMetadataKernelParts> {
-        let c = foreign::native_components(&self)?;
+        self.metadata_kernel_parts(foreign::native_components(&self)?)
+    }
+    /// Same selected native families for an explicitly validated original
+    /// checkpoint/base-plus-tail recipe; JSON-only entry keeps its own domain.
+    pub fn checkpoint_metadata_kernel_components(
+        self,
+        recipe: CheckpointRecipeLayout,
+    ) -> R<NativeMetadataKernelParts> {
+        self.metadata_kernel_parts(foreign::checkpoint_components(&self, recipe)?)
+    }
+    fn metadata_kernel_parts(self, c: foreign::ForeignComponents) -> R<NativeMetadataKernelParts> {
         Ok(NativeMetadataKernelParts {
             kernel: [
                 c.kernel_scan_arc,
@@ -769,7 +792,25 @@ impl ReconciledInputLayout {
     /// This narrow 0..16-Add recipe grants no complete caller or row authority.
     pub fn native_metadata_datafusion_components(self) -> R<[usize; 6]> {
         self.validate()?;
-        let c = datafusion_layout::native_components(&self, &core_controls()?)?;
+        self.metadata_datafusion_parts(datafusion_layout::native_components(
+            &self,
+            &core_controls()?,
+        )?)
+    }
+    /// Native checkpoint metadata uses the same actual DF types and source
+    /// families, with separate checked recipe geometry; no global gate changes.
+    pub fn checkpoint_metadata_datafusion_components(
+        self,
+        recipe: CheckpointRecipeLayout,
+    ) -> R<[usize; 6]> {
+        self.validate()?;
+        self.metadata_datafusion_parts(datafusion_layout::checkpoint_components(
+            &self,
+            &core_controls()?,
+            recipe,
+        )?)
+    }
+    fn metadata_datafusion_parts(self, c: datafusion_layout::Components) -> R<[usize; 6]> {
         Ok([
             c.scan_controls,
             c.scan_dynamic,
@@ -1415,6 +1456,136 @@ pub struct DirectConstructorAdditions {
     /// Actual official provider ArcInner; excludes all scan/plan/stream controls.
     pub provider_arc: usize,
 }
+/// Actual checkpoint naming families plus original tail/sidecar dimensions.
+/// Reflection only; no source, payment, publication or row authority.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CheckpointRecipeLayout {
+    /// Original contiguous JSON tail commits (zero for a base-only recipe).
+    pub json_files: usize,
+    /// Original classic single-part Parquet checkpoint root (zero or one).
+    pub classic_parts: usize,
+    /// All original numbered Parquet parts, in their captured part order.
+    pub multipart_parts: usize,
+    /// Original UUID JSON checkpoint root (zero or one).
+    pub uuid_json_parts: usize,
+    /// Original UUID Parquet checkpoint root (zero or one).
+    pub uuid_parquet_parts: usize,
+    /// Held Required sidecars; not parsed checkpoint roots or commits.
+    pub sidecars: usize,
+    /// Active Adds whose original source row is JSON, including an inline root.
+    pub json_origin_adds: usize,
+}
+impl CheckpointRecipeLayout {
+    fn roots(self) -> R<usize> {
+        sum([
+            self.classic_parts,
+            self.multipart_parts,
+            self.uuid_json_parts,
+            self.uuid_parquet_parts,
+        ])
+    }
+    fn validate(self, input: ReconciledInputLayout) -> R<()> {
+        let roots = self.roots()?;
+        let kinds = usize::from(self.classic_parts != 0)
+            + usize::from(self.multipart_parts != 0)
+            + usize::from(self.uuid_json_parts != 0)
+            + usize::from(self.uuid_parquet_parts != 0);
+        if self.json_files > 64
+            || !(1..=32).contains(&roots)
+            || self.sidecars > 32
+            || kinds != 1
+            || self.classic_parts > 1
+            || self.uuid_json_parts > 1
+            || self.uuid_parquet_parts > 1
+            || sum([roots, self.json_files, self.sidecars])? != input.recipe_members
+            || input.recipe_members > 128
+            || self.json_origin_adds > input.active_adds
+            || input.active_adds > 16
+            || input.partition_columns > 1
+        {
+            return Err(NativeLayoutError::Profile);
+        }
+        Ok(())
+    }
+    fn bytes(self, canonical_root_bytes: usize) -> R<usize> {
+        let root = add(mul(3, canonical_root_bytes)?, 8)?;
+        let log_root = add(root, "_delta_log/".len())?;
+        let json = "_delta_log/00000000000000000000.json".len();
+        let classic = "_delta_log/00000000000000000000.checkpoint.parquet".len();
+        let multipart =
+            "_delta_log/00000000000000000000.checkpoint.0000000001.0000000032.parquet".len();
+        let uuid_json =
+            "_delta_log/00000000000000000000.checkpoint.11111111-1111-4111-8111-111111111111.json"
+                .len();
+        let uuid_parquet="_delta_log/00000000000000000000.checkpoint.11111111-1111-4111-8111-111111111111.parquet".len();
+        let families = [
+            (self.json_files, json, 1usize, 3usize),
+            (self.classic_parts, classic, 2, 7),
+            (self.multipart_parts, multipart, 4, 7),
+            (self.uuid_json_parts, uuid_json, 3, 4),
+            (self.uuid_parquet_parts, uuid_parquet, 3, 7),
+        ];
+        let mut joins = 0usize;
+        let mut url_clones = 0usize;
+        let mut names = 0usize;
+        let mut suffixes = 0usize;
+        for (count, path, suffix, extension) in families {
+            let url = add(root, path)?;
+            joins = add(joins, mul(count, vec_peak::<u8>(path, url)?)?)?;
+            url_clones = add(url_clones, mul(mul(2, count)?, url)?)?; // core clone + core reparse
+            names = add(
+                names,
+                mul(mul(3, count)?, add(path - "_delta_log/".len(), extension)?)?,
+            )?; // original/clone/reparse
+            suffixes = add(suffixes, mul(mul(2, count)?, vec_peak::<&str>(0, suffix)?)?)?;
+        }
+        let latest = usize::from(self.json_files != 0);
+        // Only genuine tail commits create a latest duplicate. A base-only
+        // checkpoint never acquires a fictitious commit/Version0.
+        url_clones = add(url_clones, mul(mul(3, latest)?, add(root, json)?)?)?;
+        names = add(
+            names,
+            mul(
+                mul(3, latest)?,
+                "00000000000000000000.json".len() + "json".len(),
+            )?,
+        )?;
+        suffixes = add(suffixes, mul(latest, vec_peak::<&str>(0, 1)?)?)?;
+        let parsed = add(self.roots()?, self.json_files)?;
+        sum([
+            mul(
+                2,
+                Layout::array::<delta_kernel::path::ParsedLogPath>(parsed)
+                    .map_err(|_| NativeLayoutError::Arithmetic)?
+                    .size(),
+            )?,
+            "file:///".len(),
+            vec_peak::<u8>("file:///".len(), root)?,
+            vec_peak::<u8>(0, root)?,
+            canonical_root_bytes,
+            joins,
+            url_clones,
+            names,
+            suffixes,
+            // Locked buoyant_kernel0.28.1 parse_path_part::<String> makes this
+            // temporary36B UUID value in original AND core reparse, even though
+            // ParsedLogPath::file_type retains no UUID String.
+            mul(
+                mul(2, add(self.uuid_json_parts, self.uuid_parquet_parts)?)?,
+                36,
+            )?,
+            mul(2, vec_peak::<u8>("_delta_log/".len(), log_root)?)?,
+            log_root,
+            mul(2, root)?,
+        ])
+    }
+}
+#[derive(Clone, Copy)]
+enum DirectRecipe {
+    Json,
+    Checkpoint(CheckpointRecipeLayout),
+}
+
 impl ReconciledInputLayout {
     /// No Snapshot, provider, engine, source read or subscriber is constructed.
     /// Fixed schema caches used by constructor_components must be inventoried
@@ -1424,9 +1595,39 @@ impl ReconciledInputLayout {
         canonical_root_bytes: usize,
         log_bytes: usize,
     ) -> R<DirectConstructorAdditions> {
+        self.direct_additions_for_recipe(canonical_root_bytes, log_bytes, DirectRecipe::Json)
+    }
+    /// Actual checkpoint counterpart, with the same source-owned request
+    /// families and exact naming/clone history. Sidecars are held evidence,
+    /// never manufactured ParsedLogPaths or another metadata decoder.
+    pub fn checkpoint_constructor_additions(
+        self,
+        canonical_root_bytes: usize,
+        json_bytes: usize,
+        recipe: CheckpointRecipeLayout,
+    ) -> R<DirectConstructorAdditions> {
+        recipe.validate(self)?;
+        self.direct_additions_for_recipe(
+            canonical_root_bytes,
+            json_bytes,
+            DirectRecipe::Checkpoint(recipe),
+        )
+    }
+    fn direct_additions_for_recipe(
+        self,
+        canonical_root_bytes: usize,
+        log_bytes: usize,
+        recipe_kind: DirectRecipe,
+    ) -> R<DirectConstructorAdditions> {
         self.validate()?;
+        match recipe_kind {
+            DirectRecipe::Json if !(1..=64).contains(&self.recipe_members) => {
+                return Err(NativeLayoutError::Profile);
+            }
+            DirectRecipe::Checkpoint(recipe) => recipe.validate(self)?,
+            DirectRecipe::Json => {}
+        }
         if self.active_adds > 16
-            || !(1..=64).contains(&self.recipe_members)
             || self.partition_columns > 1
             || canonical_root_bytes > 4096
             || canonical_root_bytes == 0
@@ -1548,6 +1749,12 @@ impl ReconciledInputLayout {
             mul(add(mul(2, n)?, 1)?, vec_peak::<&str>(0, 1)?)?,
             urls,
         ])?;
+        let (recipe, json_adds) = match recipe_kind {
+            DirectRecipe::Json => (recipe, self.active_adds),
+            DirectRecipe::Checkpoint(layout) => {
+                (layout.bytes(canonical_root_bytes)?, layout.json_origin_adds)
+            }
+        };
         let f = self.fields;
         let provider_schema = sum([
             // Kernel try_collect<Vec<Field>>, Fields conversion pointer work,
@@ -1604,12 +1811,12 @@ impl ReconciledInputLayout {
             // A separate SliceRead parser for each active Add's own physical
             // source line. Sum of selected line lengths <= aggregate log bytes;
             // per-line min-cap8 old/new histories cannot borrow one Vec minimum.
-            tags_presence_scratch: if seed == 0 {
+            tags_presence_scratch: if json_adds == 0 {
                 0
             } else {
-                add(mul(16, seed)?, mul(4, log_bytes)?)?
+                add(mul(16, json_adds)?, mul(4, log_bytes)?)?
             },
-            tags_path_strings: if seed == 0 { 0 } else { log_bytes },
+            tags_path_strings: if json_adds == 0 { 0 } else { log_bytes },
             provider_schema,
             provider_arc: arc_layout(next[0])?,
         })

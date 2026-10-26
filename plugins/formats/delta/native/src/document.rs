@@ -713,7 +713,13 @@ pub(super) fn file(i: &DeltaInspection, ordinal: u32) -> Result<Page, AdapterFai
                         .as_deref()
                         .map_or_else(|| Value::absent("not declared"), cell),
                 ),
-                key("Declared tags", Value::count(f.tags.len() as u64)),
+                key(
+                    "Declared tags",
+                    f.tags.as_ref().map_or_else(
+                        || Value::absent("not declared or null"),
+                        |tags| Value::count(tags.len() as u64),
+                    ),
+                ),
                 key("Declared file bytes", byte_value(f.size)),
                 key(
                     "Declared modification timestamp",

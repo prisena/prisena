@@ -14,7 +14,7 @@ use std::sync::Arc;
 /// let mut value = prisena_delta::DeltaJsonValue::null();
 /// value.as_object_mut(); // A hidden IndexMap capacity cannot be mutated.
 /// ```
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DeltaJsonValue(Value);
 impl DeltaJsonValue {
     pub(crate) fn admitted(value: Value) -> Self {
@@ -43,7 +43,7 @@ impl serde::Serialize for DeltaJsonValue {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DeltaProtocol {
     pub min_reader_version: u32,
     pub min_writer_version: u32,
@@ -78,7 +78,7 @@ pub struct DeltaMetadata {
     pub configuration: BTreeMap<String, Option<String>>,
     pub created_time: Option<i64>,
 }
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DeltaMetadataChange {
     pub id: String,
     pub schema_string: String,
@@ -146,7 +146,8 @@ pub struct DeltaFile {
     pub stats_raw: Option<String>,
     pub stats: Option<DeltaJsonValue>,
     pub declared_records: Option<u64>,
-    pub tags: BTreeMap<String, Option<String>>,
+    /// Original optional map: absent/null is None; a present empty map is Some(empty).
+    pub tags: Option<BTreeMap<String, Option<String>>>,
     pub base_row_id: Option<u64>,
     pub default_row_commit_version: Option<u64>,
     pub clustering_provider: Option<String>,
@@ -341,9 +342,21 @@ pub struct DeltaSidecarDeclaration {
     pub modification_time: Option<i64>,
     pub tags: BTreeMap<String, Option<String>>,
 }
+/// Original pre-tail schema/protocol identity and format/configuration inputs.
+/// This is a metadata SUBSET, not complete Metadata (name/description/time are
+/// not copied). Values are evidence, not a caller/source/row admission token.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DeltaCheckpointState {
+    pub protocol: DeltaProtocol,
+    pub metadata: DeltaMetadataChange,
+    pub format_provider: String,
+    pub format_options: BTreeMap<String, DeltaJsonValue>,
+    pub configuration: BTreeMap<String, Option<String>>,
+}
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DeltaCheckpointRecipe {
     pub version: u64,
+    pub state: DeltaCheckpointState,
     pub instance: DeltaCheckpointInstance,
     pub format: DeltaCheckpointFormat,
     pub members: Vec<DeltaCheckpointMember>,

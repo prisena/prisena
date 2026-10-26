@@ -513,41 +513,55 @@ impl HeldTableInput {
             ConstructorObservation::default(),
         )
     }
-    /// Borrow one original selected member; this is no reopen or new source
-    /// authority. Every recipe member is also checked before official parsing.
-    fn constructor_log_bytes(&self, index: usize) -> DeltaResult<&[u8]> {
+    /// Match only the same held original recipe role/index, then compare exact
+    /// captured bytes. No reopen, replacement DTO, new source or decoded row.
+    fn constructor_member(
+        &self,
+        member: original_input::RecipeMember,
+    ) -> DeltaResult<(prisena_plugin_sdk::local_table::TableMemberId, &[u8])> {
         let row_source::RowSources::Bound(bound) = &self.session.row_sources else {
             return Err(DeltaTableError::Generic(
                 "opaque fixture lost strict closure".into(),
             ));
         };
-        let log = self
-            .session
-            .inspection
-            .captured_logs
-            .get(index)
-            .ok_or_else(|| DeltaTableError::Generic("held JSON recipe missing".into()))?;
-        let mut matching = bound
+        let expected = original_input::recipe_member_bytes(&self.session.inspection, member)
+            .ok_or_else(|| DeltaTableError::Generic("held recipe member missing".into()))?;
+        let mut matches = bound
             .metadata
             .iter()
-            .filter(|m| matches!(m.binding, row_source::RecipeBinding::Json(n) if n == index));
-        let recipe = matching
+            .filter(|record| match (member, record.binding) {
+                (original_input::RecipeMember::Json(a), row_source::RecipeBinding::Json(b)) => {
+                    a == b
+                }
+                (
+                    original_input::RecipeMember::Root(a),
+                    row_source::RecipeBinding::CheckpointRoot(b),
+                ) => a == b,
+                (
+                    original_input::RecipeMember::Sidecar(a),
+                    row_source::RecipeBinding::CheckpointSidecar(b),
+                ) => a == b,
+                _ => false,
+            });
+        let record = matches
             .next()
-            .ok_or_else(|| DeltaTableError::Generic("held JSON recipe missing".into()))?;
-        if matching.next().is_some() {
-            return Err(DeltaTableError::Generic("held JSON recipe repeated".into()));
+            .ok_or_else(|| DeltaTableError::Generic("held recipe member missing".into()))?;
+        if matches.next().is_some() {
+            return Err(DeltaTableError::Generic(
+                "held recipe member repeated".into(),
+            ));
         }
         let bytes = self
             .session
             .source
-            .metadata_bytes(recipe.id)
+            .metadata_bytes(record.id)
             .map_err(source_failure)?;
-        if bytes.as_ref() != log.bytes.as_ref() {
+        if bytes.as_ref() != expected {
             return Err(DeltaTableError::Generic(
                 "held recipe bytes mismatch".into(),
             ));
         }
-        Ok(bytes)
+        Ok((record.id, bytes))
     }
     fn reconciled_no_stats_impl(
         &self,
@@ -642,67 +656,97 @@ impl HeldTableInput {
                     "opaque fixture lost strict closure".into(),
                 ));
             };
-            let mut parts = Vec::with_capacity(inspection.captured_logs.len());
-            for (index, log) in inspection.captured_logs.iter().enumerate() {
+            let parse = |kind: original_input::RecipeMember,
+                         relative_path: &str|
+             -> DeltaResult<ParsedLogPath> {
                 control.checkpoint()?;
-                // Check every original selected log, including logs containing
-                // only Removes/CommitInfo and earlier surviving Add origins.
-                self.constructor_log_bytes(index)?;
-                let recipe = bound
-                    .metadata
-                    .iter()
-                    .find(|m| matches!(m.binding, row_source::RecipeBinding::Json(n) if n == index))
-                    .ok_or_else(|| DeltaTableError::Generic("held JSON recipe missing".into()))?;
+                let (id, _) = self.constructor_member(kind)?;
                 let witness = self
                     .session
                     .source
-                    .member_witness(recipe.id)
+                    .member_witness(id)
                     .map_err(source_failure)?;
                 let modified =
                     recipe_modified_millis(witness.modified_seconds, witness.modified_nanoseconds)?;
-                let part = ParsedLogPath::try_from(delta_kernel::FileMeta {
-                    location: root.join(&log.relative_path).map_err(|e| {
+                ParsedLogPath::try_from(delta_kernel::FileMeta {
+                    location: root.join(relative_path).map_err(|cause| {
                         DeltaTableError::GenericError {
-                            source: Box::new(e),
+                            source: Box::new(cause),
                         }
                     })?,
                     last_modified: modified,
                     size: witness.length,
                 })
-                .map_err(|e| DeltaTableError::GenericError {
-                    source: Box::new(e),
+                .map_err(|cause| DeltaTableError::GenericError {
+                    source: Box::new(cause),
                 })?
-                .ok_or_else(|| DeltaTableError::Generic("held recipe path".into()))?;
-                parts.push(part);
+                .ok_or_else(|| DeltaTableError::Generic("held recipe path".into()))
+            };
+            let mut commits = Vec::with_capacity(inspection.captured_logs.len());
+            for (index, log) in inspection.captured_logs.iter().enumerate() {
+                commits.push(parse(
+                    original_input::RecipeMember::Json(index),
+                    &log.relative_path,
+                )?);
             }
-            let latest = parts
-                .last()
-                .cloned()
-                .ok_or_else(|| DeltaTableError::Generic("held JSON recipe missing".into()))?;
+            let roots = inspection
+                .recipe
+                .base
+                .as_ref()
+                .map_or(0, |base| base.members.len());
+            let mut checkpoint_parts = Vec::with_capacity(roots);
+            if let Some(base) = &inspection.recipe.base {
+                for (index, member) in base.members.iter().enumerate() {
+                    checkpoint_parts.push(parse(
+                        original_input::RecipeMember::Root(index),
+                        &member.relative_path,
+                    )?);
+                }
+                for (index, member) in base.sidecars.iter().enumerate() {
+                    control.checkpoint()?;
+                    let (id, _) =
+                        self.constructor_member(original_input::RecipeMember::Sidecar(index))?;
+                    if self
+                        .session
+                        .source
+                        .member_size(id)
+                        .map_err(source_failure)?
+                        != member.declared_size
+                    {
+                        return Err(DeltaTableError::Generic(
+                            "held sidecar extent mismatch".into(),
+                        ));
+                    }
+                    // Genuine sidecars are Required metadata evidence. They are
+                    // NOT checkpoint parts/commits and never get a fake log path.
+                }
+            }
+            let latest = commits.last().cloned();
             let segment = LogSegment::try_new(
                 LogSegmentFiles {
-                    ascending_commit_files: parts,
-                    latest_commit_file: Some(latest),
-                    max_published_version: Some(inspection.version),
+                    max_published_version: latest.as_ref().map(|commit| commit.version),
+                    ascending_commit_files: commits,
+                    checkpoint_parts,
+                    latest_commit_file: latest,
                     ..Default::default()
                 },
                 root.join("_delta_log/")
-                    .map_err(|e| DeltaTableError::GenericError {
-                        source: Box::new(e),
+                    .map_err(|cause| DeltaTableError::GenericError {
+                        source: Box::new(cause),
                     })?,
                 Some(inspection.version),
                 None,
             )
-            .map_err(|e| DeltaTableError::GenericError {
-                source: Box::new(e),
+            .map_err(|cause| DeltaTableError::GenericError {
+                source: Box::new(cause),
             })?;
             let original_input::OriginalInputs {
                 protocol,
                 metadata,
                 adds,
-            } = original_input::original_inputs_from_logs(inspection, |index| {
+            } = original_input::original_inputs_from_recipe(inspection, |member| {
                 control.checkpoint()?;
-                self.constructor_log_bytes(index)
+                self.constructor_member(member).map(|(_, bytes)| bytes)
             })?;
             if metadata.schema_string() != &inspection.metadata.schema.raw
                 || metadata.id() != inspection.metadata.id
@@ -809,8 +853,52 @@ struct ConstructorInputLayout {
     parts: deltalake_core::delta_datafusion::native_layout::ReconciledInputLayout,
     root_bytes: usize,
     log_bytes: usize,
+    checkpoint: Option<deltalake_core::delta_datafusion::native_layout::CheckpointRecipeLayout>,
 }
 impl HeldTableInput {
+    // Dimensions are borrowed from this immutable original covered recipe, not
+    // a public DTO/bool. Its source/member/NoEvolution checks precede all copies.
+    fn checkpoint_recipe_layout(
+        &self,
+    ) -> Result<
+        Option<deltalake_core::delta_datafusion::native_layout::CheckpointRecipeLayout>,
+        ConstructorError,
+    > {
+        use deltalake_core::delta_datafusion::native_layout::CheckpointRecipeLayout;
+        use prisena_delta::{DeltaActionOrigin, DeltaCheckpointEncoding, DeltaCheckpointInstance};
+        let i = &self.session.inspection;
+        original_input::recipe_shape(i).map_err(ConstructorError::Profile)?;
+        let Some(base) = &i.recipe.base else {
+            return Ok(None);
+        };
+        let mut recipe = CheckpointRecipeLayout {
+            json_files: i.captured_logs.len(),
+            sidecars: base.sidecars.len(),
+            json_origin_adds: i
+                .active_files
+                .iter()
+                .filter(|add| match add.origin {
+                    DeltaActionOrigin::Json { .. } => true,
+                    DeltaActionOrigin::Checkpoint { member, .. } => base
+                        .members
+                        .get(member)
+                        .is_some_and(|source| source.encoding == DeltaCheckpointEncoding::Json),
+                })
+                .count(),
+            ..CheckpointRecipeLayout::default()
+        };
+        match base.instance {
+            DeltaCheckpointInstance::Classic => recipe.classic_parts = base.members.len(),
+            DeltaCheckpointInstance::Multipart { .. } => {
+                recipe.multipart_parts = base.members.len()
+            }
+            DeltaCheckpointInstance::Uuid { .. } => match base.members[0].encoding {
+                DeltaCheckpointEncoding::Json => recipe.uuid_json_parts = base.members.len(),
+                DeltaCheckpointEncoding::Parquet => recipe.uuid_parquet_parts = base.members.len(),
+            },
+        }
+        Ok(Some(recipe))
+    }
     /// Reads only the private original covered replay/root. The same borrowed
     /// checks run again in the actual current-Job constructor. Caller-provided
     /// dimensions/booleans cannot manufacture this private source binding.
@@ -825,13 +913,49 @@ impl HeldTableInput {
             .root_label()
             .and_then(original_input::canonical_root_text)
             .ok_or(ConstructorError::Profile("original canonical root"))?;
-        // Deliberately narrower than the existing trusted fixture: no feature
-        // vectors or TableProperties unknown-property strings are admitted.
-        if i.protocol.min_reader_version != 1
-            || i.protocol.min_writer_version != 2
-            || !i.protocol.reader_features.is_empty()
-            || !i.protocol.writer_features.is_empty()
-            || !i.metadata.configuration.is_empty()
+        let checkpoint = self.checkpoint_recipe_layout()?;
+        let recipe_shape = original_input::recipe_shape(i).map_err(ConstructorError::Profile)?;
+        let legacy = i.protocol.min_reader_version == 1
+            && i.protocol.min_writer_version == 2
+            && i.protocol.reader_features.is_empty()
+            && i.protocol.writer_features.is_empty();
+        let v2 = checkpoint.is_some()
+            && i.protocol.min_reader_version == 3
+            && i.protocol.min_writer_version == 7
+            && i.protocol.reader_features.as_slice() == ["v2Checkpoint"]
+            && i.protocol
+                .writer_features
+                .iter()
+                .any(|feature| feature == "v2Checkpoint")
+            && i.protocol
+                .writer_features
+                .iter()
+                .all(|feature| matches!(feature.as_str(), "v2Checkpoint" | "domainMetadata"));
+        // Checkpoint properties below are the actual neutral known properties;
+        // no unknown-property map or input-dependent diagnostic is constructed.
+        let configuration = checkpoint.is_some()
+            && i.metadata.configuration.iter().all(|(key, value)| {
+                match (key.as_str(), value.as_deref()) {
+                    (
+                        "delta.appendOnly"
+                        | "delta.checkpoint.writeStatsAsStruct"
+                        | "delta.checkpoint.writeStatsAsJson",
+                        Some("true" | "false"),
+                    ) => true,
+                    (
+                        "delta.enableChangeDataFeed" | "delta.enableDeletionVectors",
+                        Some("false"),
+                    ) => true,
+                    ("delta.columnMapping.mode", Some("none")) => true,
+                    ("delta.checkpointPolicy", Some("classic" | "v2")) => true,
+                    ("delta.checkpointInterval", Some(value)) => {
+                        value.parse::<i64>().is_ok_and(|n| n > 0)
+                    }
+                    _ => false,
+                }
+            });
+        if !(legacy || v2)
+            || (!i.metadata.configuration.is_empty() && !configuration)
             || !diagnostics.admitted()
         {
             return Err(ConstructorError::Profile(diagnostics.refusal()));
@@ -850,22 +974,24 @@ impl HeldTableInput {
         let tag_key_bytes = i
             .active_files
             .iter()
-            .flat_map(|a| a.tags.keys())
+            .flat_map(|a| a.tags.iter().flat_map(|tags| tags.keys()))
             .try_fold(0, |n, k| constructor_add(n, k.len()))?;
         let tag_value_bytes = i
             .active_files
             .iter()
-            .flat_map(|a| a.tags.values())
+            .flat_map(|a| a.tags.iter().flat_map(|tags| tags.values()))
             .flatten()
             .try_fold(0, |n, v| constructor_add(n, v.len()))?;
         let partition_entries = i
             .active_files
             .iter()
             .try_fold(0, |n, a| constructor_add(n, a.partition_values.len()))?;
-        let tag_entries = i
-            .active_files
-            .iter()
-            .try_fold(0, |n, a| constructor_add(n, a.tags.len()))?;
+        let tag_entries = i.active_files.iter().try_fold(0, |n, a| {
+            constructor_add(
+                n,
+                a.tags.as_ref().map_or(0, std::collections::BTreeMap::len),
+            )
+        })?;
         let path_bytes = i
             .active_files
             .iter()
@@ -879,7 +1005,7 @@ impl HeldTableInput {
                 a.relative_path.len(),
                 a.stats_raw.as_ref().map_or(0, String::len),
                 map_strings(&a.partition_values)?,
-                map_strings(&a.tags)?,
+                a.tags.as_ref().map_or(Ok(0), map_strings)?,
             ])
         })?;
         let names = i
@@ -904,6 +1030,12 @@ impl HeldTableInput {
                 .iter()
                 .try_fold(0, |n, s| constructor_add(n, s.len()))?,
             add_strings,
+            map_strings(&i.metadata.configuration)?,
+            i.protocol
+                .reader_features
+                .iter()
+                .chain(&i.protocol.writer_features)
+                .try_fold(0, |n, feature| constructor_add(n, feature.len()))?,
             // Recipe URL bodies have their own explicit recipe_and_url term;
             // they are not input String payloads for typed/canonical copies.
         ])?;
@@ -911,10 +1043,17 @@ impl HeldTableInput {
             fields: i.metadata.schema.nodes.len() - 1,
             field_name_bytes: names,
             active_adds: i.active_files.len(),
-            recipe_members: i.captured_logs.len(),
+            recipe_members: constructor_add(
+                recipe_shape.parsed_members,
+                i.recipe.base.as_ref().map_or(0, |base| base.sidecars.len()),
+            )?,
             schema_json_bytes: i.metadata.schema.raw.len(),
             source_string_bytes: source_strings,
-            map_entries: constructor_add(partition_entries, tag_entries)?,
+            map_entries: constructor_sum([
+                partition_entries,
+                tag_entries,
+                i.metadata.configuration.len(),
+            ])?,
             partition_entries,
             tag_entries,
             path_bytes,
@@ -928,15 +1067,21 @@ impl HeldTableInput {
             recipe_path_bytes: i
                 .captured_logs
                 .iter()
-                .try_fold(0, |sum, log| constructor_add(sum, log.relative_path.len()))?,
+                .map(|log| log.relative_path.as_str())
+                .chain(
+                    i.recipe
+                        .base
+                        .iter()
+                        .flat_map(|base| base.members.iter().chain(&base.sidecars))
+                        .map(|member| member.relative_path.as_str()),
+                )
+                .try_fold(0, |sum, path| constructor_add(sum, path.len()))?,
         };
         Ok(ConstructorInputLayout {
             parts: d,
             root_bytes: root.len(),
-            log_bytes: i
-                .captured_logs
-                .iter()
-                .try_fold(0, |sum, log| constructor_add(sum, log.bytes.len()))?,
+            log_bytes: recipe_shape.json_bytes,
+            checkpoint,
         })
     }
     /// Derive C from the private original input before every constructor copy.
@@ -954,13 +1099,18 @@ impl HeldTableInput {
             parts: d,
             root_bytes,
             log_bytes,
+            checkpoint,
         } = self.constructor_layout_input_for(diagnostics)?;
-        let old = d
-            .direct_constructor_components()
-            .map_err(constructor_candidate_refusal)?;
-        let extra = d
-            .direct_constructor_additions(root_bytes, log_bytes)
-            .map_err(constructor_candidate_refusal)?;
+        let old = match checkpoint {
+            None => d.direct_constructor_components(),
+            Some(recipe) => d.checkpoint_constructor_components(recipe),
+        }
+        .map_err(constructor_candidate_refusal)?;
+        let extra = match checkpoint {
+            None => d.direct_constructor_additions(root_bytes, log_bytes),
+            Some(recipe) => d.checkpoint_constructor_additions(root_bytes, log_bytes, recipe),
+        }
+        .map_err(constructor_candidate_refusal)?;
         let native_controls = constructor_sum([
             layout::arc_bytes::<ConstructorPayment>().map_err(constructor_candidate_refusal)?,
             // Separate original-C value owner; no source Session/FD may cross
@@ -990,13 +1140,26 @@ impl HeldTableInput {
         let kernel_recipe_error_string = "ascending_commit_files contains non-commit file"
             .len()
             .max(2 * "No files in log segment".len());
+        // Checkpoint roots validate before commits. The original naming and
+        // part/version/contiguous-tail checks exclude every formatted failure.
+        // An ancestor named _delta_log instead reaches this independent first
+        // 45B static root error before either eager23B success diagnostic. Derive
+        // its same-family maximum separately; do not borrow JSON's47B branch.
+        let kernel_recipe_error_string = if checkpoint.is_some() {
+            "checkpoint_parts contains non-checkpoint file"
+                .len()
+                .max(2 * "No files in log segment".len())
+        } else {
+            kernel_recipe_error_string
+        };
         // A genuine filesystem witness may still overflow its checked mtime
         // conversion. Keep the real first native static-string Err funded;
         // immutable schema provenance does not exclude this branch.
         let native_refusal_string = [
             "opaque fixture lost strict closure",
-            "held JSON recipe missing",
-            "held JSON recipe repeated",
+            "held recipe member missing",
+            "held recipe member repeated",
+            "held sidecar extent mismatch",
             "held recipe bytes mismatch",
             "fixture mtime overflow",
             "held recipe path",
@@ -1004,9 +1167,10 @@ impl HeldTableInput {
             "original held Add binding mismatch",
             "original Add census exceeds profile",
             "original Add JSON provenance missing",
+            "original Add checkpoint member missing",
+            "original Add checkpoint row missing",
             "original Add line missing",
-            "original Add source path mismatch",
-            "original Add tags declaration/value mismatch",
+            "original Add path/tags declaration mismatch",
             "fixed file URL path",
             "constructor reservation unavailable",
             "constructor reservation repeated",

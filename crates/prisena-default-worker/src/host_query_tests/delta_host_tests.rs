@@ -21,7 +21,7 @@ use serde_json::{Value as Json, json};
 use super::*;
 
 #[path = "delta_checkpoint_fixtures.rs"]
-mod checkpoint_fixtures;
+pub(super) mod checkpoint_fixtures;
 #[path = "delta_checkpoint_host_tests.rs"]
 mod checkpoint_tests;
 #[path = "delta_large_version_tests.rs"]

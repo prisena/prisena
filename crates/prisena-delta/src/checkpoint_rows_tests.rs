@@ -731,3 +731,28 @@ fn required_field_errors_name_the_missing_property_without_allocating() {
     assert_eq!(stats.calls, 0);
     assert_drained(stats);
 }
+
+#[test]
+fn original_optional_add_map_cell_distinguishes_absent_null_and_present_empty_without_allocations()
+{
+    for (array, present) in [
+        (absent_fields(), false),
+        (structure("tags", Arc::new(null_map())), false),
+        (structure("tags", Arc::new(map(&[]))), true),
+    ] {
+        let row = Row {
+            array: &array,
+            at: 0,
+        };
+        let (result, allocations) = count_allocations(|| {
+            let tags = row.optional_map::<&str>("tags")?;
+            assert_eq!(tags.is_some(), present);
+            assert!(tags.as_ref().is_none_or(BTreeMap::is_empty));
+            drop(tags);
+            Ok::<_, DeltaError<&str>>(())
+        });
+        result.unwrap();
+        assert_eq!(allocations.calls, 0);
+        assert_drained(allocations);
+    }
+}

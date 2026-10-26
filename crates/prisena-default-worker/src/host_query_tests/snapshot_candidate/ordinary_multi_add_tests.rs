@@ -469,3 +469,6 @@ fn actual_delta_ordinary_one_changed_multi_add_refuses_and_new_open_recovers() {
 
 #[path = "ordinary_json_tail_tests.rs"]
 mod json_tail;
+
+#[path = "ordinary_checkpoint_rows_tests.rs"]
+mod ordinary_checkpoint_rows_tests;

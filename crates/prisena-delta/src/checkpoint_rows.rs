@@ -280,6 +280,14 @@ impl<'a> Row<'a> {
         }
         Ok(out)
     }
+    fn optional_map<E>(
+        &self,
+        name: &'static str,
+    ) -> Result<Option<BTreeMap<String, Option<String>>>, DeltaError<E>> {
+        // Borrow the ORIGINAL typed cell before any semantic copy. Missing and
+        // NULL are None; a valid zero-entry Map is Some(empty), not erased.
+        self.field::<E>(name)?.map(|_| self.map(name)).transpose()
+    }
     fn map<E>(
         &self,
         name: &'static str,
@@ -589,7 +597,7 @@ fn action<I: DeltaInput>(
                     meter.budget.max_stats_bytes,
                     DeltaLimit::StatsBytes,
                 )?,
-                tags: row.map("tags")?,
+                tags: row.optional_map("tags")?,
                 base_row_id: row.optional_unsigned("baseRowId")?,
                 default_row_commit_version: row.optional_unsigned("defaultRowCommitVersion")?,
                 clustering_provider: row.optional_text("clusteringProvider")?,

@@ -178,6 +178,21 @@ pub(super) fn native_components(
     input: &ReconciledInputLayout,
     core: &super::CoreControls,
 ) -> R<Components> {
+    native_components_for(input, core, 64)
+}
+pub(super) fn checkpoint_components(
+    input: &ReconciledInputLayout,
+    core: &super::CoreControls,
+    recipe: super::CheckpointRecipeLayout,
+) -> R<Components> {
+    recipe.validate(*input)?;
+    native_components_for(input, core, 128)
+}
+fn native_components_for(
+    input: &ReconciledInputLayout,
+    core: &super::CoreControls,
+    recipe_limit: usize,
+) -> R<Components> {
     input.validate()?;
     if !cfg!(all(
         target_os = "macos",
@@ -186,7 +201,7 @@ pub(super) fn native_components(
     )) || std::mem::align_of::<datafusion::scalar::ScalarValue>() != 16
         || std::mem::align_of::<EquivalenceClass>() != 16
         || input.active_adds > 16
-        || !(1..=64).contains(&input.recipe_members)
+        || !(1..=recipe_limit).contains(&input.recipe_members)
     {
         return Err(super::NativeLayoutError::Platform);
     }

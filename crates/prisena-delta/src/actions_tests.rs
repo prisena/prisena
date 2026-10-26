@@ -31,7 +31,7 @@ fn fields() -> AddFields {
         partition_values: BTreeMap::new(),
         dv: None,
         stats_raw: Some("{\"numRecords\":3}".into()),
-        tags: BTreeMap::from([("tag".into(), None)]),
+        tags: Some(BTreeMap::from([("tag".into(), None)])),
         base_row_id: Some(7),
         default_row_commit_version: Some(8),
         clustering_provider: Some("liquid".into()),
@@ -367,4 +367,40 @@ fn protocol_feature_presence_obeys_versions_without_rejecting_future_inspection(
         panic!("txn")
     };
     assert_eq!(transaction.version, -1);
+}
+
+#[test]
+fn original_json_add_optional_tags_preserve_missing_null_empty_and_nullable_entries() {
+    for (tags, expected) in [
+        (None, None),
+        (Some(serde_json::Value::Null), None),
+        (Some(serde_json::json!({})), Some(BTreeMap::new())),
+        (
+            Some(serde_json::json!({"k":null})),
+            Some(BTreeMap::from([("k".to_owned(), None)])),
+        ),
+    ] {
+        let budget = DeltaOpenBudget::default();
+        let ledger = WorkingLedger::new(&budget);
+        let mut meter = Meter::new(&budget, &ledger);
+        let mut input = Input::default();
+        let mut source = serde_json::json!({"path":"part.parquet","size":4,"modificationTime":3,"dataChange":true,"partitionValues":{}});
+        if let Some(tags) = tags {
+            source["tags"] = tags;
+        }
+        let DeltaAction::Add(actual) = from_json(
+            "add",
+            source,
+            DeltaActionOrigin::Json {
+                version: 0,
+                line: 1,
+            },
+            &mut input,
+            &mut meter,
+        )
+        .unwrap() else {
+            panic!("real Add constructor");
+        };
+        assert_eq!(actual.tags, expected);
+    }
 }

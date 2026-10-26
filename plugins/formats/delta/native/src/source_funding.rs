@@ -197,6 +197,42 @@ impl HeldTableInput {
     }
 }
 impl FundedQueryInput {
+    // The stored dimensions came from this same original covered input before
+    // construction. Borrow its immutable recipe; never retry diagnostic admission
+    // after execution/source dispatch has changed process tracing history.
+    pub(super) fn metadata_kernel_parts(
+        &self,
+    ) -> Result<
+        deltalake_core::delta_datafusion::native_layout::NativeMetadataKernelParts,
+        ConstructorError,
+    > {
+        match self
+            .fixture
+            .control
+            .payment
+            .held
+            .checkpoint_recipe_layout()?
+        {
+            None => self.layout.native_metadata_kernel_components(),
+            Some(recipe) => self.layout.checkpoint_metadata_kernel_components(recipe),
+        }
+        .map_err(constructor_candidate_refusal)
+    }
+    pub(super) fn metadata_datafusion_parts(&self) -> Result<[usize; 6], ConstructorError> {
+        match self
+            .fixture
+            .control
+            .payment
+            .held
+            .checkpoint_recipe_layout()?
+        {
+            None => self.layout.native_metadata_datafusion_components(),
+            Some(recipe) => self
+                .layout
+                .checkpoint_metadata_datafusion_components(recipe),
+        }
+        .map_err(constructor_candidate_refusal)
+    }
     /// Geometry of the same genuine process-only seed; no Stats/source grant.
     #[cfg(feature = "test-support")]
     pub fn reconciled_seed_file_count(&self) -> Option<usize> {
@@ -298,18 +334,25 @@ impl HeldTableInput {
         &self,
         diagnostics: ConstructorDiagnostics,
     ) -> Result<MetadataPlanningParts, ConstructorError> {
-        let input = self.constructor_layout_input_for(diagnostics)?.parts;
+        let input = self.constructor_layout_input_for(diagnostics)?;
         Ok(MetadataPlanningParts {
             core: metadata_core_parts()?,
-            kernel: input
-                .native_metadata_kernel_components()
-                .map_err(constructor_candidate_refusal)?,
+            kernel: match input.checkpoint {
+                None => input.parts.native_metadata_kernel_components(),
+                Some(recipe) => input.parts.checkpoint_metadata_kernel_components(recipe),
+            }
+            .map_err(constructor_candidate_refusal)?,
             arrow: input
+                .parts
                 .arrow_components()
                 .map_err(constructor_candidate_refusal)?,
-            datafusion: input
-                .native_metadata_datafusion_components()
-                .map_err(constructor_candidate_refusal)?,
+            datafusion: match input.checkpoint {
+                None => input.parts.native_metadata_datafusion_components(),
+                Some(recipe) => input
+                    .parts
+                    .checkpoint_metadata_datafusion_components(recipe),
+            }
+            .map_err(constructor_candidate_refusal)?,
         })
     }
 }

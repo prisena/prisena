@@ -89,16 +89,17 @@ pub fn classify_no_dv_source_candidate<E>(
             return Ok(Unsupported(R::Schema));
         }
     }
-    for (key, value) in &metadata.configuration {
-        check()?;
-        let value = value.as_deref();
-        let known = match key.as_str() {
-            "delta.appendOnly" => matches!(value, Some("true" | "false")),
-            "delta.enableChangeDataFeed" | "delta.enableDeletionVectors" => value == Some("false"),
-            "delta.columnMapping.mode" => value == Some("none"),
-            _ => !key.starts_with("delta."),
-        };
-        if !known {
+    if !neutral_configuration(&metadata.configuration, &mut check)? {
+        return Ok(Unsupported(R::Configuration));
+    }
+    if let Some(base) = &inspection.recipe.base {
+        // These are ORIGINAL base capture values, not default/current substitutes.
+        // Configuration may change across a tail, but neither side may require
+        // DV, mapping, CDF or another unsupported reader interpretation.
+        if base.state.format_provider != "parquet" || !base.state.format_options.is_empty() {
+            return Ok(Unsupported(R::Format));
+        }
+        if !neutral_configuration(&base.state.configuration, &mut check)? {
             return Ok(Unsupported(R::Configuration));
         }
     }
@@ -146,4 +147,31 @@ pub fn classify_no_dv_source_candidate<E>(
     }
     check()?;
     Ok(DeltaSourceCandidate::FlatScalarStringPartitionNoDvV1)
+}
+
+fn neutral_configuration<E>(
+    values: &std::collections::BTreeMap<String, Option<String>>,
+    check: &mut impl FnMut() -> Result<(), E>,
+) -> Result<bool, E> {
+    for (key, value) in values {
+        check()?;
+        let value = value.as_deref();
+        let supported = match key.as_str() {
+            "delta.appendOnly" => matches!(value, Some("true" | "false")),
+            "delta.enableChangeDataFeed" | "delta.enableDeletionVectors" => value == Some("false"),
+            "delta.columnMapping.mode" => value == Some("none"),
+            "delta.checkpointPolicy" => matches!(value, Some("classic" | "v2")),
+            "delta.checkpoint.writeStatsAsStruct" | "delta.checkpoint.writeStatsAsJson" => {
+                matches!(value, Some("true" | "false"))
+            }
+            "delta.checkpointInterval" => {
+                value.is_some_and(|value| value.parse::<i64>().is_ok_and(|value| value > 0))
+            }
+            _ => !key.starts_with("delta.") && value.is_some(),
+        };
+        if !supported {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }

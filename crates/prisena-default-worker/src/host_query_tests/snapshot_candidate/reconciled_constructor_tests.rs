@@ -1111,3 +1111,53 @@ fn verify_partition_set_backend(
     drop(name);
     drop(setup);
 }
+
+// Reuse the same actual central-Job adapter and source-owned C tracer for new
+// admitted recipe shapes. This helper changes no constructor/budget semantics.
+pub(in crate::host_query_tests) fn assert_current_job_constructor_q_for_held(
+    held: &HeldFixtureOpen,
+) {
+    let q = held.constructor_candidate_c().unwrap().constructor_bytes;
+    for one_less in [true, false] {
+        let probe = native_probe(Mode::Rows, 256 * 1024 * 1024, 1, false);
+        let adapter = Arc::new(ConstructorQuoteAdapter {
+            delegate: LocalAdapter(probe.clone()),
+            held: held.clone(),
+            one_less,
+            trace_seed_owners: true,
+            trace_mode: ConstructorTraceMode::WholeEntry,
+            expected_seed_path: None,
+            completed: AtomicBool::new(false),
+            quoted: AtomicUsize::new(0),
+            payment: Mutex::new(None),
+        });
+        let assembly =
+            crate::adapter::assemble_worker(&native_platform(), adapter.clone(), None).unwrap();
+        let hosted = HostedPlugin::serve(
+            "parquet",
+            "prisena.format.parquet.v1".into(),
+            assembly,
+            None,
+        );
+        let _unblock = Unblock(probe.clone());
+        let callback_source = Source::new();
+        let session = open(&hosted, &callback_source);
+        let job = submit_local(&hosted, &session);
+        let terminal = hosted.wait_terminal(&job);
+        assert_eq!(state(&terminal), JobState::Failed, "{terminal:?}");
+        assert_eq!(
+            failure_code(&terminal).as_deref(),
+            Some("constructorCandidateComplete")
+        );
+        assert!(adapter.completed.load(Ordering::Acquire));
+        assert_eq!(adapter.quoted.load(Ordering::Acquire), q);
+        assert_zero(&probe);
+        if let Some(payment) = adapter.payment.lock().unwrap().as_ref() {
+            assert!(
+                payment.upgrade().is_none(),
+                "terminal cleanup releases original recipe q"
+            );
+        }
+        assert!(hosted.connection.is_live());
+    }
+}
