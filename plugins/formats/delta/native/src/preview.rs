@@ -18,7 +18,7 @@ use serde::Deserialize;
 #[serde(deny_unknown_fields)]
 struct PreviewRequest {}
 
-pub(super) fn profile() -> Option<LocalLiveReadProfile> {
+pub(crate) fn profile() -> Option<LocalLiveReadProfile> {
     Some(LocalLiveReadProfile {
         // Operational concurrency/capacity only. Each actual C/P/W request is
         // still independently reserved; retained file batches can overlap.
@@ -40,7 +40,7 @@ impl Drop for Stop {
         self.0.request_stop();
     }
 }
-pub(super) fn execute(
+pub(crate) fn execute(
     adapter: &DeltaAdapter,
     job: AdapterJob,
     context: JobExecutionContext,

@@ -408,7 +408,7 @@ fn detail(
     };
     blocks.push(Block::Code {
         title: Some(m.text(title)?),
-        language: Some(m.text(language)?),
+        language: m.text(language)?,
         text: body,
         tool: None,
         icon: None,
@@ -652,13 +652,13 @@ pub(super) fn append_open(
             "actions",
             "Actions",
             "delta.actions",
-            i.history.iter().map(|c| c.actions.len()).sum(),
+            i.history.iter().map(|c| c.actions.len()).sum::<usize>(),
         ),
         (
             "cdf",
             "Change data feed",
             "delta.cdf",
-            i.history.iter().map(|c| c.change_data.len()).sum(),
+            i.history.iter().map(|c| c.change_data.len()).sum::<usize>(),
         ),
     ] {
         // New outline identity clones/validation and generic JSON encoding are

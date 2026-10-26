@@ -45,7 +45,8 @@ The actual engine-free wire check, Host graph and full frontend-selection gate
 also pass. A new workspace strict Clippy run passes in401.931s, with its source
 and evidence guards intact. The original disk-stopped rounds remain non-passes.
 The selected five-format Worker166 tests (22 ignored) and strict Clippy also pass.
-Full matrix, four changed independent harness modes,
+The full96-command Worker matrix passes in4361.713s at that same7c source.
+Four changed independent harness modes,
 current artifact/backend/bundle and fresh native qualification remain pending.
 The [dependency record](research/iceberg-application-dependency-selection-20261025.md)
 retains each source, original stopped attempt and evidence scope.
@@ -3180,3 +3181,13 @@ with two unused imports. The source fix passes the checked addition Result
 straight through the existing math/refusal mapping and removes only those
 unused imports. No invoice amount, limit, owner, read or error policy changes.
 This stopped run remains a non-pass; the next compiled check is still required.
+
+
+The next actual `9b7d35ac` check exited101 after5.038s, reaching the Delta
+native crate. Two Preview functions were private to the checked_rows module;
+the Code block language was incorrectly wrapped in Some, and the retained
+action-count sum lacked its usize type. The minimal two-file source repair
+exposes only crate-internal functions and keeps the same paid String, count
+bounds, invoices and policies. Independent source review and exact application/
+format checks pass; the repaired source still needs actual compilation and
+runtime/native qualification. The original failed source/logs remain unchanged.
