@@ -16,6 +16,25 @@ Arrow/Parquet 60 is a separate, incompatible engine migration. See
 [ADR-0161](decisions/0161-upgrade-the-published-engine-and-toolchains.md) and
 [ADR-0209](decisions/0209-adopt-inventoried-delta-provider-for-local-nodv-rows.md).
 
+### HDFS client route — policy only
+
+[ADR-0220](decisions/0220-choose-checked-native-hdfs-and-bundled-kerberos.md)
+records the owner-selected checked Rust client route using published
+`hdfs-native` 0.14.6 as the source baseline, with an application-delivered MIT
+Kerberos cohort. Root manifests, lockfile, build selections and native-library
+packaging have not adopted either dependency. The exact patched artifact,
+MIT source/build identity and application graph remain separate adoption gates.
+[ADR-0221](decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md) chooses
+Host-only Kerberos acquisition and token-only Worker delivery as policy, with
+an additional isolated proof required. The
+[HDFS decision map](https://github.com/prisena/prisena/issues/752) retains
+cipher, source, credential-integration/proof and acceptance gates. Current build
+prerequisites and the empty-environment/confined Worker contract remain unchanged.
+
+The [HDFS publication ledger](research/hdfs-foundation-publication-20261026.md)
+links the accepted records, historical research and completed negative-protection
+evidence. No modern token-only native path is qualified by those experiments.
+
 ### Delta dependency/SDK selection — scoped verification recorded
 
 The native Delta manifest selects workspace `deltalake-core =1.1.2`, defaults

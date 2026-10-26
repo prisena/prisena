@@ -94,6 +94,20 @@ already-compromised native process. See [current behavior and validation](docs/C
 and [ADR-0152](docs/decisions/0152-own-credentials-in-a-user-controlled-sqlcipher-vault.md).
 Application distribution and signed-artifact acceptance remain separate.
 
+### Planned HDFS keytab and token boundary
+
+The accepted [HDFS credential policy](docs/decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md)
+keeps the vault-owned keytab, TGT and KDC acquisition in the Host; the intended
+Worker gets only a per-operation HDFS token and source authority. This is not
+implemented or accepted application access. Tokens retain server-controlled
+identity/service permissions and validity, not cryptographic Job/path scope.
+Mint/renew/cancel change NameNode authentication state, and bounded cleanup is
+best effort: Host loss or an unknown orphan can leave server-valid material
+until expiry. No runtime-token persistence, TGT forwarding, default resolver or
+new Worker authentication grant is approved for application adoption. The exact
+token-only, dual-privacy,
+cipher, cancellation/drain and native cohort remain adoption gates.
+
 ## Worker delegation and plugin boundaries
 
 Every selected plugin compiles into one Worker binary, `prisena-default-worker`,

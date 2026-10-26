@@ -1,0 +1,796 @@
+{
+  "recordedAtUtc": "2026-10-26T12:40:43.080170+00:00",
+  "scope": "synthetic in-memory Java/Hadoop provider and SASL controls; no network, HDFS service, GSS handshake or application acceptance",
+  "records": {
+    "control-cram-auth-only.jsonl": [
+      {
+        "mode": "handshake",
+        "javaRuntimeVersion": "17.0.18+8",
+        "javaVendor": "Eclipse Adoptium",
+        "osArch": "aarch64",
+        "syntheticOnly": true,
+        "gssCredentialAcquisitionAttempted": false,
+        "hdfsInteroperabilityProven": false,
+        "requestedMechanism": "CRAM-MD5",
+        "requestedQop": "auth",
+        "requestedCipher": "providerDefault",
+        "hadoopSaslServerInitialized": true,
+        "clientCreated": true,
+        "serverCreated": true,
+        "exchanges": 2,
+        "selectedMechanism": "CRAM-MD5",
+        "clientQop": "auth",
+        "serverQop": "auth",
+        "clientCipher": "notExposed",
+        "serverCipher": "notExposed",
+        "cipherObservation": "knownMetadataFieldReflectionSyntheticObjectsOnly",
+        "negotiatedStrength": null,
+        "requiredAuthConf": false,
+        "modernAdmission": false,
+        "status": "completedButInsufficientQop"
+      }
+    ],
+    "control-digest-3des.jsonl": [
+      {
+        "mode": "handshake",
+        "javaRuntimeVersion": "17.0.18+8",
+        "javaVendor": "Eclipse Adoptium",
+        "osArch": "aarch64",
+        "syntheticOnly": true,
+        "gssCredentialAcquisitionAttempted": false,
+        "hdfsInteroperabilityProven": false,
+        "requestedMechanism": "DIGEST-MD5",
+        "requestedQop": "auth-conf",
+        "requestedCipher": "3des",
+        "hadoopSaslServerInitialized": true,
+        "clientCreated": true,
+        "serverCreated": true,
+        "exchanges": 2,
+        "selectedMechanism": "DIGEST-MD5",
+        "clientQop": "auth-conf",
+        "serverQop": "auth-conf",
+        "clientCipher": "3des",
+        "serverCipher": "3des",
+        "cipherObservation": "knownMetadataFieldReflectionSyntheticObjectsOnly",
+        "negotiatedStrength": "high",
+        "requiredAuthConf": true,
+        "modernAdmission": false,
+        "roundTripEqual": true,
+        "tamperRejected": true,
+        "tamperDeliveredByteCount": 0,
+        "status": "negotiatedAuthConfSyntheticControlOnly"
+      }
+    ],
+    "hadoop-factory-DIGEST-MD5.jsonl": [
+      {
+        "mode": "hadoopFactory",
+        "javaRuntimeVersion": "17.0.18+8",
+        "javaVendor": "Eclipse Adoptium",
+        "osArch": "aarch64",
+        "syntheticOnly": true,
+        "gssCredentialAcquisitionAttempted": false,
+        "hdfsInteroperabilityProven": false,
+        "hadoopSaslServerInitialized": true,
+        "requestedMechanism": "DIGEST-MD5",
+        "selectedMechanism": "DIGEST-MD5",
+        "overrideObserved": true,
+        "nameNodeTokenMechanism": "DIGEST-MD5",
+        "dataTransferMechanisms": [
+          "DIGEST-MD5"
+        ],
+        "clientParticipantCreated": true,
+        "serverParticipantCreated": true,
+        "status": "factorySelectionObservedNoHdfsConnection"
+      }
+    ],
+    "hadoop-factory-DIGEST-SHA-256.jsonl": [
+      {
+        "mode": "hadoopFactory",
+        "javaRuntimeVersion": "17.0.18+8",
+        "javaVendor": "Eclipse Adoptium",
+        "osArch": "aarch64",
+        "syntheticOnly": true,
+        "gssCredentialAcquisitionAttempted": false,
+        "hdfsInteroperabilityProven": false,
+        "hadoopSaslServerInitialized": true,
+        "requestedMechanism": "DIGEST-SHA-256",
+        "selectedMechanism": "DIGEST-SHA-256",
+        "overrideObserved": true,
+        "nameNodeTokenMechanism": "DIGEST-SHA-256",
+        "dataTransferMechanisms": [
+          "DIGEST-SHA-256"
+        ],
+        "clientParticipantCreated": false,
+        "clientParticipantError": {
+          "class": "java.lang.NullPointerException",
+          "messageOmitted": true
+        },
+        "serverParticipantCreated": false,
+        "serverParticipantError": {
+          "class": "java.lang.NullPointerException",
+          "messageOmitted": true
+        },
+        "status": "factorySelectionObservedNoHdfsConnection"
+      }
+    ],
+    "hadoop-factory-SCRAM-SHA-256-PLUS.jsonl": [
+      {
+        "mode": "hadoopFactory",
+        "javaRuntimeVersion": "17.0.18+8",
+        "javaVendor": "Eclipse Adoptium",
+        "osArch": "aarch64",
+        "syntheticOnly": true,
+        "gssCredentialAcquisitionAttempted": false,
+        "hdfsInteroperabilityProven": false,
+        "hadoopSaslServerInitialized": true,
+        "requestedMechanism": "SCRAM-SHA-256-PLUS",
+        "selectedMechanism": "SCRAM-SHA-256-PLUS",
+        "overrideObserved": true,
+        "nameNodeTokenMechanism": "SCRAM-SHA-256-PLUS",
+        "dataTransferMechanisms": [
+          "SCRAM-SHA-256-PLUS"
+        ],
+        "clientParticipantCreated": false,
+        "clientParticipantError": {
+          "class": "java.lang.NullPointerException",
+          "messageOmitted": true
+        },
+        "serverParticipantCreated": false,
+        "serverParticipantError": {
+          "class": "java.lang.NullPointerException",
+          "messageOmitted": true
+        },
+        "status": "factorySelectionObservedNoHdfsConnection"
+      }
+    ],
+    "hadoop-factory-SCRAM-SHA-256.jsonl": [
+      {
+        "mode": "hadoopFactory",
+        "javaRuntimeVersion": "17.0.18+8",
+        "javaVendor": "Eclipse Adoptium",
+        "osArch": "aarch64",
+        "syntheticOnly": true,
+        "gssCredentialAcquisitionAttempted": false,
+        "hdfsInteroperabilityProven": false,
+        "hadoopSaslServerInitialized": true,
+        "requestedMechanism": "SCRAM-SHA-256",
+        "selectedMechanism": "SCRAM-SHA-256",
+        "overrideObserved": true,
+        "nameNodeTokenMechanism": "SCRAM-SHA-256",
+        "dataTransferMechanisms": [
+          "SCRAM-SHA-256"
+        ],
+        "clientParticipantCreated": false,
+        "clientParticipantError": {
+          "class": "java.lang.NullPointerException",
+          "messageOmitted": true
+        },
+        "serverParticipantCreated": false,
+        "serverParticipantError": {
+          "class": "java.lang.NullPointerException",
+          "messageOmitted": true
+        },
+        "status": "factorySelectionObservedNoHdfsConnection"
+      }
+    ],
+    "handshake-CRAM-MD5.jsonl": [
+      {
+        "mode": "handshake",
+        "javaRuntimeVersion": "17.0.18+8",
+        "javaVendor": "Eclipse Adoptium",
+        "osArch": "aarch64",
+        "syntheticOnly": true,
+        "gssCredentialAcquisitionAttempted": false,
+        "hdfsInteroperabilityProven": false,
+        "requestedMechanism": "CRAM-MD5",
+        "requestedQop": "auth-conf",
+        "requestedCipher": "providerDefault",
+        "hadoopSaslServerInitialized": true,
+        "clientCreated": true,
+        "serverCreated": true,
+        "exchanges": 2,
+        "selectedMechanism": "CRAM-MD5",
+        "clientQop": "auth",
+        "serverQop": "auth",
+        "clientCipher": "notExposed",
+        "serverCipher": "notExposed",
+        "cipherObservation": "knownMetadataFieldReflectionSyntheticObjectsOnly",
+        "negotiatedStrength": null,
+        "requiredAuthConf": false,
+        "modernAdmission": false,
+        "status": "completedButInsufficientQop"
+      }
+    ],
+    "handshake-DIGEST-MD5.jsonl": [
+      {
+        "mode": "handshake",
+        "javaRuntimeVersion": "17.0.18+8",
+        "javaVendor": "Eclipse Adoptium",
+        "osArch": "aarch64",
+        "syntheticOnly": true,
+        "gssCredentialAcquisitionAttempted": false,
+        "hdfsInteroperabilityProven": false,
+        "requestedMechanism": "DIGEST-MD5",
+        "requestedQop": "auth-conf",
+        "requestedCipher": "providerDefault",
+        "hadoopSaslServerInitialized": true,
+        "clientCreated": true,
+        "serverCreated": true,
+        "exchanges": 2,
+        "selectedMechanism": "DIGEST-MD5",
+        "clientQop": "auth-conf",
+        "serverQop": "auth-conf",
+        "clientCipher": "3des",
+        "serverCipher": "3des",
+        "cipherObservation": "knownMetadataFieldReflectionSyntheticObjectsOnly",
+        "negotiatedStrength": "high",
+        "requiredAuthConf": true,
+        "modernAdmission": false,
+        "roundTripEqual": true,
+        "tamperRejected": true,
+        "tamperDeliveredByteCount": 0,
+        "status": "negotiatedAuthConfSyntheticControlOnly"
+      }
+    ],
+    "handshake-DIGEST-SHA-256.jsonl": [
+      {
+        "mode": "handshake",
+        "javaRuntimeVersion": "17.0.18+8",
+        "javaVendor": "Eclipse Adoptium",
+        "osArch": "aarch64",
+        "syntheticOnly": true,
+        "gssCredentialAcquisitionAttempted": false,
+        "hdfsInteroperabilityProven": false,
+        "requestedMechanism": "DIGEST-SHA-256",
+        "requestedQop": "auth-conf",
+        "requestedCipher": "providerDefault",
+        "hadoopSaslServerInitialized": true,
+        "clientCreated": false,
+        "serverCreated": false,
+        "status": "noMatchingClientOrServerForRequestedQop"
+      }
+    ],
+    "handshake-DIGEST-SHA-512.jsonl": [
+      {
+        "mode": "handshake",
+        "javaRuntimeVersion": "17.0.18+8",
+        "javaVendor": "Eclipse Adoptium",
+        "osArch": "aarch64",
+        "syntheticOnly": true,
+        "gssCredentialAcquisitionAttempted": false,
+        "hdfsInteroperabilityProven": false,
+        "requestedMechanism": "DIGEST-SHA-512",
+        "requestedQop": "auth-conf",
+        "requestedCipher": "providerDefault",
+        "hadoopSaslServerInitialized": true,
+        "clientCreated": false,
+        "serverCreated": false,
+        "status": "noMatchingClientOrServerForRequestedQop"
+      }
+    ],
+    "handshake-EXTERNAL.jsonl": [
+      {
+        "mode": "handshake",
+        "javaRuntimeVersion": "17.0.18+8",
+        "javaVendor": "Eclipse Adoptium",
+        "osArch": "aarch64",
+        "syntheticOnly": true,
+        "gssCredentialAcquisitionAttempted": false,
+        "hdfsInteroperabilityProven": false,
+        "requestedMechanism": "EXTERNAL",
+        "requestedQop": "auth-conf",
+        "requestedCipher": "providerDefault",
+        "hadoopSaslServerInitialized": true,
+        "clientCreated": true,
+        "serverCreated": false,
+        "status": "noMatchingClientOrServerForRequestedQop"
+      }
+    ],
+    "handshake-GSSAPI.jsonl": [
+      {
+        "mode": "handshake",
+        "javaRuntimeVersion": "17.0.18+8",
+        "javaVendor": "Eclipse Adoptium",
+        "osArch": "aarch64",
+        "syntheticOnly": true,
+        "gssCredentialAcquisitionAttempted": false,
+        "hdfsInteroperabilityProven": false,
+        "requestedMechanism": "GSSAPI",
+        "requestedQop": "auth-conf",
+        "requestedCipher": "providerDefault",
+        "hadoopSaslServerInitialized": true,
+        "status": "notAttemptedRequiresExplicitKerberosCredentials",
+        "tokenOnlyRoute": false
+      }
+    ],
+    "handshake-NTLM.jsonl": [
+      {
+        "mode": "handshake",
+        "javaRuntimeVersion": "17.0.18+8",
+        "javaVendor": "Eclipse Adoptium",
+        "osArch": "aarch64",
+        "syntheticOnly": true,
+        "gssCredentialAcquisitionAttempted": false,
+        "hdfsInteroperabilityProven": false,
+        "requestedMechanism": "NTLM",
+        "requestedQop": "auth-conf",
+        "requestedCipher": "providerDefault",
+        "hadoopSaslServerInitialized": true,
+        "status": "creationOrNegotiationFailed",
+        "error": {
+          "class": "javax.security.sasl.SaslException",
+          "messageOmitted": true
+        }
+      }
+    ],
+    "handshake-PLAIN.jsonl": [
+      {
+        "mode": "handshake",
+        "javaRuntimeVersion": "17.0.18+8",
+        "javaVendor": "Eclipse Adoptium",
+        "osArch": "aarch64",
+        "syntheticOnly": true,
+        "gssCredentialAcquisitionAttempted": false,
+        "hdfsInteroperabilityProven": false,
+        "requestedMechanism": "PLAIN",
+        "requestedQop": "auth-conf",
+        "requestedCipher": "providerDefault",
+        "hadoopSaslServerInitialized": true,
+        "clientCreated": true,
+        "serverCreated": true,
+        "exchanges": 1,
+        "selectedMechanism": "PLAIN",
+        "clientQop": "auth",
+        "serverQop": "auth",
+        "clientCipher": "notExposed",
+        "serverCipher": "notExposed",
+        "cipherObservation": "knownMetadataFieldReflectionSyntheticObjectsOnly",
+        "negotiatedStrength": null,
+        "requiredAuthConf": false,
+        "modernAdmission": false,
+        "status": "completedButInsufficientQop"
+      }
+    ],
+    "handshake-SCRAM-SHA-256-PLUS.jsonl": [
+      {
+        "mode": "handshake",
+        "javaRuntimeVersion": "17.0.18+8",
+        "javaVendor": "Eclipse Adoptium",
+        "osArch": "aarch64",
+        "syntheticOnly": true,
+        "gssCredentialAcquisitionAttempted": false,
+        "hdfsInteroperabilityProven": false,
+        "requestedMechanism": "SCRAM-SHA-256-PLUS",
+        "requestedQop": "auth-conf",
+        "requestedCipher": "providerDefault",
+        "hadoopSaslServerInitialized": true,
+        "clientCreated": false,
+        "serverCreated": false,
+        "status": "noMatchingClientOrServerForRequestedQop"
+      }
+    ],
+    "handshake-SCRAM-SHA-256.jsonl": [
+      {
+        "mode": "handshake",
+        "javaRuntimeVersion": "17.0.18+8",
+        "javaVendor": "Eclipse Adoptium",
+        "osArch": "aarch64",
+        "syntheticOnly": true,
+        "gssCredentialAcquisitionAttempted": false,
+        "hdfsInteroperabilityProven": false,
+        "requestedMechanism": "SCRAM-SHA-256",
+        "requestedQop": "auth-conf",
+        "requestedCipher": "providerDefault",
+        "hadoopSaslServerInitialized": true,
+        "clientCreated": false,
+        "serverCreated": false,
+        "status": "noMatchingClientOrServerForRequestedQop"
+      }
+    ],
+    "handshake-SCRAM-SHA-512-PLUS.jsonl": [
+      {
+        "mode": "handshake",
+        "javaRuntimeVersion": "17.0.18+8",
+        "javaVendor": "Eclipse Adoptium",
+        "osArch": "aarch64",
+        "syntheticOnly": true,
+        "gssCredentialAcquisitionAttempted": false,
+        "hdfsInteroperabilityProven": false,
+        "requestedMechanism": "SCRAM-SHA-512-PLUS",
+        "requestedQop": "auth-conf",
+        "requestedCipher": "providerDefault",
+        "hadoopSaslServerInitialized": true,
+        "clientCreated": false,
+        "serverCreated": false,
+        "status": "noMatchingClientOrServerForRequestedQop"
+      }
+    ],
+    "handshake-SCRAM-SHA-512.jsonl": [
+      {
+        "mode": "handshake",
+        "javaRuntimeVersion": "17.0.18+8",
+        "javaVendor": "Eclipse Adoptium",
+        "osArch": "aarch64",
+        "syntheticOnly": true,
+        "gssCredentialAcquisitionAttempted": false,
+        "hdfsInteroperabilityProven": false,
+        "requestedMechanism": "SCRAM-SHA-512",
+        "requestedQop": "auth-conf",
+        "requestedCipher": "providerDefault",
+        "hadoopSaslServerInitialized": true,
+        "clientCreated": false,
+        "serverCreated": false,
+        "status": "noMatchingClientOrServerForRequestedQop"
+      }
+    ],
+    "providers.jsonl": [
+      {
+        "mode": "providers",
+        "javaRuntimeVersion": "17.0.18+8",
+        "javaVendor": "Eclipse Adoptium",
+        "osArch": "aarch64",
+        "syntheticOnly": true,
+        "gssCredentialAcquisitionAttempted": false,
+        "hdfsInteroperabilityProven": false,
+        "hadoopSaslServerInitialized": true,
+        "providers": [
+          {
+            "provider": "SUN",
+            "version": "17",
+            "clientAlgorithms": [],
+            "serverAlgorithms": []
+          },
+          {
+            "provider": "SunRsaSign",
+            "version": "17",
+            "clientAlgorithms": [],
+            "serverAlgorithms": []
+          },
+          {
+            "provider": "SunEC",
+            "version": "17",
+            "clientAlgorithms": [],
+            "serverAlgorithms": []
+          },
+          {
+            "provider": "SunJSSE",
+            "version": "17",
+            "clientAlgorithms": [],
+            "serverAlgorithms": []
+          },
+          {
+            "provider": "SunJCE",
+            "version": "17",
+            "clientAlgorithms": [],
+            "serverAlgorithms": []
+          },
+          {
+            "provider": "SunJGSS",
+            "version": "17",
+            "clientAlgorithms": [],
+            "serverAlgorithms": []
+          },
+          {
+            "provider": "SunSASL",
+            "version": "17",
+            "clientAlgorithms": [
+              "CRAM-MD5",
+              "DIGEST-MD5",
+              "EXTERNAL",
+              "NTLM",
+              "PLAIN"
+            ],
+            "serverAlgorithms": [
+              "CRAM-MD5",
+              "DIGEST-MD5",
+              "NTLM"
+            ]
+          },
+          {
+            "provider": "XMLDSig",
+            "version": "17",
+            "clientAlgorithms": [],
+            "serverAlgorithms": []
+          },
+          {
+            "provider": "SunPCSC",
+            "version": "17",
+            "clientAlgorithms": [],
+            "serverAlgorithms": []
+          },
+          {
+            "provider": "JdkLDAP",
+            "version": "17",
+            "clientAlgorithms": [],
+            "serverAlgorithms": []
+          },
+          {
+            "provider": "JdkSASL",
+            "version": "17",
+            "clientAlgorithms": [
+              "GSSAPI"
+            ],
+            "serverAlgorithms": [
+              "GSSAPI"
+            ]
+          },
+          {
+            "provider": "SunPKCS11",
+            "version": "17",
+            "clientAlgorithms": [],
+            "serverAlgorithms": []
+          },
+          {
+            "provider": "SaslPlainServer",
+            "version": "1.0",
+            "clientAlgorithms": [],
+            "serverAlgorithms": [
+              "PLAIN"
+            ]
+          }
+        ],
+        "clientFactories": [
+          {
+            "class": "com.sun.security.sasl.ClientFactoryImpl",
+            "mechanisms": [
+              "EXTERNAL",
+              "CRAM-MD5",
+              "PLAIN"
+            ]
+          },
+          {
+            "class": "com.sun.security.sasl.ntlm.FactoryImpl",
+            "mechanisms": [
+              "NTLM"
+            ]
+          },
+          {
+            "class": "com.sun.security.sasl.ClientFactoryImpl",
+            "mechanisms": [
+              "EXTERNAL",
+              "CRAM-MD5",
+              "PLAIN"
+            ]
+          },
+          {
+            "class": "com.sun.security.sasl.digest.FactoryImpl",
+            "mechanisms": [
+              "DIGEST-MD5"
+            ]
+          },
+          {
+            "class": "com.sun.security.sasl.gsskerb.FactoryImpl",
+            "mechanisms": [
+              "GSSAPI"
+            ]
+          },
+          {
+            "class": "com.sun.security.sasl.ClientFactoryImpl",
+            "mechanisms": [
+              "EXTERNAL",
+              "CRAM-MD5",
+              "PLAIN"
+            ]
+          }
+        ],
+        "serverFactories": [
+          {
+            "class": "com.sun.security.sasl.ServerFactoryImpl",
+            "mechanisms": [
+              "CRAM-MD5"
+            ]
+          },
+          {
+            "class": "com.sun.security.sasl.gsskerb.FactoryImpl",
+            "mechanisms": [
+              "GSSAPI"
+            ]
+          },
+          {
+            "class": "com.sun.security.sasl.ntlm.FactoryImpl",
+            "mechanisms": [
+              "NTLM"
+            ]
+          },
+          {
+            "class": "org.apache.hadoop.security.SaslPlainServer$SaslPlainServerFactory",
+            "mechanisms": []
+          },
+          {
+            "class": "com.sun.security.sasl.digest.FactoryImpl",
+            "mechanisms": [
+              "DIGEST-MD5"
+            ]
+          }
+        ],
+        "authConfClientFactories": [
+          {
+            "class": "com.sun.security.sasl.ClientFactoryImpl",
+            "mechanisms": [
+              "EXTERNAL",
+              "CRAM-MD5",
+              "PLAIN"
+            ]
+          },
+          {
+            "class": "com.sun.security.sasl.ClientFactoryImpl",
+            "mechanisms": [
+              "EXTERNAL",
+              "CRAM-MD5",
+              "PLAIN"
+            ]
+          },
+          {
+            "class": "com.sun.security.sasl.digest.FactoryImpl",
+            "mechanisms": [
+              "DIGEST-MD5"
+            ]
+          },
+          {
+            "class": "com.sun.security.sasl.ClientFactoryImpl",
+            "mechanisms": [
+              "EXTERNAL",
+              "CRAM-MD5",
+              "PLAIN"
+            ]
+          },
+          {
+            "class": "com.sun.security.sasl.gsskerb.FactoryImpl",
+            "mechanisms": [
+              "GSSAPI"
+            ]
+          },
+          {
+            "class": "com.sun.security.sasl.ntlm.FactoryImpl",
+            "mechanisms": [
+              "NTLM"
+            ]
+          }
+        ],
+        "authConfServerFactories": [
+          {
+            "class": "com.sun.security.sasl.ServerFactoryImpl",
+            "mechanisms": [
+              "CRAM-MD5"
+            ]
+          },
+          {
+            "class": "com.sun.security.sasl.gsskerb.FactoryImpl",
+            "mechanisms": [
+              "GSSAPI"
+            ]
+          },
+          {
+            "class": "com.sun.security.sasl.digest.FactoryImpl",
+            "mechanisms": [
+              "DIGEST-MD5"
+            ]
+          },
+          {
+            "class": "org.apache.hadoop.security.SaslPlainServer$SaslPlainServerFactory",
+            "mechanisms": []
+          },
+          {
+            "class": "com.sun.security.sasl.ntlm.FactoryImpl",
+            "mechanisms": [
+              "NTLM"
+            ]
+          }
+        ]
+      }
+    ],
+    "control-ntlm-auth-only.jsonl": [
+      {
+        "mode": "handshake",
+        "javaRuntimeVersion": "17.0.18+8",
+        "javaVendor": "Eclipse Adoptium",
+        "osArch": "aarch64",
+        "syntheticOnly": true,
+        "gssCredentialAcquisitionAttempted": false,
+        "hdfsInteroperabilityProven": false,
+        "requestedMechanism": "NTLM",
+        "requestedQop": "auth",
+        "requestedCipher": "providerDefault",
+        "hadoopSaslServerInitialized": true,
+        "clientCreated": true,
+        "serverCreated": true,
+        "exchanges": 2,
+        "selectedMechanism": "NTLM",
+        "clientQop": "auth",
+        "serverQop": "auth",
+        "clientCipher": "notExposed",
+        "serverCipher": "notExposed",
+        "cipherObservation": "knownMetadataFieldReflectionSyntheticObjectsOnly",
+        "negotiatedStrength": null,
+        "requiredAuthConf": false,
+        "modernAdmission": false,
+        "status": "completedButInsufficientQop"
+      }
+    ]
+  },
+  "providerArtifactSha256": [
+    {
+      "path": "/opt/hadoop/share/hadoop/common/hadoop-common-3.5.0-tests.jar",
+      "bytes": 3776364,
+      "sha256": "ba8d6a39a19c44944c8e837dc22b2bf1899875d53818a2ed7907bdcc76aa7c52"
+    },
+    {
+      "path": "/opt/hadoop/share/hadoop/common/hadoop-common-3.5.0.jar",
+      "bytes": 4862417,
+      "sha256": "27d3d49aa54b4bd3d2465db04d9fd8c945d188013d89fa2ebc517c6dbddee667"
+    },
+    {
+      "path": "/opt/hadoop/share/hadoop/common/lib/hadoop-auth-3.5.0.jar",
+      "bytes": 114790,
+      "sha256": "2414f25980d5eafbb0e4339f4292362aeda609d217de01bfbd41d5dfc1975874"
+    },
+    {
+      "path": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-3.5.0-tests.jar",
+      "bytes": 6563617,
+      "sha256": "bc4d220eab6edc4e21fd36bef6dc5673eddf980114d01d35f24f0959ebcdb4f3"
+    },
+    {
+      "path": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-3.5.0.jar",
+      "bytes": 6459571,
+      "sha256": "d4521ec634ad4dec8cb6d9a0f187763854191eccb6763eccc642df90e9940982"
+    },
+    {
+      "path": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0-tests.jar",
+      "bytes": 133805,
+      "sha256": "bee4624f7872f5d70879f66546ff37b2be19b75acd2aeb50d28218f400a8bf35"
+    },
+    {
+      "path": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+      "bytes": 5525968,
+      "sha256": "6451891f4a5fcf949b21127194d3a607d7d8d9e25b090b7c656440c6624e0fa0"
+    },
+    {
+      "path": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-httpfs-3.5.0.jar",
+      "bytes": 276648,
+      "sha256": "482da69da0ccd137feeb9d6c1444aa82234f0234d0ee92768e1e808151b831f7"
+    },
+    {
+      "path": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-native-client-3.5.0-tests.jar",
+      "bytes": 10195,
+      "sha256": "e39ee3a01b2acbf2b3c04e2be478f8df90e0abe3be7ac1ee6794981a5f1fe96e"
+    },
+    {
+      "path": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-native-client-3.5.0.jar",
+      "bytes": 10195,
+      "sha256": "8c38d25bc54e8ec459a580dda97745c5c135ef912ebe55e931ab5bd2098d9154"
+    },
+    {
+      "path": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-nfs-3.5.0.jar",
+      "bytes": 117565,
+      "sha256": "6cc7ab403cfa18e0b45ce8ab230f13a8605645121279e96eadb5a24b41e86581"
+    },
+    {
+      "path": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-rbf-3.5.0-tests.jar",
+      "bytes": 699494,
+      "sha256": "aa1106aeb65fa46100d5bfbafb684ed5f1e25f10269dc65e06458297cd2929d9"
+    },
+    {
+      "path": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-rbf-3.5.0.jar",
+      "bytes": 1479088,
+      "sha256": "969af54a3a1632a28f87a89069edee8e6f96374f980f9818fa62487ae4b0c8af"
+    },
+    {
+      "path": "/opt/java/openjdk/bin/java",
+      "bytes": 70704,
+      "sha256": "5b573fb29319147f5d93edbf44cd95442f54cd5a08ce740006e3bd3ebb5eb7d4"
+    },
+    {
+      "path": "/opt/java/openjdk/lib/modules",
+      "bytes": 130349914,
+      "sha256": "344da91969dd32b2c72ca121dd52c4ca1c7e212eacb369154a57eeca4b3b544a"
+    },
+    {
+      "path": "/opt/java/openjdk/release",
+      "bytes": 1627,
+      "sha256": "9c55d8f503c4f64e861e1e1e03472e0e584da853e7fcc7a30917c7c66bfbe33e"
+    }
+  ],
+  "hadoopVersion": "id: cannot find name for user ID 501\nPicked up JAVA_TOOL_OPTIONS: -Xmx256m -XX:MaxMetaspaceSize=128m -XX:ActiveProcessorCount=2 -Djava.io.tmpdir=/tmp -Duser.home=/tmp -Djava.security.krb5.conf=/probe-krb5.conf -Djava.security.krb5.realm=PRISENA.PROBE -Djava.security.krb5.kdc=127.0.0.1:9\nHadoop 3.5.0\nSource code repository https://github.com/apache/hadoop.git -r dbcc7cd797100e6b32cd84f85b53a5193a5f9af0\nCompiled by cnauroth on 2026-03-24T16:57Z\nCompiled on platform linux-aarch_64\nCompiled with protoc 3.25.5\nFrom source with checksum 64582ed0a62a169c39a19c734a8f33b5\nThis command was run using /opt/hadoop/share/hadoop/common/hadoop-common-3.5.0.jar\n",
+  "javaVersion": "Picked up JAVA_TOOL_OPTIONS: -Xmx256m -XX:MaxMetaspaceSize=128m -XX:ActiveProcessorCount=2 -Djava.io.tmpdir=/tmp -Duser.home=/tmp -Djava.security.krb5.conf=/probe-krb5.conf -Djava.security.krb5.realm=PRISENA.PROBE -Djava.security.krb5.kdc=127.0.0.1:9\nopenjdk version \"17.0.18\" 2026-01-20\nOpenJDK Runtime Environment Temurin-17.0.18+8 (build 17.0.18+8)\nOpenJDK 64-Bit Server VM Temurin-17.0.18+8 (build 17.0.18+8, mixed mode, sharing)\n",
+  "ntlmControlClassSha256": "be827b6d733e6781511f3cf6ff5369e320997cbca5c82c6a12ad815890437c65"
+}

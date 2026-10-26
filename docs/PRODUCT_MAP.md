@@ -356,6 +356,20 @@ editing a Connection does not silently retarget existing work. Remote body reads
 remain contained Worker operations. See [S3 remote reading](S3_REMOTE_READING.md)
 for the implemented slice and its separate release gates.
 
+The owner selected a checked Rust native HDFS route with application-delivered
+MIT Kerberos on 2026-10-26
+([ADR-0220](decisions/0220-choose-checked-native-hdfs-and-bundled-kerberos.md)).
+Its first acceptance cohort is macOS Apple Silicon, Hadoop 3.5.0, one NameNode
+and ordinary replicated single Parquet files, requiring privacy on both RPC and
+data transfer. This is approved planning scope: HDFS is not implemented or
+adopted by the application. The accepted
+[credential policy](decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md)
+selects a vault-owned native keytab import, Host acquisition and token-only
+Worker delivery; it is not implemented. Exact checked dependencies, algorithm
+admission, source contracts, credential integration/proof and native
+Open/Preview/SQL acceptance remain gated in the
+[HDFS decision map](https://github.com/prisena/prisena/issues/752).
+
 Saved credentials use one application-wide SQLCipher vault. Master password is
 the default. The explicit public-key mode remains labelled weak protection;
 setup, unlock and secret edits use native secure sheets. Current sources are
