@@ -206,3 +206,14 @@ only this pure protocol component, with no native source/resource adoption.
 The84 original standard/PK files and718 external lock records remain unchanged.
 No root/native/provider/SDK/ABI selection is changed, and no successful DV-aware
 row query, source association or complete P5/P6/native acceptance is claimed.
+
+Combined pure-leaf source `b679112827940c22fce9c69a4a015d8c05a6fd6b`
+retains these DV files and exact merge blobs from
+`28e31bf8e55bad6822c769f9ce7255120e25ccbf`. Its `lib.rs` SHA-256 is
+`92e56f49fd8ae8b650ca714355ca15398546155bef187bbd0a6b32b905ef22f3`.
+The combined112 no-default/130 metadata-Zstd tests and both strict checks pass.
+The separate combined-source artifact summary is
+`/tmp/prisena-paimon-dv-merge-combined-1torozn6/combined-source-artifact-summary.json`,
+SHA-256 `eb4ca25bc294d4626e054b77bdf97d238f2bfd892478bcdb1d5edd2f9eac327e`.
+This checks shared module/allocator closure only; the standalone98491/109 history
+and all native/source/P/W/row gates retain their distinct scope.
