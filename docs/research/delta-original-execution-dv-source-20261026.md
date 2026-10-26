@@ -120,3 +120,16 @@ The supplement retains original Job/final Required/source-quiescence, last raw
 Buffer, account and FD assertions. Existing256MiB mechanism and48/8 phase
 ceilings are unchanged. Its source review and arithmetic are not execution or
 whole C/P/W qualification; every new Rust/Host test remains UNCOMPILED/UNRUN.
+
+### First integrated compilation — source43f, 2026-10-26
+
+The first locked/offline native Delta library-test compile at `43f15d70`
+failed before executing tests. The actual stderr is preserved at
+`/tmp/prisena-source43f-tests-20261026-01/native-delta.stderr`: two tests lacked
+an explicit path for the retained `classify_no_dv_source_candidate` leaf API;
+`Scope::dv_error` also supplied an ambiguous redundant `.into()` to the generic
+typed-error function. The follow-up qualifies those two test calls and passes
+the original DV error directly to the existing `Into<NativeFailureCause>` bound.
+No candidate, error, payment or source authority changes. Rust format and diff
+checks pass; compilation and runtime of this correction are still pending.
+The failed first attempt remains a non-pass.

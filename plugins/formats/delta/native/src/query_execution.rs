@@ -989,7 +989,7 @@ impl Scope {
     fn dv_error(&self, cause: super::dv_source::Error) -> DataFusionError {
         match cause {
             super::dv_source::Error::Interrupted(cause) => cause,
-            other => self.typed_error(other.into()),
+            other => self.typed_error(other),
         }
     }
     fn prepay_metadata_scan(&self) -> Result<()> {

@@ -229,7 +229,10 @@ fn genuine_leaf_missing_metadata_is_refused_before_official_conversion() {
     )
     .unwrap();
     assert!(matches!(
-        classify_no_dv_source_candidate(&admitted, || Ok::<(), std::convert::Infallible>(())),
+        prisena_delta::classify_no_dv_source_candidate(&admitted, || Ok::<
+            (),
+            std::convert::Infallible,
+        >(())),
         Ok(DeltaSourceCandidate::FlatScalarStringPartitionNoDvV1)
     ));
     assert_eq!(
@@ -264,7 +267,10 @@ fn genuine_leaf_case_distinct_names_are_checked_for_constructor_case_collisions(
         )
         .unwrap();
         assert!(matches!(
-            classify_no_dv_source_candidate(&admitted, || Ok::<(), std::convert::Infallible>(())),
+            prisena_delta::classify_no_dv_source_candidate(&admitted, || Ok::<
+                (),
+                std::convert::Infallible,
+            >(())),
             Ok(DeltaSourceCandidate::FlatScalarStringPartitionNoDvV1)
         ));
         assert_eq!(
