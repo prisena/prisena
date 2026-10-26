@@ -204,6 +204,128 @@ impl CachingDeleteFileLoader {
         Ok(filter)
     }
 
+    /// Actual native checked tasks use their own equality program, not the
+    /// stock cross-task unbound cache. The existing stock entry stays unchanged.
+    pub(crate) async fn load_deletes_inline_paid(
+        &self,
+        data: &crate::scan::FileScanTask,
+        data_file: &crate::arrow::CheckedParquetFile,
+        positions: Option<&dyn crate::arrow::CheckedPositionControl>,
+        equality: Option<&dyn crate::arrow::CheckedEqualityControl>,
+        task_owner: Option<&crate::arrow::CheckedWorkOwner>,
+    ) -> Result<(
+        DeleteFilter,
+        Option<Arc<crate::arrow::CheckedEqualityCompilation>>,
+    )> {
+        let Some(control) = equality else {
+            return self
+                .load_deletes_inline(data.deletes(), data.schema_ref(), positions)
+                .await
+                .map(|filter| (filter, None));
+        };
+        let Some(task_owner) = task_owner else {
+            return Err(control.equality_refusal());
+        };
+        let count = data
+            .deletes()
+            .iter()
+            .filter(|task| task.file_type() == DataContentType::EqualityDeletes)
+            .count();
+        if count == 0 {
+            return self
+                .load_deletes_inline(data.deletes(), data.schema_ref(), positions)
+                .await
+                .map(|filter| (filter, None));
+        }
+        if data
+            .deletes()
+            .iter()
+            .any(|delete| delete.file_type() != DataContentType::EqualityDeletes)
+        {
+            return Err(control.equality_refusal());
+        }
+        let mut compilation =
+            crate::arrow::CheckedEqualityCompilation::prepare(control, task_owner, count)?;
+        // A real independent state for the actual task, including EQ-only.
+        // before_task prepays the same typed state Arc before this constructor.
+        let filter = DeleteFilter::new(self.runtime.clone());
+        for delete in data.deletes() {
+            let reader = self
+                .basic_delete_file_loader
+                .checked_reader()
+                .ok_or_else(|| control.equality_refusal())?;
+            let file = self
+                .basic_delete_file_loader
+                .open_checked_task(delete)?
+                .ok_or_else(|| control.equality_refusal())?;
+            let storage = std::alloc::Layout::array::<RecordBatch>(16)
+                .map_err(|_| control.equality_refusal())?;
+            let file_owner =
+                control.before_file(task_owner, delete, &file, &data.schema_ref(), storage)?;
+            let mut raw = Vec::with_capacity(16);
+            let mut rows = 0usize;
+            let schema_owner = file.schema_owner;
+            let mut physical = file.batches;
+            while let Some(batch) = physical
+                .try_next()
+                .await
+                .map_err(|cause| control.own_equality_error(cause, file_owner.clone()))?
+            {
+                if batch.batch.num_rows() == 0 {
+                    continue;
+                }
+                rows = rows.checked_add(batch.batch.num_rows()).ok_or_else(|| {
+                    control.own_equality_error(control.equality_refusal(), file_owner.clone())
+                })?;
+                if rows > 16 || raw.len() == 16 {
+                    return Err(
+                        control.own_equality_error(control.equality_refusal(), file_owner.clone())
+                    );
+                }
+                raw.push(batch.batch);
+            }
+            drop(physical); // raw batch owners, not an exhausted iterator, retain decoder work
+            // Real row/body geometry is now known. This stage does not use a
+            // manifest/footer count as row data and has not built any key.
+            let owner = control.before_parse(&file_owner, delete, &raw, &data.schema_ref())?;
+            let stream = futures::stream::iter(raw.into_iter().map(Ok));
+            let stream_owner = reader
+                .before_delete_stream(std::alloc::Layout::for_value(&stream), schema_owner)?;
+            let stream =
+                crate::arrow::reader::retain_schema(Box::pin(stream), stream_owner.clone());
+            let evolved = BasicDeleteFileLoader::evolve_schema_paid(
+                stream,
+                data.schema_ref(),
+                delete
+                    .equality_ids()
+                    .ok_or_else(|| control.equality_refusal())?,
+                reader.as_ref(),
+                stream_owner,
+            )
+            .map_err(|cause| control.own_equality_error(cause, owner.clone()))?;
+            let ids = delete
+                .equality_ids()
+                .ok_or_else(|| control.equality_refusal())?;
+            let predicate = Self::parse_equality_deletes_record_batch_stream(
+                evolved,
+                HashSet::from_iter(ids.iter().copied()),
+            )
+            .await
+            .map_err(|cause| control.own_equality_error(cause, owner.clone()))?;
+            crate::arrow::CheckedEqualityCompilation::push(&mut compilation, predicate, owner);
+        }
+        if let Err(cause) = crate::arrow::CheckedEqualityCompilation::compile(
+            &mut compilation,
+            control,
+            task_owner,
+            data,
+            data_file,
+        ) {
+            return Err(control.own_equality_error(cause, compilation));
+        }
+        Ok((filter, Some(compilation)))
+    }
+
     fn apply_parsed(filter: &mut DeleteFilter, parsed: ParsedDeleteFileContext) {
         match parsed {
             ParsedDeleteFileContext::DelVecs { file_path, results } => {

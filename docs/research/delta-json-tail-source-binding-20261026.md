@@ -137,3 +137,26 @@ actual native caller C/P/W/error/alias qualification, full repository/selection/
 wire/registration/regression and fresh paired confined/native acceptance remain
 required before row adoption. This packet is one finite source implementation
 within the approved read-only migration, not completed Delta P4 or P8.
+
+
+## Locked-kernel recipe diagnostic clarification
+
+The actual application lock selects `buoyant_kernel0.28.1` (registry checksum
+`6605210c22aaa8b9c5496548a860f43e6d0d27f8c153837d5e27739b4664c524`).
+Its `validate_end_version` constructs `Error::generic("No files in log segment")`
+eagerly through `ok_or`, even for a genuine successful recipe. Native and the
+core revalidation each request that23-byte String. The same recipe-family
+component now states its source bound explicitly as `max(47,2*23)=47`: the
+47-byte non-commit failure occurs before the eager-success branch, while the
+actual held contiguous JSON family reaches the latter twice and cannot become
+a non-commit member during core revalidation. The actual Error Box has its
+separate existing Layout term. No constructor amount, policy limit or legacy
+calculator changes; unrelated spare capacity supplies no part of this bound.
+
+An initial independent N-tail source review consulted the wrong cached kernel
+version. Its original report is preserved; a new audit reread the actual locked
+0.28.1 path/LogSegment/list files against their immutable archive. The N-member
+Vec/URL/filename/suffix counts are unchanged. Its newer latest/CRC validation
+adds no successful request for this genuine latest=last and CRC=None family.
+This clarification supplies source attribution, not compiler, C/P/W or native
+acceptance. All new test functions still await actual execution.

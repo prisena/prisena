@@ -250,6 +250,13 @@ impl DeleteFilter {
             combined_predicate = combined_predicate.and(predicate);
         }
 
+        Self::bind_equality_predicate(file_scan_task, combined_predicate)
+    }
+
+    pub(crate) fn bind_equality_predicate(
+        file_scan_task: &FileScanTask,
+        combined_predicate: Predicate,
+    ) -> Result<Option<BoundPredicate>> {
         if combined_predicate == AlwaysTrue {
             return Ok(None);
         }

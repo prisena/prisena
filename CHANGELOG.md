@@ -5,6 +5,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Prepare Iceberg V2 equality deletes through the actual held NativeReader and
+  original official parser/binder/filter, with same-account stage payments.
+  The finite flat Boolean/Int/Long/String key family includes NULL, duplicate
+  keys, strict delete/data sequences and key-independent projections/COUNT;
+  floating equality keys refuse. New native/Host tests are written, unrun.
+  This source does not activate Rows or complete P6/native qualification.
+
 - Prepare Delta's original C/P/W checked reader behind one private normal-factory
   binder and the existing generated table hook. Test-only contributions now use
   that same wrapper; normal declarations/policies stay metadata-only with no

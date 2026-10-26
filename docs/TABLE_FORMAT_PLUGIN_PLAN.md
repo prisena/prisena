@@ -2729,3 +2729,36 @@ locked independent modes/strict, actual C/P/W/error/alias and full repository/
 selection/regression plus fresh confined/native acceptance remain required.
 This finite64-log source slice does not complete everyday checkpoint-dependent
 histories, full P4 or the overall read-only migration.
+
+
+### P6 source checkpoint — finite official equality-delete execution
+
+The source candidate extends the same original-task NativeReader/official
+pipeline to pure V2 Parquet equality deletes: at most16 flat Boolean/Int/Long/
+String key fields,16 selected delete files per data task and16 actual decoded
+rows per delete file. Optional keys and NULL-only-NULL equality are included.
+Float/double equality keys refuse before literal/predicate construction, as the
+V2 identifier restrictions require; Float64 remains a legitimate data column.
+Mixed position/EQ, nested keys, type/default evolution and other key types remain
+explicitly outside this candidate, not a completed P6 or migration scope change.
+
+The official planner selects each delete by its original sequence/partition
+rules. A task-local paid compilation retains actual original parsed predicates,
+physical-schema P and helper aliases, without cross-task cached programs. Before
+constructors, separate original-W invoices cover buffering, official evolution/
+parser, combined clone/bind/Arrow predicates, per-data-batch kernels and all
+aliases/errors; stream wrappers remain on original P. Physical field IDs are
+validated against the held selected schema. The checked mask validates output
+IDs UNION equality IDs; official filtering precedes the unchanged output
+projection, including COUNT with no selected key.
+
+Two source-only native tests and two real Host families are written, UNRUN.
+They use actual multi-Row-Group data/delete Parquet files and V2 manifests, an
+independent tuple/set oracle (NULL, duplicate keys, data4/5 and7 versus delete5
+and7), repeated key-free SQL/COUNT, illegal floating-key refusal, actual wrong
+physical-ID errors, schema/error/raw-buffer last-alias lifetimes, original
+account retirement, source fences, FD release and same-Host recovery. The old
+position-only path/caps remain. Exact source/cohort, compiler/requested-Layout,
+full native/Host and native application gates remain required. No ordinary
+factory, declaration, policy, Rows/Some, new dependency or vendor allowlist path
+is enabled; the explicit32MiB P/64MiB W mechanism subdivisions are unchanged.

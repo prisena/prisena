@@ -37,6 +37,14 @@ impl CheckedProcessingControl for FixtureControl {
     ) -> iceberg::Result<CheckedWorkOwner> {
         Ok(Arc::new(()))
     }
+    fn retain_equality(
+        &self,
+        owner: &CheckedWorkOwner,
+        compilation: Arc<iceberg::arrow::CheckedEqualityCompilation>,
+    ) -> iceberg::Result<CheckedWorkOwner> {
+        // Explicit caller-paid source fixture only, never NativeReader authority.
+        Ok(Arc::new((owner.clone(), compilation)))
+    }
     fn before_batch(
         &self,
         _: &CheckedWorkOwner,

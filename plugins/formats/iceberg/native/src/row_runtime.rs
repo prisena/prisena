@@ -31,3 +31,5 @@ pub mod scan_future;
 pub mod query_execution;
 
 pub(crate) mod projection_source;
+
+pub(crate) mod equality_source;

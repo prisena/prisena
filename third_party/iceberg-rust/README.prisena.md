@@ -659,3 +659,27 @@ contains no generic naked-SchemaRef ownership guarantee. Optional checked sorted
 position storage is staged alongside unchanged stock Roaring parsing/semantics;
 it is not enabled by that identity controller. General kernels/delete/constructor
 qualification, exact inventories/cohorts and actual gates remain required.
+
+
+The next uncompiled source candidate adds an optional CheckedEqualityControl on
+that SAME concrete paid processing/position control Arc. Its task-local carrier
+retains the original official predicates and original parser/compiler payments;
+there is no cross-task native EQ cache or control/reader/Task back-edge. Native
+preflight admits only the finite V2 flat Boolean/Int/Long/String key family
+(nullable), <=16 fields/files/actual decoded delete rows, and pure EQ deletes.
+Float/double keys reject before predicate construction under the V2 identifier
+rules. Data Float64 remains supported. Real physical field IDs determine key
+association; an output/key-ID union validates required columns before the
+unchanged official filtering and final projection/COUNT. Position-only behavior
+and stock unselected-control behavior retain their former routes.
+
+Every new file buffering/parser/evolution/carrier/compiler/kernel request family
+has a separate source-derived prior original-W debit and owning error shell.
+Actual typed stream wrappers stay on original P. Raw file/helper/schema and
+predicate payloads drop before their original fees; output/errors retain the
+same owners. Finite source tests cover carrier q/q-1 and actual Host set-oracle,
+sequence/projection/error/last-alias/recovery behavior but are all UNRUN. These
+edits use only existing allowlisted core paths and preserve upstream manifests,
+licenses, graph and source identities. Exact inventories/patches are refreshed;
+compiler/artifact/cohort and native gates still need execution. This is no full
+P6, production budget or Rows/Some admission.

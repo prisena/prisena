@@ -9,7 +9,7 @@
  use bytes::Bytes;
  use futures::{StreamExt, TryStreamExt};
  use tokio::sync::oneshot::{Receiver, channel};
-@@ -112,8 +112,114 @@
+@@ -112,8 +112,236 @@
          self.basic_delete_file_loader = BasicDeleteFileLoader::new(
              self.basic_delete_file_loader.file_io().clone(),
              scan_metrics,
@@ -106,6 +106,128 @@
 +        Ok(filter)
 +    }
 +
++    /// Actual native checked tasks use their own equality program, not the
++    /// stock cross-task unbound cache. The existing stock entry stays unchanged.
++    pub(crate) async fn load_deletes_inline_paid(
++        &self,
++        data: &crate::scan::FileScanTask,
++        data_file: &crate::arrow::CheckedParquetFile,
++        positions: Option<&dyn crate::arrow::CheckedPositionControl>,
++        equality: Option<&dyn crate::arrow::CheckedEqualityControl>,
++        task_owner: Option<&crate::arrow::CheckedWorkOwner>,
++    ) -> Result<(
++        DeleteFilter,
++        Option<Arc<crate::arrow::CheckedEqualityCompilation>>,
++    )> {
++        let Some(control) = equality else {
++            return self
++                .load_deletes_inline(data.deletes(), data.schema_ref(), positions)
++                .await
++                .map(|filter| (filter, None));
++        };
++        let Some(task_owner) = task_owner else {
++            return Err(control.equality_refusal());
++        };
++        let count = data
++            .deletes()
++            .iter()
++            .filter(|task| task.file_type() == DataContentType::EqualityDeletes)
++            .count();
++        if count == 0 {
++            return self
++                .load_deletes_inline(data.deletes(), data.schema_ref(), positions)
++                .await
++                .map(|filter| (filter, None));
++        }
++        if data
++            .deletes()
++            .iter()
++            .any(|delete| delete.file_type() != DataContentType::EqualityDeletes)
++        {
++            return Err(control.equality_refusal());
++        }
++        let mut compilation =
++            crate::arrow::CheckedEqualityCompilation::prepare(control, task_owner, count)?;
++        // A real independent state for the actual task, including EQ-only.
++        // before_task prepays the same typed state Arc before this constructor.
++        let filter = DeleteFilter::new(self.runtime.clone());
++        for delete in data.deletes() {
++            let reader = self
++                .basic_delete_file_loader
++                .checked_reader()
++                .ok_or_else(|| control.equality_refusal())?;
++            let file = self
++                .basic_delete_file_loader
++                .open_checked_task(delete)?
++                .ok_or_else(|| control.equality_refusal())?;
++            let storage = std::alloc::Layout::array::<RecordBatch>(16)
++                .map_err(|_| control.equality_refusal())?;
++            let file_owner =
++                control.before_file(task_owner, delete, &file, &data.schema_ref(), storage)?;
++            let mut raw = Vec::with_capacity(16);
++            let mut rows = 0usize;
++            let schema_owner = file.schema_owner;
++            let mut physical = file.batches;
++            while let Some(batch) = physical
++                .try_next()
++                .await
++                .map_err(|cause| control.own_equality_error(cause, file_owner.clone()))?
++            {
++                if batch.batch.num_rows() == 0 {
++                    continue;
++                }
++                rows = rows.checked_add(batch.batch.num_rows()).ok_or_else(|| {
++                    control.own_equality_error(control.equality_refusal(), file_owner.clone())
++                })?;
++                if rows > 16 || raw.len() == 16 {
++                    return Err(
++                        control.own_equality_error(control.equality_refusal(), file_owner.clone())
++                    );
++                }
++                raw.push(batch.batch);
++            }
++            drop(physical); // raw batch owners, not an exhausted iterator, retain decoder work
++            // Real row/body geometry is now known. This stage does not use a
++            // manifest/footer count as row data and has not built any key.
++            let owner = control.before_parse(&file_owner, delete, &raw, &data.schema_ref())?;
++            let stream = futures::stream::iter(raw.into_iter().map(Ok));
++            let stream_owner = reader
++                .before_delete_stream(std::alloc::Layout::for_value(&stream), schema_owner)?;
++            let stream =
++                crate::arrow::reader::retain_schema(Box::pin(stream), stream_owner.clone());
++            let evolved = BasicDeleteFileLoader::evolve_schema_paid(
++                stream,
++                data.schema_ref(),
++                delete
++                    .equality_ids()
++                    .ok_or_else(|| control.equality_refusal())?,
++                reader.as_ref(),
++                stream_owner,
++            )
++            .map_err(|cause| control.own_equality_error(cause, owner.clone()))?;
++            let ids = delete
++                .equality_ids()
++                .ok_or_else(|| control.equality_refusal())?;
++            let predicate = Self::parse_equality_deletes_record_batch_stream(
++                evolved,
++                HashSet::from_iter(ids.iter().copied()),
++            )
++            .await
++            .map_err(|cause| control.own_equality_error(cause, owner.clone()))?;
++            crate::arrow::CheckedEqualityCompilation::push(&mut compilation, predicate, owner);
++        }
++        if let Err(cause) = crate::arrow::CheckedEqualityCompilation::compile(
++            &mut compilation,
++            control,
++            task_owner,
++            data,
++            data_file,
++        ) {
++            return Err(control.own_equality_error(cause, compilation));
++        }
++        Ok((filter, Some(compilation)))
++    }
++
 +    fn apply_parsed(filter: &mut DeleteFilter, parsed: ParsedDeleteFileContext) {
 +        match parsed {
 +            ParsedDeleteFileContext::DelVecs { file_path, results } => {
@@ -125,7 +247,7 @@
      }
  
      /// Initiates loading of all deletes for all the specified tasks
-@@ -228,23 +334,7 @@
+@@ -228,23 +456,7 @@
                      .try_buffer_unordered(concurrency_limit_data_files);
  
                  while let Some(item) = results_stream.next().await {
@@ -150,7 +272,7 @@
                  }
  
                  Ok(del_filter)
-@@ -282,13 +372,7 @@
+@@ -282,13 +494,7 @@
                      }
                      PosDelLoadAction::Load => Ok(DeleteFileContext::PosDels {
                          file_path: task.file_path().to_string(),
@@ -165,7 +287,7 @@
                      }),
                  }
              }
-@@ -305,13 +389,7 @@
+@@ -305,13 +511,7 @@
                  // equality_ids columns, not all table columns.
                  let equality_ids_vec = task.equality_ids().unwrap().to_vec();
                  let evolved_stream = BasicDeleteFileLoader::evolve_schema(
@@ -180,7 +302,7 @@
                      schema,
                      &equality_ids_vec,
                  )
-@@ -404,6 +482,9 @@
+@@ -404,6 +604,9 @@
          task: &FileScanTaskDeleteFile,
          basic_delete_file_loader: BasicDeleteFileLoader,
      ) -> Result<DeleteFileContext> {
@@ -190,7 +312,7 @@
          let (start, len, data_file_path, record_count) = Self::validate_deletion_vector_task(task)?;
  
          let input_file = basic_delete_file_loader
-@@ -493,57 +574,117 @@
+@@ -493,57 +696,117 @@
              debug_assert!(run_positions.is_empty());
  
              let batch = batch?;
@@ -355,7 +477,7 @@
      }
  
      /// Marks every position in `positions` as deleted for `file_path`, merging
-@@ -700,10 +841,12 @@
+@@ -700,10 +963,12 @@
                                  .map(|primitive_literal| {
                                      Datum::new(primitive_type.clone(), primitive_literal)
                                  })
@@ -372,7 +494,7 @@
                          })
                          .transpose()
                      }));
-@@ -905,11 +1048,11 @@
+@@ -905,11 +1170,11 @@
              true,
              "3",
          )]));
@@ -389,7 +511,7 @@
          let stream: ArrowRecordBatchStream = futures::stream::iter(vec![Ok(batch)]).boxed();
  
          let predicate = CachingDeleteFileLoader::parse_equality_deletes_record_batch_stream(
-@@ -935,9 +1078,10 @@
+@@ -935,9 +1200,10 @@
              true,
              "3",
          )]));
@@ -403,7 +525,7 @@
          .unwrap();
          let stream: ArrowRecordBatchStream = futures::stream::iter(vec![Ok(batch)]).boxed();
  
-@@ -959,10 +1103,13 @@
+@@ -959,10 +1225,13 @@
              simple_field("id", DataType::Int64, true, "1"),
              simple_field("status", DataType::Utf8, true, "3"),
          ]));
@@ -421,7 +543,7 @@
          .unwrap();
          let stream: ArrowRecordBatchStream = futures::stream::iter(vec![Ok(batch)]).boxed();
  
-@@ -989,10 +1136,10 @@
+@@ -989,10 +1258,10 @@
              true,
              "3",
          )]));
@@ -436,7 +558,7 @@
          .unwrap();
          let stream: ArrowRecordBatchStream = futures::stream::iter(vec![Ok(batch)]).boxed();
  
-@@ -1066,9 +1213,10 @@
+@@ -1066,9 +1335,10 @@
              Arc::new(arrow_schema::Schema::new(fields))
          };
  
@@ -450,7 +572,7 @@
          .unwrap();
  
          let path = format!("{}/equality-deletes-1.parquet", &table_location);
-@@ -1159,15 +1307,21 @@
+@@ -1159,15 +1429,21 @@
      async fn test_parse_positional_deletes_merges_sorted_runs() {
          let schema = crate::arrow::delete_filter::tests::create_pos_del_schema();
  
@@ -480,7 +602,7 @@
          .unwrap();
          let stream = futures::stream::iter(vec![Ok(batch1), Ok(batch2)]).boxed();
  
-@@ -1190,10 +1344,13 @@
+@@ -1190,10 +1466,13 @@
      async fn test_parse_positional_deletes_merges_spec_noncompliant_unsorted_runs() {
          let schema = crate::arrow::delete_filter::tests::create_pos_del_schema();
  
@@ -498,7 +620,7 @@
          .unwrap();
          let stream = futures::stream::iter(vec![Ok(batch)]).boxed();
  
-@@ -1214,15 +1371,21 @@
+@@ -1214,15 +1493,21 @@
      async fn test_parse_positional_deletes_merges_overlapping_cross_batch_runs() {
          let schema = crate::arrow::delete_filter::tests::create_pos_del_schema();
  
@@ -528,7 +650,7 @@
          .unwrap();
          let stream = futures::stream::iter(vec![Ok(batch1), Ok(batch2)]).boxed();
  
-@@ -1242,10 +1405,13 @@
+@@ -1242,10 +1527,13 @@
      async fn test_parse_positional_deletes_merges_duplicate_positions() {
          let schema = crate::arrow::delete_filter::tests::create_pos_del_schema();
  
@@ -546,7 +668,7 @@
          .unwrap();
          let stream = futures::stream::iter(vec![Ok(batch)]).boxed();
  
-@@ -1376,12 +1542,11 @@
+@@ -1376,12 +1664,11 @@
          let file_path_col = Arc::new(StringArray::from_iter_values(&file_path_values));
          let pos_col = Arc::new(Int64Array::from_iter_values(vec![0i64, 1, 2, 3]));
  
@@ -564,7 +686,7 @@
  
          let props = WriterProperties::builder()
              .set_compression(Compression::SNAPPY)
-@@ -1792,3 +1957,125 @@
+@@ -1792,3 +2079,125 @@
          assert!(err.message().contains("expected 2 from record_count"));
      }
  }
@@ -700,7 +822,7 @@
  }
  
  #[allow(unused_variables)]
-@@ -55,7 +56,69 @@
+@@ -55,7 +56,102 @@
          BasicDeleteFileLoader {
              file_io,
              scan_metrics,
@@ -737,19 +859,11 @@
 +        ArrowRecordBatchStream,
 +        Option<crate::arrow::CheckedWorkOwner>,
 +    )> {
-+        if let Some(reader) = &self.checked_reader {
-+            if task.file_format() != crate::spec::DataFileFormat::Parquet
-+                || task.key_metadata().is_some()
-+            {
-+                return Err(reader.refusal(crate::arrow::CheckedReadRefusal::DeleteProfile));
-+            }
-+            let file = reader.open(
-+                task.file_path(),
-+                task.file_size_in_bytes(),
-+                task.file_type(),
-+                task.key_metadata(),
-+                &self.scan_metrics,
-+            )?;
++        if let Some(file) = self.open_checked_task(task)? {
++            let reader = self
++                .checked_reader
++                .as_ref()
++                .expect("checked file came from this reader");
 +            let mapped = file.batches.map_ok(|physical| physical.batch);
 +            // The actual combinator is stack-only so its concrete Layout is
 +            // available BEFORE the Box. Native P also covers its typed owner.
@@ -767,10 +881,51 @@
 +        )
 +        .await
 +        .map(|stream| (stream, None))
++    }
++
++    /// Same actual held checked opening; no second materializer or source grant.
++    pub(crate) fn open_checked_task(
++        &self,
++        task: &FileScanTaskDeleteFile,
++    ) -> Result<Option<crate::arrow::CheckedParquetFile>> {
++        let Some(reader) = &self.checked_reader else {
++            return Ok(None);
++        };
++        if task.file_format() != crate::spec::DataFileFormat::Parquet
++            || task.key_metadata().is_some()
++        {
++            return Err(reader.refusal(crate::arrow::CheckedReadRefusal::DeleteProfile));
++        }
++        reader
++            .open(
++                task.file_path(),
++                task.file_size_in_bytes(),
++                task.file_type(),
++                task.key_metadata(),
++                &self.scan_metrics,
++            )
++            .map(Some)
++    }
++    /// Actual evolution constructor is already paid by the original equality
++    /// parse receipt. Its real map Box and raw schema owner use the existing
++    /// before_delete_stream P seam; values never escape as unowned schemas.
++    pub(crate) fn evolve_schema_paid(
++        record_batch_stream: ArrowRecordBatchStream,
++        target_schema: Arc<Schema>,
++        equality_ids: &[i32],
++        reader: &dyn crate::arrow::CheckedParquetReader,
++        schema_owner: crate::arrow::CheckedWorkOwner,
++    ) -> Result<ArrowRecordBatchStream> {
++        let mut transform = RecordBatchTransformerBuilder::new(target_schema, equality_ids).build();
++        let stream = record_batch_stream
++            .map(move |batch| batch.and_then(|batch| transform.process_record_batch(batch)));
++        let owner =
++            reader.before_delete_stream(std::alloc::Layout::for_value(&stream), schema_owner)?;
++        Ok(crate::arrow::reader::retain_schema(Box::pin(stream), owner))
      }
  
      pub(crate) fn file_io(&self) -> &FileIO {
-@@ -122,13 +185,7 @@
+@@ -122,13 +218,7 @@
          task: &FileScanTaskDeleteFile,
          schema: SchemaRef,
      ) -> Result<ArrowRecordBatchStream> {
@@ -785,7 +940,7 @@
  
          // For equality deletes, only evolve the equality_ids columns.
          // For positional deletes (equality_ids is None), use all field IDs.
-@@ -194,10 +251,10 @@
+@@ -194,10 +284,10 @@
          let positional_delete_schema = create_pos_del_schema();
          let file_path_col = Arc::new(StringArray::from_iter_values(vec!["data.parquet"; 4]));
          let pos_col = Arc::new(Int64Array::from(vec![0i64, 1, 5, 10]));
@@ -849,10 +1004,26 @@
      }
  
      /// Retrieve a delete vector for the data file associated with a given file scan task
-@@ -249,6 +276,27 @@
-         *entry.lock().unwrap() |= delete_vector;
-     }
+@@ -223,6 +250,13 @@
+             combined_predicate = combined_predicate.and(predicate);
+         }
  
++        Self::bind_equality_predicate(file_scan_task, combined_predicate)
++    }
++
++    pub(crate) fn bind_equality_predicate(
++        file_scan_task: &FileScanTask,
++        combined_predicate: Predicate,
++    ) -> Result<Option<BoundPredicate>> {
+         if combined_predicate == AlwaysTrue {
+             return Ok(None);
+         }
+@@ -247,6 +281,27 @@
+         };
+ 
+         *entry.lock().unwrap() |= delete_vector;
++    }
++
 +    pub(crate) fn equality_is_loaded(&self, path: &str) -> Result<bool> {
 +        let state = self
 +            .state
@@ -872,12 +1043,10 @@
 +            .equality_deletes
 +            .insert(path.to_string(), EqDelState::Loaded(predicate));
 +        Ok(())
-+    }
-+
+     }
+ 
      pub(crate) fn insert_equality_delete(
-         &self,
-         delete_file_path: &str,
-@@ -404,12 +452,11 @@
+@@ -404,12 +459,11 @@
              let pos_vals = pos_values.get(n - 1).unwrap();
              let pos_col = Arc::new(Int64Array::from_iter_values(pos_vals.clone()));
  
@@ -897,7 +1066,7 @@
                  "{}/pos-del-{}.parquet",
 --- a/crates/iceberg/src/arrow/reader/checked.rs
 +++ b/crates/iceberg/src/arrow/reader/checked.rs
-@@ -0,0 +1,858 @@
+@@ -0,0 +1,1059 @@
 +// Licensed to the Apache Software Foundation (ASF) under one
 +// or more contributor license agreements.  See the NOTICE file
 +// distributed with this work for additional information
@@ -1161,6 +1330,13 @@
 +        task: &FileScanTask,
 +        file: &CheckedParquetFile,
 +    ) -> Result<CheckedWorkOwner>;
++    /// Publish the real original compilation into a NEW task receipt before
++    /// any data batch. Output/error owners retain it; no active Task is cloned.
++    fn retain_equality(
++        &self,
++        task_owner: &CheckedWorkOwner,
++        compilation: Arc<CheckedEqualityCompilation>,
++    ) -> Result<CheckedWorkOwner>;
 +    /// Before any per-data-batch official kernel/transform. The actual native
 +    /// scope prepays a retained clone of input's columns Vec before cloning it.
 +    /// Owner includes this task owner, input/helper aliases and actual batch W.
@@ -1222,11 +1398,171 @@
 +    fn position_control(&self) -> Option<Arc<dyn CheckedPositionControl>> {
 +        None
 +    }
++    /// Optional paid equality route. None retains trusted source-only stock
++    /// behavior; it does not authorize native equality parsing or working.
++    fn equality_control(&self) -> Option<Arc<dyn CheckedEqualityControl>> {
++        None
++    }
 +    /// Same-root projected output schema, with its original P owner retained
 +    /// through all relevant aliases. File/transform schema is never published.
 +    fn expected_schema(&self) -> &SchemaRef;
 +    /// Preserve an original already-paid typed refusal without late formatting.
 +    fn refusal(&self, reason: CheckedReadRefusal) -> Error;
++}
++
++/// One task's ORIGINAL official equality programs and preceding P/W owners.
++/// Mutable only while its private constructor has the sole Arc. No cache or
++/// control/reader/Task back-reference exists. Values drop before their fees.
++pub struct CheckedEqualityCompilation {
++    bound: Option<crate::expr::BoundPredicate>,
++    loaded: Vec<(crate::expr::Predicate, CheckedWorkOwner)>,
++    work: Option<CheckedWorkOwner>,
++    prefix: CheckedWorkOwner,
++}
++impl Debug for CheckedEqualityCompilation {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.debug_struct("CheckedEqualityCompilation")
++            .finish_non_exhaustive()
++    }
++}
++impl CheckedEqualityCompilation {
++    /// Borrow actual parsed official expressions, without a clone or key map.
++    pub fn predicates(&self) -> impl Iterator<Item = &crate::expr::Predicate> {
++        self.loaded.iter().map(|(predicate, _)| predicate)
++    }
++    /// Original before-constructor owner for this actual carrier/error shell.
++    pub fn prefix_owner(&self) -> &CheckedWorkOwner {
++        &self.prefix
++    }
++    /// Original source-derived compiler payment, installed before compiling.
++    pub fn work_owner(&self) -> Option<&CheckedWorkOwner> {
++        self.work.as_ref()
++    }
++    pub(crate) fn predicate(&self) -> Option<&crate::expr::BoundPredicate> {
++        self.bound.as_ref()
++    }
++    /// Whether this value currently contains no bound filter. A caller must
++    /// separately verify the installed compiler owner before interpreting this
++    /// state. This borrowed observation grants no source/payment authority.
++    pub fn predicate_is_empty(&self) -> bool {
++        self.bound.is_none()
++    }
++    pub(crate) fn prepare(
++        control: &dyn CheckedEqualityControl,
++        task_owner: &CheckedWorkOwner,
++        count: usize,
++    ) -> Result<Arc<Self>> {
++        let slots = Layout::array::<(crate::expr::Predicate, CheckedWorkOwner)>(count)
++            .map_err(|_| control.equality_refusal())?;
++        let prefix = control.before_compilation(task_owner, Layout::new::<Self>(), slots)?;
++        Ok(Arc::new(Self {
++            bound: None,
++            loaded: Vec::with_capacity(count),
++            work: None,
++            prefix,
++        }))
++    }
++    pub(crate) fn push(
++        this: &mut Arc<Self>,
++        predicate: crate::expr::Predicate,
++        owner: CheckedWorkOwner,
++    ) {
++        let unique =
++            Arc::get_mut(this).expect("unpublished equality constructor owns its sole Arc");
++        assert!(
++            unique.loaded.len() < unique.loaded.capacity(),
++            "prepaid exact equality slots"
++        );
++        unique.loaded.push((predicate, owner));
++    }
++    pub(crate) fn compile(
++        this: &mut Arc<Self>,
++        control: &dyn CheckedEqualityControl,
++        task_owner: &CheckedWorkOwner,
++        task: &FileScanTask,
++        file: &CheckedParquetFile,
++    ) -> Result<()> {
++        let work = control.before_compile(task_owner, this, task, file)?;
++        Arc::get_mut(this)
++            .expect("unpublished equality compilation")
++            .work = Some(work);
++        let mut combined = crate::expr::Predicate::AlwaysTrue;
++        for predicate in this.predicates() {
++            combined = combined.and(predicate.clone());
++        }
++        let bound =
++            crate::arrow::delete_filter::DeleteFilter::bind_equality_predicate(task, combined)?;
++        Arc::get_mut(this)
++            .expect("unpublished equality compilation")
++            .bound = bound;
++        Ok(())
++    }
++}
++/// Same-account prior payments for the actual official equality loader/parser/
++/// binder/Arrow program. No source, profile or native authority is supplied.
++pub trait CheckedEqualityControl: Send + Sync {
++    /// Before buffering <=16 real decoded rows. File's actual private Schema P
++    /// must be retained by the returned owner, including on a typed refusal.
++    fn before_file(
++        &self,
++        task_owner: &CheckedWorkOwner,
++        delete: &crate::scan::FileScanTaskDeleteFile,
++        file: &CheckedParquetFile,
++        table: &crate::spec::SchemaRef,
++        buffer: Layout,
++    ) -> Result<CheckedWorkOwner>;
++    /// Before any official evolution/literal/parser constructor. Original raw
++    /// arrays supply rows and String bytes; manifest Stats are not an oracle.
++    fn before_parse(
++        &self,
++        owner: &CheckedWorkOwner,
++        delete: &crate::scan::FileScanTaskDeleteFile,
++        batches: &[RecordBatch],
++        table: &crate::spec::SchemaRef,
++    ) -> Result<CheckedWorkOwner>;
++    /// Actual carrier Arc and exact fixed Vec backing, before either request.
++    fn before_compilation(
++        &self,
++        task_owner: &CheckedWorkOwner,
++        carrier: Layout,
++        slots: Layout,
++    ) -> Result<CheckedWorkOwner>;
++    /// Actual task-local parsed predicates; called outside every state lock,
++    /// before clone/combine/bind/rewrite/row-filter constructor requests.
++    fn before_compile(
++        &self,
++        task_owner: &CheckedWorkOwner,
++        compilation: &CheckedEqualityCompilation,
++        task: &FileScanTask,
++        file: &CheckedParquetFile,
++    ) -> Result<CheckedWorkOwner>;
++    /// Original cause goes into its prepaid first-error shell. Retain all
++    /// original raw schema/working owners to the last actual error alias.
++    fn own_equality_error(&self, cause: Error, owner: CheckedWorkOwner) -> Error;
++    /// Already-paid typed refusal, never a stock fallback or fake empty result.
++    fn equality_refusal(&self) -> Error;
++}
++fn required_field_ids(
++    task: &FileScanTask,
++    reader: &dyn CheckedParquetReader,
++) -> Result<([i32; 16], usize)> {
++    let mut required = [0; 16];
++    let mut len = 0;
++    for id in task.project_field_ids().iter().chain(
++        task.deletes()
++            .iter()
++            .filter(|delete| delete.file_type() == DataContentType::EqualityDeletes)
++            .flat_map(|delete| delete.equality_ids().into_iter().flatten()),
++    ) {
++        if !required[..len].contains(id) {
++            let target = required
++                .get_mut(len)
++                .ok_or_else(|| reader.refusal(CheckedReadRefusal::TaskProfile))?;
++            *target = *id;
++            len += 1;
++        }
++    }
++    Ok((required, len))
 +}
 +
 +pub(super) async fn process(
@@ -1261,7 +1597,8 @@
 +    // Freeze this source-selected original-account control once per task.
 +    let position_control = reader.position_control();
 +    let processing_control = selected_processing.or_else(|| reader.processing_control());
-+    if position_control.is_some() && processing_control.is_none() {
++    let equality_control = reader.equality_control();
++    if (position_control.is_some() || equality_control.is_some()) && processing_control.is_none() {
 +        return Err(reader.refusal(CheckedReadRefusal::TaskProfile));
 +    }
 +    let file = reader.open(
@@ -1290,7 +1627,7 @@
 +    {
 +        return Err(reader.refusal(CheckedReadRefusal::TaskProfile));
 +    }
-+    let task_owner = match &processing_control {
++    let mut task_owner = match &processing_control {
 +        Some(control) => Some(control.before_task(&task, &file)?),
 +        None => None,
 +    };
@@ -1328,35 +1665,68 @@
 +            };
 +            // Reuse official field-ID/projection/type-promotion validation. The checked
 +            // decoder has already selected all physical columns; no second decoder runs.
++            let (required, required_len) = if equality_control.is_some() {
++                required_field_ids(&task, reader.as_ref())?
++            } else {
++                ([0; 16], 0)
++            };
 +            ArrowReader::get_arrow_projection_mask(
-+                task.project_field_ids(),
++                if equality_control.is_some() {
++                    &required[..required_len]
++                } else {
++                    task.project_field_ids()
++                },
 +                task.schema(),
 +                &file.parquet_schema,
 +                &schema,
 +                position_fallback,
 +            )?;
-+            let delete_filter = deletes
-+                .load_deletes_inline(
-+                    task.deletes(),
-+                    task.schema_ref(),
++            let (delete_filter, equality_compilation) = deletes
++                .load_deletes_inline_paid(
++                    &task,
++                    &file,
 +                    position_control.as_deref(),
++                    equality_control.as_deref(),
++                    task_owner.as_ref(),
 +                )
 +                .await?;
-+            let equality = delete_filter.build_equality_delete_predicate(&task).await?;
++            if let Some(compilation) = equality_compilation.as_ref() {
++                let control = processing_control
++                    .as_ref()
++                    .ok_or_else(|| reader.refusal(CheckedReadRefusal::TaskProfile))?;
++                let previous = task_owner
++                    .as_ref()
++                    .ok_or_else(|| reader.refusal(CheckedReadRefusal::TaskProfile))?;
++                task_owner = Some(control.retain_equality(previous, compilation.clone())?);
++            }
++            // Native EQ is the fixed NoPredicate family. Preserve stock
++            // mixed-predicate behavior only when no native EQ control is selected.
++            if equality_compilation.is_some() && task.predicate().is_some() {
++                return Err(reader.refusal(CheckedReadRefusal::TaskProfile));
++            }
++            let equality = if equality_compilation.is_none() {
++                delete_filter.build_equality_delete_predicate(&task).await?
++            } else {
++                None
++            };
 +            let predicate = match (task.predicate(), equality) {
 +                (None, None) => None,
 +                (Some(value), None) => Some(value.clone()),
 +                (None, Some(value)) => Some(value),
 +                (Some(value), Some(delete)) => Some(value.clone().and(delete)),
 +            };
-+            let predicates = if let Some(predicate) = predicate {
++            let borrowed = equality_compilation
++                .as_ref()
++                .and_then(|value| value.predicate())
++                .or(predicate.as_ref());
++            let predicates = if let Some(predicate) = borrowed {
 +                let (ids, map) = ArrowReader::build_field_id_set_and_map(
 +                    &file.parquet_schema,
 +                    &schema,
-+                    &predicate,
++                    predicate,
 +                    position_fallback,
 +                )?;
-+                ArrowReader::get_row_filter(&predicate, &file.parquet_schema, &ids, &map)?
++                ArrowReader::get_row_filter(predicate, &file.parquet_schema, &ids, &map)?
 +                    .into_predicates()
 +            } else {
 +                Vec::new()
@@ -1826,10 +2196,10 @@
 +mod checked;
 +pub(crate) use checked::retain_schema;
 +pub use checked::{
-+    CheckedParquetFile, CheckedParquetReader, CheckedPhysicalBatch, CheckedPositionControl,
-+    CheckedPositionIndex, CheckedPositionRequest, CheckedPositions, CheckedProcessingControl,
-+    CheckedReadRefusal, CheckedReaderLayouts, CheckedWorkOwner, checked_identity_profile,
-+    checked_reader_layouts,
++    CheckedEqualityCompilation, CheckedEqualityControl, CheckedParquetFile, CheckedParquetReader,
++    CheckedPhysicalBatch, CheckedPositionControl, CheckedPositionIndex, CheckedPositionRequest,
++    CheckedPositions, CheckedProcessingControl, CheckedReadRefusal, CheckedReaderLayouts,
++    CheckedWorkOwner, checked_identity_profile, checked_reader_layouts,
 +};
  mod file_reader;
  mod options;

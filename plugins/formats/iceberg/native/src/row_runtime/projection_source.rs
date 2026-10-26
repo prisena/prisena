@@ -1,4 +1,4 @@
-//! NEW W requests of the existing official flat, no-delete projection route.
+//! NEW W requests of the official finite flat projection/transform route.
 //!
 //! Pure borrowed preflight; no schema/cache/Value/decoder is constructed here.
 //! The caller reserves this task bill on the SAME executing W before the
@@ -11,7 +11,7 @@ use arrow_array::ArrayRef;
 use arrow_schema::{DataType, Field, Schema};
 use iceberg::arrow::CheckedParquetFile;
 use iceberg::scan::FileScanTask;
-use iceberg::spec::{DataContentType, DataFileFormat, NestedField, PrimitiveType, Type};
+use iceberg::spec::{DataFileFormat, NestedField, PrimitiveType, Type};
 
 use super::transform_quote::Refusal;
 use crate::official_quote::layout_math as m;
@@ -19,7 +19,7 @@ use crate::official_quote::layout_math as m;
 fn math<T>(value: Result<T, m::Overflow>) -> Result<T, Refusal> {
     value.map_err(|_| Refusal::Arithmetic)
 }
-fn same_scalar(ice: &Type, arrow: &DataType) -> bool {
+pub(super) fn same_scalar(ice: &Type, arrow: &DataType) -> bool {
     matches!(
         (ice, arrow),
         (Type::Primitive(PrimitiveType::Boolean), DataType::Boolean)
@@ -37,22 +37,12 @@ pub(super) fn canonical_id(value: Option<&String>, id: i32) -> bool {
             && text.parse::<i32>() == Ok(id)
     })
 }
-/// V2 ordinary Parquet position deletes only. The ORIGINAL planner chooses
+/// V2 ordinary Parquet position or the finite legal equality family. The ORIGINAL planner chooses
 /// which files apply to this actual task, including sequence/partition rules.
 /// Exact held role/path/extent remains the concrete NativeReader's authority;
-/// no path here may open another member. Puffin/DV, encryption and EQ are later.
-fn position_deletes(task: &FileScanTask) -> bool {
-    task.deletes().iter().all(|delete| {
-        delete.file_type() == DataContentType::PositionDeletes
-            && delete.file_format() == DataFileFormat::Parquet
-            && !delete.file_path().is_empty()
-            && delete.file_size_in_bytes() != 0
-            && delete.key_metadata().is_none()
-            && delete.equality_ids().is_none()
-            && delete.referenced_data_file().is_none()
-            && delete.content_offset().is_none()
-            && delete.content_size_in_bytes().is_none()
-    })
+/// no path here may open another member. Puffin/DV, encryption and mixed EQ/position are later.
+fn selected_deletes(task: &FileScanTask) -> bool {
+    super::equality_source::selected_deletes(task)
 }
 /// Concrete source envelope only. The existing official projection and
 /// RecordBatchTransformer execute the actual semantics; this preflight limits
@@ -60,7 +50,8 @@ fn position_deletes(task: &FileScanTask) -> bool {
 /// Field-ID rename is covered: physical Arrow names stay bound to their exact
 /// Parquet descriptor; logical names come from the captured selected schema.
 /// Existing checked position parsing/filtering has its own prior W receipts.
-/// Casts/defaults/partitions/EQ deletes/name mapping require later bills.
+/// Casts/defaults/partitions/name mapping require later bills. EQ parsing,
+/// binding and filtering each require their separate original-W stage bill.
 fn profile(task: &FileScanTask, file: &CheckedParquetFile, expected: &Schema) -> bool {
     let fields = task.schema().as_struct().fields();
     let ids = task.project_field_ids();
@@ -73,7 +64,7 @@ fn profile(task: &FileScanTask, file: &CheckedParquetFile, expected: &Schema) ->
         || file.arrow_schema.fields().len() != fields.len()
         || file.parquet_schema.num_columns() != fields.len()
         || task.predicate().is_some()
-        || !position_deletes(task)
+        || !selected_deletes(task)
         || task.name_mapping().is_some()
         || task.data_file_format() != DataFileFormat::Parquet
         || task.key_metadata().is_some()
@@ -156,9 +147,26 @@ fn fields_filter_bytes(fields: usize) -> Result<usize, Refusal> {
 /// Every NEW conversion/index request made by ArrowSchemaConverter followed
 /// by SchemaBuilder::build in get_arrow_projection_mask. All actual columns
 /// are flat here, hence no recursive default, alias or nested-accessor branch.
-fn converted_schema_bytes(file: &CheckedParquetFile, selected: usize) -> Result<usize, Refusal> {
+fn converted_schema_bytes_from_arrow(
+    schema: &arrow_schema::SchemaRef,
+    selected: usize,
+) -> Result<usize, Refusal> {
+    let mut q = converted_schema_storage_bytes(selected)?;
+    // All physical fields contribute to the ordinary mask conversion.
+    for field in schema.fields() {
+        q = math(m::add(
+            q,
+            conversion_name_bytes(
+                field.name().len(),
+                field.metadata().get("doc").map_or(0, String::len),
+            )?,
+        ))?;
+    }
+    Ok(q)
+}
+fn converted_schema_storage_bytes(selected: usize) -> Result<usize, Refusal> {
     let layouts = iceberg::arrow::checked_reader_layouts();
-    let mut q = math(m::sum(&[
+    math(m::sum(&[
         math(m::vector(selected, Layout::new::<Type>()))?,
         math(m::vector(selected, Layout::new::<Arc<NestedField>>()))?,
         math(m::mul(
@@ -179,27 +187,34 @@ fn converted_schema_bytes(file: &CheckedParquetFile, selected: usize) -> Result<
         // Only depth one: two reused field-name stacks, initialized before
         // each field's visitor. Their String contents are counted below.
         math(m::mul(2, math(m::vector(1, Layout::new::<String>()))?))?,
-    ]))?;
-    // Sum over ALL physical fields rather than predicting selection or map
-    // iteration order. Selected fields form a subset; names/docs are borrowed
-    // actual UTF-8 bytes, never compressed/file-length allowances.
-    for field in file.arrow_schema.fields() {
-        let name = field.name().len();
+    ]))
+}
+fn conversion_name_bytes(name: usize, doc: usize) -> Result<usize, Refusal> {
+    math(m::sum(&[
+        name, // NestedField name clone
+        doc,
+        math(m::mul(2, name))?, // visitor field-name stack copies
+        math(m::mul(2, Layout::new::<&str>().size()))?,
+        math(m::mul(8, name.max(8)))?, // both join String request histories
+        name,                          // cloned short-map key
+        math(m::mul(4, math(m::mul(12, name))?.max(8)))?, // lowercase UTF-8 + growth
+    ]))
+}
+fn converted_parser_schema_bytes(
+    table: &iceberg::spec::Schema,
+    ids: &[i32],
+) -> Result<usize, Refusal> {
+    let mut q = converted_schema_storage_bytes(ids.len())?;
+    for id in ids {
+        let field = table
+            .as_struct()
+            .fields()
+            .iter()
+            .find(|field| field.id == *id)
+            .ok_or(Refusal::ScalarProfile)?;
         q = math(m::add(
             q,
-            math(m::sum(&[
-                name, // NestedField name clone
-                field.metadata().get("doc").map_or(0, String::len),
-                math(m::mul(2, name))?, // before/after visitor field-name stack copies
-                math(m::mul(2, Layout::new::<&str>().size()))?, // chain(vec![name]) twice
-                math(m::mul(8, name.max(8)))?, // both join String request histories
-                name,                   // indexes() cloned key before replacing short-map entry
-                // str::to_lowercase expands each source scalar to at most THREE
-                // Unicode scalars in this locked Rust source. 12 bytes per input
-                // byte covers all UTF-8 expansion;4 covers its full geometric
-                // String request history, including the zero/minimum request.
-                math(m::mul(4, math(m::mul(12, name))?.max(8)))?,
-            ]))?,
+            conversion_name_bytes(field.name.len(), field.doc.as_ref().map_or(0, String::len))?,
         ))?;
     }
     Ok(q)
@@ -217,9 +232,13 @@ fn converted_schema_bytes(file: &CheckedParquetFile, selected: usize) -> Result<
 /// requested buffer is at most n references. Counting the full n-reference
 /// history also covers both normal driftsort and optimize-for-size mergesort.
 /// No metadata-cardinality restriction or unrelated numeric margin is added.
+#[cfg(test)]
 pub(crate) fn field_hash_bytes(file: &CheckedParquetFile) -> Result<usize, Refusal> {
+    field_hash_from_arrow(&file.arrow_schema)
+}
+fn field_hash_from_arrow(schema: &arrow_schema::SchemaRef) -> Result<usize, Refusal> {
     let mut total = 0;
-    for field in file.arrow_schema.fields() {
+    for field in schema.fields() {
         let keys = field.metadata().len();
         let collect = math(m::vector(keys, Layout::new::<&String>()))?;
         let sort = math(m::vector(keys, Layout::new::<&String>()))?;
@@ -243,8 +262,42 @@ pub(crate) fn task_bytes(
     if !profile(task, file, expected) {
         return Err(Refusal::ScalarProfile);
     }
-    let all = task.schema().as_struct().fields().len();
-    let selected = task.project_field_ids().len();
+    let required =
+        super::equality_source::required_field_count(task).ok_or(Refusal::ScalarProfile)?;
+    source_bytes(
+        task.schema(),
+        task.project_field_ids().len(),
+        required,
+        &file.arrow_schema,
+        !task.deletes().is_empty(),
+        true,
+        None,
+    )
+}
+/// Same official transformer source before an actual delete evolution. The
+/// independently cached parser schema conversion uses the same full converter;
+/// no fake FileScanTask, plan, provider or new source is constructed to quote it.
+pub(super) fn equality_evolution_bytes(
+    table: &iceberg::spec::SchemaRef,
+    ids: &[i32],
+    schema: &arrow_schema::SchemaRef,
+    descriptor: &std::sync::Arc<datafusion::parquet::schema::types::SchemaDescriptor>,
+) -> Result<usize, Refusal> {
+    if schema.fields().len() != descriptor.num_columns() {
+        return Err(Refusal::ScalarProfile);
+    }
+    source_bytes(table, ids.len(), ids.len(), schema, false, false, Some(ids))
+}
+fn source_bytes(
+    table: &iceberg::spec::Schema,
+    selected: usize,
+    required: usize,
+    schema: &arrow_schema::SchemaRef,
+    state: bool,
+    mask: bool,
+    parser_ids: Option<&[i32]>,
+) -> Result<usize, Refusal> {
+    let all = table.as_struct().fields().len();
     // An actual registered zero-column rename scan still decodes the complete
     // physical row carrier. The ORIGINAL transformer builds its empty target
     // with RecordBatchOptions(actual decoded row_count); the existing sealed
@@ -259,25 +312,59 @@ pub(crate) fn task_bytes(
         // associated by the official sequence/partition planner may contribute.
         // This is the actual fresh DeleteFilter state, BEFORE its Arc. The
         // existing reader's initial shared empty state remains separately paid.
-        if task.deletes().is_empty() {
+        if !state {
             0
         } else {
             math(m::arc(layouts.filter_state()))?
         },
-        math(m::vector(selected, Layout::new::<i32>()))?, // leaf_field_ids push
-        math(m::hash(selected, Layout::new::<i32>()))?,   // selected-ID set
-        math(m::hash(all, Layout::new::<(Arc<Field>, i32)>()))?,
-        field_hash_bytes(file)?, // Field-key hash scratch at insert/get/rehash
-        math(m::hash(all, Layout::new::<(i32, usize)>()))?,
-        math(m::mul(2, fields_filter_bytes(all)?))?,
-        converted_schema_bytes(file, selected)?,
-        math(m::vector(selected, Layout::new::<usize>()))?,
-        math(m::vector(all, Layout::new::<bool>()))?, // ProjectionMask::leaves
+        if mask {
+            math(m::vector(required, Layout::new::<i32>()))?
+        } else {
+            0
+        }, // leaf IDs
+        if mask {
+            math(m::hash(required, Layout::new::<i32>()))?
+        } else {
+            0
+        }, // ID set
+        if mask {
+            math(m::hash(all, Layout::new::<(Arc<Field>, i32)>()))?
+        } else {
+            0
+        },
+        if mask {
+            field_hash_from_arrow(schema)?
+        } else {
+            0
+        }, // Field-key hash scratch
+        if mask {
+            math(m::hash(all, Layout::new::<(i32, usize)>()))?
+        } else {
+            0
+        },
+        if mask {
+            math(m::mul(2, fields_filter_bytes(all)?))?
+        } else {
+            0
+        },
+        match parser_ids {
+            Some(ids) => converted_parser_schema_bytes(table, ids)?,
+            None => converted_schema_bytes_from_arrow(schema, required)?,
+        },
+        if mask {
+            math(m::vector(required, Layout::new::<usize>()))?
+        } else {
+            0
+        },
+        if mask {
+            math(m::vector(all, Layout::new::<bool>()))?
+        } else {
+            0
+        }, // ProjectionMask
         math(m::mul(selected, Layout::new::<i32>().size()))?, // transformer builder .to_vec
         // Same official full schema conversion used by native bootstrap. It
         // is a NEW invocation here, paid independently on this original W.
-        super::bootstrap::flat_arrow_schema_bytes(task.schema())
-            .map_err(|_| Refusal::ScalarProfile)?,
+        super::bootstrap::flat_arrow_schema_bytes(table).map_err(|_| Refusal::ScalarProfile)?,
         math(m::hash(all, arrow_fields))?, // mapped ID->(Field,index)
         math(m::vector(selected, Layout::new::<Arc<Field>>()))?,
         math(m::arc(

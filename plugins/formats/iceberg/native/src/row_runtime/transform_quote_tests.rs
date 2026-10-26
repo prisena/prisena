@@ -965,7 +965,7 @@ async fn position_error_receipt_keeps_supplied_schema_owner_and_original_w_to_la
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn position_task_source_quotes_actual_fresh_filter_state_before_original_w_and_refuses_eq_dv_or_encrypted_files()
+async fn delete_task_source_quotes_fresh_filter_state_before_original_w_and_refuses_illegal_eq_dv_or_encrypted_files()
  {
     use crate::official_quote::layout_math as m;
     use crate::row_runtime::projection_source::task_bytes;
@@ -1026,7 +1026,7 @@ async fn position_task_source_quotes_actual_fresh_filter_state_before_original_w
         (
             DataFileFormat::Parquet,
             DataContentType::EqualityDeletes,
-            Some(vec![1]),
+            Some(vec![4]),
             None,
             None,
             None,
@@ -1191,5 +1191,104 @@ fn position_physical_schema_preflight_requires_reserved_canonical_ids_types_name
     )));
     let (valid, sample) = observed(|| position_schema(&file));
     assert!(!valid);
+    assert_eq!((sample.count, sample.requested), (0, 0));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn equality_carrier_prior_q_minus_one_and_first_error_keep_original_w_and_parent() {
+    use crate::row_runtime::equality_source::{EqualityControl, compilation_bytes};
+    use iceberg::arrow::{CheckedEqualityCompilation, CheckedEqualityControl};
+    let carrier = std::alloc::Layout::new::<CheckedEqualityCompilation>();
+    let slots =
+        std::alloc::Layout::array::<(iceberg::expr::Predicate, CheckedWorkOwner)>(2).unwrap();
+    let (quote, sample) = observed(|| compilation_bytes::<()>(carrier, slots).unwrap());
+    assert_eq!((sample.count, sample.requested), (0, 0));
+    for short in [true, false] {
+        let dropped = Arc::new(AtomicUsize::new(0));
+        // Explicit generic supplied-parent MECHANISM only. The true Host
+        // family separately proves private ReaderOwner/schema/source identity.
+        let parent: CheckedWorkOwner = Arc::new(DropProbe(dropped.clone()));
+        let cause = iceberg::Error::new(
+            iceberg::ErrorKind::DataInvalid,
+            "mechanism first equality cause",
+        );
+        let refusals = refusal_table();
+        let hold = Arc::new(());
+        let slot = Mutex::new(Some((parent, cause, hold)));
+        let ((result, sample), pool, total) =
+            in_original_w(quote - usize::from(short), move |original| {
+                let (parent, cause, hold) = slot.lock().unwrap().take().unwrap();
+                let control = EqualityControl::new(original.clone(), hold, |reason| {
+                    iceberg::Error::from_shared_source(
+                        iceberg::ErrorKind::PreconditionFailed,
+                        refusals[refusal_index(IdentityRefusal::Funding(reason))].clone(),
+                    )
+                });
+                let answer = observed(|| {
+                    control
+                        .before_compilation(&parent, carrier, slots)
+                        .map(|owner| control.own_equality_error(cause, owner))
+                });
+                drop(parent);
+                answer
+            })
+            .await;
+        if short {
+            assert!(result.is_err());
+            assert_eq!((sample.count, sample.requested), (0, 0));
+            assert_eq!(dropped.load(Ordering::Acquire), 1);
+            assert_eq!(pool.reserved(), 0);
+        } else {
+            let error = result.unwrap();
+            assert_eq!(error.kind(), iceberg::ErrorKind::DataInvalid);
+            assert!(std::error::Error::source(&error).is_some());
+            assert!(sample.requested <= quote);
+            assert_eq!(pool.reserved(), total);
+            assert_eq!(dropped.load(Ordering::Acquire), 0);
+            drop(error);
+            assert_eq!(dropped.load(Ordering::Acquire), 1);
+            assert_eq!(pool.reserved(), 0);
+        }
+    }
+}
+
+#[test]
+fn equality_projection_unions_real_key_ids_and_refuses_float_key_before_construction() {
+    use crate::row_runtime::projection_source::task_bytes;
+    use iceberg::scan::FileScanTaskDeleteFile;
+    use iceberg::spec::{DataContentType, DataFileFormat};
+    let (original, file, _) = identity_fixture();
+    let expected = file.arrow_schema.project(&[4, 1]).unwrap();
+    let task = |ids| {
+        iceberg::scan::FileScanTask::builder()
+            .with_file_size_in_bytes(100)
+            .with_start(0)
+            .with_length(100)
+            .with_data_file_path("data/identity.parquet".to_owned())
+            .with_data_file_format(DataFileFormat::Parquet)
+            .with_schema(original.schema_ref())
+            .with_project_field_ids(vec![5, 2])
+            .with_case_sensitive(true)
+            .with_deletes(vec![
+                FileScanTaskDeleteFile::builder()
+                    .with_file_path("delete/equality.parquet".to_owned())
+                    .with_file_size_in_bytes(100)
+                    .with_file_type(DataContentType::EqualityDeletes)
+                    .with_file_format(DataFileFormat::Parquet)
+                    .with_partition_spec_id(0)
+                    .with_equality_ids(Some(ids))
+                    .build()
+                    .unwrap(),
+            ])
+            .build()
+            .unwrap()
+    };
+    let legal = task(vec![1, 2, 3, 5]);
+    let (answer, sample) = observed(|| task_bytes(&legal, &file, &expected));
+    assert!(answer.is_ok());
+    assert_eq!((sample.count, sample.requested), (0, 0));
+    let illegal = task(vec![4]); // DOUBLE data exists, but identifier/EQ key is illegal
+    let (answer, sample) = observed(|| task_bytes(&illegal, &file, &expected));
+    assert_eq!(answer, Err(Refusal::ScalarProfile));
     assert_eq!((sample.count, sample.requested), (0, 0));
 }

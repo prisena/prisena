@@ -77,6 +77,10 @@ fn custom_bytes_upper() -> Result<Layout, Refusal> {
     ])
 }
 
+pub(super) fn buffer_control_bytes() -> Result<usize, Refusal> {
+    arc(custom_bytes_upper()?)
+}
+
 struct BatchPayment<H> {
     // Raw source buffers, original helper/schema aliases, execution/P owners
     // all die before the new forwarding WorkingLease below.
@@ -293,7 +297,9 @@ pub fn forward<H: Send + Sync + 'static>(
 
 // This adapter is enabled only after the additive core source patch and exact
 // source/cohort qualification. H is an existing original-P/context owner.
-use iceberg::arrow::{CheckedPositionControl, CheckedPositionRequest, CheckedWorkOwner};
+use iceberg::arrow::{
+    CheckedEqualityControl, CheckedPositionControl, CheckedPositionRequest, CheckedWorkOwner,
+};
 struct PositionPayment<H> {
     _input: Option<RecordBatch>,
     // A parser error can retain a private raw file Schema beyond stream EOF.
@@ -845,8 +851,9 @@ pub struct IdentityControl<H, R> {
 struct IdentityReceipt<H> {
     _input: Option<RecordBatch>,
     input_schema: Option<datafusion::arrow::datatypes::SchemaRef>,
+    _equality: Option<CheckedWorkOwner>,
     projection_columns: usize,
-    position_deletes: bool,
+    filtering_deletes: bool,
     _schema: Option<CheckedWorkOwner>,
     _parent: Option<CheckedWorkOwner>,
     origin: Option<Arc<IdentityReceipt<H>>>,
@@ -1003,13 +1010,18 @@ where
             .map_err(|e| (self.refuse)(IdentityRefusal::Funding(e)))?;
         // A clone allocates its columns Vec only AFTER q has reserved that
         // exact request. All remaining Arc clones allocate no new storage.
-        let (projection_columns, position_deletes) = projection;
+        let (projection_columns, filtering_deletes) = projection;
         let input = input.cloned();
+        let equality = parent
+            .as_ref()
+            .and_then(|parent| parent.downcast_ref::<IdentityReceipt<H>>())
+            .and_then(|parent| parent._equality.clone());
         Ok(Arc::new(IdentityReceipt {
             _input: input,
             input_schema,
+            _equality: equality,
             projection_columns,
-            position_deletes,
+            filtering_deletes,
             _schema: schema,
             _parent: parent,
             origin: self.initial.get().cloned(),
@@ -1060,6 +1072,16 @@ where
             (self.refuse)(IdentityRefusal::Funding(reason))
         })
     }
+    fn equalities(
+        &self,
+    ) -> super::equality_source::EqualityControl<H, impl Fn(FundingError) -> iceberg::Error + '_>
+    {
+        super::equality_source::EqualityControl::new(
+            self.original.clone(),
+            self.hold.clone(),
+            |reason| (self.refuse)(IdentityRefusal::Funding(reason)),
+        )
+    }
     fn checked_positions_ready(&self) -> iceberg::Result<()> {
         if !self.registered_positions || self.registered.is_none() || self.initial.get().is_none() {
             return Err((self.refuse)(IdentityRefusal::Owner));
@@ -1109,6 +1131,70 @@ where
         (self.refuse)(IdentityRefusal::Profile)
     }
 }
+impl<H: Send + Sync + 'static, R> iceberg::arrow::CheckedEqualityControl for IdentityControl<H, R>
+where
+    R: Fn(IdentityRefusal) -> iceberg::Error + Send + Sync + 'static,
+{
+    fn before_file(
+        &self,
+        task_owner: &CheckedWorkOwner,
+        delete: &iceberg::scan::FileScanTaskDeleteFile,
+        file: &iceberg::arrow::CheckedParquetFile,
+        table: &iceberg::spec::SchemaRef,
+        buffer: Layout,
+    ) -> iceberg::Result<CheckedWorkOwner> {
+        self.checked_positions_ready()?;
+        if !self.belongs(task_owner) {
+            return Err((self.refuse)(IdentityRefusal::Owner));
+        }
+        self.equalities()
+            .before_file(task_owner, delete, file, table, buffer)
+    }
+    fn before_parse(
+        &self,
+        owner: &CheckedWorkOwner,
+        delete: &iceberg::scan::FileScanTaskDeleteFile,
+        batches: &[RecordBatch],
+        table: &iceberg::spec::SchemaRef,
+    ) -> iceberg::Result<CheckedWorkOwner> {
+        self.checked_positions_ready()?;
+        self.equalities()
+            .before_parse(owner, delete, batches, table)
+    }
+    fn before_compilation(
+        &self,
+        owner: &CheckedWorkOwner,
+        carrier: Layout,
+        slots: Layout,
+    ) -> iceberg::Result<CheckedWorkOwner> {
+        self.checked_positions_ready()?;
+        if !self.belongs(owner) {
+            return Err((self.refuse)(IdentityRefusal::Owner));
+        }
+        self.equalities().before_compilation(owner, carrier, slots)
+    }
+    fn before_compile(
+        &self,
+        owner: &CheckedWorkOwner,
+        compilation: &iceberg::arrow::CheckedEqualityCompilation,
+        task: &iceberg::scan::FileScanTask,
+        file: &iceberg::arrow::CheckedParquetFile,
+    ) -> iceberg::Result<CheckedWorkOwner> {
+        self.checked_positions_ready()?;
+        if !self.belongs(owner) {
+            return Err((self.refuse)(IdentityRefusal::Owner));
+        }
+        self.equalities()
+            .before_compile(owner, compilation, task, file)
+    }
+    fn own_equality_error(&self, cause: iceberg::Error, owner: CheckedWorkOwner) -> iceberg::Error {
+        self.equalities().own_equality_error(cause, owner)
+    }
+    fn equality_refusal(&self) -> iceberg::Error {
+        (self.refuse)(IdentityRefusal::Profile)
+    }
+}
+
 impl<H: Send + Sync + 'static, R> iceberg::arrow::CheckedProcessingControl for IdentityControl<H, R>
 where
     R: Fn(IdentityRefusal) -> iceberg::Error + Send + Sync + 'static,
@@ -1188,6 +1274,33 @@ where
             None,
         )?)
     }
+    fn retain_equality(
+        &self,
+        task_owner: &CheckedWorkOwner,
+        compilation: Arc<iceberg::arrow::CheckedEqualityCompilation>,
+    ) -> iceberg::Result<CheckedWorkOwner> {
+        if !self.belongs(task_owner) || !self.equalities().same_task(&compilation, task_owner) {
+            return Err((self.refuse)(IdentityRefusal::Owner));
+        }
+        let previous = task_owner
+            .downcast_ref::<IdentityReceipt<H>>()
+            .ok_or_else(|| (self.refuse)(IdentityRefusal::Owner))?;
+        if previous._equality.is_some() {
+            return Err((self.refuse)(IdentityRefusal::Repeated));
+        }
+        let mut receipt = self.scope(
+            0,
+            Some(task_owner.clone()),
+            None,
+            previous.input_schema.clone(),
+            (previous.projection_columns, true),
+            None,
+        )?;
+        Arc::get_mut(&mut receipt)
+            .expect("new unpublished task receipt")
+            ._equality = Some(compilation);
+        Ok(receipt)
+    }
     fn before_batch(
         &self,
         task: &CheckedWorkOwner,
@@ -1210,14 +1323,23 @@ where
             .map_err(|_| (self.refuse)(IdentityRefusal::Funding(FundingError::Arithmetic)))?;
         let transform = super::projection_source::batch_bytes(receipt.projection_columns)
             .map_err(|_| (self.refuse)(IdentityRefusal::Funding(FundingError::Arithmetic)))?;
-        let source = add(clone, transform)
-            .map_err(|_| (self.refuse)(IdentityRefusal::Funding(FundingError::Arithmetic)))?;
+        let equality = match receipt._equality.as_ref() {
+            Some(owner) => super::equality_source::batch_bytes::<H>(owner, input)
+                .map_err(|_| (self.refuse)(IdentityRefusal::Profile))?,
+            None => 0,
+        };
+        let source = add(
+            add(clone, transform)
+                .map_err(|_| (self.refuse)(IdentityRefusal::Funding(FundingError::Arithmetic)))?,
+            equality,
+        )
+        .map_err(|_| (self.refuse)(IdentityRefusal::Funding(FundingError::Arithmetic)))?;
         Ok(self.scope(
             source,
             Some(task.clone()),
             None,
             None,
-            (receipt.projection_columns, receipt.position_deletes),
+            (receipt.projection_columns, receipt.filtering_deletes),
             Some(input),
         )?)
     }
@@ -1242,7 +1364,7 @@ where
         // same-control positional callback. The original filter uses physical
         // ordinals; ordinary projection/rename must preserve exact row count.
         if output.num_rows() > input.num_rows()
-            || (!receipt.position_deletes && output.num_rows() != input.num_rows())
+            || (!receipt.filtering_deletes && output.num_rows() != input.num_rows())
         {
             return Err(self.own((self.refuse)(IdentityRefusal::Profile), Some(output), owner));
         }

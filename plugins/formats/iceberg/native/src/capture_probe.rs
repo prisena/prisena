@@ -1043,3 +1043,7 @@ pub fn metadata_fixture_record_counts(root: &Path) -> std::io::Result<(usize, us
         count(&root.join("metadata/manifest.avro"))?,
     ))
 }
+
+#[path = "capture_probe/equality_fixture.rs"]
+mod equality_fixture;
+pub use equality_fixture::write_equality_row_fixture;

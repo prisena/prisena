@@ -981,7 +981,15 @@ impl HeldTableInput {
         // validation returns this first owning kernel error before Snapshot.
         // Preserve the original cause; do not narrow legitimate source paths.
         let kernel_recipe_error_box = std::alloc::Layout::new::<delta_kernel::Error>().size();
-        let kernel_recipe_error_string = "ascending_commit_files contains non-commit file".len();
+        // Locked kernel0.28.1 also constructs the23-byte Generic String
+        // eagerly in validate_end_version's ok_or on SUCCESS: once here and
+        // once in core's revalidated LogSegment. A non-commit recipe fails
+        // before either call; valid held JSON members reach both calls and
+        // cannot enter that earlier branch. This SAME recipe-family bound
+        // covers both request histories, without borrowing another component.
+        let kernel_recipe_error_string = "ascending_commit_files contains non-commit file"
+            .len()
+            .max(2 * "No files in log segment".len());
         // A genuine filesystem witness may still overflow its checked mtime
         // conversion. Keep the real first native static-string Err funded;
         // immutable schema provenance does not exclude this branch.

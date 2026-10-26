@@ -37,10 +37,10 @@ const DEFAULT_METADATA_SIZE_HINT: usize = 512 * 1024;
 mod checked;
 pub(crate) use checked::retain_schema;
 pub use checked::{
-    CheckedParquetFile, CheckedParquetReader, CheckedPhysicalBatch, CheckedPositionControl,
-    CheckedPositionIndex, CheckedPositionRequest, CheckedPositions, CheckedProcessingControl,
-    CheckedReadRefusal, CheckedReaderLayouts, CheckedWorkOwner, checked_identity_profile,
-    checked_reader_layouts,
+    CheckedEqualityCompilation, CheckedEqualityControl, CheckedParquetFile, CheckedParquetReader,
+    CheckedPhysicalBatch, CheckedPositionControl, CheckedPositionIndex, CheckedPositionRequest,
+    CheckedPositions, CheckedProcessingControl, CheckedReadRefusal, CheckedReaderLayouts,
+    CheckedWorkOwner, checked_identity_profile, checked_reader_layouts,
 };
 mod file_reader;
 mod options;

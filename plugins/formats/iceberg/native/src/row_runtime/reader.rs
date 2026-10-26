@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use arrow_schema::{DataType, SchemaRef};
 use iceberg::arrow::{
-    CheckedParquetFile, CheckedParquetReader, CheckedPositionControl, CheckedProcessingControl,
-    CheckedReadRefusal, CheckedWorkOwner, ScanMetrics,
+    CheckedEqualityControl, CheckedParquetFile, CheckedParquetReader, CheckedPositionControl,
+    CheckedProcessingControl, CheckedReadRefusal, CheckedWorkOwner, ScanMetrics,
 };
 use iceberg::spec::DataContentType;
 use prisena_parquet_admission::physical::{PhysicalError, PhysicalLimits};
@@ -121,6 +121,7 @@ pub struct NativeReader {
     funding: [Arc<StaticFailure>; FUNDING.len()],
     processing: Arc<dyn CheckedProcessingControl>,
     positions: Arc<dyn CheckedPositionControl>,
+    equality: Arc<dyn CheckedEqualityControl>,
     owner: Arc<ReaderOwner>,
     batch_rows: usize,
 }
@@ -220,14 +221,16 @@ impl NativeReader {
                 iceberg::Error::from_shared_source(iceberg::ErrorKind::PreconditionFailed, cause)
             },
         )?;
-        // TWO trait views of the SAME prior-paid concrete control Arc. No
+        // THREE trait views of the SAME prior-paid concrete control Arc. No
         // second controller/account/receipt registry is allocated here.
         let positions = processing.clone();
+        let equality = processing.clone();
         Ok(Arc::new(Self {
             profiles,
             funding,
             processing,
             positions,
+            equality,
             owner,
             batch_rows: requested_batch_rows.min(PhysicalLimits::default().max_batch_rows),
         }))
@@ -299,6 +302,9 @@ impl CheckedParquetReader for NativeReader {
     }
     fn position_control(&self) -> Option<Arc<dyn CheckedPositionControl>> {
         Some(self.positions.clone())
+    }
+    fn equality_control(&self) -> Option<Arc<dyn CheckedEqualityControl>> {
+        Some(self.equality.clone())
     }
     fn before_delete_stream(
         &self,
@@ -461,6 +467,62 @@ impl NativeReader {
         Some(PositionParserErrorProbe {
             view,
             physical_schema,
+        })
+    }
+}
+
+/// Borrow-only observation of a genuine native equality profile error and the
+/// physical schema P retained by its real file-stage receipt. No owning Schema,
+/// Weak, source, context or payment escapes this view.
+#[cfg(feature = "test-support")]
+pub struct EqualityErrorProbe<'a> {
+    view: super::equality_source::NativeEqualityErrorView<'a>,
+}
+#[cfg(feature = "test-support")]
+impl EqualityErrorProbe<'_> {
+    pub fn kind(&self) -> iceberg::ErrorKind {
+        self.view.original.kind()
+    }
+    pub fn retryable(&self) -> bool {
+        self.view.original.retryable()
+    }
+    pub fn original_address(&self) -> usize {
+        self.view.original as *const iceberg::Error as usize
+    }
+    pub fn schema_payment_address(&self) -> usize {
+        Arc::as_ptr(self.view.schema) as *const () as usize
+    }
+    pub fn raw_schema_address(&self) -> usize {
+        Arc::as_ptr(self.view.raw_schema) as usize
+    }
+    pub fn paid_owner_counts(&self) -> (usize, usize) {
+        (
+            Arc::strong_count(self.view.payment),
+            Arc::strong_count(self.view.schema),
+        )
+    }
+    pub fn raw_schema_field_count(&self) -> usize {
+        self.view.raw_schema.fields().len()
+    }
+    pub fn raw_schema_id(&self, index: usize) -> Option<&str> {
+        self.view
+            .raw_schema
+            .fields()
+            .get(index)?
+            .metadata()
+            .get(datafusion::parquet::arrow::PARQUET_FIELD_ID_META_KEY)
+            .map(String::as_str)
+    }
+}
+#[cfg(feature = "test-support")]
+impl NativeReader {
+    /// Matches only the actual equality Payment<private ReaderOwner>. A generic
+    /// supplied owner, naked batch or preconstructed error cannot match.
+    pub fn probe_equality_error<'a>(
+        error: &'a (dyn std::error::Error + 'static),
+    ) -> Option<EqualityErrorProbe<'a>> {
+        Some(EqualityErrorProbe {
+            view: super::equality_source::native_error_view::<ReaderOwner>(error)?,
         })
     }
 }

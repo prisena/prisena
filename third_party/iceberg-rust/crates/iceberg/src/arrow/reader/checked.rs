@@ -261,6 +261,13 @@ pub trait CheckedProcessingControl: Send + Sync {
         task: &FileScanTask,
         file: &CheckedParquetFile,
     ) -> Result<CheckedWorkOwner>;
+    /// Publish the real original compilation into a NEW task receipt before
+    /// any data batch. Output/error owners retain it; no active Task is cloned.
+    fn retain_equality(
+        &self,
+        task_owner: &CheckedWorkOwner,
+        compilation: Arc<CheckedEqualityCompilation>,
+    ) -> Result<CheckedWorkOwner>;
     /// Before any per-data-batch official kernel/transform. The actual native
     /// scope prepays a retained clone of input's columns Vec before cloning it.
     /// Owner includes this task owner, input/helper aliases and actual batch W.
@@ -322,11 +329,171 @@ pub trait CheckedParquetReader: Debug + Send + Sync {
     fn position_control(&self) -> Option<Arc<dyn CheckedPositionControl>> {
         None
     }
+    /// Optional paid equality route. None retains trusted source-only stock
+    /// behavior; it does not authorize native equality parsing or working.
+    fn equality_control(&self) -> Option<Arc<dyn CheckedEqualityControl>> {
+        None
+    }
     /// Same-root projected output schema, with its original P owner retained
     /// through all relevant aliases. File/transform schema is never published.
     fn expected_schema(&self) -> &SchemaRef;
     /// Preserve an original already-paid typed refusal without late formatting.
     fn refusal(&self, reason: CheckedReadRefusal) -> Error;
+}
+
+/// One task's ORIGINAL official equality programs and preceding P/W owners.
+/// Mutable only while its private constructor has the sole Arc. No cache or
+/// control/reader/Task back-reference exists. Values drop before their fees.
+pub struct CheckedEqualityCompilation {
+    bound: Option<crate::expr::BoundPredicate>,
+    loaded: Vec<(crate::expr::Predicate, CheckedWorkOwner)>,
+    work: Option<CheckedWorkOwner>,
+    prefix: CheckedWorkOwner,
+}
+impl Debug for CheckedEqualityCompilation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CheckedEqualityCompilation")
+            .finish_non_exhaustive()
+    }
+}
+impl CheckedEqualityCompilation {
+    /// Borrow actual parsed official expressions, without a clone or key map.
+    pub fn predicates(&self) -> impl Iterator<Item = &crate::expr::Predicate> {
+        self.loaded.iter().map(|(predicate, _)| predicate)
+    }
+    /// Original before-constructor owner for this actual carrier/error shell.
+    pub fn prefix_owner(&self) -> &CheckedWorkOwner {
+        &self.prefix
+    }
+    /// Original source-derived compiler payment, installed before compiling.
+    pub fn work_owner(&self) -> Option<&CheckedWorkOwner> {
+        self.work.as_ref()
+    }
+    pub(crate) fn predicate(&self) -> Option<&crate::expr::BoundPredicate> {
+        self.bound.as_ref()
+    }
+    /// Whether this value currently contains no bound filter. A caller must
+    /// separately verify the installed compiler owner before interpreting this
+    /// state. This borrowed observation grants no source/payment authority.
+    pub fn predicate_is_empty(&self) -> bool {
+        self.bound.is_none()
+    }
+    pub(crate) fn prepare(
+        control: &dyn CheckedEqualityControl,
+        task_owner: &CheckedWorkOwner,
+        count: usize,
+    ) -> Result<Arc<Self>> {
+        let slots = Layout::array::<(crate::expr::Predicate, CheckedWorkOwner)>(count)
+            .map_err(|_| control.equality_refusal())?;
+        let prefix = control.before_compilation(task_owner, Layout::new::<Self>(), slots)?;
+        Ok(Arc::new(Self {
+            bound: None,
+            loaded: Vec::with_capacity(count),
+            work: None,
+            prefix,
+        }))
+    }
+    pub(crate) fn push(
+        this: &mut Arc<Self>,
+        predicate: crate::expr::Predicate,
+        owner: CheckedWorkOwner,
+    ) {
+        let unique =
+            Arc::get_mut(this).expect("unpublished equality constructor owns its sole Arc");
+        assert!(
+            unique.loaded.len() < unique.loaded.capacity(),
+            "prepaid exact equality slots"
+        );
+        unique.loaded.push((predicate, owner));
+    }
+    pub(crate) fn compile(
+        this: &mut Arc<Self>,
+        control: &dyn CheckedEqualityControl,
+        task_owner: &CheckedWorkOwner,
+        task: &FileScanTask,
+        file: &CheckedParquetFile,
+    ) -> Result<()> {
+        let work = control.before_compile(task_owner, this, task, file)?;
+        Arc::get_mut(this)
+            .expect("unpublished equality compilation")
+            .work = Some(work);
+        let mut combined = crate::expr::Predicate::AlwaysTrue;
+        for predicate in this.predicates() {
+            combined = combined.and(predicate.clone());
+        }
+        let bound =
+            crate::arrow::delete_filter::DeleteFilter::bind_equality_predicate(task, combined)?;
+        Arc::get_mut(this)
+            .expect("unpublished equality compilation")
+            .bound = bound;
+        Ok(())
+    }
+}
+/// Same-account prior payments for the actual official equality loader/parser/
+/// binder/Arrow program. No source, profile or native authority is supplied.
+pub trait CheckedEqualityControl: Send + Sync {
+    /// Before buffering <=16 real decoded rows. File's actual private Schema P
+    /// must be retained by the returned owner, including on a typed refusal.
+    fn before_file(
+        &self,
+        task_owner: &CheckedWorkOwner,
+        delete: &crate::scan::FileScanTaskDeleteFile,
+        file: &CheckedParquetFile,
+        table: &crate::spec::SchemaRef,
+        buffer: Layout,
+    ) -> Result<CheckedWorkOwner>;
+    /// Before any official evolution/literal/parser constructor. Original raw
+    /// arrays supply rows and String bytes; manifest Stats are not an oracle.
+    fn before_parse(
+        &self,
+        owner: &CheckedWorkOwner,
+        delete: &crate::scan::FileScanTaskDeleteFile,
+        batches: &[RecordBatch],
+        table: &crate::spec::SchemaRef,
+    ) -> Result<CheckedWorkOwner>;
+    /// Actual carrier Arc and exact fixed Vec backing, before either request.
+    fn before_compilation(
+        &self,
+        task_owner: &CheckedWorkOwner,
+        carrier: Layout,
+        slots: Layout,
+    ) -> Result<CheckedWorkOwner>;
+    /// Actual task-local parsed predicates; called outside every state lock,
+    /// before clone/combine/bind/rewrite/row-filter constructor requests.
+    fn before_compile(
+        &self,
+        task_owner: &CheckedWorkOwner,
+        compilation: &CheckedEqualityCompilation,
+        task: &FileScanTask,
+        file: &CheckedParquetFile,
+    ) -> Result<CheckedWorkOwner>;
+    /// Original cause goes into its prepaid first-error shell. Retain all
+    /// original raw schema/working owners to the last actual error alias.
+    fn own_equality_error(&self, cause: Error, owner: CheckedWorkOwner) -> Error;
+    /// Already-paid typed refusal, never a stock fallback or fake empty result.
+    fn equality_refusal(&self) -> Error;
+}
+fn required_field_ids(
+    task: &FileScanTask,
+    reader: &dyn CheckedParquetReader,
+) -> Result<([i32; 16], usize)> {
+    let mut required = [0; 16];
+    let mut len = 0;
+    for id in task.project_field_ids().iter().chain(
+        task.deletes()
+            .iter()
+            .filter(|delete| delete.file_type() == DataContentType::EqualityDeletes)
+            .flat_map(|delete| delete.equality_ids().into_iter().flatten()),
+    ) {
+        if !required[..len].contains(id) {
+            let target = required
+                .get_mut(len)
+                .ok_or_else(|| reader.refusal(CheckedReadRefusal::TaskProfile))?;
+            *target = *id;
+            len += 1;
+        }
+    }
+    Ok((required, len))
 }
 
 pub(super) async fn process(
@@ -361,7 +528,8 @@ pub(super) async fn process(
     // Freeze this source-selected original-account control once per task.
     let position_control = reader.position_control();
     let processing_control = selected_processing.or_else(|| reader.processing_control());
-    if position_control.is_some() && processing_control.is_none() {
+    let equality_control = reader.equality_control();
+    if (position_control.is_some() || equality_control.is_some()) && processing_control.is_none() {
         return Err(reader.refusal(CheckedReadRefusal::TaskProfile));
     }
     let file = reader.open(
@@ -390,7 +558,7 @@ pub(super) async fn process(
     {
         return Err(reader.refusal(CheckedReadRefusal::TaskProfile));
     }
-    let task_owner = match &processing_control {
+    let mut task_owner = match &processing_control {
         Some(control) => Some(control.before_task(&task, &file)?),
         None => None,
     };
@@ -428,35 +596,68 @@ pub(super) async fn process(
             };
             // Reuse official field-ID/projection/type-promotion validation. The checked
             // decoder has already selected all physical columns; no second decoder runs.
+            let (required, required_len) = if equality_control.is_some() {
+                required_field_ids(&task, reader.as_ref())?
+            } else {
+                ([0; 16], 0)
+            };
             ArrowReader::get_arrow_projection_mask(
-                task.project_field_ids(),
+                if equality_control.is_some() {
+                    &required[..required_len]
+                } else {
+                    task.project_field_ids()
+                },
                 task.schema(),
                 &file.parquet_schema,
                 &schema,
                 position_fallback,
             )?;
-            let delete_filter = deletes
-                .load_deletes_inline(
-                    task.deletes(),
-                    task.schema_ref(),
+            let (delete_filter, equality_compilation) = deletes
+                .load_deletes_inline_paid(
+                    &task,
+                    &file,
                     position_control.as_deref(),
+                    equality_control.as_deref(),
+                    task_owner.as_ref(),
                 )
                 .await?;
-            let equality = delete_filter.build_equality_delete_predicate(&task).await?;
+            if let Some(compilation) = equality_compilation.as_ref() {
+                let control = processing_control
+                    .as_ref()
+                    .ok_or_else(|| reader.refusal(CheckedReadRefusal::TaskProfile))?;
+                let previous = task_owner
+                    .as_ref()
+                    .ok_or_else(|| reader.refusal(CheckedReadRefusal::TaskProfile))?;
+                task_owner = Some(control.retain_equality(previous, compilation.clone())?);
+            }
+            // Native EQ is the fixed NoPredicate family. Preserve stock
+            // mixed-predicate behavior only when no native EQ control is selected.
+            if equality_compilation.is_some() && task.predicate().is_some() {
+                return Err(reader.refusal(CheckedReadRefusal::TaskProfile));
+            }
+            let equality = if equality_compilation.is_none() {
+                delete_filter.build_equality_delete_predicate(&task).await?
+            } else {
+                None
+            };
             let predicate = match (task.predicate(), equality) {
                 (None, None) => None,
                 (Some(value), None) => Some(value.clone()),
                 (None, Some(value)) => Some(value),
                 (Some(value), Some(delete)) => Some(value.clone().and(delete)),
             };
-            let predicates = if let Some(predicate) = predicate {
+            let borrowed = equality_compilation
+                .as_ref()
+                .and_then(|value| value.predicate())
+                .or(predicate.as_ref());
+            let predicates = if let Some(predicate) = borrowed {
                 let (ids, map) = ArrowReader::build_field_id_set_and_map(
                     &file.parquet_schema,
                     &schema,
-                    &predicate,
+                    predicate,
                     position_fallback,
                 )?;
-                ArrowReader::get_row_filter(&predicate, &file.parquet_schema, &ids, &map)?
+                ArrowReader::get_row_filter(predicate, &file.parquet_schema, &ids, &map)?
                     .into_predicates()
             } else {
                 Vec::new()
