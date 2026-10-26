@@ -24,6 +24,8 @@ interfaces are still experimental.
   `data`/metadata layout. Database catalogs retain exact identifier components,
   plan-derived Table Bindings, quoted completion and explicit or empty defaults;
   the existing shared Query lifecycle and source guards remain authoritative.
+  Catalog help keeps its caption, paging controls and keyboard focus visible
+  while only the bounded relation-name list scrolls.
   No DuckDB dependency or native row support is selected by this change.
 
 - Retain prepared source/output descriptors in the Host until Submit and own

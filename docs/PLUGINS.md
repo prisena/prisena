@@ -1191,6 +1191,9 @@ from SQL text or merging unrelated page/window hints. An explicit default
 starts `SELECT * FROM "schema"."table" LIMIT 100`; absent defaults, including
 empty catalogs, start `SELECT 1`. These neutral interfaces select no DuckDB
 dependency, provider or native row authority.
+Catalog help pages 32 relation labels at a time. Its caption and pager remain
+visible while the names alone scroll, including the focused paging control
+after keyboard opening; Escape returns focus to its trigger.
 
 To write such a table, keep each column's SQL name, Arrow type, nullability
 and the function that builds it from the retained rows in one list, and derive
