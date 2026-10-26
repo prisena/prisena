@@ -191,7 +191,7 @@ fn facts(title: &str, rows: Vec<KeyValueRow>, metrics: bool, provenance: BlockPr
     }
 }
 fn properties(title: &str, rows: Vec<KeyValueRow>) -> Block {
-    let mut block = facts(title, rows, false, BlockProvenance::SourceArtifact);
+    let mut block = facts(title, rows, false, BlockProvenance::DecoderNative);
     if let Block::KeyValues {
         tool, provenance, ..
     } = &mut block
@@ -252,7 +252,7 @@ fn table(
         tool: None,
         icon: Some(FILE.into()),
         tone: None,
-        provenance: Some(BlockProvenance::SourceArtifact),
+        provenance: Some(BlockProvenance::DecoderNative),
     }
 }
 fn field_request(request: &PageRequest, field: &str) -> PageRequest {
@@ -370,7 +370,7 @@ fn code_window(
                 key("Representation", Value::text(representation)),
             ],
             true,
-            provenance,
+            BlockProvenance::DecoderNative,
         ),
         Block::Code {
             title: Some(label.into()),
@@ -407,7 +407,7 @@ fn code_window(
             "Complete value windows",
             navigation,
             false,
-            provenance,
+            BlockProvenance::DecoderNative,
         ));
     }
     Ok(page(request, blocks))
@@ -795,7 +795,7 @@ fn schema_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFai
                 "Field declaration",
                 rows,
                 false,
-                BlockProvenance::SourceArtifact,
+                BlockProvenance::DecoderNative,
             )],
         );
         result
@@ -850,7 +850,7 @@ fn schema_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFai
                     key("Top-level fields", Value::count(schema.fields.len() as u64)),
                 ],
                 true,
-                BlockProvenance::SourceArtifact,
+                BlockProvenance::DecoderNative,
             ),
             table(
                 "Field declarations",
@@ -892,7 +892,7 @@ fn schema_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFai
                     ),
                 ],
                 false,
-                BlockProvenance::SourceArtifact,
+                BlockProvenance::DecoderNative,
             ),
             warning(
                 "Schema declarations are metadata. Partition BinaryRow values, data layouts, merge engines and row support are not admitted by this page.",
@@ -1102,7 +1102,7 @@ fn snapshot_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterF
                 "Selected Snapshot declarations",
                 rows,
                 false,
-                BlockProvenance::SourceArtifact,
+                BlockProvenance::DecoderNative,
             ),
             field_table(
                 request,
@@ -1543,7 +1543,7 @@ fn entry_page(
                     key("Partition bytes", bytes(entry.partition.len() as u64)),
                 ],
                 false,
-                BlockProvenance::SourceArtifact,
+                BlockProvenance::DecoderNative,
             ),
             field_table(request, &fields),
             warning(
@@ -1771,7 +1771,7 @@ fn index_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFail
         "Index-file declaration",
         facts_rows,
         false,
-        BlockProvenance::SourceArtifact,
+        BlockProvenance::DecoderNative,
     )];
     if let Some(ranges) = &entry.deletion_vector_ranges {
         let begin = start(request.offset, ranges.len())?;
@@ -2078,7 +2078,7 @@ fn list_capture_page(
                 "Complete manifest-list record",
                 rows,
                 false,
-                BlockProvenance::SourceArtifact,
+                BlockProvenance::DecoderNative,
             ),
             field_table(request, &fields),
         ],

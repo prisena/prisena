@@ -568,3 +568,239 @@ fn invalid_echoed_requests_and_no_snapshot_are_explicit() {
             .contains("Preview and Query are not admitted")
     );
 }
+
+fn fact_account<'a>(page: &'a Page, label: &str) -> (&'a Value, Option<BlockProvenance>) {
+    page.blocks
+        .iter()
+        .find_map(|block| match block {
+            Block::KeyValues {
+                rows, provenance, ..
+            } => rows
+                .iter()
+                .find(|row| row.label == label)
+                .map(|row| (&row.value, *provenance)),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("missing fact {label}"))
+}
+
+fn next_window(page: &Page) -> PageRequest {
+    let (value, provenance) = fact_account(page, "Next window");
+    assert_eq!(provenance, Some(BlockProvenance::DecoderNative));
+    let Value::Link {
+        target: LinkTarget::DeferredPage { page },
+        ..
+    } = value
+    else {
+        panic!("next window must retain its generated page route")
+    };
+    assert_eq!(page.load.function_id, "paimon.page");
+    serde_json::from_value(page.load.request.clone()).unwrap()
+}
+
+#[test]
+fn typed_declarations_keep_exact_semantics_and_are_decoder_accounts() {
+    let i = inspection();
+    let cases = [
+        (
+            PageRequest {
+                section: Section::Schema,
+                member: Some(0),
+                item: Some(0),
+                ..Default::default()
+            },
+            "Field ID",
+            "0".to_owned(),
+        ),
+        (
+            request(Section::Snapshot),
+            "Declared physical delta records (signed)",
+            "-2".to_owned(),
+        ),
+        (
+            PageRequest {
+                section: Section::Manifests,
+                member: Some(2),
+                item: Some(0),
+                ..Default::default()
+            },
+            "Declared added files",
+            "205".to_owned(),
+        ),
+        (
+            PageRequest {
+                section: Section::Files,
+                item: Some(0),
+                ..Default::default()
+            },
+            "Declared bytes",
+            i64::MAX.to_string(),
+        ),
+        (
+            PageRequest {
+                section: Section::Index,
+                member: Some(4),
+                item: Some(0),
+                ..Default::default()
+            },
+            "Declared file bytes",
+            "33".to_owned(),
+        ),
+    ];
+    for (request, label, expected) in cases {
+        let page = checked(&i, request);
+        let (value, origin) = fact_account(&page, label);
+        assert_eq!(value, &Value::text(expected), "{label}");
+        assert_eq!(
+            origin,
+            Some(BlockProvenance::DecoderNative),
+            "{label} is decoded evidence, not stored source bytes"
+        );
+    }
+    // The inventory lists a native capture account. Its rows are not raw file bytes.
+    let inventory = checked(&i, request(Section::Raw));
+    assert_eq!(rows(&inventory)[0][1], Value::text("schema/schema-test"));
+    for section in [
+        Section::Schema,
+        Section::Manifests,
+        Section::Files,
+        Section::Index,
+        Section::Raw,
+    ] {
+        let listing = checked(&i, request(section));
+        for block in &listing.blocks {
+            if let Block::Table { provenance, .. } = block {
+                assert_eq!(*provenance, Some(BlockProvenance::DecoderNative));
+            }
+        }
+    }
+}
+
+#[test]
+fn raw_code_preserves_source_bytes_while_window_routing_and_source_observations_keep_their_origins()
+{
+    let mut i = inspection();
+    let original = vec![0xa5; RAW_BYTES * 2 + 7];
+    i.members[3] = member(
+        "manifest/manifest-one",
+        MemberKind::Manifest,
+        original.clone(),
+    );
+    let first = checked(&i, raw_request(3));
+    assert_eq!(first.id, "paimon-raw-member-3-byte-0");
+    assert_eq!(only_code(&first), hex_of(&original[..RAW_BYTES]));
+    for block in &first.blocks {
+        match block {
+            Block::Code { provenance, .. } => {
+                assert_eq!(*provenance, Some(BlockProvenance::SourceArtifact))
+            }
+            Block::KeyValues {
+                tool: Some(BlockTool::Properties),
+                provenance,
+                ..
+            } => assert_eq!(*provenance, Some(BlockProvenance::ObservedRead)),
+            Block::KeyValues { provenance, .. } => {
+                assert_eq!(*provenance, Some(BlockProvenance::DecoderNative))
+            }
+            _ => panic!("unexpected raw-window account"),
+        }
+    }
+    let next = next_window(&first);
+    assert_eq!(next.section, Section::Raw);
+    assert_eq!(next.member, Some(3));
+    assert_eq!(next.raw_offset, RAW_BYTES as u32);
+    assert_eq!(
+        only_code(&checked(&i, next)),
+        hex_of(&original[RAW_BYTES..RAW_BYTES * 2])
+    );
+    let json = checked(&i, raw_request(0));
+    assert_eq!(
+        only_code(&json).as_bytes(),
+        &i.members[0].bytes[..RAW_BYTES]
+    );
+    assert!(json.blocks.iter().any(|block| matches!(
+        block,
+        Block::Code {
+            provenance: Some(BlockProvenance::SourceArtifact),
+            ..
+        }
+    )));
+    let source = checked(&i, request(Section::Overview));
+    assert_eq!(
+        fact_account(&source, "Table root"),
+        (
+            &Value::path("/synthetic/table"),
+            Some(BlockProvenance::ObservedRead)
+        )
+    );
+}
+
+#[test]
+fn decoded_binary_and_text_windows_are_native_without_changing_value_or_route() {
+    let mut i = inspection();
+    let r = PageRequest {
+        section: Section::Files,
+        item: Some(0),
+        field: Some("minKey".into()),
+        ..Default::default()
+    };
+    let first = checked(&i, r);
+    assert_eq!(first.id, "paimon-files-item-0-field-minKey-byte-0");
+    assert_eq!(
+        only_code(&first),
+        hex_of(&i.entries[0].file.min_key[..RAW_BYTES])
+    );
+    for block in &first.blocks {
+        match block {
+            Block::KeyValues { provenance, .. } | Block::Code { provenance, .. } => {
+                assert_eq!(*provenance, Some(BlockProvenance::DecoderNative))
+            }
+            _ => panic!("unexpected decoded-field account"),
+        }
+    }
+    let next = next_window(&first);
+    assert_eq!(next.section, Section::Files);
+    assert_eq!(next.item, Some(0));
+    assert_eq!(next.field.as_deref(), Some("minKey"));
+    assert_eq!(next.raw_offset, RAW_BYTES as u32);
+    assert_eq!(
+        only_code(&checked(&i, next)),
+        hex_of(&i.entries[0].file.min_key[RAW_BYTES..])
+    );
+    let comment = checked(
+        &i,
+        PageRequest {
+            section: Section::Schema,
+            member: Some(0),
+            field: Some("comment".into()),
+            ..Default::default()
+        },
+    );
+    assert_eq!(only_code(&comment), "retained comment");
+    let declared = json!({"type":"ROW","fields":[{"id":300,"name":"nested","type":"STRING"}]});
+    i.schemas[0].schema.fields[0].logical_type = LogicalType::Constructed(declared.clone());
+    let encoded = checked(
+        &i,
+        PageRequest {
+            section: Section::Schema,
+            member: Some(0),
+            item: Some(0),
+            field: Some("fieldType".into()),
+            ..Default::default()
+        },
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(only_code(&encoded)).unwrap(),
+        declared
+    );
+    assert!(encoded.blocks.iter().all(|block| matches!(
+        block,
+        Block::KeyValues {
+            provenance: Some(BlockProvenance::DecoderNative),
+            ..
+        } | Block::Code {
+            provenance: Some(BlockProvenance::DecoderNative),
+            ..
+        }
+    )));
+}

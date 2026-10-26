@@ -11,6 +11,8 @@ interfaces are still experimental.
   are captured through held native members. Native acceptance is pending;
   Preview/SQL and primary-key merge/delete semantics remain required stages
   in the [Paimon plan](docs/PAIMON_PLUGIN_PLAN.md).
+  Typed decoded readings use decoder provenance; only original byte windows
+  use source-artifact provenance, while source witnesses retain observed origin.
 
 - Add a finite direct-constructor C source ledger and add independently
   paid configuration/visitor/canonical-field/validation-type/encoded-path request

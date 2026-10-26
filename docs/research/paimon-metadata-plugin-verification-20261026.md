@@ -8,6 +8,11 @@ acceptance are still pending. This is an intermediate metadata delivery;
 Preview, SQL, primary-key merge/delete/DV and final read-only acceptance remain
 required stages.
 
+The core implementation is commit `6d1def469202dbe3adbaee295073ba8512928f3d`,
+published as Draft [#749](https://github.com/prisena/prisena/pull/749) against
+P2 [#746](https://github.com/prisena/prisena/pull/746). A follow-up corrects
+decoded-account provenance before accepting the final native artifacts.
+
 ## Implementation and independent review
 
 The source-v10 declaration adds local directory Open and one retained
@@ -36,6 +41,10 @@ Their concrete findings led to these changes:
   2 KiB while the header stays 32 KiB. The independently derived construction
   allowance is 28,869,084 bytes, below the original 32 MiB scratch compartment;
   namespace and generated-path exact/one-over boundaries are tested.
+- Typed JSON/Avro facts and tables use `decoderNative`; raw original bytes
+  alone use `sourceArtifact`. Window counts/navigation are decoder accounts;
+  source/witness properties retain `observedRead`. Three regressions verify
+  exact signed/wide values, original UTF-8/hex bytes, decoded fields and routes.
 
 The separate [Zstd certificate](paimon-zstd-native-qualification-20261026.md)
 records exact published source/inventory/modes, Cargo rlib/archive and C flags,
@@ -60,6 +69,11 @@ These observations bind to the P3 working tree, not a completed native run:
   recording probes. The final strict workspace Clippy run passes after correcting
   the two input-module style issues. Upstream dependency warnings and the existing
   `proc-macro-error2` future-compatibility notice remain visible in the log.
+- The complete `default-worker:check` gate passes on the core implementation,
+  including the 30 Worker feature selections, SDK/native/generator tests,
+  operation conformance, graph isolation and strict lints. The provenance
+  follow-up passes all 26 native unit tests and strict native Clippy; final
+  workspace/feature checks will bind the accepting source.
 - All 718 external lockfile package records are equivalent as parsed TOML.
   Only two local Paimon crates and existing local Worker/schema dependency edges
   are added. Existing pins, external sources, manifests and licenses are intact.
@@ -75,7 +89,7 @@ artifacts and other active tasks' targets were preserved.
 
 ## Remaining P3 gates
 
-Finish the strict/feature-mode checks after the final budget change. Build the
+Finish the strict/feature-mode checks for the provenance follow-up. Build the
 exact Paimon-development Worker and bind its actual compiler-artifact closure to
 the qualified Zstd rlib/archive. Run the explicit ignored confined-process probe
 and Parquet regressions, then a fresh paired native WKWebView/picker workflow,
