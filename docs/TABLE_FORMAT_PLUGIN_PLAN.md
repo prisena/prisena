@@ -3255,3 +3255,11 @@ modes and affected Worker/native gates still require independent review and
 actual execution. This finite footer slice does not complete P7-B or native
 acceptance; Iceberg consumers, Page/Bytes/physical Preview, unheld CDF and
 ORC/Avro member handling remain unfinished.
+
+
+The first actual held-footer source check at `912cacee` stops after4.030s
+on a separate Iceberg test literal: Literal::long accepts generic Into<i64>,
+so the unsuffixed9_000_000_007 defaulted to i32 and overflowed. The fixture now
+uses the identical value with explicit i64 suffix; all assertions are unchanged.
+Root independently checked the actual API and single-line repair. The original
+failed run is retained; fresh compilation and runtime checks remain required.

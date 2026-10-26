@@ -106,7 +106,7 @@ async fn identity_task_quote_uses_actual_typed_values_and_physical_id_presence_b
     let values = Struct::from_iter([
         Some(Literal::bool(true)),
         Some(Literal::int(i32::MIN)),
-        Some(Literal::long(9_000_000_007)),
+        Some(Literal::long(9_000_000_007_i64)),
         Some(Literal::double(-0.0)),
         Some(Literal::string("分区-東")),
     ]);
