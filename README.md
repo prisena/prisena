@@ -21,6 +21,11 @@ active-file identities, index declarations and original captured bytes.
 Native acceptance remains pending. Preview and logical-table SQL, including
 primary-key merge/delete semantics, remain required implementation stages.
 
+Local read-only Hudi is now planned through that same plugin path
+([execution plan](docs/HUDI_PLUGIN_PLAN.md)). Its Open/inspection and COW/MOR
+Preview/SQL stages are not implemented or accepted yet. No Hudi write or
+Generate capability is planned.
+
 > [!NOTE]
 > Prisena is under active development. Current support means local Parquet
 > workflows in the development application; it does not imply a production

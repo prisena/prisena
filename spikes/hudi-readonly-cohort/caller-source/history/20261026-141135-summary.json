@@ -1,0 +1,59 @@
+{
+  "environment": {
+    "CARGO_TARGET_DIR": "/private/tmp/prisena-hudi-cohort-target",
+    "CARGO_BUILD_JOBS": "2",
+    "CARGO_PROFILE_DEV_DEBUG": "0",
+    "CARGO_PROFILE_TEST_DEBUG": "0",
+    "CARGO_INCREMENTAL": "0",
+    "CARGO_NET_OFFLINE": "true"
+  },
+  "results": [
+    {
+      "name": "controlled-source",
+      "command": [
+        "cargo",
+        "+1.98.1",
+        "test",
+        "--locked",
+        "--offline",
+        "--test",
+        "controlled_source"
+      ],
+      "exitCode": 0,
+      "elapsedSeconds": 21.82,
+      "log": "/private/tmp/prisena-hudi-reader-seam-preparation/results/20261026-141135-controlled-source.log"
+    },
+    {
+      "name": "cohort",
+      "command": [
+        "cargo",
+        "+1.98.1",
+        "test",
+        "--locked",
+        "--offline",
+        "--test",
+        "cohort"
+      ],
+      "exitCode": 0,
+      "elapsedSeconds": 9.44,
+      "log": "/private/tmp/prisena-hudi-reader-seam-preparation/results/20261026-141135-cohort.log"
+    },
+    {
+      "name": "clippy",
+      "command": [
+        "cargo",
+        "+1.98.1",
+        "clippy",
+        "--locked",
+        "--offline",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exitCode": 0,
+      "elapsedSeconds": 11.41,
+      "log": "/private/tmp/prisena-hudi-reader-seam-preparation/results/20261026-141135-clippy.log"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "command": [
+    "git",
+    "apply",
+    "--check",
+    "/Users/xunixhuang/.codex/worktrees/hudi-reader-seams/prisena/spikes/hudi-readonly-cohort/hudi-cc5365-df551-optional-lance.patch"
+  ],
+  "cwd": "/private/tmp/prisena-hudi-caller-source-integrated-01/upstream",
+  "exit_code": 0,
+  "elapsed_seconds": 0.009682893753051758,
+  "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+  "patch_sha256": "36e14fd9ebb3d66be300fcb9492eab9b650a9bf1ef6a1150b2a52cf834c3fe9f",
+  "script_sha256": "6af32337881c79a35184429b7efa3ef4d5dfe8398316874b570ceff7ed30952e",
+  "harness_test_sha256": null
+}

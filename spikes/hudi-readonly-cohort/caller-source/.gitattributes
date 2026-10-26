@@ -1,0 +1,2 @@
+# Preserve exact source-diff context, including upstream blank lines.
+*.patch whitespace=-blank-at-eol,-blank-at-eof
