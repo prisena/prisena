@@ -1,7 +1,7 @@
 # Retained Query value ownership: component verification
 
 The shared Query/SDK/Worker prerequisite in
-[ADR-0219](../decisions/0219-retain-original-query-value-owners-through-result-encoding.md)
+[ADR-0220](../decisions/0220-retain-original-query-value-owners-through-result-encoding.md)
 keeps an original admitted value-only hold through retained rows, an empty typed
 schema, trimming and Results IPC encoding or failure. Source stop, actual drain,
 Required final verification, original Task/payment and terminal account-zero
@@ -12,13 +12,14 @@ this change; existing production callers retain the default None behavior.
 
 The reviewed code was committed as
 `5175c35b46cd7003425073a0d6cf5058fe832961`, then integrated with published main
-`f13ac7d9520c2e6dd485b5b671cedd3a94fe13ed`. Seven of the eight changed Rust
+`3b216dc4ea9e31bce105fe340cce7e424e4b91cf`. Seven of the eight changed Rust
 runtime/test files remain byte-identical; SDK `adapter.rs` changes only its ADR
-reference comment. The unpublished decision was renumbered from 0217 to 0219,
-changing only its heading and references. Published DuckDB reservations 0217/0218
-and every published accepted decision body, including 0216, remain unchanged.
-The next unreserved decision is 0220. Main's descriptor/scratch and COW leaf
-changes are retained; no runtime conflict or dependency/pin change was introduced.
+reference comment. The unpublished decision was renumbered to 0220,
+changing only its heading and references. Published standalone-lease decision 0217,
+DuckDB dependency proposal 0218 and P3 neutral-binding reservation 0219 are preserved,
+as is every published decision body including 0216. The next unreserved decision
+is 0221. Main's descriptor/scratch, standalone-lease and COW leaf changes are retained;
+no runtime conflict or dependency/pin change was introduced.
 
 Independent review found one missing transparent forwarding hook in the
 preparation test guard; its repair and a real original-P Some-owner regression
@@ -37,6 +38,7 @@ All commands used locked/offline Cargo, jobs2, dev/test debug0 and incremental0.
 | `cargo test -p prisena-plugin-sdk --lib` | 135 passed, 0 failed |
 | `cargo test -p prisena-default-worker --features plugin-parquet,query --lib query_` | 96 passed, 0 failed, 16 ignored |
 | Query/SDK/Worker all-target Clippy, `plugin-parquet,query`, `-D warnings` | Passed |
+| Inherited plugin registration, Rust schemas/TS wire validators and engine-free Host graphs | Passed |
 | Rust format, local links and diff checks | Passed |
 
 The Worker feature pair is explicit: plugin-parquet alone does not enable the
@@ -54,10 +56,18 @@ cohort all 36 metadata-selected source==None packages within this repository wer
 cleaned, including workspace and vendored path patches; immutable external
 registry/Git caches were retained. Post-main changes then rebuilt normally in
 that same isolated target. Compiler artifact manifest/source paths are checked;
-Fresh reuse requires a unit already rebuilt in the isolated cohort. The 61 distinct
+Fresh reuse requires a unit already rebuilt in the isolated cohort. The 69 distinct
 reached local depfiles contain no foreign worktree or primary-checkout paths.
 Existing dependency/linker/future-compatibility warnings remain in logs; affected
 strict checks exited 0. No artifact, log or target directory is committed.
+
+Main's standalone-lease admission, SDK manifest field, checked descriptor delivery
+and generated declaration/wire fields are inherited from published 3b216dc4 and
+remain governed by [ADR-0217](../decisions/0217-admit-declared-standalone-file-read-leases.md).
+Its seven production policies remain absent. Registration, schema/validator and
+Host-graph checks above validate that inherited composition; they are not fresh
+native lease acceptance. This retained-value API adds no declaration or wire
+field and grants no additional source scope.
 
 ## Pending application and row acceptance
 

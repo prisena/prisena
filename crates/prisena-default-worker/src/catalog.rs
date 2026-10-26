@@ -11,8 +11,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use prisena_format_plugin_contract::{
-    InspectionTargetKindV1, OPERATION_CATALOG_SCHEMA_V1, OperationCatalogV1, PlatformIdentity,
-    function_format, grpc::valid_sha256_hex, grpc::valid_wire_id,
+    InspectionTargetKindV1, OPERATION_CATALOG_SCHEMA_V1, OperationCatalogV1, OperationClassV1,
+    PlatformIdentity, function_format, grpc::valid_sha256_hex, grpc::valid_wire_id,
     managed_operation_contract_identity_v1, managed_operation_protocol_policy_v1,
     valid_format_identifier, validate_operation_catalog_v1,
 };
@@ -249,6 +249,28 @@ fn validate_manifest_agreement(
             "target-kind",
         ));
     }
+    if manifest.local_file_read_lease.is_some()
+        && (manifest.target_shape != prisena_format_plugin_contract::InspectionTargetShapeV1::File
+            || manifest.source_authorities
+                != [prisena_format_plugin_contract::OperationAuthorityKindV1::LocalFileRead])
+    {
+        return Err(CatalogError::new(
+            CatalogErrorCode::ManifestMismatch,
+            "local-file-read-lease",
+        ));
+    }
+    let expected_lease = manifest.local_file_read_lease.map(|policy| policy.policy());
+    if contribution.operations.iter().any(|operation| {
+        operation.operation.local_file_read_lease.as_ref()
+            != (operation.operation.class == OperationClassV1::Open)
+                .then_some(expected_lease.as_ref())
+                .flatten()
+    }) {
+        return Err(CatalogError::new(
+            CatalogErrorCode::ManifestMismatch,
+            "local-file-read-lease",
+        ));
+    }
     let engine_settings = prisena_plugin_sdk::plugin_support::datafusion_setting_descriptors();
     if manifest.query_settings.iter().any(|setting| {
         engine_settings
@@ -431,6 +453,92 @@ fn valid_id(value: &str) -> bool {
     valid_wire_id(value, 160)
 }
 
+#[cfg(all(test, feature = "plugin-parquet"))]
+mod file_lease_tests {
+    use super::*;
+    use prisena_format_plugin_contract::{
+        LocalFileReadLeaseModeV1, OperationAuthorityKindV1, OperationClassV1,
+    };
+    use prisena_plugin_sdk::plugin::DeclaredFileReadLease;
+
+    #[test]
+    fn a_synthetic_native_lease_must_agree_with_its_generated_sdk_open() {
+        let platform = PlatformIdentity {
+            operating_system: std::env::consts::OS.into(),
+            architecture: std::env::consts::ARCH.into(),
+        };
+        let manifest = PluginManifest {
+            source_authorities: &[OperationAuthorityKindV1::LocalFileRead],
+            local_file_read_lease: Some(DeclaredFileReadLease {
+                mode: LocalFileReadLeaseModeV1::SharedOfdWholeFile,
+                maximum_source_bytes: 1024,
+                absent_suffixes: &[".wal"],
+            }),
+            ..prisena_plugin_parquet::MANIFEST
+        };
+        let mut contribution = prisena_plugin_sdk::plugin_support::declared_contribution(&manifest);
+        retain_compiled(&mut contribution, &manifest);
+        validate_adapter_catalog(&platform, &contribution, Some(&manifest)).unwrap();
+        let open = contribution
+            .operations
+            .iter_mut()
+            .find(|operation| operation.operation.class == OperationClassV1::Open)
+            .unwrap();
+        let expected = open.operation.local_file_read_lease.take().unwrap();
+        assert_eq!(
+            validate_adapter_catalog(&platform, &contribution, Some(&manifest))
+                .unwrap_err()
+                .code,
+            CatalogErrorCode::ManifestMismatch
+        );
+        contribution
+            .operations
+            .iter_mut()
+            .find(|operation| operation.operation.class == OperationClassV1::Open)
+            .unwrap()
+            .operation
+            .local_file_read_lease = Some(expected);
+        let plain = PluginManifest {
+            local_file_read_lease: None,
+            ..manifest
+        };
+        assert_eq!(
+            validate_adapter_catalog(&platform, &contribution, Some(&plain))
+                .unwrap_err()
+                .code,
+            CatalogErrorCode::ManifestMismatch
+        );
+        let wider = PluginManifest {
+            source_authorities: &[
+                OperationAuthorityKindV1::LocalFileRead,
+                OperationAuthorityKindV1::RemoteRead,
+            ],
+            ..manifest
+        };
+        assert_eq!(
+            validate_adapter_catalog(&platform, &contribution, Some(&wider))
+                .unwrap_err()
+                .code,
+            CatalogErrorCode::ManifestMismatch
+        );
+        let mut invalid = manifest;
+        invalid
+            .local_file_read_lease
+            .as_mut()
+            .unwrap()
+            .absent_suffixes = &[".wal", ".wal"];
+        let mut invalid_contribution =
+            prisena_plugin_sdk::plugin_support::declared_contribution(&invalid);
+        retain_compiled(&mut invalid_contribution, &invalid);
+        assert_eq!(
+            validate_adapter_catalog(&platform, &invalid_contribution, Some(&invalid))
+                .unwrap_err()
+                .code,
+            CatalogErrorCode::InvalidOperationCatalog
+        );
+    }
+}
+
 #[cfg(all(test, feature = "lifecycle-test-adapter"))]
 mod tests {
     use super::*;
@@ -474,6 +582,7 @@ mod tests {
         target_shape: InspectionTargetShapeV1::File,
         open_order: 10,
         functions: &[GENERATE, QUERY, RECOGNIZE],
+        local_file_read_lease: None,
         source_authorities: &[OperationAuthorityKindV1::LocalFileRead],
         recognition: PluginRecognition {
             directory_markers: &[],

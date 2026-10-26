@@ -579,6 +579,16 @@ joined v3 before any release. The control-message budget of 2026-10-04
 ([plugin guide](PLUGINS.md#the-job-channel)) changed contract bounds and the
 operation contract's semantic revisions, not the descriptor, so it stayed v3.
 
+Optional native Open `localFileReadLease` policy changes the Rust operation
+catalog and adds the `declared-local-file-read-lease-admission` semantic revision.
+The native source declaration's optional `native.fileReadLease` is generated
+into the SDK manifest; all seven current plugins emit `None`. Regenerate with
+`bun run format-plugins:write` and `bun run wire:write`. No protobuf source grant,
+WebView request or sandbox profile is widened; protocol stays v3. The exact
+contract/build identity changes, so native acceptance requires a fresh paired
+Host/Worker build. Synthetic lease tests and the excluded descriptor-path
+experiment do not qualify a production DuckDB selection.
+
 Local table-root read-only extensions
 ([ADR-0189](decisions/0189-grant-local-table-roots-read-only-worker-extensions.md))
 add the private `LocalSourceAuthority.sandbox_extension` token and re-pin the
