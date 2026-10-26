@@ -12,12 +12,30 @@ import time
 
 IMAGE = "sha256:e888589115c85d741614a65db833d4730300023dac61e0d4b1ff925de5fff775"
 BASE = "sha256:2e8664b532760cc77bd0d4686b691b567a46f8347c0d5c83e4ffbf60f80f5727"
-SOCKET = "unix:///Users/xunixhuang/.docker/run/docker.sock"
 MAX_LOG = 2 * 1024 * 1024
 MAX_SECONDS = 120
 
+def local_docker_host(value):
+    """Accept only an explicit existing local Unix socket within sockaddr bounds."""
+    if not value.startswith("unix:///"):
+        raise argparse.ArgumentTypeError("docker host must be unix:///absolute/path/to/docker.sock")
+    socket_path = value[len("unix://"):]
+    try:
+        path_bytes = socket_path.encode("utf-8")
+    except UnicodeError as error:
+        raise argparse.ArgumentTypeError("docker socket path must be valid UTF-8") from error
+    if (len(path_bytes) > 103
+            or any(ord(char) < 32 or ord(char) == 127 for char in socket_path)
+            or any(char in socket_path for char in "%?#")):
+        raise argparse.ArgumentTypeError("docker socket path must be unescaped, at most 103 UTF-8 bytes, without control/query/fragment characters")
+    if not Path(socket_path).is_socket():
+        raise argparse.ArgumentTypeError("docker host must name an existing local Unix socket")
+    return value
+
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--docker-host", required=True, type=local_docker_host,
+                        help="explicit existing local Unix socket: unix:///absolute/path/to/docker.sock")
     parser.add_argument("--runtime-root", required=True)
     parser.add_argument("--source", required=True)
     parser.add_argument("--dependencies", required=True)
@@ -36,9 +54,10 @@ def main():
     if any(output.iterdir()):
         raise SystemExit("refusing nonempty output directory")
     name = "prisena-hdfs-elytron-" + runtime.name.rsplit(".", 1)[-1]
-    docker = ["docker", "--config", str(runtime / "docker-config"), "--host", SOCKET]
+    docker = ["docker", "--config", str(runtime / "docker-config"), "--host", args.docker_host]
+    docker_env = {key: value for key, value in os.environ.items() if not key.startswith("DOCKER_")}
     def call(*parts, **kwargs):
-        return subprocess.run(docker + list(parts), check=True, text=True, capture_output=True, **kwargs)
+        return subprocess.run(docker + list(parts), check=True, text=True, capture_output=True, env=docker_env, **kwargs)
     images = {}
     for identity in [IMAGE, BASE]:
         raw = json.loads(call("image", "inspect", identity).stdout)[0]
@@ -74,6 +93,7 @@ def main():
     record = {
         "startedAtUtc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "scope": "added Elytron SCRAM 2.6.0.Final synthetic in-memory provider experiment on exact cached Hadoop/Temurin base; no TLS, HDFS, GSS authentication or application acceptance",
+        "dockerHost": args.docker_host,
         "containerName": name, "images": images, "sourceSha256": source_hashes,
         "dummyKrb5Sha256": hashlib.sha256((runtime / "dummy-krb5.conf").read_bytes()).hexdigest(),
         "dockerCreateArguments": create,
@@ -96,12 +116,12 @@ def main():
         record["creationAssertions"] = "passed"
         log_path = runtime / "container-console.log"
         with log_path.open("wb") as log:
-            process = subprocess.Popen(docker + ["start", "--attach", name], stdout=log, stderr=subprocess.STDOUT)
+            process = subprocess.Popen(docker + ["start", "--attach", name], stdout=log, stderr=subprocess.STDOUT, env=docker_env)
             started = time.monotonic()
             while process.poll() is None:
                 if time.monotonic() - started > MAX_SECONDS or log_path.stat().st_size > MAX_LOG:
                     record["hostBudgetExceeded"] = True
-                    subprocess.run(docker + ["kill", name], capture_output=True, check=False)
+                    subprocess.run(docker + ["kill", name], capture_output=True, check=False, env=docker_env)
                     process.wait(timeout=10)
                     break
                 time.sleep(0.1)
@@ -120,7 +140,7 @@ def main():
             inspect = json.loads(call("inspect", name).stdout)[0]
             assert inspect["Config"]["Labels"]["org.prisena.proof"] == name
             if inspect["State"]["Running"]:
-                subprocess.run(docker + ["kill", name], capture_output=True, check=False)
+                subprocess.run(docker + ["kill", name], capture_output=True, check=False, env=docker_env)
             call("rm", name)
             record["ownedContainerRemoved"] = True
         record["finishedAtUtc"] = datetime.datetime.now(datetime.timezone.utc).isoformat()

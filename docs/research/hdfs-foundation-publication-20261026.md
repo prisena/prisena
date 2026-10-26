@@ -53,7 +53,7 @@ file consistency or macOS application acceptance.
 Before publication, the canonical ADR suffixes were checked against both full
 original bodies and their recorded hashes. Local document targets and Markdown
 heading anchors were checked; source-line links remain explicitly tied to their
-research baseline. All seven Python sources parse, all five shell sources pass
+research baseline. All eight Python sources parse, all five shell sources pass
 `bash -n`, and all twelve JSON artifacts parse. Recorded stock source/output
 hashes, their 19+1 captured JSON cases and the same-class control agree; the
 added Elytron source/runtime/output/JAR hashes and eleven captured cases were
@@ -68,7 +68,30 @@ execution belongs to the exact recorded prior runs.
 
 Only source, sanitized JSON and Markdown are published. No JAR/class binary,
 keytab, cache, raw console log, generated wire or application build output is
-included. Runtime scripts intentionally name the exact local Docker socket and
-owned ephemeral paths used by the experiment; their guides explain deliberate
-adaptation and the local cached-image prerequisite. Preserved source/recorded
-controller hashes keep those historical paths intact.
+included. The [narrow historical evidence exception](../../CONTRIBUTING.md#commits-and-review)
+permits only observed nonsecret paths needed for sanitized cohort/source
+identity, explicitly labelled historical. It does not permit credentials, raw
+logs, environment files, caches, build output or product configuration paths.
+Historical JSON and captured controllers retain their exact bytes; current
+replay entrypoints require explicit local `--docker-host` values and public
+artifact paths. Their private empty Docker configuration is selected explicitly,
+inherited `DOCKER_*` settings are stripped, and no TCP/SSH endpoint is accepted.
+The local cached-image prerequisite remains.
+
+## Captured and current controller identities
+
+The current replay scripts are distinct from captured evidence and have not
+rerun the recorded experiments after the portability fix. Required-argument
+and local-socket rejection checks run without Docker or service access. The
+stock artifact verifier maps the original suite and extended-control hashes
+to their separate archives; Elytron's existing audit maps to its executed
+archive. No historical cohort, source hash or observed path was rewritten.
+
+| Controller | Identity and use | SHA-256 |
+| --- | --- | --- |
+
+| [spikes/hdfs-modern-protection-proof/runtime/recorded-suite-runner.py](../../spikes/hdfs-modern-protection-proof/runtime/recorded-suite-runner.py) | Historical original stock suite; not a replay entrypoint | `ee69ea454dd16c5417ed6272ed1ca90efac28f05dfea6b1edc58e6b9df7bfc6d` |
+| [spikes/hdfs-modern-protection-proof/runtime/recorded-control-runner.py](../../spikes/hdfs-modern-protection-proof/runtime/recorded-control-runner.py) | Historical extended same-class control; not a replay entrypoint | `1d6dbf241541282f4de1855b7afd783b0bd012bd5d7cb10cf1ca6c131845474e` |
+| [spikes/hdfs-modern-protection-proof/runtime/elytron/recorded-executed-runner.py](../../spikes/hdfs-modern-protection-proof/runtime/elytron/recorded-executed-runner.py) | Historical executed Elytron suite; not a replay entrypoint | `89e9866edf4eec0e67344fd3d9ac248c2478a0117e1fde7366fb2c8ff9b70192` |
+| [spikes/hdfs-modern-protection-proof/runtime/run_container.py](../../spikes/hdfs-modern-protection-proof/runtime/run_container.py) | Current explicit-socket stock replay; recorded experiment not rerun | `774fc32bd59dbfe1ed63192ed5596ea244e3547d4a7ebd82eb7e326ac0e7265b` |
+| [spikes/hdfs-modern-protection-proof/runtime/elytron/run_container.py](../../spikes/hdfs-modern-protection-proof/runtime/elytron/run_container.py) | Current explicit-socket Elytron replay; recorded experiment not rerun | `7923e47d5585d9bfc02c54092fe043de2816bfec4be954ea055a060c5d233cf9` |

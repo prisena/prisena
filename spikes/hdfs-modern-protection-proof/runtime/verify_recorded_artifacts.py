@@ -16,7 +16,8 @@ for name in ["observed-cohort.json", "control-observed-cohort.json"]:
         assert actual == expected, (name, relative, expected, actual)
         row["javaSources"] += 1
     for relative, expected in cohort.get("runtimeSourceSha256", {}).items():
-        actual_name = "recorded-suite-runner.py" if name == "observed-cohort.json" and relative == "run_container.py" else relative
+        captured_runner = "recorded-suite-runner.py" if name == "observed-cohort.json" else "recorded-control-runner.py"
+        actual_name = captured_runner if relative == "run_container.py" else relative
         path = root / "runtime" / actual_name
         actual = hashlib.sha256(path.read_bytes()).hexdigest()
         assert actual == expected, (name, relative, expected, actual)

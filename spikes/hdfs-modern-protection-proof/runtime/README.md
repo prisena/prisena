@@ -44,8 +44,11 @@ the SASL results.
   hashes, checked container isolation and final state.
 - `control-observed-cohort.json`: the additional same-class NTLM control.
 - `disk-audit.json`: read-only target-size observations; no deletions.
-- `recorded-suite-runner.py`: byte-exact original suite controller, retained
-  after the current runner gained only the optional control interface.
+- `recorded-suite-runner.py`: byte-exact original suite controller.
+- `recorded-control-runner.py`: byte-exact controller used for the additional
+  same-class NTLM control. Both are historical evidence, not replay entrypoints.
+  The current `run_container.py` requires an explicit local Docker socket;
+  the artifact verifier maps each captured source hash to its archived runner.
 - The sibling Java findings own the interpretation of mechanism/QOP/tamper
   observations. An exit-zero probe does not mean modern HDFS admission passed.
 
@@ -59,8 +62,10 @@ Run from the repository root. The exact image must already exist locally;
 the controller verifies it and never pulls or builds an image.
 
 ```sh
+proof_docker_host=unix:///absolute/path/to/docker.sock
 proof_runtime=$(python3 spikes/hdfs-modern-protection-proof/runtime/prepare_runtime.py)
 python3 spikes/hdfs-modern-protection-proof/runtime/run_container.py \
+  --docker-host "$proof_docker_host" \
   --runtime-root "$proof_runtime" \
   --source "$PWD/spikes/hdfs-modern-protection-proof/java"
 ```
@@ -71,17 +76,25 @@ using that exact compiled class:
 ```sh
 control_runtime=$(python3 spikes/hdfs-modern-protection-proof/runtime/prepare_runtime.py)
 python3 spikes/hdfs-modern-protection-proof/runtime/run_container.py \
+  --docker-host "$proof_docker_host" \
   --runtime-root "$control_runtime" \
   --source "$PWD/spikes/hdfs-modern-protection-proof/java" \
   --ntlm-auth-control-classes "$proof_runtime/output/classes"
 ```
 
-The explicitly selected Docker socket is
-`unix:///Users/xunixhuang/.docker/run/docker.sock`. Each runtime has its own
-empty Docker configuration; the user's Docker configuration is untouched.
-Adapt that constant deliberately for another host and record the resulting
-cohort. Provider artifact/module hashes are captured by the read-only metadata
-wrapper before executing Java.
+Replace the example `proof_docker_host` with an existing local Unix socket.
+The required `--docker-host` accepts only an absolute `unix:///` socket path,
+at most 103 UTF-8 bytes, without escapes, control characters, query or fragment.
+TCP/SSH endpoints and ambient Docker host/context settings are not accepted.
+Each runtime uses its private empty Docker configuration, and the controller
+strips inherited `DOCKER_*` variables. The current controller records the
+selected host in the new cohort. Provider artifact/module hashes are captured
+by the read-only metadata wrapper before executing Java.
+
+Captured cohorts and archived controllers retain observed nonsecret paths
+under the [historical evidence exception](../../../CONTRIBUTING.md#commits-and-review).
+Their hashes describe prior runs; they do not describe a run of the current
+portable replay controller. Do not execute an archived runner as a replay.
 
 After reviewing results, remove only the created runtime's private
 `docker-config/` and `dummy-krb5.conf`; preserve sanitized evidence as needed.

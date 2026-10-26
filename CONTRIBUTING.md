@@ -267,6 +267,15 @@ sound implemented.
 - Do not commit or push on behalf of the repository owner unless explicitly
   requested.
 
+Historical sanitized acceptance evidence has one narrow path exception: an
+observed nonsecret path or the exact captured controller containing it may be
+retained when needed to preserve the recorded cohort identity and source hash.
+Label it historical and identify the archived source separately from current
+entrypoints. Portable replay entrypoints take explicit local paths; product
+configuration receives no exception. This permits no credentials, raw logs,
+environment files, caches or build output. Preserve immutable evidence bytes
+rather than silently rewriting observed paths.
+
 Pull-request descriptions should cover:
 
 - the user-visible or architectural change;

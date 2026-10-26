@@ -1,4 +1,4 @@
-# ADR-0220: Canonical HDFS record identity
+**ADR-0220: Canonical HDFS record identity**
 
 > **Identity correction — 2026-10-26.** This accepted HDFS record was first
 > written under provisional ADR-0210. Published main already assigned that

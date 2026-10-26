@@ -40,16 +40,27 @@ Minimal replay using the preserved, hash-verified public classpath, from the
 repository root:
 
 ```sh
+proof_docker_host=unix:///absolute/path/to/docker.sock
+proof_dependencies=/absolute/path/to/verified/classpath
+proof_manifest=/absolute/path/to/verified/classpath-manifest.json
 probe_runtime=$(python3 spikes/hdfs-modern-protection-proof/runtime/prepare_runtime.py)
 python3 spikes/hdfs-modern-protection-proof/runtime/elytron/run_container.py \
+  --docker-host "$proof_docker_host" \
   --runtime-root "$probe_runtime" \
   --source "$PWD/spikes/hdfs-modern-protection-proof/elytron-scram" \
-  --dependencies /private/tmp/prisena-hdfs-elytron-deps-20261026.5_yj3ksf/classpath \
-  --dependency-manifest /private/tmp/prisena-hdfs-elytron-deps-20261026.5_yj3ksf/classpath-manifest.json
+  --dependencies "$proof_dependencies" \
+  --dependency-manifest "$proof_manifest"
 ```
 
-This replay command was not separately executed. The recorded run used the
-archived controller; the current controller changes only the scope description.
+Replace the example variables with an existing local Unix Docker socket and
+the exact hash-verified public dependency paths. The required `--docker-host`
+uses the same local/UTF-8/103-byte checks as the stock replay; ambient
+`DOCKER_*` variables are stripped and only the private empty configuration is
+used. This replay command was not separately executed. The captured run used
+the byte-exact `recorded-executed-runner.py`, not the current portable
+controller, which also corrects the scope description. Historical nonsecret
+paths remain only as [preserved evidence](../../../../CONTRIBUTING.md#commits-and-review);
+they are not defaults for current replays. Do not execute an archived runner.
 `resolve_maven.py` is the bounded, Central-only scratch resolver used for the
 published dependencies, not a general Maven replacement or a dependency-adoption
 policy. No Maven plugins/settings/ambient repositories were executed.
