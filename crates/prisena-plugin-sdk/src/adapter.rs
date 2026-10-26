@@ -29,6 +29,10 @@ use crate::catalog::AdapterContribution;
 /// adapter vocabulary without letting plugins report scheduler queue wait.
 pub use prisena_format_worker_runtime::WorkerTimingStage;
 
+/// The same already-admitted value-only hold used by shared Query retention.
+/// Re-exporting adds no wrapper, allocation, payment or source authority.
+pub use prisena_query::RetainedValueOwner;
+
 /// What the runtime hands an adapter to bind one Query to its Session: the
 /// Job's owner Window, its delegated source authority and fresh credential,
 /// and the Job context that gates every source read.
@@ -37,9 +41,10 @@ pub struct QueryTableRequest<'q> {
     pub source: Option<AdapterSourceAuthority>,
     pub credential: Option<AdapterCredential>,
     pub context: JobExecutionContext,
-    /// The one actual Query task, whose pool and frozen options already exist.
-    /// Borrow only: providers/readers must not retain this context or RuntimeEnv.
-    pub task_context: &'q datafusion::execution::TaskContext,
+    /// Borrow the actual retained executing Arc, whose pool/options exist.
+    /// Binding may derive its Weak allocation identity; providers/readers must
+    /// not retain a strong Task/RuntimeEnv back-reference or create another Task.
+    pub task_context: &'q Arc<datafusion::execution::TaskContext>,
     /// The Query's owned runtime, lent to synchronous binding on its blocking
     /// caller. Async metadata work must use this runtime, never a replacement.
     pub query_runtime: &'q tokio::runtime::Runtime,
@@ -53,6 +58,15 @@ pub trait QueryTableGuard: Send + Sync {
     /// and unwind. Idempotent and nonblocking; shutdown still joins actual work.
     /// This must not claim or mint a successful final-verification token.
     fn request_stop(&self) {}
+
+    /// An independently admitted value-only hold for this Query's retained
+    /// schema/results, acquired before SQL/planning and kept through IPC encoding.
+    /// Clone the original payment/value allocation; do not return the guard or a
+    /// source, TaskContext, Session or runtime. This neither waits for sources
+    /// nor funds arbitrary escaped bare Arrow aliases (ADR-0222).
+    fn retained_value_owner(&self) -> Option<RetainedValueOwner> {
+        None
+    }
 
     /// Final format-native Revision validation after the plan fully drained.
     fn validate_after_execution(&self) -> GuardFuture<'_>;
@@ -341,6 +355,73 @@ mod tests {
 
     use super::*;
     use crate::plugin_support::current_thread_runtime;
+
+    #[test]
+    fn adapter_reexport_is_the_same_query_value_owner_type() {
+        assert_eq!(
+            std::any::TypeId::of::<RetainedValueOwner>(),
+            std::any::TypeId::of::<prisena_query::RetainedValueOwner>(),
+        );
+        // Both assignments are compile-time identity checks, not conversions.
+        // This scalar fixture tests the import path only, not source funding.
+        let allocation = Arc::new(());
+        let sdk_owner = RetainedValueOwner::from_arc(Arc::clone(&allocation));
+        let query_owner: prisena_query::RetainedValueOwner = sdk_owner;
+        let round_trip_owner: RetainedValueOwner = query_owner;
+        assert_eq!(Arc::strong_count(&allocation), 2);
+        drop(round_trip_owner);
+        assert_eq!(Arc::strong_count(&allocation), 1);
+    }
+
+    #[test]
+    fn retained_value_hold_keeps_original_planning_payment_through_empty_encoding() {
+        use crate::query_funding::{PlanningLease, QueryPlanningOwner};
+        use datafusion::execution::memory_pool::{GreedyMemoryPool, MemoryPool};
+        use datafusion::execution::runtime_env::RuntimeEnvBuilder;
+        use prisena_query::{RetainedValueOwner, RowRetainer, TabularRetention};
+
+        struct PaidValues {
+            _lease: PlanningLease,
+        }
+        let pool = Arc::new(GreedyMemoryPool::new(1 << 20));
+        let runtime = RuntimeEnvBuilder::new()
+            .with_memory_pool(pool.clone())
+            .build_arc()
+            .unwrap();
+        let context = SessionContext::new_with_config_rt(SessionConfig::new(), runtime);
+        let task = context.task_ctx();
+        let total = QueryPlanningOwner::control_bytes().unwrap()
+            + crate::query_funding::arc_layout::<PaidValues>().unwrap();
+        let planning = QueryPlanningOwner::admit(&task, total).unwrap();
+        let lease = planning
+            .reserve(crate::query_funding::arc_layout::<PaidValues>().unwrap())
+            .unwrap();
+        let owner = RetainedValueOwner::from_arc(Arc::new(PaidValues { _lease: lease }));
+        let retained = RowRetainer::with_value_owner(
+            Some(owner),
+            Arc::new(Schema::new(vec![Field::new("n", DataType::UInt64, false)])),
+            TabularRetention {
+                rows: 8,
+                cell_characters: 64,
+                bytes: 4096,
+            },
+        )
+        .unwrap()
+        .finish();
+        drop(planning);
+        drop(task);
+        drop(context);
+        assert_eq!(
+            pool.reserved(),
+            total,
+            "original P survives actual runtime retirement"
+        );
+        let bytes = retained.encode().unwrap();
+        assert!(!bytes.is_empty());
+        assert_eq!(pool.reserved(), total, "encoding creates no second payment");
+        drop(retained);
+        assert_eq!(pool.reserved(), 0);
+    }
 
     /// A Query that never names the table builds nothing; one that scans it
     /// builds the batch once and reads it in batch-size slices.
