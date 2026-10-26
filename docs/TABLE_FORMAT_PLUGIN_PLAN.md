@@ -39,7 +39,8 @@ workspace run passes1883 cases,0 failures,28 ignored across75 suites in1191.740s
 The actual engine-free wire check, Host graph and full frontend-selection gate
 also pass. A new workspace strict Clippy run passes in401.931s, with its source
 and evidence guards intact. The original disk-stopped rounds remain non-passes.
-Selected Worker/full matrix, four changed independent harness modes,
+The selected five-format Worker166 tests (22 ignored) and strict Clippy also pass.
+Full matrix, four changed independent harness modes,
 current artifact/backend/bundle and fresh native qualification remain pending.
 The [dependency record](research/iceberg-application-dependency-selection-20261025.md)
 retains each source, original stopped attempt and evidence scope.
@@ -48,9 +49,11 @@ Implementation and acceptance remain parallel: qualify the fixed dependency sour
 compile and exercise both ordinary factories and their remaining P4/P5/P6 semantics;
 finish P7 action/CDF and held physical-member inspection plus historical-feature
 reconciliation; then complete combined P8 Document/Run/appearance/minimum-window/
-resource/native acceptance. Delta action/CDF inspection is currently a separate TMP
-candidate, not adopted source; its historical CDF-row source closure and checked
-reader proposal do not grant current row authority. No metadata-only or source-only
+resource/native acceptance. Delta action/CDF inspection is now adopted source, with original Version/ordinal/
+raw-span identities,100-row windows and8KiB raw windows. Its fixed page IDs retain
+the actual byte-window offset. The new core/model/ordinary conformance tests are
+UNCOMPILED_UNRUN; historical CDF rows remain explicitly unsupported locally, and
+the separate unadopted checked-range proposal grants no current row authority. No metadata-only or source-only
 slice completes the approved local read-only goal. Remote/catalog/Generate/default-
 product promotion remain the explicitly deferred scope. Detailed entries below
 preserve prior sources and failures as history.
@@ -3082,3 +3085,57 @@ confirmed P0–P2 issue; four new real-writer/control/alias unit sources are
 required. This prerequisite alone supplies no native member Function, Page/Bytes
 or physical Preview, and does not complete P7-B. See the
 [helper contract](../crates/prisena-parquet-admission/README.md).
+ ## P7-A Delta actions/CDF inspection — implemented source, unverified
+
+Rebased source candidate a36ce112 (code27a) adds Actions and Change data feed
+navigation through the normal generated Delta adapter. Its already implemented
+ordinary Rows/Query source, current Host repairs and resource interfaces remain
+intact; this addition is not their native qualification. Original JSON
+Version/zero-based action ordinal/kind/one-based physical line/raw span are
+retained at the existing admitted action handoff. Add/Remove dataChange/DV flags
+are historical values; overwrites never derive them from current active files.
+Original CDC typed declarations move into each commit, preserving repeated
+paths, sizes, partition values and JSON origin. New typed history/vector
+requests and configuration comparison are prepaid by the original leaf Meter and
+audited. Null configuration capture continues to refuse; unknown non-null
+strings remain labelled unrecognized.
+
+Actions/member pages are100-row windows. An action detail shows8KiB original
+source (UTF-8 JSON window or labelled continuous hex up to16KiB) without a new
+JSON decoder or I/O. Checkpoint-only history is empty; checkpoint state never
+manufactures old commits or original Add Versions. CDC rows link to the exact
+captured action, not to a physical child that has not been admitted.
+
+CDF state includes the original current declaration, captured enabling metadata
+Version, actual JSON coverage and a precise refusal diagnostic for disabled or
+unrecognized configuration, missing enabling history/gaps, mapped tables or
+historical changed-file DVs. Even declarations passing that historical shape
+have **no readable CDF range**: historical Add/Remove/CDC payload sources and
+the original-paid official checked CDF plan have not been migrated. No CDF SQL
+Function/default table or substitution for current `data` is introduced.
+
+The archived leaf really read V0..V2 CDF as Mario insert@1, Mario
+update_preimage@2 and Mino update_postimage@2 while current `data` had one Mino
+row. The old Worker had no CDF SQL Function. An optional restoration of that
+local leaf API would require a bounded historical execution recipe captured
+before reduction, all required historical member descriptors/revisions before
+Session seal, and a reviewed checked core CDF seam: pinned `scan_cdf` currently
+uses stock readers and has no current DeltaReadContext. The existing compact-ID
+snapshot source is not a proof for CDF's change/version/timestamp partition
+roles. This exact local source/row-authority difference has been prepared for
+integration review; it is not hidden in remote/catalog/Generate/default-product
+deferral. The proposal is unadopted and a new CDF row Function is not required
+by this slice. Historical CDF rows remain an explicit local unsupported
+boundary. Physical CDF/data child reconciliation and actual inspection/native
+tests remain open, so the source packet alone does not complete P7/P8.
+
+The new callbacks use actual retained-projection memory for per-request native
+models, validation scratch and exact encoded Vec/Arc ownership; only the encoded
+result permit survives framing aliases. Open navigation uses its unsealed
+original account; the a36-based normal Open retains its adopted complete
+encoding working payment and receiver, with P7 navigation installed before their
+existing construction. It never returns the earlier standalone Vec path. All
+new12 leaf,7 native model and3 generated-factory Host tests are
+**UNCOMPILED_UNRUN**. Format/plugin generation and static checks do not
+establish C/P/W, closed-Worker or native acceptance. Those gates must use the
+final integrated source and app before publication.

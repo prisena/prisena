@@ -3878,3 +3878,29 @@ source/ABI/artifact/closed-Worker, regular generated-factory/Preview/SQL/error/
 alias/cleanup and native acceptance gates precede adoption. Existing selected-JSON
 native evidence does not qualify it, and finite flat/stable Identity/deletion
 families do not complete the wider P6 partition/type/spec/evolution scope.
+ ### Delta P7-A retained action/CDF projections (source only)
+
+`delta.actions` and `delta.cdf` are ordinary generated retained projections.
+They perform no source I/O and acquire no local read profile. Actions requests
+carry optional canonical `version`, zero-based `ordinal` (requires Version), and
+`offset`; an action detail offset is an8KiB-aligned byte window. Wide Versions
+are decimal text. CDC requests carry only a100-row member offset. Foreign
+fields/versions/ordinals/windows refuse; no fallback selects a current file.
+
+These projections use the real callback's source-free memory context to pay
+actual model requests and fixed JSON output/control ownership before allocation.
+The encoded Arc preserves its original result permit through actual response
+aliases; model permits remain until the model drops. Open Outline additions keep
+their original unsealed Open model leases through encoding. The rebased normal
+Open preserves its adopted complete encoding payment and receiver, with P7
+navigation installed before document_rows::install and encoding. It does not
+restore the earlier standalone Vec result or replace current row/source
+interfaces.
+
+CDC inventory means actual captured declarations, including duplicate paths, not
+readable file bodies. The CDF page exposes configuration and history/range
+refusals, with readable range absent. No CDF row Function/default SQL table is
+added. Historical CDF rows remain explicitly unsupported; an optional
+restoration would require historical members and official CDF Task/C/P/W.
+Source/tests are UNCOMPILED_UNRUN until the actual integrated Worker and native
+gates pass.

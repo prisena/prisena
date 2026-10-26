@@ -153,6 +153,17 @@ pub(crate) fn inspect<I: DeltaInput>(
     )?;
     let mut reducer = crate::reconcile::Reducer::new();
     let mut history = Vec::new();
+    // New inline fields are paid through the actual typed requested history
+    // extent, independently of the existing 512-byte capture/index allowance.
+    meter.retain(
+        count
+            .checked_mul(std::mem::size_of::<DeltaCommit>())
+            .and_then(|n| u64::try_from(n).ok())
+            .ok_or(DeltaError::Allocation)?,
+    )?;
+    history
+        .try_reserve_exact(count)
+        .map_err(|_| DeltaError::Allocation)?;
     let mut captured_logs = Vec::new();
     for version in 0..=selected {
         input.checkpoint().map_err(DeltaError::Input)?;
@@ -173,9 +184,6 @@ pub(crate) fn inspect<I: DeltaInput>(
             bytes,
             action_count: meter.actions - start,
         };
-        history
-            .try_reserve_exact(1)
-            .map_err(|_| DeltaError::Allocation)?;
         captured_logs
             .try_reserve_exact(1)
             .map_err(|_| DeltaError::Allocation)?;
@@ -226,8 +234,13 @@ pub(crate) fn apply_json_bytes<I: DeltaInput>(
         operation: None,
         metadata_change: None,
         protocol_change: None,
+        actions: Vec::new(),
+        change_data: Vec::new(),
+        cdf_configuration_change: None,
+        cdf_enabled: DeltaCdfEnablement::Unknown,
     };
     let start = meter.actions;
+    let mut offset = 0usize;
     for (index, line) in bytes.split(|byte| *byte == b'\n').enumerate() {
         input.checkpoint().map_err(DeltaError::Input)?;
         limit(
@@ -235,6 +248,12 @@ pub(crate) fn apply_json_bytes<I: DeltaInput>(
             line.len(),
             meter.budget.max_action_bytes,
         )?;
+        let raw_offset = offset;
+        let raw_len = line.len();
+        let end = offset.checked_add(raw_len).ok_or(DeltaError::Allocation)?;
+        offset = end
+            .checked_add(usize::from(end < bytes.len()))
+            .ok_or(DeltaError::Allocation)?;
         let line = trim_json(line);
         if line.is_empty() {
             continue;
@@ -259,12 +278,41 @@ pub(crate) fn apply_json_bytes<I: DeltaInput>(
             input,
             meter,
         )?;
+        let kind = match &action {
+            crate::actions::DeltaAction::Add(_) => DeltaActionKind::Add,
+            crate::actions::DeltaAction::Remove(_) => DeltaActionKind::Remove,
+            crate::actions::DeltaAction::Metadata(_) => DeltaActionKind::Metadata,
+            crate::actions::DeltaAction::Protocol(_) => DeltaActionKind::Protocol,
+            crate::actions::DeltaAction::CommitInfo { .. } => DeltaActionKind::CommitInfo,
+            crate::actions::DeltaAction::Txn(_) => DeltaActionKind::Transaction,
+            crate::actions::DeltaAction::Domain(_) => DeltaActionKind::DomainMetadata,
+            crate::actions::DeltaAction::Cdc(_) => DeltaActionKind::ChangeData,
+        };
+        let (data_change, deletion_vector) = match &action {
+            crate::actions::DeltaAction::Add(file) => {
+                (Some(file.data_change), Some(file.deletion_vector.is_some()))
+            }
+            crate::actions::DeltaAction::Remove(file) => {
+                (file.data_change, Some(file.deletion_vector.is_some()))
+            }
+            _ => (None, None),
+        };
+        crate::action_history::reserve_next(&mut commit.actions, meter)?;
         reducer.apply_json(action, &mut commit, meter)?;
+        commit.actions.push(DeltaActionOccurrence {
+            kind,
+            data_change,
+            deletion_vector,
+            line: index + 1,
+            offset: raw_offset,
+            len: raw_len,
+        });
     }
     if start == meter.actions {
         return Err(invalid("commit", "contains no actions"));
     }
     reducer.finish_json_commit(input, meter)?;
+    commit.cdf_enabled = reducer.cdf_enabled();
     Ok(commit)
 }
 

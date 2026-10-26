@@ -2180,3 +2180,38 @@ finish before runtime join/account-zero/seal. No private engine, fixture store o
 Task/runtime enters retained state. These activation sources and real factory
 fixtures are uncompiled/unrun; full combined/native qualification and remaining
 P6 families are not replaced by this finite candidate.
+ ### Delta action and CDC evidence handoff (P7-A source candidate)
+
+The original bounded JSON decoder records a small action occurrence before
+reducer consumption: Copy kind/flags, physical line, and raw offset/length. The
+containing commit supplies Version; ordinal is the occurrence Vec index.
+Original Add/Remove dataChange/DV declarations survive replacements. Original
+CDC typed values move into each commit without another decoder/body clone.
+Original Meter prepayment covers new typed history slots, bounded Vec growth,
+CDF configuration comparison and final actual semantic ownership. Checkpoints
+initialize known metadata state without synthesizing earlier commits or Add
+origins.
+
+New Actions/CDF callbacks borrow the immutable retained Session only while
+building. A private bounded model builder pays each requested
+Vec/String/Box/JSON Map allocation before construction, through the actual
+retained-projection context. Separate prior requests cover model validation and
+serializer scratch. An exact fixed-output JSON Vec and its actual type-erased
+Arc control are paid by that same result ledger before allocation; the encoded
+owner carries only its original permit through AdapterPayload/result/framing
+last alias, with no Session/source/Job back-edge. Model payments drop only after
+their model. The Open navigation additions use the real unsealed Open account
+and keep their model guard through the caller's existing Open encoding; they do
+not borrow a sealed Open for retained callbacks. The rebased ordinary Open keeps
+its adopted document working payment and owned receiver: P7 navigation is
+installed before document_rows::install and complete encoding, and the existing
+receiver takes prior ownership before the original Open W drains. No accepted
+ordinary row, Query, source or resource interface is replaced.
+
+Action/member windows are100 rows; raw action windows are8KiB, with continuous
+hex at most16KiB if a UTF-8 boundary is split. Requests accept only typed
+Version/ordinal/offset identities; no paths or latest/source discovery. CDC
+declarations and historical eligibility diagnostics are not file existence,
+readable CDF rows, a replacement for current `data`, or a default CDF SQL table.
+All new Rust/Host cases remain UNCOMPILED_UNRUN; full source/C/P/W/Worker/native
+qualification and the remaining local CDF/physical-child work are separate.

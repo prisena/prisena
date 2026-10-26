@@ -95,6 +95,72 @@ pub struct DeltaActionCounts {
     pub cdc: u64,
     pub domain_metadata: u64,
 }
+/// One accepted action in an original JSON commit. Its zero-based ordinal is
+/// its index in `DeltaCommit.actions`; its Version belongs to that commit.
+/// The raw span indexes the matching immutable `DeltaCapturedLog.bytes` and
+/// includes original whitespace/CR, excluding only the LF separator. No action
+/// body is copied, and blank physical lines do not create occurrences.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DeltaActionOccurrence {
+    pub kind: DeltaActionKind,
+    /// Actual Add/Remove declaration only; other action kinds remain absent.
+    pub data_change: Option<bool>,
+    /// Whether this original Add/Remove declares a DV, independent of later
+    /// active/tombstone state. Other action kinds remain absent.
+    pub deletion_vector: Option<bool>,
+    /// Original one-based physical NDJSON line, including blank lines.
+    pub line: usize,
+    pub offset: usize,
+    pub len: usize,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DeltaActionKind {
+    Add,
+    Remove,
+    Metadata,
+    Protocol,
+    CommitInfo,
+    Transaction,
+    DomainMetadata,
+    ChangeData,
+}
+impl DeltaActionKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Add => "add",
+            Self::Remove => "remove",
+            Self::Metadata => "metaData",
+            Self::Protocol => "protocol",
+            Self::CommitInfo => "commitInfo",
+            Self::Transaction => "txn",
+            Self::DomainMetadata => "domainMetadata",
+            Self::ChangeData => "cdc",
+        }
+    }
+}
+/// Retained metadata declaration only; this grants no CDF execution authority.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DeltaCdfEnablement {
+    Enabled,
+    Disabled,
+    Unrecognized,
+    /// No metadata state is known at this completed commit.
+    Unknown,
+}
+impl DeltaCdfEnablement {
+    /// A known Metadata without this property disables CDF. This pure helper
+    /// classifies null/unknown strings as Unrecognized; bounded capture keeps
+    /// its existing refusal of null configuration values. Matching Boolean
+    /// text is case-insensitive for inspection only.
+    pub fn from_configuration(configuration: &BTreeMap<String, Option<String>>) -> Self {
+        match configuration.get("delta.enableChangeDataFeed") {
+            None => Self::Disabled,
+            Some(Some(value)) if value.eq_ignore_ascii_case("true") => Self::Enabled,
+            Some(Some(value)) if value.eq_ignore_ascii_case("false") => Self::Disabled,
+            Some(_) => Self::Unrecognized,
+        }
+    }
+}
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeltaCommit {
     pub version: u64,
@@ -105,6 +171,13 @@ pub struct DeltaCommit {
     pub operation: Option<String>,
     pub metadata_change: Option<DeltaMetadataChange>,
     pub protocol_change: Option<DeltaProtocol>,
+    pub actions: Vec<DeltaActionOccurrence>,
+    /// Original CDC declarations, including repeated paths, never active rows.
+    pub change_data: Vec<DeltaChangeData>,
+    /// Present only when this actual JSON commit contains Metadata.
+    pub cdf_configuration_change: Option<DeltaCdfEnablement>,
+    /// Effective known Metadata configuration after the whole commit.
+    pub cdf_enabled: DeltaCdfEnablement,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum DeltaDvStorage {

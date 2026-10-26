@@ -986,3 +986,8 @@ mod captured_document;
 
 #[path = "iceberg_normal_metadata_tests.rs"]
 mod normal_metadata;
+
+/// Forward only to the existing ordinary writer/source fixture; no native hook.
+pub(super) fn ordinary_conformance(hosted: &HostedPlugin, function: &str) {
+    ready_reads::ordinary_conformance(hosted, function)
+}

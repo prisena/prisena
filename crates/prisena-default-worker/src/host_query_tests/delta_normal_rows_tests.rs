@@ -39,84 +39,7 @@ fn parent(test: &str, case: &str) -> Option<PathBuf> {
     None
 }
 fn fixture(root: &Path, case: &str) {
-    std::fs::create_dir_all(root.join("_delta_log")).unwrap();
-    let schema = Arc::new(Schema::new(vec![
-        Field::new("id", DataType::Int64, false),
-        Field::new("label", DataType::Utf8, true),
-        Field::new("payload", DataType::Binary, true),
-        Field::new("enabled", DataType::Boolean, true),
-        Field::new("narrow", DataType::Int32, true),
-    ]));
-    let batch = RecordBatch::try_new(
-        schema.clone(),
-        vec![
-            Arc::new(Int64Array::from_iter_values(0..601)),
-            Arc::new(StringArray::from_iter((0..601).map(|n| {
-                if n % 7 == 0 {
-                    None
-                } else {
-                    Some(format!("row-{n} · 真实"))
-                }
-            }))),
-            Arc::new(BinaryArray::from_iter((0i64..601).map(|n| {
-                if n % 11 == 0 {
-                    None
-                } else if n == 3 {
-                    Some(vec![0xab; 5000])
-                } else {
-                    Some(n.to_le_bytes().to_vec())
-                }
-            }))),
-            Arc::new(BooleanArray::from_iter((0..601).map(|n| Some(n % 2 == 0)))),
-            Arc::new(Int32Array::from_iter_values(0..601)),
-        ],
-    )
-    .unwrap();
-    let mut bytes = Vec::new();
-    {
-        let mut writer = ArrowWriter::try_new(
-            &mut bytes,
-            schema,
-            Some(
-                WriterProperties::builder()
-                    .set_max_row_group_row_count(Some(61))
-                    .build(),
-            ),
-        )
-        .unwrap();
-        writer.write(&batch).unwrap();
-        writer.close().unwrap();
-    }
-    std::fs::write(root.join("part.parquet"), &bytes).unwrap();
-    let schema=json!({"type":"struct","fields":[{"name":"id","type":"long","nullable":false,"metadata":{}},{"name":"label","type":"string","nullable":true,"metadata":{}},{"name":"payload","type":"binary","nullable":true,"metadata":{}},{"name":"enabled","type":"boolean","nullable":true,"metadata":{}},{"name":"narrow","type":"integer","nullable":true,"metadata":{}},{"name":"region","type":"string","nullable":true,"metadata":{}}]}).to_string();
-    let configuration = if case == "unsupported" {
-        json!({"unadmitted.property":"retained"})
-    } else {
-        json!({})
-    };
-    let mut actions = vec![
-        json!({"protocol":{"minReaderVersion":1,"minWriterVersion":2}}),
-        json!({"metaData":{"id":"11111111-2222-4333-8444-555555555555","format":{"provider":"parquet","options":{}},"schemaString":schema,"partitionColumns":["region"],"configuration":configuration}}),
-    ];
-    let count = if case == "over-add-cap" { 17 } else { 1 };
-    for n in 0..count {
-        let path = if n == 0 {
-            "part.parquet".to_owned()
-        } else {
-            let path = format!("part-{n}.parquet");
-            std::fs::write(root.join(&path), &bytes).unwrap();
-            path
-        };
-        actions.push(json!({"add":{"path":path,"size":bytes.len(),"modificationTime":COMMIT_TIME,"dataChange":true,"partitionValues":{"region":"east"}}}));
-    }
-    std::fs::write(
-        root.join("_delta_log/00000000000000000000.json"),
-        ndjson(&actions),
-    )
-    .unwrap();
-    if case == "unsupported" {
-        fixture(&root.join("over-add-cap"), "over-add-cap");
-    }
+    super::ordinary_fixture::fixture(root, case);
 }
 #[derive(Default)]
 struct Observations {
@@ -323,7 +246,7 @@ fn delta_normal_generated_document_preview_sql_default_bounds_and_retained_run()
         let frame = preview(&h, &session, offset, limit);
         let (header, _, batches) = decode_frame(&frame);
         assert_eq!(header["offset"], offset);
-        assert!(header.get("total").is_none());
+        assert!(header["total"].is_null());
         let end = offset.saturating_add(limit).min(601);
         let expected = if offset >= 601 {
             vec![]

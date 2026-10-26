@@ -61,6 +61,8 @@ describe("build selection and the Query test controls", () => {
     expect(selection.generate).toEqual(["parquet"]);
     const delta = PLUGIN_MANIFESTS.find((plugin) => plugin.id === "delta");
     expect(delta?.capabilities).toEqual(["open", "metadataPreview", "dataPreview", "query"]);
+    expect(delta?.functions).toContain("delta.actions");
+    expect(delta?.functions).toContain("delta.cdf");
     expect(delta?.functions).toContain("delta.preview");
     expect(delta?.functions).toContain("delta.query");
     expect(parseBuildSelection(config("default.json"), PLUGIN_MANIFESTS).plugins).toEqual(["parquet"]);

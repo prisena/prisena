@@ -6,6 +6,7 @@
 //! Neither route reads data files or deletion-vector/CDF payloads, or grants
 //! Preview/SQL authority. The native plugin selects the checkpoint entry.
 
+mod action_history;
 mod actions;
 mod allowance;
 mod budget;
@@ -201,6 +202,8 @@ pub fn inspect_at_version<I: DeltaInput>(
     replay::inspect(input, budget, Some(version))
 }
 
+#[cfg(test)]
+mod action_history_tests;
 #[cfg(test)]
 mod tests;
 

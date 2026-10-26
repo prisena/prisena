@@ -309,3 +309,43 @@ none of these source declarations constitutes completed local row acceptance.
 
 
 `classify_local_source_candidate` additionally recognizes a closed flat mapped NoDV inventory candidate while the old NoDV/DV classifiers retain their previous refusals. It checks original qualified protocols/id/physical-name metadata and physical partition keys; it grants no reader/row/source authority. The native [source continuation](../../docs/research/delta-flat-mapping-evolution-source-20261026.md) retains raw history-mode proof and current-schema interpretation. It remains uncompiled/unrun, and nested/DV intersections remain pending. The later ordinary factory candidate wires the finite family while keeping actual runtime/native qualification pending.
+ ## P7-A original action and CDC inspection (source only)
+
+The retained JSON commit model now records each admitted action's kind, original
+physical one-based line and offset/length in its original captured log. Its
+zero-based ordinal is its position in `DeltaCommit.actions`; the containing
+commit supplies the real Version. Blank lines affect physical lines, never
+action ordinals. `data_change` and `deletion_vector` are copied from the actual
+Add/Remove before reduction, so later removal/replacement cannot rewrite
+historical evidence. No raw action body is copied or decoded a second time.
+
+`DeltaCommit.change_data` retains every actual CDC declaration, including
+repeated paths, declared size, partition values and JSON origin. This moves the
+already admitted typed value after the original reference invoice; the
+deduplicated `referenced_files` collection keeps its separate meaning. These
+declarations verify neither file existence nor CDC payloads. The capture still
+rejects null configuration values; unknown non-null CDF strings are retained and
+classified as unrecognized. The allocation-free
+`DeltaCdfEnablement::from_configuration` helper can classify a manually supplied
+null map value, which does not broaden the capture parser. Declaration Boolean
+comparison is case-insensitive as in the archived local inspector; it does not
+qualify the official CDF row reader.
+
+Each original Metadata action supplies a configuration transition; the reducer
+retains the effective post-commit CDF state. Checkpoint metadata can initialize
+that state without inventing an earlier enabling JSON action or Add Version. The
+new vectors prepay each actual bounded geometric requested block through the
+original Meter before allocation; the enlarged typed commit slots and moved CDC
+nested values are included separately in the final semantic audit. Original
+source, action, JSON-work and aggregate retained limits still apply.
+
+The native Actions and Change data feed pages are implemented source candidates.
+They page100 action/member rows and8KiB original action bytes (UTF-8 JSON window
+or labelled continuous hex up to16KiB). CDC rows link to their actual action
+Version/ordinal, not to an unopened physical file. Readable CDF range is
+explicitly absent: the historical member closure and paid checked official CDF
+reader have not been restored. This is an explicit local unsupported boundary,
+not an approved remote deferral or an implicit requirement to add a new CDF row
+Function. No CDF SQL table, decoder or source permission is introduced. All new
+Rust/Host tests are **UNCOMPILED_UNRUN**; source checks are not runtime or
+native acceptance. See the P7-A appendix in `docs/TABLE_FORMAT_PLUGIN_PLAN.md`.

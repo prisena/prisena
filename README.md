@@ -345,3 +345,11 @@ from the repository owner. Third-party material retains its own licenses.
 
 
 The next Delta source checkpoint adds finite flat Name/Id mapping and current NoDV nullable-add/stable-ID rename through the original official provider/read plan. It is uncompiled/unverified. The [ordinary factory candidate](docs/research/delta-ordinary-row-factory-source-20261026.md) connects its finite rows without claiming native acceptance. [Scope and source gates](docs/research/delta-flat-mapping-evolution-source-20261026.md) distinguish this implementation from completed local acceptance.
+ Delta's P7-A action/CDF inspection is an implemented, unverified source slice:
+the ordinary generated Delta adapter exposes original captured JSON actions by
+Version/ordinal and a declaration-only CDC inventory. These pages preserve
+checkpoint history gaps and state a specific reason why no CDF version range is
+yet readable. They grant no CDF payload reads or default CDF SQL table.
+Historical CDF rows remain explicitly unsupported and held physical-member
+detail awaits reconciliation; this addition does not establish P7/P8 or ordinary
+table-row native acceptance.

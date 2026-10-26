@@ -76,6 +76,10 @@ fn fixture() -> DeltaInspection {
             operation: None,
             metadata_change: None,
             protocol_change: None,
+            actions: Vec::new(),
+            change_data: Vec::new(),
+            cdf_configuration_change: None,
+            cdf_enabled: prisena_delta::DeltaCdfEnablement::Unknown,
         }],
         active_files: vec![DeltaFile {
             identity: DeltaFileIdentity {

@@ -100,6 +100,121 @@ fn fixture_regions(rows: usize, regions: Arc<StringArray>) -> CompleteSource {
     .collect();
     CompleteSource { root, members }
 }
+fn ordinary_body(n: usize) -> CompleteSource {
+    let regions = StringArray::from(
+        (0..n)
+            .map(|i| match i % 4 {
+                0 => None,
+                1 => Some(""),
+                2 => Some("元"),
+                _ => Some("east"),
+            })
+            .collect::<Vec<_>>(),
+    );
+    fixture_regions(n, Arc::new(regions))
+}
+/// Ordinary generated-factory success fixture for the exhaustive catalog test.
+/// This receives the existing real Host; no probe/fixture profile/Task is injected.
+pub(super) fn ordinary_conformance(hosted: &HostedPlugin, function: &str) {
+    use datafusion::arrow::array::Array as _;
+    let source = ordinary_body(257);
+    let request = format!("conformance-{}", function.replace('.', "-"));
+    let (job, terminal) = submit(hosted, &source, &request);
+    assert_eq!(state(&terminal), JobState::Succeeded, "{terminal:?}");
+    let result = hosted.workbench.fetch_result(&job).unwrap().unwrap();
+    let open: prisena_model::document::OpenDocumentResultV1 =
+        serde_json::from_slice(&result.private_result).unwrap();
+    open.validate().unwrap();
+    assert_eq!(open.overview.source_path, source.root.display().to_string());
+    assert_eq!(open.overview.query_columns, ["id", "region"]);
+    let session = hosted
+        .workbench
+        .accept_decoded_result(&job, terminal.result.unwrap())
+        .unwrap()
+        .attachment
+        .unwrap()
+        .session_handle;
+    match function {
+        "iceberg.preview" => {
+            let frame = hosted
+                .live_read(
+                    "iceberg.preview.v1",
+                    &session,
+                    json!({"request":{},"offset":0,"limit":100}),
+                )
+                .unwrap();
+            let (header, schema, batches) = decode_frame(&frame);
+            assert_eq!(header["schemaVersion"], "prisena-document-rows-v1");
+            assert_eq!(header["retainedRows"], 100);
+            assert!(header["total"].is_null());
+            assert_eq!(schema.field(0).name(), "id");
+            let mut next = 0_i64;
+            for batch in &batches {
+                let ids = batch
+                    .column(0)
+                    .as_any()
+                    .downcast_ref::<Int64Array>()
+                    .unwrap();
+                let regions = batch
+                    .column(1)
+                    .as_any()
+                    .downcast_ref::<StringArray>()
+                    .unwrap();
+                for row in 0..batch.num_rows() {
+                    assert_eq!(ids.value(row), next);
+                    match next % 4 {
+                        0 => assert!(regions.is_null(row)),
+                        1 => assert_eq!(regions.value(row), ""),
+                        2 => assert_eq!(regions.value(row), "元"),
+                        _ => assert_eq!(regions.value(row), "east"),
+                    };
+                    next += 1;
+                }
+            }
+            assert_eq!(next, 100);
+        }
+        #[cfg(feature = "query")]
+        "iceberg.query" => {
+            let result = hosted.claim_function_query(
+                function,
+                &session,
+                "SELECT COUNT(*) AS n, SUM(id) AS total_id, COUNT(region) AS nonnull FROM data",
+            );
+            let (header, _, batches) = decode_frame(&result.frame);
+            assert_eq!(header["tables"], json!(["data"]));
+            assert_eq!(rows(&batches), 1);
+            let values = (0..3)
+                .map(|c| {
+                    batches[0]
+                        .column(c)
+                        .as_any()
+                        .downcast_ref::<Int64Array>()
+                        .unwrap()
+                        .value(0)
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(values, [514, 65792, 384]);
+            assert_eq!(result.plan_phases().len(), 4);
+        }
+        other => panic!("unexpected ordinary Iceberg conformance {other}"),
+    }
+    assert!(
+        hosted
+            .workbench
+            .release_session_reference(&session, SessionReferenceKind::File)
+            .unwrap()
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while source.descriptors() != 0 && Instant::now() < deadline {
+        std::thread::yield_now();
+    }
+    assert_eq!(
+        source.descriptors(),
+        0,
+        "same real ordinary fixture descriptors retire"
+    );
+    assert!(hosted.connection.is_live());
+}
 fn fixture_positions(rows: usize, regions: Arc<StringArray>, empty: bool) -> CompleteSource {
     // All disposable writer/Value work precedes Open and every observation.
     fn physical_body(batch: RecordBatch, row_group_rows: Option<usize>) -> Vec<u8> {

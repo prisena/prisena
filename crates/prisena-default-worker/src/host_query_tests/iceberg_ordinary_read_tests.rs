@@ -178,17 +178,7 @@ fn accounts_retired(seen: &Seen) {
     }
 }
 fn body(n: usize) -> CompleteSource {
-    let regions = StringArray::from(
-        (0..n)
-            .map(|i| match i % 4 {
-                0 => None,
-                1 => Some(""),
-                2 => Some("元"),
-                _ => Some("east"),
-            })
-            .collect::<Vec<_>>(),
-    );
-    fixture_regions(n, Arc::new(regions))
+    super::ordinary_body(n)
 }
 fn scalar(batch: &RecordBatch, column: usize) -> i64 {
     batch

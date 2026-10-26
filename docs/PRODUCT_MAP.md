@@ -483,3 +483,16 @@ fixed a WebKit state-update defect and nullable export fields ([#606](https://gi
 
 
 The source-only Delta flat mapping/evolution family uses original field IDs/physical names and current schema over genuine held files, with prior C/P/W and last-alias ownership. It has not been compiled or natively accepted and does not qualify native Rows. The ordinary source candidate now wires its finite family; Nested/DV intersections, broader evolution, CDF/child-file reconciliation and complete P4/P7/P8 remain pending; see [its source record](research/delta-flat-mapping-evolution-source-20261026.md).
+ ### Delta P7-A inspection source slice
+
+The generated Delta adapter now declares retained Actions and Change data feed
+projections. Their100-row windows index original captured Version/ordinal/kind,
+physical line and byte span; action details expose8KiB original byte windows.
+CDC declarations retain each occurrence's original path, size, partitions and
+origin even when paths repeat. Checkpoint state continues to establish no
+earlier JSON history or original Add Version. CDF configuration/range
+diagnostics are declaration evidence; readable CDF range remains absent pending
+a historical source closure and original-paid official checked CDF execution.
+These source changes and new tests are UNCOMPILED_UNRUN, not native acceptance.
+The historical CDF row limitation and physical-child local reconciliation are
+not part of remote/catalog deferral; the unadopted row proposal is optional.

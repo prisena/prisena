@@ -20,6 +20,9 @@ use serde_json::{Value as Json, json};
 
 use super::*;
 
+#[path = "delta_actions_host_tests.rs"]
+mod actions_tests;
+
 #[path = "delta_checkpoint_fixtures.rs"]
 pub(super) mod checkpoint_fixtures;
 #[path = "delta_checkpoint_host_tests.rs"]
@@ -29,8 +32,14 @@ mod large_version_tests;
 #[cfg(all(feature = "query", target_os = "macos"))]
 #[path = "delta_normal_rows_tests.rs"]
 mod normal_rows_tests;
+#[path = "delta_ordinary_fixture.rs"]
+mod ordinary_fixture;
 #[path = "delta_row_source_tests.rs"]
 mod row_source_tests;
+
+pub(super) fn write_ordinary_conformance(root: &Path) {
+    ordinary_fixture::fixture(root, "normal");
+}
 
 pub(super) const FIXTURE_NAME: &str = "delta-json-v1";
 pub(super) const CHECKPOINT_FIXTURE_NAME: &str = "delta-checkpoint-v2";
@@ -795,4 +804,8 @@ fn real_delta_covered_open_cancel_after_seal_reclaims_original_admission_and_ret
         std::thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(admission.retained_headroom(policy).unwrap(), full);
+}
+
+pub(super) fn ordinary_source_descriptors(root: &Path) -> usize {
+    row_source_tests::source_descriptor_count::<64>(root)
 }

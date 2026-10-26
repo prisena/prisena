@@ -655,3 +655,8 @@ fn iceberg_spawned_worker_preserves_literal_del_and_c1_bytes_across_raw_windows(
 
 #[path = "iceberg_capture_tests.rs"]
 mod complete_capture;
+
+/// Forward only to the existing ordinary writer/source fixture; no native hook.
+pub(super) fn ordinary_conformance(hosted: &HostedPlugin, function: &str) {
+    complete_capture::ordinary_conformance(hosted, function)
+}

@@ -88,6 +88,13 @@ fn driver(plugin: &str) -> Driver {
                     iceberg_projection,
                 ),
                 case("iceberg.raw.v1", RetainedProjection, iceberg_raw),
+                case("iceberg.preview.v1", LiveRead, iceberg_ordinary_rows),
+                #[cfg(feature = "query")]
+                case(
+                    "iceberg.query.v1",
+                    OperationClassV1::EngineExecution,
+                    iceberg_ordinary_rows,
+                ),
             ],
         },
         #[cfg(feature = "plugin-delta")]
@@ -97,6 +104,8 @@ fn driver(plugin: &str) -> Driver {
             open: "delta.open.v1",
             query_tables: &[],
             cases: vec![
+                case("delta.actions.v1", RetainedProjection, delta_actions),
+                case("delta.cdf.v1", RetainedProjection, delta_cdf),
                 case("delta.schema.v1", RetainedProjection, delta_schema),
                 case("delta.history.v1", RetainedProjection, delta_history),
                 case("delta.files.v1", RetainedProjection, delta_files),
@@ -106,6 +115,13 @@ fn driver(plugin: &str) -> Driver {
                 case("delta.bytes.v1", RetainedProjection, delta_checkpoint_bytes),
                 case("delta.state.v1", RetainedProjection, delta_state),
                 case("delta.value.v1", RetainedProjection, delta_value),
+                case("delta.preview.v1", LiveRead, delta_ordinary_rows),
+                #[cfg(feature = "query")]
+                case(
+                    "delta.query.v1",
+                    OperationClassV1::EngineExecution,
+                    delta_ordinary_rows,
+                ),
             ],
         },
         #[cfg(feature = "plugin-avro")]
@@ -558,6 +574,142 @@ fn coverage_rejects_a_catalog_operation_without_a_fixture() {
     check_coverage(&driver, &assembly.catalog().operation_catalog().operations);
 }
 
+#[cfg(feature = "plugin-iceberg")]
+fn iceberg_ordinary_rows(
+    hosted: &HostedPlugin,
+    _: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    super::iceberg_documents::ordinary_conformance(hosted, &operation.function_id);
+}
+#[cfg(feature = "plugin-delta")]
+fn delta_ordinary_rows(
+    hosted: &HostedPlugin,
+    _: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    // Existing metadata fixture intentionally refuses rows. Reuse the exact
+    // ordinary-success writer fixture through a fresh real Open on this Host.
+    let source = super::delta_documents::Source::new();
+    let root = source.root.join("ordinary-conformance");
+    super::delta_documents::write_ordinary_conformance(&root);
+    let root = root.canonicalize().unwrap();
+    let request = format!("conformance-{}", operation.function_id.replace('.', "-"));
+    let (session, bytes) =
+        super::delta_documents::open_table(hosted, &root, &request, b"{}").unwrap();
+    let open: OpenDocumentResultV1 = serde_json::from_slice(&bytes).unwrap();
+    open.validate().unwrap();
+    assert_eq!(open.overview.source_path, root.display().to_string());
+    assert_eq!(
+        open.overview.query_columns,
+        ["id", "label", "payload", "enabled", "narrow", "region"]
+    );
+    match operation.function_id.as_str() {
+        "delta.preview" => {
+            let frame = hosted
+                .live_read(
+                    &operation.operation_key,
+                    &session,
+                    json!({"request":{},"offset":1,"limit":3}),
+                )
+                .unwrap();
+            let (header, schema, batches) = decode_frame(&frame);
+            assert_eq!(header["schemaVersion"], "prisena-document-rows-v1");
+            assert_eq!(header["offset"], 1);
+            assert_eq!(header["retainedRows"], 3);
+            assert!(header["total"].is_null());
+            assert_eq!(schema.fields().len(), 6);
+            let ids = batches
+                .iter()
+                .flat_map(|b| {
+                    let ids = b.column(0).as_any().downcast_ref::<Int64Array>().unwrap();
+                    (0..b.num_rows()).map(|n| ids.value(n)).collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(ids, [1, 2, 3]);
+            for batch in &batches {
+                let region = batch
+                    .column(5)
+                    .as_any()
+                    .downcast_ref::<StringArray>()
+                    .unwrap();
+                for row in 0..batch.num_rows() {
+                    assert_eq!(region.value(row), "east");
+                }
+            }
+        }
+        #[cfg(feature = "query")]
+        "delta.query" => {
+            let result = hosted.claim_function_query(
+                &operation.function_id,
+                &session,
+                "SELECT COUNT(*) AS n, SUM(id) AS total_id FROM data",
+            );
+            let (header, _, batches) = decode_frame(&result.frame);
+            assert_eq!(header["tables"], json!(["data"]));
+            assert_eq!(rows(&batches), 1);
+            let a = batches[0]
+                .column(0)
+                .as_any()
+                .downcast_ref::<Int64Array>()
+                .unwrap();
+            let b = batches[0]
+                .column(1)
+                .as_any()
+                .downcast_ref::<Int64Array>()
+                .unwrap();
+            assert_eq!((a.value(0), b.value(0)), (601, 180300));
+            assert_eq!(result.plan_phases().len(), 4);
+        }
+        other => panic!("unexpected ordinary Delta conformance {other}"),
+    }
+    assert!(
+        hosted
+            .workbench
+            .release_session_reference(&session, prisena_core::SessionReferenceKind::File)
+            .unwrap()
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while super::delta_documents::ordinary_source_descriptors(&root) != 0
+        && Instant::now() < deadline
+    {
+        std::thread::yield_now();
+    }
+    assert_eq!(
+        super::delta_documents::ordinary_source_descriptors(&root),
+        0
+    );
+    assert!(hosted.connection.is_live());
+}
+#[cfg(feature = "plugin-delta")]
+fn delta_actions(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    let actions = page(hosted, session, operation, json!({}), "actions");
+    assert!(
+        matches!(&actions.blocks[1],Block::Table{total:Some(8),rows,..}if rows.len()==8&&rows[0][0]==Value::text("0")&&rows[0][1]==Value::count(0)&&rows[0][2]==Value::text("protocol"))
+    );
+}
+#[cfg(feature = "plugin-delta")]
+fn delta_cdf(hosted: &HostedPlugin, session: &str, operation: &OperationDeclarationV1, _: &Driver) {
+    let cdf = page(hosted, session, operation, json!({}), "cdf");
+    let Block::KeyValues { rows, .. } = &cdf.blocks[0] else {
+        panic!("CDF declaration facts")
+    };
+    assert!(
+        rows.iter()
+            .any(|r| r.label == "Current CDF configuration" && r.value == Value::text("Disabled"))
+    );
+    assert!(rows.iter().any(
+        |r| r.label == "Readable CDF version range" && matches!(&r.value, Value::Absent { .. })
+    ));
+    assert!(matches!(&cdf.blocks[2],Block::Table{total:Some(0),rows,..}if rows.is_empty()));
+}
 #[cfg(feature = "plugin-delta")]
 fn delta_schema(
     hosted: &HostedPlugin,

@@ -11,7 +11,9 @@
     "query"
   ],
   "functions": {
+    "delta.actions": "retainedProjection",
     "delta.bytes": "retainedProjection",
+    "delta.cdf": "retainedProjection",
     "delta.checkpoint": "retainedProjection",
     "delta.files": "retainedProjection",
     "delta.history": "retainedProjection",

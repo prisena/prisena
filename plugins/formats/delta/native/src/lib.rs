@@ -34,6 +34,8 @@ mod checked_rows;
 #[path = "declaration.generated.rs"]
 mod declaration;
 mod document;
+mod document_actions;
+mod document_projection;
 mod document_rows;
 mod input;
 mod log_version;
@@ -492,7 +494,11 @@ impl DeltaFunctions for DeltaAdapter {
             query_columns: Vec::new(),
             query_tables: Vec::new(),
         };
+        // The P7 guard precedes the model: it covers new navigation and drops
+        // only after the complete model, including every error-unwind path.
+        let mut action_model = document_projection::Model::for_open(&capture_runtime)?;
         let mut document = document::open(&inspection, &overview);
+        document_actions::append_open(&inspection, &mut document, &mut action_model)?;
         let row_document_working = document_rows::install(
             &inspection,
             &row_sources,
@@ -502,6 +508,7 @@ impl DeltaFunctions for DeltaAdapter {
             self.row_source_policy.normal_profile(),
         )?;
         let private_result = encode_open_document(overview.clone(), document)?;
+        drop(action_model);
         let source_revision = {
             let mut overview = overview;
             std::mem::take(&mut overview.source_revision)
@@ -575,6 +582,42 @@ impl DeltaFunctions for DeltaAdapter {
         Ok(AdapterResult {
             private_result,
             published_session_id: Some(id),
+            query_run: None,
+            generation_result: None,
+        })
+    }
+    fn actions(
+        &self,
+        projection: RetainedProjectionRequest,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        let own: document_actions::ActionsRequest =
+            request(&projection.private_request, "delta-actions")?;
+        let session = self.sessions.get(&projection.session_id, "delta-actions")?;
+        let memory = projection
+            .memory
+            .as_ref()
+            .ok_or_else(|| AdapterFailure::new("unsupported", "delta-projection-memory"))?;
+        let mut model = document_projection::Model::new(memory)?;
+        let page = document_actions::actions(&session.inspection, own, &mut model)?;
+        Ok(AdapterResult {
+            private_result: model.encode(page)?,
+            published_session_id: None,
+            query_run: None,
+            generation_result: None,
+        })
+    }
+    fn cdf(&self, projection: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure> {
+        let own: document_actions::CdfRequest = request(&projection.private_request, "delta-cdf")?;
+        let session = self.sessions.get(&projection.session_id, "delta-cdf")?;
+        let memory = projection
+            .memory
+            .as_ref()
+            .ok_or_else(|| AdapterFailure::new("unsupported", "delta-projection-memory"))?;
+        let mut model = document_projection::Model::new(memory)?;
+        let page = document_actions::cdf(&session.inspection, own, &mut model)?;
+        Ok(AdapterResult {
+            private_result: model.encode(page)?,
+            published_session_id: None,
             query_run: None,
             generation_result: None,
         })

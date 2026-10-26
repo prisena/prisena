@@ -245,7 +245,9 @@ export const PLUGIN_MANIFEST_DELTA = Object.freeze({
     "query"
   ],
   "functions": [
+    "delta.actions",
     "delta.bytes",
+    "delta.cdf",
     "delta.checkpoint",
     "delta.files",
     "delta.history",

@@ -164,6 +164,13 @@ impl DeltaInspection {
         a.metadata(&self.metadata)?;
         a.vec(&self.history)?;
         for commit in &self.history {
+            a.vec(&commit.actions)?;
+            a.vec(&commit.change_data)?;
+            for change in &commit.change_data {
+                a.string(&change.raw_path)?;
+                a.string(&change.relative_path)?;
+                a.string_map(&change.partition_values)?;
+            }
             if let Some(info) = &commit.commit_info {
                 a.value(info)?;
             }

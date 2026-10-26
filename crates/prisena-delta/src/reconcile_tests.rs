@@ -26,6 +26,10 @@ fn commit(version: u64) -> DeltaCommit {
         operation: None,
         metadata_change: None,
         protocol_change: None,
+        actions: Vec::new(),
+        change_data: Vec::new(),
+        cdf_configuration_change: None,
+        cdf_enabled: DeltaCdfEnablement::Unknown,
     }
 }
 fn protocol() -> Value {

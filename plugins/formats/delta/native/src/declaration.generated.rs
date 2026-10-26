@@ -32,7 +32,15 @@ pub const MANIFEST: PluginManifest = PluginManifest {
     open_order: 50,
     functions: &[
         DeclaredFunction {
+            id: "delta.actions",
+            class: OperationClassV1::RetainedProjection,
+        },
+        DeclaredFunction {
             id: "delta.bytes",
+            class: OperationClassV1::RetainedProjection,
+        },
+        DeclaredFunction {
+            id: "delta.cdf",
             class: OperationClassV1::RetainedProjection,
         },
         DeclaredFunction {
@@ -119,8 +127,14 @@ pub(crate) trait DeltaFunctions: PluginSessions {
         Err(AdapterFailure::new("unsupported", "local-live-read"))
     }
 
+    /// `delta.actions`: a projection of one retained Session; no source read.
+    fn actions(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>;
+
     /// `delta.bytes`: a projection of one retained Session; no source read.
     fn bytes(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>;
+
+    /// `delta.cdf`: a projection of one retained Session; no source read.
+    fn cdf(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>;
 
     /// `delta.checkpoint`: a projection of one retained Session; no source read.
     fn checkpoint(
@@ -224,7 +238,9 @@ impl<T: DeltaFunctions> DefaultFormatAdapter for DeltaPlugin<T> {
         request: RetainedProjectionRequest,
     ) -> Result<AdapterResult, AdapterFailure> {
         match request.operation_key.as_str() {
+            "delta.actions.v1" => self.0.actions(request),
             "delta.bytes.v1" => self.0.bytes(request),
+            "delta.cdf.v1" => self.0.cdf(request),
             "delta.checkpoint.v1" => self.0.checkpoint(request),
             "delta.files.v1" => self.0.files(request),
             "delta.history.v1" => self.0.history(request),
