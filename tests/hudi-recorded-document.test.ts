@@ -19,7 +19,7 @@ function text(value: DocumentValue | undefined): string {
   return value.value;
 }
 
-test("real Hudi Open carries bounded inline properties with no row or deferred authority", () => {
+test("real Hudi Open carries bounded inline active metadata with no row or deferred authority", () => {
   expect(recording.index.source).toBe("test-data/hudi-properties-only");
   expect(recording.index.classes).toEqual({});
   expect(recording.index.projections).toEqual([]);
@@ -29,8 +29,9 @@ test("real Hudi Open carries bounded inline properties with no row or deferred a
   expect(overview.modifiedAt).toBeUndefined();
   expect(overview.queryTables ?? []).toEqual([]);
   expect(overview.queryColumns ?? []).toEqual([]);
-  expect(overview.warnings.join(" ")).toContain("Properties only");
-  expect(overview.document.pages.map((entry) => entry.id)).toEqual(["overview", "properties-0", "raw-0"]);
+  expect(overview.warnings.join(" ")).toContain("Active metadata only");
+  expect(overview.warnings.join(" ")).toContain("Preview and Query are not admitted");
+  expect(overview.document.pages.map((entry) => entry.id)).toEqual(["overview", "properties-0", "raw-0", "timeline-0"]);
   for (const entry of overview.document.pages) {
     expect(entry.load).toBeUndefined();
     expect(entry.detail).toBeUndefined();
@@ -76,4 +77,30 @@ test("recorded original hex and captured Bytes reconstruct the actual properties
   expect(view.length).toBe(source.length);
   expect(view.read).toBeUndefined();
   expect(Array.from(hexBytes(view.firstWindow ?? ""))).toEqual(Array.from(source));
+});
+
+
+test("recorded active namespace preserves actual filename evidence without an invented instant", () => {
+  const active = page("timeline-0");
+  const catalog = active.blocks.find((block) => block.type === "table");
+  if (!catalog || catalog.type !== "table") throw new Error("Hudi records the complete bounded active namespace");
+  expect(catalog.offset).toBe(0);
+  expect(catalog.total).toBe(1);
+  expect(catalog.rows).toHaveLength(1);
+  expect(catalog.columns[6]?.kind).toBe("bytes");
+  expect(catalog.columns[7]?.kind).toBe("link");
+  const row = catalog.rows[0]!;
+  expect(text(row[0])).toBe("hoodie.properties");
+  expect(text(row[5])).toBe("File");
+  expect(row[6]).toEqual({ kind: "bytes", value: source.length });
+  for (const index of [1, 2, 3, 4, 7]) expect(row[index]?.kind).toBe("absent");
+  const name = active.blocks.find((block) => block.type === "code");
+  if (!name || name.type !== "code") throw new Error("Native filenames retain exact UTF-8 hex evidence");
+  expect(name.provenance).toBe("decoderNative");
+  expect(name.text).toBe(Buffer.from("hoodie.properties").toString("hex"));
+  const facts = active.blocks.find((block) => block.type === "keyValues");
+  if (!facts || facts.type !== "keyValues") throw new Error("The catalog states its own bounded coverage");
+  expect(facts.rows.find((entry) => entry.label === "Snapshot")?.value.kind).toBe("absent");
+  expect(facts.rows.find((entry) => entry.label === "Captured canonical payloads")?.value).toEqual({ kind: "number", value: 0 });
+  expect(active.blocks.some((block) => block.type === "rows" || block.type === "custom")).toBe(false);
 });

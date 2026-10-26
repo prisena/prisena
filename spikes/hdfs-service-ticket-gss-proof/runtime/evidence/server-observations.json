@@ -1,0 +1,922 @@
+{
+  "scope": "only sanitized metadata; no raw logs/keytab/cache/ticket bytes copied",
+  "records": {
+    "20261026T145308Z-patched-startup.json": {
+      "sha256": "13e12665fd37f9fdaaaa1b2b08113193d470df2e0e5c08ef071173c873ae278a",
+      "record": {
+        "capturedAtUtc": "2026-10-26T14:53:08.106350+00:00",
+        "label": "patched-startup",
+        "containerName": "prisena-hdfs-service-ticket-71p2qr4k",
+        "containerId": "a5d7930ada6d9130525bb5328526c154d496bbc62939bda57bd38068d1a9e9ca",
+        "state": {
+          "Status": "running",
+          "ExitCode": 0,
+          "OOMKilled": false,
+          "StartedAt": "2026-10-26T14:47:28.950011085Z"
+        },
+        "imageId": "sha256:e888589115c85d741614a65db833d4730300023dac61e0d4b1ff925de5fff775",
+        "ports": {
+          "19100/tcp": [
+            {
+              "HostIp": "127.0.0.1",
+              "HostPort": "19100"
+            }
+          ],
+          "19966/tcp": [
+            {
+              "HostIp": "127.0.0.1",
+              "HostPort": "19966"
+            }
+          ],
+          "61188/tcp": [
+            {
+              "HostIp": "127.0.0.1",
+              "HostPort": "61188"
+            }
+          ],
+          "61188/udp": [
+            {
+              "HostIp": "127.0.0.1",
+              "HostPort": "61188"
+            }
+          ]
+        },
+        "network": {
+          "name": "prisena-hdfs-service-ticket-71p2qr4k",
+          "internal": false,
+          "driver": "bridge"
+        },
+        "details": {
+          "configurationSha256": {
+            "ssl-server.xml": "2eb75aa8ab5d3700ce626ba5c2d0879aeddf26ad0eacc9d5d0c6d937a309838e",
+            "core-site.xml": "455b4c59a2e3a0f255e76bc5fd15a3e4e69ff360acd28750816a564d15adf0db",
+            "hdfs-site.xml": "6ca4737eb1ca38c620ae0c17a5fc7fc06256cd16bb03f1db74cd3e0fe4c7ca25",
+            "krb5.conf": "b22ff6cdc76cdbd2d3497d0e65af94f3b33e6d0b8b53232fd5481f48e4e740f6",
+            "ssl-client.xml": "e4e549346020a88aa056c59ba328319c9ed2e644c0eb299e47ca26328e777069",
+            "kdc.conf": "71dd205552de6231150ac58e45bf25accfe5d995445ae3321f4d146b249257b7",
+            "hadoop-env.sh": "13df2e37f720175e2fd1c1d8509746bf8ef57283b9ee5f7ed1e4d7d7fb553d07"
+          },
+          "publicConfiguration": {
+            "core-site.xml": {
+              "fs.defaultFS": "hdfs://localhost:19100",
+              "hadoop.security.authentication": "kerberos",
+              "hadoop.security.authorization": "true",
+              "hadoop.rpc.protection": "privacy",
+              "hadoop.security.secret-manager.key-generator.algorithm": "HmacSHA256",
+              "hadoop.security.secret-manager.key-length": "256",
+              "hadoop.http.max.threads": "32",
+              "hadoop.security.auth_to_local": "RULE:[2:$1@$0](nn@PRISENA.GSS.PROOF)s/.*/hadoop/\nRULE:[2:$1@$0](dn@PRISENA.GSS.PROOF)s/.*/hadoop/\nDEFAULT",
+              "hadoop.ssl.server.conf": "ssl-server.xml",
+              "hadoop.ssl.client.conf": "ssl-client.xml"
+            },
+            "hdfs-site.xml": {
+              "dfs.namenode.rpc-address": "localhost:19100",
+              "dfs.namenode.rpc-bind-host": "0.0.0.0",
+              "dfs.namenode.name.dir": "file:///proof/namenode",
+              "dfs.datanode.data.dir": "file:///proof/datanode",
+              "dfs.datanode.data.dir.perm": "700",
+              "dfs.replication": "1",
+              "dfs.namenode.kerberos.principal": "nn/localhost@PRISENA.GSS.PROOF",
+              "dfs.namenode.keytab.file": "/proof/config/nn.keytab",
+              "dfs.datanode.kerberos.principal": "dn/localhost@PRISENA.GSS.PROOF",
+              "dfs.datanode.keytab.file": "/proof/config/dn.keytab",
+              "dfs.web.authentication.kerberos.principal": "HTTP/localhost@PRISENA.GSS.PROOF",
+              "dfs.web.authentication.kerberos.keytab": "/proof/config/HTTP.keytab",
+              "dfs.namenode.kerberos.internal.spnego.principal": "HTTP/localhost@PRISENA.GSS.PROOF",
+              "dfs.block.access.token.enable": "true",
+              "dfs.data.transfer.protection": "privacy",
+              "dfs.encrypt.data.transfer": "false",
+              "dfs.encrypt.data.transfer.cipher.suites": "",
+              "dfs.http.policy": "HTTPS_ONLY",
+              "dfs.namenode.https-address": "0.0.0.0:19971",
+              "dfs.datanode.https.address": "0.0.0.0:19965",
+              "dfs.datanode.address": "0.0.0.0:19966",
+              "dfs.datanode.ipc.address": "0.0.0.0:19967",
+              "dfs.datanode.hostname": "localhost",
+              "dfs.client.use.datanode.hostname": "true",
+              "dfs.webhdfs.enabled": "false",
+              "dfs.namenode.fs-limits.min-block-size": "16384",
+              "dfs.blocksize": "65536",
+              "prisena.proof.dn.gss.enabled": "true",
+              "prisena.proof.dn.gss.acceptor.principal": "dn/localhost@PRISENA.GSS.PROOF",
+              "prisena.proof.dn.gss.allowed.clients": "hadoop@PRISENA.GSS.PROOF,reader@PRISENA.GSS.PROOF,denied@PRISENA.GSS.PROOF,shortreader@PRISENA.GSS.PROOF"
+            }
+          },
+          "sanitizedMarkers": {
+            "datanode.log": [
+              "2026-10-26 14:47:33,421 INFO  [main] sasl.SaslDataTransferServer (SaslDataTransferServer.java:proofTokenMacMetadata(606)) - PRISENA_GSS_PROOF_V1 tokenMac=HmacSHA256 keyBits=256 publicVectorVerified=true outputBytes=32",
+              "2026-10-26 14:47:33,421 INFO  [main] sasl.SaslDataTransferServer (SaslDataTransferServer.java:<init>(157)) - PRISENA_GSS_PROOF_V1 class=org.apache.hadoop.hdfs.protocol.datatransfer.sasl.SaslDataTransferServer origin=file:/proof-patch/prisena-hdfs-gss-patch.jar sha256=8fffb81b738d7be21a344c57876fd4d4a95e4a93205499e07477898154edc822 acceptor=dn/localhost@PRISENA.GSS.PROOF protocol=dn server=localhost",
+              "2026-10-26 14:47:33,422 INFO  [main] sasl.SaslDataTransferServer (SaslDataTransferServer.java:<init>(160)) - PRISENA_GSS_PROOF_V1 class=org.apache.hadoop.hdfs.protocol.datatransfer.sasl.SaslParticipant origin=file:/proof-patch/prisena-hdfs-gss-patch.jar sha256=f2879c9fb805ac76f7f3aa7bf537f0bf74635738c2aba3febcb29b51d9f6d67e"
+            ],
+            "kdc-events.log": [
+              "Oct 26 14:34:28 prisena-hdfs-gss-fixture krb5kdc[60](info): AS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 127.0.0.1: ISSUE: authtime 1793025268, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, nn/localhost@PRISENA.GSS.PROOF for krbtgt/PRISENA.GSS.PROOF@PRISENA.GSS.PROOF",
+              "Oct 26 14:34:29 prisena-hdfs-gss-fixture krb5kdc[60](info): AS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 127.0.0.1: ISSUE: authtime 1793025269, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, dn/localhost@PRISENA.GSS.PROOF for krbtgt/PRISENA.GSS.PROOF@PRISENA.GSS.PROOF",
+              "Oct 26 14:34:30 prisena-hdfs-gss-fixture krb5kdc[60](info): AS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 127.0.0.1: ISSUE: authtime 1793025270, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, nn/localhost@PRISENA.GSS.PROOF for krbtgt/PRISENA.GSS.PROOF@PRISENA.GSS.PROOF",
+              "Oct 26 14:34:32 prisena-hdfs-gss-fixture krb5kdc[60](info): TGS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 127.0.0.1: ISSUE: authtime 1793025269, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, dn/localhost@PRISENA.GSS.PROOF for nn/localhost@PRISENA.GSS.PROOF",
+              "Oct 26 14:47:29 prisena-hdfs-gss-fixture krb5kdc[10](info): AS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 127.0.0.1: ISSUE: authtime 1793026049, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, dn/localhost@PRISENA.GSS.PROOF for krbtgt/PRISENA.GSS.PROOF@PRISENA.GSS.PROOF",
+              "Oct 26 14:47:30 prisena-hdfs-gss-fixture krb5kdc[10](info): AS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 127.0.0.1: ISSUE: authtime 1793026050, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, nn/localhost@PRISENA.GSS.PROOF for krbtgt/PRISENA.GSS.PROOF@PRISENA.GSS.PROOF",
+              "Oct 26 14:47:35 prisena-hdfs-gss-fixture krb5kdc[10](info): TGS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 127.0.0.1: ISSUE: authtime 1793026049, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, dn/localhost@PRISENA.GSS.PROOF for nn/localhost@PRISENA.GSS.PROOF",
+              "Oct 26 14:50:49 prisena-hdfs-gss-fixture krb5kdc[10](info): AS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 172.21.0.1: ISSUE: authtime 1793026249, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, reader@PRISENA.GSS.PROOF for krbtgt/PRISENA.GSS.PROOF@PRISENA.GSS.PROOF",
+              "Oct 26 14:50:49 prisena-hdfs-gss-fixture krb5kdc[10](info): TGS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 172.21.0.1: ISSUE: authtime 1793026249, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, reader@PRISENA.GSS.PROOF for nn/localhost@PRISENA.GSS.PROOF",
+              "Oct 26 14:50:49 prisena-hdfs-gss-fixture krb5kdc[10](info): TGS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 172.21.0.1: ISSUE: authtime 1793026249, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, reader@PRISENA.GSS.PROOF for dn/localhost@PRISENA.GSS.PROOF",
+              "Oct 26 14:52:05 prisena-hdfs-gss-fixture krb5kdc[10](info): AS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 172.21.0.1: ISSUE: authtime 1793026325, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, reader@PRISENA.GSS.PROOF for krbtgt/PRISENA.GSS.PROOF@PRISENA.GSS.PROOF",
+              "Oct 26 14:52:05 prisena-hdfs-gss-fixture krb5kdc[10](info): TGS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 172.21.0.1: ISSUE: authtime 1793026325, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, reader@PRISENA.GSS.PROOF for nn/localhost@PRISENA.GSS.PROOF",
+              "Oct 26 14:52:05 prisena-hdfs-gss-fixture krb5kdc[10](info): TGS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 172.21.0.1: ISSUE: authtime 1793026325, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, reader@PRISENA.GSS.PROOF for dn/localhost@PRISENA.GSS.PROOF"
+            ]
+          },
+          "realm": "PRISENA.GSS.PROOF",
+          "mode": "patched"
+        },
+        "scope": "runtime observations only; publicVector/configuration do not alone establish actual token or native GSS protection"
+      }
+    },
+    "20261026T150943Z-host-ipc-period.json": {
+      "sha256": "7f64ff57ef373e43dfaf3ab8fe14fd5d91a8ca7f6c326e86aafac6c1ac91e6c0",
+      "record": {
+        "capturedAtUtc": "2026-10-26T15:09:43.940672+00:00",
+        "label": "host-ipc-period",
+        "containerName": "prisena-hdfs-service-ticket-71p2qr4k",
+        "containerId": "a5d7930ada6d9130525bb5328526c154d496bbc62939bda57bd38068d1a9e9ca",
+        "state": {
+          "Status": "running",
+          "ExitCode": 0,
+          "OOMKilled": false,
+          "StartedAt": "2026-10-26T14:47:28.950011085Z"
+        },
+        "imageId": "sha256:e888589115c85d741614a65db833d4730300023dac61e0d4b1ff925de5fff775",
+        "ports": {
+          "19100/tcp": [
+            {
+              "HostIp": "127.0.0.1",
+              "HostPort": "19100"
+            }
+          ],
+          "19966/tcp": [
+            {
+              "HostIp": "127.0.0.1",
+              "HostPort": "19966"
+            }
+          ],
+          "61188/tcp": [
+            {
+              "HostIp": "127.0.0.1",
+              "HostPort": "61188"
+            }
+          ],
+          "61188/udp": [
+            {
+              "HostIp": "127.0.0.1",
+              "HostPort": "61188"
+            }
+          ]
+        },
+        "network": {
+          "name": "prisena-hdfs-service-ticket-71p2qr4k",
+          "internal": false,
+          "driver": "bridge"
+        },
+        "details": {
+          "configurationSha256": {
+            "ssl-server.xml": "2eb75aa8ab5d3700ce626ba5c2d0879aeddf26ad0eacc9d5d0c6d937a309838e",
+            "core-site.xml": "455b4c59a2e3a0f255e76bc5fd15a3e4e69ff360acd28750816a564d15adf0db",
+            "hdfs-site.xml": "6ca4737eb1ca38c620ae0c17a5fc7fc06256cd16bb03f1db74cd3e0fe4c7ca25",
+            "krb5.conf": "b22ff6cdc76cdbd2d3497d0e65af94f3b33e6d0b8b53232fd5481f48e4e740f6",
+            "ssl-client.xml": "e4e549346020a88aa056c59ba328319c9ed2e644c0eb299e47ca26328e777069",
+            "kdc.conf": "71dd205552de6231150ac58e45bf25accfe5d995445ae3321f4d146b249257b7",
+            "hadoop-env.sh": "13df2e37f720175e2fd1c1d8509746bf8ef57283b9ee5f7ed1e4d7d7fb553d07"
+          },
+          "publicConfiguration": {
+            "core-site.xml": {
+              "fs.defaultFS": "hdfs://localhost:19100",
+              "hadoop.security.authentication": "kerberos",
+              "hadoop.security.authorization": "true",
+              "hadoop.rpc.protection": "privacy",
+              "hadoop.security.secret-manager.key-generator.algorithm": "HmacSHA256",
+              "hadoop.security.secret-manager.key-length": "256",
+              "hadoop.http.max.threads": "32",
+              "hadoop.security.auth_to_local": "RULE:[2:$1@$0](nn@PRISENA.GSS.PROOF)s/.*/hadoop/\nRULE:[2:$1@$0](dn@PRISENA.GSS.PROOF)s/.*/hadoop/\nDEFAULT",
+              "hadoop.ssl.server.conf": "ssl-server.xml",
+              "hadoop.ssl.client.conf": "ssl-client.xml"
+            },
+            "hdfs-site.xml": {
+              "dfs.namenode.rpc-address": "localhost:19100",
+              "dfs.namenode.rpc-bind-host": "0.0.0.0",
+              "dfs.namenode.name.dir": "file:///proof/namenode",
+              "dfs.datanode.data.dir": "file:///proof/datanode",
+              "dfs.datanode.data.dir.perm": "700",
+              "dfs.replication": "1",
+              "dfs.namenode.kerberos.principal": "nn/localhost@PRISENA.GSS.PROOF",
+              "dfs.namenode.keytab.file": "/proof/config/nn.keytab",
+              "dfs.datanode.kerberos.principal": "dn/localhost@PRISENA.GSS.PROOF",
+              "dfs.datanode.keytab.file": "/proof/config/dn.keytab",
+              "dfs.web.authentication.kerberos.principal": "HTTP/localhost@PRISENA.GSS.PROOF",
+              "dfs.web.authentication.kerberos.keytab": "/proof/config/HTTP.keytab",
+              "dfs.namenode.kerberos.internal.spnego.principal": "HTTP/localhost@PRISENA.GSS.PROOF",
+              "dfs.block.access.token.enable": "true",
+              "dfs.data.transfer.protection": "privacy",
+              "dfs.encrypt.data.transfer": "false",
+              "dfs.encrypt.data.transfer.cipher.suites": "",
+              "dfs.http.policy": "HTTPS_ONLY",
+              "dfs.namenode.https-address": "0.0.0.0:19971",
+              "dfs.datanode.https.address": "0.0.0.0:19965",
+              "dfs.datanode.address": "0.0.0.0:19966",
+              "dfs.datanode.ipc.address": "0.0.0.0:19967",
+              "dfs.datanode.hostname": "localhost",
+              "dfs.client.use.datanode.hostname": "true",
+              "dfs.webhdfs.enabled": "false",
+              "dfs.namenode.fs-limits.min-block-size": "16384",
+              "dfs.blocksize": "65536",
+              "prisena.proof.dn.gss.enabled": "true",
+              "prisena.proof.dn.gss.acceptor.principal": "dn/localhost@PRISENA.GSS.PROOF",
+              "prisena.proof.dn.gss.allowed.clients": "hadoop@PRISENA.GSS.PROOF,reader@PRISENA.GSS.PROOF,denied@PRISENA.GSS.PROOF,shortreader@PRISENA.GSS.PROOF"
+            }
+          },
+          "sanitizedMarkers": {
+            "datanode.log": [
+              "2026-10-26 14:47:33,421 INFO  [main] sasl.SaslDataTransferServer (SaslDataTransferServer.java:proofTokenMacMetadata(606)) - PRISENA_GSS_PROOF_V1 tokenMac=HmacSHA256 keyBits=256 publicVectorVerified=true outputBytes=32",
+              "2026-10-26 14:47:33,421 INFO  [main] sasl.SaslDataTransferServer (SaslDataTransferServer.java:<init>(157)) - PRISENA_GSS_PROOF_V1 class=org.apache.hadoop.hdfs.protocol.datatransfer.sasl.SaslDataTransferServer origin=file:/proof-patch/prisena-hdfs-gss-patch.jar sha256=8fffb81b738d7be21a344c57876fd4d4a95e4a93205499e07477898154edc822 acceptor=dn/localhost@PRISENA.GSS.PROOF protocol=dn server=localhost",
+              "2026-10-26 14:47:33,422 INFO  [main] sasl.SaslDataTransferServer (SaslDataTransferServer.java:<init>(160)) - PRISENA_GSS_PROOF_V1 class=org.apache.hadoop.hdfs.protocol.datatransfer.sasl.SaslParticipant origin=file:/proof-patch/prisena-hdfs-gss-patch.jar sha256=f2879c9fb805ac76f7f3aa7bf537f0bf74635738c2aba3febcb29b51d9f6d67e"
+            ],
+            "kdc-events.log": [
+              "Oct 26 14:34:28 prisena-hdfs-gss-fixture krb5kdc[60](info): AS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 127.0.0.1: ISSUE: authtime 1793025268, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, nn/localhost@PRISENA.GSS.PROOF for krbtgt/PRISENA.GSS.PROOF@PRISENA.GSS.PROOF",
+              "Oct 26 14:34:29 prisena-hdfs-gss-fixture krb5kdc[60](info): AS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 127.0.0.1: ISSUE: authtime 1793025269, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, dn/localhost@PRISENA.GSS.PROOF for krbtgt/PRISENA.GSS.PROOF@PRISENA.GSS.PROOF",
+              "Oct 26 14:34:30 prisena-hdfs-gss-fixture krb5kdc[60](info): AS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 127.0.0.1: ISSUE: authtime 1793025270, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, nn/localhost@PRISENA.GSS.PROOF for krbtgt/PRISENA.GSS.PROOF@PRISENA.GSS.PROOF",
+              "Oct 26 14:34:32 prisena-hdfs-gss-fixture krb5kdc[60](info): TGS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 127.0.0.1: ISSUE: authtime 1793025269, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, dn/localhost@PRISENA.GSS.PROOF for nn/localhost@PRISENA.GSS.PROOF",
+              "Oct 26 14:47:29 prisena-hdfs-gss-fixture krb5kdc[10](info): AS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 127.0.0.1: ISSUE: authtime 1793026049, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, dn/localhost@PRISENA.GSS.PROOF for krbtgt/PRISENA.GSS.PROOF@PRISENA.GSS.PROOF",
+              "Oct 26 14:47:30 prisena-hdfs-gss-fixture krb5kdc[10](info): AS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 127.0.0.1: ISSUE: authtime 1793026050, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, nn/localhost@PRISENA.GSS.PROOF for krbtgt/PRISENA.GSS.PROOF@PRISENA.GSS.PROOF",
+              "Oct 26 14:47:35 prisena-hdfs-gss-fixture krb5kdc[10](info): TGS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 127.0.0.1: ISSUE: authtime 1793026049, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, dn/localhost@PRISENA.GSS.PROOF for nn/localhost@PRISENA.GSS.PROOF",
+              "Oct 26 14:50:49 prisena-hdfs-gss-fixture krb5kdc[10](info): AS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 172.21.0.1: ISSUE: authtime 1793026249, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, reader@PRISENA.GSS.PROOF for krbtgt/PRISENA.GSS.PROOF@PRISENA.GSS.PROOF",
+              "Oct 26 14:50:49 prisena-hdfs-gss-fixture krb5kdc[10](info): TGS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 172.21.0.1: ISSUE: authtime 1793026249, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, reader@PRISENA.GSS.PROOF for nn/localhost@PRISENA.GSS.PROOF",
+              "Oct 26 14:50:49 prisena-hdfs-gss-fixture krb5kdc[10](info): TGS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 172.21.0.1: ISSUE: authtime 1793026249, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, reader@PRISENA.GSS.PROOF for dn/localhost@PRISENA.GSS.PROOF",
+              "Oct 26 14:52:05 prisena-hdfs-gss-fixture krb5kdc[10](info): AS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 172.21.0.1: ISSUE: authtime 1793026325, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, reader@PRISENA.GSS.PROOF for krbtgt/PRISENA.GSS.PROOF@PRISENA.GSS.PROOF",
+              "Oct 26 14:52:05 prisena-hdfs-gss-fixture krb5kdc[10](info): TGS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 172.21.0.1: ISSUE: authtime 1793026325, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, reader@PRISENA.GSS.PROOF for nn/localhost@PRISENA.GSS.PROOF",
+              "Oct 26 14:52:05 prisena-hdfs-gss-fixture krb5kdc[10](info): TGS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 172.21.0.1: ISSUE: authtime 1793026325, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, reader@PRISENA.GSS.PROOF for dn/localhost@PRISENA.GSS.PROOF",
+              "Oct 26 14:53:16 prisena-hdfs-gss-fixture krb5kdc[10](info): AS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 172.21.0.1: ISSUE: authtime 1793026396, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, reader@PRISENA.GSS.PROOF for krbtgt/PRISENA.GSS.PROOF@PRISENA.GSS.PROOF",
+              "Oct 26 14:53:16 prisena-hdfs-gss-fixture krb5kdc[10](info): TGS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 172.21.0.1: ISSUE: authtime 1793026396, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, reader@PRISENA.GSS.PROOF for nn/localhost@PRISENA.GSS.PROOF",
+              "Oct 26 14:53:16 prisena-hdfs-gss-fixture krb5kdc[10](info): TGS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 172.21.0.1: ISSUE: authtime 1793026396, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, reader@PRISENA.GSS.PROOF for dn/localhost@PRISENA.GSS.PROOF"
+            ]
+          },
+          "realm": "PRISENA.GSS.PROOF",
+          "mode": "patched"
+        },
+        "scope": "runtime observations only; publicVector/configuration do not alone establish actual token or native GSS protection"
+      }
+    },
+    "20261026T151639Z-awaiting-seed.json": {
+      "sha256": "4e30bf792c48e853c081c140c8bc6e8f864cc703685b627e6cb4c1941e536a94",
+      "record": {
+        "capturedAtUtc": "2026-10-26T15:16:39.424951+00:00",
+        "label": "awaiting-seed",
+        "containerName": "prisena-hdfs-service-ticket-71p2qr4k",
+        "containerId": "a5d7930ada6d9130525bb5328526c154d496bbc62939bda57bd38068d1a9e9ca",
+        "state": {
+          "Status": "running",
+          "ExitCode": 0,
+          "OOMKilled": false,
+          "StartedAt": "2026-10-26T14:47:28.950011085Z"
+        },
+        "imageId": "sha256:e888589115c85d741614a65db833d4730300023dac61e0d4b1ff925de5fff775",
+        "ports": {
+          "19100/tcp": [
+            {
+              "HostIp": "127.0.0.1",
+              "HostPort": "19100"
+            }
+          ],
+          "19966/tcp": [
+            {
+              "HostIp": "127.0.0.1",
+              "HostPort": "19966"
+            }
+          ],
+          "61188/tcp": [
+            {
+              "HostIp": "127.0.0.1",
+              "HostPort": "61188"
+            }
+          ],
+          "61188/udp": [
+            {
+              "HostIp": "127.0.0.1",
+              "HostPort": "61188"
+            }
+          ]
+        },
+        "network": {
+          "name": "prisena-hdfs-service-ticket-71p2qr4k",
+          "internal": false,
+          "driver": "bridge"
+        },
+        "details": {
+          "configurationSha256": {
+            "ssl-server.xml": "2eb75aa8ab5d3700ce626ba5c2d0879aeddf26ad0eacc9d5d0c6d937a309838e",
+            "core-site.xml": "455b4c59a2e3a0f255e76bc5fd15a3e4e69ff360acd28750816a564d15adf0db",
+            "hdfs-site.xml": "6ca4737eb1ca38c620ae0c17a5fc7fc06256cd16bb03f1db74cd3e0fe4c7ca25",
+            "krb5.conf": "b22ff6cdc76cdbd2d3497d0e65af94f3b33e6d0b8b53232fd5481f48e4e740f6",
+            "ssl-client.xml": "e4e549346020a88aa056c59ba328319c9ed2e644c0eb299e47ca26328e777069",
+            "kdc.conf": "71dd205552de6231150ac58e45bf25accfe5d995445ae3321f4d146b249257b7",
+            "hadoop-env.sh": "13df2e37f720175e2fd1c1d8509746bf8ef57283b9ee5f7ed1e4d7d7fb553d07"
+          },
+          "publicConfiguration": {
+            "core-site.xml": {
+              "fs.defaultFS": "hdfs://localhost:19100",
+              "hadoop.security.authentication": "kerberos",
+              "hadoop.security.authorization": "true",
+              "hadoop.rpc.protection": "privacy",
+              "hadoop.security.secret-manager.key-generator.algorithm": "HmacSHA256",
+              "hadoop.security.secret-manager.key-length": "256",
+              "hadoop.http.max.threads": "32",
+              "hadoop.security.auth_to_local": "RULE:[2:$1@$0](nn@PRISENA.GSS.PROOF)s/.*/hadoop/\nRULE:[2:$1@$0](dn@PRISENA.GSS.PROOF)s/.*/hadoop/\nDEFAULT",
+              "hadoop.ssl.server.conf": "ssl-server.xml",
+              "hadoop.ssl.client.conf": "ssl-client.xml"
+            },
+            "hdfs-site.xml": {
+              "dfs.namenode.rpc-address": "localhost:19100",
+              "dfs.namenode.rpc-bind-host": "0.0.0.0",
+              "dfs.namenode.name.dir": "file:///proof/namenode",
+              "dfs.datanode.data.dir": "file:///proof/datanode",
+              "dfs.datanode.data.dir.perm": "700",
+              "dfs.replication": "1",
+              "dfs.namenode.kerberos.principal": "nn/localhost@PRISENA.GSS.PROOF",
+              "dfs.namenode.keytab.file": "/proof/config/nn.keytab",
+              "dfs.datanode.kerberos.principal": "dn/localhost@PRISENA.GSS.PROOF",
+              "dfs.datanode.keytab.file": "/proof/config/dn.keytab",
+              "dfs.web.authentication.kerberos.principal": "HTTP/localhost@PRISENA.GSS.PROOF",
+              "dfs.web.authentication.kerberos.keytab": "/proof/config/HTTP.keytab",
+              "dfs.namenode.kerberos.internal.spnego.principal": "HTTP/localhost@PRISENA.GSS.PROOF",
+              "dfs.block.access.token.enable": "true",
+              "dfs.data.transfer.protection": "privacy",
+              "dfs.encrypt.data.transfer": "false",
+              "dfs.encrypt.data.transfer.cipher.suites": "",
+              "dfs.http.policy": "HTTPS_ONLY",
+              "dfs.namenode.https-address": "0.0.0.0:19971",
+              "dfs.datanode.https.address": "0.0.0.0:19965",
+              "dfs.datanode.address": "0.0.0.0:19966",
+              "dfs.datanode.ipc.address": "0.0.0.0:19967",
+              "dfs.datanode.hostname": "localhost",
+              "dfs.client.use.datanode.hostname": "true",
+              "dfs.webhdfs.enabled": "false",
+              "dfs.namenode.fs-limits.min-block-size": "16384",
+              "dfs.blocksize": "65536",
+              "prisena.proof.dn.gss.enabled": "true",
+              "prisena.proof.dn.gss.acceptor.principal": "dn/localhost@PRISENA.GSS.PROOF",
+              "prisena.proof.dn.gss.allowed.clients": "hadoop@PRISENA.GSS.PROOF,reader@PRISENA.GSS.PROOF,denied@PRISENA.GSS.PROOF,shortreader@PRISENA.GSS.PROOF"
+            }
+          },
+          "sanitizedMarkers": {
+            "datanode.log": [
+              "2026-10-26 14:47:33,421 INFO  [main] sasl.SaslDataTransferServer (SaslDataTransferServer.java:proofTokenMacMetadata(606)) - PRISENA_GSS_PROOF_V1 tokenMac=HmacSHA256 keyBits=256 publicVectorVerified=true outputBytes=32",
+              "2026-10-26 14:47:33,421 INFO  [main] sasl.SaslDataTransferServer (SaslDataTransferServer.java:<init>(157)) - PRISENA_GSS_PROOF_V1 class=org.apache.hadoop.hdfs.protocol.datatransfer.sasl.SaslDataTransferServer origin=file:/proof-patch/prisena-hdfs-gss-patch.jar sha256=8fffb81b738d7be21a344c57876fd4d4a95e4a93205499e07477898154edc822 acceptor=dn/localhost@PRISENA.GSS.PROOF protocol=dn server=localhost",
+              "2026-10-26 14:47:33,422 INFO  [main] sasl.SaslDataTransferServer (SaslDataTransferServer.java:<init>(160)) - PRISENA_GSS_PROOF_V1 class=org.apache.hadoop.hdfs.protocol.datatransfer.sasl.SaslParticipant origin=file:/proof-patch/prisena-hdfs-gss-patch.jar sha256=f2879c9fb805ac76f7f3aa7bf537f0bf74635738c2aba3febcb29b51d9f6d67e",
+              "2026-10-26 15:15:15,418 INFO  [org.apache.hadoop.hdfs.server.datanode.DataXceiver@5926d552] sasl.SaslDataTransferServer (SaslDataTransferServer.java:proofTokenMacMetadata(606)) - PRISENA_GSS_PROOF_V1 tokenMac=HmacSHA256 keyBits=256 publicVectorVerified=true outputBytes=32",
+              "2026-10-26 15:15:15,419 INFO  [org.apache.hadoop.hdfs.server.datanode.DataXceiver@5926d552] sasl.SaslDataTransferServer (SaslDataTransferServer.java:proofGssHandshake(495)) - PRISENA_GSS_PROOF_V1 completed=true rounds=3 mechanism=GSSAPI implementation=com.sun.security.sasl.gsskerb.GssKrb5Server qop=auth-conf rawCipher=false acceptor=dn/localhost@PRISENA.GSS.PROOF",
+              "2026-10-26 15:15:15,487 INFO  [org.apache.hadoop.hdfs.server.datanode.DataXceiver@5a5bf2d] sasl.SaslDataTransferServer (SaslDataTransferServer.java:proofTokenMacMetadata(606)) - PRISENA_GSS_PROOF_V1 tokenMac=HmacSHA256 keyBits=256 publicVectorVerified=true outputBytes=32",
+              "2026-10-26 15:15:15,487 INFO  [org.apache.hadoop.hdfs.server.datanode.DataXceiver@5a5bf2d] sasl.SaslDataTransferServer (SaslDataTransferServer.java:proofGssHandshake(495)) - PRISENA_GSS_PROOF_V1 completed=true rounds=3 mechanism=GSSAPI implementation=com.sun.security.sasl.gsskerb.GssKrb5Server qop=auth-conf rawCipher=false acceptor=dn/localhost@PRISENA.GSS.PROOF",
+              "2026-10-26 15:15:15,500 INFO  [org.apache.hadoop.hdfs.server.datanode.DataXceiver@316dbc11] sasl.SaslDataTransferServer (SaslDataTransferServer.java:proofTokenMacMetadata(606)) - PRISENA_GSS_PROOF_V1 tokenMac=HmacSHA256 keyBits=256 publicVectorVerified=true outputBytes=32",
+              "2026-10-26 15:15:15,500 INFO  [org.apache.hadoop.hdfs.server.datanode.DataXceiver@316dbc11] sasl.SaslDataTransferServer (SaslDataTransferServer.java:proofGssHandshake(495)) - PRISENA_GSS_PROOF_V1 completed=true rounds=3 mechanism=GSSAPI implementation=com.sun.security.sasl.gsskerb.GssKrb5Server qop=auth-conf rawCipher=false acceptor=dn/localhost@PRISENA.GSS.PROOF",
+              "2026-10-26 15:15:15,513 INFO  [org.apache.hadoop.hdfs.server.datanode.DataXceiver@1dfcb258] sasl.SaslDataTransferServer (SaslDataTransferServer.java:proofTokenMacMetadata(606)) - PRISENA_GSS_PROOF_V1 tokenMac=HmacSHA256 keyBits=256 publicVectorVerified=true outputBytes=32",
+              "2026-10-26 15:15:15,513 INFO  [org.apache.hadoop.hdfs.server.datanode.DataXceiver@1dfcb258] sasl.SaslDataTransferServer (SaslDataTransferServer.java:proofGssHandshake(495)) - PRISENA_GSS_PROOF_V1 completed=true rounds=3 mechanism=GSSAPI implementation=com.sun.security.sasl.gsskerb.GssKrb5Server qop=auth-conf rawCipher=false acceptor=dn/localhost@PRISENA.GSS.PROOF",
+              "2026-10-26 15:15:15,526 INFO  [org.apache.hadoop.hdfs.server.datanode.DataXceiver@721f78f0] sasl.SaslDataTransferServer (SaslDataTransferServer.java:proofTokenMacMetadata(606)) - PRISENA_GSS_PROOF_V1 tokenMac=HmacSHA256 keyBits=256 publicVectorVerified=true outputBytes=32",
+              "2026-10-26 15:15:15,526 INFO  [org.apache.hadoop.hdfs.server.datanode.DataXceiver@721f78f0] sasl.SaslDataTransferServer (SaslDataTransferServer.java:proofGssHandshake(495)) - PRISENA_GSS_PROOF_V1 completed=true rounds=3 mechanism=GSSAPI implementation=com.sun.security.sasl.gsskerb.GssKrb5Server qop=auth-conf rawCipher=false acceptor=dn/localhost@PRISENA.GSS.PROOF",
+              "2026-10-26 15:15:15,541 INFO  [org.apache.hadoop.hdfs.server.datanode.DataXceiver@5a6bfd49] sasl.SaslDataTransferServer (SaslDataTransferServer.java:proofTokenMacMetadata(606)) - PRISENA_GSS_PROOF_V1 tokenMac=HmacSHA256 keyBits=256 publicVectorVerified=true outputBytes=32",
+              "2026-10-26 15:15:15,541 INFO  [org.apache.hadoop.hdfs.server.datanode.DataXceiver@5a6bfd49] sasl.SaslDataTransferServer (SaslDataTransferServer.java:proofGssHandshake(495)) - PRISENA_GSS_PROOF_V1 completed=true rounds=3 mechanism=GSSAPI implementation=com.sun.security.sasl.gsskerb.GssKrb5Server qop=auth-conf rawCipher=false acceptor=dn/localhost@PRISENA.GSS.PROOF"
+            ],
+            "kdc-events.log": [
+              "Oct 26 14:34:28 prisena-hdfs-gss-fixture krb5kdc[60](info): AS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 127.0.0.1: ISSUE: authtime 1793025268, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, nn/localhost@PRISENA.GSS.PROOF for krbtgt/PRISENA.GSS.PROOF@PRISENA.GSS.PROOF",
+              "Oct 26 14:34:29 prisena-hdfs-gss-fixture krb5kdc[60](info): AS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 127.0.0.1: ISSUE: authtime 1793025269, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, dn/localhost@PRISENA.GSS.PROOF for krbtgt/PRISENA.GSS.PROOF@PRISENA.GSS.PROOF",
+              "Oct 26 14:34:30 prisena-hdfs-gss-fixture krb5kdc[60](info): AS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 127.0.0.1: ISSUE: authtime 1793025270, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, nn/localhost@PRISENA.GSS.PROOF for krbtgt/PRISENA.GSS.PROOF@PRISENA.GSS.PROOF",
+              "Oct 26 14:34:32 prisena-hdfs-gss-fixture krb5kdc[60](info): TGS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 127.0.0.1: ISSUE: authtime 1793025269, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, dn/localhost@PRISENA.GSS.PROOF for nn/localhost@PRISENA.GSS.PROOF",
+              "Oct 26 14:47:29 prisena-hdfs-gss-fixture krb5kdc[10](info): AS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 127.0.0.1: ISSUE: authtime 1793026049, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, dn/localhost@PRISENA.GSS.PROOF for krbtgt/PRISENA.GSS.PROOF@PRISENA.GSS.PROOF",
+              "Oct 26 14:47:30 prisena-hdfs-gss-fixture krb5kdc[10](info): AS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 127.0.0.1: ISSUE: authtime 1793026050, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, nn/localhost@PRISENA.GSS.PROOF for krbtgt/PRISENA.GSS.PROOF@PRISENA.GSS.PROOF",
+              "Oct 26 14:47:35 prisena-hdfs-gss-fixture krb5kdc[10](info): TGS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 127.0.0.1: ISSUE: authtime 1793026049, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, dn/localhost@PRISENA.GSS.PROOF for nn/localhost@PRISENA.GSS.PROOF",
+              "Oct 26 14:50:49 prisena-hdfs-gss-fixture krb5kdc[10](info): AS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 172.21.0.1: ISSUE: authtime 1793026249, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, reader@PRISENA.GSS.PROOF for krbtgt/PRISENA.GSS.PROOF@PRISENA.GSS.PROOF",
+              "Oct 26 14:50:49 prisena-hdfs-gss-fixture krb5kdc[10](info): TGS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 172.21.0.1: ISSUE: authtime 1793026249, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, reader@PRISENA.GSS.PROOF for nn/localhost@PRISENA.GSS.PROOF",
+              "Oct 26 14:50:49 prisena-hdfs-gss-fixture krb5kdc[10](info): TGS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 172.21.0.1: ISSUE: authtime 1793026249, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, reader@PRISENA.GSS.PROOF for dn/localhost@PRISENA.GSS.PROOF",
+              "Oct 26 14:52:05 prisena-hdfs-gss-fixture krb5kdc[10](info): AS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 172.21.0.1: ISSUE: authtime 1793026325, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, reader@PRISENA.GSS.PROOF for krbtgt/PRISENA.GSS.PROOF@PRISENA.GSS.PROOF",
+              "Oct 26 14:52:05 prisena-hdfs-gss-fixture krb5kdc[10](info): TGS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 172.21.0.1: ISSUE: authtime 1793026325, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, reader@PRISENA.GSS.PROOF for nn/localhost@PRISENA.GSS.PROOF",
+              "Oct 26 14:52:05 prisena-hdfs-gss-fixture krb5kdc[10](info): TGS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 172.21.0.1: ISSUE: authtime 1793026325, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, reader@PRISENA.GSS.PROOF for dn/localhost@PRISENA.GSS.PROOF",
+              "Oct 26 14:53:16 prisena-hdfs-gss-fixture krb5kdc[10](info): AS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 172.21.0.1: ISSUE: authtime 1793026396, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, reader@PRISENA.GSS.PROOF for krbtgt/PRISENA.GSS.PROOF@PRISENA.GSS.PROOF",
+              "Oct 26 14:53:16 prisena-hdfs-gss-fixture krb5kdc[10](info): TGS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 172.21.0.1: ISSUE: authtime 1793026396, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, reader@PRISENA.GSS.PROOF for nn/localhost@PRISENA.GSS.PROOF",
+              "Oct 26 14:53:16 prisena-hdfs-gss-fixture krb5kdc[10](info): TGS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 172.21.0.1: ISSUE: authtime 1793026396, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, reader@PRISENA.GSS.PROOF for dn/localhost@PRISENA.GSS.PROOF",
+              "Oct 26 15:14:24 prisena-hdfs-gss-fixture krb5kdc[10](info): AS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 172.21.0.1: ISSUE: authtime 1793027664, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, hadoop@PRISENA.GSS.PROOF for krbtgt/PRISENA.GSS.PROOF@PRISENA.GSS.PROOF",
+              "Oct 26 15:14:24 prisena-hdfs-gss-fixture krb5kdc[10](info): TGS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 172.21.0.1: ISSUE: authtime 1793027664, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, hadoop@PRISENA.GSS.PROOF for nn/localhost@PRISENA.GSS.PROOF",
+              "Oct 26 15:14:24 prisena-hdfs-gss-fixture krb5kdc[10](info): TGS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 172.21.0.1: ISSUE: authtime 1793027664, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, hadoop@PRISENA.GSS.PROOF for dn/localhost@PRISENA.GSS.PROOF",
+              "Oct 26 15:15:15 prisena-hdfs-gss-fixture krb5kdc[10](info): AS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 172.21.0.1: ISSUE: authtime 1793027715, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, hadoop@PRISENA.GSS.PROOF for krbtgt/PRISENA.GSS.PROOF@PRISENA.GSS.PROOF",
+              "Oct 26 15:15:15 prisena-hdfs-gss-fixture krb5kdc[10](info): TGS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 172.21.0.1: ISSUE: authtime 1793027715, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, hadoop@PRISENA.GSS.PROOF for nn/localhost@PRISENA.GSS.PROOF",
+              "Oct 26 15:15:15 prisena-hdfs-gss-fixture krb5kdc[10](info): TGS_REQ (2 etypes {aes256-cts-hmac-sha384-192(20), aes128-cts-hmac-sha256-128(19)}) 172.21.0.1: ISSUE: authtime 1793027715, etypes {rep=aes256-cts-hmac-sha384-192(20), tkt=aes256-cts-hmac-sha384-192(20), ses=aes256-cts-hmac-sha384-192(20)}, hadoop@PRISENA.GSS.PROOF for dn/localhost@PRISENA.GSS.PROOF"
+            ]
+          },
+          "realm": "PRISENA.GSS.PROOF",
+          "mode": "patched"
+        },
+        "scope": "runtime observations only; publicVector/configuration do not alone establish actual token or native GSS protection"
+      }
+    },
+    "initial-internal-network-failure.json": {
+      "sha256": "ac0af43266b88d3c383c0644387992432644465122cbec75a8f6da2e259c827e",
+      "record": {
+        "recordedAtUtc": "2026-10-26T14:47:23.396468+00:00",
+        "phase": "initial stock-gss internal network",
+        "result": "Host endpoints refused; internal KDC/NN/DN healthy",
+        "portBindingsRequested": {
+          "19100/tcp": [
+            {
+              "HostIp": "127.0.0.1",
+              "HostPort": "19100"
+            }
+          ],
+          "19966/tcp": [
+            {
+              "HostIp": "127.0.0.1",
+              "HostPort": "19966"
+            }
+          ],
+          "61188/tcp": [
+            {
+              "HostIp": "127.0.0.1",
+              "HostPort": "61188"
+            }
+          ],
+          "61188/udp": [
+            {
+              "HostIp": "127.0.0.1",
+              "HostPort": "61188"
+            }
+          ]
+        },
+        "actualNetworkPorts": {
+          "19100/tcp": [],
+          "19966/tcp": [],
+          "61188/tcp": [],
+          "61188/udp": []
+        },
+        "classification": "environment networking failure, no native credential/protocol acceptance",
+        "plannedCorrection": "replace only owned internal network with owned normal bridge; retain loopback port bindings and same volume/principals"
+      }
+    },
+    "invalid-block-token-log-classification.json": {
+      "sha256": "c8d44ce4329e8c1ad914bb829dae1fd5ad16d06ed9e6988ba0d3d9f70de5cf84",
+      "record": {
+        "scope": "keyword classifications only; no raw line/error text/token identifiers/passwords retained",
+        "caseWindowUnix": [
+          1793028910.591359,
+          1793028914.6717792
+        ],
+        "caseAssociation": "temporal window only, not a direct connection identifier",
+        "rows": [
+          {
+            "timestampUnix": 1793028912.029,
+            "classificationOnly": {
+              "tokenRelated": true,
+              "accessTokenRelated": false,
+              "validationRelated": true,
+              "readBlockRelated": false,
+              "errorOrWarning": false,
+              "gssCompleted": false
+            }
+          },
+          {
+            "timestampUnix": 1793028912.029,
+            "classificationOnly": {
+              "tokenRelated": false,
+              "accessTokenRelated": false,
+              "validationRelated": false,
+              "readBlockRelated": false,
+              "errorOrWarning": false,
+              "gssCompleted": true
+            }
+          },
+          {
+            "timestampUnix": 1793028912.036,
+            "classificationOnly": {
+              "tokenRelated": true,
+              "accessTokenRelated": false,
+              "validationRelated": true,
+              "readBlockRelated": false,
+              "errorOrWarning": false,
+              "gssCompleted": false
+            }
+          },
+          {
+            "timestampUnix": 1793028912.036,
+            "classificationOnly": {
+              "tokenRelated": false,
+              "accessTokenRelated": false,
+              "validationRelated": false,
+              "readBlockRelated": false,
+              "errorOrWarning": false,
+              "gssCompleted": true
+            }
+          },
+          {
+            "timestampUnix": 1793028912.041,
+            "classificationOnly": {
+              "tokenRelated": true,
+              "accessTokenRelated": false,
+              "validationRelated": true,
+              "readBlockRelated": false,
+              "errorOrWarning": false,
+              "gssCompleted": false
+            }
+          },
+          {
+            "timestampUnix": 1793028912.041,
+            "classificationOnly": {
+              "tokenRelated": false,
+              "accessTokenRelated": false,
+              "validationRelated": false,
+              "readBlockRelated": false,
+              "errorOrWarning": false,
+              "gssCompleted": true
+            }
+          },
+          {
+            "timestampUnix": 1793028912.047,
+            "classificationOnly": {
+              "tokenRelated": true,
+              "accessTokenRelated": false,
+              "validationRelated": true,
+              "readBlockRelated": false,
+              "errorOrWarning": false,
+              "gssCompleted": false
+            }
+          },
+          {
+            "timestampUnix": 1793028912.048,
+            "classificationOnly": {
+              "tokenRelated": false,
+              "accessTokenRelated": false,
+              "validationRelated": false,
+              "readBlockRelated": false,
+              "errorOrWarning": false,
+              "gssCompleted": true
+            }
+          },
+          {
+            "timestampUnix": 1793028912.053,
+            "classificationOnly": {
+              "tokenRelated": true,
+              "accessTokenRelated": false,
+              "validationRelated": true,
+              "readBlockRelated": false,
+              "errorOrWarning": false,
+              "gssCompleted": false
+            }
+          },
+          {
+            "timestampUnix": 1793028912.054,
+            "classificationOnly": {
+              "tokenRelated": false,
+              "accessTokenRelated": false,
+              "validationRelated": false,
+              "readBlockRelated": false,
+              "errorOrWarning": false,
+              "gssCompleted": true
+            }
+          },
+          {
+            "timestampUnix": 1793028912.062,
+            "classificationOnly": {
+              "tokenRelated": true,
+              "accessTokenRelated": false,
+              "validationRelated": true,
+              "readBlockRelated": false,
+              "errorOrWarning": false,
+              "gssCompleted": false
+            }
+          },
+          {
+            "timestampUnix": 1793028912.062,
+            "classificationOnly": {
+              "tokenRelated": false,
+              "accessTokenRelated": false,
+              "validationRelated": false,
+              "readBlockRelated": false,
+              "errorOrWarning": false,
+              "gssCompleted": true
+            }
+          },
+          {
+            "timestampUnix": 1793028912.305,
+            "classificationOnly": {
+              "tokenRelated": true,
+              "accessTokenRelated": false,
+              "validationRelated": true,
+              "readBlockRelated": false,
+              "errorOrWarning": false,
+              "gssCompleted": false
+            }
+          },
+          {
+            "timestampUnix": 1793028912.305,
+            "classificationOnly": {
+              "tokenRelated": false,
+              "accessTokenRelated": false,
+              "validationRelated": false,
+              "readBlockRelated": false,
+              "errorOrWarning": false,
+              "gssCompleted": true
+            }
+          },
+          {
+            "timestampUnix": 1793028912.574,
+            "classificationOnly": {
+              "tokenRelated": true,
+              "accessTokenRelated": false,
+              "validationRelated": true,
+              "readBlockRelated": false,
+              "errorOrWarning": false,
+              "gssCompleted": false
+            }
+          },
+          {
+            "timestampUnix": 1793028912.575,
+            "classificationOnly": {
+              "tokenRelated": false,
+              "accessTokenRelated": false,
+              "validationRelated": false,
+              "readBlockRelated": false,
+              "errorOrWarning": false,
+              "gssCompleted": true
+            }
+          },
+          {
+            "timestampUnix": 1793028912.656,
+            "classificationOnly": {
+              "tokenRelated": true,
+              "accessTokenRelated": false,
+              "validationRelated": true,
+              "readBlockRelated": false,
+              "errorOrWarning": false,
+              "gssCompleted": false
+            }
+          },
+          {
+            "timestampUnix": 1793028912.656,
+            "classificationOnly": {
+              "tokenRelated": false,
+              "accessTokenRelated": false,
+              "validationRelated": false,
+              "readBlockRelated": false,
+              "errorOrWarning": false,
+              "gssCompleted": true
+            }
+          },
+          {
+            "timestampUnix": 1793028912.658,
+            "classificationOnly": {
+              "tokenRelated": true,
+              "accessTokenRelated": false,
+              "validationRelated": true,
+              "readBlockRelated": true,
+              "errorOrWarning": true,
+              "gssCompleted": false
+            }
+          }
+        ]
+      }
+    },
+    "invalid-block-token-protocol-witness.json": {
+      "sha256": "d51683a7fd6834311ffb3887f5ca55e8e4980b66cc455dcdfd5eb615de86f91f",
+      "record": {
+        "scope": "native event keyword extraction only; raw messages/identifier/password omitted",
+        "case": "invalid-block-token",
+        "startedUnix": 1793028912.591359,
+        "finishedUnix": 1793028912.6717792,
+        "serverStatusOrClassKeywords": [],
+        "nativeExitCode": 2,
+        "eventKinds": [
+          "workerCredentialImported",
+          "operationRejected",
+          "actualProtectionEvidence",
+          "hostChildTerminal"
+        ],
+        "serverLogClassWitnessRecorded": false
+      }
+    },
+    "invalid-block-token-server-witness.json": {
+      "sha256": "bb7c8471a7846e1a154c35ad8db8d9ddd496608b56cd3f641a9b57909b663d54",
+      "record": {
+        "rawLogSha256": "218b4884774fafbb047e14ee0d906780f7982c2f43f36d7fe1e1d4a1766a3bf0",
+        "witnesses": [],
+        "capturedAtUtc": "2026-10-26T15:41:21.659651+00:00",
+        "scope": "class/frame/time-only token validation witness; every raw message/identifier/password omitted",
+        "caseName": "invalid-block-token",
+        "caseStartedUnix": 1793028912.591359,
+        "caseFinishedUnix": 1793028912.6717792,
+        "nativeMatrixSha256": "9066b1b6fbc86c5d76fedcd3da446e50f20a31f243e55b09d25734abeaea5d5a"
+      }
+    },
+    "invalid-block-token-validation-witness.json": {
+      "sha256": "0d1745778850d641ce6f09243db48a05ebf18b48dd71f1a6463e5bbefb1a9f19",
+      "record": {
+        "scope": "fixed-message-template metadata only; all original token identifier/password/remote-address fields discarded",
+        "case": "invalid-block-token",
+        "caseWindowUnix": [
+          1793028912.591359,
+          1793028912.6717792
+        ],
+        "matchingServerEvents": [
+          {
+            "timestampUtc": "2026-10-26T15:35:12.658000+00:00",
+            "timestampUnix": 1793028912.658,
+            "operation": "READ_BLOCK",
+            "fixedLogPrefix": "Block token verification failed",
+            "incorrectTokenPasswordTemplate": true
+          }
+        ],
+        "sourceBoundInterpretation": "The exact unmodified DataXceiver.checkAccess logs this fixed prefix only in its catch(InvalidToken) branch, after blockPoolTokenSecretManager.checkAccess. The incorrect-password suffix maps to BlockTokenSecretManager token-password comparison; no literal exception-class logging is claimed.",
+        "sourceCommit": "dbcc7cd797100e6b32cd84f85b53a5193a5f9af0",
+        "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/DataXceiver.java#L1451",
+        "inspectedSourceSha256": "f3a782585c96578906f26a1d8264a2d135c9ce4fdf9d15e4da6e33b4bc7da796",
+        "unmodifiedClassWitness": {
+          "classResource": "org/apache/hadoop/hdfs/server/datanode/DataXceiver.class",
+          "classSha256": "55c4f9418cdb4fafece5a606a1b2a1f824daa6df4376a26273d8f8a920fe14d2",
+          "jarPath": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-3.5.0.jar",
+          "jarSha256": "d4521ec634ad4dec8cb6d9a0f187763854191eccb6763eccc642df90e9940982",
+          "jarSha256Source": "prior exact-image provider-artifact-sha256 record; no class hash is labelled as a JAR hash"
+        },
+        "correctedEarlierSearchLimit": "earlier class-name-only scan missed this WARN message because it omits the exception class; retained earlier records remain literal observations",
+        "authenticatedBlockOpResponseStatusObserved": false
+      }
+    },
+    "patched-launch-metadata-annotation.json": {
+      "sha256": "06d905554fe9a9c4e29e53b95d14d5f50edf75be064dee9c134b1906fd60b2cd",
+      "record": {
+        "scope": "metadata timing clarification, no service/configuration mutation",
+        "rawLaunchSha256": "04d1f2e047072a88b483dc0fe3aa4b29657bc4294e862e05c8a28674a2b59d45",
+        "launchMode": "patched",
+        "scaffoldHashMeaning": "public on-disk scaffold files hashed at launch completion for this phase; exact in-memory executed controller snapshot was not captured",
+        "manualNonsecretArtifactPermissions": "patch directory0755/JAR0644 set before daemon startup so hadoop UID1001 can read public bytecode; parent private root0700 remains",
+        "serverArtifactBinding": "final frozen source snapshot/build/class/JAR plus actual daemon class-origin markers retained independently"
+      }
+    },
+    "resume-lease-status.json": {
+      "sha256": "c18f234c5afc02525016a141f3dcd40a65f47dcd36cae5b124c6e332dbcb3686",
+      "record": {
+        "capturedAtUtc": "2026-10-26T15:08:06.692872+00:00",
+        "name": "prisena-hdfs-service-ticket-71p2qr4k",
+        "containerId": "a5d7930ada6d9130525bb5328526c154d496bbc62939bda57bd38068d1a9e9ca",
+        "state": {
+          "Status": "running",
+          "Running": true,
+          "ExitCode": 0,
+          "OOMKilled": false,
+          "StartedAt": "2026-10-26T14:47:28.950011085Z",
+          "FinishedAt": "0001-01-01T00:00:00Z",
+          "ErrorSanitized": {
+            "categories": [],
+            "utf8Bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "rawTextRetained": false
+          }
+        },
+        "deadlineUtc": "2026-10-26T15:47:29.044319+00:00",
+        "mode": "patched",
+        "ports": {
+          "19100/tcp": [
+            {
+              "HostIp": "127.0.0.1",
+              "HostPort": "19100"
+            }
+          ],
+          "19966/tcp": [
+            {
+              "HostIp": "127.0.0.1",
+              "HostPort": "19966"
+            }
+          ],
+          "61188/tcp": [
+            {
+              "HostIp": "127.0.0.1",
+              "HostPort": "61188"
+            }
+          ],
+          "61188/udp": [
+            {
+              "HostIp": "127.0.0.1",
+              "HostPort": "61188"
+            }
+          ]
+        },
+        "command": [
+          "3600",
+          "/bin/bash",
+          "/scaffold/start_services.sh"
+        ],
+        "hostProfile": "/private/tmp/prisena-hdfs-service-ticket-proof-20261026.71p2qr4k/host-only/krb5-host.conf",
+        "workerProfile": "/private/tmp/prisena-hdfs-service-ticket-proof-20261026.71p2qr4k/worker-input/krb5.conf",
+        "hostKeytabs": {
+          "admin": "/private/tmp/prisena-hdfs-service-ticket-proof-20261026.71p2qr4k/host-only/admin.keytab",
+          "reader": "/private/tmp/prisena-hdfs-service-ticket-proof-20261026.71p2qr4k/host-only/reader.keytab",
+          "denied": "/private/tmp/prisena-hdfs-service-ticket-proof-20261026.71p2qr4k/host-only/denied.keytab",
+          "shortreader": "/private/tmp/prisena-hdfs-service-ticket-proof-20261026.71p2qr4k/host-only/shortreader.keytab",
+          "invalid-stale": "/private/tmp/prisena-hdfs-service-ticket-proof-20261026.71p2qr4k/host-only/invalid-stale.keytab"
+        },
+        "fixture": {
+          "sourceSha256": "78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588",
+          "bytes": 346300,
+          "hdfsPath": "/prisena-tests/service-ticket-gss/proof.parquet",
+          "blockSize": 65536
+        },
+        "localFixture": "/private/tmp/prisena-hdfs-service-ticket-proof-20261026.71p2qr4k/fixture/proof.parquet",
+        "fixtureExists": true,
+        "localFixtureSha256": "78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588"
+      }
+    },
+    "seed-server-metadata.json": {
+      "sha256": "d19db6e07948520ee37755438c0190a75ddf58988697c0e3bb669b3fc941f666",
+      "record": {
+        "capturedAtUtc": "2026-10-26T15:24:58.003717+00:00",
+        "scope": "already-emitted sanitized server metadata only; no extra authentication/read request",
+        "logs": {
+          "namenode.log": [
+            "2026-10-26 15:15:15,363 INFO  [IPC Server handler 5 on default port 19100] FSNamesystem.audit (FSNamesystem.java:logAuditMessage(9055)) - allowed=true\tugi=hadoop@PRISENA.GSS.PROOF (auth:KERBEROS)\tip=/172.21.0.1\tcmd=mkdirs\tsrc=/prisena-tests/service-ticket-gss\tdst=null\tperm=hadoop:supergroup:rwxr-xr-x\tproto=rpc",
+            "2026-10-26 15:15:15,385 INFO  [IPC Server handler 8 on default port 19100] FSNamesystem.audit (FSNamesystem.java:logAuditMessage(9055)) - allowed=true\tugi=hadoop@PRISENA.GSS.PROOF (auth:KERBEROS)\tip=/172.21.0.1\tcmd=create\tsrc=/prisena-tests/service-ticket-gss/proof.parquet\tdst=null\tperm=hadoop:supergroup:rw-r-----\tproto=rpc",
+            "2026-10-26 15:15:15,553 INFO  [IPC Server handler 2 on default port 19100] FSNamesystem.audit (FSNamesystem.java:logAuditMessage(9055)) - allowed=true\tugi=hadoop@PRISENA.GSS.PROOF (auth:KERBEROS)\tip=/172.21.0.1\tcmd=setOwner\tsrc=/prisena-tests/service-ticket-gss/proof.parquet\tdst=null\tperm=hadoop:users:rw-r-----\tproto=rpc",
+            "2026-10-26 15:15:15,555 INFO  [IPC Server handler 4 on default port 19100] FSNamesystem.audit (FSNamesystem.java:logAuditMessage(9055)) - allowed=true\tugi=hadoop@PRISENA.GSS.PROOF (auth:KERBEROS)\tip=/172.21.0.1\tcmd=setPermission\tsrc=/prisena-tests/service-ticket-gss/proof.parquet\tdst=null\tperm=hadoop:users:rw-r-----\tproto=rpc"
+          ],
+          "datanode.log": [
+            "2026-10-26 14:47:33,421 INFO  [main] sasl.SaslDataTransferServer (SaslDataTransferServer.java:proofTokenMacMetadata(606)) - PRISENA_GSS_PROOF_V1 tokenMac=HmacSHA256 keyBits=256 publicVectorVerified=true outputBytes=32",
+            "2026-10-26 14:47:33,421 INFO  [main] sasl.SaslDataTransferServer (SaslDataTransferServer.java:<init>(157)) - PRISENA_GSS_PROOF_V1 class=org.apache.hadoop.hdfs.protocol.datatransfer.sasl.SaslDataTransferServer origin=file:/proof-patch/prisena-hdfs-gss-patch.jar sha256=8fffb81b738d7be21a344c57876fd4d4a95e4a93205499e07477898154edc822 acceptor=dn/localhost@PRISENA.GSS.PROOF protocol=dn server=localhost",
+            "2026-10-26 14:47:33,422 INFO  [main] sasl.SaslDataTransferServer (SaslDataTransferServer.java:<init>(160)) - PRISENA_GSS_PROOF_V1 class=org.apache.hadoop.hdfs.protocol.datatransfer.sasl.SaslParticipant origin=file:/proof-patch/prisena-hdfs-gss-patch.jar sha256=f2879c9fb805ac76f7f3aa7bf537f0bf74635738c2aba3febcb29b51d9f6d67e",
+            "2026-10-26 15:15:15,418 INFO  [org.apache.hadoop.hdfs.server.datanode.DataXceiver@5926d552] sasl.SaslDataTransferServer (SaslDataTransferServer.java:proofTokenMacMetadata(606)) - PRISENA_GSS_PROOF_V1 tokenMac=HmacSHA256 keyBits=256 publicVectorVerified=true outputBytes=32",
+            "2026-10-26 15:15:15,419 INFO  [org.apache.hadoop.hdfs.server.datanode.DataXceiver@5926d552] sasl.SaslDataTransferServer (SaslDataTransferServer.java:proofGssHandshake(495)) - PRISENA_GSS_PROOF_V1 completed=true rounds=3 mechanism=GSSAPI implementation=com.sun.security.sasl.gsskerb.GssKrb5Server qop=auth-conf rawCipher=false acceptor=dn/localhost@PRISENA.GSS.PROOF",
+            "2026-10-26 15:15:15,487 INFO  [org.apache.hadoop.hdfs.server.datanode.DataXceiver@5a5bf2d] sasl.SaslDataTransferServer (SaslDataTransferServer.java:proofTokenMacMetadata(606)) - PRISENA_GSS_PROOF_V1 tokenMac=HmacSHA256 keyBits=256 publicVectorVerified=true outputBytes=32",
+            "2026-10-26 15:15:15,487 INFO  [org.apache.hadoop.hdfs.server.datanode.DataXceiver@5a5bf2d] sasl.SaslDataTransferServer (SaslDataTransferServer.java:proofGssHandshake(495)) - PRISENA_GSS_PROOF_V1 completed=true rounds=3 mechanism=GSSAPI implementation=com.sun.security.sasl.gsskerb.GssKrb5Server qop=auth-conf rawCipher=false acceptor=dn/localhost@PRISENA.GSS.PROOF",
+            "2026-10-26 15:15:15,500 INFO  [org.apache.hadoop.hdfs.server.datanode.DataXceiver@316dbc11] sasl.SaslDataTransferServer (SaslDataTransferServer.java:proofTokenMacMetadata(606)) - PRISENA_GSS_PROOF_V1 tokenMac=HmacSHA256 keyBits=256 publicVectorVerified=true outputBytes=32",
+            "2026-10-26 15:15:15,500 INFO  [org.apache.hadoop.hdfs.server.datanode.DataXceiver@316dbc11] sasl.SaslDataTransferServer (SaslDataTransferServer.java:proofGssHandshake(495)) - PRISENA_GSS_PROOF_V1 completed=true rounds=3 mechanism=GSSAPI implementation=com.sun.security.sasl.gsskerb.GssKrb5Server qop=auth-conf rawCipher=false acceptor=dn/localhost@PRISENA.GSS.PROOF",
+            "2026-10-26 15:15:15,513 INFO  [org.apache.hadoop.hdfs.server.datanode.DataXceiver@1dfcb258] sasl.SaslDataTransferServer (SaslDataTransferServer.java:proofTokenMacMetadata(606)) - PRISENA_GSS_PROOF_V1 tokenMac=HmacSHA256 keyBits=256 publicVectorVerified=true outputBytes=32",
+            "2026-10-26 15:15:15,513 INFO  [org.apache.hadoop.hdfs.server.datanode.DataXceiver@1dfcb258] sasl.SaslDataTransferServer (SaslDataTransferServer.java:proofGssHandshake(495)) - PRISENA_GSS_PROOF_V1 completed=true rounds=3 mechanism=GSSAPI implementation=com.sun.security.sasl.gsskerb.GssKrb5Server qop=auth-conf rawCipher=false acceptor=dn/localhost@PRISENA.GSS.PROOF",
+            "2026-10-26 15:15:15,526 INFO  [org.apache.hadoop.hdfs.server.datanode.DataXceiver@721f78f0] sasl.SaslDataTransferServer (SaslDataTransferServer.java:proofTokenMacMetadata(606)) - PRISENA_GSS_PROOF_V1 tokenMac=HmacSHA256 keyBits=256 publicVectorVerified=true outputBytes=32",
+            "2026-10-26 15:15:15,526 INFO  [org.apache.hadoop.hdfs.server.datanode.DataXceiver@721f78f0] sasl.SaslDataTransferServer (SaslDataTransferServer.java:proofGssHandshake(495)) - PRISENA_GSS_PROOF_V1 completed=true rounds=3 mechanism=GSSAPI implementation=com.sun.security.sasl.gsskerb.GssKrb5Server qop=auth-conf rawCipher=false acceptor=dn/localhost@PRISENA.GSS.PROOF",
+            "2026-10-26 15:15:15,541 INFO  [org.apache.hadoop.hdfs.server.datanode.DataXceiver@5a6bfd49] sasl.SaslDataTransferServer (SaslDataTransferServer.java:proofTokenMacMetadata(606)) - PRISENA_GSS_PROOF_V1 tokenMac=HmacSHA256 keyBits=256 publicVectorVerified=true outputBytes=32",
+            "2026-10-26 15:15:15,541 INFO  [org.apache.hadoop.hdfs.server.datanode.DataXceiver@5a6bfd49] sasl.SaslDataTransferServer (SaslDataTransferServer.java:proofGssHandshake(495)) - PRISENA_GSS_PROOF_V1 completed=true rounds=3 mechanism=GSSAPI implementation=com.sun.security.sasl.gsskerb.GssKrb5Server qop=auth-conf rawCipher=false acceptor=dn/localhost@PRISENA.GSS.PROOF"
+          ]
+        },
+        "stockOrPatched": "patched",
+        "rootReportedSeed": {
+          "reportedAtApproxUtc": "2026-10-26T15:15:00Z",
+          "file": "/prisena-tests/service-ticket-gss/proof.parquet",
+          "bytes": 346300,
+          "blockSize": 65536,
+          "owner": "hadoop",
+          "group": "users",
+          "mode": "0640",
+          "rootReportedNativeContexts": {
+            "NN": 1,
+            "DN": 6,
+            "enctype": 20,
+            "flags": 318,
+            "privacyWraps": 116,
+            "privacyUnwraps": 35
+          },
+          "source": "root native admin seed report; full oracle read matrix pending"
+        },
+        "peerObservationLimit": "Current patched DN completed markers log acceptor, mechanism/QOP and implementation, not the authenticated initiator string. Do not infer a server-logged peer from these markers; native actual-context results and source allowlist are separate evidence."
+      }
+    },
+    "shortreader-maxlife45.json": {
+      "sha256": "b85119c746600abbb6003070ac46501a38f891a0b1bbaf99355ebfe53c02ac1f",
+      "record": {
+        "changedAtUtc": "2026-10-26T15:22:34.817396+00:00",
+        "scope": "owned synthetic KDC shortreader lifetime only; no key rotation",
+        "principal": "shortreader@PRISENA.GSS.PROOF",
+        "maxLifeSeconds": 45,
+        "before": [
+          "Principal: shortreader@PRISENA.GSS.PROOF",
+          "Last password change: Mon Oct 26 14:34:26 UTC 2026",
+          "Maximum ticket life: 0 days 00:00:30",
+          "Maximum renewable life: 0 days 01:00:00",
+          "Number of keys: 2",
+          "Key: vno 1, aes256-cts-hmac-sha384-192",
+          "Key: vno 1, aes128-cts-hmac-sha256-128",
+          "Attributes: DISALLOW_FORWARDABLE DISALLOW_RENEWABLE DISALLOW_PROXIABLE REQUIRES_PRE_AUTH"
+        ],
+        "after": [
+          "Principal: shortreader@PRISENA.GSS.PROOF",
+          "Last password change: Mon Oct 26 14:34:26 UTC 2026",
+          "Maximum ticket life: 0 days 00:00:45",
+          "Maximum renewable life: 0 days 01:00:00",
+          "Number of keys: 2",
+          "Key: vno 1, aes256-cts-hmac-sha384-192",
+          "Key: vno 1, aes128-cts-hmac-sha256-128",
+          "Attributes: DISALLOW_FORWARDABLE DISALLOW_RENEWABLE DISALLOW_PROXIABLE REQUIRES_PRE_AUTH"
+        ],
+        "keyMetadataUnchanged": true,
+        "queryCommand": "kadmin.local -r PRISENA.GSS.PROOF -q modprinc -maxlife 45seconds shortreader@PRISENA.GSS.PROOF",
+        "purpose": "Host minimum-life30 then Worker waits50seconds for actual-expiry control; protocol outcome belongs to native case record"
+      }
+    },
+    "stock-control-preserved-lease.json": {
+      "sha256": "94c30fd76991657df0d60e84b9421de5b36846c1e6789266887f72e2dfdb6111",
+      "record": {
+        "originalAbsoluteDeadlineUtc": "2026-10-26T15:47:29.044319+00:00",
+        "remainingBeforeStopSeconds": 367.383506,
+        "sourceSnapshot": "/private/tmp/prisena-hdfs-service-ticket-proof-20261026.71p2qr4k/stock-control-scaffold",
+        "automaticLeaseExtension": false,
+        "sameOwnedNamespace": true
+      }
+    }
+  }
+}

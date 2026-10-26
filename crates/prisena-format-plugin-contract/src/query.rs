@@ -299,9 +299,28 @@ pub struct QueryEvidenceDeclarationV1 {
     pub required: bool,
 }
 
+/// Closed native registration policy, frozen before creating the actual Query
+/// TaskContext. Schema-qualified sources own every schema name, including
+/// `information_schema`; DataFusion's virtual schema is disabled in that mode.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum QueryTableLayoutV1 {
+    #[default]
+    DataWithMetadata,
+    SchemaQualified,
+}
+
+impl QueryTableLayoutV1 {
+    fn is_legacy(&self) -> bool {
+        *self == Self::DataWithMetadata
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct QueryImplementationDeclarationV1 {
+    #[serde(default, skip_serializing_if = "QueryTableLayoutV1::is_legacy")]
+    pub table_layout: QueryTableLayoutV1,
     pub accepted_target_kinds: Vec<InspectionTargetKindV1>,
     pub engine_id: String,
     pub engine_display_name: String,
@@ -1186,6 +1205,25 @@ fn error(code: QueryContractErrorCodeV1, subject: &'static str) -> QueryContract
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn table_layout_is_closed_and_absent_legacy_declarations_keep_their_policy() {
+        let legacy = serde_json::to_value(declaration()).unwrap();
+        assert!(legacy.get("tableLayout").is_none());
+        let decoded: QueryImplementationDeclarationV1 =
+            serde_json::from_value(legacy.clone()).unwrap();
+        assert_eq!(decoded.table_layout, QueryTableLayoutV1::DataWithMetadata);
+        let mut qualified = legacy.clone();
+        qualified["tableLayout"] = serde_json::json!("schemaQualified");
+        let decoded: QueryImplementationDeclarationV1 = serde_json::from_value(qualified).unwrap();
+        assert_eq!(decoded.table_layout, QueryTableLayoutV1::SchemaQualified);
+        assert_eq!(
+            serde_json::to_value(decoded).unwrap()["tableLayout"],
+            "schemaQualified"
+        );
+        let mut invalid = legacy;
+        invalid["tableLayout"] = serde_json::json!("arbitrary");
+        assert!(serde_json::from_value::<QueryImplementationDeclarationV1>(invalid).is_err());
+    }
     use super::*;
 
     const TARGET: InspectionTargetKindV1 = InspectionTargetKindV1::from_static("parquetFile");
@@ -1199,6 +1237,7 @@ mod tests {
 
     fn declaration() -> QueryImplementationDeclarationV1 {
         QueryImplementationDeclarationV1 {
+            table_layout: Default::default(),
             accepted_target_kinds: vec![TARGET],
             engine_id: "datafusion".into(),
             engine_display_name: "DataFusion".into(),
@@ -1351,6 +1390,7 @@ mod tests {
             required: false,
         };
         QueryImplementationDeclarationV1 {
+            table_layout: Default::default(),
             accepted_target_kinds: vec![widest_target()],
             engine_id: widest_id("engine-"),
             engine_display_name: "E".repeat(MAX_DISPLAY_BYTES),

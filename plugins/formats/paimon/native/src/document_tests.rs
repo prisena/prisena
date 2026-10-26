@@ -181,6 +181,7 @@ fn overview_value() -> DocumentOverviewV1 {
         warnings: vec![LIMITATION.into()],
         query_columns: vec![],
         query_tables: vec![],
+        query_catalog: None,
     }
 }
 fn checked(i: &Inspection, request: PageRequest) -> Page {

@@ -1,5 +1,6 @@
 import type { DocumentOverview } from "./types";
 import { bundledFormatFrontendModule, type FormatFrontendModule } from "./formats/frontend";
+import { catalogDefaultQuery } from "./queryCatalog";
 
 export { defaultQueryForColumns } from "./queryDraftBase";
 
@@ -11,6 +12,7 @@ export function defaultQueryForOverview(
   overview: DocumentOverview,
   modules?: readonly FormatFrontendModule[],
 ): string {
+  if (overview.queryCatalog) return catalogDefaultQuery(overview.queryCatalog);
   // The Session's producer writes its first draft; another plugin cannot read
   // that producer's document.
   return bundledFormatFrontendModule(

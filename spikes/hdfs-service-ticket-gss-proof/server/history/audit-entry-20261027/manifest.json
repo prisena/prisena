@@ -1,0 +1,7 @@
+{
+  "scope": "immutable audit-entry source snapshot; not a claim every historical launch executed exactly these bytes",
+  "sha256": {
+    "build.sh": "01bf97dad2807f5f49183511ce726780bc47f0c8a536d87ea91811e448300d07",
+    "record_build.py": "ab125c9d88c3112d67d36aa1d47ba59af7cc042d18d1e8cf561fac2114c139df"
+  }
+}

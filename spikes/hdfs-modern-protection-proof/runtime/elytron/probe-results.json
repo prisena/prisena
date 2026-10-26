@@ -1,0 +1,1400 @@
+{
+  "scope": "added Elytron SCRAM 2.6.0.Final synthetic in-memory provider experiment on exact cached Hadoop/Temurin base; no TLS, HDFS, GSS authentication or application acceptance",
+  "recordedAtUtc": "2026-10-26T13:14:07.910516+00:00",
+  "records": {
+    "credential-adapter-positive-auth-conf.jsonl": [
+      {
+        "artifact": "org.wildfly.security:wildfly-elytron-sasl-scram:2.6.0.Final",
+        "mechanism": "SCRAM-SHA-256",
+        "handlerMode": "credential-adapter",
+        "scenario": "positive",
+        "requestedQop": "auth-conf",
+        "javaRuntimeVersion": "17.0.18+8",
+        "javaVendor": "Eclipse Adoptium",
+        "tlsPresent": false,
+        "channelBindingSupplied": false,
+        "syntheticOnly": true,
+        "realTokenValidationAttempted": false,
+        "gssCredentialAcquisitionAttempted": false,
+        "privacyAdmission": false,
+        "hdfsInteroperabilityProven": false,
+        "callbackValuesOmitted": true,
+        "originalHadoopHandlerFullIntegrationProven": false,
+        "scramProvider": "WildFlyElytronSaslScramProvider",
+        "passwordProvider": "WildFlyElytronPasswordProvider",
+        "originalHadoopHandlerAttempted": false,
+        "clientCreated": true,
+        "serverCreated": true,
+        "exchanges": 2,
+        "authenticationComplete": true,
+        "clientRawQop": null,
+        "serverRawQop": null,
+        "clientEffectiveQop": "auth",
+        "serverEffectiveQop": "auth",
+        "clientWrapAvailable": false,
+        "clientWrapError": {
+          "class": "java.lang.IllegalStateException",
+          "causeClasses": [
+            "java.lang.IllegalStateException"
+          ],
+          "messageOmitted": true
+        },
+        "clientUnwrapAvailable": false,
+        "clientUnwrapError": {
+          "class": "java.lang.IllegalStateException",
+          "causeClasses": [
+            "java.lang.IllegalStateException"
+          ],
+          "messageOmitted": true
+        },
+        "serverWrapAvailable": false,
+        "serverWrapError": {
+          "class": "java.lang.IllegalStateException",
+          "causeClasses": [
+            "java.lang.IllegalStateException"
+          ],
+          "messageOmitted": true
+        },
+        "serverUnwrapAvailable": false,
+        "serverUnwrapError": {
+          "class": "java.lang.IllegalStateException",
+          "causeClasses": [
+            "java.lang.IllegalStateException"
+          ],
+          "messageOmitted": true
+        },
+        "status": "authenticationOnlyNoTlsOrSaslPayloadProtection",
+        "callbackBatches": [
+          {
+            "side": "client",
+            "types": [
+              "ChannelBindingCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "ChannelBindingCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "client",
+            "types": [
+              "NameCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "NameCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "client",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "client",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "AuthorizeCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          }
+        ],
+        "passwordCallbackWithoutNameInSameBatchObserved": false,
+        "serverPasswordCallbackWithoutNameInSameBatchObserved": false
+      }
+    ],
+    "credential-adapter-positive-auth.jsonl": [
+      {
+        "artifact": "org.wildfly.security:wildfly-elytron-sasl-scram:2.6.0.Final",
+        "mechanism": "SCRAM-SHA-256",
+        "handlerMode": "credential-adapter",
+        "scenario": "positive",
+        "requestedQop": "auth",
+        "javaRuntimeVersion": "17.0.18+8",
+        "javaVendor": "Eclipse Adoptium",
+        "tlsPresent": false,
+        "channelBindingSupplied": false,
+        "syntheticOnly": true,
+        "realTokenValidationAttempted": false,
+        "gssCredentialAcquisitionAttempted": false,
+        "privacyAdmission": false,
+        "hdfsInteroperabilityProven": false,
+        "callbackValuesOmitted": true,
+        "originalHadoopHandlerFullIntegrationProven": false,
+        "scramProvider": "WildFlyElytronSaslScramProvider",
+        "passwordProvider": "WildFlyElytronPasswordProvider",
+        "originalHadoopHandlerAttempted": false,
+        "clientCreated": true,
+        "serverCreated": true,
+        "exchanges": 2,
+        "authenticationComplete": true,
+        "clientRawQop": null,
+        "serverRawQop": null,
+        "clientEffectiveQop": "auth",
+        "serverEffectiveQop": "auth",
+        "clientWrapAvailable": false,
+        "clientWrapError": {
+          "class": "java.lang.IllegalStateException",
+          "causeClasses": [
+            "java.lang.IllegalStateException"
+          ],
+          "messageOmitted": true
+        },
+        "clientUnwrapAvailable": false,
+        "clientUnwrapError": {
+          "class": "java.lang.IllegalStateException",
+          "causeClasses": [
+            "java.lang.IllegalStateException"
+          ],
+          "messageOmitted": true
+        },
+        "serverWrapAvailable": false,
+        "serverWrapError": {
+          "class": "java.lang.IllegalStateException",
+          "causeClasses": [
+            "java.lang.IllegalStateException"
+          ],
+          "messageOmitted": true
+        },
+        "serverUnwrapAvailable": false,
+        "serverUnwrapError": {
+          "class": "java.lang.IllegalStateException",
+          "causeClasses": [
+            "java.lang.IllegalStateException"
+          ],
+          "messageOmitted": true
+        },
+        "status": "authenticationOnlyNoTlsOrSaslPayloadProtection",
+        "callbackBatches": [
+          {
+            "side": "client",
+            "types": [
+              "ChannelBindingCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "ChannelBindingCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "client",
+            "types": [
+              "NameCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "NameCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "client",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "client",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "AuthorizeCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          }
+        ],
+        "passwordCallbackWithoutNameInSameBatchObserved": false,
+        "serverPasswordCallbackWithoutNameInSameBatchObserved": false
+      }
+    ],
+    "credential-adapter-wrong-authn-auth.jsonl": [
+      {
+        "artifact": "org.wildfly.security:wildfly-elytron-sasl-scram:2.6.0.Final",
+        "mechanism": "SCRAM-SHA-256",
+        "handlerMode": "credential-adapter",
+        "scenario": "wrong-authn",
+        "requestedQop": "auth",
+        "javaRuntimeVersion": "17.0.18+8",
+        "javaVendor": "Eclipse Adoptium",
+        "tlsPresent": false,
+        "channelBindingSupplied": false,
+        "syntheticOnly": true,
+        "realTokenValidationAttempted": false,
+        "gssCredentialAcquisitionAttempted": false,
+        "privacyAdmission": false,
+        "hdfsInteroperabilityProven": false,
+        "callbackValuesOmitted": true,
+        "originalHadoopHandlerFullIntegrationProven": false,
+        "scramProvider": "WildFlyElytronSaslScramProvider",
+        "passwordProvider": "WildFlyElytronPasswordProvider",
+        "originalHadoopHandlerAttempted": false,
+        "clientCreated": true,
+        "serverCreated": true,
+        "status": "creationOrAuthenticationFailed",
+        "authenticationComplete": false,
+        "error": {
+          "class": "javax.security.sasl.SaslException",
+          "causeClass": "java.io.IOException",
+          "causeClasses": [
+            "javax.security.sasl.SaslException",
+            "java.io.IOException"
+          ],
+          "messageOmitted": true
+        },
+        "callbackBatches": [
+          {
+            "side": "client",
+            "types": [
+              "ChannelBindingCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "ChannelBindingCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "client",
+            "types": [
+              "NameCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "NameCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          }
+        ],
+        "passwordCallbackWithoutNameInSameBatchObserved": false,
+        "serverPasswordCallbackWithoutNameInSameBatchObserved": false
+      }
+    ],
+    "credential-adapter-wrong-authz-auth.jsonl": [
+      {
+        "artifact": "org.wildfly.security:wildfly-elytron-sasl-scram:2.6.0.Final",
+        "mechanism": "SCRAM-SHA-256",
+        "handlerMode": "credential-adapter",
+        "scenario": "wrong-authz",
+        "requestedQop": "auth",
+        "javaRuntimeVersion": "17.0.18+8",
+        "javaVendor": "Eclipse Adoptium",
+        "tlsPresent": false,
+        "channelBindingSupplied": false,
+        "syntheticOnly": true,
+        "realTokenValidationAttempted": false,
+        "gssCredentialAcquisitionAttempted": false,
+        "privacyAdmission": false,
+        "hdfsInteroperabilityProven": false,
+        "callbackValuesOmitted": true,
+        "originalHadoopHandlerFullIntegrationProven": false,
+        "scramProvider": "WildFlyElytronSaslScramProvider",
+        "passwordProvider": "WildFlyElytronPasswordProvider",
+        "originalHadoopHandlerAttempted": false,
+        "clientCreated": true,
+        "serverCreated": true,
+        "status": "creationOrAuthenticationFailed",
+        "authenticationComplete": false,
+        "error": {
+          "class": "javax.security.sasl.SaslException",
+          "causeClasses": [
+            "javax.security.sasl.SaslException"
+          ],
+          "messageOmitted": true
+        },
+        "callbackBatches": [
+          {
+            "side": "client",
+            "types": [
+              "ChannelBindingCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "ChannelBindingCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "client",
+            "types": [
+              "NameCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "NameCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "client",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "client",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "AuthorizeCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          }
+        ],
+        "passwordCallbackWithoutNameInSameBatchObserved": false,
+        "serverPasswordCallbackWithoutNameInSameBatchObserved": false
+      }
+    ],
+    "credential-adapter-wrong-password-auth.jsonl": [
+      {
+        "artifact": "org.wildfly.security:wildfly-elytron-sasl-scram:2.6.0.Final",
+        "mechanism": "SCRAM-SHA-256",
+        "handlerMode": "credential-adapter",
+        "scenario": "wrong-password",
+        "requestedQop": "auth",
+        "javaRuntimeVersion": "17.0.18+8",
+        "javaVendor": "Eclipse Adoptium",
+        "tlsPresent": false,
+        "channelBindingSupplied": false,
+        "syntheticOnly": true,
+        "realTokenValidationAttempted": false,
+        "gssCredentialAcquisitionAttempted": false,
+        "privacyAdmission": false,
+        "hdfsInteroperabilityProven": false,
+        "callbackValuesOmitted": true,
+        "originalHadoopHandlerFullIntegrationProven": false,
+        "scramProvider": "WildFlyElytronSaslScramProvider",
+        "passwordProvider": "WildFlyElytronPasswordProvider",
+        "originalHadoopHandlerAttempted": false,
+        "clientCreated": true,
+        "serverCreated": true,
+        "status": "creationOrAuthenticationFailed",
+        "authenticationComplete": false,
+        "error": {
+          "class": "javax.security.sasl.SaslException",
+          "causeClasses": [
+            "javax.security.sasl.SaslException"
+          ],
+          "messageOmitted": true
+        },
+        "callbackBatches": [
+          {
+            "side": "client",
+            "types": [
+              "ChannelBindingCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "ChannelBindingCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "client",
+            "types": [
+              "NameCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "NameCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "client",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "client",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          }
+        ],
+        "passwordCallbackWithoutNameInSameBatchObserved": false,
+        "serverPasswordCallbackWithoutNameInSameBatchObserved": false
+      }
+    ],
+    "hadoop-original-grouping-only-positive-auth.jsonl": [
+      {
+        "artifact": "org.wildfly.security:wildfly-elytron-sasl-scram:2.6.0.Final",
+        "mechanism": "SCRAM-SHA-256",
+        "handlerMode": "hadoop-original-grouping-only",
+        "scenario": "positive",
+        "requestedQop": "auth",
+        "javaRuntimeVersion": "17.0.18+8",
+        "javaVendor": "Eclipse Adoptium",
+        "tlsPresent": false,
+        "channelBindingSupplied": false,
+        "syntheticOnly": true,
+        "realTokenValidationAttempted": false,
+        "gssCredentialAcquisitionAttempted": false,
+        "privacyAdmission": false,
+        "hdfsInteroperabilityProven": false,
+        "callbackValuesOmitted": true,
+        "originalHadoopHandlerFullIntegrationProven": false,
+        "scramProvider": "WildFlyElytronSaslScramProvider",
+        "passwordProvider": "WildFlyElytronPasswordProvider",
+        "originalHadoopHandlerAttempted": true,
+        "originalHadoopContext": "nullTransportAndSecretManagerGroupingDiagnosticOnly",
+        "clientCreated": true,
+        "serverCreated": true,
+        "status": "creationOrAuthenticationFailed",
+        "authenticationComplete": false,
+        "error": {
+          "class": "javax.security.sasl.SaslException",
+          "causeClass": "java.lang.NullPointerException",
+          "causeClasses": [
+            "javax.security.sasl.SaslException",
+            "java.lang.NullPointerException"
+          ],
+          "messageOmitted": true
+        },
+        "callbackBatches": [
+          {
+            "side": "client",
+            "types": [
+              "ChannelBindingCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server-originalHadoopGroupingOnly",
+            "types": [
+              "ChannelBindingCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "client",
+            "types": [
+              "NameCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server-originalHadoopGroupingOnly",
+            "types": [
+              "NameCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server-originalHadoopGroupingOnly",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server-originalHadoopGroupingOnly",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server-originalHadoopGroupingOnly",
+            "types": [
+              "PasswordCallback"
+            ],
+            "passwordWithoutNameInSameBatch": true
+          }
+        ],
+        "passwordCallbackWithoutNameInSameBatchObserved": true,
+        "serverPasswordCallbackWithoutNameInSameBatchObserved": true
+      }
+    ],
+    "plain-password-positive-auth-conf.jsonl": [
+      {
+        "artifact": "org.wildfly.security:wildfly-elytron-sasl-scram:2.6.0.Final",
+        "mechanism": "SCRAM-SHA-256",
+        "handlerMode": "plain-password",
+        "scenario": "positive",
+        "requestedQop": "auth-conf",
+        "javaRuntimeVersion": "17.0.18+8",
+        "javaVendor": "Eclipse Adoptium",
+        "tlsPresent": false,
+        "channelBindingSupplied": false,
+        "syntheticOnly": true,
+        "realTokenValidationAttempted": false,
+        "gssCredentialAcquisitionAttempted": false,
+        "privacyAdmission": false,
+        "hdfsInteroperabilityProven": false,
+        "callbackValuesOmitted": true,
+        "originalHadoopHandlerFullIntegrationProven": false,
+        "scramProvider": "WildFlyElytronSaslScramProvider",
+        "passwordProvider": "WildFlyElytronPasswordProvider",
+        "originalHadoopHandlerAttempted": false,
+        "clientCreated": true,
+        "serverCreated": true,
+        "exchanges": 2,
+        "authenticationComplete": true,
+        "clientRawQop": null,
+        "serverRawQop": null,
+        "clientEffectiveQop": "auth",
+        "serverEffectiveQop": "auth",
+        "clientWrapAvailable": false,
+        "clientWrapError": {
+          "class": "java.lang.IllegalStateException",
+          "causeClasses": [
+            "java.lang.IllegalStateException"
+          ],
+          "messageOmitted": true
+        },
+        "clientUnwrapAvailable": false,
+        "clientUnwrapError": {
+          "class": "java.lang.IllegalStateException",
+          "causeClasses": [
+            "java.lang.IllegalStateException"
+          ],
+          "messageOmitted": true
+        },
+        "serverWrapAvailable": false,
+        "serverWrapError": {
+          "class": "java.lang.IllegalStateException",
+          "causeClasses": [
+            "java.lang.IllegalStateException"
+          ],
+          "messageOmitted": true
+        },
+        "serverUnwrapAvailable": false,
+        "serverUnwrapError": {
+          "class": "java.lang.IllegalStateException",
+          "causeClasses": [
+            "java.lang.IllegalStateException"
+          ],
+          "messageOmitted": true
+        },
+        "status": "authenticationOnlyNoTlsOrSaslPayloadProtection",
+        "callbackBatches": [
+          {
+            "side": "client",
+            "types": [
+              "ChannelBindingCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "ChannelBindingCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "client",
+            "types": [
+              "NameCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "NameCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "PasswordCallback"
+            ],
+            "passwordWithoutNameInSameBatch": true
+          },
+          {
+            "side": "client",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "client",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "client",
+            "types": [
+              "PasswordCallback"
+            ],
+            "passwordWithoutNameInSameBatch": true
+          },
+          {
+            "side": "server",
+            "types": [
+              "AuthorizeCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          }
+        ],
+        "passwordCallbackWithoutNameInSameBatchObserved": true,
+        "serverPasswordCallbackWithoutNameInSameBatchObserved": true
+      }
+    ],
+    "plain-password-positive-auth.jsonl": [
+      {
+        "artifact": "org.wildfly.security:wildfly-elytron-sasl-scram:2.6.0.Final",
+        "mechanism": "SCRAM-SHA-256",
+        "handlerMode": "plain-password",
+        "scenario": "positive",
+        "requestedQop": "auth",
+        "javaRuntimeVersion": "17.0.18+8",
+        "javaVendor": "Eclipse Adoptium",
+        "tlsPresent": false,
+        "channelBindingSupplied": false,
+        "syntheticOnly": true,
+        "realTokenValidationAttempted": false,
+        "gssCredentialAcquisitionAttempted": false,
+        "privacyAdmission": false,
+        "hdfsInteroperabilityProven": false,
+        "callbackValuesOmitted": true,
+        "originalHadoopHandlerFullIntegrationProven": false,
+        "scramProvider": "WildFlyElytronSaslScramProvider",
+        "passwordProvider": "WildFlyElytronPasswordProvider",
+        "originalHadoopHandlerAttempted": false,
+        "clientCreated": true,
+        "serverCreated": true,
+        "exchanges": 2,
+        "authenticationComplete": true,
+        "clientRawQop": null,
+        "serverRawQop": null,
+        "clientEffectiveQop": "auth",
+        "serverEffectiveQop": "auth",
+        "clientWrapAvailable": false,
+        "clientWrapError": {
+          "class": "java.lang.IllegalStateException",
+          "causeClasses": [
+            "java.lang.IllegalStateException"
+          ],
+          "messageOmitted": true
+        },
+        "clientUnwrapAvailable": false,
+        "clientUnwrapError": {
+          "class": "java.lang.IllegalStateException",
+          "causeClasses": [
+            "java.lang.IllegalStateException"
+          ],
+          "messageOmitted": true
+        },
+        "serverWrapAvailable": false,
+        "serverWrapError": {
+          "class": "java.lang.IllegalStateException",
+          "causeClasses": [
+            "java.lang.IllegalStateException"
+          ],
+          "messageOmitted": true
+        },
+        "serverUnwrapAvailable": false,
+        "serverUnwrapError": {
+          "class": "java.lang.IllegalStateException",
+          "causeClasses": [
+            "java.lang.IllegalStateException"
+          ],
+          "messageOmitted": true
+        },
+        "status": "authenticationOnlyNoTlsOrSaslPayloadProtection",
+        "callbackBatches": [
+          {
+            "side": "client",
+            "types": [
+              "ChannelBindingCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "ChannelBindingCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "client",
+            "types": [
+              "NameCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "NameCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "PasswordCallback"
+            ],
+            "passwordWithoutNameInSameBatch": true
+          },
+          {
+            "side": "client",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "client",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "client",
+            "types": [
+              "PasswordCallback"
+            ],
+            "passwordWithoutNameInSameBatch": true
+          },
+          {
+            "side": "server",
+            "types": [
+              "AuthorizeCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          }
+        ],
+        "passwordCallbackWithoutNameInSameBatchObserved": true,
+        "serverPasswordCallbackWithoutNameInSameBatchObserved": true
+      }
+    ],
+    "plain-password-wrong-authn-auth.jsonl": [
+      {
+        "artifact": "org.wildfly.security:wildfly-elytron-sasl-scram:2.6.0.Final",
+        "mechanism": "SCRAM-SHA-256",
+        "handlerMode": "plain-password",
+        "scenario": "wrong-authn",
+        "requestedQop": "auth",
+        "javaRuntimeVersion": "17.0.18+8",
+        "javaVendor": "Eclipse Adoptium",
+        "tlsPresent": false,
+        "channelBindingSupplied": false,
+        "syntheticOnly": true,
+        "realTokenValidationAttempted": false,
+        "gssCredentialAcquisitionAttempted": false,
+        "privacyAdmission": false,
+        "hdfsInteroperabilityProven": false,
+        "callbackValuesOmitted": true,
+        "originalHadoopHandlerFullIntegrationProven": false,
+        "scramProvider": "WildFlyElytronSaslScramProvider",
+        "passwordProvider": "WildFlyElytronPasswordProvider",
+        "originalHadoopHandlerAttempted": false,
+        "clientCreated": true,
+        "serverCreated": true,
+        "status": "creationOrAuthenticationFailed",
+        "authenticationComplete": false,
+        "error": {
+          "class": "javax.security.sasl.SaslException",
+          "causeClass": "java.io.IOException",
+          "causeClasses": [
+            "javax.security.sasl.SaslException",
+            "java.io.IOException"
+          ],
+          "messageOmitted": true
+        },
+        "callbackBatches": [
+          {
+            "side": "client",
+            "types": [
+              "ChannelBindingCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "ChannelBindingCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "client",
+            "types": [
+              "NameCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "NameCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          }
+        ],
+        "passwordCallbackWithoutNameInSameBatchObserved": false,
+        "serverPasswordCallbackWithoutNameInSameBatchObserved": false
+      }
+    ],
+    "plain-password-wrong-authz-auth.jsonl": [
+      {
+        "artifact": "org.wildfly.security:wildfly-elytron-sasl-scram:2.6.0.Final",
+        "mechanism": "SCRAM-SHA-256",
+        "handlerMode": "plain-password",
+        "scenario": "wrong-authz",
+        "requestedQop": "auth",
+        "javaRuntimeVersion": "17.0.18+8",
+        "javaVendor": "Eclipse Adoptium",
+        "tlsPresent": false,
+        "channelBindingSupplied": false,
+        "syntheticOnly": true,
+        "realTokenValidationAttempted": false,
+        "gssCredentialAcquisitionAttempted": false,
+        "privacyAdmission": false,
+        "hdfsInteroperabilityProven": false,
+        "callbackValuesOmitted": true,
+        "originalHadoopHandlerFullIntegrationProven": false,
+        "scramProvider": "WildFlyElytronSaslScramProvider",
+        "passwordProvider": "WildFlyElytronPasswordProvider",
+        "originalHadoopHandlerAttempted": false,
+        "clientCreated": true,
+        "serverCreated": true,
+        "status": "creationOrAuthenticationFailed",
+        "authenticationComplete": false,
+        "error": {
+          "class": "javax.security.sasl.SaslException",
+          "causeClasses": [
+            "javax.security.sasl.SaslException"
+          ],
+          "messageOmitted": true
+        },
+        "callbackBatches": [
+          {
+            "side": "client",
+            "types": [
+              "ChannelBindingCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "ChannelBindingCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "client",
+            "types": [
+              "NameCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "NameCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "PasswordCallback"
+            ],
+            "passwordWithoutNameInSameBatch": true
+          },
+          {
+            "side": "client",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "client",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "client",
+            "types": [
+              "PasswordCallback"
+            ],
+            "passwordWithoutNameInSameBatch": true
+          },
+          {
+            "side": "server",
+            "types": [
+              "AuthorizeCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          }
+        ],
+        "passwordCallbackWithoutNameInSameBatchObserved": true,
+        "serverPasswordCallbackWithoutNameInSameBatchObserved": true
+      }
+    ],
+    "plain-password-wrong-password-auth.jsonl": [
+      {
+        "artifact": "org.wildfly.security:wildfly-elytron-sasl-scram:2.6.0.Final",
+        "mechanism": "SCRAM-SHA-256",
+        "handlerMode": "plain-password",
+        "scenario": "wrong-password",
+        "requestedQop": "auth",
+        "javaRuntimeVersion": "17.0.18+8",
+        "javaVendor": "Eclipse Adoptium",
+        "tlsPresent": false,
+        "channelBindingSupplied": false,
+        "syntheticOnly": true,
+        "realTokenValidationAttempted": false,
+        "gssCredentialAcquisitionAttempted": false,
+        "privacyAdmission": false,
+        "hdfsInteroperabilityProven": false,
+        "callbackValuesOmitted": true,
+        "originalHadoopHandlerFullIntegrationProven": false,
+        "scramProvider": "WildFlyElytronSaslScramProvider",
+        "passwordProvider": "WildFlyElytronPasswordProvider",
+        "originalHadoopHandlerAttempted": false,
+        "clientCreated": true,
+        "serverCreated": true,
+        "status": "creationOrAuthenticationFailed",
+        "authenticationComplete": false,
+        "error": {
+          "class": "javax.security.sasl.SaslException",
+          "causeClasses": [
+            "javax.security.sasl.SaslException"
+          ],
+          "messageOmitted": true
+        },
+        "callbackBatches": [
+          {
+            "side": "client",
+            "types": [
+              "ChannelBindingCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "ChannelBindingCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "client",
+            "types": [
+              "NameCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "NameCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "server",
+            "types": [
+              "PasswordCallback"
+            ],
+            "passwordWithoutNameInSameBatch": true
+          },
+          {
+            "side": "client",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "client",
+            "types": [
+              "CredentialCallback"
+            ],
+            "passwordWithoutNameInSameBatch": false
+          },
+          {
+            "side": "client",
+            "types": [
+              "PasswordCallback"
+            ],
+            "passwordWithoutNameInSameBatch": true
+          }
+        ],
+        "passwordCallbackWithoutNameInSameBatchObserved": true,
+        "serverPasswordCallbackWithoutNameInSameBatchObserved": true
+      }
+    ]
+  },
+  "providerArtifactSha256": [
+    {
+      "path": "/opt/hadoop/share/hadoop/common/hadoop-common-3.5.0-tests.jar",
+      "bytes": 3776364,
+      "sha256": "ba8d6a39a19c44944c8e837dc22b2bf1899875d53818a2ed7907bdcc76aa7c52"
+    },
+    {
+      "path": "/opt/hadoop/share/hadoop/common/hadoop-common-3.5.0.jar",
+      "bytes": 4862417,
+      "sha256": "27d3d49aa54b4bd3d2465db04d9fd8c945d188013d89fa2ebc517c6dbddee667"
+    },
+    {
+      "path": "/opt/hadoop/share/hadoop/common/lib/hadoop-auth-3.5.0.jar",
+      "bytes": 114790,
+      "sha256": "2414f25980d5eafbb0e4339f4292362aeda609d217de01bfbd41d5dfc1975874"
+    },
+    {
+      "path": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-3.5.0-tests.jar",
+      "bytes": 6563617,
+      "sha256": "bc4d220eab6edc4e21fd36bef6dc5673eddf980114d01d35f24f0959ebcdb4f3"
+    },
+    {
+      "path": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-3.5.0.jar",
+      "bytes": 6459571,
+      "sha256": "d4521ec634ad4dec8cb6d9a0f187763854191eccb6763eccc642df90e9940982"
+    },
+    {
+      "path": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0-tests.jar",
+      "bytes": 133805,
+      "sha256": "bee4624f7872f5d70879f66546ff37b2be19b75acd2aeb50d28218f400a8bf35"
+    },
+    {
+      "path": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+      "bytes": 5525968,
+      "sha256": "6451891f4a5fcf949b21127194d3a607d7d8d9e25b090b7c656440c6624e0fa0"
+    },
+    {
+      "path": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-httpfs-3.5.0.jar",
+      "bytes": 276648,
+      "sha256": "482da69da0ccd137feeb9d6c1444aa82234f0234d0ee92768e1e808151b831f7"
+    },
+    {
+      "path": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-native-client-3.5.0-tests.jar",
+      "bytes": 10195,
+      "sha256": "e39ee3a01b2acbf2b3c04e2be478f8df90e0abe3be7ac1ee6794981a5f1fe96e"
+    },
+    {
+      "path": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-native-client-3.5.0.jar",
+      "bytes": 10195,
+      "sha256": "8c38d25bc54e8ec459a580dda97745c5c135ef912ebe55e931ab5bd2098d9154"
+    },
+    {
+      "path": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-nfs-3.5.0.jar",
+      "bytes": 117565,
+      "sha256": "6cc7ab403cfa18e0b45ce8ab230f13a8605645121279e96eadb5a24b41e86581"
+    },
+    {
+      "path": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-rbf-3.5.0-tests.jar",
+      "bytes": 699494,
+      "sha256": "aa1106aeb65fa46100d5bfbafb684ed5f1e25f10269dc65e06458297cd2929d9"
+    },
+    {
+      "path": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-rbf-3.5.0.jar",
+      "bytes": 1479088,
+      "sha256": "969af54a3a1632a28f87a89069edee8e6f96374f980f9818fa62487ae4b0c8af"
+    },
+    {
+      "path": "/opt/java/openjdk/bin/java",
+      "bytes": 70704,
+      "sha256": "5b573fb29319147f5d93edbf44cd95442f54cd5a08ce740006e3bd3ebb5eb7d4"
+    },
+    {
+      "path": "/opt/java/openjdk/conf/security/java.security",
+      "bytes": 65024,
+      "sha256": "b6ea94fcfdc64df9a82268f0469f1f623bd93bbfd232cc74e684f6a54945e579"
+    },
+    {
+      "path": "/opt/java/openjdk/lib/modules",
+      "bytes": 130349914,
+      "sha256": "344da91969dd32b2c72ca121dd52c4ca1c7e212eacb369154a57eeca4b3b544a"
+    },
+    {
+      "path": "/opt/java/openjdk/release",
+      "bytes": 1627,
+      "sha256": "9c55d8f503c4f64e861e1e1e03472e0e584da853e7fcc7a30917c7c66bfbe33e"
+    },
+    {
+      "path": "/probe-deps/org.jboss.logging.jboss-logging-3.5.3.Final.jar",
+      "bytes": 59207,
+      "sha256": "7b119460de174195aca412dfed52ca0bbef0ece26c2d74301b6172cfadf4ff59"
+    },
+    {
+      "path": "/probe-deps/org.wildfly.common.wildfly-common-1.6.0.Final.jar",
+      "bytes": 295497,
+      "sha256": "27b9a3eb5aba58f17680fd2ae51b8349bc98b5136dafeb1980d885b6ceac7429"
+    },
+    {
+      "path": "/probe-deps/org.wildfly.security.wildfly-elytron-asn1-2.6.0.Final.jar",
+      "bytes": 37731,
+      "sha256": "e76e37a435d76b59fa7cc0fdc836d06f344901af2cbb69172435c5bc33f53fed"
+    },
+    {
+      "path": "/probe-deps/org.wildfly.security.wildfly-elytron-auth-2.6.0.Final.jar",
+      "bytes": 12854,
+      "sha256": "1486c1c61a23a9b2b3ba07a41c248048acb8205eced6dd9828d0e03661eb249e"
+    },
+    {
+      "path": "/probe-deps/org.wildfly.security.wildfly-elytron-auth-server-2.6.0.Final.jar",
+      "bytes": 280137,
+      "sha256": "66b9b4623923dbe3a10777fbfb76e39a4986431f048c298219538aceb2bda298"
+    },
+    {
+      "path": "/probe-deps/org.wildfly.security.wildfly-elytron-base-2.6.0.Final.jar",
+      "bytes": 31804,
+      "sha256": "c36f3c586dab0450fa8e513bb89a90a9efd9fdeb5f4378be80f31b5eb804fd04"
+    },
+    {
+      "path": "/probe-deps/org.wildfly.security.wildfly-elytron-credential-2.6.0.Final.jar",
+      "bytes": 139063,
+      "sha256": "0f5a3a3f7fbc304a1068d7d98ff9de90110350c6841a19a5faa2e729e9b092ef"
+    },
+    {
+      "path": "/probe-deps/org.wildfly.security.wildfly-elytron-http-2.6.0.Final.jar",
+      "bytes": 34557,
+      "sha256": "d3737634e93e2316b2b1835ffaa83159c38942cd4dc02da29d8ab5a2a84d5c52"
+    },
+    {
+      "path": "/probe-deps/org.wildfly.security.wildfly-elytron-keystore-2.6.0.Final.jar",
+      "bytes": 48771,
+      "sha256": "31d0f431b0d156c77fc3f1930f50ddc0c989b4d80309c75bc541436909762fc3"
+    },
+    {
+      "path": "/probe-deps/org.wildfly.security.wildfly-elytron-mechanism-2.6.0.Final.jar",
+      "bytes": 38760,
+      "sha256": "36c6f55ef1c302bc8399ab1bc324ccd9eaa9338b0be141339a33f39d133b37a9"
+    },
+    {
+      "path": "/probe-deps/org.wildfly.security.wildfly-elytron-mechanism-scram-2.6.0.Final.jar",
+      "bytes": 25679,
+      "sha256": "f9f063f1d69d3c01eda16634e82ea9289ae98c866e2fbed2f9922aea1edbbe03"
+    },
+    {
+      "path": "/probe-deps/org.wildfly.security.wildfly-elytron-password-impl-2.6.0.Final.jar",
+      "bytes": 102843,
+      "sha256": "ae5392ae1ae8d952bc9db75d4d027bd3cc206c2c6645f3acd1f36f3b558ae9c6"
+    },
+    {
+      "path": "/probe-deps/org.wildfly.security.wildfly-elytron-permission-2.6.0.Final.jar",
+      "bytes": 63237,
+      "sha256": "a140f30a52106cda0654e34bc790fe5167690e57b0b8f7c54ba147dd1ac0f23f"
+    },
+    {
+      "path": "/probe-deps/org.wildfly.security.wildfly-elytron-provider-util-2.6.0.Final.jar",
+      "bytes": 15645,
+      "sha256": "b326e94f9d9e77796564a92a57325666bc1268d54e9e65f12d0bb53d56e8201a"
+    },
+    {
+      "path": "/probe-deps/org.wildfly.security.wildfly-elytron-sasl-2.6.0.Final.jar",
+      "bytes": 163191,
+      "sha256": "9513c1d9ad83f55ea4a225817e42509fbd31f0992afd035883cdfb5083be2a19"
+    },
+    {
+      "path": "/probe-deps/org.wildfly.security.wildfly-elytron-sasl-scram-2.6.0.Final.jar",
+      "bytes": 16941,
+      "sha256": "eacc77c4b6d6c89ee3ad2ab3faf2bccbede51361fd187736ca44eab6df1bff0d"
+    },
+    {
+      "path": "/probe-deps/org.wildfly.security.wildfly-elytron-ssl-2.6.0.Final.jar",
+      "bytes": 179239,
+      "sha256": "2e146e94ddf61d02b4ed6fdced5f47103db52222f4561bdfa2105a5126d4ed0e"
+    },
+    {
+      "path": "/probe-deps/org.wildfly.security.wildfly-elytron-util-2.6.0.Final.jar",
+      "bytes": 35087,
+      "sha256": "63d46f782c48c5a73209323542a632b99fd0ecd1e2678791049cf0d2a7515b67"
+    },
+    {
+      "path": "/probe-deps/org.wildfly.security.wildfly-elytron-x500-2.6.0.Final.jar",
+      "bytes": 36585,
+      "sha256": "7950b5784980f7e08823faece3711647484afaf92b1087d1f3fdac0025d580f8"
+    },
+    {
+      "path": "/probe-deps/org.wildfly.security.wildfly-elytron-x500-cert-2.6.0.Final.jar",
+      "bytes": 69251,
+      "sha256": "4ea7b2e06e7838adfb2ab3e72adefba7bd1a659a8dff915d281237f8e7a92553"
+    },
+    {
+      "path": "/probe-deps/org.wildfly.security.wildfly-elytron-x500-cert-util-2.6.0.Final.jar",
+      "bytes": 8093,
+      "sha256": "db167ef8f891c76f246c2012c21a1fe0b6239e2ce6769872e916f2587e2a6bef"
+    }
+  ],
+  "hadoopVersion": "id: cannot find name for user ID 501\nPicked up JAVA_TOOL_OPTIONS: -Xmx256m -XX:MaxMetaspaceSize=128m -XX:ActiveProcessorCount=2 -Djava.io.tmpdir=/tmp -Duser.home=/tmp -Djava.security.krb5.conf=/probe-krb5.conf -Djava.security.krb5.realm=PRISENA.PROBE -Djava.security.krb5.kdc=127.0.0.1:9\nHadoop 3.5.0\nSource code repository https://github.com/apache/hadoop.git -r dbcc7cd797100e6b32cd84f85b53a5193a5f9af0\nCompiled by cnauroth on 2026-03-24T16:57Z\nCompiled on platform linux-aarch_64\nCompiled with protoc 3.25.5\nFrom source with checksum 64582ed0a62a169c39a19c734a8f33b5\nThis command was run using /opt/hadoop/share/hadoop/common/hadoop-common-3.5.0.jar\n",
+  "javaVersion": "Picked up JAVA_TOOL_OPTIONS: -Xmx256m -XX:MaxMetaspaceSize=128m -XX:ActiveProcessorCount=2 -Djava.io.tmpdir=/tmp -Duser.home=/tmp -Djava.security.krb5.conf=/probe-krb5.conf -Djava.security.krb5.realm=PRISENA.PROBE -Djava.security.krb5.kdc=127.0.0.1:9\nopenjdk version \"17.0.18\" 2026-01-20\nOpenJDK Runtime Environment Temurin-17.0.18+8 (build 17.0.18+8)\nOpenJDK 64-Bit Server VM Temurin-17.0.18+8 (build 17.0.18+8, mixed mode, sharing)\n",
+  "sourceAndClassSha256Text": "21c78d73e9ba4deaf130651e9df743539f1026d2a56826444fdf7fd329ccbec2  /probe/ElytronScramProbe.java\nb0225786243a9b7eb5232f79943b21f1c66bce2cbf90bb2515b50771f3c9c268  /owned-output/classes/ElytronScramProbe.class\n",
+  "runtimeCohortRecord": "observed-cohort.json",
+  "dependencyRecord": "dependency-manifest.json",
+  "selectedClasspathRecord": "classpath-manifest.json"
+}

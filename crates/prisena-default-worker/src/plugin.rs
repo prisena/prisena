@@ -48,6 +48,7 @@ mod tests {
     }
 
     const MANIFEST: PluginManifest = PluginManifest {
+        query_table_layout: prisena_format_plugin_contract::QueryTableLayoutV1::DataWithMetadata,
         id: "csv-probe",
         format_id: "csvprobe",
         target_kind: "csvProbeFile",
