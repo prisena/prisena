@@ -1674,6 +1674,12 @@ impl JobRuntime {
                 "source authority does not satisfy the operation declaration",
             ));
         }
+        if let Some(policy) = &declaration.local_file_read_lease {
+            source
+                .as_ref()
+                .ok_or_else(|| Status::permission_denied("file read lease source is required"))?
+                .validate_file_read_lease_installation(policy)?;
+        }
         let process_epoch = self
             .context
             .worker_epoch
