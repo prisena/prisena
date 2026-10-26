@@ -64,6 +64,15 @@ support is implemented at the plan stage; Parquet remains the default product.
 
 ## Product focus
 
+On 2026-10-26 the owner authorized a new local read-only Paimon development
+plugin ([ADR-0214](decisions/0214-reintroduce-local-read-only-paimon-plugin.md)).
+The [Paimon plan](PAIMON_PLUGIN_PLAN.md) tracks bounded inspection and
+Snapshot-correct Preview/SQL, including primary-key merge/delete targets.
+This is approved scope only: no declaration, build selection, dependency
+adoption or new native acceptance is present. Metadata-only and append-only
+stages are intermediate. Writing, remote access, catalogs and default-product
+inclusion remain outside that work.
+
 Help a technically experienced data engineer answer three questions without
 switching between command-line tools:
 

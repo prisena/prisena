@@ -83,6 +83,11 @@ build contracts; consult the ledger when reviewing that migration.
   development plugins through the generic path. Read
   `docs/FORMAT_REINTRODUCTION_PLAN.md` before working on them; its stages
   distinguish planned scope from implemented and natively verified behavior.
+  **Paimon reintroduction:** ADR-0214 authorizes a new local read-only
+  development plugin. Before changing its dependencies, capture, adapters,
+  Query or acceptance, read `docs/PAIMON_PLUGIN_PLAN.md`. Metadata-only and
+  append-only stages are intermediate; the plan owns logical-row targets and
+  source-bound acceptance. No Paimon implementation is present at P0.
   **Delta/Iceberg migration:** ADR-0188 authorizes local read-only development
   plugins. Before changing their dependencies, directory recognition/source
   authority, adapters or acceptance, read `docs/TABLE_FORMAT_PLUGIN_PLAN.md`.
