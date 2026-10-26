@@ -9,7 +9,7 @@
 > authorizes new local read-only Delta Lake and Iceberg development plugins
 > through the same generic path. The original body remains unchanged.
 
-> **Scope update, 2026-10-26:** [ADR-0210](0210-reintroduce-local-read-only-paimon-plugin.md)
+> **Scope update, 2026-10-26:** [ADR-0214](0214-reintroduce-local-read-only-paimon-plugin.md)
 > authorizes a new local read-only Paimon development plugin. This changes
 > Paimon's continued exclusion only; the original body remains unchanged.
 

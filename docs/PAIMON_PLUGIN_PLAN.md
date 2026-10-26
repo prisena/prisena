@@ -1,7 +1,7 @@
 # Paimon read-only plugin
 
 Approved on 2026-10-26 by the repository owner's request to plan, establish a
-goal and deliver incremental pull requests. [ADR-0210](decisions/0210-reintroduce-local-read-only-paimon-plugin.md)
+goal and deliver incremental pull requests. [ADR-0214](decisions/0214-reintroduce-local-read-only-paimon-plugin.md)
 owns scope; [PLUGINS.md](PLUGINS.md) owns the generic implementation contract.
 **Planning only:** no Paimon declaration, application dependency, build
 selection or new native acceptance exists at P0.

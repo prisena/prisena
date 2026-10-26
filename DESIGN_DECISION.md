@@ -27,7 +27,7 @@ Numbered navigation notices are not decision bodies.
 
 ## Partially superseded records that still carry constraints
 
-- [ADR-0210](docs/decisions/0210-reintroduce-local-read-only-paimon-plugin.md)
+- [ADR-0214](docs/decisions/0214-reintroduce-local-read-only-paimon-plugin.md)
   authorizes a new local read-only Paimon development plugin through the generic
   path. [The Paimon plan](docs/PAIMON_PLUGIN_PLAN.md) separates scope, staged
   implementation and native evidence. P0 grants no implementation support.
@@ -136,7 +136,7 @@ successor notes above and the owning contract before applying an older clause.
 
 ### Foundation, scope, dependencies and build
 
-- [ADR-0210: Reintroduce local read-only Paimon through the generic plugin path](docs/decisions/0210-reintroduce-local-read-only-paimon-plugin.md)
+- [ADR-0214: Reintroduce local read-only Paimon through the generic plugin path](docs/decisions/0214-reintroduce-local-read-only-paimon-plugin.md)
   — owner-authorized scope on 2026-10-26; dependency selection, implementation
   and source-bound native acceptance remain staged in the Paimon plan.
 
@@ -343,9 +343,13 @@ successor notes above and the owning contract before applying an older clause.
 
 ## Record policy
 
-ADR-0210 now owns Paimon read-only scope. ADR-0212 is reserved by the active
-Iceberg dependency PR [#731](https://github.com/prisena/prisena/pull/731);
-the next unreserved record is **ADR-0213**. Archived numbers remain reserved.
+[ADR-0214](docs/decisions/0214-reintroduce-local-read-only-paimon-plugin.md)
+owns Paimon read-only scope. Concurrent allocations remain reserved:
+ADR-0210 for DuckDB [#739](https://github.com/prisena/prisena/pull/739),
+ADR-0212 for Iceberg [#731](https://github.com/prisena/prisena/pull/731), and
+ADR-0213 for Hudi [#741](https://github.com/prisena/prisena/pull/741).
+ADR-0215 is reserved for the Paimon bounded-reader dependency/decoder decision;
+the next unreserved record is **ADR-0216**. Archived numbers remain reserved.
 ADR-0205 records the gated source-closure proposal in this checkout; ADR-0206 records the proposed optional actual local LiveRead context contract;
 its compiled mechanism/component evidence grants no production profile or row
 authority. The owner accepted ADR-0209 and ADR-0211's native Delta dependency/
