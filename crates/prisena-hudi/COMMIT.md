@@ -112,8 +112,11 @@ errors and source mutations. Existing `measure` behavior is preserved; explicit
 failure injection is test-only. Actual official metadata successes/failures use
 the same observer. The JSON frozen original-source oracle checks 10,070 cases;
 source and fixture verification is independent of native acceptance. The
-[integrated source record](checks/commit/SOURCE_PROVENANCE.json) binds the actual
-files and unchanged baseline test sources. The direct-rustc properties harness
+[historical integrated source record](checks/commit/SOURCE_PROVENANCE.json) binds
+the accepted `384af331` files and those recorded56 results. Its bytes are
+preserved; it is not a current-runtime qualification. The additive
+[COW selection guide](COW_SELECTION.md) owns fresh84-test evidence and the
+[complete current source record](checks/cow_selection/SOURCE_PROVENANCE.json). The direct-rustc properties harness
 also passes all 14,394 Java cases (zero differences; 151 matching explicit
 surrogate refusals) after linking the local JSON dependency; the unchanged
 timeline check verifies 48 names across its three official archives.
@@ -125,6 +128,14 @@ cargo fmt -p prisena-json -p prisena-hudi -- --check
 python3 crates/prisena-hudi/checks/commit/verify_fixtures.py
 python3 crates/prisena-json/checks/index/verify_original_api.py --rustc "$(rustup which rustc)"
 ```
+
+The fixture verifier defaults to current source mode. It checks every current
+Hudi/JSON crate input plus root manifest/lock/toolchain using the new current
+record, then checks the original12 metadata copies. It never falls back to Git
+objects on a current mismatch. Explicit `--source-mode historical` instead
+checks only the accepted `384af331` source against recorded56 and prints
+`HISTORICAL ONLY / NO CURRENT-RUNTIME QUALIFICATION`. This historical mode
+does not validate the current runtime.
 
 `verify_fixtures.py --upstream-root <inventoried hudi-rs checkout>` additionally
 checks all seven exact ZIP hashes, original metadata and physical size entries.

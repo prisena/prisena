@@ -1,7 +1,7 @@
 [package]
 name = "prisena-hudi"
 version = "0.1.0"
-description = "Source-neutral bounded properties, timeline names and commit declarations for Hudi"
+description = "Source-neutral bounded properties, timeline/commit declarations and COW selection for Hudi"
 authors = ["Prisena contributors"]
 edition = "2024"
 rust-version = "1.95"

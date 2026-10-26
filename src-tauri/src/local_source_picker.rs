@@ -242,6 +242,16 @@ struct ChosenRoot {
 }
 impl ChosenRoot {
     fn observe(path: &Path, directory: bool) -> Result<Self, String> {
+        if !directory {
+            let (path, descriptor) =
+                prisena_format_plugin_host::open_selected_standalone_file(path)
+                    .map_err(|_| "openPickerUnavailable")?;
+            return Ok(Self {
+                path,
+                descriptor,
+                directory,
+            });
+        }
         let observed = std::fs::symlink_metadata(path).map_err(|_| "openPickerUnavailable")?;
         if observed.file_type().is_symlink()
             || observed.is_dir() != directory

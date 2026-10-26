@@ -1586,3 +1586,18 @@ are not relabelled as rerun on the final pair. Final workspace gates pass
 two explicitly test-only changes. This qualifies common lifecycle regression,
 not DuckDB support, new full appearance/minimum-window coverage or genuine
 Generator cancellation; Host-crash orphan recovery remains unimplemented.
+
+## Declared standalone file leases: existing native caller (2026-10-26)
+
+[The scoped verification record](research/standalone-file-lease-native-verification-20261026.md)
+binds clean `5585c5ea` and exact paired hashes to Parquet Open/Preview 0–49,
+data COUNT 6,000, retained metadata COUNT 12 and actual Plan/Profile. Run 1
+stays readable after File Tab closure. The same live Host/Worker release the
+fixture FD after all Tabs close; ordinary Cmd+Q then removes both processes
+and the exact scratch directory. Current workspace 1,776/28 ignored and strict
+checks pass; the earlier 30-selection Worker matrix retains its own cohort.
+Seven fresh real spawned-Worker gates also pass against the signed Worker
+and repaired Host library. All seven
+production lease policies remain None. This verifies the generic mechanism and
+existing caller regression, without DuckDB rows, native resource-profile/C++
+adoption or a new appearance/cancel/Generate/loss/Retry matrix.
