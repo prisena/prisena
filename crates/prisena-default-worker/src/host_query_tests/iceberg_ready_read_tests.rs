@@ -1198,7 +1198,7 @@ fn ordinary_sql_uses_original_datasource_fn4_count_and_result_schema_owner_throu
             revision_id: revision,
             binding_profile_id: "target.iceberg.session.v1",
             guard: Arc::new(ProvenanceGuard {
-                inner: query.into_guard(),
+                inner,
                 _provenance: provenance,
             }),
         })

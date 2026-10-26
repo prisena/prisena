@@ -1,7 +1,7 @@
 //! Parent-generated real files; child first Open uses the ordinary generated
 //! adapter/current Job. This is not whole-query C or cold Worker qualification.
 use super::*;
-use datafusion::parquet::arrow::{ArrowWriter, ArrowWriterOptions};
+use datafusion::parquet::arrow::arrow_writer::{ArrowWriter, ArrowWriterOptions};
 use std::collections::HashMap;
 
 const CHILD_ROOT: &str = "PRISENA_DELTA_MAPPING_PARENT_ROOT";

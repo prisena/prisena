@@ -764,7 +764,7 @@ fn actual_delta_dv_derived_buffer_alias_keeps_original_c_p_w_after_fence() {
 // Caller-paid setup for a real same-Task/final-fence/raw-Buffer ownership test.
 // The separate ordinary mapped Host tests generate their first files in parent.
 fn mapped_alias_fixture(root: &std::path::Path) {
-    use datafusion::parquet::arrow::{ArrowWriter, ArrowWriterOptions};
+    use datafusion::parquet::arrow::arrow_writer::{ArrowWriter, ArrowWriterOptions};
     let field = Field::new("unrelated_real_file_name", DataType::Int64, false).with_metadata(
         std::collections::HashMap::from([("PARQUET:field_id".into(), "1".into())]),
     );

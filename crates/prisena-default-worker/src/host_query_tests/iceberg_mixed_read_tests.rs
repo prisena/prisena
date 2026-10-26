@@ -294,15 +294,15 @@ fn actual_mixed_native_manifest_orders_sequence_rules_null_duplicates_empty_coun
             CheckedQuery::new(&source, provider, request.task_context, WORKING).unwrap()
         };
         let provider = query.provider();
-        let owner = query.result_owner();
+        let inner = query.into_guard();
+        assert!(inner.retained_value_owner().is_some());
+        let owner = Arc::downgrade(&inner);
         records.lock().unwrap().push((
             account.clone(),
             job.clone(),
-            Arc::downgrade(&owner),
+            owner,
             Arc::downgrade(request.task_context),
         ));
-        drop(owner);
-        let inner = query.into_guard();
         let future_inner = inner.clone();
         let aliases = future_alias.clone();
         let drops = drops.clone();

@@ -3201,3 +3201,13 @@ carrier conversion, matching other legacy plugins. No compiled-local receiver,
 source permission, capability or new credit is provided; the runtime's strict
 current-issuer LiveRead return rule is unchanged. The failed run remains a
 non-pass and the next actual check is still required.
+
+
+The actual `a59c5469` hot Worker check reached the Worker libtest target and
+exited101 after14.109s. Four test-only errors remained: two writer-option
+imports, one missed canonical guard observation and one second guard consume.
+The source repair uses the published arrow_writer module and the same unique
+guard for observation, validation and return. Original source/Task/P/W/raw-alias/
+first-error/final-fence/FD assertions remain; no production source or invoice
+changes. Independent source review and format/exact-apply checks pass. This
+repair is not a compiled or runtime result; the failed record remains unchanged.
