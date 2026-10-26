@@ -439,6 +439,18 @@ where
     Ok(RangePreparedParquet { inner, limits })
 }
 impl<S, P, O> RangePreparedParquet<S, P, O> {
+    /// Borrow footer/schema declarations from this same checked preparation.
+    /// No allocation, source read, checkpoint, reservation or owner clone is
+    /// performed. Views and all borrowed strings/annotations remain tied to
+    /// this borrow; copying them requires the caller's separate prior payment.
+    /// Statistics/Page indexes and decoded/table-logical rows are not captured.
+    pub fn footer_evidence(&self) -> super::FooterEvidence<'_> {
+        super::FooterEvidence::new(
+            &self.inner.metadata,
+            self.inner.source.length,
+            self.inner.source.footer_start,
+        )
+    }
     pub fn schema(&self) -> &SchemaDescriptor {
         self.inner.metadata.file_metadata().schema_descr()
     }

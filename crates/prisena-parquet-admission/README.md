@@ -292,6 +292,41 @@ this route outside the application dependency graph. Application Delta rows,
 production descriptor-backed ranges, broader data profiles and large-table
 support remain later admission/integration gates in [the migration ledger](../../docs/TABLE_FORMAT_PLUGIN_PLAN.md).
 
+### Borrowed checked footer evidence (source candidate, uncompiled/unrun)
+
+`RangePreparedParquet::footer_evidence()` borrows the SAME already checked
+metadata, immutable length and footer-body geometry. It performs no source
+callback/read, checkpoint, reservation, schema constructor, owner clone or heap
+allocation. The returned `FooterEvidence`, `FooterSchemaNode`, `FooterRowGroup`
+and `FooterColumn` have private fields and hold only borrows/scalars. Every
+nested name, path component and logical annotation remains tied to the prepared
+owner, whose original metadata/source permits remain live. Caller copies and
+encoded presentation still require their own prior payment and current checks.
+
+The view gives physical schema names/IDs/repetition/type/annotations and local
+Row Group/Column Chunk declarations, with optional ordinals and offsets kept
+optional. Out-of-range local indices return `None`; an index is not an opaque
+member identity or a way to bind another source. Schema annotations are the
+published checked representation (a converted annotation can be derived from a
+logical one), not reconstructed raw Thrift field presence/order. The encoding
+iterator exposes the published fixed-bitmask set, not original list order or
+duplicates. The Row Group compressed-size sum is derived from chunk declarations;
+all row/value/size declarations remain separate from observed decode/I/O counts
+and table-logical rows. ColumnMetaData's deprecated offset is labelled with its
+historical ambiguity, never promoted to a Page boundary or a read capability.
+
+Encoding, column and size statistics were deliberately skipped by the existing
+constructor. `FooterStatisticsCoverage::NotCaptured` therefore never means the
+original source lacked statistics. Page headers/indexes/extents, full raw fields,
+Bytes and physical Preview are not added here. This is a first footer interface
+for P7-B, not the complete table-member inspection path, Session/grant/Required
+binding or plugin/native acceptance. No default/physical feature, dependency,
+metadata constructor, admitted profile, source or allocation bound changes.
+New tests use real two-Row-Group/two-column writer files with statistics and
+field IDs/optional repetition, empty files, zero-allocation/control/I/O checks,
+local index isolation and the original last owner. They are written but UNRUN;
+both ordinary helper feature modes and affected/native gates remain pending.
+
 ### Explicit flat Row Group output ownership (source candidate)
 
 `RangePreparedParquet::reader_flat_owned` selects an additional owned-output

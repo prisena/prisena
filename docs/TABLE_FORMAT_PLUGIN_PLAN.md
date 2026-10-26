@@ -3068,3 +3068,17 @@ startup of the same bundle. Original stopped rounds remain non-passes.
 keeps both parent identities, new lock37c8d213, artifact/Worker chain and native
 process cohorts distinct. This completes the dependency slice, not P4–P8 or
 production Delta/Iceberg rows; those remain separate work in#738.
+
+
+### 2026-10-27: borrowed physical footer evidence source
+
+The neutral helper now exposes a borrowed `RangePreparedParquet::footer_evidence`
+view over its same checked metadata and geometry. Schema names/IDs/annotations,
+Row Group and Column Chunk declarations remain distinct from observed reads and
+table-logical rows; skipped statistics say `NotCaptured`. Views add no allocation,
+owner, read, account or source authority. Independent source review found no
+confirmed P0–P2 issue; four new real-writer/control/alias unit sources are
+**UNCOMPILED_UNRUN**. Both helper feature-mode and affected caller gates remain
+required. This prerequisite alone supplies no native member Function, Page/Bytes
+or physical Preview, and does not complete P7-B. See the
+[helper contract](../crates/prisena-parquet-admission/README.md).

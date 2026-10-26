@@ -5,6 +5,7 @@
 
 mod cursor;
 mod flat_owned;
+mod footer_evidence;
 mod levels;
 mod owned;
 mod owned_arrow_batch;
@@ -16,6 +17,9 @@ mod read_metadata;
 mod reader;
 mod schema_only;
 
+pub use footer_evidence::{
+    FooterColumn, FooterEvidence, FooterRowGroup, FooterSchemaNode, FooterStatisticsCoverage,
+};
 pub use owned::{
     OwnedBatches, OwnedPhysicalBatch, OwnedPreparedParquet, PhysicalBatchLease, prepare_owned,
 };
