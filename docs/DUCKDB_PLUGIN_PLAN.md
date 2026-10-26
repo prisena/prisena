@@ -269,8 +269,8 @@ application source-policy adoption in P2b.
 
 ### P2a automated verification, 2026-10-26
 
-These results cover the implementation candidate in the current P2a working
-tree. Logs are ignored local execution artifacts under `.scratch/`; they do
+These results cover the P2a candidate committed as `1df845fb`. Logs are
+ignored local execution artifacts under `.scratch/`; they do
 not constitute a paired native build, spawned application acceptance or GUI
 evidence. No DuckDB application dependency, plugin declaration, source lease,
 snapshot reader or row capability is admitted by these checks.
@@ -286,15 +286,50 @@ snapshot reader or row capability is admitted by these checks.
 | `bun run frontend-selection:check` | All 15 selections passed; `.scratch/p2a-frontend-selection.log` |
 | `bun run wire:check` | 98 schemas and both generated TypeScript outputs current; `.scratch/p2a-wire.log` |
 | `bun run format-host:check` | Host and schema-export graphs engine-free on both macOS targets; `.scratch/p2a-host-graph.log` |
+| `bun run default-worker:check` | All 26 Worker selections, plugin feature modes, SDK/generator tests, strict Clippy and graph checks passed; 48 test suites total 1,722 passed, 0 failed, 255 ignored across repeated cohorts; `.scratch/p2a-worker-matrix.log` |
 
 The successful strict workspace Clippy command still reports eight existing
 warnings from the unchanged external vendored `deltalake-core` dependency and
 a `proc-macro-error2` future-incompatibility notice. These are dependency
 diagnostics, not warnings from the workspace packages or new lint allowances.
 
-`bun run default-worker:check` is still running in
-`.scratch/p2a-worker-matrix.log`; no passing matrix result is recorded yet.
-A fresh matching Host/Worker build, the actual ignored spawned-Worker cohort
-and native GUI Open/Query/Generate, loss/Retry and FD/scratch/normal-Quit
-regression remain pending. ADR-0214 remains proposed and P2a remains an
-implementation candidate until those separate gates are completed and reviewed.
+### P2a native regression and ordinary-Quit non-pass
+
+Draft [#748](https://github.com/prisena/prisena/pull/748) is stacked on P1 #745.
+An isolated default-selection debug Host/release Worker bundle was built from
+`1df845fb`, using identifier `app.prisena.p2a-native-20261026`. Local ad-hoc
+signing corrected the bundle's initial incomplete resource signature; strict
+signature verification then passed. Its final Host SHA-256 was
+`60b97a04738f1811f0aaa58435adfcf9008fcd386c8fa8ce264a74e869c291a0`,
+and its Worker SHA-256 was
+`2bdb1e70003056100ebcd4b935a1f12b6afb5058628c6d8471bb77c8272f4a77`.
+All seven actual ignored spawned-Worker tests passed on those signed Worker
+bytes; the independent confined-source mechanism passed 37 checks.
+
+The real GUI exercised native picker cancel, Open/Preview paging (6,000 rows,
+12 Row Groups), data and retained-metadata COUNT, executed Plan/Profile, real
+Query cancellation followed by a successful COUNT, malformed-Open refusal and
+FD release, sourceChanged/Open Latest, descriptor identity after rename-over,
+Parquet Generate/reopen (five region rows), retained Run after File close,
+all-Tabs source-FD zero, and Worker SIGKILL/Retry. The old Worker was reaped and
+its exact scratch directory removed; Retry made a new PID/epoch/directory and
+a fresh COUNT returned 6,000. These are scoped regression observations, not
+DuckDB application acceptance. System appearance was observed; no new full
+theme/minimum-window acceptance is claimed. A second small region generation
+completed while attempting a larger cancel case; genuine Generator cancellation
+was not exercised in this run.
+
+**Ordinary Quit failed:** both native Host and Worker PIDs ended, but the exact
+empty scratch directory remained. A fresh-app, single-Open, ordinary-Quit
+reproduction failed the same cleanup assertion without Query, Generate or Retry.
+The actual supervisor regression blocked shutdown before Worker cleanup and
+observed `(shutdown_pending, concurrent_shutdown_returned) = (false, true)`;
+both values were premature. Starting shutdown had been mistaken for completing
+it, allowing a reentrant native exit request to bypass waiting.
+
+The follow-up separates `shutdown_complete` from the admission fence and makes
+concurrent shutdown calls join the same completion. The real supervised-Worker
+regression changed from red to green; the full Host suite passes 93 tests with
+six ignored, and strict Host library/test Clippy passes. A rebuilt matching
+native pair must still pass the original minimal GUI Quit reproduction before
+P2a can be accepted. ADR-0214 remains proposed and #748 remains a draft.

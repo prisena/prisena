@@ -70,6 +70,10 @@ these ownership requirements; it grants no application read lease or rows.
    deadline; synchronous filesystem calls are not a hard latency guarantee.
    Failed/partial cleanup retains its owner while possible and reports the
    remaining obligation. It does not claim success or sweep other temp paths.
+   Starting shutdown is an admission fence, not a completion signal: native
+   exit remains pending until Worker shutdown joins and outstanding tasks
+   finish. Concurrent shutdown callers wait for that same completion before
+   returning, including a reentrant native exit request.
 
 The bootstrap argument and descriptor-lifetime semantics participate in the
 operation contract identity. A newly built Host and Worker must agree; old
