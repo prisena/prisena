@@ -849,6 +849,24 @@ Covered publication supplies the original retention mechanism; actual table
 provider tasks must hold it through cleanup. A table Preview resource policy
 and provider adoption remain separate required integration work.
 
+The optional `QueryTableGuard::value_retirement` hook
+([Proposed ADR-0220](decisions/0220-retire-query-values-after-owned-consumers.md))
+defaults to absent. Its current-Query object retains only paid values/control
+and original account state, with no readable Session, provider, TaskContext or
+runtime. The Worker captures it before admission/planning, then invokes
+`retire_after_consumers` after the whole owned Query continuation has dropped
+retained Results/encoding inputs and joined its runtime/producers. Source stop,
+drain, final Revision and exact-plan capture keep their existing earlier fences.
+Waiting for result aliases during source validation would deadlock retained
+Results. The same post-consumer fence covers failure, cancel and unwind; original
+work panics resume after cleanup. A callback refusal/panic poisons the original
+Query account before owner Drop, preserving its last trustworthy charge and
+making the existing account fence retire the Worker. An opt-in without that
+authoritative account refuses before execution. Focused SDK adapter tests and
+eight synthetic Worker retirement tests plus affected all-target strict checks
+pass; broader and native integration remain pending. This neutral mechanism
+creates no P/W credit, native memory bound or production row authority.
+
 A plugin that declares Query writes no Query handler. Its legacy `query` method
 (behind the runtime's `table_provider`) returns a `QueryTable`: the DataFusion provider, the
 Session's source Revision (restated by the Run), the bound table profile and a

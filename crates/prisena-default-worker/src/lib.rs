@@ -19,6 +19,7 @@ mod local_live_read;
 mod query_engine;
 mod query_memory;
 mod query_registration;
+mod query_values;
 
 #[path = "plugin_factories.generated.rs"]
 mod plugin_factories;

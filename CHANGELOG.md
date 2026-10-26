@@ -20,6 +20,12 @@ interfaces are still experimental.
   use source-artifact provenance, while source witnesses retain observed origin.
   Its Open menu order is 80, following the independently introduced Hudi entry.
 
+- Add an optional source-neutral Query value-retirement hook after retained
+  consumers and actual runtime cleanup. Callback refusal freezes the original
+  account before owner release; source validation and existing readers keep
+  their earlier lifecycle. Focused component tests and strict checks pass;
+  broader integration and native adoption remain pending.
+
 - Add neutral, bounded schema-qualified Query bindings beside the existing
   `data`/metadata layout. Database catalogs retain exact identifier components,
   plan-derived Table Bindings, quoted completion and explicit or empty defaults;

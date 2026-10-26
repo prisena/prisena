@@ -53,6 +53,12 @@ components, plan-derived Table Bindings and Rust-owned completion/default
 hints. Scoped automated/in-process checks qualify that component only; broad,
 presentation and native acceptance remain separate, with no DuckDB row claim.
 
+[Proposed ADR-0220](docs/decisions/0220-retire-query-values-after-owned-consumers.md)
+records optional current-Query value retirement after owned output consumers
+and runtime cleanup. Source drain/Revision validation stay earlier; original
+payment and account faults remain authoritative. Its synthetic mechanism grants
+no reader, allocation profile or native row capability.
+
 ## Partially superseded records that still carry constraints
 
 - [ADR-0214](docs/decisions/0214-reintroduce-local-read-only-paimon-plugin.md)

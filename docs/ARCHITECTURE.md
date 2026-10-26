@@ -715,6 +715,18 @@ binding attempt owns its own stop obligation. Stop/final validation/runtime join
 and last paid value/error release remain distinct fences. No new runtime, pool,
 Query weight or source/RSS account is created.
 
+The optional current-Query value-retirement hook (Proposed ADR-0220) is captured
+before binding admission/planning and owns only paid value/account state. Its
+callback runs after the owned continuation drops retained Arrow Results and
+encoding inputs and joins the actual runtime/producers. The source Revision and
+exact-plan capture fences keep their earlier order. Failure/cancel/unwind use
+the same consumer-before-retirement boundary; a retirement refusal or panic
+poisons the authoritative account before retirement-owner Drop, preserving its
+last trustworthy charges for Worker retirement. The absent default preserves
+existing callers. Focused SDK/Worker units and affected strict checks pass;
+broad/integrated/native verification remains separate. This grants no reader,
+allocation allowance or row authority.
+
 SDK synchronous scans share one producer/account/drain module. The direct
 `blocking_batch_source` variant admits working bytes in the supplied actual
 TaskContext before its three-argument factory; `blocking_source_table` preserves

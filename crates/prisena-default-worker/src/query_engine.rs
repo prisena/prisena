@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 use crate::query_registration::{BoundQueryBinding, RegisteredTables};
 #[cfg(test)]
 use crate::query_registration::{check_metadata_tables, register_legacy};
+use crate::query_values::{StopQuerySource, retire_after_query};
 #[cfg(test)]
 use datafusion::catalog::TableProvider;
 use datafusion::execution::TaskContext;
@@ -253,206 +254,231 @@ pub(crate) fn execute_query_job(
         })
         .map_err(|_| AdapterFailure::new("queryExecutionFailed", "datafusion"))?;
     context.check_cancelled()?;
-    let table = BoundQueryBinding::admit(
-        adapter.query_binding(
-            &session_id,
-            QueryTableRequest {
-                window_id,
-                source: job.source.clone(),
-                credential: job.credential.take(),
-                context: context.clone(),
-                task_context: &prepared.task_context,
-                query_runtime: &runtime,
-            },
-        )?,
-        query.table_layout,
-    )?;
-    #[cfg(feature = "query-test-controls")]
-    if let Some(control) = test_controls::TestControl::of(&request.sql) {
-        table.guard.request_stop();
-        let output = test_controls::run(control, &context, &runtime);
-        drop(table);
-        drop(prepared);
-        drop(runtime);
-        return output;
-    }
-
-    let facts = QueryTableFacts {
-        source_revision: table.source_revision.clone(),
-        revision_id: table.revision_id.clone(),
-        binding_profile_id: table.binding_profile_id,
-    };
-    let policy = job.result_policy;
-    let retention = ExecutionRetentionLimits {
-        rows: usize::try_from(policy.rows).unwrap_or(usize::MAX),
-        batch_summaries: usize::try_from(policy.batch_summaries).unwrap_or(usize::MAX),
-        cell_characters: usize::try_from(policy.cell_characters).unwrap_or(usize::MAX),
-        result_bytes: policy.payload_bytes,
-    };
-    context.report_progress("execute", 0, Some(2));
-    let attempt = runtime.block_on(execute_table_query_with_lifecycle(
-        prepared,
-        &table,
-        &request.sql,
-        &job.job_id,
-        settings,
-        retention,
-        QueryExecutionResources {
-            timing: Some(&context),
-            runtime_metrics: request.capture_profile.runtime_metrics,
+    let binding = adapter.query_binding(
+        &session_id,
+        QueryTableRequest {
+            window_id,
+            source: job.source.clone(),
+            credential: job.credential.take(),
+            context: context.clone(),
+            task_context: &prepared.task_context,
+            query_runtime: &runtime,
         },
-        Some(&context),
-    ));
-    let (planned, verdict) = match attempt {
-        Ok(attempt) => attempt,
-        Err(failure) => {
-            // Planning failed or was canceled: nothing executed, so there is
-            // no plan owner and no Capture Outcome.
-            table.guard.request_stop();
-            drop(table);
+    )?;
+    let source_stop = StopQuerySource::new(&binding);
+    let retirement = source_stop.retirement();
+    let retirement_account = if retirement.is_some() {
+        let Some(account) = job.query_memory.clone() else {
+            source_stop.request_stop();
+            drop(binding);
+            drop(prepared);
             drop(runtime);
-            return Err(failure);
+            return Err(AdapterFailure::new(
+                "queryValueRetirementUnavailable",
+                "query",
+            ));
+        };
+        Some(account)
+    } else {
+        None
+    };
+    let work = move || {
+        // This local drops before the closure's owned runtime/prepared captures on
+        // unwind. The returned retirement object owns values, not this source hold.
+        let _source_stop = source_stop;
+        let table = BoundQueryBinding::admit(binding, query.table_layout)?;
+        #[cfg(feature = "query-test-controls")]
+        if let Some(control) = test_controls::TestControl::of(&request.sql) {
+            table.guard.request_stop();
+            let output = test_controls::run(control, &context, &runtime);
+            drop(table);
+            drop(prepared);
+            drop(runtime);
+            return output;
         }
-    };
-    // Canceling the drain dropped its stream future, not its prepared owner.
-    // Settle that owner outside the runtime: stop the producers within the
-    // bound, draw the Executed phase, release every plan, context and
-    // provider owner, then freeze. The runtime has stopped completely before
-    // the scheduler's memory and permit checks. From here on a cancel stops
-    // only the capture of a succeeded Run (ADR-0180 decision 11).
-    let run_budget_bytes = job
-        .job_policy
-        .run_metrics_mib
-        .saturating_mul(BYTES_PER_MEBIBYTE as u64);
-    // The per-Run budget also counts the segment's head and end (ADR-0181
-    // decision 4), so the freeze keeps room for them.
-    let head = RunEvidenceHead {
-        run_id: &job.job_id,
-        sql: &request.sql,
-        target_revision: &facts.source_revision,
-        capture_profile: request.capture_profile,
-    };
-    let settled = settle_query_attempt(
-        planned,
-        verdict,
-        table,
-        runtime,
-        &CaptureSettings {
-            budget_bytes: run_budget_bytes.saturating_sub(head.reserved_bytes()),
-            cancel_drain: Duration::from_secs(job.job_policy.cancel_drain_seconds),
-            cancellation: Some(&context),
-        },
-    )?;
-    // Every started Run leaves its Run Evidence segment: its plan phases,
-    // and its operator, observation and summary records when its capture
-    // kept them (ADR-0181 decision 3). The segment is staged beside the
-    // Results of a succeeded Run, and alone for a failed or canceled one.
-    // Evidence never decides the Run: plan phases its bounds cannot hold
-    // are named not kept, and a segment the staged evidence admits nothing
-    // of is stated absent (ADR-0180 decision 11, ADR-0183).
-    let writer = context
-        .evidence_writer()
-        .ok_or_else(|| AdapterFailure::new("runEvidenceUnavailable", "query"))?;
-    let SettledQuery {
-        verdict,
-        execution,
-        segment_phases,
-        plan_warnings,
-        capture,
-        observed_engine_options,
-        tables,
-    } = settled;
-    let evidence = |keep: &dyn Fn() -> bool| {
-        write_run_evidence(
-            &writer,
-            &head,
-            &RunPlanEvidence {
-                phases: &segment_phases,
-                warnings: &plan_warnings,
+
+        let facts = QueryTableFacts {
+            source_revision: table.source_revision.clone(),
+            revision_id: table.revision_id.clone(),
+            binding_profile_id: table.binding_profile_id,
+        };
+        let policy = job.result_policy;
+        let retention = ExecutionRetentionLimits {
+            rows: usize::try_from(policy.rows).unwrap_or(usize::MAX),
+            batch_summaries: usize::try_from(policy.batch_summaries).unwrap_or(usize::MAX),
+            cell_characters: usize::try_from(policy.cell_characters).unwrap_or(usize::MAX),
+            result_bytes: policy.payload_bytes,
+        };
+        context.report_progress("execute", 0, Some(2));
+        let attempt = runtime.block_on(execute_table_query_with_lifecycle(
+            prepared,
+            &table,
+            &request.sql,
+            &job.job_id,
+            settings,
+            retention,
+            QueryExecutionResources {
+                timing: Some(&context),
+                runtime_metrics: request.capture_profile.runtime_metrics,
             },
-            &capture,
-            job.job_policy.run_metrics_mib,
-            keep,
-        )
-    };
-    let ended = match verdict {
-        DrainVerdict::Succeeded => None,
-        DrainVerdict::Failed(failure) => Some(failure),
-        DrainVerdict::Canceled => Some(AdapterFailure::canceled()),
-    };
-    if let Some(failure) = ended {
-        // A failed or canceled Run keeps its plan phases and any partial
-        // metrics as an evidence-only result; it still ends as it ended,
-        // with or without them.
-        if let Ok(WrittenRunEvidence {
-            segment: Some(segment),
-            capture,
-            counts,
-        }) = evidence(&|| true)
-        {
-            let envelope = run_envelope(&job, query, target_kind, &facts, None, capture, counts);
-            let _ = context.stage_run_evidence(QueryRunEvidence {
-                segment,
-                interrupted_run: Some(envelope),
-            });
-        }
-        return Err(failure);
-    }
-    // The Results come first: what follows them only ever reports what
-    // became of the Run's evidence.
-    let output = DataFusionQueryOutput {
-        execution: execution
-            .ok_or_else(|| AdapterFailure::new("queryExecutionFailed", "datafusion"))?,
-        observed_engine_options,
-        tables,
-    };
-    context.report_progress("validate", 1, Some(2));
-    let encoding_scope =
-        context.diagnostic_scope(prisena_format_worker_runtime::DiagnosticStage::QueryEncode);
-    let encoding_started = Instant::now();
-    let frame = encode_query_frame(
-        output,
-        QueryFrameFacts {
+            Some(&context),
+        ));
+        let (planned, verdict) = match attempt {
+            Ok(attempt) => attempt,
+            Err(failure) => {
+                // Planning failed or was canceled: nothing executed, so there is
+                // no plan owner and no Capture Outcome.
+                table.guard.request_stop();
+                drop(table);
+                drop(runtime);
+                return Err(failure);
+            }
+        };
+        // Canceling the drain dropped its stream future, not its prepared owner.
+        // Settle that owner outside the runtime: stop the producers within the
+        // bound, draw the Executed phase, release every plan, context and
+        // provider owner, then freeze. The runtime has stopped completely before
+        // the scheduler's memory and permit checks. From here on a cancel stops
+        // only the capture of a succeeded Run (ADR-0180 decision 11).
+        let run_budget_bytes = job
+            .job_policy
+            .run_metrics_mib
+            .saturating_mul(BYTES_PER_MEBIBYTE as u64);
+        // The per-Run budget also counts the segment's head and end (ADR-0181
+        // decision 4), so the freeze keeps room for them.
+        let head = RunEvidenceHead {
             run_id: &job.job_id,
             sql: &request.sql,
             target_revision: &facts.source_revision,
-            row_limit: policy.rows,
-            cell_character_limit: policy.cell_characters,
-            payload_limit_bytes: policy.payload_bytes,
-        },
-    );
-    context.report_timing(WorkerTimingStage::QueryEncode, encoding_started.elapsed());
-    if let Some(scope) = encoding_scope {
-        scope.finish(frame.is_err());
+            capture_profile: request.capture_profile,
+        };
+        let settled = settle_query_attempt(
+            planned,
+            verdict,
+            table,
+            runtime,
+            &CaptureSettings {
+                budget_bytes: run_budget_bytes.saturating_sub(head.reserved_bytes()),
+                cancel_drain: Duration::from_secs(job.job_policy.cancel_drain_seconds),
+                cancellation: Some(&context),
+            },
+        )?;
+        // Every started Run leaves its Run Evidence segment: its plan phases,
+        // and its operator, observation and summary records when its capture
+        // kept them (ADR-0181 decision 3). The segment is staged beside the
+        // Results of a succeeded Run, and alone for a failed or canceled one.
+        // Evidence never decides the Run: plan phases its bounds cannot hold
+        // are named not kept, and a segment the staged evidence admits nothing
+        // of is stated absent (ADR-0180 decision 11, ADR-0183).
+        let writer = context
+            .evidence_writer()
+            .ok_or_else(|| AdapterFailure::new("runEvidenceUnavailable", "query"))?;
+        let SettledQuery {
+            verdict,
+            execution,
+            segment_phases,
+            plan_warnings,
+            capture,
+            observed_engine_options,
+            tables,
+        } = settled;
+        let evidence = |keep: &dyn Fn() -> bool| {
+            write_run_evidence(
+                &writer,
+                &head,
+                &RunPlanEvidence {
+                    phases: &segment_phases,
+                    warnings: &plan_warnings,
+                },
+                &capture,
+                job.job_policy.run_metrics_mib,
+                keep,
+            )
+        };
+        let ended = match verdict {
+            DrainVerdict::Succeeded => None,
+            DrainVerdict::Failed(failure) => Some(failure),
+            DrainVerdict::Canceled => Some(AdapterFailure::canceled()),
+        };
+        if let Some(failure) = ended {
+            // A failed or canceled Run keeps its plan phases and any partial
+            // metrics as an evidence-only result; it still ends as it ended,
+            // with or without them.
+            if let Ok(WrittenRunEvidence {
+                segment: Some(segment),
+                capture,
+                counts,
+            }) = evidence(&|| true)
+            {
+                let envelope =
+                    run_envelope(&job, query, target_kind, &facts, None, capture, counts);
+                let _ = context.stage_run_evidence(QueryRunEvidence {
+                    segment,
+                    interrupted_run: Some(envelope),
+                });
+            }
+            return Err(failure);
+        }
+        // The Results come first: what follows them only ever reports what
+        // became of the Run's evidence.
+        let output = DataFusionQueryOutput {
+            execution: execution
+                .ok_or_else(|| AdapterFailure::new("queryExecutionFailed", "datafusion"))?,
+            observed_engine_options,
+            tables,
+        };
+        context.report_progress("validate", 1, Some(2));
+        let encoding_scope =
+            context.diagnostic_scope(prisena_format_worker_runtime::DiagnosticStage::QueryEncode);
+        let encoding_started = Instant::now();
+        let frame = encode_query_frame(
+            output,
+            QueryFrameFacts {
+                run_id: &job.job_id,
+                sql: &request.sql,
+                target_revision: &facts.source_revision,
+                row_limit: policy.rows,
+                cell_character_limit: policy.cell_characters,
+                payload_limit_bytes: policy.payload_bytes,
+            },
+        );
+        context.report_timing(WorkerTimingStage::QueryEncode, encoding_started.elapsed());
+        if let Some(scope) = encoding_scope {
+            scope.finish(frame.is_err());
+        }
+        let frame = frame?;
+        // A succeeded Run keeps its runtime metrics only at its capture claim,
+        // which the reader's cancel races (ADR-0180 decision 11).
+        let evidence = evidence(&|| context.keep_run_capture())
+            .map_err(|_| AdapterFailure::new("runEvidenceUnavailable", "query"))?;
+        drop(capture);
+        let query_run = run_envelope(
+            &job,
+            query,
+            target_kind,
+            &facts,
+            Some(&frame),
+            evidence.capture,
+            evidence.counts,
+        );
+        if let Some(segment) = evidence.segment {
+            context.stage_run_evidence(QueryRunEvidence {
+                segment,
+                interrupted_run: None,
+            })?;
+        }
+        context.report_progress("complete", 2, Some(2));
+        Ok(AdapterResult {
+            private_result: frame.bytes,
+            published_session_id: None,
+            query_run: Some(query_run),
+            generation_result: None,
+        })
+    };
+    match (retirement, retirement_account) {
+        (Some(retirement), Some(account)) => retire_after_query(retirement, account, work),
+        _ => work(),
     }
-    let frame = frame?;
-    // A succeeded Run keeps its runtime metrics only at its capture claim,
-    // which the reader's cancel races (ADR-0180 decision 11).
-    let evidence = evidence(&|| context.keep_run_capture())
-        .map_err(|_| AdapterFailure::new("runEvidenceUnavailable", "query"))?;
-    drop(capture);
-    let query_run = run_envelope(
-        &job,
-        query,
-        target_kind,
-        &facts,
-        Some(&frame),
-        evidence.capture,
-        evidence.counts,
-    );
-    if let Some(segment) = evidence.segment {
-        context.stage_run_evidence(QueryRunEvidence {
-            segment,
-            interrupted_run: None,
-        })?;
-    }
-    context.report_progress("complete", 2, Some(2));
-    Ok(AdapterResult {
-        private_result: frame.bytes,
-        published_session_id: None,
-        query_run: Some(query_run),
-        generation_result: None,
-    })
 }
 
 /// What a Run Evidence segment's head restates of its Run (ADR-0181).

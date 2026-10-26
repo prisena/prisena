@@ -470,6 +470,13 @@ _Avoid_: process RSS budget, shared executor, settings revision, result pool
 The per-plugin Worker scheduling measure assigned to a Query from its frozen executor setting. It expresses scheduling occupancy rather than CPU time or total process threads.
 _Avoid_: CPU quota, process thread limit, DataFusion partitions
 
+**Query Value Retirement**:
+The release of a Query's original paid values after its producers and retained
+consumers have finished, while preserving payment until the covered storage is
+actually gone. It is separate from source quiescence and final Revision
+validation, and grants no new source or allocation authority.
+_Avoid_: source drain, successful source verification, result acknowledgement
+
 **Operation Diagnostic**:
 Optional, bounded public evidence explaining a Worker operation's failure alongside its stable code and subject. Its classified stage and explicit truncation or omission distinguish available explanation from the failure outcome; it grants no source authority and does not expose an arbitrary underlying error chain.
 _Avoid_: raw engine exception, transport failure, performance log, SQL editor range

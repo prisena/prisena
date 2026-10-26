@@ -47,12 +47,33 @@ pub struct QueryTableRequest<'q> {
 
 pub type GuardFuture<'a> = Pin<Box<dyn Future<Output = Result<(), AdapterFailure>> + Send + 'a>>;
 
+/// Retire paid values after the Query's source producers, runtime and retained
+/// Arrow consumers have actually dropped. This is separate from source drain
+/// and final Revision validation: retained Results can still own arrays then.
+///
+/// The implementation retains only original value/account state, never a
+/// readable Session, provider, TaskContext or runtime. Retirement must reject
+/// later value publication and preserve the original payment
+/// until every payload/control allocation it retires has physically freed.
+/// Refuse unexpected remaining aliases; do not wait indefinitely or mint credit.
+pub trait QueryValueRetirement: Send + Sync {
+    fn retire_after_consumers(&self) -> Result<(), AdapterFailure>;
+}
+
 /// The plugin's hold on the source reads of one Query.
 pub trait QueryTableGuard: Send + Sync {
     /// Stop registration/new reads on every outcome, including planning failure
     /// and unwind. Idempotent and nonblocking; shutdown still joins actual work.
     /// This must not claim or mint a successful final-verification token.
     fn request_stop(&self) {}
+
+    /// Optional current-Query value retirement. Capture once before planning;
+    /// the Worker invokes it after dropping retained Results/encoding inputs,
+    /// including failure, cancellation and unwind. Source validation stays at
+    /// its existing earlier fence. No implementation grants allocation credit.
+    fn value_retirement(&self) -> Option<Arc<dyn QueryValueRetirement>> {
+        None
+    }
 
     /// Final format-native Revision validation after the plan fully drained.
     fn validate_after_execution(&self) -> GuardFuture<'_>;

@@ -121,5 +121,7 @@ reserves native reader/resource adoption.
 [Proposed ADR-0219](../decisions/0219-bind-session-query-catalogs-with-qualified-relations.md)
 records neutral bounded Session Query catalogs and remains separate from native
 reader/row acceptance. Coordinate new numbers against current main and active
-work before allocation. The next unreserved ID is ADR-0220. These statuses add
+work before allocation. [Proposed ADR-0220](../decisions/0220-retire-query-values-after-owned-consumers.md)
+records optional post-consumer Query value retirement. The next unreserved ID
+is ADR-0221. These statuses add
 no current row capability.
