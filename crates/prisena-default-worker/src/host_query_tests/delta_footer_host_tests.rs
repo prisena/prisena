@@ -470,8 +470,8 @@ fn delta_real_held_footer_mutation_after_actual_metadata_read_fails_final_requir
     assert_eq!(state(&failed), JobState::Failed);
     assert!(failed.result.is_none());
     assert_eq!(
-        failed.operation_failure.as_ref().unwrap().code,
-        "sourceChanged"
+        failed.failure.as_ref().unwrap().code.as_deref(),
+        Some("sourceChanged")
     );
     zero(&observed);
     release(&h, &session, &root);

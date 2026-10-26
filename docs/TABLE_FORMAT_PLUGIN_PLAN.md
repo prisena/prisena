@@ -3279,3 +3279,15 @@ existing mark reproducibility test rewrites four byte-identical generated files
 and changes their mtimes. The separate content projection verifies every source
 path, byte and mode, all other guards and original records unchanged; no timestamp
 restoration or native/runtime qualification is inferred.
+
+
+At `ac0155d6`, actual native/leaf compilation passes the repaired Iceberg and
+Delta test targets, then stops after6.058s on one helper assertion comparing
+observed usize rows to a declared u64 bound (two diagnostics). An independent
+Worker check stops after16.129s on the new footer test's obsolete failure-field
+name. Two assertion-only repairs use checked usize conversion and the actual
+protobuf optional failure/code fields. Original values, SourceChanged cause,
+no-result/recovery/FD/account and declaration-versus-observation assertions
+remain. Root independently checked both source APIs and exact diffs; format
+checks pass. Both failed records remain preserved; no runtime/native pass is
+inferred, and fresh combined compilation is required.

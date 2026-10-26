@@ -1427,7 +1427,7 @@ fn physical_allocation_ceiling_is_borrowed_footer_geometry_not_decoded_row_evide
             drop(batch.unwrap());
         }
         assert!(reader.is_complete());
-        assert_eq!(reader.stats().rows, expected);
+        assert_eq!(reader.stats().rows, usize::try_from(expected).unwrap());
         drop(reader);
         drop(range);
         assert_eq!(control.held(), 0);
