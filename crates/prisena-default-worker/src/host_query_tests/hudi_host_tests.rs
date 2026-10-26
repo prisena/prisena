@@ -1540,3 +1540,6 @@ fn hudi_host_active_listing_pages_and_empty_payloads_stay_inline_and_cross_refer
     }
     release(&hosted, &session);
 }
+
+#[path = "hudi_cow_host_tests.rs"]
+mod cow_recipe;

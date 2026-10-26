@@ -33,6 +33,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 use declaration::HudiFunctions;
+mod cow_capture;
 #[path = "declaration.generated.rs"]
 mod declaration;
 mod document;
@@ -65,16 +66,20 @@ fn error_working_quote() -> u64 {
 }
 const PROPERTIES_MEMBER: &str = ".hoodie/hoodie.properties";
 const ACTIVE_WARNING: &str = "Active metadata only: the exact captured properties, complete bounded active namespace and selected raw instant payloads are inspection evidence. Filename and property values are declarations. Payload semantics, archived history, schemas, file groups, file slices, data and log files are not admitted. No Snapshot, active-file inventory or row counts are established; Preview and Query are not admitted. No declaration grants source authority.";
+const COW_WARNING: &str = "Frozen v6 COW base-member recipe: complete bounded discovery and the empty required archive namespace were observed; selected base files are held as Required members for the captured completed instant. Schema compatibility, checked Parquet values and row results remain unqualified. Preview and Query are not admitted. Later ordinary commits do not advance this recipe; required source changes fail verification.";
 const WARNING: &str = "Properties only: the exact captured .hoodie/hoodie.properties member is inspected. Checksums and table validity are not verified. Timeline, schemas, file groups, file slices, data and log files are not read. No Snapshot, active-file inventory or row counts are established; Preview and Query are not admitted. Property values are declarations and grant no source authority.";
 
 pub(crate) struct HudiAdapter {
     sessions: SessionStore<CoveredSession<HudiSession>>,
+    #[cfg(feature = "test-support")]
+    observer: Option<Arc<dyn Fn(cow_capture::CaptureStage) + Send + Sync>>,
 }
 
 struct HudiSession {
     source: FrozenTableInput,
     inspection: PropertiesInspection,
     timeline: timeline_capture::ActiveTimeline,
+    cow: cow_capture::CowScope,
 }
 
 impl HudiSession {
@@ -93,6 +98,7 @@ impl HudiSession {
             .retained_bytes
             .checked_add(semantic)
             .and_then(|bytes| bytes.checked_add(self.timeline.heap_bytes()? as u64))
+            .and_then(|bytes| bytes.checked_add(self.cow.heap_bytes()? as u64))
             .and_then(|bytes| bytes.checked_add(shell))
             .ok_or_else(|| failure("hudiBudgetExceeded", "Session retention overflowed"))?;
         Ok(audit)
@@ -100,9 +106,19 @@ impl HudiSession {
 }
 
 impl HudiAdapter {
+    fn observe(&self, stage: cow_capture::CaptureStage) {
+        #[cfg(feature = "test-support")]
+        if let Some(observer) = &self.observer {
+            observer(stage);
+        }
+        #[cfg(not(feature = "test-support"))]
+        let _ = stage;
+    }
     fn new(admission: Arc<SessionAdmission>) -> Self {
         Self {
             sessions: SessionStore::new(admission),
+            #[cfg(feature = "test-support")]
+            observer: None,
         }
     }
 }
@@ -227,6 +243,7 @@ fn revision(root_label: &[u8], bytes: &[u8], witness: LocalSourceWitness) -> Str
 fn metadata_revision(
     properties_revision: &str,
     timeline: &timeline_capture::ActiveTimeline,
+    cow: &cow_capture::CowScope,
 ) -> String {
     if matches!(timeline.scope, timeline_capture::Scope::PropertiesOnly(_)) {
         return properties_revision.to_owned();
@@ -235,7 +252,21 @@ fn metadata_revision(
     digest.update(b"prisena-hudi-metadata-revision-v1\0");
     digest.update(properties_revision.as_bytes());
     digest.update(timeline.digest);
-    format!("hudi-metadata-sha256:{:x}", digest.finalize())
+    if let cow_capture::CowScope::Frozen(recipe) = cow {
+        digest.update(b"prisena-hudi-frozen-cow-recipe-v1\0");
+        digest.update(recipe.digest);
+        format!("hudi-cow-recipe-sha256:{:x}", digest.finalize())
+    } else {
+        if let cow_capture::CowScope::MetadataOnly {
+            observed_digest: Some(observed),
+            ..
+        } = cow
+        {
+            digest.update(b"prisena-hudi-cow-unqualified-evidence-v1\0");
+            digest.update(observed);
+        }
+        format!("hudi-metadata-sha256:{:x}", digest.finalize())
+    }
 }
 
 impl HudiFunctions for HudiAdapter {
@@ -299,6 +330,8 @@ impl HudiFunctions for HudiAdapter {
             .and_then(|bytes| bytes.checked_add(document_maximum))
             .and_then(|bytes| bytes.checked_add(timeline_maximum))
             .and_then(|bytes| bytes.checked_add(timeline_document_maximum))
+            .and_then(|bytes| bytes.checked_add(cow_capture::high_water_quote().ok()?))
+            .and_then(|bytes| bytes.checked_add(document::cow_working_quote().ok()?))
             .and_then(|bytes| bytes.checked_add(error_working_quote()))
             .and_then(|bytes| bytes.checked_add(2 * MAX_INPUT_BYTES as u64))
             .and_then(|bytes| {
@@ -312,9 +345,9 @@ impl HudiFunctions for HudiAdapter {
                 accounted_high_water_bytes: high_water,
                 metadata_source_read_bytes: (MAX_INPUT_BYTES + timeline_capture::MAX_PAYLOAD_TOTAL)
                     as u64,
-                witnessed_subjects: 3 * timeline_capture::MAX_ENTRIES as u64 + 3,
-                provider_paths: 3 * timeline_capture::MAX_ENTRIES as u64 + 3,
-                opaque_handles: timeline_capture::MAX_ENTRIES as u64 + 6,
+                witnessed_subjects: cow_capture::MAX_OBSERVATIONS as u64,
+                provider_paths: cow_capture::MAX_OBSERVATIONS as u64,
+                opaque_handles: cow_capture::MAX_DESCRIPTORS as u64,
                 deadline_millis,
                 max_blocking_tasks: 1,
                 max_open_subjects: 1,
@@ -331,15 +364,15 @@ impl HudiFunctions for HudiAdapter {
             TableInputLimits {
                 max_metadata_file_bytes: MAX_INPUT_BYTES as u64,
                 max_metadata_bytes: (MAX_INPUT_BYTES + timeline_capture::MAX_PAYLOAD_TOTAL) as u64,
-                max_listings: 2,
-                max_raw_entries: 2 * (timeline_capture::MAX_ENTRIES + 2),
-                max_members: 1 + timeline_capture::MAX_ENTRIES,
-                max_descriptors: timeline_capture::MAX_ENTRIES + 6,
+                max_listings: cow_capture::MAX_DIRECTORIES,
+                max_raw_entries: cow_capture::MAX_RAW_ENTRIES,
+                max_members: cow_capture::MAX_MEMBERS,
+                max_descriptors: cow_capture::MAX_DESCRIPTORS,
                 directory: LocalSourceTreeLimits {
                     raw_entries: timeline_capture::MAX_ENTRIES + 2,
                     retained_bytes: 64 * 1024,
                     name_bytes: timeline_capture::MAX_NAME_BYTES,
-                    depth: 3,
+                    depth: cow_capture::MAX_DEPTH,
                 },
                 max_read_bytes: MAX_INPUT_BYTES,
                 ..TableInputLimits::default()
@@ -370,6 +403,21 @@ impl HudiFunctions for HudiAdapter {
             context.authorize_read_attempt()
         })?;
         context.admit_read_completion()?;
+        // The aggregate drops scope before its original guards on every error.
+        // After moving scope into Session, the remaining guards still outlive it.
+        let captured_cow = cow_capture::capture(
+            &mut capture,
+            &bytes,
+            &inspection,
+            &timeline,
+            &runtime,
+            &mut || context.authorize_read_attempt(),
+            &mut |stage| self.observe(stage),
+        )?;
+        context.admit_read_completion()?;
+        let cow_document_working = runtime
+            .reserve(ResourceDelta::default().working_bytes(document::cow_working_quote()?))
+            .map_err(capture_failure)?;
         let timeline_document_working = runtime
             .reserve(
                 ResourceDelta::default().working_bytes(document::timeline_working_quote(
@@ -392,7 +440,8 @@ impl HudiFunctions for HudiAdapter {
             .map_err(capture_failure)?;
         let witness = capture.member_witness(member)?;
         let properties_revision = revision(root.as_os_str().as_encoded_bytes(), &bytes, witness);
-        let source_revision = metadata_revision(&properties_revision, &timeline);
+        let source_revision =
+            metadata_revision(&properties_revision, &timeline, &captured_cow.scope);
         let id = format!("session-{}", job.job_id);
         let overview = DocumentOverviewV1 {
             session_id: id.clone(),
@@ -405,8 +454,9 @@ impl HudiFunctions for HudiAdapter {
             file_size: None,
             modified_at: None,
             warnings: vec![
-                match timeline.scope {
-                    timeline_capture::Scope::PropertiesOnly(_) => WARNING,
+                match (&captured_cow.scope, timeline.scope) {
+                    (cow_capture::CowScope::Frozen(_), _) => COW_WARNING,
+                    (_, timeline_capture::Scope::PropertiesOnly(_)) => WARNING,
                     _ => ACTIVE_WARNING,
                 }
                 .into(),
@@ -424,15 +474,22 @@ impl HudiFunctions for HudiAdapter {
                 context.authorize_read_attempt()
             },
         )?;
+        document::append_cow(&mut document, &captured_cow.scope, || {
+            runtime.check_live().map_err(capture_failure)?;
+            context.authorize_read_attempt()
+        })?;
         let private_result = result_payload(
             encode_open_document(overview, document)?,
             job.result_policy.payload_bytes,
         )?;
+        self.observe(cow_capture::CaptureStage::BeforeFinish);
         let source = capture.finish(&mut || context.authorize_read_attempt())?;
+        self.observe(cow_capture::CaptureStage::AfterFinish);
         let session = HudiSession {
             source,
             inspection,
             timeline,
+            cow: captured_cow.scope,
         };
         let audit = session.retained_audit()?;
         let semantic = audit
@@ -459,6 +516,8 @@ impl HudiFunctions for HudiAdapter {
             .verify(&runtime, &mut || context.authorize_read_attempt())?;
         let audit = publication.retained_audit(publication.session().retained_audit()?)?;
         drop(bytes);
+        drop(cow_document_working);
+        drop(captured_cow.working);
         drop(timeline_document_working);
         drop(timeline_working);
         drop(document_working);
@@ -494,3 +553,25 @@ impl PluginSessions for HudiAdapter {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod cow_selection {
+    pub use prisena_hudi::cow_selection::*;
+}
+#[cfg(test)]
+#[path = "../../../../../crates/prisena-hudi/src/cow_selection_fixture_sources.rs"]
+mod cow_original_fixtures;
+
+/// Test-only stages on the actual generated adapter path. The caller owns the
+/// observer/control storage; it receives no source, Job, runtime or read grant.
+#[cfg(feature = "test-support")]
+pub use cow_capture::CaptureStage as CowCaptureStage;
+#[cfg(feature = "test-support")]
+pub fn create_with_capture_observer(
+    admission: Arc<SessionAdmission>,
+    observer: Arc<dyn Fn(CowCaptureStage) + Send + Sync>,
+) -> Arc<dyn prisena_plugin_sdk::adapter::DefaultFormatAdapter> {
+    let mut adapter = HudiAdapter::new(admission);
+    adapter.observer = Some(observer);
+    Arc::new(declaration::HudiPlugin(adapter))
+}

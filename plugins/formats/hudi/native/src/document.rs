@@ -429,3 +429,7 @@ pub(super) fn open(
 #[path = "document_timeline.rs"]
 mod timeline;
 pub(super) use timeline::{append as append_timeline, working_quote as timeline_working_quote};
+
+#[path = "document_cow.rs"]
+mod cow;
+pub(super) use cow::{append as append_cow, working_quote as cow_working_quote};

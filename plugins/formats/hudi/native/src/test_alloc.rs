@@ -4,6 +4,8 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 thread_local! {
+    static REQUESTS: Cell<usize> = const { Cell::new(0) };
+    static FAIL_AT: Cell<usize> = const { Cell::new(0) };
     static ACTIVE: Cell<bool> = const { Cell::new(false) };
     static LIVE: Cell<usize> = const { Cell::new(0) };
     static PEAK: Cell<usize> = const { Cell::new(0) };
@@ -35,8 +37,27 @@ fn remove(bytes: usize) {
     });
 }
 
+fn fail() -> bool {
+    ACTIVE
+        .try_with(|active| {
+            if !active.get() {
+                return false;
+            }
+            let request = REQUESTS.with(|n| {
+                let next = n.get() + 1;
+                n.set(next);
+                next
+            });
+            FAIL_AT.with(|n| n.get() != 0 && n.get() == request)
+        })
+        .unwrap_or(false)
+}
+
 unsafe impl GlobalAlloc for Measured {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        if fail() {
+            return std::ptr::null_mut();
+        }
         let pointer = unsafe { System.alloc(layout) };
         if !pointer.is_null() {
             add(layout.size());
@@ -45,6 +66,9 @@ unsafe impl GlobalAlloc for Measured {
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        if fail() {
+            return std::ptr::null_mut();
+        }
         let pointer = unsafe { System.alloc_zeroed(layout) };
         if !pointer.is_null() {
             add(layout.size());
@@ -58,6 +82,9 @@ unsafe impl GlobalAlloc for Measured {
     }
 
     unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, bytes: usize) -> *mut u8 {
+        if fail() {
+            return std::ptr::null_mut();
+        }
         let result = unsafe { System.realloc(pointer, layout, bytes) };
         if !result.is_null() {
             // Conservatively observe old/new requests together, including an
@@ -75,12 +102,24 @@ unsafe impl GlobalAlloc for Measured {
 }
 
 pub(super) fn measure<T>(operation: impl FnOnce() -> T) -> (T, usize, usize) {
+    measure_with_failure(0, operation)
+}
+pub(super) fn requests() -> usize {
+    REQUESTS.with(Cell::get)
+}
+pub(super) fn measure_with_failure<T>(
+    fail_at: usize,
+    operation: impl FnOnce() -> T,
+) -> (T, usize, usize) {
     struct Stop;
     impl Drop for Stop {
         fn drop(&mut self) {
             ACTIVE.with(|active| active.set(false));
+            FAIL_AT.with(|at| at.set(0));
         }
     }
+    REQUESTS.with(|n| n.set(0));
+    FAIL_AT.with(|n| n.set(fail_at));
     LIVE.with(|live| live.set(0));
     PEAK.with(|peak| peak.set(0));
     REALLOCATIONS.with(|count| count.set(0));

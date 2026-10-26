@@ -62,6 +62,7 @@ sha2 = "0.10.9"
 tokio.workspace = true
 
 [dev-dependencies]
+prisena-plugin-hudi = { path = "../../plugins/formats/hudi/native", features = ["test-support"] }
 prisena-plugin-delta = { path = "../../plugins/formats/delta/native", features = ["test-support"] }
 prisena-plugin-iceberg = { path = "../../plugins/formats/iceberg/native", features = ["test-support"] }
 prisena-avro = { path = "../prisena-avro", features = ["test-support"] }

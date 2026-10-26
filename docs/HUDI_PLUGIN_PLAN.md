@@ -275,3 +275,14 @@ probe or old acceptance is relabelled as new native evidence.
   binds exact source/fixture hashes, limits and tests. Original source/Required
   closure, actual native capture/payment, schema/physical admission and COW/MOR
   Preview/Query rows are not supplied by ordinary leaf inputs or locators.
+
+- H2g production source now composes the reviewed selector with one actual SDK
+  table capture: bounded complete Discovery tree, Required empty metadata-relative
+  archive, selected Required held descriptors/full witness comparisons, original
+  builder/leaf quotes and covered Session/Revision publication. Unsupported
+  semantic profiles retain labelled raw metadata; actual failed/unsafe source
+  attempts refuse. v8/v9 raw behavior stays unchanged. The
+  [native guide](../plugins/formats/hudi/native/README.md) owns the exact finite
+  policy, ownership and focused source/factory gates. This is implementation
+  awaiting independent review and its separate full/confined/paired native gates;
+  it grants no checked schema/physical, Preview/Query or MOR rows.

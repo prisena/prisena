@@ -6,6 +6,10 @@ edition = "2024"
 rust-version = "1.95"
 publish = false
 
+[features]
+# Real-factory deterministic source-fence probes; no Job/source constructor.
+test-support = []
+
 [dependencies]
 prisena-capture = { path = "../../../../crates/prisena-capture" }
 prisena-format-plugin-contract = { path = "../../../../crates/prisena-format-plugin-contract" }

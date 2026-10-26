@@ -1,52 +1,133 @@
-# Hudi properties-only native plugin
+# Hudi local metadata and frozen COW recipe source
 
-This is the H2b properties-only implementation source. It is selected by
-`build-configs/hudi-development.json`; the default application remains Parquet.
-Automated and native acceptance are recorded separately in the Hudi execution
-plan. This crate grants no Hudi row support.
+The `hudi-development.json` selection uses this Open-only adapter; default
+Parquet and its Query/Generate remain unchanged. This source adds a real held
+base-member recipe for the narrow reviewed v6 COW declaration profile. It grants
+no checked schema/Parquet, Preview, Query or MOR row support. Focused tests,
+independent review, full automated checks and actual confined/native acceptance
+are separate; earlier properties/raw Open acceptance is not reused.
 
-The plugin opens only the literal `.hoodie/hoodie.properties` below
-one Host-delivered local TableRoot. Property values never select paths or grant
-access. The SDK performs descriptor-relative no-follow opening and final source
-verification. Missing, symlinked or special members are subject to the existing
-SDK/native refusal; this source has not independently run those native gates.
+Every Open captures literal `.hoodie/hoodie.properties` through the original
+Host-delivered local table descriptor. Fixed declared profiles6/1,8/2,9/2 retain
+the complete bounded active namespace and original raw instant bytes, with all
+existing inline Properties/Timeline/hex/Bytes windows. Property values never
+grant paths or source authority. Other profiles remain labelled properties.
 
-The preparation declares only Open, with Open/recognize Functions. The current
-declaration contract requires a metadata Function before `metadataPreview` can
-be declared; this inline slice supplies no such deferred callback. Its Open
-Document still carries every properties inspection page. All pages are inline:
-an Overview, 16-occurrence Properties windows and 8 KiB original-byte windows. Every original window carries its complete
-hex Code and Bytes view without a later read. Long/control decoded values are
-retained as Code or explicitly labelled decoded UTF-8 hex on their Properties
-page. Duplicate occurrences, original source intervals and last-key precedence
-remain visible. No checksum, timeline, schema, snapshot, active-file inventory
-or table row count is validated; Preview, Query and Generate are unavailable.
+## Native COW capture and frozen behavior
 
-The original Open CaptureRuntime prepays the leaf's source-derived requested
-storage quote, a pure source-error quote and the closed Document's bounded
-construction/validation/encoding quote. Final capacity audit, Required source
-verification, capture seal and covered Session publication follow the existing
-SDK sequence. These component allowances are not RSS or a complete native-C
-proof. The error quote names two bounded AdapterFailure owners (the returned
-error and the SDK's cached first-failure clone), their protocol-bounded
-code/subject/diagnostic buffers, and one fixed-capacity Unicode-offset temporary.
-The source-error allowance is derived from these families rather than a fixed
-KiB margin. This avoids inventing a retained-projection context absent from
-current main's API.
+Declared6/1/COPY_ON_WRITE candidates use `cow_capture` and the actual
+[reviewed leaf](../../../../crates/prisena-hudi/COW_SELECTION.md). A missing or
+wrong-kind literal `archived` member is detected from the complete existing
+`.hoodie` listing before any archive I/O; raw metadata stays inspectable without
+a closed recipe. No failed SDK operation is caught as absence or compatibility.
 
-Current main reserves the Job's finite result allowance before invoking its
-adapter. Before publication, the producer checks that allowance and converts the
-encoded Vec through a boxed slice, removing spare capacity under original
-Document working admission. Its complete returned allocation then fits the
-framework's existing reservation and moves into PreparedResult. The inline model
-has already dropped when Document working admission closes for capture seal.
-No Open Job/runtime is retained in the Session or response. Source components
-and the framework result pool remain separate accounts; neither claims RSS or
-total native C. Actual Host/result settlement/lifetime tests remain required.
+The one paid `TableInputCapture` walks the complete actual root/descendant tree
+as Discovery. It reuses the earlier `.hoodie` observation rather than issuing a
+forbidden duplicate listing. Every metadata/data/partition/hidden directory and
+member is retained as inventory evidence, within the fixed bounds below.
+Literal `.hoodie/archived` is actually listed as Required and must be empty.
+Nonempty archive, unsupported controls/operations/MOR or incomplete declarations
+stay labelled raw evidence, with no synthetic empty recipe. An actual unsafe,
+failed or limited listing/open/read refuses Open and publishes nothing.
 
-No generated declaration is hand-written. Registration comes from the normal
-plugin generator and the one Worker feature/dependency. Run the parser/native
-units, standard affected repository checks, conformance and real confined/native
-Open/retirement tests. Record actual results in the Hudi execution plan rather
-than treating implementation or parser tests as native evidence. Default
-Parquet and the canonical Parquet fixture are unaffected.
+The leaf's owned reduction selects actual completed T and ordered base paths.
+For each selected physical ordinal, SDK `observe_member` opens and retains the
+actual Required descriptor. Its full held witness must equal the original
+listing witness. Paths come from the admitted physical inventory; neither a
+property, filename maximum, naked ordinal nor process-only token grants I/O.
+`finish` fences every original Discovery/Required observation. Covered Session
+preparation, independent capacity audit, final Required verification, original
+capture seal and current Job gates precede publication.
+
+Session owns one FrozenTableInput, original properties/raw active evidence and
+a private recipe: owned selection arena, complete physical names/kinds/witnesses,
+real selected member IDs and fixed digest. It retains no borrowed Text/Input,
+self-borrow, Open Job/runtime/deadline or path-reopening store. Native Revision
+hashes the original metadata and all actual extra discovery observations;
+qualified recipes use a distinct `hudi-cow-recipe-sha256:` domain. Even a raw
+semantic refusal after extra discovery binds those observations into its metadata
+Revision. No SDK/process identity, pointer, Session ID or capacity enters it.
+
+Later ordinary commits do not re-list Discovery or advance captured T. Required
+properties/completed metadata/selected data and empty archive still verify with
+the next operation's current scope; source changes fail. Open Latest captures a
+new actual recipe/Revision. Retained inline projections use only paid original
+evidence, including after source changes/removal. The recipe page reports T,
+base-member inventory and unqualified schema/physical/rows; no table row count,
+query columns/tables, deferred source operation or row capability is fabricated.
+
+## Finite native policy and original ownership
+
+| Axis | Native ceiling |
+| --- | --- |
+| Immediate entries / name | 128 /255 UTF-8 bytes |
+| Physical entries / selected groups | 512 /128 |
+| Directory listings / components | 32 including root /8 |
+| Raw entries per directory / aggregate | 130 /576 |
+| Relative path / aggregate owned physical paths | 4096 bytes /128 KiB |
+| Raw instant file / total / properties | 32 KiB /128 KiB /64 KiB |
+| SDK members / total descriptor headroom | 257 /262, including root and4 verification temporaries |
+| Witnessed subjects and provider paths | 801 each |
+| Leaf writes / replacements / work | 512 /512 /64 Mi steps |
+| Native walk/hash work / leaf requested-heap ceiling | 8 Mi steps /16 MiB |
+| Retained Session | min(existing2 MiB, frozen policy, actual Session headroom) |
+
+Leaf aggregate active metadata is192 KiB, active-name plus flattened path
+allowance is128 KiB+128×255; all other original leaf limits additionally apply.
+The SDK retains its existing4 MiB aggregate path ceiling and64 KiB listing
+allowance. These are finite components, not allocator/RSS or total native C.
+
+The original Open prepays checked actual Layout arrays for physical evidence,
+directory ordinals, active/physical borrowed views and selected IDs, plus the
+128 KiB owned path family and bounded shells. SDK pays its actual private
+list/member/source/metadata families itself. Then the exact allocation-free
+leaf prior quote is reserved before its constructor; it includes every decoder
+invocation and borrowed-to-owned overlap. Both original guards outlive all
+corresponding payload/error cleanup. The aggregate capture owner drops its
+arena before guards on error; after moving into Session, actual surviving
+capacities join original retained admission before guards drain for seal.
+Session/SDK/selection shells are counted once. The finite original high-water
+policy adds these named components; it does not substitute a margin for payment.
+
+The existing source-error quote retains its two bounded AdapterFailure owners
+and offset formatter. A private callback bridge moves the original failure out
+of nested leaf error variants without formatting, cloning or a JSON dependency.
+Caller callback/E storage, native/framework bookkeeping, allocator internals and
+RSS remain separate. Result encoding retains the existing prepaid framework
+allowance and capacity-equals-length handoff. No old runtime enters Session.
+
+## Focused checks and remaining gates
+
+The one native allocator observes real requests and has test-only failure
+injection while preserving its original `measure` API. Tests cover exact prior
+builder reservation/refusal, every reached fallible reservation/cancel prefix,
+no growth, tree count/path/depth/work bounds, seven original selection inputs
+and valid inline evidence. Real generated-factory Host checks cover held data
+FDs/release, absent/wrong archive raw compatibility, actual archive I/O failure,
+missing member after discovery, unsafe/deep/large trees, semantic fallback,
+original cancellation and same-process recovery, Discovery/Required fences and
+post-finish newer commit versus Open Latest. A dedicated ignored gate hash-checks
+and extracts all seven exact official ZIPs into disposable trees, then validates
+real held recipes without reading Parquet pages or tracking datasets.
+
+Use a NEW isolated target. Never reuse mutable cross-worktree local-package
+artifacts; if cloning an idle external cache, verify distinct inodes/no hardlinks,
+clean every current-worktree metadata source==None package and verify `.d` origins
+before qualification. Local source pins, root lock and frozen leaf remain exact.
+
+```sh
+cargo test -p prisena-plugin-hudi --all-features --locked --offline -j 1
+cargo clippy -p prisena-plugin-hudi --all-targets --all-features --locked --offline -j 1 -- -D warnings
+cargo test -p prisena-default-worker --no-default-features --features plugin-hudi --locked --offline -j 1 hudi_documents -- --test-threads=1
+# Real table-root Host tests need actual macOS extension issuance.
+PRISENA_HUDI_UPSTREAM_ROOT=<inventoried-hudi-rs> cargo test -p prisena-default-worker --no-default-features --features plugin-hudi --locked --offline -j 1 hudi_cow_official_archive_held_recipes -- --ignored --test-threads=1
+```
+
+`test-support` adds only a caller-owned stage observer on this same generated
+adapter/capture path; it exposes no source/Job/runtime/grant constructor. Normal
+production factory carries no observer. It is not source, payment or row proof.
+Registration remains generated; no new declaration/capability/wire/schema or
+engine/provider pin is added. Full affected matrix, exact-source confined Worker,
+paired GUI/retirement/source/cancel gates and independent review remain required.
+Checked schema/physical Parquet, actual original Query P/W, source/producer drain,
+Arrow alias lifetime/account-zero and COW/MOR Preview/Query remain future stages.
