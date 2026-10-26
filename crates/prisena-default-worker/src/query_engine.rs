@@ -914,7 +914,11 @@ async fn execute_table_query_with_lifecycle<'a>(
     resources: QueryExecutionResources<'a>,
     cancellation: Option<&JobExecutionContext>,
 ) -> Result<(PlannedTableQuery<'a>, DrainVerdict), AdapterFailure> {
+    // Separate value ownership from source shutdown. This local precedes every
+    // planning/drain temporary; the retainer receives a clone before measurement.
+    let value_owner = table.guard.retained_value_owner();
     let prepare = AssertUnwindSafe(prepare_query_with_resources_async(
+        value_owner.clone(),
         prepared,
         Arc::clone(&table.provider),
         &table.metadata,
@@ -1242,6 +1246,7 @@ pub(crate) async fn execute_query_async(
 ) -> Result<DataFusionQueryOutput, QueryFailure> {
     let prepared = prepare_query_context(&settings, None)?;
     let mut planned = prepare_query_with_resources_async(
+        None,
         prepared,
         provider,
         metadata,
@@ -1380,6 +1385,7 @@ impl QueryExecutionDiagnostics<'_> {
 
 #[allow(clippy::too_many_arguments)]
 async fn prepare_query_with_resources_async<'a>(
+    value_owner: Option<prisena_query::RetainedValueOwner>,
     prepared: PreparedQueryContext,
     provider: Arc<dyn TableProvider>,
     metadata: &[MetadataTable],
@@ -1446,7 +1452,8 @@ async fn prepare_query_with_resources_async<'a>(
         let boundary = |event| diagnostics.boundary(event);
         let boundaries: Option<&prisena_query::ExecutionBoundaryObserver> =
             timing.map(|_| &boundary as _);
-        prisena_query::prepare_datafusion_run(
+        prisena_query::prepare_datafusion_run_with_value_owner(
+            value_owner.clone(),
             dataframe,
             run_id,
             retention,
@@ -2090,6 +2097,176 @@ mod tests {
             );
             memory.verify_zero().unwrap();
             memory.close().unwrap();
+        }
+    }
+
+    #[test]
+    fn original_value_payment_survives_source_settlement_until_results_encoding() {
+        use prisena_plugin_sdk::adapter::{GuardFuture, QueryTableGuard};
+        use prisena_plugin_sdk::query_funding::{PlanningLease, QueryPlanningOwner};
+        use prisena_query::RetainedValueOwner;
+        use std::sync::Mutex;
+
+        struct PaidValues {
+            events: Arc<Mutex<Vec<&'static str>>>,
+            _lease: PlanningLease,
+        }
+        impl Drop for PaidValues {
+            fn drop(&mut self) {
+                self.events.lock().unwrap().push("values");
+            }
+        }
+        struct Guard {
+            values: RetainedValueOwner,
+            events: Arc<Mutex<Vec<&'static str>>>,
+            fail_final: bool,
+        }
+        impl QueryTableGuard for Guard {
+            fn retained_value_owner(&self) -> Option<RetainedValueOwner> {
+                self.events.lock().unwrap().push("get-values");
+                Some(self.values.clone())
+            }
+            fn request_stop(&self) {
+                self.events.lock().unwrap().push("stop");
+            }
+            fn validate_after_execution(&self) -> GuardFuture<'_> {
+                Box::pin(async {
+                    // This mock guard records its final fence; the separate SDK
+                    // source tests establish actual close/wait/Required behavior.
+                    self.events.lock().unwrap().push("final-fence");
+                    if self.fail_final {
+                        Err(AdapterFailure::new("sourceChanged", "source"))
+                    } else {
+                        Ok(())
+                    }
+                })
+            }
+            fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
+                AdapterFailure::new(code, subject)
+            }
+        }
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                self.events.lock().unwrap().push("guard");
+            }
+        }
+
+        for (sql, fail_final, payload_limit) in [
+            ("SELECT * FROM data", false, 1 << 20),
+            ("SELECT * FROM data WHERE false", false, 1 << 20),
+            ("SELECT * FROM data", false, 1),
+            ("SELECT * FROM data", true, 1 << 20),
+            ("SELECT absent FROM data", false, 1 << 20),
+        ] {
+            let ledger = Arc::new(prisena_format_worker_runtime::QueryMemoryLedger::default());
+            ledger.activate(None).unwrap();
+            let memory = ledger.open("value-owner").unwrap();
+            let settings = DataFusionSettings::decode(&settings(), &[PUSHDOWN]).unwrap();
+            let runtime = query_runtime(settings.executor_threads).unwrap();
+            let prepared = prepare_query_context(&settings, Some(memory.clone())).unwrap();
+            let planning = QueryPlanningOwner::admit(&prepared.task_context, 64 * 1024).unwrap();
+            let events = Arc::new(Mutex::new(Vec::new()));
+            // This test subdivision covers its small value hold. It is no
+            // production metadata/provider budget or allocator qualification.
+            let lease = planning.reserve(1024).unwrap();
+            let values = Arc::new(PaidValues {
+                events: Arc::clone(&events),
+                _lease: lease,
+            });
+            let weak_values = Arc::downgrade(&values);
+            let table = BoundQueryTable(QueryTable {
+                provider: numbers(8),
+                metadata: vec![],
+                source_revision: "revision-1".into(),
+                revision_id: "revision-1".into(),
+                binding_profile_id: "target.test.v1",
+                guard: Arc::new(Guard {
+                    values: RetainedValueOwner::from_arc(values),
+                    events: Arc::clone(&events),
+                    fail_final,
+                }),
+            });
+            drop(planning);
+            let attempt = runtime.block_on(execute_table_query_with_lifecycle(
+                prepared,
+                &table,
+                sql,
+                "run-value-owner",
+                settings,
+                ExecutionRetentionLimits::managed_defaults(8),
+                QueryExecutionResources::default(),
+                None,
+            ));
+            match attempt {
+                Err(failure) => {
+                    assert_eq!(failure.code, "queryPlanningFailed");
+                    assert!(!events.lock().unwrap().contains(&"final-fence"));
+                    drop(table);
+                    drop(runtime);
+                }
+                Ok((planned, verdict)) => {
+                    assert!(events.lock().unwrap().contains(&"final-fence"));
+                    let settled = settle_query_attempt(
+                        planned,
+                        verdict,
+                        table,
+                        runtime,
+                        &CaptureSettings {
+                            budget_bytes: DEFAULT_RUN_METRICS_BYTES,
+                            cancel_drain: Duration::from_secs(30),
+                            cancellation: None,
+                        },
+                    )
+                    .unwrap();
+                    assert!(events.lock().unwrap().contains(&"guard"));
+                    assert!(
+                        weak_values.upgrade().is_some(),
+                        "value hold survives actual source/context/runtime retirement"
+                    );
+                    assert_eq!(ledger.usage().reserved, 64 * 1024);
+                    if fail_final {
+                        assert_eq!(settled.into_output().err().unwrap().code, "sourceChanged");
+                    } else {
+                        let output = settled.into_output().unwrap();
+                        assert_eq!(
+                            output.execution.total_rows,
+                            if sql.contains("false") { 0 } else { 8 }
+                        );
+                        let frame = encode_query_frame(
+                            output,
+                            QueryFrameFacts {
+                                run_id: "run-value-owner",
+                                sql,
+                                target_revision: "revision-1",
+                                row_limit: 8,
+                                cell_character_limit: 64,
+                                payload_limit_bytes: payload_limit,
+                            },
+                        );
+                        if payload_limit == 1 {
+                            assert_eq!(frame.err().unwrap().code, "resultTooLarge");
+                        } else {
+                            assert!(!frame.unwrap().bytes.is_empty());
+                        }
+                    }
+                }
+            }
+            assert!(weak_values.upgrade().is_none());
+            let events = events.lock().unwrap();
+            assert_eq!(events[0], "get-values");
+            assert!(
+                events.iter().position(|e| *e == "stop").unwrap()
+                    < events.iter().position(|e| *e == "guard").unwrap()
+            );
+            assert!(
+                events.iter().position(|e| *e == "guard").unwrap()
+                    < events.iter().position(|e| *e == "values").unwrap()
+            );
+            memory.verify_zero().unwrap();
+            memory.close().unwrap();
+            assert_eq!(ledger.usage().accounts, 0);
+            assert_eq!(ledger.usage().registrations, 0);
+            assert!(!ledger.usage().fault);
         }
     }
 

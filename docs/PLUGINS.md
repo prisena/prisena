@@ -801,6 +801,23 @@ Covered publication supplies the original retention mechanism; actual table
 provider tasks must hold it through cleanup. A table Preview resource policy
 and provider adoption remain separate required integration work.
 
+[ADR-0217](decisions/0217-retain-original-query-value-owners-through-result-encoding.md)
+adds an opt-in value-only handoff: `QueryTableGuard::retained_value_owner` returns
+an already-admitted `RetainedValueOwner`, erased from the original Arc without a
+new allocation or allowance. Wrappers forward it. The Worker acquires it before
+SQL/planning; Query preparation retains it through errors and transfers a clone
+into the row retainer before schema measurement. `RetainedRows` keeps it through
+batch clone/slice, trim-to-empty, typed empty schema and final IPC encoding or
+encoding failure; schema/batches drop before that payment. Public bare
+schema/batch extraction does not transfer this hold. Actual source stop/drain,
+Required final verification and original account-zero/terminal order are unchanged.
+The hold contains only independently admitted payment/schema/value state, never a
+source, guard, Session, TaskContext, old Job/Open runtime or read-capable store.
+It does not attach original W to arbitrary escaped bare Arrow/SchemaRef aliases;
+future readers still need that separate last-buffer-alias bridge, complete
+allocation/control/error admission and actual closed-source qualification. This
+shared prerequisite grants no application table-provider, Preview or row authority.
+
 A plugin that declares Query writes no Query handler. Its `query` method
 (behind the runtime's `table_provider`) returns a `QueryTable`: the DataFusion provider, the
 Session's source Revision (restated by the Run), the bound table profile and a

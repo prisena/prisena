@@ -187,6 +187,8 @@ successor notes above and the owning contract before applying an older clause.
 
 - [ADR-0204: Retire local LiveRead accounts before terminal capacity](docs/decisions/0204-retire-local-live-read-accounts-before-terminal-capacity.md)
 
+- [ADR-0217: Retain original Query value owners through result encoding](docs/decisions/0217-retain-original-query-value-owners-through-result-encoding.md)
+
 - [ADR-0203: Retain original Session admission through source cleanup](docs/decisions/0203-retain-original-session-admission-through-source-cleanup.md)
 
 - [ADR-0202: Prepare one actual Query context before provider binding](docs/decisions/0202-prepare-one-actual-query-context-before-provider-binding.md)
@@ -375,7 +377,9 @@ ADR-0212 remains reserved for Iceberg [#731](https://github.com/prisena/prisena/
 [ADR-0215](docs/decisions/0215-use-bounded-paimon-metadata-protocols-and-static-zstd.md)
 selects bounded Paimon metadata protocols and the existing-registry static-Zstandard
 component; native capture and row acceptance remain separate gates.
-The next unreserved record is **ADR-0216**. Archived numbers remain reserved.
+ADR-0216 is reserved for prepared descriptors and reap-bound Worker scratch on
+published main. ADR-0217 owns the retained Query value handoff. The next
+unreserved record is **ADR-0218**. Archived numbers remain reserved.
 ADR-0205 records the gated source-closure proposal in this checkout; ADR-0206 records the proposed optional actual local LiveRead context contract;
 its compiled mechanism/component evidence grants no production profile or row
 authority. The owner accepted ADR-0209 and ADR-0211's native Delta dependency/

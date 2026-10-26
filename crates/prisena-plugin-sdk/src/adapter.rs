@@ -54,6 +54,15 @@ pub trait QueryTableGuard: Send + Sync {
     /// This must not claim or mint a successful final-verification token.
     fn request_stop(&self) {}
 
+    /// An independently admitted value-only hold for this Query's retained
+    /// schema/results, acquired before SQL/planning and kept through IPC encoding.
+    /// Clone the original payment/value allocation; do not return the guard or a
+    /// source, TaskContext, Session or runtime. This neither waits for sources
+    /// nor funds arbitrary escaped bare Arrow aliases (ADR-0217).
+    fn retained_value_owner(&self) -> Option<prisena_query::RetainedValueOwner> {
+        None
+    }
+
     /// Final format-native Revision validation after the plan fully drained.
     fn validate_after_execution(&self) -> GuardFuture<'_>;
 
@@ -304,6 +313,56 @@ mod tests {
 
     use super::*;
     use crate::plugin_support::current_thread_runtime;
+
+    #[test]
+    fn retained_value_hold_keeps_original_planning_payment_through_empty_encoding() {
+        use crate::query_funding::{PlanningLease, QueryPlanningOwner};
+        use datafusion::execution::memory_pool::{GreedyMemoryPool, MemoryPool};
+        use datafusion::execution::runtime_env::RuntimeEnvBuilder;
+        use prisena_query::{RetainedValueOwner, RowRetainer, TabularRetention};
+
+        struct PaidValues {
+            _lease: PlanningLease,
+        }
+        let pool = Arc::new(GreedyMemoryPool::new(1 << 20));
+        let runtime = RuntimeEnvBuilder::new()
+            .with_memory_pool(pool.clone())
+            .build_arc()
+            .unwrap();
+        let context = SessionContext::new_with_config_rt(SessionConfig::new(), runtime);
+        let task = context.task_ctx();
+        let total = QueryPlanningOwner::control_bytes().unwrap()
+            + crate::query_funding::arc_layout::<PaidValues>().unwrap();
+        let planning = QueryPlanningOwner::admit(&task, total).unwrap();
+        let lease = planning
+            .reserve(crate::query_funding::arc_layout::<PaidValues>().unwrap())
+            .unwrap();
+        let owner = RetainedValueOwner::from_arc(Arc::new(PaidValues { _lease: lease }));
+        let retained = RowRetainer::with_value_owner(
+            Some(owner),
+            Arc::new(Schema::new(vec![Field::new("n", DataType::UInt64, false)])),
+            TabularRetention {
+                rows: 8,
+                cell_characters: 64,
+                bytes: 4096,
+            },
+        )
+        .unwrap()
+        .finish();
+        drop(planning);
+        drop(task);
+        drop(context);
+        assert_eq!(
+            pool.reserved(),
+            total,
+            "original P survives actual runtime retirement"
+        );
+        let bytes = retained.encode().unwrap();
+        assert!(!bytes.is_empty());
+        assert_eq!(pool.reserved(), total, "encoding creates no second payment");
+        drop(retained);
+        assert_eq!(pool.reserved(), 0);
+    }
 
     /// A Query that never names the table builds nothing; one that scans it
     /// builds the batch once and reads it in batch-size slices.

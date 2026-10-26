@@ -415,6 +415,10 @@ struct PreparationGuard {
     _paid: PlanningLease,
 }
 impl QueryTableGuard for PreparationGuard {
+    fn retained_value_owner(&self) -> Option<prisena_query::RetainedValueOwner> {
+        self.inner.retained_value_owner()
+    }
+
     fn request_stop(&self) {
         self.binding.stop();
         self.inner.request_stop();
@@ -435,6 +439,80 @@ impl QueryTableGuard for PreparationGuard {
     fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
         self.inner.explain_failure(code, subject)
     }
+}
+
+#[test]
+fn preparation_guard_forwards_original_value_hold_without_keeping_its_binding() {
+    use datafusion::prelude::SessionContext;
+    use prisena_query::RetainedValueOwner;
+
+    struct Values {
+        _paid: PlanningLease,
+    }
+    struct Inner {
+        values: RetainedValueOwner,
+    }
+    impl QueryTableGuard for Inner {
+        fn retained_value_owner(&self) -> Option<RetainedValueOwner> {
+            Some(self.values.clone())
+        }
+        fn validate_after_execution(&self) -> GuardFuture<'_> {
+            Box::pin(async { Ok(()) })
+        }
+        fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
+            AdapterFailure::new(code, subject)
+        }
+    }
+    let context = SessionContext::new();
+    let task = context.task_ctx();
+    let pool = Arc::clone(task.memory_pool());
+    let task_weak = Arc::downgrade(&task);
+    let runtime_weak = Arc::downgrade(&task.runtime_env());
+    let planning = QueryPlanningOwner::admit(&task, TEST_PLANNING_BYTES).unwrap();
+    let values = Arc::new(Values {
+        _paid: paid(&planning, arc_bytes::<Values>()),
+    });
+    let values_weak = Arc::downgrade(&values);
+    let binding = Arc::new(Binding {
+        session: task.session_id(),
+        runtime: runtime_weak.clone(),
+        pool: Arc::downgrade(&pool),
+        options: Arc::downgrade(task.session_config().options()),
+        task_address: task.as_ref() as *const TaskContext as usize,
+        planning: planning.clone(),
+        stopped: AtomicBool::new(false),
+        probe: Arc::new(Probe::new(Mode::Rows, TEST_PLANNING_BYTES)),
+        _paid: paid(&planning, arc_bytes::<Binding>() + SESSION_ID_BYTES),
+    });
+    let binding_weak = Arc::downgrade(&binding);
+    let guard = PreparationGuard {
+        inner: Arc::new(Inner {
+            values: RetainedValueOwner::from_arc(values),
+        }),
+        binding,
+        _paid: paid(
+            &planning,
+            arc_bytes::<PreparationGuard>() + arc_bytes::<Inner>(),
+        ),
+    };
+    let forwarded = guard
+        .retained_value_owner()
+        .expect("wrapper forwards inner Some");
+    drop(guard);
+    drop(planning);
+    drop(task);
+    drop(context);
+    assert!(
+        binding_weak.upgrade().is_none(),
+        "value hold does not keep the source binding"
+    );
+    assert!(task_weak.upgrade().is_none());
+    assert!(runtime_weak.upgrade().is_none());
+    assert!(values_weak.upgrade().is_some());
+    assert_eq!(pool.reserved(), TEST_PLANNING_BYTES);
+    drop(forwarded);
+    assert!(values_weak.upgrade().is_none());
+    assert_eq!(pool.reserved(), 0);
 }
 
 fn hosted(probe: &Arc<Probe>) -> HostedPlugin {

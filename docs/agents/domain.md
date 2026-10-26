@@ -111,5 +111,8 @@ Hudi development scope, merged in [PR #741](https://github.com/prisena/prisena/p
 ADR-0212 remains reserved for Iceberg [PR #731](https://github.com/prisena/prisena/pull/731).
 [ADR-0215](../decisions/0215-use-bounded-paimon-metadata-protocols-and-static-zstd.md)
 selects the bounded Paimon metadata leaf and existing-registry static-Zstandard
-component; native capture and row acceptance remain gated. The next unreserved
-ID is ADR-0216. These statuses add no current row capability.
+component; native capture and row acceptance remain gated. ADR-0216 is reserved
+for prepared descriptors and reap-bound Worker scratch on published main.
+[ADR-0217](../decisions/0217-retain-original-query-value-owners-through-result-encoding.md)
+owns the shared retained Query value handoff. The next unreserved ID is ADR-0218.
+These statuses add no current row capability.
