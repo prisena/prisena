@@ -4,7 +4,10 @@ This is the intermediate P3 adapter under the [Paimon plan](../../../../docs/PAI
 It declares Open and Metadata Preview only, through one generic retained
 `paimon.page` Function. Preview, logical SQL and data/deletion-vector payload
 reading remain later required stages. Native acceptance is recorded separately
-from implementation and unit/Host tests.
+from implementation and unit/Host tests. The
+[scoped metadata acceptance](../../../../docs/research/paimon-metadata-native-acceptance-20261026.md)
+is complete for the source-bound debug pair at `aa5f78ce`; it grants no Paimon
+Rows or whole Query P/W qualification.
 
 ## Source and Session
 

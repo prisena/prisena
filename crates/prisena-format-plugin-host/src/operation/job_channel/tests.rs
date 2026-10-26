@@ -5,7 +5,6 @@
 //! started plugin process is; only process spawning and the startup Hello
 //! are skipped.
 
-use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::{UnixDatagram, UnixStream};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -433,17 +432,18 @@ impl Hosted {
     fn prepare_open(&self, payload: serde_json::Value) -> PreparedHostJob {
         let path = std::env::current_exe().unwrap().canonicalize().unwrap();
         let file = std::fs::File::open(&path).unwrap();
-        let ticket = self.connection.deliver_descriptor(file.as_fd()).unwrap();
         self.prepare(
             payload,
             source_authority::Scope::Local(LocalSourceAuthority {
                 form: LocalSourceForm::StandaloneFile as i32,
                 canonical_path: path.as_os_str().as_bytes().to_vec(),
                 canonical_metadata_path: Vec::new(),
-                descriptor_ticket: Some(ticket),
+                descriptor_ticket: None,
                 sandbox_extension: None,
             }),
         )
+        .with_source_descriptor(file)
+        .unwrap()
     }
 
     /// Prepare an Open of a remote object, which waits for credentials.
@@ -509,10 +509,6 @@ impl Hosted {
         let parent = parent.canonicalize().unwrap();
         let metadata = parent.metadata().unwrap();
         let directory = std::fs::File::open(&parent).unwrap();
-        let ticket = self
-            .connection
-            .deliver_descriptor(directory.as_fd())
-            .unwrap();
         let function_id = self
             .connection
             .operation_declarations()
@@ -545,10 +541,12 @@ impl Hosted {
                     parent_device: metadata.dev(),
                     parent_inode: metadata.ino(),
                     child_name: Some(format!("generated-{generation_id}")),
-                    descriptor_ticket: Some(ticket),
+                    descriptor_ticket: None,
                     sandbox_extension: None,
                 }),
             })
+            .unwrap()
+            .with_output_descriptor(directory)
             .unwrap()
     }
 
@@ -895,34 +893,39 @@ fn dropping_a_handle_releases_its_job() {
 #[test]
 fn a_rejected_submit_answers_its_status_and_keeps_the_channel() {
     let hosted = Hosted::start("epoch-channel-reject");
-    // A grant whose descriptor never arrived.
-    let mut prepared_without_descriptor = hosted.prepare(
-        serde_json::json!({}),
-        source_authority::Scope::Local(LocalSourceAuthority {
-            form: LocalSourceForm::StandaloneFile as i32,
-            canonical_path: b"/nonexistent".to_vec(),
-            canonical_metadata_path: Vec::new(),
-            descriptor_ticket: Some("0".repeat(32)),
-            sandbox_extension: None,
-        }),
-    );
+    // A delivered directory cannot be admitted as a standalone file. This
+    // exercises the Worker's negative ACK and its early descriptor guard.
+    let directory = tempfile::tempdir().unwrap();
+    let prepared_wrong_kind = hosted
+        .prepare(
+            serde_json::json!({}),
+            source_authority::Scope::Local(LocalSourceAuthority {
+                form: LocalSourceForm::StandaloneFile as i32,
+                canonical_path: b"/nonexistent".to_vec(),
+                canonical_metadata_path: Vec::new(),
+                descriptor_ticket: None,
+                sandbox_extension: None,
+            }),
+        )
+        .with_source_descriptor(std::fs::File::open(directory.path()).unwrap())
+        .unwrap();
     assert_eq!(
         hosted
             .connection
-            .submit_on_channel(&prepared_without_descriptor)
+            .submit_on_channel(&prepared_wrong_kind)
             .err(),
         Some(WorkerConnectionError::FailedPrecondition)
     );
-    // The same Job again is refused again, not deduplicated.
+    // A prepared Job is consumed on its first submission, including refusal.
     assert_eq!(
         hosted
             .connection
-            .submit_on_channel(&prepared_without_descriptor)
+            .submit_on_channel(&prepared_wrong_kind)
             .err(),
-        Some(WorkerConnectionError::FailedPrecondition)
+        Some(WorkerConnectionError::Conflict)
     );
-    prepared_without_descriptor = hosted.prepare_open(serde_json::json!({"fail": "badFile"}));
-    let mut failed = hosted.submit(&prepared_without_descriptor);
+    let prepared = hosted.prepare_open(serde_json::json!({"fail": "badFile"}));
+    let mut failed = hosted.submit(&prepared);
     let snapshot = Hosted::wait_for(&mut failed, terminal);
     assert_eq!(state(&snapshot), JobState::Failed);
     assert_eq!(

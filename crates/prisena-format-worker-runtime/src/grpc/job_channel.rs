@@ -20,6 +20,10 @@ use tonic::Status;
 
 use super::SharedState;
 
+#[cfg(test)]
+#[path = "job_channel_descriptor_tests.rs"]
+mod descriptor_tests;
+
 /// Events the Worker buffers ahead of the Host's reads.
 pub(super) const JOB_CHANNEL_EVENTS: usize = 8;
 
@@ -80,6 +84,10 @@ pub(super) async fn serve(
     if !unsettled.is_empty() {
         let _ = served.shared.jobs.release_channel_jobs(unsettled);
     }
+    // One persistent Job channel owns descriptor delivery for this epoch.
+    // Once it ends, even a not-yet-submitted right has no future consumer.
+    served.shared.jobs.close_descriptor_lane();
+    served.shared.shutdown.cancel();
     if let End::Failed(status) = end {
         let _ = served.events.send(Err(status)).await;
     }
@@ -176,6 +184,16 @@ impl Channel {
     /// Apply one request and say how it went. A request that breaks the
     /// channel's protocol, or whose call context is wrong, ends the channel.
     async fn answer(&mut self, request: JobRequest) -> Result<JobAck, End> {
+        // Authenticate before touching delivered authority. Claim before any
+        // protocol/admission rejection so even a repeated Submit retires its
+        // own rights. Ordinary claim failures remain rejected acknowledgements.
+        let descriptors = match request.body.as_ref() {
+            Some(job_request::Body::Submit(submit)) => {
+                self.authorize(submit.context.as_ref()).await?;
+                Some(self.shared.jobs.claim_submission_descriptors(submit))
+            }
+            _ => None,
+        };
         if request.request <= self.last_request {
             return Err(End::Failed(Status::invalid_argument(
                 "Job channel requests must increase",
@@ -188,8 +206,12 @@ impl Channel {
         let jobs = Arc::clone(&self.shared.jobs);
         let (job, outcome) = match body {
             job_request::Body::Submit(submit) => {
-                self.authorize(submit.context.as_ref()).await?;
-                match jobs.submit_on_channel(self.channel, *submit) {
+                let admitted = descriptors
+                    .expect("an authenticated Submit claimed its descriptors")
+                    .and_then(|descriptors| {
+                        jobs.submit_claimed_on_channel(self.channel, *submit, descriptors)
+                    });
+                match admitted {
                     Ok(job_id) => {
                         self.reported.insert(job_id.clone(), None);
                         (Some(job_id), Ok(ack(AckDisposition::Accepted, "job")))

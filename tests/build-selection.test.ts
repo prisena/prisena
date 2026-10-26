@@ -77,6 +77,24 @@ describe("build selection and the Query test controls", () => {
     expect(parseBuildSelection(config("default.json"), PLUGIN_MANIFESTS).plugins).toEqual(["parquet"]);
   });
 
+  test("Hudi properties Open keeps Query and Generate confined to selected Parquet", () => {
+    const selection = parseBuildSelection(config("hudi-development.json"), PLUGIN_MANIFESTS);
+    expect(selection.plugins).toEqual(["parquet", "hudi"]);
+    expect(workerFeatures(selection, PLUGIN_MANIFESTS))
+      .toEqual(["generate", "plugin-hudi", "plugin-parquet", "query", "query-test-controls"]);
+    const hudi = PLUGIN_MANIFESTS.find((plugin) => plugin.id === "hudi");
+    expect(hudi?.capabilities).toEqual(["open"]);
+    expect(hudi?.open.picker).toBe("directory");
+    expect(hudi?.functions).toEqual(["hudi.open", "hudi.recognize"]);
+    const onlyHudi = parseBuildSelection({
+      ...config("hudi-development.json"), plugins: ["hudi"], generate: [],
+    }, PLUGIN_MANIFESTS);
+    expect(workerFeatures(onlyHudi, PLUGIN_MANIFESTS)).toEqual(["plugin-hudi"]);
+    expect(frontendDefines(onlyHudi, PLUGIN_MANIFESTS).__PRISENA_QUERY__).toBe("false");
+    expect(frontendDefines(onlyHudi, PLUGIN_MANIFESTS).__PRISENA_GENERATE__).toBe("false");
+    expect(parseBuildSelection(config("default.json"), PLUGIN_MANIFESTS).plugins).toEqual(["parquet"]);
+  });
+
   test("the combined format development build compiles both readers through one shared Worker surface", () => {
     const selection = parseBuildSelection(config("format-development.json"), PLUGIN_MANIFESTS);
     expect(selection.plugins).toEqual(["parquet", "orc", "avro"]);

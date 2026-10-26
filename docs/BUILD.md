@@ -8,9 +8,9 @@ is no staging tree, inventory, package manifest, receipt or artifact hashing.
 
 The tested tools are Bun 1.4.2 (`package.json`) and Rust 1.98.1
 (`rust-toolchain.toml`). The root manifest and lockfile select published
-DataFusion 55.1.0 with Arrow/Parquet 59.3.0. Whole-app builds and ten affected
+DataFusion 55.1.0 with Arrow/Parquet 59.3.0. Whole-app builds and twelve affected
 engine-dependent packages require Rust 1.95: default Worker, Parquet leaf,
-plugin SDK, Query and all six native plugin crates. Unaffected leaf/Host
+plugin SDK, Query and all eight native plugin crates. Unaffected leaf/Host
 packages retain their declared floors; checks use the pinned 1.98.1 toolchain.
 Arrow/Parquet 60 is a separate, incompatible engine migration. See
 [ADR-0161](decisions/0161-upgrade-the-published-engine-and-toolchains.md) and
@@ -366,6 +366,7 @@ read; the script also accepts `--config`. Both parse it with the one
 | `orc-development.json` | `parquet` and the read-only `orc` plugin, Query, Parquet Generate and `testControls` |
 | `avro-development.json` | `parquet` and the read-only `avro` OCF plugin, Query, Parquet Generate and `testControls` |
 | `delta-development.json` | `parquet` and the metadata-only local `delta` table plugin; Query, Generate and `testControls` remain available for Parquet |
+| `hudi-development.json` | `parquet` and the properties-only `hudi` Open; scoped native qualification is recorded at `c64fb874` in the [Hudi plan](HUDI_PLUGIN_PLAN.md). Query, Generate and `testControls` remain available for Parquet only |
 | `iceberg-development.json` | `parquet` and the selected-JSON-only local `iceberg` table plugin; Query, Generate and `testControls` remain available for Parquet; automated984db983 and confined/functional native305cd0f5 checks pass; native Iceberg400×270 checks pass separately at305cd0f5; fresh37454827/main638 paired and scoped native smoke pass |
 | `format-development.json` | `parquet`, `orc` and `avro`, Query, Parquet Generate and `testControls`; combined local acceptance |
 | `paimon-development.json` | `parquet` and the intermediate metadata-only `paimon` plugin; Query, Generate and `testControls` apply to Parquet. Paimon native acceptance is tracked separately in the [plan](PAIMON_PLUGIN_PLAN.md) |

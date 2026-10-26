@@ -1,0 +1,10 @@
+{
+  "schemaVersion": "prisena-browser-mock-documents-v1",
+  "pluginId": "hudi",
+  "source": "test-data/hudi-properties-only",
+  "open": "open.json",
+  "classes": {},
+  "projections": [],
+  "rows": [],
+  "query": null
+}

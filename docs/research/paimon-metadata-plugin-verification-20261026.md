@@ -1,10 +1,17 @@
 # Paimon metadata plugin verification — 2026-10-26
 
+**Completed follow-up:** [scoped P3 native acceptance](paimon-metadata-native-acceptance-20261026.md)
+now records the final eight-stage suite, exact `aa5f78ce` source/bundle binding
+and new paired-process native checks. The observations below retain their
+original implementation checkpoints; their former pending gates are historical,
+not the current P3 status. Preview/Query and rows remain later required stages.
+
 This record tracks P3 under the [Paimon plan](../PAIMON_PLUGIN_PLAN.md).
 The implementation is based on P2 commit
 `a44c13a02b4e4b4fe65253c51f8bf3316328a2db`, in the dedicated
-`paimon-readonly` worktree. Final tested source/executable bindings and native
-acceptance are still pending. This is an intermediate metadata delivery;
+`paimon-readonly` worktree. At that checkpoint, final source/executable bindings
+and native acceptance were still pending; the completed follow-up above now
+owns those results. This is an intermediate metadata delivery;
 Preview, SQL, primary-key merge/delete/DV and final read-only acceptance remain
 required stages.
 
@@ -87,9 +94,11 @@ archived in retained rlibs were removed under the owner's disk-cleanup
 authorization. The latter cleanup held the task's Cargo lock; accepting codec
 artifacts and other active tasks' targets were preserved.
 
-## Remaining P3 gates
+## Historical remaining P3 gates
 
-Finish the strict/feature-mode checks for the provenance follow-up. Build the
+The following was the checklist at this earlier checkpoint; the completed
+follow-up above records its actual closing evidence. The earlier steps were to
+finish strict/feature-mode checks for the provenance follow-up, build the
 exact Paimon-development Worker and bind its actual compiler-artifact closure to
 the qualified Zstd rlib/archive. Run the explicit ignored confined-process probe
 and Parquet regressions, then a fresh paired native WKWebView/picker workflow,
