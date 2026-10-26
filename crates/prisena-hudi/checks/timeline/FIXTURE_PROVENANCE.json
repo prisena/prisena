@@ -1,0 +1,84 @@
+{
+  "upstream_commit": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+  "upstream_archive_sha256": "59f28c314c9557bdcd992cc1444d9f116d8464f07c33aa66fc086d8dfeaca084",
+  "fixtures": [
+    {
+      "symbol": "V6_COW",
+      "upstream_path": "crates/test/data/sample_table/cow/v6_nonpartitioned.zip",
+      "zip_sha256": "afba6847732ebe946cd95e6358bdfff14be4ff139f330a38d2ac4960f8ddcd79",
+      "table_version": 6,
+      "timeline_layout": 1,
+      "count": 6,
+      "active_basename_expectations": [
+        "20240418173550988.commit",
+        "20240418173550988.commit.requested",
+        "20240418173550988.inflight",
+        "20240418173551906.commit",
+        "20240418173551906.commit.requested",
+        "20240418173551906.inflight"
+      ]
+    },
+    {
+      "symbol": "V8_COW",
+      "upstream_path": "crates/test/data/sample_table/cow/v8_nonpartitioned.zip",
+      "zip_sha256": "f9f8d082fa41f0ad7b2b3e1a9e882320f123d79b863ad014d861368d033edcf6",
+      "table_version": 8,
+      "timeline_layout": 2,
+      "count": 6,
+      "active_basename_expectations": [
+        "20250713010535797.commit.requested",
+        "20250713010535797.inflight",
+        "20250713010535797_20250713010536200.commit",
+        "20250713010536861.commit.requested",
+        "20250713010536861.inflight",
+        "20250713010536861_20250713010537206.commit"
+      ]
+    },
+    {
+      "symbol": "V9_CLUSTERING",
+      "upstream_path": "crates/test/data/sample_table/cow/v9_txns_simple_nometa.zip",
+      "zip_sha256": "0c509526c60513093fe053eb109f9e8ba7b69821f4d82cdeb62b59c3b4084e3f",
+      "table_version": 9,
+      "timeline_layout": 2,
+      "count": 36,
+      "active_basename_expectations": [
+        "20260307135657661.commit.requested",
+        "20260307135657661.inflight",
+        "20260307135657661_20260307135659468.commit",
+        "20260307135700696.commit.requested",
+        "20260307135700696.inflight",
+        "20260307135700696_20260307135701669.commit",
+        "20260307135702545.commit.requested",
+        "20260307135702545.inflight",
+        "20260307135702545_20260307135702889.commit",
+        "20260307135703515.commit.requested",
+        "20260307135703515.inflight",
+        "20260307135703515_20260307135703845.commit",
+        "20260307135704448.commit.requested",
+        "20260307135704448.inflight",
+        "20260307135704448_20260307135704716.commit",
+        "20260307135705338.commit.requested",
+        "20260307135705338.inflight",
+        "20260307135705338_20260307135705630.commit",
+        "20260307135706094.commit.requested",
+        "20260307135706094.inflight",
+        "20260307135706094_20260307135706312.commit",
+        "20260307135707243.replacecommit.inflight",
+        "20260307135707243.replacecommit.requested",
+        "20260307135707243_20260307135707527.replacecommit",
+        "20260307135708004.commit.requested",
+        "20260307135708004.inflight",
+        "20260307135708004_20260307135708214.commit",
+        "20260307135708654.commit.requested",
+        "20260307135708654.inflight",
+        "20260307135708654_20260307135708860.commit",
+        "20260307135709297.clustering.inflight",
+        "20260307135709297.clustering.requested",
+        "20260307135709297_20260307135709818.replacecommit",
+        "20260307135709890.commit.requested",
+        "20260307135709890.inflight",
+        "20260307135709890_20260307135710097.commit"
+      ]
+    }
+  ]
+}

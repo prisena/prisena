@@ -1,0 +1,141 @@
+{
+  "recordVersion": "prisena-hudi-timeline-name-verification-v1",
+  "sourceCommit": "7e0a02bb83c736670f130fc8818d558dc5769b53",
+  "baseCommit": "ffe1d15fb96e075965a3cfa09bef736357150314",
+  "scope": "Pure bounded timeline-name declarations only; no native capture, snapshot selection, payload decoding, rows or root dependency adoption",
+  "toolchain": "Rust1.98.1-aarch64-apple-darwin",
+  "environmentOverrides": {
+    "CARGO_TARGET_DIR": "/private/tmp/prisena-hudi-cohort-target",
+    "CARGO_BUILD_JOBS": "2",
+    "CARGO_PROFILE_DEV_DEBUG": "0",
+    "CARGO_PROFILE_TEST_DEBUG": "0",
+    "CARGO_INCREMENTAL": "0",
+    "CARGO_NET_OFFLINE": "true"
+  },
+  "commands": [
+    {
+      "command": "cargo test -p prisena-hudi --locked",
+      "exit": 0,
+      "passed": 38,
+      "failed": 0,
+      "ignored": 0,
+      "log": {
+        "path": "/private/tmp/prisena-hudi-timeline-integrated-test.log",
+        "bytes": 4011,
+        "sha256": "bc72fed780ff9044170a344f0393c85061e844d4f4c71494ac8a170e024192ca"
+      }
+    },
+    {
+      "command": "cargo clippy -p prisena-hudi --all-targets --locked -- -D warnings",
+      "exit": 0,
+      "log": {
+        "path": "/private/tmp/prisena-hudi-timeline-integrated-clippy.log",
+        "bytes": 173,
+        "sha256": "16a9bdac2f898f72f029cf173a7a15156af911167a5bcca142f5860c0067bbaf"
+      }
+    },
+    {
+      "command": "python3 crates/prisena-hudi/checks/timeline/verify_fixture_names.py --upstream-root /private/tmp/prisena-hudi-cohort-run-03/upstream",
+      "exit": 0,
+      "names": 48,
+      "archives": 3,
+      "log": {
+        "path": "/private/tmp/prisena-hudi-timeline-fixture-bind.log",
+        "bytes": 663,
+        "sha256": "49e9104286f6bf1a5a9b8002fd1fc2e0606619de199c6bcdd5441cc795d2879a"
+      }
+    },
+    {
+      "command": "cargo fmt --all -- --check",
+      "exit": 0
+    }
+  ],
+  "sourceFiles": [
+    {
+      "path": "crates/prisena-hudi/Cargo.toml",
+      "bytes": 246,
+      "sha256": "ccd457498aa4bc4396a97f13ec45b1f61ce2789adc15210af5d2de44c8c5b593",
+      "gitBlob": "3a080b5217f762bd13dd1556af43a26b58f5fb38"
+    },
+    {
+      "path": "crates/prisena-hudi/README.md",
+      "bytes": 5239,
+      "sha256": "575594f3ccf2f663c2de7be0690f83c2d036910675cedbf984b0c9f8929fca59",
+      "gitBlob": "a89bece26934aecd23e7db0005cd45c5b7294d21"
+    },
+    {
+      "path": "crates/prisena-hudi/TIMELINE.md",
+      "bytes": 12543,
+      "sha256": "4f7a7c930b44d289e903a28285b55454439b973babc7ac7dc5411e7c4e998bcc",
+      "gitBlob": "35070485666acf1936eacecad8d7921dee6c2c74"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/timeline/FIXTURE_PROVENANCE.json",
+      "bytes": 3403,
+      "sha256": "1c7e3a720b9be4d97c66c41514561b9cdafc3a1ce4e65fb072853a73ce5c3fb2",
+      "gitBlob": "6977c4297e2c6ae6edc5c74c64a8fa9f4672d95b"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/timeline/verify_fixture_names.py",
+      "bytes": 2621,
+      "sha256": "00b6b65ea669dfabeb6daf0603910e9818f92bff983fd7724cb2788ef83723d1",
+      "gitBlob": "50b87b4beba2dad52e0c74c6ae4fbd99f867eead"
+    },
+    {
+      "path": "crates/prisena-hudi/src/lib.rs",
+      "bytes": 8355,
+      "sha256": "7a7ffffe59006880c5021d292d58445b10bf41357f46ca2041eb8301a9f6e940",
+      "gitBlob": "c447359b4bc134cad604a9c8fe4141d43c3fea9d"
+    },
+    {
+      "path": "crates/prisena-hudi/src/requested_layout.rs",
+      "bytes": 2850,
+      "sha256": "cb546c338911cb476c1fd3912ee182a3f99f5c0c66f69c9d0f889fec4a9619b7",
+      "gitBlob": "5d5a318afd15a8e5d1c9fa152fcdcba7aaa20da7"
+    },
+    {
+      "path": "crates/prisena-hudi/src/tests.rs",
+      "bytes": 20849,
+      "sha256": "724f50eaae7e444581135bfd0ca1c0865a667f7c6382f001b8efa0861bc7f896",
+      "gitBlob": "a968bca287d447e476102d57d777909e1c53501b"
+    },
+    {
+      "path": "crates/prisena-hudi/src/timeline.rs",
+      "bytes": 24012,
+      "sha256": "7b1d7fdd90c7b25ec0037574a9bf7521f7af3bedf0aab17bd1b401e295f249b9",
+      "gitBlob": "16b95c8596990edcf361ca3796ccdf1fddf6a9e9"
+    },
+    {
+      "path": "crates/prisena-hudi/src/timeline_fixture_names.rs",
+      "bytes": 2316,
+      "sha256": "6ff342ee7012f5fe437dddb01c4718dc3bceeed67e5ef297a0fd5cc04fb33331",
+      "gitBlob": "dfdac94024615a06590d34356af626323913b71b"
+    },
+    {
+      "path": "crates/prisena-hudi/src/timeline_tests.rs",
+      "bytes": 24525,
+      "sha256": "2b5d57067b1563283465bdb03b0b0dd8d9430f78854983a31cc2b6f8fd10723d",
+      "gitBlob": "a24f0dbaf10fad39e4ebdde28197b108df58c2ba"
+    }
+  ],
+  "cargoLock": {
+    "path": "Cargo.lock",
+    "bytes": 204464,
+    "sha256": "804adcd7ce32f34f100dfefb13da02e413fca11e326d6e42f854a83a1bc9db31"
+  },
+  "lockChanged": false,
+  "review": {
+    "initialFinding": "Vec reservation before instant-width and remaining parse-work refusal",
+    "correction": "Validate every name without allocation and admit full measured immutable replay work before sole Vec reservation",
+    "newAllocationRegressions": true,
+    "finalIndependentReview": "zero actionable issues; exact staged Rust hashes retained in integrated source"
+  },
+  "separateNativeEvidence": "hudi-properties-native-checks-20261026.json at c64fb874; not relabelled for this module",
+  "remaining": [
+    "descriptor-relative bounded directory capture/witnesses",
+    "commit/replace/rollback/restore/clean/archive payload and closure",
+    "actual completed instant and file-slice selection",
+    "COW Preview/SQL and MOR snapshot merge/deletes",
+    "full native H2-H6 acceptance"
+  ]
+}

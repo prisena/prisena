@@ -1,0 +1,59 @@
+// Source-coded filename expectations from the exact official Apache Hudi Rust archive.
+// See FIXTURE_PROVENANCE.json; no metadata payloads or table files are included.
+
+pub const V6_COW: [&str; 6] = [
+    "20240418173550988.commit",
+    "20240418173550988.commit.requested",
+    "20240418173550988.inflight",
+    "20240418173551906.commit",
+    "20240418173551906.commit.requested",
+    "20240418173551906.inflight",
+];
+
+pub const V8_COW: [&str; 6] = [
+    "20250713010535797.commit.requested",
+    "20250713010535797.inflight",
+    "20250713010535797_20250713010536200.commit",
+    "20250713010536861.commit.requested",
+    "20250713010536861.inflight",
+    "20250713010536861_20250713010537206.commit",
+];
+
+pub const V9_CLUSTERING: [&str; 36] = [
+    "20260307135657661.commit.requested",
+    "20260307135657661.inflight",
+    "20260307135657661_20260307135659468.commit",
+    "20260307135700696.commit.requested",
+    "20260307135700696.inflight",
+    "20260307135700696_20260307135701669.commit",
+    "20260307135702545.commit.requested",
+    "20260307135702545.inflight",
+    "20260307135702545_20260307135702889.commit",
+    "20260307135703515.commit.requested",
+    "20260307135703515.inflight",
+    "20260307135703515_20260307135703845.commit",
+    "20260307135704448.commit.requested",
+    "20260307135704448.inflight",
+    "20260307135704448_20260307135704716.commit",
+    "20260307135705338.commit.requested",
+    "20260307135705338.inflight",
+    "20260307135705338_20260307135705630.commit",
+    "20260307135706094.commit.requested",
+    "20260307135706094.inflight",
+    "20260307135706094_20260307135706312.commit",
+    "20260307135707243.replacecommit.inflight",
+    "20260307135707243.replacecommit.requested",
+    "20260307135707243_20260307135707527.replacecommit",
+    "20260307135708004.commit.requested",
+    "20260307135708004.inflight",
+    "20260307135708004_20260307135708214.commit",
+    "20260307135708654.commit.requested",
+    "20260307135708654.inflight",
+    "20260307135708654_20260307135708860.commit",
+    "20260307135709297.clustering.inflight",
+    "20260307135709297.clustering.requested",
+    "20260307135709297_20260307135709818.replacecommit",
+    "20260307135709890.commit.requested",
+    "20260307135709890.inflight",
+    "20260307135709890_20260307135710097.commit",
+];

@@ -1,9 +1,16 @@
-# prisena-hudi: bounded properties prerequisite
+# prisena-hudi: bounded metadata prerequisites
 
-This source-neutral leaf parses Java `Properties.load(InputStream)` evidence.
+This source-neutral leaf parses Java `Properties.load(InputStream)` evidence
+and [active-timeline filename declarations](TIMELINE.md).
 It has no filesystem, SDK, Host, Worker, Hudi provider or engine dependency.
 It does not validate a Hudi table, select an Instant/Snapshot, discover active
 files, or admit Preview/Query. No application plugin is supplied here.
+
+The separate [native adapter](../../plugins/formats/hudi/native/README.md)
+currently uses only properties. The timeline module preserves original names,
+states and textual instant identifiers; it reads no directory or payload and
+selects no snapshot. Its bounds, exact official sources/fixture binds and
+remaining capture/semantic gates are owned by the timeline guide.
 
 The grammar follows [Oracle Java SE 26 Properties documentation](https://docs.oracle.com/en/java/javase/26/docs/api/java.base/java/util/Properties.html#load(java.io.InputStream)):
 ISO-8859-1 bytes, Java whitespace/comments/separators, odd-backslash natural-line
