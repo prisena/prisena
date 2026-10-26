@@ -531,3 +531,6 @@ fn multi_add_constructor_families_separate_rows_from_one_arrow_builder_batch() {
         assert!(multi.native_metadata_datafusion_components().is_ok());
     }
 }
+
+#[path = "logical_json_tail_tests.rs"]
+mod json_tail;

@@ -1,5 +1,10 @@
 # Delta multi-Add original-source handoff — source checkpoint
 
+A subsequent [contiguous-JSON source checkpoint](delta-json-tail-source-binding-20261026.md)
+extends private construction to the unchanged64-log ordinary leaf cap and real
+original Add version/physical-line origins. That new source is uncompiled and
+does not relabel this earlier V0-only report or its fixed source binding.
+
 Base35dc969e2ce3a521b543ed9561ac8a1b42e5157d. This candidate is uncompiled;
 no new Rust, Host, independent harness or native acceptance is claimed. The
 pull-request record owns actual checks and final exact-source review.

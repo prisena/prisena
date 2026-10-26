@@ -455,7 +455,10 @@ impl ReconciledInputLayout {
     /// branch, including private ARROW_HANDLER access; those three seed terms
     /// are therefore zero rather than unused one-row funding headroom.
     pub fn direct_constructor_components(self) -> R<ReconciledConstructorLayout> {
-        if self.active_adds > 16 || self.recipe_members != 1 || self.partition_columns > 1 {
+        if self.active_adds > 16
+            || !(1..=64).contains(&self.recipe_members)
+            || self.partition_columns > 1
+        {
             return Err(NativeLayoutError::Profile);
         }
         let mut parts = self.constructor_components()?;
@@ -1402,10 +1405,10 @@ pub struct DirectConstructorAdditions {
     /// All original/cloned recipe Vec, ParsedLogPath string and URL work.
     /// Replaces, rather than supplements, the old partial `recipe` component.
     pub recipe_and_url: usize,
-    /// One serde stream scratch shared by shallow ignored-value/identifier work.
+    /// Independent serde scratch for each selected original active Add line.
     pub tags_presence_scratch: usize,
     /// Escaped original JSON path may need one Cow-owned String per Add; the
-    /// sum of decoded token lengths cannot exceed the complete held log bytes.
+    /// sum of decoded token lengths cannot exceed aggregate held JSON bytes.
     pub tags_path_strings: usize,
     /// User logical Arrow conversion and the second physical schema.
     pub provider_schema: usize,
@@ -1423,7 +1426,7 @@ impl ReconciledInputLayout {
     ) -> R<DirectConstructorAdditions> {
         self.validate()?;
         if self.active_adds > 16
-            || self.recipe_members != 1
+            || !(1..=64).contains(&self.recipe_members)
             || self.partition_columns > 1
             || canonical_root_bytes > 4096
             || canonical_root_bytes == 0
@@ -1507,39 +1510,42 @@ impl ReconciledInputLayout {
         let root = add(mul(3, canonical_root_bytes)?, 8)?;
         let log_root = add(root, "_delta_log/".len())?;
         let member = add(root, "_delta_log/00000000000000000000.json".len())?;
+        let n = self.recipe_members;
         let urls = sum([
-            // Literal file:/// parse, one cloned/root-mutated URL; one decode
-            // scratch and stripped object_store Path owned String. No FS calls.
+            // One canonical root parser/mutation/decode and object-store Path.
             "file:///".len(),
             vec_peak::<u8>("file:///".len(), root)?,
             vec_peak::<u8>(0, root)?,
             canonical_root_bytes,
-            // Three Url::join parser serializations: original member, original
-            // log root, and core root/recipe comparison. Their source growth
-            // upper includes every requested realloc and old/new coexistence.
-            vec_peak::<u8>("_delta_log/00000000000000000000.json".len(), member)?,
+            // Each original selected member gets its own Url::join history.
+            mul(
+                n,
+                vec_peak::<u8>("_delta_log/00000000000000000000.json".len(), member)?,
+            )?,
+            // Native log root and core root/recipe comparison, independent of N.
             mul(2, vec_peak::<u8>("_delta_log/".len(), log_root)?)?,
-            // Five member URL clones: original latest duplicate, two listed
-            // clones and two per-member reparse FileMeta clones.
-            mul(5, member)?,
+            // Native latest1; core listed clone(N+1); per-member reparse(N+1).
+            mul(add(mul(2, n)?, 3)?, member)?,
             log_root,
-            // TableConfiguration plus MaterializedFiles::identity root clones.
+            // TableConfiguration and MaterializedFiles identity root clones.
             mul(2, root)?,
         ])?;
         let recipe = sum([
-            // Original and core-cloned one-member Vec; latest is inline in the
-            // already-quoted LogSegment/Snapshot controls, not another Vec.
+            // Exact original N-member Vec and core listed Vec clone. Latest
+            // remains inline in already-quoted LogSegment/Snapshot controls.
             mul(
                 2,
-                Layout::array::<delta_kernel::path::ParsedLogPath>(1)
+                Layout::array::<delta_kernel::path::ParsedLogPath>(n)
                     .map_err(|_| NativeLayoutError::Arithmetic)?
                     .size(),
             )?,
-            // Six owned filename+extension sets across the initial parse,
-            // original duplicate, two listed clones and two reparse results.
-            mul(6, "00000000000000000000.json".len() + "json".len())?,
-            // Each of the three actual parses collects one suffix &str.
-            mul(3, vec_peak::<&str>(0, 1)?)?,
+            // Original N, native latest1, listed clone N+1, reparse N+1.
+            mul(
+                add(mul(3, n)?, 3)?,
+                "00000000000000000000.json".len() + "json".len(),
+            )?,
+            // Original N parses plus core reparse N+1 each collect a suffix Vec.
+            mul(add(mul(2, n)?, 1)?, vec_peak::<&str>(0, 1)?)?,
             urls,
         ])?;
         let f = self.fields;
@@ -1595,7 +1601,14 @@ impl ReconciledInputLayout {
             row_value_references,
             metadata_partition_vectors,
             recipe_and_url: recipe,
-            tags_presence_scratch: vec_peak::<u8>(0, log_bytes)?,
+            // A separate SliceRead parser for each active Add's own physical
+            // source line. Sum of selected line lengths <= aggregate log bytes;
+            // per-line min-cap8 old/new histories cannot borrow one Vec minimum.
+            tags_presence_scratch: if seed == 0 {
+                0
+            } else {
+                add(mul(16, seed)?, mul(4, log_bytes)?)?
+            },
             tags_path_strings: if seed == 0 { 0 } else { log_bytes },
             provider_schema,
             provider_arc: arc_layout(next[0])?,

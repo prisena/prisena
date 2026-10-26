@@ -83,6 +83,23 @@ impl IcebergSession {
     }
 }
 impl IcebergAdapter {
+    #[cfg(feature = "test-support")]
+    fn before_final_verification(
+        &self,
+        policy: prisena_format_worker_runtime::AdapterReadPolicy,
+    ) -> Result<(), AdapterFailure> {
+        if let Some(probe) = &self.probe {
+            let action = probe
+                .before_verify
+                .lock()
+                .map_err(|_| AdapterFailure::new("testProbeState", "iceberg"))?
+                .take();
+            if let Some(action) = action {
+                action(policy)?;
+            }
+        }
+        Ok(())
+    }
     fn new(admission: Arc<SessionAdmission>) -> Self {
         Self {
             sessions: SessionStore::new(admission.clone()),
@@ -299,7 +316,7 @@ impl IcebergFunctions for IcebergAdapter {
             context: context.clone(),
             input_limits: limits,
             snapshot: prisena_iceberg::snapshot_recipe::SnapshotChoice::Current,
-            codec: prisena_ocf::complete::CompleteCodec::Null,
+            codec: metadata_adapter::complete_codec_policy(),
         };
         let selected = snapshot_capture::SelectedMetadata::capture(&capture_request, &mut control)?;
         let mode = metadata_adapter::mode(
@@ -391,16 +408,7 @@ impl IcebergFunctions for IcebergAdapter {
             .prepare_covered(&runtime, &id, owner, audit, job.read_policy, session)
             .map_err(publication_failure)?;
         #[cfg(feature = "test-support")]
-        if let Some(probe) = &self.probe {
-            let action = probe
-                .before_verify
-                .lock()
-                .map_err(|_| AdapterFailure::new("testProbeState", "iceberg"))?
-                .take();
-            if let Some(action) = action {
-                action(job.read_policy)?;
-            }
-        }
+        self.before_final_verification(job.read_policy)?;
         publication
             .session()
             .source

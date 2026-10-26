@@ -2549,8 +2549,13 @@ flat/unpartitioned family; V1 and other V2 declarations retain the existing
 explicit JSON-only document and its warning. This preliminary source profile is
 not the final approved local read-only scope. No source/constructor/codec failure
 after Complete selection returns a JSON success or discovers a different file.
-The current selected Snapshot is the only recipe; Null OCF is the initial
-codec, and broader metadata families/codecs remain required work.
+The current selected Snapshot is the only recipe. A subsequent source-only
+packet explicitly selects `NativeZlibRsDeflateV1`, admitting Null and strict
+raw Deflate from the same captured Header. Other compiled codecs still refuse
+without JSON fallback. Broader metadata families/codecs remain required work.
+This is a real ordinary-Open policy change, not a dormant feature or permission
+inferred from compilation; adoption requires this round's accepting
+source/artifact/backend/C and native gates.
 
 The generated normal `IcebergAdapter` shares one SessionAdmission across its
 JSON and Complete stores. The normal source inventory is prepared for at most
@@ -2600,7 +2605,7 @@ constructor allowance or a codec/profile widening.
 
 ### P4 source checkpoint — one original V0 with multiple held Adds
 
-The checked native recipe now admits0..16 active Adds from the same original
+At this earlier checkpoint, the checked native recipe admits0..16 active Adds from the same original
 Version0 log, retaining the flat five scalar types, at most16 fields and one
 nullable String partition, NoDV,32KiB log and8KiB schema limits. This is bounded
 multi-file source preparation, not the remaining checkpoint/DV/mapping/evolution
@@ -2627,3 +2632,100 @@ default Query settings, repeated/engine-residual partition filtering/COUNT0 and 
 restoration/new-Open recovery. All new Rust tests and exact-source qualification
 remain unexecuted at this checkpoint; historical results keep their old source
 identities. The pull-request record owns actual checks and final review.
+
+### Normal raw-Deflate policy — source implementation, acceptance pending
+
+The normal generated factory source reuses existing Complete Null/raw-Deflate
+admission and one original Open control. It does not add codecs, dependencies,
+pins, allowlists, source authority, rows or a new capture. The unchanged codec
+prepass reserves66,688 requested bytes (49,280 native state,16,384 scratch and
+1,024 bridges) before creating the raw decoder. Its guard is distinct from the
+checked reader's prior old/new decoded buffers,32KiB staging and native state.
+Stored compressed size never prices official Schema/Value normalization.
+Original owning failures and retained/result/framing aliases keep their existing
+payments; no source or sealed Open control is retained by projections.
+
+The existing bounds still apply:1MiB OCF source/member,256KiB Header,256 Blocks,
+4,096 records,64-row batches,64KiB single values,256 expanded schema nodes,
+1MiB decoded/block,4MiB decoded total and8,192/32,768 decoder calls per Block/
+file. SDK selected JSON64KiB, aggregate metadata8MiB and native retained/working
+16/32MiB ceilings are unchanged. Exact raw StreamEnd and stored-input exhaustion
+remain mandatory. Existing neutral leaf bomb/trailing/truncated/boundary gates
+remain required; no decoder implementation or limit is changed here.
+
+New prepared tests generate actual Apache Null/Deflate list/Manifest bytes in
+the parent, update every parent length to the compressed Manifest's stored
+length, and launch fresh children that perform only metadata inventory before
+the first generated-factory Open. All four codec pairs walk Complete and legacy
+retained pages after source removal; legal stored members above64KiB and
+below1MiB keep that same path. Valid Snappy negatives prove compiled availability
+is not permission. Missing/corrupt references, highly compressed decoded-limit
+input and stored1MiB refusal return no fallback Session. Raw trailing/truncated/
+reserved-Block-type negatives retain valid OCF framing, update actual parent
+lengths and require Invalid metadata from cold normal Open. Separate observer
+cases use the same normal body for actual Host cancel and selected/list/Manifest
+source-change refusal, verifying actual FD/admission drain. A real one-Session
+process cap refuses a second normal Open under both codecs while the first
+Session retains its descriptors and retained projections until File release.
+This is a Session-count bound; aggregate response-byte/retained-byte gates still
+require their existing actual ledger and original-account tests. Original-control
+tests cover Null/Deflate Schema/Value/normalization and cancellation failure
+last Drop; fixture/oracle/observer setup is caller-owned, not total-C proof.
+
+All new Rust tests are uncompiled/unrun at this source checkpoint. Static
+manifest inspection distinguishes Iceberg-only ordinary features from Worker
+tests, whose unconditional Avro dev dependency unifies additional codecs.
+Accepting actual Iceberg-only and all-five normal/test source/fingerprint/
+backend cohorts, requested-Layout/C/cold tests, full repository checks and fresh
+confined/native acceptance remain mandatory. Historical partial e44 artifacts
+and historical independent consumer tests grant no acceptance to this packet.
+
+### P4 source checkpoint — actual contiguous JSON Versions and original Add origins
+
+The private checked constructor now source-implements1..64 continuous original
+JSON logs0..selected Version (Version0..63), retaining32KiB aggregate raw logs,
+8KiB schemaString and0..16 final active Adds.64 is the existing ordinary leaf
+commit cap; generic128-member source calculators and all leaf limits remain
+unchanged. Same Protocol/schemaString/table-ID/partition-list metadata updates
+may retain current names/descriptions/time; schema evolution, checkpoints, DV,
+mapping, Txn/CDC/domain and wider partition families remain unadmitted. The
+normal factory remains metadata-only with None live row profiles.
+
+Every original selected log is compared to its held bytes and witness. Native
+constructs the actual N-member LogSegment, with its true latest member and
+current Version, before the official reparse/contiguity check. Final active
+files/current metadata come from real leaf Add/Remove replay, never a final-log
+approximation. Each active Add's Json{version,physical line}, including blank
+lines, locates its own raw path/tags declaration. Remove/re-add of the same path
+preserves the new Add's None/null/Some(empty)/actual-value tags state. Original
+Task/P/C/W, per-file compact-ID/source association, NoPredicate/residual and
+genuine empty-seed authentication remain unchanged.
+
+Native-only C explicitly prices N original URL parser histories,2 N-element
+ParsedLogPath Vecs,2N+3 member URL clones,3N+3 filename/extension sets,2N+1
+suffix-parser Vecs and independent selected Add-line scratch/Cow paths. Public
+legacy components/global Scalar<=8 refusal stay unchanged. First typed errors
+retain original payment; P/W/read caps do not increase or substitute for bills.
+All required logs and final active members remain Required fenced; removed data
+files acquire no source role. Repeated current-source checks keep their actual
+SDK payment and can refuse under unchanged operational quotas.
+
+Six prepared native conversion/arithmetic functions use genuine leaf replay
+and original official Action oracles for current Metadata/Version, physical-line
+and re-add tags fidelity, older Add origins in final-no-Add logs, real empty
+Version>0,64 logs and exact32KiB/one-more limits, source/recipe/schema/protocol
+negative controls and explicit N/A invoice terms. Three ordinary Host families
+use actual Parquet row/Row Group oracles for V0→V1 Add→V2 Remove, old Snapshot
+stability after newer discovery, repeated COUNT/window/engine residual SQL,
+absent removed data, independent changes to every3 required logs and2 final
+active files, stale old Session after restoration/new Open recovery, and missing
+middle-log refusal without older-Version fallback. Actual account/Weak/FD
+cleanup is required while Host stays alive.
+
+All9 new Rust tests are UNCOMPILED/UNRUN. Existing V0 reports retain their sources
+and scope. The [new source ledger](research/delta-json-tail-source-binding-20261026.md)
+records actual requests and separate acceptance gates. Source/inventory/cohort,
+locked independent modes/strict, actual C/P/W/error/alias and full repository/
+selection/regression plus fresh confined/native acceptance remain required.
+This finite64-log source slice does not complete everyday checkpoint-dependent
+histories, full P4 or the overall read-only migration.

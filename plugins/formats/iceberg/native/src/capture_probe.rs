@@ -816,3 +816,230 @@ pub fn pad_metadata_fixture(
     }
     Ok(length)
 }
+
+/// Trusted parent fixture encodings; Snappy is a valid negative oracle only,
+/// never an additional admitted native Complete codec.
+#[derive(Clone, Copy, Debug)]
+pub enum MetadataFixtureCodec {
+    Null,
+    RawDeflate,
+    Snappy,
+}
+impl MetadataFixtureCodec {
+    fn apache(self) -> Codec {
+        match self {
+            Self::Null => Codec::Null,
+            Self::RawDeflate => Codec::Deflate(Default::default()),
+            Self::Snappy => Codec::Snappy,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug)]
+pub struct MetadataFixtureEncoding {
+    pub manifest_bytes: usize,
+    pub list_bytes: usize,
+}
+/// Caller-owned parent setup. Uses actual Apache compression and updates every
+/// real parent length to the new STORED Manifest bytes before writing the list.
+pub fn recode_metadata_fixture(
+    root: &Path,
+    list: MetadataFixtureCodec,
+    manifest: MetadataFixtureCodec,
+) -> std::io::Result<MetadataFixtureEncoding> {
+    recode_metadata_fixture_inner(root, list, manifest, false)
+}
+/// Valid raw Deflate OCF carrying an oversized decoded bytes value. Its small
+/// stored body must fail Complete's decoded envelope before any official Schema
+/// callback; this producer grants no admission or production constructor bill.
+pub fn recode_metadata_decoded_limit_fixture(
+    root: &Path,
+) -> std::io::Result<MetadataFixtureEncoding> {
+    recode_metadata_fixture_inner(
+        root,
+        MetadataFixtureCodec::RawDeflate,
+        MetadataFixtureCodec::RawDeflate,
+        true,
+    )
+}
+fn recode_metadata_fixture_inner(
+    root: &Path,
+    list: MetadataFixtureCodec,
+    manifest: MetadataFixtureCodec,
+    decoded_limit: bool,
+) -> std::io::Result<MetadataFixtureEncoding> {
+    fn rewrite(
+        path: &Path,
+        codec: Codec,
+        manifest_length: Option<usize>,
+        decoded_limit: bool,
+    ) -> std::io::Result<usize> {
+        let bytes = std::fs::read(path)?;
+        let reader = apache_avro::Reader::new(bytes.as_slice()).unwrap();
+        let writer = reader.writer_schema().clone();
+        let metadata = reader
+            .user_metadata()
+            .iter()
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect::<Vec<_>>();
+        let mut values = reader.collect::<Result<Vec<_>, _>>().unwrap();
+        if let Some(length) = manifest_length {
+            for value in &mut values {
+                let Value::Record(fields) = value else {
+                    unreachable!()
+                };
+                fields
+                    .iter_mut()
+                    .find(|(name, _)| name == "manifest_length")
+                    .unwrap()
+                    .1 = Value::Long(i64::try_from(length).unwrap());
+            }
+        }
+        if decoded_limit {
+            let Value::Record(fields) = &mut values[0] else {
+                unreachable!()
+            };
+            let Value::Record(file) = &mut fields
+                .iter_mut()
+                .find(|(name, _)| name == "data_file")
+                .unwrap()
+                .1
+            else {
+                unreachable!()
+            };
+            let (_, key) = file
+                .iter_mut()
+                .find(|(name, _)| name == "key_metadata")
+                .unwrap();
+            *key = Value::Union(1, Box::new(Value::Bytes(vec![0; 2 * 1024 * 1024])));
+        }
+        let refs = metadata
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.clone()))
+            .collect::<Vec<_>>();
+        let fixture = fixtures::body(writer, values, &refs, codec);
+        std::fs::write(path, &fixture.bytes)?;
+        Ok(fixture.bytes.len())
+    }
+    let manifest_bytes = rewrite(
+        &root.join("metadata/manifest.avro"),
+        manifest.apache(),
+        None,
+        decoded_limit,
+    )?;
+    let list_bytes = rewrite(
+        &root.join("metadata/list.avro"),
+        list.apache(),
+        Some(manifest_bytes),
+        false,
+    )?;
+    Ok(MetadataFixtureEncoding {
+        manifest_bytes,
+        list_bytes,
+    })
+}
+
+/// Parent-only raw stream negatives inside otherwise valid captured OCF framing.
+#[derive(Clone, Copy, Debug)]
+pub enum MetadataDeflateFault {
+    Trailing,
+    Truncated,
+    ReservedBlockType,
+}
+pub fn fault_metadata_deflate_fixture(
+    root: &Path,
+    member: MetadataFixtureMember,
+    fault: MetadataDeflateFault,
+) -> std::io::Result<()> {
+    recode_metadata_fixture(
+        root,
+        MetadataFixtureCodec::RawDeflate,
+        MetadataFixtureCodec::RawDeflate,
+    )?;
+    let relative = match member {
+        MetadataFixtureMember::ManifestList => "metadata/list.avro",
+        MetadataFixtureMember::Manifest => "metadata/manifest.avro",
+    };
+    let path = root.join(relative);
+    let bytes = std::fs::read(&path)?;
+    let header = prisena_ocf::inspect(
+        &mut std::io::Cursor::new(&bytes),
+        bytes.len() as u64,
+        &prisena_ocf::OcfOpenBudget::default(),
+        &mut || Ok(()),
+    )
+    .unwrap();
+    assert_eq!(header.blocks.len(), 1, "closed trusted fixture");
+    assert_eq!(header.compression, "deflate");
+    let block = &header.blocks[0];
+    let mut payload = bytes[block.payload_offset as usize..block.sync_offset as usize].to_vec();
+    match fault {
+        MetadataDeflateFault::Trailing => payload.push(0),
+        MetadataDeflateFault::Truncated => {
+            payload.pop().unwrap();
+        }
+        MetadataDeflateFault::ReservedBlockType => payload[0] = 0x07,
+    }
+    fn long(out: &mut Vec<u8>, value: u64) {
+        // Closed positive OCF lengths/counts, not a production parser.
+        let mut value = value.checked_mul(2).unwrap();
+        while value >= 128 {
+            out.push((value as u8 & 0x7f) | 0x80);
+            value >>= 7;
+        }
+        out.push(value as u8);
+    }
+    let mut changed = bytes[..block.offset as usize].to_vec();
+    long(&mut changed, block.record_count);
+    long(&mut changed, payload.len() as u64);
+    changed.extend_from_slice(&payload);
+    changed.extend_from_slice(&bytes[block.sync_offset as usize..]);
+    std::fs::write(&path, &changed)?;
+    if member == MetadataFixtureMember::Manifest {
+        let path = root.join("metadata/list.avro");
+        let bytes = std::fs::read(&path)?;
+        let reader = apache_avro::Reader::new(bytes.as_slice()).unwrap();
+        let writer = reader.writer_schema().clone();
+        let metadata = reader
+            .user_metadata()
+            .iter()
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect::<Vec<_>>();
+        let mut values = reader.collect::<Result<Vec<_>, _>>().unwrap();
+        for value in &mut values {
+            let Value::Record(fields) = value else {
+                unreachable!()
+            };
+            fields
+                .iter_mut()
+                .find(|(name, _)| name == "manifest_length")
+                .unwrap()
+                .1 = Value::Long(i64::try_from(changed.len()).unwrap());
+        }
+        let metadata = metadata
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.clone()))
+            .collect::<Vec<_>>();
+        let fixture = fixtures::body(
+            writer,
+            values,
+            &metadata,
+            Codec::Deflate(Default::default()),
+        );
+        std::fs::write(path, fixture.bytes)?;
+    }
+    Ok(())
+}
+
+/// Parent oracle only: read actual stored files with the original Apache reader.
+/// Cold Open children receive these counts, never construct this reader first.
+pub fn metadata_fixture_record_counts(root: &Path) -> std::io::Result<(usize, usize)> {
+    fn count(path: &Path) -> std::io::Result<usize> {
+        let bytes = std::fs::read(path)?;
+        let reader = apache_avro::Reader::new(bytes.as_slice()).unwrap();
+        Ok(reader.collect::<Result<Vec<_>, _>>().unwrap().len())
+    }
+    Ok((
+        count(&root.join("metadata/list.avro"))?,
+        count(&root.join("metadata/manifest.avro"))?,
+    ))
+}

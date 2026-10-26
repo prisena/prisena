@@ -76,7 +76,14 @@ empty `default` marker. Metadata does not qualify actual compiler artifacts,
 requested Layout or P/C/W. Source/cohort/artifact, full automated and fresh
 paired native gates remain required. The normal factory source now invokes
 finite current-Snapshot Complete metadata, implemented but uncompiled/unverified;
-labelled JSON compatibility remains. Dependency selection alone accepts none
+labelled JSON compatibility remains. Its explicit Null/raw-Deflate permission
+uses the existing `complete-native-deflate` feature, without a dependency or
+feature change. This round must qualify actual Iceberg-only and all-five normal
+and test artifacts through the Complete cohort gate. Worker tests have an
+unconditional Avro test-support dependency and may unify more codec features
+than the Iceberg-only ordinary binary. Feature names or old partial e44
+artifacts do not establish authority for this candidate; other codecs still
+refuse. Dependency selection alone accepts none
 of that behavior, data/delete bodies, Preview/SQL, remote or default promotion.
 
 ## Commands

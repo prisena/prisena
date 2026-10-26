@@ -32,7 +32,9 @@ development plugins through the same generic path
 Delta has a bounded metadata implementation with JSON and checked checkpoint
 replay. Iceberg native acceptance covers the intermediate selected-JSON slice.
 Its normal factory source now selects current-Snapshot list/manifest metadata
-for its supported V2 profile, with labelled V1/unqualified-V2 JSON compatibility.
+for its supported V2 profile, with explicit Null/raw-Deflate admission and
+labelled V1/unqualified-V2 JSON compatibility. Other compiled codecs still
+refuse without fallback; the new backend/artifact/C cohort remains unqualified.
 That ordinary-Open change is implemented but uncompiled/unverified; full C,
 bootstrap, ABI/closed-Worker and native gates precede adoption. Historical JSON
 automated checks on main6fa21acf passed at984db983 and confined/functional native
@@ -53,6 +55,14 @@ unaccepted; delete application and both formats' Preview/SQL remain unfinished. 
 is source-bound; the [migration plan](TABLE_FORMAT_PLUGIN_PLAN.md) retains the
 unfinished Preview/SQL, Iceberg and combined stages. Remote stores, catalogs,
 Generate and default inclusion are deferred.
+
+The private Delta checked source now has an uncompiled/unverified contiguous-
+JSON slice for up to64 original commits,32KiB aggregate logs and16 final active
+Adds with the same flat schema/nullable String partition/NoDV profile. It uses
+real original Add version/physical-line provenance and the current metadata/
+Version; this source preparation enables no declared rows or Some profile.
+Checkpoint/DV/mapping/evolution and full P4 remain required in the
+[migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md).
 
 ## Product focus
 
@@ -293,7 +303,7 @@ Parquet writer's controls and output semantics.
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream/index detail and Bytes | Local read-only development (`orc-development.json`); no frontend module |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes/detail | Local read-only OCF development (`avro-development.json`); no frontend module |
 | `delta` | Open and Metadata Preview: Version-bound Schema, History, Files, Metadata, checkpoint members/Bytes and retained state | Local metadata-only development (`delta-development.json`); complete JSON from 0 or a checked base plus contiguous tail is required; Preview and Query remain in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) |
-| `iceberg` | Open and Metadata Preview: normal factory source selects current-Snapshot list/manifest metadata for its supported V2 profile; labelled v1/v2 JSON compatibility and original raw JSON remain | Local metadata development (`iceberg-development.json`); the Complete ordinary-Open path is implemented but uncompiled/unverified, pending [C/bootstrap/ABI/closed-Worker/native gates](TABLE_FORMAT_PLUGIN_PLAN.md). Historical selected-JSON acceptance retains its original bindings. No latest discovery, data/delete bodies, rows, Preview or Query; full P5/P6 remains unfinished |
+| `iceberg` | Open and Metadata Preview: normal factory source selects current-Snapshot list/manifest metadata with explicit Null/raw-Deflate admission for its supported V2 profile; labelled v1/v2 JSON compatibility and original raw JSON remain | Local metadata development (`iceberg-development.json`); the Complete ordinary-Open path is implemented but uncompiled/unverified, pending [C/bootstrap/ABI/closed-Worker/native gates](TABLE_FORMAT_PLUGIN_PLAN.md). Historical selected-JSON acceptance retains its original bindings. No latest discovery, data/delete bodies, rows, Preview or Query; full P5/P6 remains unfinished |
 
 New independent Open/Generate for a format uses the format's Settings choice
 when it names a plugin the Worker described, otherwise the format's described

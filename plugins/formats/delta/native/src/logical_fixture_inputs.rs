@@ -6,13 +6,17 @@ use delta_kernel::engine_data::{GetData, ListItem, MapItem, StringArrayAccessor}
 use deltalake_core::datafusion::datasource::listing::ListingTableUrl;
 use deltalake_core::kernel::Add;
 use deltalake_core::{DeltaResult, DeltaTableError};
-use prisena_delta::{DeltaInspection, DeltaSourceCandidate, classify_no_dv_source_candidate};
+use prisena_delta::{
+    DeltaActionOrigin, DeltaCoverage, DeltaInspection, DeltaSourceCandidate,
+    classify_no_dv_source_candidate,
+};
 use serde::Deserialize;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 pub(super) const MAX_ACTIVE_ADDS: usize = 16;
+pub(super) const MAX_JSON_LOGS: usize = 64;
 pub(super) const MAX_LOG_BYTES: usize = 32 * 1024;
 pub(super) const MAX_SCHEMA_BYTES: usize = 8 * 1024;
 pub(super) fn byte_domain(log: usize, schema: usize) -> bool {
@@ -65,33 +69,105 @@ pub(super) fn borrowed_profile(i: &DeltaInspection) -> Result<(), &'static str> 
     ) {
         return Err("original strict source profile");
     }
-    if i.version != 0
+    let logs = i.captured_logs.len();
+    let total_log_bytes = i
+        .captured_logs
+        .iter()
+        .try_fold(0usize, |sum, log| sum.checked_add(log.bytes.len()));
+    if !(1..=MAX_JSON_LOGS).contains(&logs)
+        || i.version
+            .checked_add(1)
+            .and_then(|n| usize::try_from(n).ok())
+            != Some(logs)
         || i.recipe.base.is_some()
-        || i.captured_logs.len() != 1
-        || i.captured_logs[0].version != 0
+        || i.recipe
+            .tail
+            .as_ref()
+            .is_none_or(|tail| tail.first_version != 0 || tail.last_version != i.version)
+        || i.coverage != DeltaCoverage::CompleteJsonActionReplay
+        || i.rows_unadmitted
+            .iter()
+            .any(|reason| matches!(reason, prisena_delta::DeltaRowUnadmitted::DeletionVectors))
+        || i.history.len() != logs
         || i.active_files.len() > MAX_ACTIVE_ADDS
-        || !byte_domain(i.captured_logs[0].bytes.len(), i.metadata.schema.raw.len())
+        || total_log_bytes.is_none_or(|bytes| !byte_domain(bytes, i.metadata.schema.raw.len()))
         || !(2..=17).contains(&i.metadata.schema.nodes.len())
         || i.metadata.partition_columns.len() > 1
     {
-        return Err("V0 log<=32768/schema<=8192/0..16 Adds/1..16 fields");
+        return Err("contiguous JSON<=64/aggregate<=32768/schema<=8192/0..16 Adds");
     }
-    // One original P/M and an exact 0..16 Add census (+ CommitInfo).
-    let Some(commit) = i.history.first() else {
-        return Err("V0 action census");
-    };
-    let c = &commit.counts;
-    if i.history.len() != 1
-        || commit.version != 0
-        || c.protocol != 1
-        || c.metadata != 1
-        || usize::try_from(c.add).ok() != Some(i.active_files.len())
-        || c.remove != 0
-        || c.txn != 0
-        || c.cdc != 0
-        || c.domain_metadata != 0
+    for (index, (log, commit)) in i.captured_logs.iter().zip(&i.history).enumerate() {
+        let version = index as u64;
+        let canonical = log
+            .relative_path
+            .strip_prefix("_delta_log/")
+            .and_then(|name| name.strip_suffix(".json"));
+        if log.version != version
+            || commit.version != version
+            || !canonical.is_some_and(|name| {
+                name.len() == 20
+                    && name.bytes().all(|b| b.is_ascii_digit())
+                    && name.parse::<u64>().ok() == Some(version)
+            })
+        {
+            return Err("original contiguous canonical JSON recipe");
+        }
+        let c = &commit.counts;
+        let actions = [c.protocol, c.metadata, c.add, c.remove, c.commit_info]
+            .into_iter()
+            .try_fold(0u64, u64::checked_add);
+        if actions.and_then(|n| usize::try_from(n).ok()) != Some(log.action_count)
+            || c.protocol > 1
+            || c.protocol != u64::from(commit.protocol_change.is_some())
+            || c.metadata != u64::from(commit.metadata_change.is_some())
+            || c.metadata > 1
+            || (index == 0 && (c.protocol != 1 || c.metadata != 1))
+            || c.txn != 0
+            || c.cdc != 0
+            || c.domain_metadata != 0
+            || commit
+                .protocol_change
+                .as_ref()
+                .is_some_and(|p| p != &i.protocol)
+            || commit.metadata_change.as_ref().is_some_and(|m| {
+                m.id != i.metadata.id
+                    || m.schema_string != i.metadata.schema.raw
+                    || m.partition_columns != i.metadata.partition_columns
+            })
+        {
+            return Err("same Protocol/schema/partitions plus Add/Remove/CommitInfo");
+        }
+    }
+    if i.captured_logs
+        .iter()
+        .try_fold(0usize, |sum, log| sum.checked_add(log.action_count))
+        != Some(i.action_count)
     {
-        return Err("one original P/M and 0..16 Adds plus optional CommitInfo");
+        return Err("original JSON action census");
+    }
+    for (index, add) in i.active_files.iter().enumerate() {
+        let DeltaActionOrigin::Json { version, line } = add.origin else {
+            return Err("original active Add JSON provenance");
+        };
+        let Some(log) = usize::try_from(version)
+            .ok()
+            .and_then(|n| i.captured_logs.get(n))
+        else {
+            return Err("original active Add JSON provenance");
+        };
+        if add.added_version != Some(version)
+            || line == 0
+            || log
+                .bytes
+                .split(|b| *b == b'\n')
+                .nth(line - 1)
+                .is_none_or(|bytes| bytes.iter().all(u8::is_ascii_whitespace))
+            || i.active_files[..index]
+                .iter()
+                .any(|old| old.origin == add.origin || old.relative_path == add.relative_path)
+        {
+            return Err("unique original active Add origin/path");
+        }
     }
     if i32::try_from(i.protocol.min_reader_version).is_err()
         || i32::try_from(i.protocol.min_writer_version).is_err()
@@ -316,9 +392,9 @@ fn original_path_matches(encoded: &str, decoded: &str) -> bool {
     }
     expected.next().is_none()
 }
-fn original_tag_presence(
+fn original_tag_presence<'a>(
     inspection: &DeltaInspection,
-    held_v0_bytes: &[u8],
+    mut held_log: impl FnMut(usize) -> DeltaResult<&'a [u8]>,
 ) -> DeltaResult<[Option<bool>; MAX_ACTIVE_ADDS]> {
     let mut found = [None; MAX_ACTIVE_ADDS];
     if inspection.active_files.len() > found.len() {
@@ -326,40 +402,55 @@ fn original_tag_presence(
             "original Add census exceeds profile".into(),
         ));
     }
-    for action in serde_json::Deserializer::from_slice(held_v0_bytes).into_iter::<TopAction<'_>>() {
-        if let Some(add) = action?.add {
-            // Replay order can differ from the leaf's active-file order. Match
-            // the exact original decoded path, never the current log ordinal.
-            let index = inspection
-                .active_files
-                .iter()
-                .position(|file| original_path_matches(&add.path, &file.relative_path))
-                .ok_or_else(|| DeltaTableError::Generic("original Add path not held".into()))?;
-            if found[index].replace(add.tags.is_some()).is_some() {
-                return Err(DeltaTableError::Generic(
-                    "original Add path repeated".into(),
-                ));
-            }
+    for (index, file) in inspection.active_files.iter().enumerate() {
+        let DeltaActionOrigin::Json { version, line } = file.origin else {
+            return Err(DeltaTableError::Generic(
+                "original Add JSON provenance missing".into(),
+            ));
+        };
+        let log_index = usize::try_from(version)
+            .map_err(|_| DeltaTableError::Generic("original Add JSON provenance missing".into()))?;
+        let original = inspection
+            .captured_logs
+            .get(log_index)
+            .filter(|log| log.version == version)
+            .ok_or_else(|| {
+                DeltaTableError::Generic("original Add JSON provenance missing".into())
+            })?;
+        let bytes = held_log(log_index)?;
+        if bytes != original.bytes.as_ref() {
+            return Err(DeltaTableError::Generic(
+                "held recipe bytes mismatch".into(),
+            ));
         }
-    }
-    if found[..inspection.active_files.len()]
-        .iter()
-        .any(Option::is_none)
-    {
-        return Err(DeltaTableError::Generic(
-            "original Add tags declaration missing".into(),
-        ));
+        let bytes = line
+            .checked_sub(1)
+            .and_then(|n| bytes.split(|b| *b == b'\n').nth(n))
+            .ok_or_else(|| DeltaTableError::Generic("original Add line missing".into()))?;
+        // Only the active Add's own physical source line is inspected. Earlier
+        // removed/replaced Adds are not mistaken for this final declaration.
+        let action: TopAction<'_> = serde_json::from_slice(bytes)?;
+        let add = action
+            .add
+            .ok_or_else(|| DeltaTableError::Generic("original Add line missing".into()))?;
+        if add.path.as_ref() != file.identity.path
+            || !original_path_matches(&add.path, &file.relative_path)
+        {
+            return Err(DeltaTableError::Generic(
+                "original Add source path mismatch".into(),
+            ));
+        }
+        found[index] = Some(add.tags.is_some());
     }
     Ok(found)
 }
-/// Caller invokes only after original C, with the private covered inspection
-/// and EXACT held V0 bytes it has already compared to that original capture.
-/// No mutable external DTO or shallow presence bit grants source authority.
-pub(super) fn original_inputs(
+/// Caller invokes only after original C, lending exact original held logs.
+/// No mutable external DTO, last-log guess or shallow bit grants authority.
+pub(super) fn original_inputs_from_logs<'a>(
     i: &DeltaInspection,
-    held_v0_bytes: &[u8],
+    held_log: impl FnMut(usize) -> DeltaResult<&'a [u8]>,
 ) -> DeltaResult<OriginalInputs> {
-    let tags_present = original_tag_presence(i, held_v0_bytes)?;
+    let tags_present = original_tag_presence(i, held_log)?;
     if i.active_files
         .iter()
         .enumerate()
@@ -461,6 +552,18 @@ pub(super) fn original_inputs(
         metadata,
         adds,
     })
+}
+
+/// V0 conversion-unit convenience only. Production always lends all genuine
+/// held members through original_inputs_from_logs after its complete binding.
+#[cfg(test)]
+fn original_inputs(i: &DeltaInspection, bytes: &[u8]) -> DeltaResult<OriginalInputs> {
+    if i.captured_logs.len() != 1 || bytes != i.captured_logs[0].bytes.as_ref() {
+        return Err(DeltaTableError::Generic(
+            "held recipe bytes mismatch".into(),
+        ));
+    }
+    original_inputs_from_logs(i, |_| Ok(bytes))
 }
 
 #[cfg(test)]

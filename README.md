@@ -109,7 +109,7 @@ capabilities from native acceptance. The default product remains Parquet.
 | ORC (`.orc`) | `orc-development.json`: bounded local inspection, Schema, Stripe/Column/Stream pages, Row Index/Bloom details, raw Stream Bytes, Preview and read-only SQL through the checked reader; no generation or remote reading |
 | Avro OCF (`.avro`) | `avro-development.json`: bounded Header, Writer Schema and Data Block inspection, stored/decoded Block Bytes, Preview and read-only SQL; local only, no generation |
 | Delta Lake (local table directory) | `delta-development.json`: bounded JSON or complete checked checkpoint/base-plus-tail replay; Overview, Schema, History, Files, Metadata, checkpoint members/Bytes and retained state; metadata only. Preview and SQL remain migration stages |
-| Iceberg (local root and selected metadata JSON) | `iceberg-development.json`: the normal factory source now selects current-Snapshot list/manifest metadata for its supported V2 profile and retains labelled v1/v2 JSON compatibility. This ordinary-Open change is implemented but uncompiled/unverified; [C/bootstrap/native gates](docs/TABLE_FORMAT_PLUGIN_PLAN.md) precede adoption. Existing native acceptance covers selected JSON only. Data/delete bodies, Preview and SQL remain migration stages |
+| Iceberg (local root and selected metadata JSON) | `iceberg-development.json`: the normal factory source now selects current-Snapshot list/manifest metadata (Null/raw-Deflate policy) for its supported V2 profile and retains labelled v1/v2 JSON compatibility. This ordinary-Open change is implemented but uncompiled/unverified; [C/bootstrap/native gates](docs/TABLE_FORMAT_PLUGIN_PLAN.md) precede adoption. Existing native acceptance covers selected JSON only. Data/delete bodies, Preview and SQL remain migration stages |
 
 Six plugins are declared under `plugins/formats/`: the default `parquet`
 plugin (all five capabilities) and development `csv`, `orc`, `avro`, `delta` and `iceberg` plugins.
@@ -137,8 +137,9 @@ For the intermediate Iceberg metadata plugin, use
 choose **Iceberg table**, then select the table root and exact metadata JSON
 member. It never discovers a latest file. The normal factory source selects
 Complete current-Snapshot metadata for the supported V2 source-quote profile;
-that path follows only its local referenced list/manifests and fails without a
-JSON fallback on bad references. V1 and unqualified V2 retain labelled JSON
+that path follows only its local referenced list/manifests under the explicit
+Null/raw-Deflate Complete policy and fails without a JSON fallback on bad
+references or unsupported codecs. Compiled codec features do not grant admission. V1 and unqualified V2 retain labelled JSON
 declarations. This ordinary-Open behavior is implemented but has not been
 compiled, source/C-qualified or natively accepted; the
 [table plan](docs/TABLE_FORMAT_PLUGIN_PLAN.md) records the mandatory gates.

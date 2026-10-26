@@ -155,6 +155,20 @@ No permanent Open Job context/deadline is retained. Retained projections do
 no I/O; later source operations must use their own Job runtime and verify the
 frozen required members. These input facilities alone do not admit row scans.
 
+The private checked Delta constructor has a source-only contiguous JSON path:
+1..64 logs0..Version,32KiB aggregate original JSON,8KiB schema and0..16 final
+active Adds, with the same flat schema/one nullable String partition/NoDV
+profile. Each active Add's actual version and physical line select its own
+original tags declaration; None/null and Some(empty) remain distinct. Every
+held log contributes its real witness to the official recipe/current Version,
+including Remove-only logs. Original Task/P/C/W, per-log URL/clone and per-Add
+parser/error payments remain explicit. Required verification fences all recipe
+logs and final active data; removed files acquire no row source role. Normal
+metadata-only/None declarations, NoPredicate/core filter refusal and engine
+residual behavior stay unchanged. New tests and C/artifact/native acceptance
+are pending; the [source ledger](research/delta-json-tail-source-binding-20261026.md)
+distinguishes this slice from full checkpoint/DV/mapping/evolution/read-only work.
+
 The gated active-data source strategy implements proposed
 [ADR-0205](decisions/0205-bind-gated-delta-active-data-source-closure-at-open.md).
 The [scoped acceptance](research/delta-held-data-native-acceptance-20261024.md)
@@ -214,8 +228,14 @@ and paid leaf tree choose the mode before referenced I/O: the supported V2
 source-quote profile selects current-Snapshot Complete metadata, while V1 and
 unqualified V2 retain labelled JSON declarations. Once Complete is selected,
 missing/corrupt/unsupported references and admission/publication errors fail
-without JSON fallback. Only its local list/manifest references are followed;
-data/delete bodies, rows and historical selection remain unavailable. This is
+without JSON fallback. Only its local list/manifest references are followed, using explicit
+`NativeZlibRsDeflateV1` permission for Null and strict raw Deflate from the
+captured Header. Compiled Snappy/Zstandard/Bzip2/XZ features grant no admission;
+unsupported codecs fail without fallback. The original Open control funds
+codec prepass and independent checked-reader working state before construction,
+then original Schema/Value/official/retained owners keep their payments. This
+new policy still requires actual this-round source/artifact/backend/C gates.
+Data/delete bodies, rows and historical selection remain unavailable. This is
 an implemented ordinary-Open change, still uncompiled/unverified and awaiting
 full source C/bootstrap/ABI/closed-Worker/native gates before adoption. Its shell-free
 [leaf](../crates/prisena-iceberg/README.md) checks one bounded v1/v2 declaration

@@ -1096,3 +1096,6 @@ pub(super) fn observe_requested<T>(action: impl FnOnce() -> T) -> (T, usize, usi
     let (result, requests) = observed(action);
     (result, requests.requested, requests.count)
 }
+
+#[path = "native_codec_tests.rs"]
+mod native_codec_original_tests;

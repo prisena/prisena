@@ -454,7 +454,7 @@ independent source/cohort/harness and actual caller checks remain required.
 
 ## Source-only zero-Add direct constructor and native metadata domain
 
-The current row-source implementation additionally admits a genuine0..1-Add
+At that earlier zero-Add checkpoint, the row-source implementation admits a genuine0..1-Add
 Version0 recipe. The selected direct constructor prefix zeros its row Scalar/
 seed payload/builder families for no Adds; the original public seven-component
 method remains unchanged. The core import already skips create_many and private
@@ -500,3 +500,27 @@ already PATCHED scan file change; full inventory and exact archive patch stay
 required. Upstream bodies/manifests/licenses, multipart213 and dependency locks
 are unchanged. New source is uncompiled/unqualified; no prior native/harness
 result is relabelled, and no production Some/Rows capability is enabled.
+
+
+## Current source-only contiguous JSON recipe
+
+The native direct/foreign component profiles now cover1..64 real selected JSON
+logs under the unchanged ordinary leaf max_commits,32KiB aggregate raw JSON,
+8KiB schema and0..16 final active Adds. The native caller constructs the actual
+contiguous original recipe and passes the real current Version/metadata. Each
+active Add's Json{version,physical line} selects its own original path/tags;
+last-log or cross-Version path matching cannot manufacture that declaration.
+The generic128-member calculator, public legacy seven-term body and global
+Scalar<=8 refusal are unchanged. Source NoPredicate/residual and genuine empty-
+seed rules are preserved; normal declared profiles remain None/metadata-only.
+
+The [new ledger](../../docs/research/delta-json-tail-source-binding-20261026.md)
+separates actual per-log URL/clone/ParsedLogPath requests, per-original-active-
+line scratch/Cow requests and original-paid first errors from policy caps.
+Only two existing ADDED source hashes and the exact complete archive-derived
+patch change in this packet; the16 upstream PATCHED files and other4 ADDED
+source files, original manifests/licenses/locks, allowlists and multipart213
+remain exact. All9 new native/Host source tests are uncompiled/unrun. Full source/
+cohort/locked harness/strict, actual C/P/W/error/alias/Worker and native acceptance
+remain required. This source slice does not accept checkpoint/DV/mapping/schema-
+evolution or complete production rows/read-only scope.

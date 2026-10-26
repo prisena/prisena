@@ -1623,7 +1623,14 @@ or labelled JSON compatibility from the same once-captured leaf inspection.
 This ordinary-Open behavior is implemented but uncompiled/unverified; full
 source C/bootstrap/ABI/closed-Worker/native gates precede adoption. The admitted
 V2 flat/unpartitioned profile follows only the current Snapshot local list and
-manifest metadata. Other V1/V2 declarations retain the JSON path. Complete
+manifest metadata under the explicit `NativeZlibRsDeflateV1` Complete policy.
+That policy admits Null and strict raw Deflate from the same captured Header;
+Snappy/Zstandard/Bzip2/XZ remain unsupported even when compiled. The original
+Open control prepays the existing codec prepass and independent checked-reader
+state before construction. Schema, Values, official normalization, owning
+failures and retained response aliases retain their original payments. Exact
+this-round artifact/backend/C qualification remains pending. Other V1/V2
+declarations retain the JSON path. Complete
 selection never falls back after bad references, codec/constructor or publication
 failure. No data/delete bodies, rows, Preview or Query are enabled. Both stores
 share one SessionAdmission; the metadata-only retained facts contain no original
@@ -1717,6 +1724,22 @@ Case aliases and actual metadata/hint object aliases refuse data roles. This
 reads no data payload and supplies no provider/row authority; in-process strict
 composition, previous confined member mechanism and current native metadata
 acceptance remain separate evidence.
+
+The private checked constructor source now admits an original contiguous JSON
+recipe of1..64 logs (the unchanged ordinary leaf commit cap),32KiB aggregate raw
+logs,8KiB schemaString and0..16 final active Adds. Current Protocol and same
+schema/partition metadata are borrowed from real leaf Add/Remove replay. An
+active Add is matched to its own original Json{version,physical line}, raw
+identity and once-decoded held path; last-log/path-only guesses cannot choose
+tags presence. Native and core recipe copies receive each real held log's
+witness/bytes and the actual selected Version. Source-derived C prices each
+original/cloned URL/ParsedLogPath Vec and each selected Add-line parser; SDK
+Required work keeps its own actual source payment. Every required log and final
+active file remains fenced; removed data does not acquire authority. Source is
+implemented but uncompiled/unverified. Normal declarations stay metadata-only/
+None; fixed NoPredicate and genuine zero-Add EmptyExec rules are unchanged.
+The [source ledger](research/delta-json-tail-source-binding-20261026.md) owns
+these intermediate bounds and outstanding C/P/W/source/alias/native gates.
 
 The optional `prisena-delta/checkpoints` entry is the native adapter's one
 checkpoint path. JSON and typed Parquet actions share semantic constructors

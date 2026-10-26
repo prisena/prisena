@@ -21,7 +21,12 @@ The independent checks keep their own original lock/feature/artifact results.
 New application source/cohort/Complete/Layout/P-C/W and native acceptance remain
 required. The ordinary development factory source now selects finite Complete
 current-Snapshot metadata for its supported V2 family, with labelled JSON
-compatibility; this behavior change remains uncompiled/unverified. Existing
+compatibility. The ordinary policy now explicitly selects the existing
+`NativeZlibRsDeflateV1` path for Null/raw Deflate from captured Header bytes,
+with original-control prepass/reader/Schema/Value payments unchanged. Other
+compiled codecs remain unsupported, without JSON fallback. This new policy
+requires fresh actual source/artifact/backend/C qualification; this behavior
+change remains uncompiled/unverified. Existing
 native acceptance covers selected JSON only. The source
 mechanism and finite fixture boundaries below remain unchanged. The
 [selection record](../../docs/research/iceberg-application-dependency-selection-20261025.md)

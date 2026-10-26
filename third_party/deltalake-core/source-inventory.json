@@ -15073,7 +15073,7 @@
   },
   "src/delta_datafusion/native_layout.rs": {
     "upstream": null,
-    "checked": "e7667956613852c9b32f6ee8624e0c5e881ef3ab94436e83a6341093243d18f8"
+    "checked": "eedfd489fe36a53a8436489c8170e5d60277c8a30fbf70295714cd1b76551052"
   },
   "src/delta_datafusion/native_layout_datafusion.rs": {
     "upstream": null,
@@ -15081,7 +15081,7 @@
   },
   "src/delta_datafusion/native_layout_foreign.rs": {
     "upstream": null,
-    "checked": "29cffdd8bb57804f92026b9c5487cc8d469133e3e2353f2c515534c7c6b618d5"
+    "checked": "adceca3ad05341f79bebd1f1a3c46912ccf054c732c82ce27417d3e1694d923b"
   },
   "src/delta_datafusion/native_layout_transport.rs": {
     "upstream": null,

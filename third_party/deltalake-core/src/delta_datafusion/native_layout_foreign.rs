@@ -390,7 +390,7 @@ pub(super) fn native_components(input: &ReconciledInputLayout) -> R<ForeignCompo
         || align_of::<Scalar>() != 16
         || !(1..=16).contains(&input.fields)
         || input.active_adds > 16
-        || input.recipe_members != 1
+        || !(1..=64).contains(&input.recipe_members)
         || input.schema_json_bytes > 8192
     {
         return Err(NativeLayoutError::Profile);

@@ -513,6 +513,42 @@ impl HeldTableInput {
             ConstructorObservation::default(),
         )
     }
+    /// Borrow one original selected member; this is no reopen or new source
+    /// authority. Every recipe member is also checked before official parsing.
+    fn constructor_log_bytes(&self, index: usize) -> DeltaResult<&[u8]> {
+        let row_source::RowSources::Bound(bound) = &self.session.row_sources else {
+            return Err(DeltaTableError::Generic(
+                "opaque fixture lost strict closure".into(),
+            ));
+        };
+        let log = self
+            .session
+            .inspection
+            .captured_logs
+            .get(index)
+            .ok_or_else(|| DeltaTableError::Generic("held JSON recipe missing".into()))?;
+        let mut matching = bound
+            .metadata
+            .iter()
+            .filter(|m| matches!(m.binding, row_source::RecipeBinding::Json(n) if n == index));
+        let recipe = matching
+            .next()
+            .ok_or_else(|| DeltaTableError::Generic("held JSON recipe missing".into()))?;
+        if matching.next().is_some() {
+            return Err(DeltaTableError::Generic("held JSON recipe repeated".into()));
+        }
+        let bytes = self
+            .session
+            .source
+            .metadata_bytes(recipe.id)
+            .map_err(source_failure)?;
+        if bytes.as_ref() != log.bytes.as_ref() {
+            return Err(DeltaTableError::Generic(
+                "held recipe bytes mismatch".into(),
+            ));
+        }
+        Ok(bytes)
+    }
     fn reconciled_no_stats_impl(
         &self,
         actual: &Arc<deltalake_core::datafusion::execution::TaskContext>,
@@ -606,54 +642,55 @@ impl HeldTableInput {
                     "opaque fixture lost strict closure".into(),
                 ));
             };
-            let recipe = bound
-                .metadata
-                .iter()
-                .find(|m| matches!(m.binding, row_source::RecipeBinding::Json(0)))
-                .ok_or_else(|| DeltaTableError::Generic("held V0 recipe missing".into()))?;
-            let log = &inspection.captured_logs[0];
-            let bytes = self
-                .session
-                .source
-                .metadata_bytes(recipe.id)
-                .map_err(source_failure)?;
-            if bytes.as_ref() != log.bytes.as_ref() {
-                return Err(DeltaTableError::Generic(
-                    "held recipe bytes mismatch".into(),
-                ));
+            let mut parts = Vec::with_capacity(inspection.captured_logs.len());
+            for (index, log) in inspection.captured_logs.iter().enumerate() {
+                control.checkpoint()?;
+                // Check every original selected log, including logs containing
+                // only Removes/CommitInfo and earlier surviving Add origins.
+                self.constructor_log_bytes(index)?;
+                let recipe = bound
+                    .metadata
+                    .iter()
+                    .find(|m| matches!(m.binding, row_source::RecipeBinding::Json(n) if n == index))
+                    .ok_or_else(|| DeltaTableError::Generic("held JSON recipe missing".into()))?;
+                let witness = self
+                    .session
+                    .source
+                    .member_witness(recipe.id)
+                    .map_err(source_failure)?;
+                let modified =
+                    recipe_modified_millis(witness.modified_seconds, witness.modified_nanoseconds)?;
+                let part = ParsedLogPath::try_from(delta_kernel::FileMeta {
+                    location: root.join(&log.relative_path).map_err(|e| {
+                        DeltaTableError::GenericError {
+                            source: Box::new(e),
+                        }
+                    })?,
+                    last_modified: modified,
+                    size: witness.length,
+                })
+                .map_err(|e| DeltaTableError::GenericError {
+                    source: Box::new(e),
+                })?
+                .ok_or_else(|| DeltaTableError::Generic("held recipe path".into()))?;
+                parts.push(part);
             }
-            let witness = self
-                .session
-                .source
-                .member_witness(recipe.id)
-                .map_err(source_failure)?;
-            let modified =
-                recipe_modified_millis(witness.modified_seconds, witness.modified_nanoseconds)?;
-            let part = ParsedLogPath::try_from(delta_kernel::FileMeta {
-                location: root.join(&log.relative_path).map_err(|e| {
-                    DeltaTableError::GenericError {
-                        source: Box::new(e),
-                    }
-                })?,
-                last_modified: modified,
-                size: witness.length,
-            })
-            .map_err(|e| DeltaTableError::GenericError {
-                source: Box::new(e),
-            })?
-            .ok_or_else(|| DeltaTableError::Generic("held recipe path".into()))?;
+            let latest = parts
+                .last()
+                .cloned()
+                .ok_or_else(|| DeltaTableError::Generic("held JSON recipe missing".into()))?;
             let segment = LogSegment::try_new(
                 LogSegmentFiles {
-                    ascending_commit_files: vec![part.clone()],
-                    latest_commit_file: Some(part),
-                    max_published_version: Some(0),
+                    ascending_commit_files: parts,
+                    latest_commit_file: Some(latest),
+                    max_published_version: Some(inspection.version),
                     ..Default::default()
                 },
                 root.join("_delta_log/")
                     .map_err(|e| DeltaTableError::GenericError {
                         source: Box::new(e),
                     })?,
-                Some(0),
+                Some(inspection.version),
                 None,
             )
             .map_err(|e| DeltaTableError::GenericError {
@@ -663,7 +700,10 @@ impl HeldTableInput {
                 protocol,
                 metadata,
                 adds,
-            } = original_input::original_inputs(inspection, bytes)?;
+            } = original_input::original_inputs_from_logs(inspection, |index| {
+                control.checkpoint()?;
+                self.constructor_log_bytes(index)
+            })?;
             if metadata.schema_string() != &inspection.metadata.schema.raw
                 || metadata.id() != inspection.metadata.id
                 || adds.len() != inspection.active_files.len()
@@ -696,7 +736,7 @@ impl HeldTableInput {
             }
             let snapshot = Snapshot::try_from_reconciled_no_dv(
                 root,
-                0,
+                inspection.version,
                 &segment,
                 &protocol,
                 &metadata,
@@ -792,7 +832,6 @@ impl HeldTableInput {
             || !i.protocol.reader_features.is_empty()
             || !i.protocol.writer_features.is_empty()
             || !i.metadata.configuration.is_empty()
-            || i.captured_logs[0].relative_path != "_delta_log/00000000000000000000.json"
             || !diagnostics.admitted()
         {
             return Err(ConstructorError::Profile(diagnostics.refusal()));
@@ -872,7 +911,7 @@ impl HeldTableInput {
             fields: i.metadata.schema.nodes.len() - 1,
             field_name_bytes: names,
             active_adds: i.active_files.len(),
-            recipe_members: 1,
+            recipe_members: i.captured_logs.len(),
             schema_json_bytes: i.metadata.schema.raw.len(),
             source_string_bytes: source_strings,
             map_entries: constructor_add(partition_entries, tag_entries)?,
@@ -886,12 +925,18 @@ impl HeldTableInput {
             tag_value_bytes,
             partition_columns: i.metadata.partition_columns.len(),
             root_url_bytes: encoded_root,
-            recipe_path_bytes: i.captured_logs[0].relative_path.len(),
+            recipe_path_bytes: i
+                .captured_logs
+                .iter()
+                .try_fold(0, |sum, log| constructor_add(sum, log.relative_path.len()))?,
         };
         Ok(ConstructorInputLayout {
             parts: d,
             root_bytes: root.len(),
-            log_bytes: i.captured_logs[0].bytes.len(),
+            log_bytes: i
+                .captured_logs
+                .iter()
+                .try_fold(0, |sum, log| constructor_add(sum, log.bytes.len()))?,
         })
     }
     /// Derive C from the private original input before every constructor copy.
@@ -932,7 +977,7 @@ impl HeldTableInput {
         >()
         .size();
         // A real table root can have an ancestor component named _delta_log.
-        // Its genuine V0 FileMeta parses as Unknown, and native LogSegment
+        // Its genuine FileMeta parses as Unknown, and native LogSegment
         // validation returns this first owning kernel error before Snapshot.
         // Preserve the original cause; do not narrow legitimate source paths.
         let kernel_recipe_error_box = std::alloc::Layout::new::<delta_kernel::Error>().size();
@@ -942,16 +987,17 @@ impl HeldTableInput {
         // immutable schema provenance does not exclude this branch.
         let native_refusal_string = [
             "opaque fixture lost strict closure",
-            "held V0 recipe missing",
+            "held JSON recipe missing",
+            "held JSON recipe repeated",
             "held recipe bytes mismatch",
             "fixture mtime overflow",
             "held recipe path",
             "original held semantic inputs mismatch",
             "original held Add binding mismatch",
             "original Add census exceeds profile",
-            "original Add path not held",
-            "original Add path repeated",
-            "original Add tags declaration missing",
+            "original Add JSON provenance missing",
+            "original Add line missing",
+            "original Add source path mismatch",
             "original Add tags declaration/value mismatch",
             "fixed file URL path",
             "constructor reservation unavailable",

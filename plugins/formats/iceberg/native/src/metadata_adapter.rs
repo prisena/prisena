@@ -150,6 +150,13 @@ pub(crate) fn mode(
     }
 }
 
+/// Explicit proposed per-source permission, independent of compiled legacy
+/// codecs. This candidate requires THIS round's complete source/artifact/backend/
+/// C/native gates before adoption; cfg(feature) alone supplies no authority.
+pub(crate) fn complete_codec_policy() -> prisena_ocf::complete::CompleteCodec {
+    prisena_ocf::complete::CompleteCodec::NativeZlibRsDeflateV1
+}
+
 const COMPLETE_WARNING: &str = "The exact selected JSON and its current Snapshot manifest metadata are captured. Manifest counts and records remain declarations. Data/delete bodies, applied deletes, Preview and Query are unavailable; no historical or latest discovery is performed.";
 fn payload_result(
     private_result: prisena_format_worker_runtime::AdapterPayload,
@@ -308,6 +315,8 @@ impl crate::IcebergAdapter {
         drop(alive);
         drop(alive_payment);
         drop(control);
+        #[cfg(feature = "test-support")]
+        self.before_final_verification(job.read_policy)?;
         // Unchanged independent audit/receiver/source fence/drain/seal sequence.
         // Failure drops this real payload; it cannot return to JSON selection.
         captured

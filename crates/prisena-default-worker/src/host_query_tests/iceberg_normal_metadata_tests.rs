@@ -229,3 +229,6 @@ fn generated_factory_keeps_selected_json_64k_and_referenced_ocf_one_mib_limits_d
     assert!(terminal.result.is_none());
     wait_no_descriptors(&source);
 }
+
+#[path = "iceberg_normal_raw_deflate_tests.rs"]
+mod raw_deflate;
