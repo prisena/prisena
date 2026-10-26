@@ -60,13 +60,18 @@ Primary sources: [SecretManager selection/createPassword](https://github.com/apa
 
 ## Build and actual loaded-code proof
 
-Inside the exact recorded Hadoop 3.5.0 / Temurin17.0.18+8 linux/arm64 image, mount this source read-only and use a fresh owned output directory:
+Use the self-contained controller from the checkout, passing an existing explicit local Unix Docker socket and fresh absolute output:
 
 ```sh
-sh /mounted/server/build.sh /owned/fresh-server-build
+python3 spikes/hdfs-service-ticket-gss-proof/server/build_container.py \
+  --docker-host "$LOCAL_DOCKER_HOST" --output /absolute/fresh/server-build
 ```
 
-The build verifies source/patch hashes, snapshots checked source and tests into the output, compiles only the two approved classes with `--release 17 -Xlint:all -Werror`, builds a deterministic-dated JAR, runs the independent frame test, verifies source stability after compilation and inventories every class/JAR byte. It records untouched authorization/MAC class witnesses. No source downloading or installation occurs in the build.
+It verifies the exact cached linux/arm64 image, never pulls, overrides its entry point, and runs only the compiler with `--network none`, read-only source/root, a 64 MiB tmpfs, 768 MiB memory, two CPUs, 128 PIDs and a 120-second timeout plus ten-second kill-after allowance. A private empty Docker config and filtered environment remove inherited `DOCKER_*`; only its ownership-labelled compiler container is stopped/removed. No KDC/NN/DN is started. The `/opt/hadoop` and `/opt/java/openjdk` paths are contracts of this pinned image, not arbitrary Host prerequisites.
+
+Inside that image, `build.sh OUTPUT COMPILE_COHORT_JSON` requires the controller's exact image cohort. It snapshots approved source and tests; binds image identity, java/javac/jar executable SHA values and all 328 explicit classpath JARs; and verifies test/source bytes before/after compilation. Directory classpath entries must contain no loose class files (nested JARs are loaded only through explicit JAR entries). Strict `--release 17 -Xlint:all -Werror` compilation, fixed-date packaging and eight frame checks produce an inventory of every class/JAR byte. Untouched class-resource and containing-JAR hashes have distinct fields. Source stability is checked again before the manifest is emitted.
+
+The 2026-10-27 [rebuild audit](audit/rebuild-observations.json) records two independent clean network-none compilations with identical class and JAR bytes, matching the historical deployed JAR `8af4ebf0e1ab376309046c7084ea9817a7f6c492860a61ae5a96f6abbab8829a`. Both compiler containers/private configs were removed. It also retains the initial over-strict classpath guard failure; that failed compiler container was removed. This qualifies exact cached-image byte replay only. Reconstructing the image from its floating apt inputs, general toolchains and native/service acceptance are not proven. `history/audit-entry-20261027/` seals the previous build scripts before this audit; it is not a retroactive claim that the historical build captured these newly added inputs.
 
 Prepend `prisena-hdfs-gss-patch.jar` to **only the owned DN process** via `HADOOP_CLASSPATH` and `HADOOP_USER_CLASSPATH_FIRST=true`. Actual daemon logs must contain `PRISENA_GSS_PROOF_V1` with both patched classes' code-source URL and class-resource SHA, actual acceptor fields, effective token-MAC vector result, completed round count, JDK GSS implementation and QOP. Compare those bytes to `build-manifest.json`; merely setting classpath is not proof of loaded code.
 

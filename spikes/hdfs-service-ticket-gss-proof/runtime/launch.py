@@ -85,6 +85,9 @@ def main():
             run("volume","create","--label","org.prisena.proof="+name,name)
         else:
             run("network","create","--label","org.prisena.proof="+name,name)
+    seconds=math.floor((deadline-datetime.datetime.now(datetime.timezone.utc)).total_seconds())
+    if seconds < 30:
+        raise SystemExit("lease exhausted during preflight; no replacement container started")
     command=[
         "run","-d","--name",name,"--hostname","prisena-hdfs-gss-fixture",
         "--label","org.prisena.proof="+name,"--network",name,
@@ -103,7 +106,7 @@ def main():
     ]
     cid=run(*command).stdout.strip()
     now=datetime.datetime.now(datetime.timezone.utc)
-    record={"scope":"synthetic service-ticket-only GSS prototype; no application adoption","startedAtUtc":now.isoformat(),"deadlineUtc":deadline.isoformat(),"leaseRenewed":False,"dockerHost":args.docker_host,"mode":args.mode,"containerName":name,"containerId":cid,"ownedVolume":name,"ownedNetwork":name,"networkInternal":False,"image":{key:image.get(key) for key in ["Id","Os","Architecture","Size","RepoDigests"]},"commandArguments":command,"scaffoldSha256":{name:hashlib.sha256(content).hexdigest() for name,content in scaffold_inputs.items()},"prototypeKeys":{"permittedTicketAndSessionEnctypes":[20,19],"secretManagerConfiguredAlgorithm":"HmacSHA256","secretManagerConfiguredBits":256,"configurationIsNotNegotiationEvidence":True}}
+    record={"scope":"synthetic service-ticket-only GSS prototype; no application adoption","startedAtUtc":now.isoformat(),"deadlineUtc":deadline.isoformat(),"leaseRenewed":False,"requestedTimeoutSeconds":seconds,"timeoutKillAfterSeconds":20,"dockerHost":args.docker_host,"mode":args.mode,"containerName":name,"containerId":cid,"ownedVolume":name,"ownedNetwork":name,"networkInternal":False,"image":{key:image.get(key) for key in ["Id","Os","Architecture","Size","RepoDigests"]},"commandArguments":command,"scaffoldSha256":{name:hashlib.sha256(content).hexdigest() for name,content in scaffold_inputs.items()},"prototypeKeys":{"permittedTicketAndSessionEnctypes":[20,19],"secretManagerConfiguredAlgorithm":"HmacSHA256","secretManagerConfiguredBits":256,"configurationIsNotNegotiationEvidence":True}}
     if args.mode=="patched":
         record["patchJarSha256"]=hashlib.sha256((root/"patch"/"prisena-hdfs-gss-patch.jar").read_bytes()).hexdigest()
         record["patchBuildManifestSha256"]=hashlib.sha256(build_path.read_bytes()).hexdigest()

@@ -161,6 +161,30 @@ no server-egress-isolation claim.
 | Application | Native keytab sheet/vault, Host four-lane Worker admission, source authority/discovery, Session/Hello, Open/Preview/SQL, native UI, signed bundle and distribution were not changed or tested. |
 | Wider topology | No HA, multiple DNs, EC, encryption zones, other Hadoop/JVM versions, Intel Mac or production-cluster qualification. |
 
+## Publication checks
+
+The original runtime evidence was preserved byte for byte. Offline verification
+checks all eight sealed JSON identities, the final/rejected/stock outcomes,
+expiry and cleanup chronology. The separate source verifier checks 55 captured
+Rust files, seven native files, final binary identity agreement and the exact
+two-file rejected-to-final delta. Client archive reconstruction matched all
+86 patched files; eight archive admission tests and four offline controller
+tests passed. The isolated Rust harness passed formatting, two locked/offline
+unit tests and Clippy with warnings denied. Cargo still emits its non-root
+resolver notice from the unchanged upstream manifest.
+
+A fresh bridge compiled with C warnings denied and its framing selftest passed.
+The separate clean v3 MIT build passed as described above. Two network-none
+strict Java rebuilds passed the eight framing checks and produced the exact
+historical JAR, with 328 classpath JARs and compiler/runtime tools inventoried
+in the [compile audit](../../spikes/hdfs-service-ticket-gss-proof/server/audit/rebuild-observations.json).
+The first new classpath guard rejected legitimate directories before
+compilation; the corrected guard's successful rebuilds and that failed attempt
+remain separate. All owned compiler containers/private Docker configs were
+removed. Current portable controllers have not rerun the HDFS services or native
+cases. Local links, Python/shell/JSON syntax and Git whitespace were checked;
+these checks add no application acceptance.
+
 ## Cleanup and decision handoff
 
 Services exited on the unchanged lease at `2026-10-26T15:47:30.479704377Z` with
