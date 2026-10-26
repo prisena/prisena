@@ -284,5 +284,10 @@ probe or old acceptance is relabelled as new native evidence.
   attempts refuse. v8/v9 raw behavior stays unchanged. The
   [native guide](../plugins/formats/hudi/native/README.md) owns the exact finite
   policy, ownership and focused source/factory gates. This is implementation
-  awaiting independent review and its separate full/confined/paired native gates;
-  it grants no checked schema/physical, Preview/Query or MOR rows.
+  with Native33/Host21 plus the real seven-ZIP held-recipe gate, strict focused
+  checks and independent Standards/Spec review0. The published SDK/main merge
+  preserves reviewed runtime bytes and reruns those focused gates; the
+  [verification record](research/hudi-frozen-cow-recipe-verification-20261026.md)
+  binds sources, original quotes/payment and remaining scope. Full current-source,
+  confined/paired native acceptance, checked schema/physical, Preview/Query and
+  MOR rows remain pending.
