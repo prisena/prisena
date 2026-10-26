@@ -858,7 +858,7 @@ Covered publication supplies the original retention mechanism; actual table
 provider tasks must hold it through cleanup. A table Preview resource policy
 and provider adoption remain separate required integration work.
 
-[ADR-0220](decisions/0220-retain-original-query-value-owners-through-result-encoding.md)
+[ADR-0222](decisions/0222-retain-original-query-value-owners-through-result-encoding.md)
 adds an opt-in value-only handoff: `QueryTableGuard::retained_value_owner` returns
 an already-admitted `RetainedValueOwner`, erased from the original Arc without a
 new allocation or allowance. Native guards can import that same type through

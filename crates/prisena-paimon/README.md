@@ -349,6 +349,69 @@ recipe paths/types/geometry with that independent oracle; the metadata-Zstd
 mode additionally decodes every selected actual base and delta manifest. These
 tests decode no Parquet data and provide no application/native row acceptance.
 
+## Checked Bitmap32 selected-frame prerequisite
+
+`deletion_vector::admit(SelectedFrame, Limits, checkpoint)` validates one complete
+caller-held Bitmap32 stored frame, then returns a borrowing `Bitmap32` view.
+The caller supplies the separate index version, exact declared body length and
+cardinality, and **actual measured physical-file row count**. This source-neutral
+protocol does not select an index, associate a DV with an active file, measure
+rows, open a source, mask a native reader, or complete P5. Original backing bytes,
+callback/error captures and every native owner still need caller payment.
+
+The selected index version is1. The signed BE i32 length includes the BE magic
+and little-endian portable Roaring bitmap; its four-byte prefix and four-byte BE
+CRC32 IEEE are excluded. Stored bytes must equal that length+8 exactly. The CRC
+covers magic and every portable byte before any view is returned. Bitmap64 and
+other magics refuse; their span conventions are not inferred from Bitmap32.
+
+Portable arrays (through4096 entries), bitsets (8192 bytes with checked population)
+and runs are supported, with both specified offset layouts. Keys and array values
+are strictly ordered, offsets name exact contiguous payload starts, and runs are
+sorted/nonoverlapping with checked endpoints and cardinalities. Adjacent runs are
+accepted: the frozen specification requires non-overlap, not maximal runs. Nonzero
+unused run-flag bits refuse as an explicit conservative canonical restriction.
+Every deleted ordinal is proven below the supplied physical count; a word/run's
+maximum proves that bound for its other members without enumerating its population.
+This conservative profile requires physical rows<=i32::MAX and never widens generic
+unsigned Roaring into Paimon physical-position support.
+
+| Bitmap32 axis | Hard ceiling; callers may narrow |
+| --- | --- |
+| Complete stored frame | 1 MiB |
+| Containers / deleted ordinals | 32,768 / 1 Mi |
+| Actual physical rows | i32::MAX |
+| Deterministic admission work | 32 Mi steps |
+
+Admission and membership request no heap allocation and materialize no lookup
+index or ordinal vector. The view retains only an original byte slice and scalar
+positions/counts; its source-level inline Layout is tested<=128 bytes. This is not
+a native allocator/stack, Last-Drop or original P/W qualification. Limits larger
+than any hard axis refuse rather than silently widening the profile.
+
+Admission work charges one initial/header/final step each, eight per CRC body
+byte, and one per descriptor, stored offset, array value, bitset word or run pair.
+Checkpoints precede every unit (CRC groups are at most256 bytes), including final
+publication, and preserve the original generic `Interrupted(E)`. Source byte
+examinations are bounded by `2*stored_bytes + 3*containers + 32`; this counts
+repeated structural reads, not filesystem I/O, CPU time or process RSS.
+`work_steps()` exposes the successful deterministic charge for exact-limit tests.
+`contains(physical_ordinal)` performs at most32 binary-search probes (at most64
+scalar order/equality comparisons) and128 source-byte examinations. Offset-free layouts scan at most two preceding
+scalar container extents. Lookup never iterates bitmap population or allocates;
+callers still checkpoint before each physical row. `OutOfRange` is distinct from
+`Ok(false)` for a legitimate non-deleted row. No unbounded iterator is exposed.
+
+The [new Java reference variants](../../test-data/paimon-dv-bitmap32-v1/README.md)
+use exact published shaded Roaring APIs and public Paimon deserialization/read
+paths, separately from the unchanged original writer corpus. Raw observer-framed
+candidates and actual public serialization roundtrips remain distinct; the
+full65536-bit container can normalize to a run representation. The reference
+specification is frozen as source-only reading, not a new runtime dependency.
+The [component record](../../docs/research/paimon-bitmap32-deletion-vector-component-20261027.md)
+separates actual leaf/Java evidence from remaining native source/DV association,
+physical ordinal masking, PK merge, schema evolution and original resource gates.
+
 ## Failure and integration rules
 
 All protocols retain the original generic interruption cause (`Interrupted(E)`),
@@ -393,7 +456,7 @@ corpora. Ten selected current-writer Snapshot recipes match the independent
 official Java metadata-active set by every identity field plus schema, sizes,
 keys and sequence declarations. The original77 current table files are preserved
 under [paimon-standard-v1](../../test-data/paimon-standard-v1/PROVENANCE.json).
-These tests perform no Paimon data/DV decoding or SQL. The original signed
+These metadata tests perform no Paimon data/DV decoding or SQL. The original signed
 compaction delta, same-name level promotion, old/new per-file Schema IDs and
 nonempty versus empty successor DV declarations remain separate cases.
 

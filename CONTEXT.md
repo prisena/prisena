@@ -138,6 +138,14 @@ _Avoid_: Connection Check, remote authentication result, persisted status
 The complete authorization material obtained from a Credential Source, such as an access-key identifier, secret key, optional session token and declared expiry. A delegated copy belongs only to its native host/Worker job, remains excluded from settings, WebView messages and diagnostics, and has no claim of technically retractable bytes or complete erasure.
 _Avoid_: Credential Binding, Connection metadata, persisted settings field
 
+**Keytab Credential**:
+The Credential Vault-owned copy of long-term Kerberos keys bound to one explicitly selected principal under the [accepted HDFS policy](docs/decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md). Its import location is not an ongoing Credential Source.
+_Avoid_: TGT, HDFS Delegation Token, live keytab path
+
+**HDFS Delegation Token**:
+The HDFS-service-issued bearer credential associated with one local Credential Generation under the accepted HDFS policy, with server-controlled validity and identity/service scope. That local association creates no cryptographic Job/path limit, Target Revision or Delegated Source Authority.
+_Avoid_: Keytab Credential, TGT, file permission, Delegated Source Authority
+
 **Access Lease**:
 A non-serializable, host-local capability binding one native access scope to an exact Connection Revision, resolved location, Credential Binding, Credential Generation and revocation state. It serves host access and credential ownership, and does not cross into a Worker or substitute for Delegated Source Authority.
 _Avoid_: Connection Revision, persisted authorization grant, shared credential cache, Inspection Session

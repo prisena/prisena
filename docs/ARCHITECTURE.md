@@ -599,7 +599,7 @@ After finalization and zero-account cleanup, the scheduler atomically activates
 the latest target. Withdrawal to effective values cancels the barrier.
 
 Query retained values have a separate opt-in original hold
-([ADR-0220](decisions/0220-retain-original-query-value-owners-through-result-encoding.md)).
+([ADR-0222](decisions/0222-retain-original-query-value-owners-through-result-encoding.md)).
 The SDK guard lends an already-admitted value-only Arc before SQL/planning;
 Query retention moves its hold into the result, including an empty typed schema,
 and keeps it through final bounded IPC encoding or errors. Source stop/drain and

@@ -1,0 +1,117 @@
+{
+  "startedAtUtc": "2026-10-26T12:42:11.005964+00:00",
+  "scope": "one-shot stock Java/Hadoop SASL mechanism proof; no HDFS services, external network, real credentials or application acceptance",
+  "containerName": "prisena-hdfs-modern-qgilb1j3",
+  "images": {
+    "sha256:e888589115c85d741614a65db833d4730300023dac61e0d4b1ff925de5fff775": {
+      "Id": "sha256:e888589115c85d741614a65db833d4730300023dac61e0d4b1ff925de5fff775",
+      "Os": "linux",
+      "Architecture": "arm64",
+      "Size": 1459375556,
+      "RepoDigests": []
+    },
+    "sha256:2e8664b532760cc77bd0d4686b691b567a46f8347c0d5c83e4ffbf60f80f5727": {
+      "Id": "sha256:2e8664b532760cc77bd0d4686b691b567a46f8347c0d5c83e4ffbf60f80f5727",
+      "Os": "linux",
+      "Architecture": "arm64",
+      "Size": 1400368496,
+      "RepoDigests": [
+        "ghcr.io/apache/hadoop@sha256:41b5460a5206e469b9e77331500ca574abc4490d3785b42652473a919484c224"
+      ]
+    }
+  },
+  "sourceSha256": {
+    "ProvidersProbe.java": "9aba268aabb35fcee38f6b56c32bcccf304f32e14636b25ff4585d5ade7cd0f9",
+    "README.md": "ec84697a1292e8a8c7e5969cfd1a1e461b4e09c17cf6cc4f40efda2b21412eb5",
+    "run.sh": "27ec2dae3a9b768dacbe21cddcff3a5a92496b9aec92f4bc94abded5d6fc40ea"
+  },
+  "dummyKrb5Sha256": "5ac8cf5a947dc5ee9c6664fc7249b03bb5145cc1c31ff155a449bb484dc8becd",
+  "dockerCreateArguments": [
+    "create",
+    "--name",
+    "prisena-hdfs-modern-qgilb1j3",
+    "--label",
+    "org.prisena.proof=prisena-hdfs-modern-qgilb1j3",
+    "--network",
+    "none",
+    "--read-only",
+    "--cap-drop",
+    "ALL",
+    "--security-opt",
+    "no-new-privileges",
+    "--memory",
+    "768m",
+    "--cpus",
+    "2",
+    "--pids-limit",
+    "128",
+    "--ulimit",
+    "fsize=8388608:8388608",
+    "--user",
+    "501:20",
+    "--tmpfs",
+    "/tmp:rw,nosuid,nodev,size=64m,mode=1777",
+    "--log-driver",
+    "json-file",
+    "--log-opt",
+    "max-size=1m",
+    "--log-opt",
+    "max-file=1",
+    "--env",
+    "JAVA_TOOL_OPTIONS=-Xmx256m -XX:MaxMetaspaceSize=128m -XX:ActiveProcessorCount=2 -Djava.io.tmpdir=/tmp -Duser.home=/tmp -Djava.security.krb5.conf=/probe-krb5.conf -Djava.security.krb5.realm=PRISENA.PROBE -Djava.security.krb5.kdc=127.0.0.1:9",
+    "--env",
+    "KRB5_CONFIG=/probe-krb5.conf",
+    "--mount",
+    "type=bind,source=/Users/xunixhuang/Source/mine_project/prisena/spikes/hdfs-modern-protection-proof/java,target=/probe,readonly",
+    "--mount",
+    "type=bind,source=/private/tmp/prisena-hdfs-modern-proof-20261026.qgilb1j3/output,target=/owned-output",
+    "--mount",
+    "type=bind,source=/Users/xunixhuang/Source/mine_project/prisena/spikes/hdfs-modern-protection-proof/runtime,target=/probe-runtime,readonly",
+    "--mount",
+    "type=bind,source=/private/tmp/prisena-hdfs-modern-proof-20261026.qgilb1j3/dummy-krb5.conf,target=/probe-krb5.conf,readonly",
+    "--mount",
+    "type=bind,source=/private/tmp/prisena-hdfs-modern-proof-20261026.f1pwpz25/output/classes,target=/prior-classes,readonly",
+    "--entrypoint",
+    "/usr/bin/timeout",
+    "sha256:e888589115c85d741614a65db833d4730300023dac61e0d4b1ff925de5fff775",
+    "90",
+    "/bin/bash",
+    "/probe-runtime/run-ntlm-control.sh"
+  ],
+  "runtimeSourceSha256": {
+    "prepare_runtime.py": "ec99e3ad518a4be2c120f31b467fe50414a708b41af4753f933be65deec0e790",
+    "run_container.py": "1d6dbf241541282f4de1855b7afd783b0bd012bd5d7cb10cf1ca6c131845474e",
+    "run-in-container.sh": "1c988a3424a6bc03ada28b9f0cd881e89a0a5102de95c5d0d5f52e4c120a0244",
+    "run-ntlm-control.sh": "831b87d715f63eb2b874270eb0fe71f0c42ca0e5ae24c9a42e3c09fa17348a69"
+  },
+  "limits": {
+    "hostSeconds": 120,
+    "containerSeconds": 90,
+    "logBytes": 2097152,
+    "memoryBytes": 805306368,
+    "cpus": 2,
+    "pids": 128,
+    "tmpfsBytes": 67108864,
+    "maxRegularFileBytes": 8388608
+  },
+  "containerId": "d58bee85a2a38179499f2e4ab3efceb1d65e02de487651b4c562930f0902fa19",
+  "creationAssertions": "passed",
+  "attachExitCode": 0,
+  "state": {
+    "Status": "exited",
+    "ExitCode": 0,
+    "OOMKilled": false,
+    "Error": "",
+    "StartedAt": "2026-10-26T12:42:11.127496838Z",
+    "FinishedAt": "2026-10-26T12:42:11.69632438Z"
+  },
+  "outputSha256": {
+    "control-class-sha256.txt": "ef96091f1d3bfdde4a192ae202cab636bd416b99e5a05031f79a9346fc8f883c",
+    "control-ntlm-auth-only.jsonl": "b13a6d02374541998709ebdb6c8dca9ce8b4a779ff837a9c934a3492d1468af6"
+  },
+  "outputBytes": 788,
+  "consoleSha256": "7cbf4988739eccf7ce1c1395a334958eb5e61683cc0d35589e7b6008be8d297a",
+  "consoleBytes": 539,
+  "ownedContainerRemoved": true,
+  "finishedAtUtc": "2026-10-26T12:42:11.860473+00:00"
+}
