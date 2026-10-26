@@ -366,3 +366,16 @@ This prerequisite does not change the checked INT8 helper, dependencies, SDK,
 native plugin, Query capabilities, fixture bytes or source authority. P5 native
 MOR/sequence/delete, required DV application, admitted schema evolution, original
 P/W and closed-Worker/native gates, plus P4/P6 acceptance, remain incomplete.
+
+
+## P5 Bitmap32 prefix prerequisite — 2026-10-27
+
+A separate pure-leaf follow-up adds `inspect_bitmap32_prefix` for the caller-held
+eight-byte length/magic prefix. It confirms Bitmap32 before deriving length+8;
+full `admit` shares that geometry and remains the sole checked-view constructor.
+The scalar result grants no CRC, physical-row, source or native authority.
+No-default 127/metadata-zstd 145 units and both strict modes pass; actual
+source/artifact bindings and unchanged original inputs are recorded in the
+[prefix verification record](research/paimon-bitmap32-prefix-geometry-20261027.md).
+Open DV association, actual EOF masking, original Query funding and native
+acceptance remain separate P5 work. This prerequisite activates no rows.

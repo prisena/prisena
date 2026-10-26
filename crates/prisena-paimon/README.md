@@ -365,6 +365,15 @@ CRC32 IEEE are excluded. Stored bytes must equal that length+8 exactly. The CRC
 covers magic and every portable byte before any view is returned. Bitmap64 and
 other magics refuse; their span conventions are not inferred from Bitmap32.
 
+`inspect_bitmap32_prefix(&[u8;8], declared_body_bytes)` performs only the fixed
+length/magic check and returns the checked complete Bitmap32 frame size. It
+confirms the Bitmap32 magic before applying length+8; other encodings refuse
+without assigning them Bitmap32 geometry. Full admission shares that check.
+The caller must pay this scalar work and apply its own range/storage limits
+before I/O. Prefix success proves no index version, CRC, portable structure,
+cardinality or physical-row bound and returns no admission view. This interface
+performs no source I/O and changes no source or native authority.
+
 Portable arrays (through4096 entries), bitsets (8192 bytes with checked population)
 and runs are supported, with both specified offset layouts. Keys and array values
 are strictly ordered, offsets name exact contiguous payload starts, and runs are
