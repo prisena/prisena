@@ -89,7 +89,6 @@ archive. No historical cohort, source hash or observed path was rewritten.
 
 | Controller | Identity and use | SHA-256 |
 | --- | --- | --- |
-
 | [spikes/hdfs-modern-protection-proof/runtime/recorded-suite-runner.py](../../spikes/hdfs-modern-protection-proof/runtime/recorded-suite-runner.py) | Historical original stock suite; not a replay entrypoint | `ee69ea454dd16c5417ed6272ed1ca90efac28f05dfea6b1edc58e6b9df7bfc6d` |
 | [spikes/hdfs-modern-protection-proof/runtime/recorded-control-runner.py](../../spikes/hdfs-modern-protection-proof/runtime/recorded-control-runner.py) | Historical extended same-class control; not a replay entrypoint | `1d6dbf241541282f4de1855b7afd783b0bd012bd5d7cb10cf1ca6c131845474e` |
 | [spikes/hdfs-modern-protection-proof/runtime/elytron/recorded-executed-runner.py](../../spikes/hdfs-modern-protection-proof/runtime/elytron/recorded-executed-runner.py) | Historical executed Elytron suite; not a replay entrypoint | `89e9866edf4eec0e67344fd3d9ac248c2478a0117e1fde7366fb2c8ff9b70192` |
