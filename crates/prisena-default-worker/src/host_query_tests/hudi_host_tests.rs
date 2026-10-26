@@ -1,5 +1,6 @@
 //! Actual generated Hudi factory, runtime, Host and core Open over disposable
-//! local properties inputs. No process confinement or native GUI is simulated.
+//! local properties inputs. The explicitly ignored spawned gate additionally
+//! uses actual process supervision and Seatbelt. Native GUI remains separate.
 use super::*;
 use prisena_core::{SelectedHostErrorCode, SessionReferenceKind};
 use prisena_model::document::{
@@ -357,6 +358,98 @@ fn release(hosted: &HostedPlugin, session: &str) {
             .unwrap()
     );
     assert!(hosted.workbench.session_presentation(session).is_err());
+}
+
+#[test]
+#[ignore = "needs a built hudi-development Worker; exercises actual confined process supervision"]
+fn hudi_spawned_worker_preserves_inline_properties_refuses_unsafe_members_and_recovers() {
+    use prisena_format_plugin_contract::worker_diagnostics::Kind;
+
+    let _serialized = super::spawned_worker::one_spawned_worker_at_a_time();
+    let source = Source::new();
+    let outside = Source::new();
+    let hosted = HostedPlugin::spawn("hudi");
+    let binary = super::spawned_worker::worker_binary();
+    let children = super::spawned_worker::worker_children(&binary);
+    assert_eq!(children.len(), 1);
+    let pid = children[0];
+    let endpoint = hosted.connection.diagnostic_endpoint().unwrap();
+    assert!(endpoint.set_generation(1));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        // This receiver emits Ready only after the actual confine_process call.
+        if endpoint
+            .drain()
+            .iter()
+            .any(|packet| packet.kind == Kind::Ready)
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "no post-Seatbelt Hudi reply");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(endpoint.set_generation(0));
+    assert!(hosted.live_reads.is_empty());
+    assert!(!hosted.describes_function("hudi.query"));
+    assert!(!hosted.describes_function("hudi.preview"));
+    let (session, document) = open(&hosted, &source, "spawned-properties");
+    properties_only(&document);
+    assert_eq!(raw_bytes(&document), SOURCE);
+
+    // Every window is inline: old evidence is still exact after source removal.
+    std::fs::remove_file(source.properties()).unwrap();
+    assert_eq!(raw_bytes(&document), SOURCE);
+    release(&hosted, &session);
+    for variant in ["missing", "symlink", "fifo", "directory", "malformed"] {
+        match variant {
+            "missing" => {}
+            "symlink" => symlink(outside.properties(), source.properties()).unwrap(),
+            "fifo" => {
+                let path = CString::new(source.properties().as_os_str().as_bytes()).unwrap();
+                assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+            }
+            "directory" => std::fs::create_dir(source.properties()).unwrap(),
+            "malformed" => std::fs::write(source.properties(), b"key=\\u12XZ").unwrap(),
+            _ => unreachable!(),
+        }
+        let job = submit(
+            &hosted,
+            LocalSourceSelection::TableRoot(&source.root),
+            &format!("spawned-{variant}"),
+            b"{}",
+        );
+        failed(
+            &hosted,
+            &job,
+            match variant {
+                "missing" => "sourceTreeNotFound",
+                "malformed" => "hudiInvalidProperties",
+                _ => "sourceChanged",
+            },
+        );
+        source.restore();
+        let (recovered, captured) = open(&hosted, &source, &format!("recover-{variant}"));
+        properties_only(&captured);
+        assert_eq!(raw_bytes(&captured), SOURCE);
+        release(&hosted, &recovered);
+        std::fs::remove_file(source.properties()).unwrap();
+        assert_eq!(super::spawned_worker::worker_children(&binary), vec![pid]);
+    }
+    assert_eq!(hosted.workbench.ownership_snapshot().sessions, 0);
+    eprintln!(
+        "Hudi post-Seatbelt Worker {pid}: exact inline Open, five refusals and same-process recovery"
+    );
+    drop(endpoint);
+    drop(hosted);
+    assert_eq!(
+        unsafe { libc::kill(pid, 0) },
+        -1,
+        "Worker is reaped on shutdown"
+    );
+    assert_eq!(
+        std::io::Error::last_os_error().raw_os_error(),
+        Some(libc::ESRCH)
+    );
 }
 
 #[test]
