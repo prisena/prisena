@@ -1002,11 +1002,15 @@ fn settle_query_attempt(
     runtime: tokio::runtime::Runtime,
     settings: &CaptureSettings<'_>,
 ) -> Result<SettledQuery, AdapterFailure> {
-    table.guard.request_stop();
-    if !planned.planned.started() {
+    // Body locals drop before parameters on unwind. Retire the attempt's
+    // payload/context before the guard's payment, even if its first stop panics.
+    let source_hold = table;
+    let attempt = planned;
+    source_hold.guard.request_stop();
+    if !attempt.planned.started() {
         // The cancel won before the drain was first polled: nothing ran.
-        drop(planned);
-        drop(table);
+        drop(attempt);
+        drop(source_hold);
         drop(runtime);
         return Err(match verdict {
             DrainVerdict::Failed(failure) => failure,
@@ -1014,12 +1018,12 @@ fn settle_query_attempt(
         });
     }
     let end = verdict.end();
-    let collect = planned.runtime_metrics == RuntimeMetricsCapture::Collect;
+    let collect = attempt.runtime_metrics == RuntimeMetricsCapture::Collect;
     let metrics_started = Instant::now();
-    planned
+    attempt
         .diagnostics
         .boundary(ExecutionBoundary::Begin(ExecutionTimingStage::Metrics));
-    let stopped_at = planned.planned.stopped_at().unwrap_or(metrics_started);
+    let stopped_at = attempt.planned.stopped_at().unwrap_or(metrics_started);
     // Off traverses nothing, so its runtime keeps the old order: it is
     // dropped after the plan and providers, below.
     let (runtime, runtime_stop) = if collect {
@@ -1045,9 +1049,9 @@ fn settle_query_attempt(
     } else {
         &out_of_time
     };
-    let spill = collect && planned.diagnostics.boundary(ExecutionBoundary::Enabled);
-    let captured = planned.planned.capture_executed(ExecutedCaptureRequest {
-        runtime_metrics: planned.runtime_metrics,
+    let spill = collect && attempt.diagnostics.boundary(ExecutionBoundary::Enabled);
+    let captured = attempt.planned.capture_executed(ExecutedCaptureRequest {
+        runtime_metrics: attempt.runtime_metrics,
         budget_bytes: settings.budget_bytes,
         stop,
         spill,
@@ -1059,14 +1063,14 @@ fn settle_query_attempt(
         observed_engine_options,
         tables,
         ..
-    } = planned;
+    } = attempt;
     let spill = captured.spill;
     // Only a separately paid immutable result token crosses source retirement.
     // Getter is allocation-free; never clone the whole active QueryTableGuard.
-    let result_owner = table.guard.result_owner();
+    let result_owner = source_hold.guard.result_owner();
     let output = run.into_output(captured.artifact, spill);
     drop(prepared);
-    drop(table);
+    drop(source_hold);
     drop(runtime);
     let mut capture = captured
         .pending
@@ -3352,6 +3356,116 @@ mod tests {
                 .is_none(),
             "ordinary guards preserve their old retirement route"
         );
+    }
+
+    // An adapter fault before the owner getter must still drop the planned
+    // payload/context before refunding the guard's original schema payment.
+    struct SettlementStopFault {
+        armed: Arc<std::sync::atomic::AtomicBool>,
+        inner: EncodingProbeGuard,
+    }
+    impl prisena_plugin_sdk::adapter::QueryTableGuard for SettlementStopFault {
+        fn result_owner(&self) -> Option<Arc<dyn prisena_plugin_sdk::adapter::QueryResultOwner>> {
+            self.inner.result_owner()
+        }
+        fn request_stop(&self) {
+            if self.armed.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                panic!("deliberate settlement stop fault");
+            }
+            self.inner.request_stop();
+        }
+        fn validate_after_execution(&self) -> prisena_plugin_sdk::adapter::GuardFuture<'_> {
+            self.inner.validate_after_execution()
+        }
+        fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
+            self.inner.explain_failure(code, subject)
+        }
+    }
+    #[test]
+    fn settlement_unwind_before_result_transfer_drops_payload_before_guard_payment() {
+        for runtime_metrics in [RuntimeMetricsCapture::Collect, RuntimeMetricsCapture::Off] {
+            use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+            let engine = DataFusionSettings::decode(&settings(), &[PUSHDOWN]).unwrap();
+            let runtime = query_runtime(engine.executor_threads).unwrap();
+            let prepared = runtime
+                .block_on(async { prepare_query_context(&engine, None) })
+                .unwrap();
+            let task = Arc::downgrade(&prepared.task_context);
+            let environment = Arc::downgrade(&prepared.task_context.runtime_env());
+            let provider = numbers(3);
+            let fee = encoding_arc_bytes::<EncodingOwner>();
+            let planning = prisena_plugin_sdk::query_funding::QueryPlanningOwner::admit(
+                &prepared.task_context,
+                prisena_plugin_sdk::query_funding::QueryPlanningOwner::control_bytes().unwrap()
+                    + fee,
+            )
+            .unwrap();
+            let consumed = Arc::new(AtomicBool::new(false));
+            let active_dropped = Arc::new(AtomicBool::new(false));
+            let calls = Arc::new(AtomicUsize::new(0));
+            let armed = Arc::new(AtomicBool::new(false));
+            let table = QueryTable {
+                guard: Arc::new(SettlementStopFault {
+                    armed: armed.clone(),
+                    inner: EncodingProbeGuard {
+                        owner: Arc::new(EncodingOwner {
+                            schema: provider.schema(),
+                            dropped: consumed.clone(),
+                            working: std::sync::OnceLock::new(),
+                            _payment: planning.reserve(fee).unwrap(),
+                        }),
+                        calls: calls.clone(),
+                        dropped: active_dropped.clone(),
+                        drain: None,
+                    },
+                }),
+                provider,
+                metadata: Vec::new(),
+                source_revision: "revision-1".into(),
+                revision_id: "revision-1".into(),
+                binding_profile_id: "target.test.v1",
+            };
+            let (planned, verdict) = runtime
+                .block_on(execute_table_query_with_lifecycle(
+                    prepared,
+                    &table,
+                    "select * from data",
+                    "settlement-unwind",
+                    engine,
+                    ExecutionRetentionLimits::managed_defaults(8),
+                    QueryExecutionResources {
+                        runtime_metrics,
+                        ..Default::default()
+                    },
+                    None,
+                ))
+                .unwrap();
+            assert!(matches!(verdict, DrainVerdict::Succeeded));
+            armed.store(true, Ordering::SeqCst);
+            let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+                settle_query_attempt(
+                    planned,
+                    verdict,
+                    BoundQueryTable(table),
+                    runtime,
+                    &CaptureSettings {
+                        budget_bytes: DEFAULT_RUN_METRICS_BYTES,
+                        cancel_drain: Duration::from_secs(30),
+                        cancellation: None,
+                    },
+                )
+            }));
+            assert!(failure.is_err());
+            assert_eq!(calls.load(Ordering::SeqCst), 0);
+            assert!(active_dropped.load(Ordering::SeqCst));
+            assert!(task.upgrade().is_none());
+            assert!(environment.upgrade().is_none());
+            assert!(
+                consumed.load(Ordering::SeqCst),
+                "planned schema aliases must drop before the guard refunds original P"
+            );
+            assert!(planning.reserve(fee).is_ok());
+        }
     }
 
     #[test]
