@@ -84,6 +84,7 @@ pub const MANIFEST: PluginManifest = PluginManifest {
         OperationAuthorityKindV1::LocalDirectoryRead,
         OperationAuthorityKindV1::RemoteRead,
     ],
+    local_file_read_lease: None,
     recognition: PluginRecognition {
         directory_markers: &[],
         extensions: &[".parquet", ".pq"],

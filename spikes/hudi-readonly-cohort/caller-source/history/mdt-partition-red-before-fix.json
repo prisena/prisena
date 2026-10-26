@@ -1,0 +1,27 @@
+{
+  "command": [
+    "cargo",
+    "+1.98.1",
+    "test",
+    "--locked",
+    "--offline",
+    "--test",
+    "controlled_source",
+    "real_mdt",
+    "--",
+    "--nocapture"
+  ],
+  "sourceSha256": "c69099e51ac73f1718d207b83ab5475320eff74bc9174a1e9027cfbb5d6e8cda",
+  "testSha256": "7d983ddd7f9f6fa8294795397644ca37851f3dcaa7805bac3cfeb98d1e93b55d",
+  "expected": "tests fail before partition_reader caller-source fix",
+  "environment": {
+    "CARGO_TARGET_DIR": "/private/tmp/prisena-hudi-cohort-target",
+    "CARGO_BUILD_JOBS": "2",
+    "CARGO_PROFILE_DEV_DEBUG": "0",
+    "CARGO_PROFILE_TEST_DEBUG": "0",
+    "CARGO_INCREMENTAL": "0",
+    "CARGO_NET_OFFLINE": "true"
+  },
+  "exitCode": 101,
+  "rawLogSha256": "b992c8c56f475a246c0cb3c34ef90e7598f2c28d23265916beec3b67ef8ec693"
+}

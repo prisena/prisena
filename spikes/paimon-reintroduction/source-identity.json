@@ -1,0 +1,57 @@
+{
+  "archives": {
+    "paimon-rust-0.4.0.tar.gz": {
+      "bytes": 3620730,
+      "sha256": "8c8c606d40bd92440d5a49db8be5f00427a3fbf22c5a22da81174278f856b214"
+    },
+    "paimon-rust-29727bfe9bffd4a8d775999bc35015547772280c.tar.gz": {
+      "bytes": 3629271,
+      "sha256": "25d5577093196f5f14ab5d5223a11a35291ee32b9a75d0ba96089c38610ed158"
+    }
+  },
+  "gpg_signature_verified": false,
+  "identity_files": {
+    "Cargo.lock": {
+      "bytes": 207138,
+      "mode": 436,
+      "sha256": "5791194856cdf86231dd8978ecad5a5dc150daa0b1b1a83f3a77aa31c805ecc7"
+    },
+    "Cargo.toml": {
+      "bytes": 1678,
+      "mode": 436,
+      "sha256": "c05862a78b9dcb685e21399b2c1f660495fc45df9d310730dacdda7b73c0c17a"
+    },
+    "DEPENDENCIES.rust.tsv": {
+      "bytes": 29663,
+      "mode": 436,
+      "sha256": "7a4728ea019d244f241a2bc089565777425ccaab3a51ee25050b3a5b86152238"
+    },
+    "LICENSE": {
+      "bytes": 11357,
+      "mode": 436,
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    "NOTICE": {
+      "bytes": 172,
+      "mode": 436,
+      "sha256": "eea439d4547c9da6c7b478a1be3b4537564b601dd883e54336587ba6e014ca5e"
+    },
+    "crates/integrations/datafusion/Cargo.toml": {
+      "bytes": 2059,
+      "mode": 436,
+      "sha256": "a4377293688dd7e8079191a3c31541fb06caf3d91ccfbecf2f1bd08c2c6e8c98"
+    },
+    "crates/paimon/Cargo.toml": {
+      "bytes": 5480,
+      "mode": 436,
+      "sha256": "414f241ac667767a32e7f0c7f54149a8ac2d385b2d9afcf5903739f72bc02dad"
+    }
+  },
+  "normalized_regular_file_inventory_sha256": "c6e3ae6640011dfb43009363937112d02c360e99923deb2e8bff3483217258a5",
+  "published_release_sha512": "e6adf9f67643be6488ebbdff0295fdd948855d72a0ee8dcfbf79b5a601b2e38c787840b15105d9ce25fb8b1a0c5c2ac2f8d8eb24ec1d3aa97cc3a1f16c39b551",
+  "regular_file_bytes": 17639161,
+  "regular_files": 938,
+  "source_commit": "29727bfe9bffd4a8d775999bc35015547772280c",
+  "tag_api_checked": true,
+  "tag_object": "20dbf417a36ac4f44b7fc3e67eb07fd167422692"
+}

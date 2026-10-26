@@ -5333,8 +5333,10 @@ dependencies = [
  "prisena-plugin-avro",
  "prisena-plugin-csv",
  "prisena-plugin-delta",
+ "prisena-plugin-hudi",
  "prisena-plugin-iceberg",
  "prisena-plugin-orc",
+ "prisena-plugin-paimon",
  "prisena-plugin-parquet",
  "prisena-plugin-sdk",
  "prisena-query",
@@ -5431,6 +5433,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "prisena-hudi"
+version = "0.1.0"
+dependencies = [
+ "prisena-json",
+]
+
+[[package]]
 name = "prisena-iceberg"
 version = "0.1.0"
 dependencies = [
@@ -5480,6 +5489,17 @@ dependencies = [
  "prost 0.13.5",
  "snap",
  "zstd",
+]
+
+[[package]]
+name = "prisena-paimon"
+version = "0.1.0"
+dependencies = [
+ "prisena-json",
+ "prisena-ocf",
+ "serde_json",
+ "zstd",
+ "zstd-safe",
 ]
 
 [[package]]
@@ -5570,6 +5590,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "prisena-plugin-hudi"
+version = "0.1.0"
+dependencies = [
+ "prisena-capture",
+ "prisena-format-plugin-contract",
+ "prisena-format-worker-runtime",
+ "prisena-hudi",
+ "prisena-model",
+ "prisena-plugin-sdk",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "prisena-plugin-iceberg"
 version = "0.1.0"
 dependencies = [
@@ -5612,6 +5647,33 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "prisena-plugin-paimon"
+version = "0.1.0"
+dependencies = [
+ "prisena-capture",
+ "prisena-format-plugin-contract",
+ "prisena-format-worker-runtime",
+ "prisena-json",
+ "prisena-model",
+ "prisena-paimon",
+ "prisena-plugin-paimon-wire",
+ "prisena-plugin-sdk",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+]
+
+[[package]]
+name = "prisena-plugin-paimon-wire"
+version = "0.1.0"
+dependencies = [
+ "schemars 0.8.22",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -5690,6 +5752,7 @@ dependencies = [
  "prisena-core",
  "prisena-format-plugin-contract",
  "prisena-model",
+ "prisena-plugin-paimon-wire",
  "prisena-plugin-parquet-wire",
  "schemars 0.8.22",
  "serde_json",

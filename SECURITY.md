@@ -115,9 +115,15 @@ beyond Apple's base `system.sb` rules.
   subtrees of accepted table roots while holding their source-lifetime
   read-only extensions ([ADR-0189](docs/decisions/0189-grant-local-table-roots-read-only-worker-extensions.md)).
   Adapters traverse table members relative to the delivered root descriptor,
-  without links. It writes only a private scratch directory, where Queries spill and which it
-  removes when it stops, and a Generate Job's output directory, under a
+  without links. It writes only a private scratch directory, where Queries spill,
+  and a Generate Job's output directory, under a
   per-Job sandbox extension the Host issues.
+  The Host creates and owns scratch through Worker reap. After reaping the
+  leader and proving its process group empty, it performs bounded,
+  descriptor-relative no-follow cleanup, including after failed startup or a
+  crashed Worker. Native final Exit joins shutdown before returning; it cannot
+  rely on a preventable exit request or Rust owner Drop. See
+  [ADR-0216](docs/decisions/0216-own-prepared-descriptors-and-worker-scratch.md).
 - Network: only a plugin that reads remote sources gets the network, with
   name resolution and outbound connections to any address. A local-only
   plugin cannot connect at all.
@@ -155,6 +161,18 @@ snapshot. Tokens remain private native capabilities and are redacted in Debug.
 Source release drops the consumed extension and fences new reads/publication;
 it cannot recall opened descriptors or copied bytes. Overlapping grants can
 keep the same subtree readable to the process after one Session releases it.
+The optional native Open file-lease policy is currently enabled only by
+synthetic tests. The Host acquires a real shared OFD lease on a read-only,
+nlink-one regular file, checks the frozen byte cap and finite no-follow exact
+suffix observations, and revalidates before any right is sent. The original
+admission deadline cannot be renewed. Its pinned parent FD remains Host-only;
+the Worker receives the original source OFD and checks kind/access mode/cap.
+The policy covers its selected parent/basename namespace and cooperating writers,
+not object-global WAL absence or historical/out-of-namespace recovery. It is
+neither an atomic filesystem snapshot nor a defense against uncooperative
+in-place writes. All current plugin policies remain absent; proposed
+[ADR-0217](docs/decisions/0217-admit-declared-standalone-file-read-leases.md)
+grants no application DuckDB dependency or row authority.
 Remote reading
 Jobs acquire fresh job-bound credentials after capacity is reserved, through the
 Session's original Binding/Connection Revision. The owning Worker alone reads object bodies,
@@ -613,8 +631,11 @@ sandbox for hostile files or hostile SQL.
     included.
   - It does not confine the Host or the WebView.
   - It does not stop a decoder from exhausting memory or CPU.
-  - A Worker that crashes leaves its empty scratch directory to the system's
-    temporary-file cleanup.
+  - Scratch cleanup has explicit work/depth/cooperative-deadline bounds and
+    refuses replaced/moved roots. Cleanup failures can leave a reported
+    directory. Host-crash orphan recovery is not implemented; such leftovers
+    remain subject to system temporary-file cleanup. Worker crash alone does
+    not remove the Host's reap and cleanup obligation.
 - Explicit cleartext HTTP will expose object names, credentials/signatures, and
   data to network observers and modifiers. Continuous UI warnings reduce
   accidental use but do not make cleartext safe.

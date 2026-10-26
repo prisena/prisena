@@ -1,0 +1,9 @@
+{
+  "baselineCommit": "aacf15bec7b5d4862e3c7c0175fdde25cac4f3e9",
+  "baselineSourcePath": "crates/prisena-json/src/lib.rs",
+  "baselineSourceSha256": "95fcf76481d918725060e8ba684127ca75c70888a03c0a51dd2a451151346446",
+  "cases": 10070,
+  "fnv1a64": "d9eb821189eae7a4",
+  "canonicalOutcomeSha256": "ca34fa1b9e3e673427c9def70fc5dcb152a9b697b08fee5322526e2dbf13d59d",
+  "scope": "original preflight result/debug counters/error offsets and checkpoint schedule; deterministic source corpus"
+}

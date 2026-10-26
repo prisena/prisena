@@ -16,7 +16,22 @@ contains the pure reflection/capacity helpers described below. The root lock
 adds 56 registry and three inventorypath identities while retaining every prior
 external identity; [BUILD](../../docs/BUILD.md) owns the exact graph and gates.
 
-This is dependency selection in progress, not compiled application admission.
+The frozen dependency source `e44b5a73` passes its application compiler/strict/
+selection and source-bound Complete/backend gates; independent current Null40/
+Deflate41 modes retain their separate 54/60-artifact proofs. The current ordinary
+Host `27877ff8…` / Worker `d59e25dd…` app is bound to the qualified release73
+cohort by `native-postcleanup-current-05-tail`; fresh scoped native compatibility
+on that exact pair passes, including Query/cancel/revision recovery, appearance,
+400×270 layout, source-FD release and normal Quit. The [selection record](../../docs/research/iceberg-application-dependency-selection-20261025.md)
+owns exact hashes, commands and immutable result paths. Earlier independent
+and old native results retain their original identities. Format constructor/
+source/P-C/W, complete capture and row admission remain separate; dependency
+qualification grants no new format/source authority. At that qualified dependency source, production Iceberg still
+read selected JSON only. The source mechanism and finite fixture boundaries
+below remain unchanged.
+
+### Current format-source integration — uncompiled/unverified
+
 The independent checks keep their own original lock/feature/artifact results.
 New application source/cohort/Complete/Layout/P-C/W and native acceptance remain
 required. The ordinary development factory source now selects finite Complete
@@ -31,6 +46,11 @@ native acceptance covers selected JSON only. The source
 mechanism and finite fixture boundaries below remain unchanged. The
 [selection record](../../docs/research/iceberg-application-dependency-selection-20261025.md)
 keeps actual dependency metadata and later validation separate.
+
+The later7c dependency/main source and this ordinary-enabled integration are
+not qualified by those e44/8d results; each affected source/artifact/C/native
+gate remains pending. No current new source or rows authority is inferred from
+a compiled feature or historical scoped acceptance.
 
 **Historical independent source verification, 2026-10-24.** The expanded locked/offline
 `checks/` library suite passes 40 null-mode tests and 41 native-deflate tests

@@ -757,6 +757,7 @@ fn operation(
             cancellable: class != OperationClassV1::RetainedProjection,
             requires_execution_permit,
             required_authority,
+            local_file_read_lease: None,
             opened_target_kind: (class == OperationClassV1::Open).then_some(LIFECYCLE_TARGET),
             query,
         },

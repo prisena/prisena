@@ -11,8 +11,15 @@ harness. All original upstream manifests, licenses, tests and fixtures remain.
 Owner-accepted [ADR-0212](../../docs/decisions/0212-adopt-inventoried-iceberg-core-and-provider.md)
 selects this exact provider and its paired core through root immutable Git
 identities and inventory path patches. Original manifests and checked-source
-patches stay intact. Root graph selection is implemented; application compiled
-cohort/Layout/P-C/W, full automated and native acceptance remain required.
+patches stay intact. Frozen `e44b5a73` passes application compiler/strict/
+selection, source-bound Complete/backend artifact gates and fresh scoped native
+compatibility on its qualified app pair. Format constructor/source/P-C/W,
+complete capture and row admission remain separate. The [selection record](../../docs/research/iceberg-application-dependency-selection-20261025.md)
+owns exact executed scope, hashes and original incomplete attempts.
+
+The current7c dependency/main synchronization and ae0facec×7c ordinary-enabled
+integration have separate affected gates pending. Current format/source C/P/W
+and native qualification are required; e44/8d results are not relabelled.
 The JSON-only production adapter invokes neither provider nor manifest reader.
 The [core guide](../iceberg-rust/README.prisena.md#current-application-dependency-selection)
 links current dependency results and the unchanged source/authority boundaries.

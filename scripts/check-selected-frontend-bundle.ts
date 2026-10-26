@@ -222,7 +222,14 @@ async function main(): Promise<void> {
     await writeFile(icebergOnlyConfig, JSON.stringify({
       schemaVersion: "prisena-build-selection-v2", plugins: ["iceberg"], formats: [], query: false, generate: [],
     }));
+    const hudiOnlyConfig = join(outputRoot, "hudi-only.json");
+    await writeFile(hudiOnlyConfig, JSON.stringify({
+      schemaVersion: "prisena-build-selection-v2", plugins: ["hudi"], formats: [], query: false, generate: [],
+    }));
     const profiles: Profile[] = [
+      { name: "paimon-development", configPath: join(repositoryRoot, "build-configs/paimon-development.json"), plugins: ["parquet", "paimon"], query: true, generate: true },
+      { name: "hudi-only", configPath: hudiOnlyConfig, plugins: ["hudi"], query: false, generate: false },
+      { name: "hudi-development", configPath: join(repositoryRoot, "build-configs/hudi-development.json"), plugins: ["parquet", "hudi"], query: true, generate: true },
       { name: "iceberg-only", configPath: icebergOnlyConfig, plugins: ["iceberg"], query: false, generate: false },
       { name: "iceberg-development", configPath: join(repositoryRoot, "build-configs/iceberg-development.json"), plugins: ["parquet", "iceberg"], query: true, generate: true },
       { name: "delta-only", configPath: deltaOnlyConfig, plugins: ["delta"], query: false, generate: false },

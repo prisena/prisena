@@ -81,12 +81,43 @@ describe("build selection and the Query test controls", () => {
     expect(parseBuildSelection(config("default.json"), PLUGIN_MANIFESTS).plugins).toEqual(["parquet"]);
   });
 
+  test("Hudi properties Open keeps Query and Generate confined to selected Parquet", () => {
+    const selection = parseBuildSelection(config("hudi-development.json"), PLUGIN_MANIFESTS);
+    expect(selection.plugins).toEqual(["parquet", "hudi"]);
+    expect(workerFeatures(selection, PLUGIN_MANIFESTS))
+      .toEqual(["generate", "plugin-hudi", "plugin-parquet", "query", "query-test-controls"]);
+    const hudi = PLUGIN_MANIFESTS.find((plugin) => plugin.id === "hudi");
+    expect(hudi?.capabilities).toEqual(["open"]);
+    expect(hudi?.open.picker).toBe("directory");
+    expect(hudi?.functions).toEqual(["hudi.open", "hudi.recognize"]);
+    const onlyHudi = parseBuildSelection({
+      ...config("hudi-development.json"), plugins: ["hudi"], generate: [],
+    }, PLUGIN_MANIFESTS);
+    expect(workerFeatures(onlyHudi, PLUGIN_MANIFESTS)).toEqual(["plugin-hudi"]);
+    expect(frontendDefines(onlyHudi, PLUGIN_MANIFESTS).__PRISENA_QUERY__).toBe("false");
+    expect(frontendDefines(onlyHudi, PLUGIN_MANIFESTS).__PRISENA_GENERATE__).toBe("false");
+    expect(parseBuildSelection(config("default.json"), PLUGIN_MANIFESTS).plugins).toEqual(["parquet"]);
+  });
+
   test("the combined format development build compiles both readers through one shared Worker surface", () => {
     const selection = parseBuildSelection(config("format-development.json"), PLUGIN_MANIFESTS);
     expect(selection.plugins).toEqual(["parquet", "orc", "avro"]);
     expect(workerFeatures(selection, PLUGIN_MANIFESTS))
       .toEqual(["generate", "plugin-avro", "plugin-orc", "plugin-parquet", "query", "query-test-controls"]);
     expect(selection.generate).toEqual(["parquet"]);
+  });
+
+  test("Paimon metadata uses a directory picker and cannot borrow Parquet's row capabilities", () => {
+    const selection = parseBuildSelection(config("paimon-development.json"), PLUGIN_MANIFESTS);
+    expect(workerFeatures(selection, PLUGIN_MANIFESTS))
+      .toEqual(["generate", "plugin-paimon", "plugin-parquet", "query", "query-test-controls"]);
+    const paimon = PLUGIN_MANIFESTS.find((plugin) => plugin.id === "paimon");
+    expect(paimon?.capabilities).toEqual(["open", "metadataPreview"]);
+    expect(paimon?.open.picker).toBe("directory");
+    expect(paimon?.functions.some((id) => /\.(query|preview|generate)$/.test(id))).toBe(false);
+    const alone = parseBuildSelection({ ...config("paimon-development.json"), plugins: ["paimon"], generate: [] }, PLUGIN_MANIFESTS);
+    expect(workerFeatures(alone, PLUGIN_MANIFESTS)).toEqual(["plugin-paimon"]);
+    expect(parseBuildSelection(config("default.json"), PLUGIN_MANIFESTS).plugins).toEqual(["parquet"]);
   });
 
   test("a selection names only plugins that plugins/formats declares", () => {

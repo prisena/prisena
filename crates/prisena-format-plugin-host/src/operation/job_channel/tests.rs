@@ -5,7 +5,6 @@
 //! started plugin process is; only process spawning and the startup Hello
 //! are skipped.
 
-use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::{UnixDatagram, UnixStream};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -368,10 +367,29 @@ impl Hosted {
         policy: JobRuntimePolicy,
         open_response_bytes: Option<u32>,
     ) -> Self {
+        Self::start_with_source_policy(epoch, policy, open_response_bytes, None)
+    }
+
+    fn start_with_source_policy(
+        epoch: &str,
+        policy: JobRuntimePolicy,
+        open_response_bytes: Option<u32>,
+        source_policy: Option<crate::contract::LocalFileReadLeasePolicyV1>,
+    ) -> Self {
         let mut catalog = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
             operating_system: std::env::consts::OS.into(),
             architecture: std::env::consts::ARCH.into(),
         });
+        if let Some(policy) = source_policy {
+            let open = catalog
+                .operations
+                .iter_mut()
+                .find(|operation| operation.class == crate::contract::OperationClassV1::Open)
+                .unwrap();
+            open.required_authority =
+                vec![crate::contract::OperationAuthorityKindV1::LocalFileRead];
+            open.local_file_read_lease = Some(policy);
+        }
         if let Some(bytes) = open_response_bytes {
             for operation in &mut catalog.operations {
                 if operation.operation_key == "lifecycle.open" {
@@ -433,17 +451,18 @@ impl Hosted {
     fn prepare_open(&self, payload: serde_json::Value) -> PreparedHostJob {
         let path = std::env::current_exe().unwrap().canonicalize().unwrap();
         let file = std::fs::File::open(&path).unwrap();
-        let ticket = self.connection.deliver_descriptor(file.as_fd()).unwrap();
         self.prepare(
             payload,
             source_authority::Scope::Local(LocalSourceAuthority {
                 form: LocalSourceForm::StandaloneFile as i32,
                 canonical_path: path.as_os_str().as_bytes().to_vec(),
                 canonical_metadata_path: Vec::new(),
-                descriptor_ticket: Some(ticket),
+                descriptor_ticket: None,
                 sandbox_extension: None,
             }),
         )
+        .with_source_descriptor(file)
+        .unwrap()
     }
 
     /// Prepare an Open of a remote object, which waits for credentials.
@@ -509,10 +528,6 @@ impl Hosted {
         let parent = parent.canonicalize().unwrap();
         let metadata = parent.metadata().unwrap();
         let directory = std::fs::File::open(&parent).unwrap();
-        let ticket = self
-            .connection
-            .deliver_descriptor(directory.as_fd())
-            .unwrap();
         let function_id = self
             .connection
             .operation_declarations()
@@ -545,10 +560,12 @@ impl Hosted {
                     parent_device: metadata.dev(),
                     parent_inode: metadata.ino(),
                     child_name: Some(format!("generated-{generation_id}")),
-                    descriptor_ticket: Some(ticket),
+                    descriptor_ticket: None,
                     sandbox_extension: None,
                 }),
             })
+            .unwrap()
+            .with_output_descriptor(directory)
             .unwrap()
     }
 
@@ -641,6 +658,75 @@ fn terminal(snapshot: &JobSnapshot) -> bool {
         state(snapshot),
         JobState::Succeeded | JobState::Failed | JobState::Canceled
     )
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_synthetic_lease_survives_submit_and_session_ownership_until_orphan_release() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().canonicalize().unwrap().join("selected.db");
+    std::fs::write(&path, b"selected").unwrap();
+    let policy = super::super::tests::lease_policy();
+    let hosted = Hosted::start_with_source_policy(
+        "epoch-channel-lease",
+        JobRuntimePolicy::default(),
+        None,
+        Some(policy.clone()),
+    );
+    let prepared = hosted
+        .prepare(
+            serde_json::json!({}),
+            source_authority::Scope::Local(LocalSourceAuthority {
+                form: LocalSourceForm::StandaloneFile as i32,
+                canonical_path: path.as_os_str().as_bytes().to_vec(),
+                canonical_metadata_path: Vec::new(),
+                descriptor_ticket: None,
+                sandbox_extension: None,
+            }),
+        )
+        .with_source_lease(super::super::tests::source_lease(&path, &policy))
+        .unwrap();
+    assert!(!super::super::tests::writer_available(&path));
+    let mut job = hosted.submit(&prepared);
+    let finished = Hosted::wait_for(&mut job, terminal);
+    assert_eq!(state(&finished), JobState::Succeeded, "{finished:?}");
+    assert_eq!(
+        hosted
+            .connection
+            .inner
+            .prepared_rights
+            .load(Ordering::Acquire),
+        0
+    );
+    drop(prepared);
+    assert!(!super::super::tests::writer_available(&path));
+    let session = finished
+        .result
+        .as_ref()
+        .and_then(|result| result.published_session.as_ref())
+        .and_then(|session| session.session_id.clone())
+        .unwrap();
+    job.discard_result(finished.result.unwrap()).unwrap();
+    Hosted::wait_for(&mut job, |snapshot| {
+        snapshot.result_disposition == ResultDisposition::Discarded as i32
+    });
+    let deadline = Instant::now() + WAIT;
+    while !super::super::tests::writer_available(&path) {
+        assert!(
+            Instant::now() < deadline,
+            "released Session retained its source lease"
+        );
+        std::thread::yield_now();
+    }
+    assert!(
+        hosted
+            .adapter
+            .released_sessions
+            .lock()
+            .unwrap()
+            .contains(&session)
+    );
+    assert!(hosted.connection.is_live());
 }
 
 #[test]
@@ -895,34 +981,39 @@ fn dropping_a_handle_releases_its_job() {
 #[test]
 fn a_rejected_submit_answers_its_status_and_keeps_the_channel() {
     let hosted = Hosted::start("epoch-channel-reject");
-    // A grant whose descriptor never arrived.
-    let mut prepared_without_descriptor = hosted.prepare(
-        serde_json::json!({}),
-        source_authority::Scope::Local(LocalSourceAuthority {
-            form: LocalSourceForm::StandaloneFile as i32,
-            canonical_path: b"/nonexistent".to_vec(),
-            canonical_metadata_path: Vec::new(),
-            descriptor_ticket: Some("0".repeat(32)),
-            sandbox_extension: None,
-        }),
-    );
+    // A delivered directory cannot be admitted as a standalone file. This
+    // exercises the Worker's negative ACK and its early descriptor guard.
+    let directory = tempfile::tempdir().unwrap();
+    let prepared_wrong_kind = hosted
+        .prepare(
+            serde_json::json!({}),
+            source_authority::Scope::Local(LocalSourceAuthority {
+                form: LocalSourceForm::StandaloneFile as i32,
+                canonical_path: b"/nonexistent".to_vec(),
+                canonical_metadata_path: Vec::new(),
+                descriptor_ticket: None,
+                sandbox_extension: None,
+            }),
+        )
+        .with_source_descriptor(std::fs::File::open(directory.path()).unwrap())
+        .unwrap();
     assert_eq!(
         hosted
             .connection
-            .submit_on_channel(&prepared_without_descriptor)
+            .submit_on_channel(&prepared_wrong_kind)
             .err(),
         Some(WorkerConnectionError::FailedPrecondition)
     );
-    // The same Job again is refused again, not deduplicated.
+    // A prepared Job is consumed on its first submission, including refusal.
     assert_eq!(
         hosted
             .connection
-            .submit_on_channel(&prepared_without_descriptor)
+            .submit_on_channel(&prepared_wrong_kind)
             .err(),
-        Some(WorkerConnectionError::FailedPrecondition)
+        Some(WorkerConnectionError::Conflict)
     );
-    prepared_without_descriptor = hosted.prepare_open(serde_json::json!({"fail": "badFile"}));
-    let mut failed = hosted.submit(&prepared_without_descriptor);
+    let prepared = hosted.prepare_open(serde_json::json!({"fail": "badFile"}));
+    let mut failed = hosted.submit(&prepared);
     let snapshot = Hosted::wait_for(&mut failed, terminal);
     assert_eq!(state(&snapshot), JobState::Failed);
     assert_eq!(

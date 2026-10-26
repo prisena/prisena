@@ -60,6 +60,7 @@ mod tests {
             declared("csvprobe.recognize", OperationClassV1::Control),
             declared("csvprobe.schema", OperationClassV1::RetainedProjection),
         ],
+        local_file_read_lease: None,
         source_authorities: &[OperationAuthorityKindV1::LocalFileRead],
         recognition: PluginRecognition {
             directory_markers: &[],

@@ -8,9 +8,9 @@ is no staging tree, inventory, package manifest, receipt or artifact hashing.
 
 The tested tools are Bun 1.4.2 (`package.json`) and Rust 1.98.1
 (`rust-toolchain.toml`). The root manifest and lockfile select published
-DataFusion 55.1.0 with Arrow/Parquet 59.3.0. Whole-app builds and ten affected
+DataFusion 55.1.0 with Arrow/Parquet 59.3.0. Whole-app builds and twelve affected
 engine-dependent packages require Rust 1.95: default Worker, Parquet leaf,
-plugin SDK, Query and all six native plugin crates. Unaffected leaf/Host
+plugin SDK, Query and all eight native plugin crates. Unaffected leaf/Host
 packages retain their declared floors; checks use the pinned 1.98.1 toolchain.
 Arrow/Parquet 60 is a separate, incompatible engine migration. See
 [ADR-0161](decisions/0161-upgrade-the-published-engine-and-toolchains.md) and
@@ -48,7 +48,7 @@ The [verification record](research/delta-provider-dependency-adoption-verificati
 separates initial/repaired units, automated/core results, the exact new native
 pair/GUI scope and the final review/publication route.
 
-### Iceberg dependency selection — verification in progress
+### Iceberg dependency selection — qualified e44/8d compatibility, current merge pending
 
 [ADR-0212](decisions/0212-adopt-inventoried-iceberg-core-and-provider.md), accepted
 on 2026-10-25, selects official core 0.10.1 at
@@ -58,7 +58,7 @@ and Git-source patches to their complete inventories. The core retains its
 original sibling property macro. Native uses exact Apache Avro 0.22.0 and
 neutral OCF Complete/native-Deflate; original upstream manifests stay intact.
 
-The reviewed final root lock is 810 records (773 registry, 36 local, 1 Git),
+The frozen `e44b5a73` reviewed root lock is 810 records (773 registry, 36 local, 1 Git),
 SHA-256 `604bf1526dd667cf6aa54f5dca11ed0da97e8c7eef3c317c0ca023c46fa690cf`.
 All 718 previous external identities/checksums remain; 56 registry and three
 inventoried path packages are added. Allocator 0.2.2/0.3.0, existing source pins,
@@ -72,7 +72,37 @@ Shared feature changes include Parquet encryption/ring, OCF Complete,
 reqwest JSON, numeric serde, crypto RNG, Syn3 traits/visit and UUIDv7; Apache
 Avro is new with snappy/zstandard. JSON/IndexMap/Tokio parking_lot and existing
 ArrowAvro codec aggregate lists remain unchanged. The provider enables core's
-empty `default` marker. Metadata does not qualify actual compiler artifacts,
+empty `default` marker. Frozen `e44b5a73` passes the application compiler,
+strict/selection and source-bound Complete/backend artifact gates, plus fresh
+scoped compatibility on the qualified Host `27877ff8…` / Worker `d59e25dd…`
+pair. The selection record owns exact commands, hashes, original stopped
+attempts and native limits. Format constructor/source/P-C/W, complete capture
+and row admission remain separate. At those qualified dependency sources the adapter still read selected JSON only;
+no manifest/data/delete, Preview/SQL, remote or default-product authority is
+granted by dependency qualification.
+
+The later main synchronization at `8d80a574` retains both parents' identities
+and edges, adding only three already selected main-local packages. Its root
+lock is813 records (773 registry,39 local,1 Git), SHA
+`37c8d213971c0ba1ec838442b7e6cc7cf744a5336d69e26d7d471d0de2dbc5ba`.
+Fresh application/matrix/artifact/confined/native compatibility passes on the
+new Host `5fc7c84d…` and the SHA-matched Worker `d59e25dd…`; closed unchanged
+standalone harnesses retain explicit e44 evidence equivalence rather than a
+new-run label. The selection record preserves exact gates, source scopes,
+stopped attempts and both new native process cohorts. No table-row capability
+is granted by this post-sync dependency qualification.
+
+### Planned DuckDB development selection
+
+[The DuckDB plan](DUCKDB_PLUGIN_PLAN.md) targets a separate local read-only
+development selection after dependency/source probes and adoption. There is
+no DuckDB build configuration or application dependency yet. Its reader must
+preserve the current DataFusion 55.1.0 / Arrow 59.3.0 cohort and source-built
+dependency policy; the plan does not authorize an engine upgrade.
+
+#### Current format-source integration — uncompiled/unqualified
+
+Metadata alone does not qualify actual compiler artifacts,
 requested Layout or P/C/W. Source/cohort/artifact, full automated and fresh
 paired native gates remain required. The normal factory source now invokes
 finite current-Snapshot Complete metadata, implemented but uncompiled/unverified;
@@ -85,6 +115,10 @@ than the Iceberg-only ordinary binary. Feature names or old partial e44
 artifacts do not establish authority for this candidate; other codecs still
 refuse. Dependency selection alone accepts none
 of that behavior, data/delete bodies, Preview/SQL, remote or default promotion.
+
+The later dependency source7c and this ae0facec×7c merge retain their own
+pending affected source/artifact/compile/native gates. The completed e44/8d
+results above are not qualification of7c or these ordinary-enabled sources.
 
 ## Commands
 
@@ -396,8 +430,10 @@ read; the script also accepts `--config`. Both parse it with the one
 | `orc-development.json` | `parquet` and the read-only `orc` plugin, Query, Parquet Generate and `testControls` |
 | `avro-development.json` | `parquet` and the read-only `avro` OCF plugin, Query, Parquet Generate and `testControls` |
 | `delta-development.json` | `parquet` and the metadata-only local `delta` table plugin; Query, Generate and `testControls` remain available for Parquet |
+| `hudi-development.json` | `parquet` and the properties-only `hudi` Open; scoped native qualification is recorded at `c64fb874` in the [Hudi plan](HUDI_PLUGIN_PLAN.md). Query, Generate and `testControls` remain available for Parquet only |
 | `iceberg-development.json` | `parquet` and the local metadata `iceberg` plugin; its normal Complete metadata factory source is implemented but uncompiled/unverified, with labelled JSON compatibility. Historical selected-JSON acceptance keeps its source binding. Full C/bootstrap/ABI/closed-Worker/native gates precede adoption; Query, Generate and `testControls` remain available for Parquet |
 | `format-development.json` | `parquet`, `orc` and `avro`, Query, Parquet Generate and `testControls`; combined local acceptance |
+| `paimon-development.json` | `parquet` and the intermediate metadata-only `paimon` plugin; Query, Generate and `testControls` apply to Parquet. Paimon native acceptance is tracked separately in the [plan](PAIMON_PLUGIN_PLAN.md) |
 
 Iceberg raw projections keep at most 8 KiB of original source per UTF-8 window.
 Representable windows display original JSON; legal DEL/C1 bytes that Code cannot
@@ -607,6 +643,16 @@ and sandbox extension ([ADR-0167](decisions/0167-confine-each-worker-process-wit
 joined v3 before any release. The control-message budget of 2026-10-04
 ([plugin guide](PLUGINS.md#the-job-channel)) changed contract bounds and the
 operation contract's semantic revisions, not the descriptor, so it stayed v3.
+
+Optional native Open `localFileReadLease` policy changes the Rust operation
+catalog and adds the `declared-local-file-read-lease-admission` semantic revision.
+The native source declaration's optional `native.fileReadLease` is generated
+into the SDK manifest; all seven current plugins emit `None`. Regenerate with
+`bun run format-plugins:write` and `bun run wire:write`. No protobuf source grant,
+WebView request or sandbox profile is widened; protocol stays v3. The exact
+contract/build identity changes, so native acceptance requires a fresh paired
+Host/Worker build. Synthetic lease tests and the excluded descriptor-path
+experiment do not qualify a production DuckDB selection.
 
 Local table-root read-only extensions
 ([ADR-0189](decisions/0189-grant-local-table-roots-read-only-worker-extensions.md))

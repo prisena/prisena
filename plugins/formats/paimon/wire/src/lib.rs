@@ -1,0 +1,62 @@
+//! Engine-free requests carried by the generic Inspection Document protocol.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum PaimonPageSection {
+    #[default]
+    Overview,
+    Schema,
+    Snapshot,
+    Manifests,
+    Files,
+    Index,
+    Raw,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PaimonPageRequest {
+    #[serde(default)]
+    pub section: PaimonPageSection,
+    #[serde(default)]
+    pub offset: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 64))]
+    pub field: Option<String>,
+    #[serde(default)]
+    pub raw_offset: u32,
+    #[serde(default)]
+    pub outline: bool,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PaimonOpenRequest {}
+
+pub type PageRequest = PaimonPageRequest;
+pub type Section = PaimonPageSection;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn closed_requests_preserve_defaults_and_optional_fields() {
+        let request: PageRequest = serde_json::from_str("{}").unwrap();
+        assert_eq!(request.section, Section::Overview);
+        assert_eq!(request.offset, 0);
+        let value = serde_json::to_value(request).unwrap();
+        assert!(value.get("member").is_none());
+        assert!(value.get("rawOffset").is_some());
+        assert!(serde_json::from_str::<PageRequest>(r#"{"member":-1}"#).is_err());
+        assert!(serde_json::from_str::<PageRequest>(r#"{"unknown":1}"#).is_err());
+        assert!(serde_json::from_str::<PaimonOpenRequest>(r#"{"snapshot":1}"#).is_err());
+    }
+}

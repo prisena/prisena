@@ -1,0 +1,94 @@
+# prisena-hudi: bounded metadata prerequisites
+
+This source-neutral leaf parses Java `Properties.load(InputStream)` evidence,
+[active-timeline filename declarations](TIMELINE.md), and bounded
+[v6 commit/replacecommit JSON declarations](COMMIT.md), plus
+[bounded v6 COW selection over caller declarations](COW_SELECTION.md).
+It has no filesystem, SDK, Host, Worker, Hudi provider or engine dependency.
+The COW module reduces the supplied completed write declarations to ordinary owned
+locators. It does not validate a captured Hudi table, discover source files,
+establish an authoritative snapshot or admit Preview/Query. No application
+plugin is supplied here.
+
+The separate [native adapter](../../plugins/formats/hudi/native/README.md)
+owns filesystem capture and its separately recorded native acceptance. The
+timeline module preserves original names, states and textual instant identifiers;
+the commit module preserves original JSON ranges and ordered typed declarations.
+These pure modules read no files or prove capture closure. The linked guides own
+their bounds, fixture binds and remaining semantic/source gates.
+The only production dependency is the local neutral `prisena-json` leaf.
+
+The grammar follows [Oracle Java SE 26 Properties documentation](https://docs.oracle.com/en/java/javase/26/docs/api/java.base/java/util/Properties.html#load(java.io.InputStream)):
+ISO-8859-1 bytes, Java whitespace/comments/separators, odd-backslash natural-line
+continuations, standard properties escapes and exactly four Unicode hex digits.
+Unknown escapes drop their backslash; decoded Unicode is not reparsed as syntax.
+All duplicate occurrences survive in source order; lookup uses the last decoded
+key. Each occurrence records its original source byte interval. Original bytes
+remain caller-owned. Malformed Unicode fails with an original source offset.
+An explicit restriction rejects unpaired UTF-16 surrogates; valid pairs become
+Unicode scalars. NUL and other valid control characters remain evidence.
+Malformed Unicode-escape syntax in either field of the same occurrence takes
+precedence over the scalar-only refusal; a prior completed unpaired occurrence
+refuses before a later occurrence can overwrite it or fail.
+
+| Axis | Fixed ceiling |
+| --- | --- |
+| Source bytes / occurrences | 64 KiB / 256 |
+| Decoded UTF-8 key / value | 512 bytes / 8 KiB |
+| Aggregate decoded UTF-8, including duplicates | 64 KiB |
+| Metered parser steps | 2 Mi steps |
+
+Limits may only narrow, including to zero. Input/count/decoded/work checks precede
+their corresponding output growth. Decode measures both fields and aggregate
+allowance before reserving either String. Scratch requests at most one
+source-offset slot per input byte; the output Vec requests at most
+`min(input bytes, occurrence limit)` slots. Strings request their measured UTF-8
+length. Reservations are fallible.
+
+`properties_storage_quote(input_bytes, limits)` validates allocation-free and
+returns separate logical-scratch, occurrence-slot, decoded-string and inspection
+shell requests plus their checked sum as `peak_requested_bytes`. Slot sizes come
+from the actual private Rust types. The string family is at most
+`min(max_decoded_bytes, 2 * input_bytes)`: a Latin-1 byte needs at most two UTF-8
+bytes, a six-byte Unicode escape at most three, and a twelve-byte surrogate pair
+four; other escapes/continuations cannot increase that bound. Source bytes are
+not reused between decoded occurrences. Each Vec and each String reserves once;
+guarded writes prevent growth, so no old/new growth-buffer overlap is required.
+Failure prefixes remain within the same quote. Requested-Layout tests observe
+real allocator requests, error prefixes and deterministic mutations, and require
+zero reallocations. This is a prior parser component a caller can pay, not an RSS,
+allocator-overhead or application Complete/C guarantee. Caller source and
+checkpoint/error storage are separate.
+`retained_storage_bytes` audits surviving Rust capacities separately, excluding
+caller source and allocator overhead. The pure parser creates no payment or
+publication authority. Checkpoints run before allocation, every 256 metered
+steps and before success; caller failures return without conversion.
+
+```sh
+cargo test -p prisena-hudi --locked
+cargo clippy -p prisena-hudi --all-targets --locked -- -D warnings
+```
+
+The optional differential check requires Python 3, a JDK 17+ and the selected
+Rust compiler only for this check. It compiles the actual leaf and its local
+neutral JSON dependency directly with
+`rustc` and the Java oracle with `javac` into an automatically removed temporary
+directory; no Java dependency, integration-test target or generated fixture
+enters the application. From the repository root, with the intended JDK on PATH:
+
+```sh
+python3 crates/prisena-hudi/checks/compare_properties.py \
+  --java "$(command -v java)" --javac "$(command -v javac)" \
+  --rustc "$(rustup which rustc)"
+```
+
+The source-coded corpus uses seed `0x48554449`: all length-one through
+length-four combinations of nine structural bytes, 6,000 random Latin-1/escape
+sources, 1,000 UTF-16 escape sources and fourteen explicit edge/mixed/duplicate
+cases. The Java oracle uses actual `Properties.load(InputStream)`, observing
+every `put` before an overwrite. It signals scalar refusal only when a decoded
+key/value really contains an unpaired surrogate; no Rust refusal is ignored.
+Malformed mixed escapes remain syntax errors. OpenJDK 21.0.10 and Rust 1.98.1
+passed all 14,394 cases with zero differences and 151 matching explicit
+surrogate refusals on 2026-10-26. This is grammar/requested-Layout evidence only,
+not Hudi source, provider or native acceptance.

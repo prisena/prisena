@@ -1,13 +1,15 @@
+use crate::{FileReadLease, FileReadLeaseErrorKind};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::OsStr,
+    fs::File,
     future::Future,
     io::{self, IoSlice},
     mem,
     net::Shutdown,
     os::{
-        fd::{AsRawFd, BorrowedFd, RawFd},
+        fd::{AsRawFd, RawFd},
         unix::ffi::OsStrExt,
         unix::net::{UnixDatagram as StdUnixDatagram, UnixStream as StdUnixStream},
     },
@@ -15,7 +17,7 @@ use std::{
     pin::Pin,
     sync::{
         Arc, Mutex, OnceLock,
-        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering},
     },
     task::{Context, Poll},
     time::{Duration, Instant},
@@ -104,11 +106,117 @@ pub struct FrozenHostJobPolicy {
     values: WorkerJobPolicyV1,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct PreparedHostJob {
+    connection: std::sync::Weak<ConnectionInner>,
+    rights_budget: Arc<AtomicUsize>,
+    source_lease_policy: Option<prisena_format_plugin_contract::LocalFileReadLeasePolicyV1>,
+    source_admission_deadline: Instant,
     sequence: u64,
     request: SubmitJobRequest,
     retryable_staged_input: Option<Arc<RetryableStagedInput>>,
+    /// Local rights remain Host-owned until this one-shot Submit takes them.
+    descriptors: Mutex<Option<PreparedDescriptors>>,
+}
+
+#[derive(Default)]
+struct PreparedDescriptors {
+    source: Option<PreparedDescriptor>,
+    output: Option<PreparedDescriptor>,
+}
+
+struct PreparedDescriptor {
+    // Field order closes the physical descriptor before returning capacity.
+    resource: PreparedFile,
+    _reservation: PreparedRightReservation,
+}
+
+enum PreparedFile {
+    Plain(File),
+    Leased(Box<FileReadLease>),
+}
+
+struct ReadyDescriptor {
+    // Error paths must close the physical right before returning capacity too.
+    resource: PreparedFile,
+    _reservation: PreparedRightReservation,
+}
+
+struct ReadyDescriptors {
+    source: Option<ReadyDescriptor>,
+    output: Option<ReadyDescriptor>,
+}
+
+struct PreparedRightReservation {
+    budget: Arc<AtomicUsize>,
+    #[cfg(test)]
+    on_refund: Option<Box<dyn FnOnce() + Send>>,
+}
+
+impl PreparedDescriptor {
+    fn reserve(
+        resource: PreparedFile,
+        budget: &Arc<AtomicUsize>,
+    ) -> Result<Self, WorkerConnectionError> {
+        budget
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+                count.checked_add(1).filter(|next| {
+                    *next <= prisena_format_plugin_contract::grpc::MAX_PENDING_DESCRIPTORS
+                })
+            })
+            .map_err(|_| WorkerConnectionError::CapacityExceeded)?;
+        Ok(Self {
+            resource,
+            _reservation: PreparedRightReservation {
+                budget: Arc::clone(budget),
+                #[cfg(test)]
+                on_refund: None,
+            },
+        })
+    }
+
+    fn ready(
+        self,
+        expected: Option<&prisena_format_plugin_contract::LocalFileReadLeasePolicyV1>,
+        deadline: Instant,
+    ) -> Result<ReadyDescriptor, WorkerConnectionError> {
+        let ready = ReadyDescriptor {
+            resource: self.resource,
+            _reservation: self._reservation,
+        };
+        match (&ready.resource, expected) {
+            (PreparedFile::Plain(_), None) => {}
+            (PreparedFile::Leased(lease), Some(policy)) if lease.matches_declaration(policy) => {
+                lease
+                    .verify_before_delivery(deadline)
+                    .map_err(|error| WorkerConnectionError::FileReadLease(error.kind))?;
+            }
+            _ => return Err(WorkerConnectionError::InvalidRequest),
+        }
+        Ok(ready)
+    }
+}
+
+impl Drop for PreparedRightReservation {
+    fn drop(&mut self) {
+        // A private invariant fault closes future admission rather than
+        // manufacturing credit; this pure counter owns no Worker/runtime.
+        let _ = self
+            .budget
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+                Some(count.checked_sub(1).unwrap_or(usize::MAX))
+            });
+        #[cfg(test)]
+        if let Some(observe) = self.on_refund.take() {
+            observe();
+        }
+    }
+}
+
+impl std::fmt::Debug for PreparedDescriptors {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("PreparedDescriptors([REDACTED])")
+    }
 }
 
 #[derive(Debug)]
@@ -127,6 +235,101 @@ pub struct HostJobResult {
 }
 
 impl PreparedHostJob {
+    /// Attach the exact locally opened source without sending it to the Worker.
+    /// A prepared local Open cannot be submitted without this original owner.
+    pub fn with_source_descriptor(
+        mut self,
+        descriptor: File,
+    ) -> Result<Self, WorkerConnectionError> {
+        if self.source_lease_policy.is_some() {
+            return Err(WorkerConnectionError::InvalidRequest);
+        }
+        if !matches!(
+            self.request
+                .source_authority
+                .as_ref()
+                .and_then(|source| source.scope.as_ref()),
+            Some(prisena_format_plugin_contract::grpc_wire::source_authority::Scope::Local(_))
+        ) {
+            return Err(WorkerConnectionError::InvalidRequest);
+        }
+        let descriptors = self
+            .descriptors
+            .get_mut()
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?
+            .as_mut()
+            .ok_or(WorkerConnectionError::Conflict)?;
+        if descriptors.source.is_some() {
+            return Err(WorkerConnectionError::InvalidRequest);
+        }
+        descriptors.source = Some(PreparedDescriptor::reserve(
+            PreparedFile::Plain(descriptor),
+            &self.rights_budget,
+        )?);
+        Ok(self)
+    }
+
+    /// A policy-bearing Open accepts only the real Host-acquired lease with
+    /// the exact declaration policy. No raw-file or boolean proof conversion.
+    pub fn with_source_lease(
+        mut self,
+        lease: FileReadLease,
+    ) -> Result<Self, WorkerConnectionError> {
+        if !self
+            .source_lease_policy
+            .as_ref()
+            .is_some_and(|policy| lease.matches_declaration(policy))
+        {
+            return Err(WorkerConnectionError::InvalidRequest);
+        }
+        if !self.request.source_authority.as_ref().and_then(|source| source.scope.as_ref())
+            .is_some_and(|scope| matches!(scope,
+                prisena_format_plugin_contract::grpc_wire::source_authority::Scope::Local(local)
+                    if local.form == prisena_format_plugin_contract::grpc_wire::LocalSourceForm::StandaloneFile as i32
+                    && lease.matches_selected_path(&local.canonical_path)))
+        {
+            return Err(WorkerConnectionError::InvalidRequest);
+        }
+        let descriptors = self
+            .descriptors
+            .get_mut()
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?
+            .as_mut()
+            .ok_or(WorkerConnectionError::Conflict)?;
+        if descriptors.source.is_some() {
+            return Err(WorkerConnectionError::InvalidRequest);
+        }
+        descriptors.source = Some(PreparedDescriptor::reserve(
+            PreparedFile::Leased(Box::new(lease)),
+            &self.rights_budget,
+        )?);
+        Ok(self)
+    }
+
+    /// Attach a generation parent locally; no remote right exists before Submit.
+    pub fn with_output_descriptor(
+        mut self,
+        descriptor: File,
+    ) -> Result<Self, WorkerConnectionError> {
+        if self.request.output_authority.is_none() {
+            return Err(WorkerConnectionError::InvalidRequest);
+        }
+        let descriptors = self
+            .descriptors
+            .get_mut()
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?
+            .as_mut()
+            .ok_or(WorkerConnectionError::Conflict)?;
+        if descriptors.output.is_some() {
+            return Err(WorkerConnectionError::InvalidRequest);
+        }
+        descriptors.output = Some(PreparedDescriptor::reserve(
+            PreparedFile::Plain(descriptor),
+            &self.rights_budget,
+        )?);
+        Ok(self)
+    }
+
     /// The Host's number for this prepared Job, unique in the process.
     pub fn sequence(&self) -> u64 {
         self.sequence
@@ -142,6 +345,7 @@ impl PreparedHostJob {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorkerConnectionError {
+    FileReadLease(FileReadLeaseErrorKind),
     InvalidConfiguration,
     HandshakeTimeout,
     HandshakeMismatch,
@@ -231,6 +435,10 @@ struct ConnectionInner {
     policies: Mutex<HostPolicyState>,
     /// The Host end of the descriptor lane (ADR-0165), once attached.
     descriptors: Mutex<Option<StdUnixDatagram>>,
+    /// At most the existing lane ceiling of local prepared rights. Reserving
+    /// capacity here prevents moving the old bounded inbox into an unbounded
+    /// Host preparation map. It counts held rights, not total process FDs.
+    prepared_rights: Arc<AtomicUsize>,
     diagnostics: std::sync::OnceLock<(
         Arc<prisena_worker_diagnostics::Endpoint>,
         Arc<crate::streaming_diagnostics::Binding>,
@@ -637,6 +845,7 @@ impl WorkerConnection {
                 maximum_accepted_cancel_drain_seconds: 0,
             }),
             descriptors: Mutex::new(None),
+            prepared_rights: Arc::new(AtomicUsize::new(0)),
             diagnostics: std::sync::OnceLock::new(),
             job_channel: Mutex::new(None),
             job_changes: Arc::new(tokio::sync::watch::Sender::new(0)),
@@ -654,13 +863,13 @@ impl WorkerConnection {
         }
     }
 
-    /// Deliver `descriptor` to the Worker under a fresh ticket and return the
-    /// ticket, which the grant of the Job prepared next names. Delivery
-    /// precedes the Job's submission, so the Worker finds it on accepting it.
-    pub fn deliver_descriptor(
+    /// Only the one-shot Submit may create a remote descriptor owner.
+    fn deliver_prepared_descriptor(
         &self,
-        descriptor: BorrowedFd<'_>,
-    ) -> Result<String, WorkerConnectionError> {
+        ticket: &str,
+        descriptor: &ReadyDescriptor,
+        admission_deadline: Instant,
+    ) -> Result<(), WorkerConnectionError> {
         if !self.is_live() {
             return Err(WorkerConnectionError::WorkerLost);
         }
@@ -672,11 +881,26 @@ impl WorkerConnection {
         let lane = descriptors
             .as_ref()
             .ok_or(WorkerConnectionError::FailedPrecondition)?;
-        let ticket = crate::descriptor_lane::mint_ticket()
-            .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
-        crate::descriptor_lane::send(lane, &ticket, descriptor)
-            .map_err(|_| WorkerConnectionError::ControlTimeout)?;
-        Ok(ticket)
+        match &descriptor.resource {
+            PreparedFile::Plain(file) => {
+                crate::descriptor_lane::send(lane, ticket, std::os::fd::AsFd::as_fd(file))
+                    .map_err(|_| WorkerConnectionError::ControlTimeout)
+            }
+            PreparedFile::Leased(lease) => crate::descriptor_lane::send_checked(
+                lane,
+                ticket,
+                lease.delivery_descriptor(),
+                || lease.verify_before_delivery(admission_deadline),
+            )
+            .map_err(|error| match error {
+                crate::descriptor_lane::CheckedSendError::Check(error) => {
+                    WorkerConnectionError::FileReadLease(error.kind)
+                }
+                crate::descriptor_lane::CheckedSendError::Io(_) => {
+                    WorkerConnectionError::ControlTimeout
+                }
+            }),
+        }
     }
 
     pub fn prepare_job(
@@ -720,12 +944,43 @@ impl WorkerConnection {
 
     fn prepare_job_with_optional_query_settings(
         &self,
-        request: HostJobRequest,
+        mut request: HostJobRequest,
         query_settings: Option<QuerySettingsSnapshotV1>,
         frozen: FrozenHostJobPolicy,
     ) -> Result<PreparedHostJob, WorkerConnectionError> {
+        let source_admission_deadline = Instant::now()
+            .checked_add(Duration::from_secs(
+                frozen.values.open_read.open_deadline_seconds,
+            ))
+            .ok_or(WorkerConnectionError::InvalidRequest)?;
         if !self.is_live() {
             return Err(WorkerConnectionError::WorkerLost);
+        }
+        // Ticket size is included in every preflight bound, but minting one
+        // creates no Worker right. Raw pre-delivered tickets are not accepted.
+        if let Some(prisena_format_plugin_contract::grpc_wire::source_authority::Scope::Local(
+            local,
+        )) = request
+            .source_authority
+            .as_mut()
+            .and_then(|source| source.scope.as_mut())
+        {
+            if local.descriptor_ticket.is_some() {
+                return Err(WorkerConnectionError::InvalidRequest);
+            }
+            local.descriptor_ticket = Some(
+                crate::descriptor_lane::mint_ticket()
+                    .map_err(|_| WorkerConnectionError::ProtocolFailure)?,
+            );
+        }
+        if let Some(output) = request.output_authority.as_mut() {
+            if output.descriptor_ticket.is_some() {
+                return Err(WorkerConnectionError::InvalidRequest);
+            }
+            output.descriptor_ticket = Some(
+                crate::descriptor_lane::mint_ticket()
+                    .map_err(|_| WorkerConnectionError::ProtocolFailure)?,
+            );
         }
         {
             let policy = self
@@ -867,9 +1122,14 @@ impl WorkerConnection {
             .maximum_accepted_cancel_drain_seconds
             .max(frozen.values.cancel_drain_seconds);
         Ok(PreparedHostJob {
+            connection: Arc::downgrade(&self.inner),
+            rights_budget: Arc::clone(&self.inner.prepared_rights),
+            source_lease_policy: declaration.local_file_read_lease.clone(),
+            source_admission_deadline,
             sequence,
             request: wire,
             retryable_staged_input,
+            descriptors: Mutex::new(Some(PreparedDescriptors::default())),
         })
     }
 
@@ -881,11 +1141,77 @@ impl WorkerConnection {
         &self,
         prepared: &PreparedHostJob,
     ) -> Result<HostChannelJob, WorkerConnectionError> {
+        if !std::sync::Weak::ptr_eq(&prepared.connection, &Arc::downgrade(&self.inner)) {
+            return Err(WorkerConnectionError::PermissionDenied);
+        }
+        let descriptors = prepared
+            .descriptors
+            .lock()
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?
+            .take()
+            .ok_or(WorkerConnectionError::Conflict)?;
+        let source_ticket = prepared
+            .request
+            .source_authority
+            .as_ref()
+            .and_then(|source| source.scope.as_ref())
+            .and_then(|scope| match scope {
+                prisena_format_plugin_contract::grpc_wire::source_authority::Scope::Local(
+                    local,
+                ) => local.descriptor_ticket.as_deref(),
+                _ => None,
+            });
+        let output_ticket = prepared
+            .request
+            .output_authority
+            .as_ref()
+            .and_then(|output| output.descriptor_ticket.as_deref());
+        if source_ticket.is_some() != descriptors.source.is_some()
+            || output_ticket.is_some() != descriptors.output.is_some()
+        {
+            return Err(WorkerConnectionError::InvalidRequest);
+        }
         let timeout = self.control_timeout()?;
-        let outcome = self.refresh_staged_input(prepared).and_then(|()| {
-            let channel = self.job_channel()?;
-            let mut request = prepared.request.clone();
-            request.context = Some(self.inner.call_context.clone());
+        self.refresh_staged_input(prepared)?;
+        let channel = self.job_channel()?;
+        // Final admission is completed for every right before the first send.
+        // A local refusal drops both source/output owners and keeps the epoch.
+        let descriptors = ReadyDescriptors {
+            source: descriptors
+                .source
+                .map(|descriptor| {
+                    descriptor.ready(
+                        prepared.source_lease_policy.as_ref(),
+                        prepared.source_admission_deadline,
+                    )
+                })
+                .transpose()?,
+            output: descriptors
+                .output
+                .map(|descriptor| descriptor.ready(None, prepared.source_admission_deadline))
+                .transpose()?,
+        };
+        let mut request = prepared.request.clone();
+        request.context = Some(self.inner.call_context.clone());
+        let delivery_started = source_ticket.is_some() || output_ticket.is_some();
+        let outcome = (|| {
+            if let (Some(ticket), Some(descriptor)) = (source_ticket, descriptors.source.as_ref()) {
+                self.deliver_prepared_descriptor(
+                    ticket,
+                    descriptor,
+                    prepared.source_admission_deadline,
+                )?;
+            }
+            if let (Some(ticket), Some(descriptor)) = (output_ticket, descriptors.output.as_ref()) {
+                self.deliver_prepared_descriptor(
+                    ticket,
+                    descriptor,
+                    prepared.source_admission_deadline,
+                )?;
+            }
+            // The kernel/Worker owns the sent rights from this point. The
+            // prepared Host value cannot extend a lock beyond its submission.
+            drop(descriptors);
             channel
                 .call(
                     prisena_format_plugin_contract::grpc_wire::job_request::Body::Submit(Box::new(
@@ -895,14 +1221,24 @@ impl WorkerConnection {
                     timeout,
                 )
                 .map(|answer| (channel, answer))
-        });
+        })();
         let (channel, answer) = match outcome {
             Ok(submitted) => submitted,
+            // A lease Check is raised only before a send, after zero or more
+            // would-block attempts. No right was committed, so keep the epoch.
+            Err(error @ WorkerConnectionError::FileReadLease(_)) => return Err(error),
             Err(error @ WorkerConnectionError::ControlTimeout) => {
                 self.fail_protocol();
                 return Err(error);
             }
-            Err(error) => return Err(error),
+            Err(error) => {
+                if delivery_started {
+                    // A sent right without a known admission outcome is not
+                    // left queued in a reusable epoch. Supervision reaps it.
+                    self.fail_protocol();
+                }
+                return Err(error);
+            }
         };
         answer.outcome.map_err(map_rpc_status)?;
         let (job_id, mut view) = answer
@@ -2198,12 +2534,17 @@ mod tests {
             output_authority: None,
         };
         let prepared = super::PreparedHostJob {
+            connection: std::sync::Weak::new(),
+            rights_budget: Arc::new(AtomicUsize::new(0)),
+            source_lease_policy: None,
+            source_admission_deadline: Instant::now(),
             sequence: 1,
             request: prisena_format_plugin_contract::grpc_wire::SubmitJobRequest {
                 source_authority: request.source_authority.clone(),
                 ..Default::default()
             },
             retryable_staged_input: None,
+            descriptors: Mutex::new(Some(PreparedDescriptors::default())),
         };
         for debug in [format!("{request:?}"), format!("{prepared:?}")] {
             assert!(debug.contains("LocalSourceAuthority([REDACTED])"));
@@ -2554,6 +2895,7 @@ mod tests {
                     maximum_accepted_cancel_drain_seconds: 0,
                 }),
                 descriptors: Mutex::new(None),
+                prepared_rights: Arc::new(AtomicUsize::new(0)),
                 diagnostics: std::sync::OnceLock::new(),
                 job_channel: Mutex::new(None),
                 job_changes: Arc::new(tokio::sync::watch::Sender::new(0)),
@@ -3129,6 +3471,633 @@ mod tests {
             })
             .unwrap();
         (connection, prepared)
+    }
+
+    fn prepared_local_right(connection: &WorkerConnection) -> PreparedHostJob {
+        connection.prepare_job(HostJobRequest {
+            operation_key: "lifecycle.open".into(),
+            owner: OwnerReference {
+                kind: OwnerKind::Open as i32,
+                window_id: Some("window-1".into()),
+                owner_id: Some("prepared-only".into()),
+            },
+            session_id: None,
+            private_request: b"{}".to_vec(),
+            source_reference: None,
+            connection_revision: None,
+            source_authority: Some(SourceAuthority {
+                source_reference: Some("source-prepared".into()),
+                scope: Some(prisena_format_plugin_contract::grpc_wire::source_authority::Scope::Local(
+                    prisena_format_plugin_contract::grpc_wire::LocalSourceAuthority {
+                        form: prisena_format_plugin_contract::grpc_wire::LocalSourceForm::StandaloneFile as i32,
+                        canonical_path: b"/prepared-only".to_vec(),
+                        canonical_metadata_path: Vec::new(),
+                        descriptor_ticket: None,
+                        sandbox_extension: None,
+                    },
+                )),
+            }),
+            output_authority: None,
+        }).unwrap()
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn lease_policy() -> prisena_format_plugin_contract::LocalFileReadLeasePolicyV1 {
+        prisena_format_plugin_contract::LocalFileReadLeasePolicyV1 {
+            mode: prisena_format_plugin_contract::LocalFileReadLeaseModeV1::SharedOfdWholeFile,
+            maximum_source_bytes: 1024,
+            absent_suffixes: vec![".wal".into()],
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn lease_connection() -> WorkerConnection {
+        let (mut connection, server) = fake_worker_connection();
+        let mut open = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
+            operating_system: std::env::consts::OS.into(),
+            architecture: std::env::consts::ARCH.into(),
+        })
+        .operations
+        .into_iter()
+        .find(|operation| operation.operation_key == "lifecycle.open")
+        .unwrap();
+        open.required_authority =
+            vec![prisena_format_plugin_contract::OperationAuthorityKindV1::LocalFileRead];
+        open.local_file_read_lease = Some(lease_policy());
+        Arc::get_mut(&mut connection.inner)
+            .unwrap()
+            .declarations
+            .insert(open.operation_key.clone(), open);
+        *server.job_script.lock().unwrap() = Some(Arc::new(|_| Vec::new()));
+        connection
+    }
+
+    #[cfg(target_os = "macos")]
+    fn prepared_lease_source(
+        connection: &WorkerConnection,
+        path: &std::path::Path,
+    ) -> PreparedHostJob {
+        use std::os::unix::ffi::OsStrExt;
+        let mut prepared = prepared_local_right(connection);
+        let Some(prisena_format_plugin_contract::grpc_wire::source_authority::Scope::Local(local)) =
+            prepared
+                .request
+                .source_authority
+                .as_mut()
+                .unwrap()
+                .scope
+                .as_mut()
+        else {
+            panic!("local fixture")
+        };
+        local.canonical_path = path.as_os_str().as_bytes().to_vec();
+        prepared
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn source_lease(
+        path: &std::path::Path,
+        policy: &prisena_format_plugin_contract::LocalFileReadLeasePolicyV1,
+    ) -> FileReadLease {
+        FileReadLease::open(
+            path,
+            &crate::FileReadLeasePolicy::new(
+                policy.mode,
+                policy.maximum_source_bytes,
+                &policy.absent_suffixes,
+            )
+            .unwrap(),
+            Instant::now() + Duration::from_secs(30),
+        )
+        .unwrap()
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn writer_available(path: &std::path::Path) -> bool {
+        use std::os::fd::AsRawFd;
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path)
+            .unwrap();
+        let mut region: libc::flock = unsafe { std::mem::zeroed() };
+        region.l_type = libc::F_WRLCK as _;
+        region.l_whence = libc::SEEK_SET as _;
+        if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_SETLK, &region) } == 0 {
+            true
+        } else {
+            assert!(matches!(
+                std::io::Error::last_os_error().raw_os_error(),
+                Some(libc::EAGAIN | libc::EACCES)
+            ));
+            false
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_declared_lease_accepts_only_its_exact_policy_path_and_real_owner() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let path = root.join("selected.db");
+        let other = root.join("other.db");
+        std::fs::write(&path, b"source").unwrap();
+        std::fs::write(&other, b"other").unwrap();
+        let connection = lease_connection();
+        assert_eq!(
+            prepared_lease_source(&connection, &path)
+                .with_source_descriptor(File::open(&path).unwrap())
+                .err(),
+            Some(WorkerConnectionError::InvalidRequest)
+        );
+        let mut weaker = lease_policy();
+        weaker.absent_suffixes.clear();
+        assert_eq!(
+            prepared_lease_source(&connection, &path)
+                .with_source_lease(source_lease(&path, &weaker))
+                .err(),
+            Some(WorkerConnectionError::InvalidRequest)
+        );
+        assert_eq!(
+            prepared_lease_source(&connection, &path)
+                .with_source_lease(source_lease(&other, &lease_policy()))
+                .err(),
+            Some(WorkerConnectionError::InvalidRequest)
+        );
+        let prepared = prepared_lease_source(&connection, &path)
+            .with_source_lease(source_lease(&path, &lease_policy()))
+            .unwrap();
+        assert!(!writer_available(&path));
+        assert_eq!(connection.inner.prepared_rights.load(Ordering::Acquire), 1);
+        drop(prepared);
+        assert!(writer_available(&path));
+        assert_eq!(connection.inner.prepared_rights.load(Ordering::Acquire), 0);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_held_lease_is_revalidated_after_would_block_before_a_later_send() {
+        use std::cell::Cell;
+        for reason in ["sibling", "source"] {
+            let directory = tempfile::tempdir().unwrap();
+            let root = directory.path().canonicalize().unwrap();
+            let path = root.join("selected.db");
+            std::fs::write(&path, b"source").unwrap();
+            let connection = lease_connection();
+            let prepared = prepared_lease_source(&connection, &path)
+                .with_source_lease(source_lease(&path, &lease_policy()))
+                .unwrap();
+            let ready = prepared
+                .descriptors
+                .lock()
+                .unwrap()
+                .take()
+                .unwrap()
+                .source
+                .unwrap()
+                .ready(Some(&lease_policy()), prepared.source_admission_deadline)
+                .unwrap();
+            let PreparedFile::Leased(lease) = &ready.resource else {
+                panic!("lease must retain its parent/proof through retries")
+            };
+            let (host, receiver) = StdUnixDatagram::pair().unwrap();
+            receiver.set_nonblocking(true).unwrap();
+            let attempts = Cell::new(0);
+            let result = crate::descriptor_lane::send_observing(
+                &host,
+                "0123456789abcdef0123456789abcdef",
+                lease.delivery_descriptor(),
+                || lease.verify_before_delivery(prepared.source_admission_deadline),
+                |_, _, _| {
+                    attempts.set(attempts.get() + 1);
+                    assert!(!writer_available(&path));
+                    Err(io::Error::from_raw_os_error(libc::EAGAIN))
+                },
+                || match reason {
+                    "sibling" => std::fs::write(root.join("selected.db.wal"), b"wal").unwrap(),
+                    _ => std::fs::write(&path, b"changed source").unwrap(),
+                },
+            );
+            let expected = if reason == "sibling" {
+                FileReadLeaseErrorKind::RequiredSiblingPresent
+            } else {
+                FileReadLeaseErrorKind::SourceChanged
+            };
+            assert!(
+                matches!(result, Err(crate::descriptor_lane::CheckedSendError::Check(error)) if error.kind == expected)
+            );
+            assert_eq!(attempts.get(), 1);
+            assert_eq!(
+                receiver.recv(&mut [0; 64]).unwrap_err().kind(),
+                io::ErrorKind::WouldBlock
+            );
+            assert!(!writer_available(&path));
+            drop(ready);
+            assert!(writer_available(&path));
+            assert_eq!(connection.inner.prepared_rights.load(Ordering::Acquire), 0);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn late_delivery_refusal_keeps_the_lane_and_original_deadline_for_fresh_admission() {
+        for reason in ["sibling", "source", "deadline"] {
+            let directory = tempfile::tempdir().unwrap();
+            let root = directory.path().canonicalize().unwrap();
+            let path = root.join("selected.db");
+            std::fs::write(&path, b"source").unwrap();
+            let connection = lease_connection();
+            let (host, receiver) = StdUnixDatagram::pair().unwrap();
+            receiver.set_nonblocking(true).unwrap();
+            connection.attach_descriptor_lane(host);
+            let original_deadline = Instant::now()
+                + if reason == "deadline" {
+                    Duration::from_millis(250)
+                } else {
+                    Duration::from_secs(30)
+                };
+            let policy = crate::FileReadLeasePolicy::from_declaration(&lease_policy()).unwrap();
+            let lease = FileReadLease::open(&path, &policy, original_deadline).unwrap();
+            let prepared = prepared_lease_source(&connection, &path)
+                .with_source_lease(lease)
+                .unwrap();
+            let ready = prepared
+                .descriptors
+                .lock()
+                .unwrap()
+                .take()
+                .unwrap()
+                .source
+                .unwrap()
+                .ready(Some(&lease_policy()), prepared.source_admission_deadline)
+                .unwrap();
+            let expected = match reason {
+                "sibling" => {
+                    std::fs::write(root.join("selected.db.wal"), b"wal").unwrap();
+                    FileReadLeaseErrorKind::RequiredSiblingPresent
+                }
+                "source" => {
+                    std::fs::write(&path, b"changed source").unwrap();
+                    FileReadLeaseErrorKind::SourceChanged
+                }
+                _ => {
+                    std::thread::sleep(original_deadline.saturating_duration_since(Instant::now()));
+                    FileReadLeaseErrorKind::DeadlineExceeded
+                }
+            };
+            assert!(!writer_available(&path));
+            assert_eq!(
+                connection.deliver_prepared_descriptor(
+                    "0123456789abcdef0123456789abcdef",
+                    &ready,
+                    prepared.source_admission_deadline
+                ),
+                Err(WorkerConnectionError::FileReadLease(expected))
+            );
+            assert_eq!(
+                receiver.recv(&mut [0; 64]).unwrap_err().kind(),
+                io::ErrorKind::WouldBlock
+            );
+            assert!(connection.is_live());
+            drop(ready);
+            assert!(writer_available(&path));
+            if reason == "sibling" {
+                std::fs::remove_file(root.join("selected.db.wal")).unwrap();
+            }
+            let fresh = prepared_lease_source(&connection, &path)
+                .with_source_lease(source_lease(&path, &lease_policy()))
+                .unwrap();
+            let ready = fresh
+                .descriptors
+                .lock()
+                .unwrap()
+                .take()
+                .unwrap()
+                .source
+                .unwrap()
+                .ready(Some(&lease_policy()), fresh.source_admission_deadline)
+                .unwrap();
+            connection
+                .deliver_prepared_descriptor(
+                    "fedcba9876543210fedcba9876543210",
+                    &ready,
+                    fresh.source_admission_deadline,
+                )
+                .unwrap();
+            drop(ready);
+            assert!(!writer_available(&path)); // the queued right owns the OFD
+            let mut payload = [0_u8; 64];
+            let mut space =
+                [std::mem::MaybeUninit::<u8>::uninit(); rustix::cmsg_space!(ScmRights(2))];
+            let mut control = rustix::net::RecvAncillaryBuffer::new(&mut space);
+            let received = rustix::net::recvmsg(
+                &receiver,
+                &mut [std::io::IoSliceMut::new(&mut payload)],
+                &mut control,
+                rustix::net::RecvFlags::DONTWAIT,
+            )
+            .unwrap();
+            assert_eq!(received.bytes, 32);
+            let rights = control
+                .drain()
+                .flat_map(|message| match message {
+                    rustix::net::RecvAncillaryMessage::ScmRights(rights) => {
+                        rights.collect::<Vec<_>>()
+                    }
+                    _ => Vec::new(),
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(rights.len(), 1);
+            assert!(!writer_available(&path));
+            drop(rights);
+            assert!(writer_available(&path));
+            assert!(connection.is_live());
+            assert_eq!(connection.inner.prepared_rights.load(Ordering::Acquire), 0);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn final_lease_refusal_precedes_every_right_and_keeps_the_epoch_healthy() {
+        for reason in ["sibling", "deadline", "source"] {
+            let directory = tempfile::tempdir().unwrap();
+            let root = directory.path().canonicalize().unwrap();
+            let path = root.join("selected.db");
+            std::fs::write(&path, b"source").unwrap();
+            let connection = lease_connection();
+            let (host, receiver) = StdUnixDatagram::pair().unwrap();
+            receiver.set_nonblocking(true).unwrap();
+            connection.attach_descriptor_lane(host);
+            let mut prepared = prepared_lease_source(&connection, &path)
+                .with_source_lease(source_lease(&path, &lease_policy()))
+                .unwrap();
+            let expected = match reason {
+                "sibling" => {
+                    std::fs::write(root.join("selected.db.wal"), b"wal").unwrap();
+                    FileReadLeaseErrorKind::RequiredSiblingPresent
+                }
+                "deadline" => {
+                    prepared.source_admission_deadline = Instant::now();
+                    FileReadLeaseErrorKind::DeadlineExceeded
+                }
+                _ => {
+                    std::fs::write(&path, b"changed source").unwrap();
+                    FileReadLeaseErrorKind::SourceChanged
+                }
+            };
+            assert_eq!(
+                connection.submit_on_channel(&prepared).err(),
+                Some(WorkerConnectionError::FileReadLease(expected)),
+                "{reason}"
+            );
+            assert_eq!(
+                receiver.recv(&mut [0; 64]).unwrap_err().kind(),
+                io::ErrorKind::WouldBlock
+            );
+            assert!(connection.is_live());
+            assert!(writer_available(&path));
+            assert_eq!(connection.inner.prepared_rights.load(Ordering::Acquire), 0);
+            assert_eq!(
+                connection.submit_on_channel(&prepared).err(),
+                Some(WorkerConnectionError::Conflict)
+            );
+        }
+    }
+
+    #[test]
+    fn prepared_right_is_not_delivered_and_drop_closes_its_only_local_owner() {
+        let (connection, _) = scripted_channel_connection(Arc::new(|_| Vec::new()));
+        let (host, worker) = StdUnixDatagram::pair().unwrap();
+        worker.set_nonblocking(true).unwrap();
+        connection.attach_descriptor_lane(host);
+        // A socket is an observable FD-lifetime sentinel, not a source granted
+        // to an adapter. EOF proves no hidden local or queued remote owner.
+        let (held, mut peer) = StdUnixStream::pair().unwrap();
+        peer.set_read_timeout(Some(Duration::from_millis(20)))
+            .unwrap();
+        let prepared = prepared_local_right(&connection)
+            .with_source_descriptor(File::from(std::os::fd::OwnedFd::from(held)))
+            .unwrap();
+        let mut byte = [0_u8];
+        assert!(matches!(
+            std::io::Read::read(&mut peer, &mut byte)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+        ));
+        assert_eq!(
+            worker.recv(&mut [0; 64]).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        drop(prepared);
+        assert_eq!(std::io::Read::read(&mut peer, &mut byte).unwrap(), 0);
+        assert_eq!(
+            worker.recv(&mut [0; 64]).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        assert!(connection.is_live());
+    }
+
+    #[test]
+    fn a_missing_prepared_right_refuses_before_send_and_cannot_be_resubmitted() {
+        let (connection, _) = scripted_channel_connection(Arc::new(|_| Vec::new()));
+        let (host, worker) = StdUnixDatagram::pair().unwrap();
+        worker.set_nonblocking(true).unwrap();
+        connection.attach_descriptor_lane(host);
+        let prepared = prepared_local_right(&connection);
+        assert_eq!(
+            connection.submit_on_channel(&prepared).err(),
+            Some(WorkerConnectionError::InvalidRequest)
+        );
+        assert_eq!(
+            connection.submit_on_channel(&prepared).err(),
+            Some(WorkerConnectionError::Conflict)
+        );
+        assert_eq!(
+            worker.recv(&mut [0; 64]).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        assert!(connection.is_live());
+    }
+
+    #[test]
+    fn a_prepared_right_cannot_be_sent_on_another_connection_or_epoch() {
+        let (owner, _) = scripted_channel_connection(Arc::new(|_| Vec::new()));
+        let (foreign, _) = scripted_channel_connection(Arc::new(|_| Vec::new()));
+        let (owner_lane, owner_receiver) = StdUnixDatagram::pair().unwrap();
+        let (foreign_lane, foreign_receiver) = StdUnixDatagram::pair().unwrap();
+        owner_receiver.set_nonblocking(true).unwrap();
+        foreign_receiver.set_nonblocking(true).unwrap();
+        owner.attach_descriptor_lane(owner_lane);
+        foreign.attach_descriptor_lane(foreign_lane);
+        let (held, mut peer) = StdUnixStream::pair().unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        let prepared = prepared_local_right(&owner)
+            .with_source_descriptor(File::from(std::os::fd::OwnedFd::from(held)))
+            .unwrap();
+        assert_eq!(
+            foreign.submit_on_channel(&prepared).err(),
+            Some(WorkerConnectionError::PermissionDenied)
+        );
+        assert!(
+            prepared
+                .descriptors
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .source
+                .is_some()
+        );
+        for receiver in [&owner_receiver, &foreign_receiver] {
+            assert_eq!(
+                receiver.recv(&mut [0; 64]).unwrap_err().kind(),
+                io::ErrorKind::WouldBlock
+            );
+        }
+        assert!(owner.is_live() && foreign.is_live());
+        drop(prepared);
+        assert_eq!(std::io::Read::read(&mut peer, &mut [0_u8]).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_failed_ready_closes_the_right_before_refunding_capacity() {
+        let budget = Arc::new(AtomicUsize::new(0));
+        let (held, mut peer) = StdUnixStream::pair().unwrap();
+        peer.set_nonblocking(true).unwrap();
+        let mut prepared = PreparedDescriptor::reserve(
+            PreparedFile::Plain(File::from(std::os::fd::OwnedFd::from(held))),
+            &budget,
+        )
+        .unwrap();
+        let closed_at_refund = Arc::new(AtomicBool::new(false));
+        let observed = Arc::clone(&closed_at_refund);
+        let returned = Arc::clone(&budget);
+        prepared._reservation.on_refund = Some(Box::new(move || {
+            assert_eq!(returned.load(Ordering::Acquire), 0);
+            observed.store(
+                matches!(std::io::Read::read(&mut peer, &mut [0]), Ok(0)),
+                Ordering::Release,
+            );
+        }));
+        let policy = prisena_format_plugin_contract::LocalFileReadLeasePolicyV1 {
+            mode: prisena_format_plugin_contract::LocalFileReadLeaseModeV1::SharedOfdWholeFile,
+            maximum_source_bytes: 1024,
+            absent_suffixes: Vec::new(),
+        };
+        assert_eq!(
+            prepared
+                .ready(Some(&policy), Instant::now() + Duration::from_secs(1))
+                .err(),
+            Some(WorkerConnectionError::InvalidRequest)
+        );
+        assert!(
+            closed_at_refund.load(Ordering::Acquire),
+            "capacity was visible before the physical right closed"
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_expired_ready_releases_its_real_ofd_lease_before_refunding_capacity() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().canonicalize().unwrap().join("source.db");
+        std::fs::write(&path, b"original").unwrap();
+        let writer = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        let declaration = prisena_format_plugin_contract::LocalFileReadLeasePolicyV1 {
+            mode: prisena_format_plugin_contract::LocalFileReadLeaseModeV1::SharedOfdWholeFile,
+            maximum_source_bytes: 1024,
+            absent_suffixes: Vec::new(),
+        };
+        let policy = crate::FileReadLeasePolicy::from_declaration(&declaration).unwrap();
+        let lease =
+            FileReadLease::open(&path, &policy, Instant::now() + Duration::from_secs(30)).unwrap();
+        let budget = Arc::new(AtomicUsize::new(0));
+        let mut prepared =
+            PreparedDescriptor::reserve(PreparedFile::Leased(Box::new(lease)), &budget).unwrap();
+        let released_at_refund = Arc::new(AtomicBool::new(false));
+        let observed = Arc::clone(&released_at_refund);
+        let returned = Arc::clone(&budget);
+        prepared._reservation.on_refund = Some(Box::new(move || {
+            assert_eq!(returned.load(Ordering::Acquire), 0);
+            let mut lock: libc::flock = unsafe { std::mem::zeroed() };
+            lock.l_type = libc::F_WRLCK;
+            lock.l_whence = libc::SEEK_SET as i16;
+            // Darwin's F_OFD_SETLK, matching the admitted primitive.
+            let result = unsafe { libc::fcntl(writer.as_raw_fd(), 90, &mut lock) };
+            observed.store(result == 0, Ordering::Release);
+        }));
+        assert!(matches!(
+            prepared.ready(Some(&declaration), Instant::now()).err(),
+            Some(WorkerConnectionError::FileReadLease(_))
+        ));
+        assert!(
+            released_at_refund.load(Ordering::Acquire),
+            "capacity was visible while the original OFD still excluded a writer"
+        );
+    }
+
+    #[test]
+    fn prepared_right_capacity_is_shared_and_returns_after_physical_close() {
+        let (connection, _) = scripted_channel_connection(Arc::new(|_| Vec::new()));
+        let (held, mut peer) = StdUnixStream::pair().unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        let file = File::from(std::os::fd::OwnedFd::from(held));
+        let limit = prisena_format_plugin_contract::grpc::MAX_PENDING_DESCRIPTORS;
+        let mut prepared = (0..limit)
+            .map(|_| {
+                prepared_local_right(&connection)
+                    .with_source_descriptor(file.try_clone().unwrap())
+                    .unwrap()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            connection.inner.prepared_rights.load(Ordering::Acquire),
+            limit
+        );
+        assert_eq!(
+            prepared_local_right(&connection)
+                .with_source_descriptor(file.try_clone().unwrap())
+                .err(),
+            Some(WorkerConnectionError::CapacityExceeded)
+        );
+        drop(prepared.pop());
+        assert_eq!(
+            connection.inner.prepared_rights.load(Ordering::Acquire),
+            limit - 1
+        );
+        prepared.push(
+            prepared_local_right(&connection)
+                .with_source_descriptor(file.try_clone().unwrap())
+                .unwrap(),
+        );
+        drop(prepared);
+        drop(file);
+        assert_eq!(std::io::Read::read(&mut peer, &mut [0_u8]).unwrap(), 0);
+        assert_eq!(connection.inner.prepared_rights.load(Ordering::Acquire), 0);
+        assert!(connection.is_live());
+    }
+
+    #[test]
+    fn a_failed_descriptor_delivery_fences_the_epoch_and_releases_the_host_right() {
+        let (connection, _) = scripted_channel_connection(Arc::new(|_| Vec::new()));
+        let (held, mut peer) = StdUnixStream::pair().unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        let prepared = prepared_local_right(&connection)
+            .with_source_descriptor(File::from(std::os::fd::OwnedFd::from(held)))
+            .unwrap();
+        // No descriptor lane was installed: an attempted delivery must fail
+        // closed rather than retain an unsubmitted right for a later attempt.
+        assert_eq!(
+            connection.submit_on_channel(&prepared).err(),
+            Some(WorkerConnectionError::FailedPrecondition)
+        );
+        assert!(!connection.is_live());
+        assert_eq!(std::io::Read::read(&mut peer, &mut [0_u8]).unwrap(), 0);
+        assert_eq!(
+            connection.submit_on_channel(&prepared).err(),
+            Some(WorkerConnectionError::Conflict)
+        );
     }
 
     fn channel_answer(request: u64, job: Option<&str>) -> JobEvent {

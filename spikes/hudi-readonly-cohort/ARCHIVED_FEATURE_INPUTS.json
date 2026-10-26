@@ -1,0 +1,56 @@
+{
+  "archive_commit": "ba586c9175ae472aae8860a2ce224dc9df6dca9b",
+  "status": "historical classification inputs only; no source restored",
+  "inputs": [
+    {
+      "path": "crates/prisena-hudi/README.md",
+      "bytes": 4105,
+      "sha256": "0fa3139f42d1737d7cba03b262ea7dd39e1bb4629b1aac1e7f17aeca52ec0a1e"
+    },
+    {
+      "path": "crates/prisena-hudi/src/model.rs",
+      "bytes": 18521,
+      "sha256": "d7ec5c6cb046128f625139656071d00fdd7b7f2e9bc1bfb3c3b7aae3cd382e21"
+    },
+    {
+      "path": "crates/prisena-hudi/src/quick_look.rs",
+      "bytes": 38604,
+      "sha256": "64227c7da351351e070385e1baa6b4672034f154a9b5495d94aa4affe05ee093"
+    },
+    {
+      "path": "crates/prisena-hudi/src/contained_store.rs",
+      "bytes": 15540,
+      "sha256": "d88c45ee273cab0de94c53c8bb1718c2bb4ded5ce6d98f2053f14c74e2024429"
+    },
+    {
+      "path": "plugins/formats/hudi/plugin.json",
+      "bytes": 870,
+      "sha256": "f0e8815b17f0f0002f54bddccf9a39198b204dd60b1e01c4a9f1dd29db81068c"
+    },
+    {
+      "path": "src/components/hudi/hudiInformationArchitecture.ts",
+      "bytes": 5299,
+      "sha256": "20e6ca1d56fc06bb11e20fea8465cf044e76ade92b16a5a134df11ad8b72fcd0"
+    },
+    {
+      "path": "docs/decisions/0086-admit-a-local-exact-instant-hudi-module.md",
+      "bytes": 11418,
+      "sha256": "9fd4c4c5cfbdca1f542e8828e842557c2b03758717a231b9b890b2379f1f908a"
+    },
+    {
+      "path": "docs/decisions/0085-use-an-audited-vendored-hudi-rust-snapshot.md",
+      "bytes": 7294,
+      "sha256": "7e930f9393f562941578bc482f2282ecca9648f9ae87736bc7104f8b04786797"
+    },
+    {
+      "path": "docs/decisions/0147-retire-non-rust-orc-and-hudi-generation.md",
+      "bytes": 5946,
+      "sha256": "cc08b9d1fd912f5958e261a27b1d6f741c9e5e7bd514ca2c6be31c05f6f4ddbd"
+    },
+    {
+      "path": "test-data/hudi/README.md",
+      "bytes": 2316,
+      "sha256": "e6b50d9a03ac513cdf04c8d79b915e3d05fdd88c7c27a9ba94765714f458f5f5"
+    }
+  ]
+}

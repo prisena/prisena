@@ -5,6 +5,51 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Complete Iceberg dependency compatibility after source8d synchronization with
+  main: retain both parent identity/edge sets, execute the full affected matrix,
+  qualify new source/artifacts/backend, and verify the new ordinary app through
+  confined tests and fresh five-format/cancel/revision/appearance/minimum-window/
+  resource-release/normal-Quit checks. Closed unchanged harness results retain
+  explicit original-source equivalence. This does not enable table rows;
+  [exact verification](docs/research/iceberg-application-dependency-selection-20261025.md#post-synchronization-verification--2026-10-26).
+
+- Add the intermediate local `paimon` metadata plugin through the generic
+  declaration, development selection, generated wire requests and retained
+  Inspection Document. Snapshot/schema and complete bounded manifest metadata
+  are captured through held native members. Scoped local metadata acceptance
+  is complete at `aa5f78ce` ([record](docs/research/paimon-metadata-native-acceptance-20261026.md)),
+  with fresh `2af3261e` [main-integration acceptance](docs/research/paimon-metadata-main-integration-acceptance-20261026.md)
+  covering Host descriptor/scratch ownership, Worker loss/recovery, running Query
+  Quit and existing Parquet generation/query regressions.
+  Preview/SQL and primary-key merge/delete semantics remain required stages
+  in the [Paimon plan](docs/PAIMON_PLUGIN_PLAN.md).
+  Typed decoded readings use decoder provenance; only original byte windows
+  use source-artifact provenance, while source witnesses retain observed origin.
+  Its Open menu order is 80, following the independently introduced Hudi entry.
+- Retain prepared source/output descriptors in the Host until Submit and own
+  Worker scratch cleanup through actual process reap, including native Quit.
+  Rejected rights and retired source grants release their owners explicitly.
+
+- Add a generic local Hudi properties-only Open plugin with inline decoded
+  occurrences and original hex/Bytes pages, a development selection and bounded
+  descriptor-backed capture. Scoped properties-only native qualification is
+  recorded at `c64fb874`;
+  timeline/snapshot inspection, Preview and Query remain unfinished.
+
+- Add an isolated exact-source Hudi dependency probe on DF55.1/Arrow59.3, with
+  complete source inventories, an optional-Lance patch, independent locked
+  graph and five fresh-fixture/control tests. COW and MOR compatibility results
+  do not adopt an application provider or grant native source/row authority.
+- Add a dependency-free bounded Hudi properties prerequisite: Java InputStream
+  decoding, ordered duplicate evidence, last-value lookup, exact source ranges,
+  typed limits and interruption, and an explicit unpaired-surrogate refusal.
+  This leaf does not validate/open a Hudi table or enable Preview/Query.
+
+- Plan a local read-only Hudi development plugin through the current generic
+  Inspection Document and Query path, delivering COW before MOR snapshot reads
+  through incremental PRs. The scope decision and execution plan add no
+  application capability or dependency; writes and Generate remain excluded.
+
 - Prepare normal Iceberg same-capture row descriptors, generic Document Rows and
   selected-schema hints, ordinary registered read-only SQL and actual central-
   Task bounded Preview. Reuse the original provider/Plan/source P/W/guard/final
@@ -93,10 +138,12 @@ interfaces are still experimental.
 - Select the owner-approved inventoried official Iceberg core/provider through
   exact root Git identities and source patches (ADR-0212), retaining all previous
   external identities and adding 56 registry plus three path packages. Current
-  Rust/engine/source pins stay unchanged. Dependency metadata is verified;
-  application compile/Layout/P-C/W, complete checks and native acceptance remain
-  pending. Iceberg still reads selected JSON only; no row/source/default-product
-  capability is added. [Selection record](docs/research/iceberg-application-dependency-selection-20261025.md).
+  Rust/engine/source pins stay unchanged. Frozen `e44b5a73` passes compiler,
+  strict/selection, source-bound Complete/backend artifacts and fresh scoped
+  native compatibility on the qualified new app pair, including cancellation,
+  revision recovery, appearance/400×270 and source-FD/normal-Quit checks.
+  Format constructor/source/P-C/W and row admission remain separate. Iceberg
+  still reads selected JSON only; no row/source/default-product capability is added. [Selection record](docs/research/iceberg-application-dependency-selection-20261025.md).
 
 - Preserve bounded native sandbox tokens containing spaces or Unicode path
   bytes. The private validator keeps its nonempty/2,048-byte/NUL limits and

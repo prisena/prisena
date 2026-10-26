@@ -19,6 +19,14 @@ alternative execution path.
 
 ## Composition and ownership
 
+The intermediate Paimon development plugin uses its own bounded metadata leaf,
+the SDK's descriptor-relative `TableInputCapture` and covered Session publication.
+Open fixes a Snapshot and exact referenced schemas; retained Document projections
+read no source and retain no Open Job context or deadline. The engine-free wire
+crate owns its request types. Data/deletion-vector payloads, Preview and Query
+are not admitted; [the plan](PAIMON_PLUGIN_PLAN.md) tracks native acceptance and
+the remaining logical-table implementation.
+
 Native Delta now selects exact inventoried deltalake-core 1.1.2, defaults false,
 explicit datafusion/rustls, through the root patch under ADR-0209/0211. Whole-app
 and ten affected engine-dependent packages require Rust 1.95, tested 1.98.1;
@@ -153,6 +161,7 @@ capture and CSV reading for the development `csv` plugin), `prisena-orc`
 `prisena-ocf` (shared bounded OCF framing/schema and optional checked records),
 `prisena-avro` (Avro compatibility and fixture generation), `prisena-delta`
 (bounded JSON replay and optional checkpoint state reconstruction),
+`prisena-hudi` (bounded Java-properties evidence; no snapshot or row authority),
 `prisena-format-plugin-contract`/`-host`/`-worker-runtime` (the plugin
 contract, native admission and Worker runtime),
 `prisena-credential-vault` (the SQLCipher vault), `prisena-plugin-sdk` (what a
@@ -492,6 +501,46 @@ is no TCP listener, socket-path discovery or runtime reconnect. Beside the
 startup stream and those two lanes the Worker inherits a Unix datagram
 socket, which carries the source descriptors the Host opens for local Opens
 ([ADR-0165](decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md)).
+
+Prepared Jobs hold their source/output descriptors locally and bind to the
+original connection. One Submit takes the rights, finishes local/staged/channel
+preflight and only then sends them. An authenticated Worker claim guard owns
+both rights before admission; refusal closes them. Ambiguous delivery fails
+the epoch for supervised reap. Ending the persistent Job channel retires its
+descriptor inbox and epoch. Source release retires the grant's descriptor owner;
+active file aliases remain valid until their last Drop, while terminal records
+retain no released descriptor merely for identity.
+
+Optional native Open file-lease policy is frozen through validated selection
+and deferred provider binding. A typed `FileReadLease` owns the exact read-only
+source OFD plus one Host-only parent FD until Submit. The declared mode, byte
+cap and at most four literal suffixes cannot be replaced by an ordinary File
+or an unrelated policy/path. Final no-follow identity and ENOENT-only sibling
+checks run before any right is sent under the original absolute admission
+deadline, after lane-lock acquisition and before each nonblocking retry. The
+full lease/parent stays owned through successful send or failure; the existing
+two-second send bound also applies. Local checkpoint refusal commits no right;
+transport ambiguity retains the epoch fence. File selection canonicalizes the parent and preserves the no-follow
+leaf basename. The Worker independently checks received kind/mode/static cap;
+its later Session Revision is distinct from Host admission metadata. The same
+OFD survives transfer and aliases to last close, while the parent stays Host-only.
+This opt-in selected-namespace mechanism is implemented and tested with synthetic
+declarations; all seven repository plugins leave it absent. It grants no complete
+recovery or DuckDB reader authority.
+[ADR-0217](decisions/0217-admit-declared-standalone-file-read-leases.md) owns the
+boundary and separate native gates.
+
+The Host also owns one unique 0700 Worker scratch directory through process
+reap. The Worker receives its fixed FD/path pair and verifies identity/uid/mode
+before confinement. After leader reap and an empty process group, Host cleanup
+uses descriptor-relative no-follow traversal with 16,384 work checks, depth 32
+and a two-second cooperative deadline. Replaced/moved roots and cleanup failures
+are reported; Host-crash orphan recovery is not implemented.
+Native exit waits for supervisor completion rather than its initial admission
+fence. The shell joins on final `Exit` as well as a prevented `ExitRequested`,
+because AppKit Quit can bypass the request event and process exit skips owner Drop.
+[ADR-0216](decisions/0216-own-prepared-descriptors-and-worker-scratch.md) records
+this implementation candidate and its independent acceptance gates.
 
 At application start the Host runs `prisena-default-worker --describe` once
 and admits the result only against its own compiled `BUILD_ID` and protocol
@@ -2103,7 +2152,7 @@ delete/default and broader evolution qualification remains required.
 
 The uncompiled Delta mapping source retains an original checked metadata view, original official read-plan and original per-batch normalization under the source-authenticated BatchOwner. Raw physical evidence precedes target-schema application; the existing Delta transform supplies logical names. A per-stream physical Arrow schema now survives Pending/EOF polls, with the original checkpoint on every poll. The actual new controls/metadata and first errors need source/artifact/requested-Layout requalification; previous ABI/native evidence does not qualify this implementation. See [the source record](research/delta-flat-mapping-evolution-source-20261026.md).
 
-The source-only [ADR-0217](decisions/0217-own-local-live-read-encoded-results.md)
+The source-only [ADR-0220](decisions/0220-own-local-live-read-encoded-results.md)
 implementation gives actual compiled local LiveReads a distinct frozen-bound
 result receiver on the existing pure payload ledger. Its prior-funded fixed
 `io::Write` sink writes the existing Rows frame/Arrow IPC directly and mints only

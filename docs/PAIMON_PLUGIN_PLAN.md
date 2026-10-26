@@ -1,0 +1,233 @@
+# Paimon read-only plugin
+
+Approved on 2026-10-26 by the repository owner's request to plan, establish a
+goal and deliver incremental pull requests. [ADR-0214](decisions/0214-reintroduce-local-read-only-paimon-plugin.md)
+owns scope; [PLUGINS.md](PLUGINS.md) owns the generic implementation contract.
+P0 was planning only. P2 implements bounded metadata protocols and fixtures;
+P3 completes the metadata-only declaration, source capture, Document and scoped
+local native acceptance at `aa5f78ce`, refreshed at `2af3261e` after main's
+Host ownership changes ([record](research/paimon-metadata-main-integration-acceptance-20261026.md)).
+Preview/Query and the final read-only milestone remain incomplete.
+
+## Outcome and scope
+
+Deliver a local read-only `paimon` development plugin with bounded inspection,
+Preview and SQL through the Inspection Document and shared Query/Run path.
+Keep Parquet as the default product. Writing, Generate, remote stores,
+catalogs and product promotion are outside this goal.
+
+The final milestone includes ordinary append tables and primary-key
+deduplicate merge-on-read tables, with sequence/row-kind/delete correctness,
+partitions and admitted schema evolution. Append-only SQL is an intermediate
+slice. Every other merge engine, deletion-vector variant, bucket mode,
+physical format or schema conversion gets an explicit tested support/refusal
+entry. Missing row support must remain visible while admitted metadata is
+inspectable. Metadata-only Open or a directory-wide file scan cannot complete
+this goal. Deletion-vector application is a required target for the ordinary
+primary-key profile, subject to exact reader/admission gates.
+
+## PR sequence
+
+Each row is a reviewable slice; split further when a source change, dependency
+policy or native gate warrants it. Open dependent PRs against their predecessor
+when it is unmerged; record that dependency in the PR. The owner's subsequent
+instruction authorizes commits, pushes and PR creation, and permits completed,
+verified PRs to be squash-merged in dependency order, including future stages.
+This changes publication procedure only; independent review and every stage's
+applicable automated and native completion gates still apply. The earlier
+no-automatic-merge statement in ADR-0214 remains its original historical body.
+
+| Stage | Deliverable | Completion gate | State |
+| --- | --- | --- | --- |
+| P0 | Scope ADR, this plan, official-source research and current-document routing | Facts/links, immutable prior ADR bodies, independent review and diff check | Squash-merged [#740](https://github.com/prisena/prisena/pull/740) at `d2a13ec2` |
+| P1 | Isolated exact-cohort dependency and semantic probes; historical feature/oracle inventory; choose the checked read implementation | Independent lock; DF55.1/Arrow59.3 identities; append/PK/delete/schema/codec oracle and failure evidence; original sources/licenses; no application dependency change | Initial probes squash-merged [#743](https://github.com/prisena/prisena/pull/743) at `500cb9ec`; bounded metadata route selected in ADR-0215; full row-cohort qualification remains staged |
+| P2 | Pure bounded `prisena-paimon` capture/reconciliation leaf and reproducible fixtures | Snapshot-first/exact schema; complete manifest closure and active identities; JSON/OCF/type/path/extent limits; malformed/one-over/cancellation tests | P2a protocol/fixture prerequisite squash-merged [#746](https://github.com/prisena/prisena/pull/746) at `f4bd8278`; P3 closes finite metadata capture funding and accepting-artifact follow-up; Query/row P/W remains separate |
+| P3 | New generic metadata plugin, local development selection and retained Document pages | Generated registration/wire/selection/conformance gates; no-follow held members; atomic capture/publication; fresh confined/native Open/navigation | Complete; scoped metadata native verification at `aa5f78ce` ([historical record](research/paimon-metadata-native-acceptance-20261026.md)) and fresh main-integration verification at `2af3261e` ([record](research/paimon-metadata-main-integration-acceptance-20261026.md)); [#749](https://github.com/prisena/prisena/pull/749) records publication status |
+| P4 | Admitted fixed-Snapshot ordinary append Preview/Query through the actual shared runtime | Fresh scans, empty/multiple/partitioned data, schema identity, read-only SQL, original P/W funding and source fences; real Host/native Results/Plan/Profile/cancel/recovery | Planned; intermediate row profile |
+| P5 | Primary-key deduplicate MOR, deletes/DV and admitted schema evolution; reconcile all historical local features | Independent logical oracles across levels, sequence and row kinds; post-merge filters; delete-only/compaction/schema changes; each unsupported profile explicitly refuses rows; native Query acceptance | Planned; required for final milestone |
+| P6 | Complete bounded presentation, combined selection and final acceptance | All affected automated gates, three appearance modes/400×270, native Open/Preview/Query/lifetime and Parquet regression; tested commits and precise limitations recorded | Planned |
+
+P1 must settle the dependency route from measured evidence. Official
+`paimon-rust` v0.4.0 is a candidate, not an adopted application dependency;
+the [research record](research/paimon-read-only-plugin-research-20261026.md)
+tracks its immutable source, engine mismatch and semantic risks. A dependency
+pin, source patch or new shared authority contract needs its own decision and
+reproducible source/cohort gates. Retain the application's existing pins and
+lockfile until that choice is recorded.
+
+## Implementation seams and source rules
+
+- `crates/prisena-paimon` owns pure schema/Snapshot/manifest interpretation and
+  the selected active-file recipe. It owns no native source, Session or Query
+  runtime. Use bounded neutral JSON/OCF/physical helpers where qualified; the
+  Worker leaf-isolation gate prevents depending on another format's leaf.
+- `plugins/formats/paimon/plugin.json`, its SDK-based `native/` crate and
+  optional `i18n/` catalog are the plugin. Add the Worker's optional dependency
+  and `plugin-paimon` feature, a development build configuration, generated
+  registration and conformance fixtures. Declare only implemented capabilities.
+  Shared Host/Workbench code remains format generic.
+- Discover the current Snapshot first, then capture its exact referenced
+  Schema and complete manifest-list/manifest closure. An empty table with no
+  Snapshot needs a separate valid metadata/zero-row recipe. Never select a
+  newer unreferenced Schema or silently fall back from malformed selected
+  metadata. Base and delta manifests are both authoritative for a batch scan.
+- Reconciliation uses the format's complete file identity, including level
+  and auxiliary identities; filename-only or occurrence-order deletion is
+  insufficient. Snapshot record counts remain declarations, not measured
+  logical row totals. PK rows require merge/sequence/row-kind semantics;
+  filtering raw versions before merge must not change the logical answer.
+- All discovery/reads derive from the delivered table-root descriptor and
+  existing read-only confined extension. `TableInputCapture` freezes selected
+  metadata and held members. Latest discovery uses Discovery observations;
+  selected metadata/data/delete/index inputs and necessary negative
+  observations use Required observations. Reject escapes, links, special
+  files, foreign authorities and unsupported external paths before I/O.
+- Freeze the Snapshot/Schema and exact member witnesses into the Revision.
+  New commits do not silently advance a Session. Changed/expired Required
+  inputs refuse live reads; retained projections continue from captured
+  evidence. Open Latest acquires a fresh Session. Document tables and raw
+  bytes use the existing paged/windowed contracts.
+- Query binds the retained Session using the actual `QueryTableRequest`,
+  central Task/runtime and original planning/execution P/W accounts. Providers
+  receive checked readers, never display paths or SQL. Source constructors,
+  schema/value/error storage, readers and aliases keep their original payment;
+  shutdown joins actual source activity before final Required verification.
+  Use the shared read-only guard, exact executed plan and Run transport.
+- Before capture/row adoption, the owning leaf/source guide must specify
+  numeric ceilings for discovery, metadata bytes/members, JSON/OCF/schema
+  work, decoded records, active files, source handles, row/codec working
+  storage and retained evidence. Limits must precede allocation/I/O and have
+  exact/one-smaller or one-over tests. A parser/provider success alone does
+  not qualify complete source accounting or containment.
+
+## Semantic and acceptance matrix
+
+P1 inventories archived cases as reference evidence and regenerates small
+fixtures with a pinned official writer plus independent expected logical
+rows. Preserve fixture provenance and the canonical Parquet fixture.
+
+| Family | Required checks |
+| --- | --- |
+| Snapshot/metadata | Exact referenced Schema, base+delta manifests, ADD/DELETE identity, compaction/level changes, empty/no-Snapshot, missing/corrupt selected member and history coverage |
+| Append | Multiple files/buckets/partitions, empty data, duplicates retained, schema evolution and supported physical codecs/types |
+| Primary key | Deduplicate MOR, sequence ties, insert/update/delete row kinds, old/new levels, DV/compaction, predicates after merge; explicit refusal of unadmitted partial-update/aggregation/first-row modes |
+| Extended declarations | Avro/ORC data, changelog side files, dynamic bucket/HASH index, data evolution, row tracking, managed blobs, external paths and other options classified as implemented-and-verified or explicitly limited |
+| Source/limits | Symlink/traversal/FIFO/non-UTF8, metadata/decompression/schema limits, FD limits, Required in-place mutation/replacement/expiry, new commits and Open Latest |
+| Query/lifetime | Repeated SELECT/count/filter/projection/aggregation/LIMIT/self-join, SQL write rejection, cancellation/recovery, shared concurrency, final source fence, retained Runs and last-owner FD release |
+
+Use normal-factory sources through the real Host/Worker path. Fixture hooks,
+standalone probes and Browser Mock establish only their named test scope.
+The [local acceptance workflow](LOCAL_ACCEPTANCE.md) owns the native gate.
+Record commands, actual tested Git commits, artifact selection and remaining
+limitations separately for each PR. Use independent review before publication;
+fix actionable findings and re-run affected checks.
+
+Application changes require Rust format, locked unit tests and warnings-denied
+Clippy, frontend build/Bun tests, wire and plugin generation/import gates,
+frontend selection, engine-free Host and Worker feature/conformance gates.
+Source/dependency changes also require their exact inventories and locked
+independent harnesses. Native changes require fresh paired/confined Open,
+inspection, Preview/Query, cancellation/source change, Session/Run/FD retirement
+and Parquet regression. Visual changes cover system/light/dark and minimum
+400×270 windows. Documentation-only slices use facts, links and diff checks.
+
+## Execution ledger
+
+- P0 starts from clean `origin/main` `21ed0d918a7777f78e4bc76eec1809847a4bef29`
+  in the dedicated `paimon-readonly` worktree. The active Delta/Iceberg stack
+  ([#731](https://github.com/prisena/prisena/pull/731),
+  [#734](https://github.com/prisena/prisena/pull/734),
+  [#736](https://github.com/prisena/prisena/pull/736),
+  [#738](https://github.com/prisena/prisena/pull/738)) remains separate.
+  Any later reuse must name its merged or stacked dependency and requalify
+  the combined cohort. Initial free space is approximately 107 GiB; target
+  cleanup is unnecessary at this checkpoint.
+- The P0 document checks resolve all 344 relative links in the nine changed
+  Markdown files, preserve the original ADR-0155 bytes after removing only
+  its new preface, and pass `git diff --check`. Independent review found one
+  conflicting research-stage table; it now links this canonical plan and the
+  reviewer confirmed the finding resolved. No application or native check
+  is claimed for this documentation-only slice.
+- P0 was first published as [#740](https://github.com/prisena/prisena/pull/740)
+  at `9353dd45`, then squash-merged on 2026-10-26 as
+  `d2a13ec2630c5f60a8ecbadef68a92fd12c37393`. The initial-probe slice
+  [#743](https://github.com/prisena/prisena/pull/743) was then squash-merged as
+  `500cb9ec6a638911050179fe623303b946dbcdd3`; it remains a partial P1
+  delivery: [source candidate report](../spikes/paimon-reintroduction/SOURCE_PROBE_REPORT.md),
+  complete archived fixture identities/literal oracles, and
+  [current OCF compatibility](../spikes/paimon-reintroduction/ocf-probe/README.md).
+  Both official source archives match across938 files/17,639,161 bytes.
+  Original source no-deps metadata succeeds; full metadata does not resolve
+  and no official provider compile is claimed. The separate89-package OCF
+  probe passes two tests and strict Clippy over 50 Zstandard files/79 decoded
+  records. It uses the existing legacy checked reader, not Complete admission.
+  An [independent official Java2.1 writer](../spikes/paimon-reintroduction/java-writer/README.md)
+  also passes ten literal per-commit append/PK/delete/DV oracles while preserving
+  default Zstandard metadata. Default Zstandard Complete admission, finite
+  application table semantics and native acceptance remain explicit next gates.
+  Independent cross-review covers the source probe, historical fixtures,
+  checked OCF tests and current Java writer. Findings on scratch-path writes,
+  lock-change exit status and malformed oracle evidence are fixed and
+  rechecked. This P1 probe slice changes neither root manifests/locks nor
+  production sources.
+- The concurrent DuckDB plan had independently allocated ADR-0210. Paimon scope
+  is now ADR-0214, with its accepted body preserved byte-for-byte below the
+  corrected heading and a navigation notice at the old path. The numbering
+  follow-up `f5fda9ce` updates [#740](https://github.com/prisena/prisena/pull/740);
+  [#743](https://github.com/prisena/prisena/pull/743) includes it at `5d63c284`.
+  At that numbering checkpoint no PR had been merged; the later P0/P1 merges
+  are recorded above. ADR-0215 records this task's bounded-reader choice.
+- P2a adds the shell-free metadata leaf and the
+  [static-codec source guide](research/paimon-zstd-metadata-admission-20261026.md).
+  The root lock adds only this local package; all existing package records,
+  source identities/checksums and engine pins are unchanged. Optional
+  `metadata-zstd` uses the existing registry versions with experimental static
+  bindings, not a patched or ambient library. It grants no native profile.
+  The leaf consumes every admitted record/field through exact block tails;
+  schema callbacks and codec permission also apply to empty members.
+  A shared per-member decode budget does not reset at block boundaries.
+- Current official-writer fixtures preserve77 original files/88,880 bytes under
+  `test-data/paimon-standard-v1`. The reproducible Java observer invokes
+  official `FileEntry.mergeEntries` over base+delta occurrences and independently
+  checks logical rows. It records complete metadata-active identities separately
+  from planned DataSplits. Ten current Snapshot recipes match Rust by every
+  identity component plus schema/size/physical-row/sequence/delete/key evidence.
+  The initial representation-comparison RED is retained in the observer record:
+  Java `BinaryRow.toBytes()` is memory evidence, while official
+  `SerializationUtils.serializeBinaryRow` supplies the original Avro wire
+  representation, including arity. Neither source bytes nor LATEST changed.
+- At the P2a checkpoint, verification passed 67 tests with `metadata-zstd` and 51 without
+  default features; neither run ignores a test. All94 current/reference OCF
+  members normalize; all87 nonempty frames have unknown FCS and decode under
+  fixed caller capacities. Tests include exact/one-smaller output,256/257 native
+  internal blocks, hidden dictionary-ID-zero dependency, checksums, typed
+  cancellation and complete selected metadata recipes. Warnings-denied Clippy
+  passes both modes; workspace formatting passes. Independent cross-review
+  resolved the empty-OCF codec permission bug and reviewed the static unsafe
+  wrapper and independent oracle. No application/native/data-row gate is
+  claimed by this component slice.
+- P2a was published in [#746](https://github.com/prisena/prisena/pull/746),
+  initially stacked on #743, then retargeted to main and squash-merged on
+  2026-10-26 as `f4bd827812b23c9b26004265d5970f7a7ad2767c`.
+  The tested protocol/fixture source is `d80f3d24`; its
+  publication-ledger follow-up changes documentation only. That checkpoint left
+  original capture-wide admission and the normal native metadata plugin to P3;
+  the unchanged Preview/Query and PK/delete/DV completion gates remain later work.
+- P3's [native acceptance record](research/paimon-metadata-native-acceptance-20261026.md)
+  separates the complete Eb GUI workflow, final `aa5f78ce` eight-stage automated
+  suite/source-artifact binding, and the fresh aa5 paired-process GUI follow-up.
+  All eight stages and 123 logged Cargo commands returned 0. Workspace tests pass
+  1,710 with 24 ignored; matrix counts are 1,916 per-command passes/285 repeated
+  ignored counts across 30 selections, not additional distinct workspace tests.
+  Explicit confined Paimon 1/Parquet 7, wire 100 schemas/2 outputs and both macOS
+  Host/schema dependency graphs pass; x86_64 was a graph check, not compilation.
+  Frontend build, 2,399 Bun tests and 16 selection gates pass on the same source.
+  The actual final rebuild and C certificate bind 124 Worker/82 Host source files
+  and 718 unchanged external lock records; leaf/sys/safe reuse is explicit.
+  Three appearances, actual 400×270 Raw, selected-source refusal/recovery,
+  empty/link/stale-hint cases, Parquet regression and retained-Run/FD/normal-Quit
+  observations have their own exact executable/process identities. This closes
+  only P3's finite metadata Open original payment/publication/source gates.
+  P4/P5/P6, Paimon Rows, whole Query P/W and release acceptance remain incomplete.
+  No P4 branch tests are counted here. #749 was Draft at record preparation;
+  GitHub records subsequent review and publication actions.

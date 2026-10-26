@@ -13,6 +13,21 @@ their source is preserved on the Git branch `archive/v1-formats-20260926`. CSV, 
 through the generic Inspection Document path, with no frontend modules of
 their own. They are not part of the default product.
 
+A new local read-only Paimon plugin is [in development](docs/PAIMON_PLUGIN_PLAN.md)
+under [ADR-0214](docs/decisions/0214-reintroduce-local-read-only-paimon-plugin.md).
+`paimon-development.json` adds its intermediate metadata-only Open and retained
+Inspection Document: selected Snapshot, exact schemas, manifest metadata,
+active-file identities, index declarations and original captured bytes.
+Its [scoped local metadata acceptance](docs/research/paimon-metadata-native-acceptance-20261026.md)
+is complete at `aa5f78ce`. Preview and logical-table SQL, including primary-key
+merge/delete semantics, remain required implementation stages.
+
+Local read-only Hudi is now planned through that same plugin path
+([execution plan](docs/HUDI_PLUGIN_PLAN.md)). A properties-only Open source
+slice in `hudi-development.json` has scoped local native qualification at
+`c64fb874` ([native record](docs/research/hudi-properties-native-verification-20261026.md)). Timeline/snapshot inspection and COW/MOR Preview/SQL remain
+unfinished. No Hudi write or Generate capability is planned.
+
 > [!NOTE]
 > Prisena is under active development. Current support means local Parquet
 > workflows in the development application; it does not imply a production
@@ -111,8 +126,14 @@ capabilities from native acceptance. The default product remains Parquet.
 | Delta Lake (local table directory) | `delta-development.json`: bounded metadata is natively accepted; the source candidate adds finite ordinary Preview/SQL/Document rows and remains uncompiled/unverified; [scope and gates](docs/research/delta-ordinary-row-factory-source-20261026.md) |
 | Iceberg (local root and selected metadata JSON) | `iceberg-development.json`: the normal factory source now selects current-Snapshot list/manifest metadata (Null/raw-Deflate policy) for its supported V1/V2 profiles and retains labelled v1/v2 JSON compatibility. This ordinary-Open change is implemented but uncompiled/unverified; [C/bootstrap/native gates](docs/TABLE_FORMAT_PLUGIN_PLAN.md) precede adoption. Existing native acceptance covers selected JSON only. A separate same-capture/ordinary Preview+SQL source candidate is prepared, uncompiled/unrun; full read-only/native acceptance remains a migration stage |
 
-Six plugins are declared under `plugins/formats/`: the default `parquet`
-plugin (all five capabilities) and development `csv`, `orc`, `avro`, `delta` and `iceberg` plugins.
+Paimon (`paimon-development.json`) currently adds bounded metadata inspection
+only; native acceptance and logical-row stages are tracked in the
+[Paimon plan](docs/PAIMON_PLUGIN_PLAN.md). Start its development selection with
+`PRISENA_BUILD_CONFIG=build-configs/paimon-development.json bun run dev` and
+choose **Paimon table**, then its local table root.
+
+Seven plugins are declared under `plugins/formats/`: the default `parquet`
+plugin (all five capabilities) and development `csv`, `orc`, `avro`, `delta`, `iceberg` and `paimon` plugins.
 The development plugins have no frontend modules: the Workbench presents the
 Inspection Document each Worker returns. See the
 [Product Map](docs/PRODUCT_MAP.md) for current scope and

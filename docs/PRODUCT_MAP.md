@@ -35,6 +35,18 @@ native gates precede adoption. Wider P6/P7 and remote/catalog/generation scope
 remain unchanged; historical selected-JSON acceptance does not verify this path.
 
 
+On 2026-10-26 the owner requested a local read-only Hudi development plugin
+through the current generic path
+([ADR-0213](decisions/0213-reintroduce-local-read-only-hudi-plugin.md)).
+The [Hudi execution plan](HUDI_PLUGIN_PLAN.md) separates Open/metadata,
+COW snapshot Preview/SQL, MOR merging and fresh integrated acceptance.
+An intermediate Open-only source captures and presents the literal local
+`hoodie.properties` as bounded inline properties/original-byte pages. This
+source has scoped properties-only native qualification at `c64fb874`
+([native record](research/hudi-properties-native-verification-20261026.md)) and proves no table validity,
+timeline, snapshot, active-file inventory, Preview or Query. Writes, Generate,
+remote stores, catalogs and default inclusion are deferred.
+
 On 2026-10-22 the owner approved local read-only Delta Lake and Iceberg
 development plugins through the same generic path
 ([ADR-0188](decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md)).
@@ -72,7 +84,26 @@ Version; this source preparation enables no declared rows or Some profile.
 Checkpoint/DV/mapping/evolution and full P4 remain required in the
 [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md).
 
+On 2026-10-26 the owner approved local read-only DuckDB inspection and Query
+through the generic plugin path. [ADR-0210](decisions/0210-add-local-readonly-duckdb-plugin.md)
+and the [execution plan](DUCKDB_PLUGIN_PLAN.md) define the staged development
+scope and prerequisites. No DuckDB application dependency, plugin or native
+support is implemented at the plan stage; Parquet remains the default product.
+
 ## Product focus
+
+On 2026-10-26 the owner authorized a new local read-only Paimon development
+plugin ([ADR-0214](decisions/0214-reintroduce-local-read-only-paimon-plugin.md)).
+The [Paimon plan](PAIMON_PLUGIN_PLAN.md) tracks bounded inspection and
+Snapshot-correct Preview/SQL, including primary-key merge/delete targets.
+Metadata-only and append-only stages are intermediate. Writing, remote access,
+catalogs and default-product inclusion remain outside that work. Its pure metadata protocols and current
+official-writer fixture/identity comparisons are implemented under
+[ADR-0215](decisions/0215-use-bounded-paimon-metadata-protocols-and-static-zstd.md);
+`paimon-development.json` now selects the intermediate metadata-only declaration
+and retained Document. [Scoped local metadata acceptance](research/paimon-metadata-native-acceptance-20261026.md)
+is complete at `aa5f78ce`; no official core/provider or logical-row reader is
+adopted. Preview/Query and final read-only acceptance remain incomplete.
 
 Help a technically experienced data engineer answer three questions without
 switching between command-line tools:
@@ -310,6 +341,7 @@ Parquet writer's controls and output semantics.
 | `csv` | Open, Metadata Preview, Data Preview, Query | Development only (`csv-development.json`); no frontend module |
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream/index detail and Bytes | Local read-only development (`orc-development.json`); no frontend module |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes/detail | Local read-only OCF development (`avro-development.json`); no frontend module |
+| `hudi` | Open with inline properties and captured raw/Bytes windows | Properties-only development source (`hudi-development.json`); scoped properties-only native qualification is recorded at `c64fb874` in the [Hudi plan](HUDI_PLUGIN_PLAN.md); current combined-source gates remain pending, no table validity, timeline, snapshot, Preview, Query or Generate |
 | `delta` | Accepted bounded metadata; ordinary source candidate additionally wires finite Preview/SQL and Document Rows | Local development (`delta-development.json`); row implementation remains uncompiled/unverified, with [source bounds](research/delta-ordinary-row-factory-source-20261026.md) and full gates pending |
 | `iceberg` | Open and Metadata Preview: normal factory source selects current-Snapshot list/manifest metadata with explicit Null/raw-Deflate admission for its supported V1/V2 profiles; labelled v1/v2 JSON compatibility and original raw JSON remain | Local metadata development (`iceberg-development.json`); the Complete ordinary-Open path is implemented but uncompiled/unverified, pending [C/bootstrap/ABI/closed-Worker/native gates](TABLE_FORMAT_PLUGIN_PLAN.md). Historical selected-JSON acceptance retains its original bindings. No latest discovery. A separate same-capture/ordinary Rows+SQL+Preview source candidate is prepared and uncompiled/unrun; full P5/P6 and native acceptance remain unfinished |
 

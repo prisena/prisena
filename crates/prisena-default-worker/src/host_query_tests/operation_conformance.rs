@@ -52,6 +52,22 @@ fn case(key: &'static str, class: OperationClassV1, exercise: Exercise) -> Opera
 fn driver(plugin: &str) -> Driver {
     use OperationClassV1::{LiveRead, RetainedProjection};
     match plugin {
+        #[cfg(feature = "plugin-paimon")]
+        "paimon" => Driver {
+            source: "paimon-standard-v1/append",
+            rows: 0,
+            open: "paimon.open.v1",
+            query_tables: &[],
+            cases: vec![case("paimon.page.v1", RetainedProjection, paimon_page)],
+        },
+        #[cfg(feature = "plugin-hudi")]
+        "hudi" => Driver {
+            source: "hudi-properties-only",
+            rows: 0, // Unused: this properties-only declaration admits no rows.
+            open: "hudi.open.v1",
+            query_tables: &[],
+            cases: vec![],
+        },
         #[cfg(feature = "plugin-iceberg")]
         "iceberg" => Driver {
             source: "iceberg-json-v2",
@@ -380,7 +396,14 @@ fn every_compiled_operation_has_a_successful_semantic_fixture() {
             let open: OpenDocumentResultV1 =
                 serde_json::from_slice(&result.private_result).unwrap();
             open.validate().unwrap();
-            assert_eq!(open.overview.source_name, driver.source);
+            assert_eq!(
+                open.overview.source_name,
+                std::path::Path::new(driver.source)
+                    .file_name()
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+            );
             assert!(!open.overview.source_revision.is_empty());
             let tables = open
                 .overview
@@ -438,6 +461,72 @@ fn iceberg_projection(
     }
 }
 
+#[cfg(feature = "plugin-paimon")]
+fn paimon_page(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    let schemas = page(
+        hosted,
+        session,
+        operation,
+        json!({"section":"schema"}),
+        "paimon-schema",
+    );
+    let declared = schemas
+        .blocks
+        .iter()
+        .find_map(|block| match block {
+            Block::Table { rows, .. } => rows.iter().flatten().find_map(|value| match value {
+                Value::Link {
+                    target: prisena_model::document::LinkTarget::DeferredPage { page },
+                    ..
+                } => Some(page.as_ref()),
+                _ => None,
+            }),
+            _ => None,
+        })
+        .unwrap();
+    let schema = page(
+        hosted,
+        session,
+        operation,
+        declared.load.request.clone(),
+        &declared.id,
+    );
+    assert!(schema.blocks.iter().any(|block| {
+        match block {
+            Block::Table { rows, .. } => rows.iter().any(|row| row.contains(&Value::text("value"))),
+            Block::TreeTable { rows, .. } => rows
+                .iter()
+                .any(|row| row.cells.contains(&Value::text("value"))),
+            _ => false,
+        }
+    }));
+    let files = page(
+        hosted,
+        session,
+        operation,
+        json!({"section":"files"}),
+        "paimon-files",
+    );
+    assert!(files.blocks.iter().any(|block| matches!(block,
+        Block::Table { total: Some(2), rows, .. } if rows.len() == 2
+    )));
+    for section in ["snapshot", "manifests", "index", "raw"] {
+        let expected = format!("paimon-{section}");
+        page(
+            hosted,
+            session,
+            operation,
+            json!({"section":section}),
+            &expected,
+        );
+    }
+}
+
 #[cfg(feature = "plugin-iceberg")]
 fn iceberg_raw(
     hosted: &HostedPlugin,
@@ -455,6 +544,7 @@ fn iceberg_raw(
     feature = "plugin-csv",
     feature = "plugin-orc",
     feature = "plugin-avro",
+    feature = "plugin-paimon",
     feature = "plugin-delta"
 ))]
 #[should_panic(expected = "every callable operation needs a valid fixture")]
