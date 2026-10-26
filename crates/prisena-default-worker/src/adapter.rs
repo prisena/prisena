@@ -260,6 +260,7 @@ mod tests {
                 cancellable: true,
                 requires_execution_permit: false,
                 required_authority: Vec::new(),
+                local_file_read_lease: None,
                 opened_target_kind: None,
                 query: None,
             },
