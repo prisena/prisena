@@ -20,6 +20,7 @@ mod diagnostic;
 mod operation;
 mod recognition;
 mod sandbox_extension;
+mod scratch_directory;
 mod streaming_diagnostics;
 mod supervision;
 pub use prisena_worker_diagnostics::monotonic_ns as diagnostic_monotonic_ns;

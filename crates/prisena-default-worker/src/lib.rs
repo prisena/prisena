@@ -54,7 +54,7 @@ use test_adapter::LifecycleTestAdapter;
 /// provider is not the one derived from its identity.
 pub const LIFECYCLE_TEST_PLUGIN_ID: &str = "lifecycle-test";
 
-const USAGE: &str = "usage: prisena-default-worker --describe | --plugin <id> --startup-fd <fd> --operation-control-fd <fd> --operation-data-fd <fd> --connection-epoch <n>";
+const USAGE: &str = "usage: prisena-default-worker --describe | --plugin <id> --startup-fd <fd> --operation-control-fd <fd> --operation-data-fd <fd> --descriptor-fd <fd> --connection-epoch <n> --scratch-fd <fd> --scratch-path <path> [--diagnostic-fd <fd> --diagnostic-generation <n>]";
 
 /// A bounded, path-free failure safe to write to the Worker's closed stderr.
 #[derive(Clone, Debug, Eq, PartialEq)]
