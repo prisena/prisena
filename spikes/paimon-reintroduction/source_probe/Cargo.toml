@@ -1,0 +1,25 @@
+[package]
+name = "prisena-paimon-original-source-probe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+# This manifest is copied next to the independently verified source in /tmp.
+# It is excluded from the application workspace and does not select app pins.
+[dependencies]
+paimon = { path = "../paimon-rust-0.4.0/crates/paimon", default-features = false, features = ["storage-fs"] }
+paimon-datafusion = { path = "../paimon-rust-0.4.0/crates/integrations/datafusion" }
+datafusion = { version = "=55.1.0", default-features = false }
+arrow-array = "=59.3.0"
+arrow-schema = "=59.3.0"
+parquet = { version = "=59.3.0", default-features = false }
+
+[features]
+# A future compiler run can explicitly exercise the cross-version public type
+# handoff. No compiler success or expected diagnostic is asserted by P1a.
+cross-version-types = []
+
+[lib]
+path = "src/lib.rs"

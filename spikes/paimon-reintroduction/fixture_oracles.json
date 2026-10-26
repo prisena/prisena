@@ -1,0 +1,409 @@
+{
+  "schemaVersion": "prisena-paimon-reference-oracles-v1",
+  "archiveCommit": "ba586c9175ae472aae8860a2ce224dc9df6dca9b",
+  "purpose": "Literal logical-result expectations for independent current-cohort probe consumption; not outputs inferred from current metadata or a current execution claim.",
+  "logicalTypeConvention": "int32/string describe logical values; no historical Arrow string representation is prescribed as a current provider ABI.",
+  "claims": {
+    "currentProviderExecuted": false,
+    "currentJava21OracleRun": false,
+    "currentNativeAcceptance": false
+  },
+  "cases": [
+    {
+      "id": "append_only-snapshot-1",
+      "fixture": "append_only",
+      "snapshotId": 1,
+      "schemaId": 0,
+      "isHead": false,
+      "query": "SELECT id, name FROM data ORDER BY id",
+      "expectedLogicalSchema": [
+        {
+          "fieldId": 0,
+          "name": "id",
+          "logicalType": "int32",
+          "nullable": true
+        },
+        {
+          "fieldId": 1,
+          "name": "name",
+          "logicalType": "string",
+          "nullable": true
+        }
+      ],
+      "expectedRows": [
+        [
+          1,
+          "a"
+        ],
+        [
+          2,
+          "b"
+        ],
+        [
+          3,
+          "c"
+        ]
+      ],
+      "oracleEvidence": {
+        "archivePath": "docs/research/paimon-snapshot-correctness-verification.md",
+        "basis": "Literal rows inserted by the first append in the archived reference-writer SQL; this added pinned case was not separately reported in the historical result table."
+      }
+    },
+    {
+      "id": "append_only-snapshot-2",
+      "fixture": "append_only",
+      "snapshotId": 2,
+      "schemaId": 0,
+      "isHead": true,
+      "query": "SELECT id, name FROM data ORDER BY id",
+      "expectedLogicalSchema": [
+        {
+          "fieldId": 0,
+          "name": "id",
+          "logicalType": "int32",
+          "nullable": true
+        },
+        {
+          "fieldId": 1,
+          "name": "name",
+          "logicalType": "string",
+          "nullable": true
+        }
+      ],
+      "expectedRows": [
+        [
+          1,
+          "a"
+        ],
+        [
+          2,
+          "b"
+        ],
+        [
+          3,
+          "c"
+        ],
+        [
+          4,
+          "d"
+        ],
+        [
+          5,
+          "e"
+        ]
+      ],
+      "oracleEvidence": {
+        "archivePath": "docs/research/paimon-snapshot-correctness-verification.md",
+        "basis": "Historically verified head rows; also typed in the archived fixture observer."
+      }
+    },
+    {
+      "id": "pk_mor-snapshot-1",
+      "fixture": "pk_mor",
+      "snapshotId": 1,
+      "schemaId": 0,
+      "isHead": false,
+      "query": "SELECT id, name FROM data ORDER BY id",
+      "expectedLogicalSchema": [
+        {
+          "fieldId": 0,
+          "name": "id",
+          "logicalType": "int32",
+          "nullable": false
+        },
+        {
+          "fieldId": 1,
+          "name": "name",
+          "logicalType": "string",
+          "nullable": true
+        }
+      ],
+      "expectedRows": [
+        [
+          1,
+          "a1"
+        ],
+        [
+          2,
+          "b1"
+        ],
+        [
+          3,
+          "c1"
+        ]
+      ],
+      "oracleEvidence": {
+        "archivePath": "docs/research/paimon-snapshot-correctness-verification.md",
+        "basis": "Historically verified pinned Snapshot 1."
+      }
+    },
+    {
+      "id": "pk_mor-snapshot-2",
+      "fixture": "pk_mor",
+      "snapshotId": 2,
+      "schemaId": 0,
+      "isHead": false,
+      "query": "SELECT id, name FROM data ORDER BY id",
+      "expectedLogicalSchema": [
+        {
+          "fieldId": 0,
+          "name": "id",
+          "logicalType": "int32",
+          "nullable": false
+        },
+        {
+          "fieldId": 1,
+          "name": "name",
+          "logicalType": "string",
+          "nullable": true
+        }
+      ],
+      "expectedRows": [
+        [
+          1,
+          "a1"
+        ],
+        [
+          2,
+          "b2"
+        ],
+        [
+          3,
+          "c1"
+        ]
+      ],
+      "oracleEvidence": {
+        "archivePath": "docs/research/paimon-snapshot-correctness-verification.md",
+        "basis": "Historically verified pinned Snapshot 2 after overwriting key 2."
+      }
+    },
+    {
+      "id": "pk_mor-snapshot-4",
+      "fixture": "pk_mor",
+      "snapshotId": 4,
+      "schemaId": 0,
+      "isHead": true,
+      "query": "SELECT id, name FROM data ORDER BY id",
+      "expectedLogicalSchema": [
+        {
+          "fieldId": 0,
+          "name": "id",
+          "logicalType": "int32",
+          "nullable": false
+        },
+        {
+          "fieldId": 1,
+          "name": "name",
+          "logicalType": "string",
+          "nullable": true
+        }
+      ],
+      "expectedRows": [
+        [
+          1,
+          "a1"
+        ],
+        [
+          2,
+          "b2"
+        ],
+        [
+          4,
+          "d1"
+        ]
+      ],
+      "oracleEvidence": {
+        "archivePath": "docs/research/paimon-snapshot-correctness-verification.md",
+        "basis": "Historically verified head after key update, VALUE_KIND deletion of key 3 and append of key 4."
+      }
+    },
+    {
+      "id": "pk_dv-snapshot-5",
+      "fixture": "pk_dv",
+      "snapshotId": 5,
+      "schemaId": 0,
+      "isHead": false,
+      "query": "SELECT id, name FROM data ORDER BY id",
+      "expectedLogicalSchema": [
+        {
+          "fieldId": 0,
+          "name": "id",
+          "logicalType": "int32",
+          "nullable": false
+        },
+        {
+          "fieldId": 1,
+          "name": "name",
+          "logicalType": "string",
+          "nullable": true
+        }
+      ],
+      "expectedRows": [
+        [
+          1,
+          "a1"
+        ],
+        [
+          2,
+          "b2"
+        ],
+        [
+          3,
+          "c1"
+        ]
+      ],
+      "oracleEvidence": {
+        "archivePath": "docs/research/paimon-deep-inspection-fixture-matrix.md",
+        "basis": "Recorded Java/Spark Snapshot-5 reference oracle, also used by the archived derived showcase fixture."
+      },
+      "recordedDeletionVectorEvidence": {
+        "state": "nonEmpty",
+        "indexManifest": "index-manifest-0ac7f482-a8fb-4313-a6bf-50d796e93b25-0",
+        "payloadPath": "index/index-d5134fcf-9964-4e4b-a5cf-b5e817d06d11-0",
+        "payloadBytes": 31,
+        "dataPath": "bucket-0/data-b628e930-7706-405e-abe7-b4dda997d815-0.parquet",
+        "ranges": [
+          {
+            "offset": 1,
+            "length": 22,
+            "cardinality": 1
+          }
+        ],
+        "scope": "Association and range recorded in the archived matrix; Python checks metadata binding and extents, not OCF or bitmap contents."
+      }
+    },
+    {
+      "id": "pk_dv-snapshot-8",
+      "fixture": "pk_dv",
+      "snapshotId": 8,
+      "schemaId": 0,
+      "isHead": true,
+      "query": "SELECT id, name FROM data ORDER BY id",
+      "expectedLogicalSchema": [
+        {
+          "fieldId": 0,
+          "name": "id",
+          "logicalType": "int32",
+          "nullable": false
+        },
+        {
+          "fieldId": 1,
+          "name": "name",
+          "logicalType": "string",
+          "nullable": true
+        }
+      ],
+      "expectedRows": [
+        [
+          1,
+          "a1"
+        ],
+        [
+          2,
+          "b2"
+        ],
+        [
+          4,
+          "d1"
+        ]
+      ],
+      "oracleEvidence": {
+        "archivePath": "docs/research/paimon-deep-inspection-fixture-matrix.md",
+        "basis": "Historically verified head rows; head carries the empty successor Index Manifest."
+      },
+      "recordedDeletionVectorEvidence": {
+        "state": "empty",
+        "indexManifest": "index-manifest-6461b220-0f4e-4a5c-98f6-dbc984053092-0",
+        "payloadPath": "index/index-274e8f70-92bf-462e-ac0e-8bb36f2dab87-0",
+        "payloadBytes": 1,
+        "ranges": [],
+        "scope": "Empty range list is historical recorded evidence, not a result decoded by this Python verifier."
+      }
+    },
+    {
+      "id": "schema_evo-snapshot-1",
+      "fixture": "schema_evo",
+      "snapshotId": 1,
+      "schemaId": 0,
+      "isHead": false,
+      "query": "SELECT id, name FROM data ORDER BY id",
+      "expectedLogicalSchema": [
+        {
+          "fieldId": 0,
+          "name": "id",
+          "logicalType": "int32",
+          "nullable": true
+        },
+        {
+          "fieldId": 1,
+          "name": "name",
+          "logicalType": "string",
+          "nullable": true
+        }
+      ],
+      "expectedRows": [
+        [
+          1,
+          "a"
+        ],
+        [
+          2,
+          "b"
+        ]
+      ],
+      "oracleEvidence": {
+        "archivePath": "docs/research/paimon-snapshot-correctness-verification.md",
+        "basis": "Literal pre-alter rows and exact Schema 0 from archived writer SQL; this added pinned case was not separately reported in the historical result table."
+      }
+    },
+    {
+      "id": "schema_evo-snapshot-2",
+      "fixture": "schema_evo",
+      "snapshotId": 2,
+      "schemaId": 1,
+      "isHead": true,
+      "query": "SELECT id, name, age FROM data ORDER BY id",
+      "expectedLogicalSchema": [
+        {
+          "fieldId": 0,
+          "name": "id",
+          "logicalType": "int32",
+          "nullable": true
+        },
+        {
+          "fieldId": 1,
+          "name": "name",
+          "logicalType": "string",
+          "nullable": true
+        },
+        {
+          "fieldId": 2,
+          "name": "age",
+          "logicalType": "int32",
+          "nullable": true
+        }
+      ],
+      "expectedRows": [
+        [
+          1,
+          "a",
+          null
+        ],
+        [
+          2,
+          "b",
+          null
+        ],
+        [
+          3,
+          "c",
+          30
+        ]
+      ],
+      "oracleEvidence": {
+        "archivePath": "docs/research/paimon-snapshot-correctness-verification.md",
+        "basis": "Historically verified head rows with added field ID 2 and NULLs in older files."
+      }
+    }
+  ]
+}
