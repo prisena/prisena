@@ -145,9 +145,9 @@ qualify an application feature or a native path.
 | --- | --- | --- | --- |
 | P0 | Scope ADR, this plan, cited research and current-document links | Fact/link/diff checks and independent scope review | Merged [#739](https://github.com/prisena/prisena/pull/739); `d1464728` |
 | P1 | Excluded exact-version source/locking/reader probe | Locked tests and warnings-denied Clippy; real clean/WAL/locked/corrupt fixtures; exact Arrow handoff, cancellation/drain and cleanup; no app dependency | Merged [#745](https://github.com/prisena/prisena/pull/745); `a74f2a7e`; excluded tests and strict Clippy pass |
-| P2 | Proven local descriptor acquisition and dependency adoption | Source/authority and pin decisions; no-follow/lock/race/limit/error/cleanup tests; generated contracts and affected native regression | P2a lifecycle and P2b generic lease implemented candidates; native reader/dependency adoption remains later |
+| P2 | Proven local descriptor acquisition and dependency adoption | Source/authority and pin decisions; no-follow/lock/race/limit/error/cleanup tests; generated contracts and affected native regression | P2a lifecycle complete and P2b generic lease verified; native reader/dependency adoption remains later |
 | P2a | Connection-bound Submit-owned descriptors, early refusal guards and Host-owned Worker scratch | Ownership/error/channel/drop/poison/reap tests, strict checks and paired native regression | Complete; integrated 30-selection matrix and scoped native Query/Quit pass; [#748](https://github.com/prisena/prisena/pull/748) merged as `384515e6` |
-| P2b | Declarative standalone OFD lease/negative-sibling admission | Exact source-policy decision; no-follow, lock, identity, bounded prepared ownership, refusal and cleanup tests; generated declaration contracts and native regression | Implemented candidate with synthetic source-policy tests; all seven plugins None after integration; broader/native qualification pending |
+| P2b | Declarative standalone OFD lease/negative-sibling admission | Exact source-policy decision; no-follow, lock, identity, bounded prepared ownership, refusal and cleanup tests; generated declaration contracts and native regression | Complete generic mechanism; current workspace/strict, 30 selections and scoped native/spawned gates pass; all seven policies None; [#765](https://github.com/prisena/prisena/pull/765) ready to merge |
 | P2c | Exact published native reader dependency and application selection | Dependency decision, unchanged engine cohort, locked application/feature/artifact and native compatibility gates | Planned; no application DuckDB dependency yet |
 | P3 | Neutral bounded database catalog Query bindings | Rust-owned wire/generated changes, actual registered-table evidence and frontend completion; schema/name/collision/empty-catalog tests; old plugin regression and native Query smoke | Planned, depends on P1; may proceed alongside P2 |
 | P4 | DuckDB leaf and metadata-only generic plugin | Declaration/registration/selection/conformance; bounded catalog/Document and malformed-file tests; native Open and table navigation | Planned, depends on P2 |
@@ -544,3 +544,16 @@ was normally quit before rebuilding. A fresh pair from the repaired source and
 its new native regression remain separate gates; no DuckDB row acceptance is
 inferred. The current generic plugin/source code and Worker feature composition
 are unchanged by this Host-only close-order repair.
+
+P2b completes at repaired production source `5585c5ea`: final workspace
+1,776 tests/28 ignored and full strict Clippy pass; all seven real spawned-Worker
+cases pass against the exact signed Worker and repaired Host library. The
+fresh native GUI verifies Open/Preview, data COUNT6000, metadata COUNT12, actual
+Plan/Profile, retained Run after File closure, same-live-process source FD1→0
+and ordinary Cmd+Q with actual Host/Worker disappearance and exact scratch
+removal. All 17 frontend selections, 114 marks, imports and formatting pass.
+[The scoped verification record](research/standalone-file-lease-native-verification-20261026.md)
+keeps the pre-fix 30-selection matrix separate from the Host-only repair and
+records the concrete non-passes/reviews. ADR-0217 is accepted for this generic
+mechanism. No repository producer enables it and ADR-0218 remains unadopted;
+actual DuckDB source/reader/catalog/rows are still required.

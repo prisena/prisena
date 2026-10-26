@@ -39,7 +39,7 @@ early rejection ownership and Host-owned Worker scratch cleanup after actual
 reap. Its implementation and native acceptance are tracked separately in the
 same plan; it grants no DuckDB reader or row capability.
 
-[Proposed ADR-0217](docs/decisions/0217-admit-declared-standalone-file-read-leases.md)
+[ADR-0217](docs/decisions/0217-admit-declared-standalone-file-read-leases.md)
 records the generic declared standalone-file lease mechanism. Its synthetic
 tests cover exact policy/path binding, OFD lifetime and selected-namespace
 negative observations. All seven existing plugin policies remain absent.

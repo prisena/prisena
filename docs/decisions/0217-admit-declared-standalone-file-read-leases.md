@@ -1,8 +1,10 @@
 # ADR-0217: Admit declared standalone file read leases in the selected namespace
 
-- **Status:** Proposed; generic implementation and synthetic verification are
-  under review. No repository plugin enables this policy. Native DuckDB source,
-  dependency, resource and application acceptance remain separate gates in the
+- **Status:** Accepted on 2026-10-26 for the generic declared mechanism,
+  after current workspace/strict checks, the complete Worker matrix and scoped
+  native existing-caller/spawned-Worker gates. Synthetic declarations exercise
+  the lease; all seven repository policies remain absent. Native DuckDB source,
+  dependency, resource and application adoption remain separate gates in the
   [DuckDB plan](../DUCKDB_PLUGIN_PLAN.md).
 - **Date:** 2026-10-26
 - **Related:** [ADR-0165](0165-deliver-local-sources-to-workers-as-opened-descriptors.md),
@@ -24,14 +26,14 @@ profile. It supports evaluating a descriptor-derived reader without requiring a
 whole-file copy. It does not qualify an application reader, native allocation
 account, throughput, complete recovery or global sidecar discovery.
 
-## Proposed contract
+## Decision
 
 1. A native Open declaration may optionally require a standalone local-file
    read lease. The only mode is a nonblocking whole-file shared OFD lock.
    Its policy freezes maximum source bytes and zero to four sorted, unique,
    literal suffixes, each nonempty, at most 32 UTF-8 bytes and containing no NUL
    or path separator. It requires local-file authority only. Current Parquet,
-   CSV, ORC, Avro, Delta and Iceberg declarations leave the policy absent.
+   CSV, ORC, Avro, Delta, Iceberg and Hudi declarations leave the policy absent.
 2. The validated description owns this policy. Native operation selection and
    deferred Opening routes preserve it and reject a mismatch when binding to
    the live declaration. No format-ID switch, WebView policy flag, user FD

@@ -6,7 +6,7 @@
 - **Related:** [DuckDB scope](0210-add-local-readonly-duckdb-plugin.md),
   [descriptor authority](0165-deliver-local-sources-to-workers-as-opened-descriptors.md),
   [Worker confinement](0167-confine-each-worker-process-with-a-seatbelt-profile.md),
-  [proposed standalone leases](0217-admit-declared-standalone-file-read-leases.md),
+  [standalone leases](0217-admit-declared-standalone-file-read-leases.md),
   [execution plan](../DUCKDB_PLUGIN_PLAN.md).
 
 ## Context
