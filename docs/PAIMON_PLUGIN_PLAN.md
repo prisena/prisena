@@ -194,3 +194,8 @@ and Parquet regression. Visual changes cover system/light/dark and minimum
   resolved the empty-OCF codec permission bug and reviewed the static unsafe
   wrapper and independent oracle. No application/native/data-row gate is
   claimed by this component slice.
+- P2a is published in [#746](https://github.com/prisena/prisena/pull/746),
+  stacked on #743. The tested protocol/fixture source is `d80f3d24`; this
+  publication-ledger follow-up changes documentation only. The next work is
+  original capture-wide admission and the normal native metadata plugin,
+  followed by the unchanged Preview/Query and PK/delete/DV completion gates.
