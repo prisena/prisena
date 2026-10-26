@@ -732,7 +732,7 @@ fn compiler_bytes<H>(
             ))?,
         )?,
     ])?;
-    q = math(m::add(q, facts.scalars)?)?;
+    q = math(m::add(q, facts.scalars))?;
     Ok(q)
 }
 fn scalar_bytes(literal: &PrimitiveLiteral) -> Result<usize, Refusal> {

@@ -16,7 +16,7 @@ use prisena_format_worker_runtime::{
 };
 #[cfg(test)]
 use prisena_iceberg::IcebergError;
-use prisena_iceberg::{IcebergInspection, MAX_METADATA_BYTES};
+use prisena_iceberg::IcebergInspection;
 use prisena_model::document::DocumentOverviewV1;
 use prisena_plugin_sdk::document_support::{encode_document_page, encode_open_document};
 use prisena_plugin_sdk::local_table::{FrozenTableInput, TableInputLimits, TableMemberId};

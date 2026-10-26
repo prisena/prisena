@@ -3171,3 +3171,12 @@ remain. Independent reviews identified and closed two source compile errors
 before adoption; original packets/reports stay preserved. This source integration
 is uncompiled/unrun and neither accepts a native profile nor reuses any #731 or
 #772 component result as combined runtime/native proof.
+
+
+The following actual `1f1d4d6a` hot typecheck reached the native Iceberg crate
+after the four core errors were repaired. It exited101 after46.351s on one
+incorrect nested `?` in equality-source quote arithmetic (two diagnostics),
+with two unused imports. The source fix passes the checked addition Result
+straight through the existing math/refusal mapping and removes only those
+unused imports. No invoice amount, limit, owner, read or error policy changes.
+This stopped run remains a non-pass; the next compiled check is still required.

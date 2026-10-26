@@ -297,9 +297,7 @@ pub fn forward<H: Send + Sync + 'static>(
 
 // This adapter is enabled only after the additive core source patch and exact
 // source/cohort qualification. H is an existing original-P/context owner.
-use iceberg::arrow::{
-    CheckedEqualityControl, CheckedPositionControl, CheckedPositionRequest, CheckedWorkOwner,
-};
+use iceberg::arrow::{CheckedPositionControl, CheckedPositionRequest, CheckedWorkOwner};
 struct PositionPayment<H> {
     _input: Option<RecordBatch>,
     // A parser error can retain a private raw file Schema beyond stream EOF.
