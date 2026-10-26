@@ -9,6 +9,9 @@ use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
 
+#[path = "native_scan_tests.rs"]
+mod scans;
+
 const CHILD_LANE: RawFd = 198;
 const HELPER: &str = "native::tests::confined_catalog_helper";
 
@@ -78,6 +81,7 @@ fn fixture(path: &Path) {
     let mut writer = FixtureWriter::open(path);
     writer.execute("CREATE SCHEMA \"a\"\"b\"; CREATE SCHEMA public; CREATE TABLE \"a\"\"b\".\"data.\"\"table\"(id BIGINT,text VARCHAR,bytes BLOB,ordinary_default INTEGER DEFAULT 7,doubled BIGINT GENERATED ALWAYS AS(id*2)); INSERT INTO \"a\"\"b\".\"data.\"\"table\"(id,text,bytes) VALUES(1,'one','x'),(2,NULL,NULL),(3,'three','z'); CREATE TABLE public.data(flag BOOLEAN,value DOUBLE); CREATE TABLE doomed(i INTEGER); CREATE VIEW invalid_view AS SELECT * FROM doomed; DROP TABLE doomed; CREATE MACRO duckdb_tables() AS TABLE SELECT 'spoofed'::VARCHAR AS table_name; CREATE MACRO duckdb_columns() AS TABLE SELECT 'spoofed'::VARCHAR AS column_name; CHECKPOINT");
     writer.execute("CREATE TABLE parent(a BIGINT,b BIGINT,PRIMARY KEY(a,b)); CREATE TABLE child(x BIGINT,y BIGINT,s VARCHAR NOT NULL,UNIQUE(x,y),FOREIGN KEY(x,y) REFERENCES parent(a,b),CHECK(x>=0)); CHECKPOINT");
+    writer.execute("INSERT INTO public.data VALUES(true,1.25),(false,2.5),(NULL,NULL);CHECKPOINT");
 }
 fn control(cancelled: &AtomicBool) -> OperationControl<'_> {
     OperationControl {
@@ -366,6 +370,11 @@ fn unrelated_read_directory_grant_cannot_change_fd_normalization() {
 }
 
 #[test]
+fn projected_rows_after_scm_delivery_use_the_existing_worker_confinement() {
+    run_confined("rows");
+}
+
+#[test]
 #[ignore = "private subprocess role; launched by native tests after fixture setup"]
 fn confined_catalog_helper() {
     let mode = std::env::var("PRISENA_DUCKDB_TEST_MODE").unwrap();
@@ -380,7 +389,8 @@ fn confined_catalog_helper() {
             "renamed-scratch",
             "ambient",
             "after-open-rename",
-            "after-open-replacement"
+            "after-open-replacement",
+            "rows"
         ]
         .contains(&mode.as_str())
     );
@@ -447,6 +457,43 @@ fn confined_catalog_helper() {
     lane.send(&[2]).unwrap();
     assert_eq!(byte(&lane).unwrap(), 3);
     match mode.as_str() {
+        "rows" => {
+            let id = database
+                .catalog()
+                .tables()
+                .find(|table| table.schema() == "public" && table.name() == "data")
+                .unwrap()
+                .id();
+            let (account, retirement) = ScanAccount::new(crate::ScanLimits::default(), ()).unwrap();
+            let mut cursor = database.scan(id, &[1, 0, 1], account, &control).unwrap();
+            let stop = cursor.stop_handle().unwrap();
+            let batch = cursor.next_batch(&control).unwrap().unwrap();
+            assert_eq!(batch.num_rows(), 3);
+            assert_eq!(batch.num_columns(), 3);
+            assert_eq!(batch.column(0), batch.column(2));
+            let numbers = batch
+                .column(0)
+                .as_any()
+                .downcast_ref::<arrow_array::Float64Array>()
+                .unwrap();
+            assert_eq!(numbers.value(0), 1.25);
+            assert_eq!(numbers.value(1), 2.5);
+            assert!(arrow_array::Array::is_null(numbers, 2));
+            assert!(cursor.next_batch(&control).unwrap().is_none());
+            drop(batch);
+            drop(stop);
+            retirement.retire().unwrap();
+            let (account, retirement) = ScanAccount::new(crate::ScanLimits::default(), ()).unwrap();
+            let mut cursor = database.scan(id, &[], account, &control).unwrap();
+            let batch = cursor.next_batch(&control).unwrap().unwrap();
+            assert_eq!((batch.num_columns(), batch.num_rows()), (0, 3));
+            drop(batch);
+            cursor.close().unwrap();
+            retirement.retire().unwrap();
+            database.check_source(&control).unwrap();
+            drop(database);
+            assert_eq!(unsafe { libc::fcntl(fd, libc::F_GETFD) }, -1);
+        }
         "catalog" => {
             let catalog = database.catalog();
             assert!(catalog.schemas().any(|s| s.name() == "a\"b"));

@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 use crate::query_registration::{BoundQueryBinding, RegisteredTables};
 #[cfg(test)]
 use crate::query_registration::{check_metadata_tables, register_legacy};
+use crate::query_values::{StopQuerySource, with_query_value_owner};
 #[cfg(test)]
 use datafusion::catalog::TableProvider;
 use datafusion::execution::TaskContext;
@@ -277,207 +278,220 @@ pub(crate) fn execute_query_job(
             )
         })
         .transpose()?;
-    let table = BoundQueryBinding::admit(
-        adapter.query_binding(
-            &session_id,
-            QueryTableRequest {
-                window_id,
-                source: job.source.clone(),
-                credential,
-                context: context.clone(),
-                query_job,
-                task_context: &prepared.task_context,
-                query_runtime: &runtime,
-            },
-        )?,
-        query.table_layout,
-    )?;
-    #[cfg(feature = "query-test-controls")]
-    if let Some(control) = test_controls::TestControl::of(&request.sql) {
-        table.guard.request_stop();
-        let output = test_controls::run(control, &context, &runtime);
-        drop(table);
-        drop(prepared);
-        drop(runtime);
-        return output;
-    }
-
-    let facts = QueryTableFacts {
-        source_revision: table.source_revision.clone(),
-        revision_id: table.revision_id.clone(),
-        binding_profile_id: table.binding_profile_id,
-    };
-    let policy = job.result_policy;
-    let retention = ExecutionRetentionLimits {
-        rows: usize::try_from(policy.rows).unwrap_or(usize::MAX),
-        batch_summaries: usize::try_from(policy.batch_summaries).unwrap_or(usize::MAX),
-        cell_characters: usize::try_from(policy.cell_characters).unwrap_or(usize::MAX),
-        result_bytes: policy.payload_bytes,
-    };
-    context.report_progress("execute", 0, Some(2));
-    let attempt = runtime.block_on(execute_table_query_with_lifecycle(
-        prepared,
-        &table,
-        &request.sql,
-        &job.job_id,
-        settings,
-        retention,
-        QueryExecutionResources {
-            timing: Some(&context),
-            runtime_metrics: request.capture_profile.runtime_metrics,
+    let binding = adapter.query_binding(
+        &session_id,
+        QueryTableRequest {
+            window_id,
+            source: job.source.clone(),
+            credential,
+            context: context.clone(),
+            query_job,
+            task_context: &prepared.task_context,
+            query_runtime: &runtime,
         },
-        Some(&context),
-    ));
-    let (planned, verdict) = match attempt {
-        Ok(attempt) => attempt,
-        Err(failure) => {
-            // Planning failed or was canceled: nothing executed, so there is
-            // no plan owner and no Capture Outcome.
+    )?;
+    let source_stop = StopQuerySource::new(&binding);
+    let value_owner = source_stop.value_owner();
+    let planning_values = value_owner.clone();
+    let work = move || {
+        // This local drops before the closure's owned runtime/prepared captures on
+        // unwind. The independent canonical owner retains values, not this source hold.
+        let stop_guard = source_stop;
+        let table = BoundQueryBinding::admit(binding, query.table_layout)?;
+        #[cfg(feature = "query-test-controls")]
+        if let Some(control) = test_controls::TestControl::of(&request.sql) {
             table.guard.request_stop();
+            let output = test_controls::run(control, &context, &runtime);
             drop(table);
+            drop(prepared);
             drop(runtime);
-            return Err(failure);
+            return output;
         }
-    };
-    // Canceling the drain dropped its stream future, not its prepared owner.
-    // Settle that owner outside the runtime: stop the producers within the
-    // bound, draw the Executed phase, release every plan, context and
-    // provider owner, then freeze. The runtime has stopped completely before
-    // the scheduler's memory and permit checks. From here on a cancel stops
-    // only the capture of a succeeded Run (ADR-0180 decision 11).
-    let run_budget_bytes = job
-        .job_policy
-        .run_metrics_mib
-        .saturating_mul(BYTES_PER_MEBIBYTE as u64);
-    // The per-Run budget also counts the segment's head and end (ADR-0181
-    // decision 4), so the freeze keeps room for them.
-    let head = RunEvidenceHead {
-        run_id: &job.job_id,
-        sql: &request.sql,
-        target_revision: &facts.source_revision,
-        capture_profile: request.capture_profile,
-    };
-    let settled = settle_query_attempt(
-        planned,
-        verdict,
-        table,
-        runtime,
-        &CaptureSettings {
-            budget_bytes: run_budget_bytes.saturating_sub(head.reserved_bytes()),
-            cancel_drain: Duration::from_secs(job.job_policy.cancel_drain_seconds),
-            cancellation: Some(&context),
-        },
-    )?;
-    // Every started Run leaves its Run Evidence segment: its plan phases,
-    // and its operator, observation and summary records when its capture
-    // kept them (ADR-0181 decision 3). The segment is staged beside the
-    // Results of a succeeded Run, and alone for a failed or canceled one.
-    // Evidence never decides the Run: plan phases its bounds cannot hold
-    // are named not kept, and a segment the staged evidence admits nothing
-    // of is stated absent (ADR-0180 decision 11, ADR-0183).
-    let writer = context
-        .evidence_writer()
-        .ok_or_else(|| AdapterFailure::new("runEvidenceUnavailable", "query"))?;
-    let SettledQuery {
-        verdict,
-        execution,
-        segment_phases,
-        plan_warnings,
-        capture,
-        observed_engine_options,
-        tables,
-    } = settled;
-    let evidence = |keep: &dyn Fn() -> bool| {
-        write_run_evidence(
-            &writer,
-            &head,
-            &RunPlanEvidence {
-                phases: &segment_phases,
-                warnings: &plan_warnings,
+
+        let facts = QueryTableFacts {
+            source_revision: table.source_revision.clone(),
+            revision_id: table.revision_id.clone(),
+            binding_profile_id: table.binding_profile_id,
+        };
+        let policy = job.result_policy;
+        let retention = ExecutionRetentionLimits {
+            rows: usize::try_from(policy.rows).unwrap_or(usize::MAX),
+            batch_summaries: usize::try_from(policy.batch_summaries).unwrap_or(usize::MAX),
+            cell_characters: usize::try_from(policy.cell_characters).unwrap_or(usize::MAX),
+            result_bytes: policy.payload_bytes,
+        };
+        context.report_progress("execute", 0, Some(2));
+        let attempt = runtime.block_on(execute_table_query_with_lifecycle_owned(
+            planning_values,
+            prepared,
+            &table,
+            &request.sql,
+            &job.job_id,
+            settings,
+            retention,
+            QueryExecutionResources {
+                timing: Some(&context),
+                runtime_metrics: request.capture_profile.runtime_metrics,
             },
-            &capture,
-            job.job_policy.run_metrics_mib,
-            keep,
-        )
-    };
-    let ended = match verdict {
-        DrainVerdict::Succeeded => None,
-        DrainVerdict::Failed(failure) => Some(failure),
-        DrainVerdict::Canceled => Some(AdapterFailure::canceled()),
-    };
-    if let Some(failure) = ended {
-        // A failed or canceled Run keeps its plan phases and any partial
-        // metrics as an evidence-only result; it still ends as it ended,
-        // with or without them.
-        if let Ok(WrittenRunEvidence {
-            segment: Some(segment),
-            capture,
-            counts,
-        }) = evidence(&|| true)
-        {
-            let envelope = run_envelope(&job, query, target_kind, &facts, None, capture, counts);
-            let _ = context.stage_run_evidence(QueryRunEvidence {
-                segment,
-                interrupted_run: Some(envelope),
-            });
-        }
-        return Err(failure);
-    }
-    // The Results come first: what follows them only ever reports what
-    // became of the Run's evidence.
-    let output = DataFusionQueryOutput {
-        execution: execution
-            .ok_or_else(|| AdapterFailure::new("queryExecutionFailed", "datafusion"))?,
-        observed_engine_options,
-        tables,
-    };
-    context.report_progress("validate", 1, Some(2));
-    let encoding_scope =
-        context.diagnostic_scope(prisena_format_worker_runtime::DiagnosticStage::QueryEncode);
-    let encoding_started = Instant::now();
-    let frame = encode_query_frame(
-        output,
-        QueryFrameFacts {
+            Some(&context),
+        ));
+        let (planned, verdict) = match attempt {
+            Ok(attempt) => attempt,
+            Err(failure) => {
+                // Planning failed or was canceled: nothing executed, so there is
+                // no plan owner and no Capture Outcome.
+                table.guard.request_stop();
+                drop(table);
+                drop(runtime);
+                return Err(failure);
+            }
+        };
+        // Canceling the drain dropped its stream future, not its prepared owner.
+        // Settle that owner outside the runtime: stop the producers within the
+        // bound, draw the Executed phase, release every plan, context and
+        // provider owner, then freeze. The runtime has stopped completely before
+        // the scheduler's memory and permit checks. From here on a cancel stops
+        // only the capture of a succeeded Run (ADR-0180 decision 11).
+        let run_budget_bytes = job
+            .job_policy
+            .run_metrics_mib
+            .saturating_mul(BYTES_PER_MEBIBYTE as u64);
+        // The per-Run budget also counts the segment's head and end (ADR-0181
+        // decision 4), so the freeze keeps room for them.
+        let head = RunEvidenceHead {
             run_id: &job.job_id,
             sql: &request.sql,
             target_revision: &facts.source_revision,
-            row_limit: policy.rows,
-            cell_character_limit: policy.cell_characters,
-            payload_limit_bytes: policy.payload_bytes,
-        },
-    );
-    context.report_timing(WorkerTimingStage::QueryEncode, encoding_started.elapsed());
-    if let Some(scope) = encoding_scope {
-        scope.finish(frame.is_err());
-    }
-    let frame = frame?;
-    // A succeeded Run keeps its runtime metrics only at its capture claim,
-    // which the reader's cancel races (ADR-0180 decision 11).
-    let evidence = evidence(&|| context.keep_run_capture())
-        .map_err(|_| AdapterFailure::new("runEvidenceUnavailable", "query"))?;
-    drop(capture);
-    let query_run = run_envelope(
-        &job,
-        query,
-        target_kind,
-        &facts,
-        Some(&frame),
-        evidence.capture,
-        evidence.counts,
-    );
-    if let Some(segment) = evidence.segment {
-        context.stage_run_evidence(QueryRunEvidence {
-            segment,
-            interrupted_run: None,
-        })?;
-    }
-    context.report_progress("complete", 2, Some(2));
-    Ok(AdapterResult {
-        private_result: frame.bytes.into(),
-        published_session_id: None,
-        query_run: Some(query_run),
-        generation_result: None,
-    })
+            capture_profile: request.capture_profile,
+        };
+        let settled = settle_query_attempt(
+            planned,
+            verdict,
+            table,
+            runtime,
+            &CaptureSettings {
+                budget_bytes: run_budget_bytes.saturating_sub(head.reserved_bytes()),
+                cancel_drain: Duration::from_secs(job.job_policy.cancel_drain_seconds),
+                cancellation: Some(&context),
+            },
+        )?;
+        // Settlement has stopped and dropped the active provider/runtime. The
+        // fallback guard must release its last source hold before IPC encoding;
+        // the independent canonical value owner still covers retained arrays.
+        drop(stop_guard);
+        // Every started Run leaves its Run Evidence segment: its plan phases,
+        // and its operator, observation and summary records when its capture
+        // kept them (ADR-0181 decision 3). The segment is staged beside the
+        // Results of a succeeded Run, and alone for a failed or canceled one.
+        // Evidence never decides the Run: plan phases its bounds cannot hold
+        // are named not kept, and a segment the staged evidence admits nothing
+        // of is stated absent (ADR-0180 decision 11, ADR-0183).
+        let writer = context
+            .evidence_writer()
+            .ok_or_else(|| AdapterFailure::new("runEvidenceUnavailable", "query"))?;
+        let SettledQuery {
+            verdict,
+            execution,
+            segment_phases,
+            plan_warnings,
+            capture,
+            observed_engine_options,
+            tables,
+        } = settled;
+        let evidence = |keep: &dyn Fn() -> bool| {
+            write_run_evidence(
+                &writer,
+                &head,
+                &RunPlanEvidence {
+                    phases: &segment_phases,
+                    warnings: &plan_warnings,
+                },
+                &capture,
+                job.job_policy.run_metrics_mib,
+                keep,
+            )
+        };
+        let ended = match verdict {
+            DrainVerdict::Succeeded => None,
+            DrainVerdict::Failed(failure) => Some(failure),
+            DrainVerdict::Canceled => Some(AdapterFailure::canceled()),
+        };
+        if let Some(failure) = ended {
+            // A failed or canceled Run keeps its plan phases and any partial
+            // metrics as an evidence-only result; it still ends as it ended,
+            // with or without them.
+            if let Ok(WrittenRunEvidence {
+                segment: Some(segment),
+                capture,
+                counts,
+            }) = evidence(&|| true)
+            {
+                let envelope =
+                    run_envelope(&job, query, target_kind, &facts, None, capture, counts);
+                let _ = context.stage_run_evidence(QueryRunEvidence {
+                    segment,
+                    interrupted_run: Some(envelope),
+                });
+            }
+            return Err(failure);
+        }
+        // The Results come first: what follows them only ever reports what
+        // became of the Run's evidence.
+        let output = DataFusionQueryOutput {
+            execution: execution
+                .ok_or_else(|| AdapterFailure::new("queryExecutionFailed", "datafusion"))?,
+            observed_engine_options,
+            tables,
+        };
+        context.report_progress("validate", 1, Some(2));
+        let encoding_scope =
+            context.diagnostic_scope(prisena_format_worker_runtime::DiagnosticStage::QueryEncode);
+        let encoding_started = Instant::now();
+        let frame = encode_query_frame(
+            output,
+            QueryFrameFacts {
+                run_id: &job.job_id,
+                sql: &request.sql,
+                target_revision: &facts.source_revision,
+                row_limit: policy.rows,
+                cell_character_limit: policy.cell_characters,
+                payload_limit_bytes: policy.payload_bytes,
+            },
+        );
+        context.report_timing(WorkerTimingStage::QueryEncode, encoding_started.elapsed());
+        if let Some(scope) = encoding_scope {
+            scope.finish(frame.is_err());
+        }
+        let frame = frame?;
+        // A succeeded Run keeps its runtime metrics only at its capture claim,
+        // which the reader's cancel races (ADR-0180 decision 11).
+        let evidence = evidence(&|| context.keep_run_capture())
+            .map_err(|_| AdapterFailure::new("runEvidenceUnavailable", "query"))?;
+        drop(capture);
+        let query_run = run_envelope(
+            &job,
+            query,
+            target_kind,
+            &facts,
+            Some(&frame),
+            evidence.capture,
+            evidence.counts,
+        );
+        if let Some(segment) = evidence.segment {
+            context.stage_run_evidence(QueryRunEvidence {
+                segment,
+                interrupted_run: None,
+            })?;
+        }
+        context.report_progress("complete", 2, Some(2));
+        Ok(AdapterResult {
+            private_result: frame.bytes.into(),
+            published_session_id: None,
+            query_run: Some(query_run),
+            generation_result: None,
+        })
+    };
+    with_query_value_owner(value_owner, work)
 }
 
 /// What a Run Evidence segment's head restates of its Run (ADR-0181).
@@ -924,7 +938,8 @@ impl DrainVerdict {
 /// prepared owner leaves this future however the drain ended — success,
 /// failure, cancel or panic — for the synchronous Job owner to settle.
 #[allow(clippy::too_many_arguments)]
-async fn execute_table_query_with_lifecycle<'a>(
+async fn execute_table_query_with_lifecycle_owned<'a>(
+    value_owner: Option<prisena_query::RetainedValueOwner>,
     prepared: PreparedQueryContext,
     table: &BoundQueryBinding,
     sql: &str,
@@ -934,9 +949,9 @@ async fn execute_table_query_with_lifecycle<'a>(
     resources: QueryExecutionResources<'a>,
     cancellation: Option<&JobExecutionContext>,
 ) -> Result<(PlannedTableQuery<'a>, DrainVerdict), AdapterFailure> {
-    // Separate value ownership from source shutdown. This local precedes every
-    // planning/drain temporary; the retainer receives a clone before measurement.
-    let value_owner = table.guard.retained_value_owner();
+    // The single early guard getter was captured by the caller. Its independent
+    // outer hold spans this future plus complete source/runtime/encoding cleanup;
+    // the retainer receives a clone before schema measurement.
     let prepare = AssertUnwindSafe(prepare_query_with_resources_async(
         value_owner.clone(),
         prepared,
@@ -973,7 +988,12 @@ async fn execute_table_query_with_lifecycle<'a>(
     };
     let verdict = match execution {
         None => DrainVerdict::Canceled,
-        Some(Err(error)) => DrainVerdict::Failed(table_query_failure(table, error)),
+        Some(Err(error)) => {
+            // Source diagnostics may need a gate held by another live producer.
+            // Deliver its stop/interrupt before waiting for those diagnostics.
+            table.guard.request_stop();
+            DrainVerdict::Failed(table_query_failure(table, error))
+        }
         Some(Ok(_)) => {
             // The Results stand only once the source Revision is confirmed
             // after the drain; a cancel before that cancels the Run.
@@ -989,6 +1009,34 @@ async fn execute_table_query_with_lifecycle<'a>(
     };
     table.guard.request_stop();
     Ok((planned, verdict))
+}
+
+/// Existing focused executor tests use the same one-getter route. Production
+/// keeps its outer original hold through the complete synchronous continuation.
+#[cfg(test)]
+#[allow(clippy::too_many_arguments)]
+async fn execute_table_query_with_lifecycle<'a>(
+    prepared: PreparedQueryContext,
+    table: &BoundQueryBinding,
+    sql: &str,
+    run_id: &str,
+    settings: DataFusionSettings,
+    retention: ExecutionRetentionLimits,
+    resources: QueryExecutionResources<'a>,
+    cancellation: Option<&JobExecutionContext>,
+) -> Result<(PlannedTableQuery<'a>, DrainVerdict), AdapterFailure> {
+    execute_table_query_with_lifecycle_owned(
+        table.guard.retained_value_owner(),
+        prepared,
+        table,
+        sql,
+        run_id,
+        settings,
+        retention,
+        resources,
+        cancellation,
+    )
+    .await
 }
 
 /// What the terminal capture of one attempt may spend.
@@ -1539,6 +1587,42 @@ pub(crate) struct QueryFrame {
     columns: u64,
 }
 
+// Observe the actual encoder entry on an existing Hosted adapter thread.
+// Test-only scoped state neither changes encoding nor crosses Worker threads.
+#[cfg(all(
+    test,
+    feature = "plugin-parquet",
+    feature = "query",
+    target_os = "macos",
+    target_pointer_width = "64"
+))]
+std::thread_local! {
+    static QUERY_ENCODER_OBSERVER: std::cell::RefCell<Option<std::rc::Rc<dyn Fn()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+#[cfg(all(
+    test,
+    feature = "plugin-parquet",
+    feature = "query",
+    target_os = "macos",
+    target_pointer_width = "64"
+))]
+pub(crate) fn with_query_encoder_observer<T>(
+    observer: impl Fn() + 'static,
+    work: impl FnOnce() -> T,
+) -> T {
+    struct Restore(Option<std::rc::Rc<dyn Fn()>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            QUERY_ENCODER_OBSERVER.with(|slot| *slot.borrow_mut() = self.0.take());
+        }
+    }
+    let previous =
+        QUERY_ENCODER_OBSERVER.with(|slot| slot.borrow_mut().replace(std::rc::Rc::new(observer)));
+    let _restore = Restore(previous);
+    work()
+}
+
 /// Build the header, trim trailing rows until header and rows fit the Job's
 /// payload allowance together, and assemble the frame. The header describes
 /// the Results alone (`prisena-query-run-result-v3`): the plan phases travel
@@ -1547,6 +1631,19 @@ fn encode_query_frame(
     mut output: DataFusionQueryOutput,
     facts: QueryFrameFacts<'_>,
 ) -> Result<QueryFrame, AdapterFailure> {
+    #[cfg(all(
+        test,
+        feature = "plugin-parquet",
+        feature = "query",
+        target_os = "macos",
+        target_pointer_width = "64"
+    ))]
+    QUERY_ENCODER_OBSERVER.with(|slot| {
+        let observer = slot.borrow().clone();
+        if let Some(observer) = observer {
+            observer();
+        }
+    });
     let header = |output: &DataFusionQueryOutput| {
         let execution = &output.execution;
         encode_header(&QueryRunResultHeaderV3 {
@@ -1837,6 +1934,13 @@ mod test_controls {
 
 #[cfg(test)]
 mod tests {
+    fn bind_legacy(table: prisena_plugin_sdk::adapter::QueryTable) -> BoundQueryBinding {
+        BoundQueryBinding::admit(
+            QueryBinding::Data(table),
+            QueryTableLayoutV1::DataWithMetadata,
+        )
+        .unwrap()
+    }
     #[test]
     fn declared_options_cannot_override_the_layout_of_the_actual_task_context() {
         for layout in [
@@ -2204,22 +2308,18 @@ mod tests {
                 _lease: lease,
             });
             let weak_values = Arc::downgrade(&values);
-            let table = BoundQueryBinding::admit(
-                QueryBinding::Data(QueryTable {
-                    provider: numbers(8),
-                    metadata: vec![],
-                    source_revision: "revision-1".into(),
-                    revision_id: "revision-1".into(),
-                    binding_profile_id: "target.test.v1",
-                    guard: Arc::new(Guard {
-                        values: RetainedValueOwner::from_arc(values),
-                        events: Arc::clone(&events),
-                        fail_final,
-                    }),
+            let table = bind_legacy(QueryTable {
+                provider: numbers(8),
+                metadata: vec![],
+                source_revision: "revision-1".into(),
+                revision_id: "revision-1".into(),
+                binding_profile_id: "target.test.v1",
+                guard: Arc::new(Guard {
+                    values: RetainedValueOwner::from_arc(values),
+                    events: Arc::clone(&events),
+                    fail_final,
                 }),
-                QueryTableLayoutV1::DataWithMetadata,
-            )
-            .unwrap();
+            });
             drop(planning);
             let attempt = runtime.block_on(execute_table_query_with_lifecycle(
                 prepared,
@@ -3183,6 +3283,75 @@ mod tests {
         assert!(matches!(refused, QueryFailure::Planning(_)), "{refused:?}");
     }
 
+    #[test]
+    fn real_execution_error_stops_the_source_before_explaining_its_failure() {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        struct Guard {
+            stops: Arc<AtomicUsize>,
+            explanations: Arc<AtomicUsize>,
+            explained_after_stop: Arc<AtomicBool>,
+        }
+        impl prisena_plugin_sdk::adapter::QueryTableGuard for Guard {
+            fn request_stop(&self) {
+                self.stops.fetch_add(1, Ordering::SeqCst);
+            }
+            fn validate_after_execution(&self) -> prisena_plugin_sdk::adapter::GuardFuture<'_> {
+                Box::pin(async { Ok(()) })
+            }
+            fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
+                self.explained_after_stop
+                    .store(self.stops.load(Ordering::SeqCst) > 0, Ordering::SeqCst);
+                self.explanations.fetch_add(1, Ordering::SeqCst);
+                AdapterFailure::new(code, subject)
+            }
+        }
+        let stops = Arc::new(AtomicUsize::new(0));
+        let explanations = Arc::new(AtomicUsize::new(0));
+        let explained_after_stop = Arc::new(AtomicBool::new(false));
+        let table = BoundQueryBinding::admit(
+            QueryBinding::Data(QueryTable {
+                provider: numbers(3),
+                metadata: vec![],
+                source_revision: "revision-1".into(),
+                revision_id: "revision-1".into(),
+                binding_profile_id: "target.test.v1",
+                guard: Arc::new(Guard {
+                    stops: Arc::clone(&stops),
+                    explanations: Arc::clone(&explanations),
+                    explained_after_stop: Arc::clone(&explained_after_stop),
+                }),
+            }),
+            QueryTableLayoutV1::DataWithMetadata,
+        )
+        .unwrap();
+        let engine = DataFusionSettings::decode(&settings(), &[PUSHDOWN]).unwrap();
+        // The real MemTable yields nonnumeric labels. This cast plans, then
+        // fails in DataFusion execution; no blocking or simulated native hang.
+        let failure = current_thread_runtime("test")
+            .unwrap()
+            .block_on(execute_table_query(
+                prepare_query_context(&engine, None).unwrap(),
+                &table,
+                "SELECT CAST(label AS INT) FROM data",
+                "run-stop-before-explain",
+                engine,
+                ExecutionRetentionLimits::managed_defaults(8),
+                QueryExecutionResources::default(),
+            ))
+            .err()
+            .expect("the real label cast must fail during execution");
+        assert_eq!(
+            failure,
+            AdapterFailure::new("queryExecutionFailed", "datafusion")
+        );
+        assert_eq!(explanations.load(Ordering::SeqCst), 1);
+        assert!(stops.load(Ordering::SeqCst) > 0);
+        assert!(
+            explained_after_stop.load(Ordering::SeqCst),
+            "interrupt/stop must precede potentially waiting source diagnostics"
+        );
+    }
+
     #[cfg(feature = "query-test-controls")]
     #[test]
     fn only_a_leading_test_control_changes_query_behaviour() {
@@ -3420,18 +3589,15 @@ mod tests {
                 dropped: active_dropped.clone(),
                 drain: None,
             });
-            let table = BoundQueryBinding::admit(
-                QueryBinding::Data(QueryTable {
-                    provider,
-                    metadata: Vec::new(),
-                    source_revision: "revision-1".into(),
-                    revision_id: "revision-1".into(),
-                    binding_profile_id: "target.test.v1",
-                    guard,
-                }),
-                QueryTableLayoutV1::DataWithMetadata,
-            )
-            .unwrap();
+            let table = QueryTable {
+                provider,
+                metadata: Vec::new(),
+                source_revision: "revision-1".into(),
+                revision_id: "revision-1".into(),
+                binding_profile_id: "target.test.v1",
+                guard,
+            };
+            let table = bind_legacy(table);
             let sql = match case {
                 "empty" => "select id from data where false",
                 "count-zero-columns" => "select count(*) as n from data",
@@ -3567,31 +3733,28 @@ mod tests {
         let active_dropped = Arc::new(AtomicBool::new(false));
         let calls = Arc::new(AtomicUsize::new(0));
         let armed = Arc::new(AtomicBool::new(false));
-        let table = BoundQueryBinding::admit(
-            QueryBinding::Data(QueryTable {
-                guard: Arc::new(SettlementStopFault {
-                    armed: armed.clone(),
-                    inner: EncodingProbeGuard {
-                        owner: Arc::new(EncodingOwner {
-                            schema: provider.schema(),
-                            dropped: consumed.clone(),
-                            working: std::sync::OnceLock::new(),
-                            _payment: planning.reserve(fee).unwrap(),
-                        }),
-                        calls: calls.clone(),
-                        dropped: active_dropped.clone(),
-                        drain: None,
-                    },
-                }),
-                provider,
-                metadata: Vec::new(),
-                source_revision: "revision-1".into(),
-                revision_id: "revision-1".into(),
-                binding_profile_id: "target.test.v1",
+        let table = QueryTable {
+            guard: Arc::new(SettlementStopFault {
+                armed: armed.clone(),
+                inner: EncodingProbeGuard {
+                    owner: Arc::new(EncodingOwner {
+                        schema: provider.schema(),
+                        dropped: consumed.clone(),
+                        working: std::sync::OnceLock::new(),
+                        _payment: planning.reserve(fee).unwrap(),
+                    }),
+                    calls: calls.clone(),
+                    dropped: active_dropped.clone(),
+                    drain: None,
+                },
             }),
-            QueryTableLayoutV1::DataWithMetadata,
-        )
-        .unwrap();
+            provider,
+            metadata: Vec::new(),
+            source_revision: "revision-1".into(),
+            revision_id: "revision-1".into(),
+            binding_profile_id: "target.test.v1",
+        };
+        let table = bind_legacy(table);
         let (planned, verdict) = runtime
             .block_on(execute_table_query_with_lifecycle(
                 prepared,
@@ -3811,23 +3974,20 @@ mod tests {
             );
             let active_dropped = Arc::new(AtomicBool::new(false));
             let calls = Arc::new(AtomicUsize::new(0));
-            let table = BoundQueryBinding::admit(
-                QueryBinding::Data(QueryTable {
-                    provider,
-                    metadata: Vec::new(),
-                    source_revision: "funded-revision".into(),
-                    revision_id: "funded-revision".into(),
-                    binding_profile_id: "target.test.funded.v1",
-                    guard: Arc::new(EncodingProbeGuard {
-                        owner,
-                        calls: calls.clone(),
-                        dropped: active_dropped.clone(),
-                        drain: Some(drain),
-                    }),
+            let table = QueryTable {
+                provider,
+                metadata: Vec::new(),
+                source_revision: "funded-revision".into(),
+                revision_id: "funded-revision".into(),
+                binding_profile_id: "target.test.funded.v1",
+                guard: Arc::new(EncodingProbeGuard {
+                    owner,
+                    calls: calls.clone(),
+                    dropped: active_dropped.clone(),
+                    drain: Some(drain),
                 }),
-                QueryTableLayoutV1::DataWithMetadata,
-            )
-            .unwrap();
+            };
+            let table = bind_legacy(table);
             let (planned, verdict) = runtime
                 .block_on(execute_table_query_with_lifecycle(
                     prepared,
