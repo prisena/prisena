@@ -1,6 +1,12 @@
 # Iceberg application dependency selection — 2026-10-25
 
 Owner-accepted policy: [ADR-0212](../decisions/0212-adopt-inventoried-iceberg-core-and-provider.md).
+Final dependency compatibility now passes at code source `8d80a574773c062762c29448baac525a2a3a424a`
+and lock `37c8d213971c0ba1ec838442b7e6cc7cf744a5336d69e26d7d471d0de2dbc5ba`.
+The [post-synchronization section](#post-synchronization-verification--2026-10-26)
+records its new automated/artifact/confined/native evidence. The frozen e44
+paragraphs below retain their original source and are not relabelled as8d runs.
+
 Dependency selection in [#731](https://github.com/prisena/prisena/pull/731) is
 qualified for the compiler and dependency compatibility gates below at frozen
 `e44b5a730de4655ea7aa964cfc113c338d3c1af2`, rebased onto merged main `21ed0d91`.
@@ -180,3 +186,86 @@ This merge adds no dependency policy exception. Original accepted ADR bodies
 are unchanged. Document conflicts preserve both sets of scope/build entries and
 main's current ADR numbering. The merged source still requires its own affected
 checks before publication/merge; the frozen e44 results are not relabelled.
+
+
+## Post-synchronization verification — 2026-10-26
+
+Code source `8d80a574773c062762c29448baac525a2a3a424a` completes its own
+application checks. `/tmp/prisena-731-main-merge-aacf15be` retains the original
+commands, diagnostic streams, guard stops and exact successful-command
+projections; a stopped round is not converted to an all-round pass.
+
+| Gate | New8d evidence |
+| --- | --- |
+| Frontend/core/source checks | `light-01/RESULTS.json`: frontend build,2403 Bun tests, registrations/imports/marks and source/cohort pass. |
+| Rust | `completed-command-projections/`: workspace1726 cases,0 failed,24 ignored; all-target strict Clippy; selected five-format Worker165 passed/22 ignored; selected strict, wire, Host graph and format pass. These select only actually completed commands from preserved partial rounds. |
+| Complete Worker matrix | `matrix-07/RESULTS.json`: all84 original test/strict Cargo commands pass949.441s. The operational wrapper adds diagnostic JSON only and reclaims completed cache after success; no command/test/profile is omitted. |
+| Frontend selection | `frontend-05/RESULTS.json`: all17 actual builds pass42.222s. |
+| Closed independent harnesses | `harness-input-comparison/RESULTS.json` explicitly reuses the original e44 Null40/Deflate41 and54/60 artifact results through identical current382-package locked metadata, source/compiler inputs and445 preserved-byte bridges. Independent review passes; these are not new8d harness executions. |
+
+New native preparation is `/tmp/prisena-731-native-8d-preparation-v3`.
+`cohort-01` correctly refuses an actual reused OCF event. Its exact seven-file
+package reset first preserves all bytes, without source/timestamp/profile
+changes. `cohort-02` then actually rebuilds OCF (`fresh:false`) and completes
+the113.510s ordinary release build, but stops before metadata at the16GiB disk
+start guard. `cohort-03-tail/RESULTS.json` keeps that original failure and
+projects only its successful stamp/build before actual lightweight metadata,
+compiler-version and unchanged full checker execution. The new73-artifact/
+fingerprint/backend proof SHA is
+`93b48ff215efdc2ac6f88f70da3878c562db13c9480deea2050f8e0adc324814`.
+Independent tail review reports no finding; no freshness bit is rewritten.
+
+`app-01` completes the ordinary app build67.315s and independently preserves
+the complete bundle, then stops at the pre-bin-event disk start guard.
+`app-03-cached-bin-tail/RESULTS.json` (SHA
+`1a939bebbb3018cfa545783f63b16c4623e9e9dae86b88bfc9684bbd6da06f76`)
+binds the actual cached bin event to that same bundle and all73 unchanged
+qualified artifacts. All572 actual compiler-artifact events are `fresh:true`;
+the cached-only tail refuses any rebuild. Its lower2/1GiB headroom applies only
+to observing the already-built binary; ordinary heavy builds retain16/8GiB.
+The exact Worker→Iceberg→qualified OCF and SDK→Tokio chain SHA is
+`1b28237c2292699c4d7c26bb90e7e5e8af44c71b35c285156d4cbbe8895ea660`.
+The full bundle differs from e44, so a fresh GUI run was required even though
+its Worker SHA is still `d59e25dd…`. New Host SHA is
+`5fc7c84d542566e1f7cdfb055d4d23ac211c421ee236aace473fde55a281a0f9`.
+Independent app-tail review reports no finding.
+
+`/tmp/prisena-731-confined-newapp-8d80-01/RESULTS.json` (SHA
+`01e541ffff552682ed7646b9eb2618c728a23d46c22d21f9fd980033309666c7`)
+records11 actual tests against this saved application's Worker: Parquet7,
+Delta checkpoint1, Iceberg2 and semantic conformance1. All four commands exit0,
+using the actual selected-five-format test executable and its exact8d compiler
+event; no Cargo/build is run by this check.
+
+Fresh native facts are `native-01/ACCEPTANCE-FACTS-v2.json` (SHA
+`b99ffde01ed1009a8180d03ceffd71ad7632a7a0d3b32f671689baf608e2dde3`):
+ORC Preview1–4/query4/10; Avro three actual nested/Union rows/query3/6/−6;
+Parquet6000/10000000/10005999, four real Plan phases and257 observations on six
+operators; held Query cancellation, count recovery and actual write refusal;
+DeltaV9/base8/two active files/eight checkpoint records/two members, with a
+2-row/1-batch/22-page sidecar and actual Bytes offset20000 verified against65;
+explicit Iceberg00003/Snapshot9007199254740993, all72 Properties across three
+windows and Raw0/8192-hex/16384-UTF8. A separate disposable ORC source fails
+`sourceChanged (revision)` after mutation and after byte restoration; retained
+metadata stays readable and Open Latest gives a distinct revision/query4/10.
+System/light/dark and measured400×270 Raw scrolling pass; System is restored.
+The first front-window resize returned66×20 and did not resize the visible
+main window; it is preserved as a non-pass. Its small-window type was not
+identified. The exact-title main-window retry measures400×270. The v2 facts
+only remove the initial unsupported tooltip identification; the first facts
+file remains preserved.
+
+After File close, Run3 still exposes its Results, executed Plan and Profile.
+The five remaining source REG FDs belong to retained Run Sessions, separately
+from the one Workspace DIR. Closing all Runs leaves only that DIR; closing the
+Workspace reaches FD0 on the same Host93743 and five Workers. Normal Quit
+ends all six. `native-02-parquet-preview/ACCEPTANCE-FACTS.json` records a separate
+second startup of the same full bundle: Preview0–49 of6000, first trip ID10000000,
+file-close FD0 on Host95918/Worker96517, then normal Quit ends both. The17
+original inputs retain bytes/modes/inodes/mtimes across both cohorts.
+
+These are dependency compatibility results only. They do not admit Iceberg
+Complete source reads, Delta/Iceberg production rows, new source C/P/W, remote,
+Generate or default-product promotion. Later row integration in#738 has separate
+source, compilation, closed-Worker and native gates. Final publication review
+binds this code source plus the documentation-only verification update.

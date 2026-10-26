@@ -81,6 +81,17 @@ and row admission remain separate. The adapter still reads selected JSON only;
 no manifest/data/delete, Preview/SQL, remote or default-product authority is
 granted by dependency qualification.
 
+The later main synchronization at `8d80a574` retains both parents' identities
+and edges, adding only three already selected main-local packages. Its root
+lock is813 records (773 registry,39 local,1 Git), SHA
+`37c8d213971c0ba1ec838442b7e6cc7cf744a5336d69e26d7d471d0de2dbc5ba`.
+Fresh application/matrix/artifact/confined/native compatibility passes on the
+new Host `5fc7c84d…` and the SHA-matched Worker `d59e25dd…`; closed unchanged
+standalone harnesses retain explicit e44 evidence equivalence rather than a
+new-run label. The selection record preserves exact gates, source scopes,
+stopped attempts and both new native process cohorts. No table-row capability
+is granted by this post-sync dependency qualification.
+
 ### Planned DuckDB development selection
 
 [The DuckDB plan](DUCKDB_PLUGIN_PLAN.md) targets a separate local read-only

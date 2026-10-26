@@ -5,6 +5,14 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Complete Iceberg dependency compatibility after source8d synchronization with
+  main: retain both parent identity/edge sets, execute the full affected matrix,
+  qualify new source/artifacts/backend, and verify the new ordinary app through
+  confined tests and fresh five-format/cancel/revision/appearance/minimum-window/
+  resource-release/normal-Quit checks. Closed unchanged harness results retain
+  explicit original-source equivalence. This does not enable table rows;
+  [exact verification](docs/research/iceberg-application-dependency-selection-20261025.md#post-synchronization-verification--2026-10-26).
+
 - Add a generic local Hudi properties-only Open plugin with inline decoded
   occurrences and original hex/Bytes pages, a development selection and bounded
   descriptor-backed capture. Scoped properties-only native qualification is

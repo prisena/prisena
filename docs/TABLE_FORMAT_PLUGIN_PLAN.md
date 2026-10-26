@@ -2125,3 +2125,21 @@ or mark this goal complete while a required native gate remains outstanding.
   Preview/SQL, remote/catalog/Generate or default-product promotion. Full
   P5/P6/P7/P8 and remaining Delta work are not completed by selecting dependencies.
   [Exact graph, feature and verification record](research/iceberg-application-dependency-selection-20261025.md).
+
+
+### Iceberg dependency synchronization — verified source8d
+
+The dependency-only main synchronization at `8d80a574` now passes its own
+frontend2403, workspace1726/strict, selected Worker165, wire/Host, all84 Worker
+matrix commands,17 frontend selections and new73-artifact/backend qualification.
+Closed unchanged harness modes retain explicit e44 input/graph/compiler/byte
+identity equivalence; they are not relabelled new runs. The new full app bundle
+passes11 real confined tests and fresh five-format native compatibility, held
+cancel/recovery, source-revision refusal/new-Open recovery, System/light/dark,
+measured400×270, retained Run evidence, source-FD zero after reference/Workspace
+closure and normal Quit. Parquet Preview has a separately recorded second
+startup of the same bundle. Original stopped rounds remain non-passes.
+[The exact record](research/iceberg-application-dependency-selection-20261025.md#post-synchronization-verification--2026-10-26)
+keeps both parent identities, new lock37c8d213, artifact/Worker chain and native
+process cohorts distinct. This completes the dependency slice, not P4–P8 or
+production Delta/Iceberg rows; those remain separate work in#738.
