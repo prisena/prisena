@@ -211,6 +211,7 @@ mod tests {
     use std::io::IoSliceMut;
     use std::os::fd::AsFd;
 
+    use rustix::io::Errno;
     use rustix::net::{RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, recvmsg};
 
     use super::*;
@@ -442,10 +443,11 @@ mod tests {
         let refused_ticket = mint_ticket().unwrap();
         let started = Instant::now();
         let error = send(&host, &refused_ticket, source.as_fd()).unwrap_err();
-        assert!(matches!(
-            error.raw_os_error(),
-            Some(libc::EAGAIN | libc::ENOBUFS)
-        ));
+        assert!(
+            error.kind() == io::ErrorKind::TimedOut
+                || matches!(error.raw_os_error(), Some(libc::EAGAIN | libc::ENOBUFS)),
+            "unexpected bounded-send refusal: {error}"
+        );
         assert!(started.elapsed() >= SEND_DEADLINE);
         assert!(started.elapsed() < Duration::from_secs(5));
         assert_blocking(&host);

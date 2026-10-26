@@ -101,7 +101,7 @@ grant the Worker a parent, silently claim global completeness or introduce an
 original-path fallback to work around that limit.
 
 This generic policy grants no DuckDB dependency, declaration, format selection,
-catalog/row authority or C++ resource accounting. The six current plugins remain
+catalog/row authority or C++ resource accounting. The seven current plugins remain
 unchanged in scope. Source-based synthetic declarations prove mechanism only;
 the accepting native artifact/feature cohort and real application workflow
 remain required before adopting a reader.

@@ -523,7 +523,7 @@ The generator emits `DeclaredFileReadLease` into the native manifest; the SDK
 puts its typed policy only on Open's `OperationDeclarationV1`. Native catalog
 validation additionally caps source bytes at `i64::MAX`. The policy is retained
 by validated operation selection and deferred Opening routes. It introduces no
-WebView request flag and no source path or FD number. All six current repository
+WebView request flag and no source path or FD number. All seven current repository
 plugins omit it; synthetic declarations test its mechanism only. Proposed
 [ADR-0217](decisions/0217-admit-declared-standalone-file-read-leases.md) and the
 [DuckDB plan](DUCKDB_PLUGIN_PLAN.md) separate implementation from native adoption.

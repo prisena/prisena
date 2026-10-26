@@ -61,7 +61,7 @@ and Host-only parent through the checked Submit send; after taking the lane
 lock, final identity/negative/deadline checks precede every nonblocking attempt
 and retry. Neither those checks nor the existing two-second send bound can
 renew the original absolute Open deadline. Ordinary File,
-different-policy and different-path inputs cannot satisfy that proof. All six
+different-policy and different-path inputs cannot satisfy that proof. All seven
 repository plugins still leave this policy absent; actual DuckDB adoption and
 paired native acceptance remain later gates.
 
@@ -509,3 +509,13 @@ plugin's absent source policy was generated through `format-plugins:write`;
 all seven current declarations remain `None`. The earlier six-plugin results
 above retain their historical scope. Integrated checks/native regression are
 being rerun before publication; this adds no actual DuckDB producer or rows.
+
+The integrated first compile exposed an inherited test's now-missing `Errno`
+import after the source helper stopped importing it for production. Adding it
+inside `cfg(test)` fixed compilation. The inherited real-pressure assertion then
+rejected the new helper's explicit `TimedOut` deadline result; the test now
+accepts that result or the original kernel ENOBUFS/EAGAIN at the deadline, while
+retaining its two-second bound, no-right/ticket delivery and post-drain recovery
+assertions. The real focused case passes and the complete Host suite passes
+118 tests/8 ignored. Both original integration attempts remain preserved; these
+are test-only integration repairs, not a change to delivery or lease policy.
