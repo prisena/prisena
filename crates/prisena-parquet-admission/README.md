@@ -366,17 +366,17 @@ PhysicalReadStats gives observed rows/batches/Page/level/byte counts. Reads are
 of captured memory, not new filesystem delivery. Charged work means policy
 units, not measured CPU instructions; reservation bounds do not mean RSS.
 
-### Private flat signed-INT8 range-reader proof
+### Explicit flat signed-INT8 range reader
 
-The current public readers retain the scalar subset above. A private
-`cfg(test)` `reader_with_scalar_policy` proof selects
-`CheckedFlatSignedInt8` for range reads only; neither that method nor its
-additional policy variant is exported or selectable by ordinary callers.
-`prepare_ranges`, ordinary `reader`, borrowed visits and captured-owned readers
-keep the original policy. Public shared-profile adoption requires a separate
-explicit decision and qualification; this is not Paimon PK or native row support.
+[ADR-0221](../../docs/decisions/0221-admit-explicit-flat-signed-int8-range-reading.md)
+selects the source-neutral named range method
+`reader_with_flat_signed_int8(selected, batch_rows, control)`. It uses the same
+arguments, current control and return/lease types as `reader`, adding no public
+policy enum or Boolean. `prepare_ranges`, ordinary `reader`, borrowed visits and
+captured-owned readers keep their original scalar policy. The named method is a
+checked helper choice, not Paimon PK or native row adoption.
 
-The private policy adds only a flat selected INT32 leaf with logical
+The named method adds only a flat selected INT32 leaf with logical
 `INTEGER(8,true)`, yielding Arrow Int8. A leaf path must have one component;
 nested INT8, unsigned8, signed16 and legacy-only `INT_8` remain refused before
 column delivery/Arrow. Existing nested shapes for the original scalar types
@@ -396,13 +396,16 @@ quotes and every numerical ceiling remain unchanged. Projection storage uses
 its actual `ScalarLayout`/leaf size. Last buffer aliases still require their
 separate original range lease after producer drop.
 
-Private tests include all eight unchanged official PK Parquets and14 physical
+Public-method tests include all eight unchanged official PK Parquets and14 physical
 rows from the independent Java oracle, literal scalar extrema, raw hostile
 PLAIN and unused dictionary values, actual wire annotation controls,
 original-reader refusals, every observed cancellation checkpoint, exact and
 one-less retained-output admission, last ScalarBuffer alias and an independent
-requested-Layout peak with retained cross-Row-Group outputs. These are helper
-source-unit proofs; they grant no native source authority, SDK P/W total,
+requested-Layout peak with retained cross-Row-Group outputs. The earlier private prototype record
+(`/tmp/prisena-paimon-p5-int8-validation-20261026/summary.json`, SHA-256
+`065bff5d68d48accbc1eca99b0312d23cd1976eb4a51029c8be987808955d74f`)
+is predecessor evidence; public method verification is separately source-bound.
+These are helper source-unit proofs; they grant no native source authority, SDK P/W total,
 66-column PK mapping, merge/DV/evolution semantics or application acceptance.
 
 ### Physical verification

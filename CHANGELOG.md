@@ -5,6 +5,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add the explicit checked `reader_with_flat_signed_int8` Parquet range method.
+  Signed INT32-backed INT8 values and all dictionary entries are checked before
+  Arrow narrowing. Existing reader policies and limits stay unchanged; this
+  helper prerequisite grants no native Paimon PK rows.
+
 - Add a replayable official Java Paimon PK reference oracle with32 literal
   sort/merge cases, eight physical Parquet readings and two real DV spans/CRCs.
   Ambiguous unequal-add sequence ties explicitly refuse the proposed finite

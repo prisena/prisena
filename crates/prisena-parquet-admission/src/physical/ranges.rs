@@ -3,7 +3,7 @@
 use super::cursor::{self, BatchLease, ColumnLoader, Cursor, CursorBatch, PreparedOwner};
 use super::pages::{self, CheckedColumn, ColumnScan};
 use super::prepared::{FooterLocation, PreparationWork, prepare_metadata};
-use super::scalar::ScalarLayout;
+use super::scalar::{ScalarLayout, ScalarPolicy};
 use super::{PhysicalControl, PhysicalError, PhysicalLimits, PhysicalReadStats};
 use arrow_array::RecordBatch;
 use bytes::Bytes;
@@ -289,6 +289,24 @@ where
 
 /// Opaque admitted metadata/source owner. Clones share all grants and the same
 /// cumulative source-request ledger; they do not duplicate its capacity.
+///
+/// A caller may explicitly select checked flat signed INT8 with the same
+/// projection, batch and current-control arguments as the ordinary reader:
+///
+/// ```no_run
+/// use prisena_parquet_admission::physical::{
+///     ExactRangeSource, PhysicalControl, RangePreparedParquet,
+/// };
+///
+/// fn read_signed_int8<S, C, P, O>(prepared: &RangePreparedParquet<S, P, O>, control: C)
+/// where
+///     S: ExactRangeSource,
+///     C: PhysicalControl<Error = S::Error>,
+///     C::Permit: Send + 'static,
+/// {
+///     let _ = prepared.reader_with_flat_signed_int8(&[0], 256, control);
+/// }
+/// ```
 pub struct RangePreparedParquet<S, P, O> {
     inner: Arc<PreparedOwner<RangeData<S>, P, O>>,
     limits: RangeLimits,
@@ -420,16 +438,16 @@ impl<S, P, O> RangePreparedParquet<S, P, O> {
         self.inner.source.stats()
     }
 }
-#[cfg(test)]
-use super::scalar::ScalarPolicy as RangeScalarPolicy;
 impl<S: ExactRangeSource, P, O> RangePreparedParquet<S, P, O> {
-    // Private prototype until the shared scalar-policy decision is adopted.
-    #[cfg(test)]
-    fn reader_with_scalar_policy<C: PhysicalControl<Error = S::Error>>(
+    /// Read the original scalar subset plus checked flat signed INT8 leaves.
+    /// Only physical INT32 with explicit logical INTEGER(8,true) is added.
+    /// All PLAIN values and dictionary entries must fit i8 before Arrow; nested
+    /// INT8 and legacy-only INT_8 remain unsupported. Limits and lease duties
+    /// are identical to `reader`; this grants no source or table-row authority.
+    pub fn reader_with_flat_signed_int8<C: PhysicalControl<Error = S::Error>>(
         &self,
         selected: &[usize],
         batch_rows: usize,
-        policy: RangeScalarPolicy,
         control: C,
     ) -> Result<RangeBatches<S, C, P, O>, C::Error>
     where
@@ -444,7 +462,7 @@ impl<S: ExactRangeSource, P, O> RangePreparedParquet<S, P, O> {
                 RangeLoader {
                     limits: self.limits,
                 },
-                policy,
+                ScalarPolicy::CheckedFlatSignedInt8,
             )?,
         })
     }

@@ -300,3 +300,27 @@ implementation, Query capability or original P/W policy. It runs no Cargo or
 native acceptance. The oracle is a prerequisite, not P5 application behavior;
 bounded MOR, required DV application, admitted schema evolution, all original
 source/payment/fence gates and P6 combined acceptance remain incomplete.
+
+## P5 checked INT8 helper prerequisite — 2026-10-26
+
+[ADR-0221](decisions/0221-admit-explicit-flat-signed-int8-range-reading.md)
+selects the source-neutral named
+`RangePreparedParquet::reader_with_flat_signed_int8` method. It adds only flat
+physical INT32 with explicit signed `INTEGER(8,true)` and validates every PLAIN
+value and dictionary entry before Arrow Int8 narrowing, including unused
+entries. Legacy-only, nested INT8, unsigned8 and signed16 remain refused.
+Ordinary range, captured-owned and borrowed readers keep their original types;
+all numeric/source/working limits and the dependency graph remain unchanged.
+
+The 16 behavior tests call the public method, including all eight original
+Java-observed PK files/14 physical rows and fresh scans of all five columns.
+An external-crate doctest checks availability from the ordinary non-test
+library. Public-source verification is recorded separately in
+`/tmp/prisena-paimon-p5-int8-public-validation-20261026/summary.json`.
+The earlier private prototype at `42e2d8f0` and its summary SHA-256
+`065bff5d68d48accbc1eca99b0312d23cd1976eb4a51029c8be987808955d74f`
+remain predecessor evidence, not public-method or native qualification.
+
+This component supplies no native 66-column PK mapping, merge/sequence/row-kind
+semantics, delete/DV application, admitted evolution, original native P/W total
+or closed-Worker/native acceptance. P4/P5/P6 remain required.

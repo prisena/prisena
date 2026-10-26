@@ -1,4 +1,4 @@
-//! Private opt-in interface proof; original range/default/captured policy stays closed.
+//! Public named range-reader proof; original reader scalar policies stay unchanged.
 use super::*;
 use arrow_array::Int8Array;
 use parquet::data_type::Int32Type;
@@ -47,12 +47,7 @@ fn explicit_signed8_policy_reads_literal_extrema_as_int8_while_default_refuses()
         Err(PhysicalError::Unsupported("selected-scalar-type"))
     ));
     let mut reader = prepared
-        .reader_with_scalar_policy(
-            &[0],
-            2,
-            RangeScalarPolicy::CheckedFlatSignedInt8,
-            control.clone(),
-        )
+        .reader_with_flat_signed_int8(&[0], 2, control.clone())
         .unwrap();
     let mut actual = Vec::new();
     for batch in reader.by_ref() {
@@ -171,12 +166,7 @@ fn assert_domain_refusal(dictionary: bool, bad: i32) {
     );
     let before = (arrow_handoffs(), arrow_batch_handoffs());
     let mut reader = range
-        .reader_with_scalar_policy(
-            &[0],
-            2,
-            RangeScalarPolicy::CheckedFlatSignedInt8,
-            control.clone(),
-        )
+        .reader_with_flat_signed_int8(&[0], 2, control.clone())
         .unwrap();
     match reader
         .next()
@@ -260,12 +250,7 @@ fn wire_legacy_only_int8_and_unsigned_or_int16_stay_outside_the_opt_in() {
         }
         let before = (arrow_handoffs(), arrow_batch_handoffs());
         assert!(matches!(
-            range.reader_with_scalar_policy(
-                &[0],
-                2,
-                RangeScalarPolicy::CheckedFlatSignedInt8,
-                control.clone()
-            ),
+            range.reader_with_flat_signed_int8(&[0], 2, control.clone()),
             Err(PhysicalError::Unsupported("selected-scalar-type"))
         ));
         assert_eq!((arrow_handoffs(), arrow_batch_handoffs()), before);
@@ -292,12 +277,7 @@ fn nested_signed8_remains_outside_the_flat_scalar_policy_before_delivery() {
         );
         let before = (arrow_handoffs(), arrow_batch_handoffs());
         assert!(matches!(
-            range.reader_with_scalar_policy(
-                &[0],
-                2,
-                RangeScalarPolicy::CheckedFlatSignedInt8,
-                control.clone()
-            ),
+            range.reader_with_flat_signed_int8(&[0], 2, control.clone()),
             Err(PhysicalError::Unsupported("signed-int8-flat-only"))
         ));
         assert_eq!((arrow_handoffs(), arrow_batch_handoffs()), before);
@@ -349,12 +329,7 @@ fn actual_wire_logical_only_and_matching_dual_annotations_produce_the_same_int8(
             matches!(info.logical_type_ref(), Some(parquet::basic::LogicalType::Integer(v)) if v.bit_width==8 && v.is_signed)
         );
         let mut reader = range
-            .reader_with_scalar_policy(
-                &[0],
-                2,
-                RangeScalarPolicy::CheckedFlatSignedInt8,
-                control.clone(),
-            )
+            .reader_with_flat_signed_int8(&[0], 2, control.clone())
             .unwrap();
         let batch = reader.next().unwrap().unwrap();
         assert_eq!(
@@ -456,12 +431,7 @@ fn valid_dictionary_and_nullable_signed8_preserve_values_nulls_and_real_eof() {
         &mut control,
     );
     let mut reader = range
-        .reader_with_scalar_policy(
-            &[0],
-            4,
-            RangeScalarPolicy::CheckedFlatSignedInt8,
-            control.clone(),
-        )
+        .reader_with_flat_signed_int8(&[0], 4, control.clone())
         .unwrap();
     let batch = reader.next().unwrap().unwrap();
     let array = batch
@@ -497,12 +467,7 @@ fn every_observed_signed8_checkpoint_preserves_original_cancellation_and_drains(
         &mut complete,
     );
     let mut reader = range
-        .reader_with_scalar_policy(
-            &[0],
-            256,
-            RangeScalarPolicy::CheckedFlatSignedInt8,
-            complete.clone(),
-        )
+        .reader_with_flat_signed_int8(&[0], 256, complete.clone())
         .unwrap();
     for batch in reader.by_ref() {
         drop(batch.unwrap());
@@ -520,12 +485,7 @@ fn every_observed_signed8_checkpoint_preserves_original_cancellation_and_drains(
         let outcome = prepare_ranges(source, owner, RangeLimits::bounded_columns(), &mut control);
         let failure = match outcome {
             Err(error) => Some(error),
-            Ok(range) => match range.reader_with_scalar_policy(
-                &[0],
-                256,
-                RangeScalarPolicy::CheckedFlatSignedInt8,
-                control.clone(),
-            ) {
+            Ok(range) => match range.reader_with_flat_signed_int8(&[0], 256, control.clone()) {
                 Err(error) => Some(error),
                 Ok(mut reader) => {
                     let mut failure = None;
@@ -564,12 +524,7 @@ fn exact_output_grant_accepts_and_one_less_preserves_retained_batch_before_arrow
             &mut control,
         );
         let mut reader = range
-            .reader_with_scalar_policy(
-                &[0],
-                1,
-                RangeScalarPolicy::CheckedFlatSignedInt8,
-                control.clone(),
-            )
+            .reader_with_flat_signed_int8(&[0], 1, control.clone())
             .unwrap();
         let first = reader.next().unwrap().unwrap();
         assert_eq!(first.batch().num_rows(), 1);
@@ -620,12 +575,7 @@ fn signed8_original_lease_outlives_reader_until_last_scalar_buffer_alias() {
     );
     let weak = Arc::downgrade(&range.inner);
     let mut reader = range
-        .reader_with_scalar_policy(
-            &[0],
-            1,
-            RangeScalarPolicy::CheckedFlatSignedInt8,
-            control.clone(),
-        )
+        .reader_with_flat_signed_int8(&[0], 1, control.clone())
         .unwrap();
     let (batch, row, lease) = reader.next().unwrap().unwrap().into_parts();
     assert_eq!(row, 0);
@@ -671,12 +621,7 @@ fn signed8_allocator_peak_covers_int32_narrowing_and_retained_cross_group_output
         let range =
             prepare_ranges(source, owner, RangeLimits::bounded_columns(), &mut control).unwrap();
         let mut reader = range
-            .reader_with_scalar_policy(
-                &[0],
-                64,
-                RangeScalarPolicy::CheckedFlatSignedInt8,
-                control.clone(),
-            )
+            .reader_with_flat_signed_int8(&[0], 64, control.clone())
             .unwrap();
         let caller = control
             .reserve(
@@ -800,12 +745,7 @@ fn eight_official_java_pk_files_preserve_all_fourteen_physical_rows_and_hidden_i
         ));
         for _ in 0..2 {
             let mut reader = range
-                .reader_with_scalar_policy(
-                    &[0, 1, 2, 3, 4],
-                    2,
-                    RangeScalarPolicy::CheckedFlatSignedInt8,
-                    control.clone(),
-                )
+                .reader_with_flat_signed_int8(&[0, 1, 2, 3, 4], 2, control.clone())
                 .unwrap();
             let mut actual = Vec::new();
             for batch in reader.by_ref() {

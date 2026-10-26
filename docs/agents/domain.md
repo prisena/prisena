@@ -115,5 +115,10 @@ component; native capture and row acceptance remain gated.
 [ADR-0216](../decisions/0216-own-prepared-descriptors-and-worker-scratch.md)
 records Submit-owned rights and reap-bound Worker scratch. DuckDB source-lease
 and native dependency proposals reserve ADR-0217/0218 in the active work.
-P3 reserves ADR-0219 for neutral database Query bindings. The next unreserved
-ID is ADR-0220. These statuses add no current row capability.
+P3 reserves ADR-0219 for neutral database Query bindings. ADR-0220 is externally
+reserved by the open [Query value-owner PR #772](https://github.com/prisena/prisena/pull/772);
+its body is not merged behavior or verification of this checkout.
+[ADR-0221](../decisions/0221-admit-explicit-flat-signed-int8-range-reading.md)
+selects the named checked flat signed-INT8 range helper, with unchanged default
+policies and no native PK adoption. The next unreserved ID is ADR-0222.
+These statuses add no current row capability.

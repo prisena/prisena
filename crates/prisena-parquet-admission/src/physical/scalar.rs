@@ -6,15 +6,13 @@ use parquet::schema::types::Type;
 #[derive(Clone, Copy, Debug)]
 pub(super) enum ScalarPolicy {
     Original,
-    // Private proof only until the shared range-profile decision is adopted.
-    #[cfg(test)]
+    // Selected only by the named explicit range-reader method.
     CheckedFlatSignedInt8,
 }
 impl ScalarPolicy {
     fn signed_int8(self) -> bool {
         match self {
             Self::Original => false,
-            #[cfg(test)]
             Self::CheckedFlatSignedInt8 => true,
         }
     }
