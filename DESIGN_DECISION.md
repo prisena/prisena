@@ -211,6 +211,11 @@ successor notes above and the owning contract before applying an older clause.
 
 - [ADR-0205: Bind a gated Delta active-data source closure at Open](docs/decisions/0205-bind-gated-delta-active-data-source-closure-at-open.md)
 
+- [ADR-0222: Retain original Query value owners through result encoding](docs/decisions/0222-retain-original-query-value-owners-through-result-encoding.md)
+  — accepted shared value-lifetime contract; implementation remains in
+  [draft #772](https://github.com/prisena/prisena/pull/772). This documentation-only
+  identity allocation admits no production Some profile or native rows.
+
 - [ADR-0204: Retire local LiveRead accounts before terminal capacity](docs/decisions/0204-retire-local-live-read-accounts-before-terminal-capacity.md)
 
 - [ADR-0203: Retain original Session admission through source cleanup](docs/decisions/0203-retain-original-session-admission-through-source-cleanup.md)
@@ -401,7 +406,13 @@ ADR-0212 remains reserved for Iceberg [#731](https://github.com/prisena/prisena/
 [ADR-0215](docs/decisions/0215-use-bounded-paimon-metadata-protocols-and-static-zstd.md)
 selects bounded Paimon metadata protocols and the existing-registry static-Zstandard
 component; native capture and row acceptance remain separate gates.
-The next unreserved record is **ADR-0222**. Archived numbers remain reserved.
+[ADR-0222](docs/decisions/0222-retain-original-query-value-owners-through-result-encoding.md)
+canonically identifies the accepted shared Query value-lifetime contract;
+implementation remains in [draft #772](https://github.com/prisena/prisena/pull/772),
+with production Some-profile and native adoption pending.
+ADR-0223 is reserved for the Paimon signed INT8 helper in
+[PR #780](https://github.com/prisena/prisena/pull/780).
+The next unreserved record is **ADR-0224**. Archived numbers remain reserved.
 ADR-0216/0217 are existing Worker/source contracts; ADR-0218 is the proposed
 DuckDB dependency boundary, and ADR-0219 is reserved for neutral database Query bindings.
 ADR-0220/0221 canonically identify the accepted HDFS route/cohort and credential
