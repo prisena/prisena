@@ -122,7 +122,7 @@ qualify an application feature or a native path.
 | Stage | Deliverable | Completion gate | State |
 | --- | --- | --- | --- |
 | P0 | Scope ADR, this plan, cited research and current-document links | Fact/link/diff checks and independent scope review | Draft [#739](https://github.com/prisena/prisena/pull/739); complete for review |
-| P1 | Excluded exact-version source/locking/reader probe | Locked tests and warnings-denied Clippy; real clean/WAL/locked/corrupt fixtures; exact Arrow handoff, cancellation/drain and cleanup; no app dependency | Complete for review; 11 Rust / 15 OS tests and strict Clippy pass |
+| P1 | Excluded exact-version source/locking/reader probe | Locked tests and warnings-denied Clippy; real clean/WAL/locked/corrupt fixtures; exact Arrow handoff, cancellation/drain and cleanup; no app dependency | Draft [#745](https://github.com/prisena/prisena/pull/745); 11 Rust / 15 OS tests and strict Clippy pass |
 | P2 | Proven local snapshot acquisition and dependency adoption | Source/authority and pin decisions; no-follow/lock/race/limit/error/cleanup tests; generated private wire if needed; affected native regression | Planned, depends on P1 |
 | P3 | Neutral bounded database catalog Query bindings | Rust-owned wire/generated changes, actual registered-table evidence and frontend completion; schema/name/collision/empty-catalog tests; old plugin regression and native Query smoke | Planned, depends on P1; may proceed alongside P2 |
 | P4 | DuckDB leaf and metadata-only generic plugin | Declaration/registration/selection/conformance; bounded catalog/Document and malformed-file tests; native Open and table navigation | Planned, depends on P2 |
@@ -236,3 +236,7 @@ P2 changes; the excluded OS probe does not modify these application behaviors.
   probe README. Final all-target locked/offline Clippy with warnings denied
   passes in 4m08s on the frozen source/lock. P1 is complete as an excluded
   compatibility/source experiment; P2 application adoption has not begun.
+- P1 is published as draft [#745](https://github.com/prisena/prisena/pull/745),
+  implementation `874eb7f1`, stacked on P0 #739. The later publication-link
+  update changes documentation only; it does not create new native evidence.
+  Both PRs remain unmerged, and the goal continues with P2 source delivery.
