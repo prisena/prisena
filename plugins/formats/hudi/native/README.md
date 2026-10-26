@@ -8,7 +8,7 @@ independent review, full automated checks and actual confined/native acceptance
 are separate; earlier properties/raw Open acceptance is not reused.
 
 Every Open captures literal `.hoodie/hoodie.properties` through the original
-Host-delivered local table descriptor. Fixed declared profiles6/1,8/2,9/2 retain
+Host-delivered local table descriptor. Fixed declared profiles 6/1, 8/2, 9/2 retain
 the complete bounded active namespace and original raw instant bytes, with all
 existing inline Properties/Timeline/hex/Bytes windows. Property values never
 grant paths or source authority. Other profiles remain labelled properties.
@@ -21,7 +21,7 @@ native qualification at `4fc02769` in its
 That source's acceptance remains separate from this added frozen-recipe capture.
 The full [Hudi plan](../../../../docs/HUDI_PLUGIN_PLAN.md) distinguishes them.
 
-The fixed active profiles are exact declared6/1 at `.hoodie`, and8/2 or9/2 at
+The fixed active profiles are exact declared 6/1 at `.hoodie`, and 8/2 or 9/2 at
 `.hoodie/timeline` with absent/default `hoodie.timeline.path`. Other declarations
 remain labelled properties-only. Layout-2 absence comes from the complete
 parent listing before member I/O; an actual SDK failure never becomes absence.
@@ -30,8 +30,8 @@ Requested/completion/action/state are filename declarations; mtime does not
 supply an unadmitted completion. Canonical payloads remain original raw bytes,
 including empty members; unknown noncanonical payloads stay unread.
 
-All pages are inline:16-occurrence Properties windows,16-entry active catalog
-windows and at most8KiB original bytes per raw window, complete hex Code/Bytes
+All pages are inline: 16-occurrence Properties windows, 16-entry active catalog
+windows and at most 8 KiB original bytes per raw window, complete hex Code/Bytes
 and original offsets. There is no deferred metadata/source callback. Long/control
 properties use complete Code or labelled UTF-8 hex; duplicates and original
 intervals retain last-key lookup semantics. Observed lengths outside exact
@@ -45,7 +45,7 @@ to labelled raw evidence.
 
 ## Native COW capture and frozen behavior
 
-Declared6/1/COPY_ON_WRITE candidates use `cow_capture` and the actual
+Declared 6/1/COPY_ON_WRITE candidates use `cow_capture` and the actual
 [reviewed leaf](../../../../crates/prisena-hudi/COW_SELECTION.md). A missing or
 wrong-kind literal `archived` member is detected from the complete existing
 `.hoodie` listing before any archive I/O; raw metadata stays inspectable without
@@ -157,7 +157,7 @@ PRISENA_HUDI_UPSTREAM_ROOT=<inventoried-hudi-rs> cargo test -p prisena-default-w
 adapter/capture path; it exposes no source/Job/runtime/grant constructor. Normal
 production factory carries no observer. It is not source, payment or row proof.
 Registration remains generated; no new declaration/capability/wire/schema or
-engine/provider pin is added. At frozen source `ffd7350`, full workspace1,870/0
+engine/provider pin is added. At frozen source `ffd7350`, full workspace 1,870/0
 (28 ignored), strict workspace/all-targets and format pass with unchanged source.
 The Worker feature matrix is pending coordinated resources; exact-source confined
 Worker and paired GUI/retirement/source/cancel qualification remain required.

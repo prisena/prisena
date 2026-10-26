@@ -111,3 +111,40 @@ confined Worker and paired native appearance/source/cancel/recovery/FD/Session
 retirement gates. Checked schema/physical Parquet, original Query P/W, source/
 producer drain, Arrow alias last-Drop/account-zero, COW/MOR Preview/SQL and the
 full read-only goal remain separate, unfinished stages.
+
+
+## Workspace qualification and accepted-main forward merge on 2026-10-27
+
+Frozen draft source `ffd73503181e7c4f615b5124a76cf8c6ba6fbd87`, tree
+`d3ab0a811fe642bef41aa819d116521c0233304f`, passes the full locked/offline
+workspace suite: 1,870 passed, zero failed and 28 ignored across 75 result
+groups. Strict workspace/all-target Clippy and whole-workspace rustfmt pass.
+Both current 66-input source/fixture gates and seven exact ZIP binds pass.
+All stages guard the complete 7,921 tracked-file source freeze before/after.
+The 225 actual local depfile records cover 597 recorded paths / 576 normalized
+inputs at this stage, all matching frozen bytes with zero foreign worktree
+origins. These counts precede the still-pending Worker feature matrix.
+
+The first workspace attempt failed only because this worktree lacked the ignored
+generated AppIcon PNG. That failure remains separately recorded. All nine
+tracked icon sources were proven equal to the qualified root source before
+copying only seven generated icons; no Worker/App binary or runtime was copied.
+The unchanged tracked source then passes. These compilation prerequisites grant
+no paired native acceptance.
+
+Published main `4ba666f055c4be41321dc9b07d97349639033490` adds only documentation,
+isolated HDFS proof inputs and their narrow whitespace attributes relative to
+qualified raw-metadata source `4fc02769`. The forward merge preserves every one
+of 6,765 original primary runtime/build/test files and all 576 actual prior
+normalized depfile inputs byte-for-byte from the qualified COW draft. All 173
+published decision files and both accepted H2e records remain exact. The native
+guide combines that earlier raw evidence with the current recipe's distinct
+pending acceptance; runtime/Host conflicts caused by squash ancestry were
+resolved to the already qualified COW bytes. The
+[machine record](hudi-frozen-cow-recipe-forward-checks-20261027.json) binds exact
+logs, source/origin/proof hashes and preparation failure.
+
+The Worker matrix is held for explicit single-heavy-window resource coordination.
+No remaining matrix, COW confined Worker, paired native or row result is implied
+by these completed workspace checks. Checked schema/physical handoff, original
+Query P/W and Hudi COW/MOR Preview/SQL remain unfinished.

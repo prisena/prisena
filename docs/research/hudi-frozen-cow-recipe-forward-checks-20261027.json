@@ -1,0 +1,81 @@
+{
+  "schemaVersion": "prisena-hudi-frozen-cow-forward-checks-v1",
+  "scope": "Actual native COW recipe component; workspace/source qualification only, with feature matrix and actual COW native gates still pending",
+  "qualifiedSource": "ffd73503181e7c4f615b5124a76cf8c6ba6fbd87",
+  "qualifiedTree": "d3ab0a811fe642bef41aa819d116521c0233304f",
+  "forwardMerge": "acca1f18cc45e9a99ed355e793cf92e74633f3e2",
+  "forwardTreeBeforeThisDocumentation": "926249124d4cfa240dad98826a11c2e93527b716",
+  "mainImported": "4ba666f055c4be41321dc9b07d97349639033490",
+  "sourceFreezeSha256": "957a7dde737564879de31f86f7696f32cfc0e18c283945f2bb581be1dbb92b95",
+  "workspaceTestTotals": {
+    "passed": 1870,
+    "failed": 0,
+    "ignored": 28,
+    "groups": 75
+  },
+  "stages": {
+    "workspace-tests": {
+      "exit": 0,
+      "seconds": 212.14,
+      "logSha256": "a3b21c8a3d40d15d3b2be98f774e397f91b95274cd229480cb02372c4f563b5f",
+      "sourceGuardAfter": "identical"
+    },
+    "workspace-strict": {
+      "exit": 0,
+      "seconds": 97.536,
+      "logSha256": "0422569fb0d279595bd37ce3d63c73dde2cfd3f2d2137dc0a330dec7a778334a",
+      "sourceGuardAfter": "identical"
+    },
+    "format": {
+      "exit": 0,
+      "seconds": 2.401,
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sourceGuardAfter": "identical"
+    },
+    "cow-current": {
+      "exit": 0,
+      "seconds": 0.107,
+      "logSha256": "c593f21068a70fda88dff426a1c4d7c1eda85ad3495f45062ebecf473d0f0787",
+      "sourceGuardAfter": "identical"
+    },
+    "commit-current": {
+      "exit": 0,
+      "seconds": 0.1,
+      "logSha256": "84e2bdac99ee04f7cb4e1d8742056b6c1ef993c4d2e5c53bc7909e901f9d17af",
+      "sourceGuardAfter": "identical"
+    }
+  },
+  "artifactOrigins": {
+    "localDepfiles": 225,
+    "recordedPaths": 597,
+    "normalizedFiles": 576,
+    "foreign": 0,
+    "recordSha256": "8d3c3be8e5999f2567a38ea5b7e18f7614eee7c60f7b2f2cc6a6e3b321501bdd"
+  },
+  "forwardEquivalence": {
+    "primarySourceBuildTestFilesByteIdentical": 6765,
+    "priorActualDepfileInputsByteIdentical": 576,
+    "unchangedOriginalTrackedFiles": 7904,
+    "originalTrackedFiles": 7921,
+    "unchangedManifestSha256": "796cd9eb9f1ffac6754d57c179e44d11af7342e63d872023f5d8f1f89e279a3c",
+    "publishedDecisionFilesExact": 173,
+    "acceptedH2eRecordsByteIdentical": true,
+    "allowedDelta": "Documentation, isolated HDFS proof files outside unchanged application workspace/build selection, and narrow whitespace-only attributes for those proof paths",
+    "evidenceSha256": "320e89255436330bc57c716870c5a1169481aefaa58a40ae69a6dafca1a7cbb7"
+  },
+  "preparationFailure": {
+    "exit": 101,
+    "reason": "Missing ignored generated AppIcon.png before test execution",
+    "logSha256": "a3cd24ebb5862b0e56a376e8a1522f499989c89ce4eb96bcc6d1b74c8fdd1a64",
+    "repair": "All nine tracked AppIcon sources match qualified root and COW source exactly; copied only seven ignored generated icon files. No sidecar or compiled runtime copied.",
+    "repairRecordSha256": "00cd6a1cc01ddd36178c139a280d11b11cde073a321ba6fe133049842109adf9"
+  },
+  "remaining": [
+    "Full Worker selection test/strict matrix: not started, held for explicit resource coordination",
+    "Exact COW-source confined Worker and paired native qualification",
+    "Checked schema/physical and original Query P/W",
+    "Hudi Preview/Query and COW/MOR rows"
+  ],
+  "evidenceDirectory": "/private/tmp/prisena-hudi-cow-full-qualification",
+  "scopeSeparation": "Root4fc H2e confined/native acceptance and Parquet regressions do not qualify this added COW capture."
+}
