@@ -13,6 +13,12 @@ use std::io::Cursor;
 pub const MAX_SOURCE_BYTES: usize = 1024 * 1024;
 pub const MAX_DECODED_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_BLOCKS: usize = 256;
+/// Neutral framing/schema admission, before the narrower record family.
+/// This bounds each encoded JSON string, metadata key and generated path;
+/// the complete writer-schema document still has its separate 32 KiB limit.
+pub const MAX_FRAMING_STRING_BYTES: usize = 2 * 1024;
+/// Actual neutral graph-node layout for the accepting caller's cohort gate.
+pub const FRAMING_SCHEMA_NODE_BYTES: usize = std::mem::size_of::<prisena_ocf::OcfSchemaNode>();
 
 #[derive(Debug)]
 pub enum MetadataError<E> {
@@ -71,11 +77,32 @@ fn budget() -> OcfOpenBudget {
         max_metadata_entries: 64,
         max_schema_nodes: avro::MAX_SCHEMA_NODES,
         max_schema_depth: avro::MAX_DEPTH,
-        max_string_bytes: avro::MAX_SCHEMA_BYTES,
+        max_string_bytes: MAX_FRAMING_STRING_BYTES,
         max_blocks: MAX_BLOCKS,
         max_stored_block_bytes: avro::MAX_BLOCK_BYTES as u64,
         max_records_per_block: avro::MAX_RECORDS as u64,
         max_total_records: avro::MAX_RECORDS as u64,
+    }
+}
+
+// The neutral legacy interface returns String. Match only its fixed limit
+// grammars; user-provided schema text is never retained as our diagnostic.
+// The original typed checkpoint failure is handled separately before this.
+fn framing_error<E>(message: String) -> MetadataError<E> {
+    if message == "Avro schema path exceeds its string byte budget"
+        || message == "Avro metadata key exceeds its byte budget"
+        || (message.starts_with("Avro schema JSON ")
+            && message.contains(" budget exceeded at byte "))
+    {
+        MetadataError::Limit("neutral framing/schema")
+    } else if message.starts_with("Avro schema Cannot reserve bounded JSON keys at byte ")
+        || message == "Cannot reserve bounded Avro metadata bytes"
+        || message == "Cannot reserve bounded Avro Header storage"
+        || message == "Cannot reserve bounded Avro capture storage"
+    {
+        MetadataError::Allocation
+    } else {
+        MetadataError::Framing
     }
 }
 
@@ -84,6 +111,18 @@ fn budget() -> OcfOpenBudget {
 /// No prefix/column projection or early-success result is supported.
 pub fn visit_records<E>(
     bytes: &[u8],
+    checkpoint: impl FnMut() -> Result<(), E>,
+    header: impl FnMut(&AvroSchema) -> Result<(), E>,
+    visitor: impl FnMut(&AvroSchema, &Datum<'_>) -> Result<(), E>,
+) -> Result<MetadataObservation, MetadataError<E>> {
+    visit_records_with_decoded_limit(bytes, MAX_DECODED_BYTES, checkpoint, header, visitor)
+}
+
+/// Apply the caller's remaining capture-wide decoded-byte allowance before
+/// constructing any block's decoded domain values or invoking its visitor.
+pub fn visit_records_with_decoded_limit<E>(
+    bytes: &[u8],
+    max_decoded_bytes: usize,
     mut checkpoint: impl FnMut() -> Result<(), E>,
     mut header: impl FnMut(&AvroSchema) -> Result<(), E>,
     mut visitor: impl FnMut(&AvroSchema, &Datum<'_>) -> Result<(), E>,
@@ -110,7 +149,7 @@ pub fn visit_records<E>(
     if let Some(error) = first {
         return Err(MetadataError::Interrupted(error));
     }
-    let framing = captured.map_err(|_| MetadataError::Framing)?;
+    let framing = captured.map_err(framing_error)?;
     match framing.compression.as_str() {
         "null" => (),
         #[cfg(feature = "metadata-zstd")]
@@ -157,8 +196,12 @@ pub fn visit_records<E>(
             "null" => stored,
             #[cfg(feature = "metadata-zstd")]
             "zstandard" => {
+                let remaining = max_decoded_bytes
+                    .min(MAX_DECODED_BYTES)
+                    .saturating_sub(decoded_bytes);
+                let destination = &mut output[..remaining.min(avro::MAX_BLOCK_BYTES)];
                 let count =
-                    crate::zstd::decode(stored, &mut output, &mut workspace, &mut checkpoint)
+                    crate::zstd::decode(stored, destination, &mut workspace, &mut checkpoint)
                         .map_err(MetadataError::Zstd)?;
                 &output[..count]
             }
@@ -167,7 +210,7 @@ pub fn visit_records<E>(
         decoded_bytes = decoded_bytes
             .checked_add(payload.len())
             .ok_or(MetadataError::Limit("decoded metadata bytes"))?;
-        if decoded_bytes > MAX_DECODED_BYTES {
+        if decoded_bytes > max_decoded_bytes.min(MAX_DECODED_BYTES) {
             return Err(MetadataError::Limit("decoded metadata bytes"));
         }
         let count = usize::try_from(block.record_count).map_err(|_| MetadataError::Framing)?;
@@ -216,13 +259,17 @@ mod tests {
         ocf_codec(payload, b"null")
     }
     fn ocf_codec(payload: Option<&[u8]>, codec: &[u8]) -> Vec<u8> {
+        ocf_schema(
+            payload,
+            codec,
+            br#"{"type":"record","name":"record","fields":[{"name":"_VERSION","type":"int"}]}"#,
+        )
+    }
+    fn ocf_schema(payload: Option<&[u8]>, codec: &[u8], schema: &[u8]) -> Vec<u8> {
         let mut out = b"Obj\x01".to_vec();
         long(2, &mut out);
         binary(b"avro.schema", &mut out);
-        binary(
-            br#"{"type":"record","name":"record","fields":[{"name":"_VERSION","type":"int"}]}"#,
-            &mut out,
-        );
+        binary(schema, &mut out);
         binary(b"avro.codec", &mut out);
         binary(codec, &mut out);
         long(0, &mut out);
@@ -233,6 +280,53 @@ mod tests {
             out.extend_from_slice(&[3; 16]);
         }
         out
+    }
+
+    #[test]
+    fn neutral_string_and_generated_path_limits_have_exact_and_one_over_edges() {
+        let inspect = |schema: &serde_json::Value| {
+            let bytes = ocf_schema(None, b"null", &serde_json::to_vec(schema).unwrap());
+            visit_records(&bytes, || Ok::<_, ()>(()), |_| Ok(()), |_, _| Ok(()))
+        };
+        for (length, accepted) in [
+            (MAX_FRAMING_STRING_BYTES, true),
+            (MAX_FRAMING_STRING_BYTES + 1, false),
+        ] {
+            let schema = serde_json::json!({
+                "type":"record", "name":"Root", "namespace":"n".repeat(length),
+                "fields":[{"name":"x", "type":"int"}]
+            });
+            let result = inspect(&schema);
+            if accepted {
+                assert!(result.is_ok());
+            } else {
+                assert!(matches!(
+                    result,
+                    Err(MetadataError::Limit("neutral framing/schema"))
+                ));
+            }
+        }
+        for (last_name, accepted) in [(254, true), (255, false)] {
+            let mut schema = serde_json::json!("int");
+            for ordinal in 0..8 {
+                let length = if ordinal == 0 { last_name } else { 255 };
+                schema = serde_json::json!({
+                    "type":"record", "name":format!("Record{ordinal}"),
+                    "fields":[{"name":"f".repeat(length), "type":schema}]
+                });
+            }
+            // '$' + eight separators + seven 255-byte fields + final field.
+            assert_eq!(1 + 8 + 7 * 255 + last_name, 2048 + usize::from(!accepted));
+            let result = inspect(&schema);
+            if accepted {
+                assert!(result.is_ok());
+            } else {
+                assert!(matches!(
+                    result,
+                    Err(MetadataError::Limit("neutral framing/schema"))
+                ));
+            }
+        }
     }
 
     #[test]
@@ -292,6 +386,90 @@ mod tests {
             visit_records(&ocf(None), || Err(13), |_| Ok(()), |_, _| Ok(())),
             Err(MetadataError::Interrupted(13))
         ));
+    }
+
+    #[test]
+    fn caller_remaining_allowance_is_checked_before_decoding_or_visiting() {
+        let mut visits = 0;
+        let source = ocf(Some(&[4]));
+        let result = visit_records_with_decoded_limit(
+            &source,
+            0,
+            || Ok::<_, ()>(()),
+            |_| Ok(()),
+            |_, _| {
+                visits += 1;
+                Ok(())
+            },
+        );
+        assert!(matches!(
+            result,
+            Err(MetadataError::Limit("decoded metadata bytes"))
+        ));
+        assert_eq!(visits, 0);
+        let observation = visit_records_with_decoded_limit(
+            &source,
+            1,
+            || Ok::<_, ()>(()),
+            |_| Ok(()),
+            |_, _| Ok(()),
+        )
+        .unwrap();
+        assert_eq!(observation.decoded_bytes, 1);
+        let mut two_blocks = source.clone();
+        two_blocks.extend_from_slice(&source[ocf(None).len()..]);
+        let mut visits = 0;
+        assert!(matches!(
+            visit_records_with_decoded_limit(
+                &two_blocks,
+                1,
+                || Ok::<_, ()>(()),
+                |_| Ok(()),
+                |_, _| {
+                    visits += 1;
+                    Ok(())
+                },
+            ),
+            Err(MetadataError::Limit("decoded metadata bytes"))
+        ));
+        assert_eq!(visits, 1);
+    }
+
+    #[cfg(feature = "metadata-zstd")]
+    #[test]
+    fn remaining_allowance_also_caps_the_native_decompression_destination() {
+        let stored = zstd::bulk::compress(&[4], 3).unwrap();
+        let source = ocf_codec(Some(&stored), b"zstandard");
+        let mut visited = false;
+        let result = visit_records_with_decoded_limit(
+            &source,
+            0,
+            || Ok::<_, ()>(()),
+            |_| Ok(()),
+            |_, _| {
+                visited = true;
+                Ok(())
+            },
+        );
+        assert!(matches!(
+            result,
+            Err(MetadataError::Zstd(crate::zstd::ZstdError::Invalid(
+                crate::zstd::Error::DeclaredOutputLimit | crate::zstd::Error::DecodedOutputLimit
+            )))
+        ));
+        assert!(!visited);
+        assert_eq!(
+            visit_records_with_decoded_limit(
+                &source,
+                1,
+                || Ok::<_, ()>(()),
+                |_| Ok(()),
+                |_, _| Ok(()),
+            )
+            .unwrap()
+            .decoded_bytes,
+            1
+        );
     }
 
     #[test]

@@ -46,6 +46,39 @@ function rejection(value: unknown): string {
   throw new Error("the declaration was accepted");
 }
 
+test("native file read lease is bounded, literal and generated only into native declarations", () => {
+  const native = { adapter: "CsvProbeAdapter", fileReadLease: { mode: "sharedOfdWholeFile", maximumSourceBytes: 1024, absentSuffixes: [".wal", ".wal.checkpoint", ".wal.recovery"] } };
+  const parsed = parseManifest(manifest({ native }));
+  expect(parsed.native.fileReadLease?.maximumSourceBytes).toBe(1024);
+  for (const maximumSourceBytes of [0, Number.MAX_SAFE_INTEGER]) {
+    expect(parseManifest(manifest({ native: { ...native, fileReadLease: { ...native.fileReadLease, maximumSourceBytes, absentSuffixes: ["a", "b", "c", "β".repeat(16)] } } })).native.fileReadLease?.maximumSourceBytes).toBe(maximumSourceBytes);
+  }
+  const literal = fixture([manifest({ native: { ...native, fileReadLease: { ...native.fileReadLease, absentSuffixes: ["\u0001.wal", "\"quoted"] } } })]);
+  try {
+    const generated = renderOutputs(literal.root).find((file) => file.path === declarationOutput("csv-probe"))!.content;
+    expect(generated).toContain('"\\u{1}.wal"');
+    expect(generated).toContain('"\\\"quoted"');
+  } finally { literal.close(); }
+  for (const [value, expected] of [[manifest({ native }), "Some(DeclaredFileReadLease"], [manifest(), "local_file_read_lease: None"]] as const) {
+    const repository = fixture([value]);
+    try {
+      const generated = renderOutputs(repository.root).find((file) => file.path === declarationOutput("csv-probe"))!.content;
+      expect(generated).toContain(expected);
+    } finally {
+      repository.close();
+    }
+  }
+  for (const fileReadLease of [
+    { ...native.fileReadLease, mode: "flock" },
+    { ...native.fileReadLease, maximumSourceBytes: -1 },
+    { ...native.fileReadLease, maximumSourceBytes: Number.MAX_SAFE_INTEGER + 1 },
+    ...[[""], ["a/"], ["a\\"], ["a\0"], ["\ud800"], ["β".repeat(17)], ["x".repeat(33)], ["a", "a"], ["b", "a"], ["a", "b", "c", "d", "e"]].map((absentSuffixes) => ({ ...native.fileReadLease, absentSuffixes })),
+  ]) {
+    expect(rejection(manifest({ native: { adapter: native.adapter, fileReadLease } }))).toContain("fileReadLease");
+  }
+  expect(rejection(manifest({ native, sources: ["localFile", "remote"] }))).toContain("standalone local-file");
+});
+
 /**
  * A minimal repository holding only what validation reads: each plugin's
  * declaration and native crate, and a Worker feature enabling that crate.

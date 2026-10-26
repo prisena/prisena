@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::fmt;
 use std::fs::File;
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::sync::{
@@ -120,6 +120,39 @@ pub enum AdapterSourceAccessError {
 }
 
 impl AdapterSourceAuthority {
+    /// The trusted Host owns negative namespace observations and the OFD
+    /// acquisition. This independently checks the declared static file cap and
+    /// received access mode, without acquiring a parent or claiming Host metadata
+    /// is the Worker's later observed Session Revision.
+    pub(crate) fn validate_file_read_lease_installation(
+        &self,
+        policy: &prisena_format_plugin_contract::LocalFileReadLeasePolicyV1,
+    ) -> Result<(), Status> {
+        if !prisena_format_plugin_contract::valid_local_file_read_lease_policy_v1(policy) {
+            return Err(Status::invalid_argument(
+                "local file read lease policy is invalid",
+            ));
+        }
+        let file = self.local_standalone_file().map_err(|_| {
+            Status::permission_denied("file read lease requires a standalone source")
+        })?;
+        let flags = unsafe { libc::fcntl(file.descriptor.as_raw_fd(), libc::F_GETFL) };
+        let metadata = file
+            .descriptor
+            .metadata()
+            .map_err(|_| Status::failed_precondition("leased source metadata is unavailable"))?;
+        if flags < 0 || flags & libc::O_ACCMODE != libc::O_RDONLY || !metadata.is_file() {
+            return Err(Status::failed_precondition(
+                "leased source must be a read-only regular file",
+            ));
+        }
+        if metadata.len() > policy.maximum_source_bytes {
+            return Err(Status::resource_exhausted(
+                "leased source exceeds the declared source byte limit",
+            ));
+        }
+        Ok(())
+    }
     /// Decode a grant, claiming the descriptor a local one names from
     /// `descriptors`.
     #[cfg(test)]
@@ -763,9 +796,26 @@ mod tests {
         path: &Path,
         metadata: Option<&Path>,
     ) -> SourceAuthority {
+        local_file(
+            host,
+            reference,
+            form,
+            path,
+            metadata,
+            &File::open(path).unwrap(),
+        )
+    }
+
+    fn local_file(
+        host: &std::os::unix::net::UnixDatagram,
+        reference: &str,
+        form: LocalSourceForm,
+        path: &Path,
+        metadata: Option<&Path>,
+        opened: &File,
+    ) -> SourceAuthority {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let ticket = format!("{:032x}", NEXT.fetch_add(1, Ordering::Relaxed));
-        let opened = File::open(path).unwrap();
         crate::descriptor_lane::tests::send(
             host,
             ticket.as_bytes(),
@@ -941,6 +991,92 @@ mod tests {
                 .open_local_table_member(Path::new("selected.parquet"))
                 .unwrap_err(),
             AdapterSourceAccessError::OutsideScope
+        );
+    }
+
+    #[test]
+    fn a_lease_installation_checks_received_access_mode_and_static_byte_cap() {
+        use prisena_format_plugin_contract::{
+            LocalFileReadLeaseModeV1, LocalFileReadLeasePolicyV1,
+        };
+        let policy = LocalFileReadLeasePolicyV1 {
+            mode: LocalFileReadLeaseModeV1::SharedOfdWholeFile,
+            maximum_source_bytes: 8,
+            absent_suffixes: vec![".wal".into()],
+        };
+        let (host, inbox) = lane();
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let path = root.join("selected.db");
+        std::fs::write(&path, b"selected").unwrap();
+        let source = AdapterSourceAuthority::decode(
+            local(
+                &host,
+                "read-only",
+                LocalSourceForm::StandaloneFile,
+                &path,
+                None,
+            ),
+            &inbox,
+        )
+        .unwrap();
+        source
+            .validate_file_read_lease_installation(&policy)
+            .unwrap();
+        let mut small = policy.clone();
+        small.maximum_source_bytes = 7;
+        assert_eq!(
+            source
+                .validate_file_read_lease_installation(&small)
+                .unwrap_err()
+                .code(),
+            tonic::Code::ResourceExhausted
+        );
+        let writable = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&path)
+            .unwrap();
+        let writable_source = AdapterSourceAuthority::decode(
+            local_file(
+                &host,
+                "writable",
+                LocalSourceForm::StandaloneFile,
+                &path,
+                None,
+                &writable,
+            ),
+            &inbox,
+        )
+        .unwrap();
+        assert_eq!(
+            writable_source
+                .validate_file_read_lease_installation(&policy)
+                .unwrap_err()
+                .code(),
+            tonic::Code::FailedPrecondition
+        );
+        let table = AdapterSourceAuthority::decode(
+            local(&host, "table", LocalSourceForm::TableRoot, &root, None),
+            &inbox,
+        )
+        .unwrap();
+        assert_eq!(
+            table
+                .validate_file_read_lease_installation(&policy)
+                .unwrap_err()
+                .code(),
+            tonic::Code::PermissionDenied
+        );
+        // Admission's nlink-one proof is not a new per-Job named-path rule.
+        // The delivered object remains valid after rename-over unlinks it.
+        std::fs::remove_file(&path).unwrap();
+        source
+            .validate_file_read_lease_installation(&policy)
+            .unwrap();
+        assert_eq!(
+            contents(&source.local_standalone_file().unwrap()),
+            b"selected"
         );
     }
 

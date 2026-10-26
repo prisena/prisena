@@ -19,6 +19,14 @@ alternative execution path.
 
 ## Composition and ownership
 
+The intermediate Paimon development plugin uses its own bounded metadata leaf,
+the SDK's descriptor-relative `TableInputCapture` and covered Session publication.
+Open fixes a Snapshot and exact referenced schemas; retained Document projections
+read no source and retain no Open Job context or deadline. The engine-free wire
+crate owns its request types. Data/deletion-vector payloads, Preview and Query
+are not admitted; [the plan](PAIMON_PLUGIN_PLAN.md) tracks native acceptance and
+the remaining logical-table implementation.
+
 Native Delta now selects exact inventoried deltalake-core 1.1.2, defaults false,
 explicit datafusion/rustls, through the root patch under ADR-0209/0211. Whole-app
 and ten affected engine-dependent packages require Rust 1.95, tested 1.98.1;
@@ -504,6 +512,25 @@ the epoch for supervised reap. Ending the persistent Job channel retires its
 descriptor inbox and epoch. Source release retires the grant's descriptor owner;
 active file aliases remain valid until their last Drop, while terminal records
 retain no released descriptor merely for identity.
+
+Optional native Open file-lease policy is frozen through validated selection
+and deferred provider binding. A typed `FileReadLease` owns the exact read-only
+source OFD plus one Host-only parent FD until Submit. The declared mode, byte
+cap and at most four literal suffixes cannot be replaced by an ordinary File
+or an unrelated policy/path. Final no-follow identity and ENOENT-only sibling
+checks run before any right is sent under the original absolute admission
+deadline, after lane-lock acquisition and before each nonblocking retry. The
+full lease/parent stays owned through successful send or failure; the existing
+two-second send bound also applies. Local checkpoint refusal commits no right;
+transport ambiguity retains the epoch fence. File selection canonicalizes the parent and preserves the no-follow
+leaf basename. The Worker independently checks received kind/mode/static cap;
+its later Session Revision is distinct from Host admission metadata. The same
+OFD survives transfer and aliases to last close, while the parent stays Host-only.
+This opt-in selected-namespace mechanism is implemented and tested with synthetic
+declarations; all seven repository plugins leave it absent. It grants no complete
+recovery or DuckDB reader authority.
+[ADR-0217](decisions/0217-admit-declared-standalone-file-read-leases.md) owns the
+boundary and separate native gates.
 
 The Host also owns one unique 0700 Worker scratch directory through process
 reap. The Worker receives its fixed FD/path pair and verifies identity/uid/mode

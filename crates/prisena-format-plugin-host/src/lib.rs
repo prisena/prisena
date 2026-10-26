@@ -17,6 +17,7 @@ mod candidate_fs;
 mod description;
 mod descriptor_lane;
 mod diagnostic;
+mod file_read_lease;
 mod operation;
 mod recognition;
 mod sandbox_extension;
@@ -35,7 +36,11 @@ pub use availability::{
     ReadyWorker, ValidatedOperationSelection, WorkerAvailabilityRequest,
 };
 pub use description::{WorkerDescription, describe_worker_binary, worker_executable_beside};
-pub use descriptor_lane::open_without_links;
+pub use descriptor_lane::{open_selected_standalone_file, open_without_links};
+pub use file_read_lease::{
+    FileReadLease, FileReadLeaseError, FileReadLeaseErrorKind, FileReadLeaseMode,
+    FileReadLeasePolicy,
+};
 pub use operation::{
     FrozenHostJobPolicy, HostChannelJob, HostJobRequest, HostJobResult, HostResultStream,
     PreparedHostJob, RetainedProjectionError, WorkerConnection, WorkerConnectionConfig,
