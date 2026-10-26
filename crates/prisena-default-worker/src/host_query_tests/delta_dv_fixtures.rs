@@ -107,11 +107,7 @@ pub(super) fn install(
     actions[0] = json!({"protocol":{"minReaderVersion":3,"minWriterVersion":7,"readerFeatures":["deletionVectors"],"writerFeatures":["deletionVectors"]}});
     actions[1]["metaData"]["configuration"]["delta.enableDeletionVectors"] =
         json!(true.to_string());
-    let vector = if inline {
-        json!({"storageType":"i","pathOrInlineDv":z85(raw),"sizeInBytes":raw.len(),"cardinality":cardinality})
-    } else {
-        json!({"storageType":"u","pathOrInlineDv":"00000000000000000000","offset":1,"sizeInBytes":raw.len(),"cardinality":cardinality})
-    };
+    let vector = descriptor(raw, cardinality, inline, 1);
     let add = actions
         .iter_mut()
         .find_map(|action| action.get_mut("add"))
@@ -134,5 +130,31 @@ pub(super) fn install(
         let path = root.join("deletion_vector_00000000-0000-0000-0000-000000000000.bin");
         std::fs::write(&path, external.map_or_else(|| frame(raw), <[u8]>::to_vec)).unwrap();
         Some(path)
+    }
+}
+
+/// Test serializer for the finite portable single array-container fixture.
+/// Its separate row oracle is the caller's explicit ordinal set.
+pub(super) fn array_payload(values: &[u16]) -> Vec<u8> {
+    assert!(!values.is_empty() && values.len() <= 4096);
+    assert!(values.windows(2).all(|pair| pair[0] < pair[1]));
+    let mut out = MAGIC.to_le_bytes().to_vec();
+    out.extend_from_slice(&1u64.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&12_346u32.to_le_bytes());
+    out.extend_from_slice(&1u32.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&((values.len() - 1) as u16).to_le_bytes());
+    out.extend_from_slice(&16u32.to_le_bytes());
+    for value in values {
+        out.extend_from_slice(&value.to_le_bytes());
+    }
+    out
+}
+pub(super) fn descriptor(raw: &[u8], cardinality: usize, inline: bool, offset: u64) -> Value {
+    if inline {
+        json!({"storageType":"i","pathOrInlineDv":z85(raw),"sizeInBytes":raw.len(),"cardinality":cardinality})
+    } else {
+        json!({"storageType":"u","pathOrInlineDv":"00000000000000000000","offset":offset,"sizeInBytes":raw.len(),"cardinality":cardinality})
     }
 }

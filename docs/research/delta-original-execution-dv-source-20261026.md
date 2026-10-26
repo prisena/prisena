@@ -103,3 +103,20 @@ modes, leaf/native/Host tests, full independent core default/checked-data and
 strict/source/cohort gates, ordinary Worker/SDK matrices, source-bound native
 acceptance where applicable, and final independent review. Manifests, locks,
 source allowlists, profiles, policy defaults and accepted ADR bodies are unchanged.
+
+## Additional written Worker coverage (not executed)
+
+A separately reviewed Worker-only supplement adds a genuine three-file source
+with37/513/1025 rows, different ID domains and physical ordinal masks. Two files
+share one original93-byte external DV object at explicit offsets1/47; the remaining file
+uses the original inline form. Independent set arithmetic yields1564 rows and
+SUM(id)=41814448, retaining the unchanged500-row Results window. Ordinary SQL
+keeps8192/auto0; the separate raw-Buffer alias mechanism supplies the positive
+partition count required by its existing API. Each malformed CRC/high-index/
+cardinality case now restores real valid bytes with a new mtime, proves the old
+Session stale, then acquires a new Session and recovers on the same Host.
+
+The supplement retains original Job/final Required/source-quiescence, last raw
+Buffer, account and FD assertions. Existing256MiB mechanism and48/8 phase
+ceilings are unchanged. Its source review and arithmetic are not execution or
+whole C/P/W qualification; every new Rust/Host test remains UNCOMPILED/UNRUN.

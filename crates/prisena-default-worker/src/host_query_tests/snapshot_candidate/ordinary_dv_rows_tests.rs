@@ -181,10 +181,52 @@ fn actual_delta_original_dv_crc_high_index_and_cardinality_fail_without_results(
         )
         .unwrap();
         let (hosted, jobs) = multi_host(&root);
-        let (session, _) = open_table(&hosted, &root, "invalid-original-dv", b"{}").unwrap();
+        let (session, before) = open_table(&hosted, &root, "invalid-original-dv", b"{}").unwrap();
         failed(&hosted, &session);
         assert_jobs_released(&jobs);
+        let log = root.join("_delta_log/00000000000000000000.json");
+        let log_mtime = std::fs::metadata(&log).unwrap().modified().unwrap();
+        let dv_mtime = std::fs::metadata(&vector).unwrap().modified().unwrap();
+        // Fix the genuine original bytes (and the cardinality declaration for
+        // that case). A changed witness is never adopted by the old Session.
+        let valid = dv::payload(Kind::Array);
+        assert_eq!(
+            dv::install(&root, &valid, 3, false, None),
+            Some(vector.clone())
+        );
+        for (path, mtime) in [(&log, log_mtime), (&vector, dv_mtime)] {
+            std::fs::File::options()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_times(std::fs::FileTimes::new().set_modified(mtime + Duration::from_secs(1)))
+                .unwrap();
+        }
+        assert_eq!(std::fs::read(&vector).unwrap(), dv::frame(&valid));
+        let old = submit_ordinary_query_with_settings(
+            &hosted,
+            ordinary_query_probe::FUNCTION,
+            &session,
+            "SELECT COUNT(*) AS n FROM data",
+            OrdinarySettings::Defaults,
+        );
+        let terminal = hosted.wait_terminal(&old);
+        assert_eq!(state(&terminal), JobState::Failed, "{terminal:?}");
+        assert_eq!(failure_code(&terminal).as_deref(), Some("sourceChanged"));
+        assert!(terminal.result.is_none());
         release(&hosted, &session, &root, Some(&vector));
+        let (reopened, after) = open_table(&hosted, &root, "repaired-original-dv", b"{}").unwrap();
+        let before: prisena_model::document::OpenDocumentResultV1 =
+            serde_json::from_slice(&before).unwrap();
+        let after: prisena_model::document::OpenDocumentResultV1 =
+            serde_json::from_slice(&after).unwrap();
+        assert_ne!(
+            before.overview.source_revision,
+            after.overview.source_revision
+        );
+        assert_rows(&hosted, &reopened, Kind::Array);
+        assert_jobs_released(&jobs);
+        release(&hosted, &reopened, &root, Some(&vector));
     }
 }
 #[test]
@@ -251,3 +293,6 @@ fn actual_delta_external_dv_source_change_old_session_refuses_new_open_recovers(
     assert_jobs_released(&jobs);
     release(&hosted, &reopened, &root, Some(&vector));
 }
+
+#[path = "dv_multi_file_tests.rs"]
+mod multi_file;
