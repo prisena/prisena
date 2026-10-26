@@ -757,3 +757,17 @@ The checked task-local equality compiler additionally supports a temporary physi
 The checked compiler may fold actual physically absent/nonNULL Identity equality-key leaves using the original Transform::project, Predicate::bind and ExpressionEvaluatorVisitor. The one added upstream file is expr/visitors/expression_evaluator.rs: crate-only eval_partition(&Struct) borrows the actual typed partition, and existing stock eval(&DataFile) delegates to it. No comparison/NULL rule is copied, no DataFile/path partition is fabricated, and no source or I/O authority is added. The complete core inventory still has456 original entries and now36 exact checked paths; provider106/5 is unchanged. Original archive identities, manifests, licenses and modes remain fixed. This additional source invalidates earlier35-path artifact/ABI qualification until its fresh gates actually run.
 
 The original before_compile W owner is installed before building partition type/schema or folding. Its bill separately covers both live field Vecs, fields/types/names/Schema, builder maps/accessors/name-path/lowercase histories, additional logical tree Boxes, actual reference/literal clones and each evaluator accessor's actual typed partition String clone. Temporary schemas/leaf products drop while that original owner is live; final bound/error aliases retain the existing compilation owner. Physical same-ID columns and their NULLs take precedence. Missing NULL optional fields retain the original visitor route. No extra async task/runtime/plan is scheduled. New native/Host/core tests are source-only uncompiled/unrun; no normal Rows activation follows.
+
+
+### 2026-10-27: exclusive checked-file/index borrow repair
+
+The first actual combined `f26f3a45` Worker typecheck stopped in the Iceberg
+library with one immutable DeleteFilter setter borrow and three non-Send
+future coercions. The checked position helper now borrows its same task-local
+filter mutably; the paid delete loader exclusively borrows the same original
+Send, non-Sync CheckedParquetFile across awaits. No file/schema/owner copy,
+new allocation, lock, account, allowance, source policy or unsafe Send/Sync
+implementation is added. The original checked pipeline and actual before_stream
+Layout payment remain. Complete archives,36/5 exact patch sets and inventories
+are preserved. Independent source review and original whole-source/refusal
+verifiers pass; the repair still needs its new compiled/runtime/native gates.

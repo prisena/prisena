@@ -12,8 +12,13 @@ at code checkpoint `27a4ba27`, including the controlled `7c7d7f02` dependency/ma
 synchronization (`main2e3697e8`). Ordinary generated Delta and Iceberg factories
 now have source implementations of finite same-Open capture, Document Rows/query
 hints, central read-only Query and actual-Task bounded Preview. Their declarations
-and local profiles change normal source behavior; all new Rust paths and tests
-remain **UNCOMPILED_UNRUN**, with no current native row acceptance.
+and local profiles change normal source behavior; successful whole-source
+compilation/runtime qualification and current native row acceptance remain
+required. The first actual combined `f26f3a45` typecheck stopped in the Iceberg
+library with four borrow/Send errors. Its independently reviewed exclusive-
+borrow repair retains the same objects, payments, source authority and original
+error/owner order; a fresh typecheck is required. No partial compiler result
+qualifies ordinary rows or the new inspection paths.
 
 Independently reviewed source includes Delta checkpoint/JSON-tail reconciliation,
 multi-file DV, finite flat NoDV Name/Id mapping and evolution; Iceberg position/EQ/
@@ -3139,3 +3144,14 @@ new12 leaf,7 native model and3 generated-factory Host tests are
 **UNCOMPILED_UNRUN**. Format/plugin generation and static checks do not
 establish C/P/W, closed-Worker or native acceptance. Those gates must use the
 final integrated source and app before publication.
+
+
+### 2026-10-27: first combined typecheck and checked-file repair
+
+The actual five-format Worker all-target typecheck at `f26f3a45` exited101 after
+321.564s with four Iceberg-library borrow/Send errors. Original logs/results stay
+non-passes. The two-file source repair lends the original DeleteFilter and
+CheckedParquetFile exclusively; its exact patch/inventory update changes no
+manifest, archive identity, decoder profile, owner/payment or source policy.
+Independent source review, format and exact archive/cohort checks pass; fresh
+compilation and all existing runtime/Layout/closed-Worker/native gates remain.

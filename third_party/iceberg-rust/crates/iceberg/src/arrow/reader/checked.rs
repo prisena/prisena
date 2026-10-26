@@ -748,7 +748,7 @@ pub(super) async fn process(
     if (position_control.is_some() || equality_control.is_some()) && processing_control.is_none() {
         return Err(reader.refusal(CheckedReadRefusal::TaskProfile));
     }
-    let file = reader.open(
+    let mut file = reader.open(
         task.data_file_path(),
         task.file_size_in_bytes(),
         DataContentType::Data,
@@ -831,7 +831,7 @@ pub(super) async fn process(
             let (delete_filter, equality_compilation) = deletes
                 .load_deletes_inline_paid(
                     &task,
-                    &file,
+                    &mut file,
                     position_control.as_deref(),
                     equality_control.as_deref(),
                     task_owner.as_ref(),

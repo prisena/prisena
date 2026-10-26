@@ -173,7 +173,7 @@ impl CachingDeleteFileLoader {
                 if task.file_type() != DataContentType::PositionDeletes {
                     return Err(control.position_refusal());
                 }
-                self.load_checked_positions_inline(task, &filter, control)
+                self.load_checked_positions_inline(task, &mut filter, control)
                     .await?;
             } else {
                 let context = Self::load_file_for_task(
@@ -196,7 +196,7 @@ impl CachingDeleteFileLoader {
     async fn load_checked_positions_inline(
         &self,
         task: &FileScanTaskDeleteFile,
-        filter: &DeleteFilter,
+        filter: &mut DeleteFilter,
         control: &dyn crate::arrow::CheckedPositionControl,
     ) -> Result<()> {
         let index = match filter.checked_position_index(control)? {
@@ -219,10 +219,12 @@ impl CachingDeleteFileLoader {
 
     /// Actual native checked tasks use their own equality program, not the
     /// stock cross-task unbound cache. The existing stock entry stays unchanged.
+    /// The original Send (not Sync) data stream stays exclusively borrowed
+    /// across delete awaits; no file or covering owner is copied or replaced.
     pub(crate) async fn load_deletes_inline_paid(
         &self,
         data: &crate::scan::FileScanTask,
-        data_file: &crate::arrow::CheckedParquetFile,
+        data_file: &mut crate::arrow::CheckedParquetFile,
         positions: Option<&dyn crate::arrow::CheckedPositionControl>,
         equality: Option<&dyn crate::arrow::CheckedEqualityControl>,
         task_owner: Option<&crate::arrow::CheckedWorkOwner>,
@@ -254,14 +256,14 @@ impl CachingDeleteFileLoader {
             crate::arrow::CheckedEqualityCompilation::prepare(control, task_owner, count)?;
         // A real independent state for the actual task, including EQ-only.
         // before_task prepays the same typed state Arc before this constructor.
-        let filter = DeleteFilter::new(self.runtime.clone());
+        let mut filter = DeleteFilter::new(self.runtime.clone());
         for delete in data.deletes() {
             // Preserve the original planner's actual per-Task selection and
             // file order. Each family keeps its own before-constructor owner;
             // the first real parser failure stops the same inline producer.
             if delete.file_type() == DataContentType::PositionDeletes {
                 let positions = positions.ok_or_else(|| control.equality_refusal())?;
-                self.load_checked_positions_inline(delete, &filter, positions)
+                self.load_checked_positions_inline(delete, &mut filter, positions)
                     .await?;
                 continue;
             }
