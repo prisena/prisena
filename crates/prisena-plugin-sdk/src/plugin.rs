@@ -75,6 +75,13 @@ impl DeclaredFileReadLease {
 }
 
 impl DeclaredQuerySetting {
+    /// The closed native Query layout owns this policy before TaskContext
+    /// construction; a plugin switch must not expose an ignored override.
+    pub fn assigns_table_layout_policy(&self) -> bool {
+        self.engine_keys
+            .contains(&"datafusion.catalog.information_schema")
+    }
+
     /// The setting's key in a Query declaration and a frozen settings snapshot.
     pub fn snapshot_key(&self) -> String {
         format!("queryEngine.{}", self.key)
@@ -99,6 +106,8 @@ pub struct PluginManifest {
     /// The Query settings the plugin adds, which its Query declaration states
     /// after the engine's own.
     pub query_settings: &'static [DeclaredQuerySetting],
+    /// Selects registration and the information-schema policy before binding.
+    pub query_table_layout: prisena_format_plugin_contract::QueryTableLayoutV1,
     /// The ids of its documents' structural levels, in palette-slot order: the
     /// levels a document's table columns may name.
     pub levels: &'static [&'static str],

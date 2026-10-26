@@ -117,6 +117,13 @@
 .query-run-sql-popover { width: min(520px, calc(100vw - 32px)); }
 .query-binding-popover .query-source-binding,
 .query-refusal-popover .query-error { margin: 0; }
+.query-source-binding--catalog .query-source-binding__tables > code { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.query-source-binding__pagination { grid-column: 1 / -1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+/* Opening a catalog focuses its pager. Keep that focus and the caption in
+ * view while the bounded page of relation names scrolls between them. */
+.query-binding-popover--catalog { display: flex; flex-direction: column; overflow: hidden; }
+.query-binding-popover--catalog > .query-source-binding { min-height: 0; flex: 1 1 auto; grid-template-rows: auto minmax(0, 1fr); }
+.query-binding-popover--catalog .query-source-binding__tables { min-height: 0; align-self: stretch; align-content: flex-start; overflow: auto; }
 /* The Run's SQL gives up height before its caption and Use this SQL do. */
 .query-run-sql-popover { display: flex; flex-direction: column; }
 .query-run-sql-popover__caption,

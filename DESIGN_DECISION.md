@@ -48,6 +48,16 @@ negative observations. All seven existing plugin policies remain absent.
 [Proposed ADR-0218](docs/decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md)
 separately drafts the native dependency/resource boundary; it is not adopted.
 
+[ADR-0219](docs/decisions/0219-bind-session-query-catalogs-with-qualified-relations.md)
+records neutral bounded Session Query catalogs: a compatible SDK binding hook,
+declaration-selected layouts before the actual TaskContext, owned identifier
+components, plan-derived Table Bindings and Rust-owned completion/default
+hints. Current integrated automated gates, scoped browser presentation and fresh
+existing-caller native Query/retention/Quit regression qualify the neutral
+component; [the record](docs/research/session-query-catalog-verification-20261026.md)
+preserves exact scopes and earlier failures. This accepts no DuckDB reader or
+row capability.
+
 ## Partially superseded records that still carry constraints
 
 - [ADR-0214](docs/decisions/0214-reintroduce-local-read-only-paimon-plugin.md)

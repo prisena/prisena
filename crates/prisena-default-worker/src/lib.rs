@@ -14,10 +14,11 @@ mod catalog;
 mod plugin;
 mod process;
 // The runtime's Query service: it executes every plugin's engine-backed
-// operation from the plugin's `table_provider`.
+// operation from the plugin's `query_binding` (legacy `table_provider` by default).
 mod local_live_read;
 mod query_engine;
 mod query_memory;
+mod query_registration;
 
 #[path = "plugin_factories.generated.rs"]
 mod plugin_factories;

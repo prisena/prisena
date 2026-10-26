@@ -713,6 +713,7 @@ fn operation(
                 .and_then(|id| profiles.iter().find(|profile| &profile.profile_id == id))
                 .expect("Query operation has an editor profile");
             let query = QueryImplementationDeclarationV1 {
+                table_layout: Default::default(),
                 accepted_target_kinds: vec![LIFECYCLE_TARGET],
                 engine_id: "datafusion".into(),
                 engine_display_name: "DataFusion".into(),
