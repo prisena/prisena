@@ -150,6 +150,10 @@ successor notes above and the owning contract before applying an older clause.
 
 ### Foundation, scope, dependencies and build
 
+- [ADR-0215: Use bounded Paimon metadata protocols and caller-owned static Zstandard](docs/decisions/0215-use-bounded-paimon-metadata-protocols-and-static-zstd.md)
+  — selects the pure metadata leaf and a direct optional edge to the existing
+  registry codec cohort. Component tests do not grant native metadata or rows.
+
 - [ADR-0214: Reintroduce local read-only Paimon through the generic plugin path](docs/decisions/0214-reintroduce-local-read-only-paimon-plugin.md)
   — owner-authorized scope on 2026-10-26; dependency selection, implementation
   and source-bound native acceptance remain staged in the Paimon plan.
@@ -368,8 +372,10 @@ DuckDB scope, merged in [#739](https://github.com/prisena/prisena/pull/739), and
 [ADR-0213](docs/decisions/0213-reintroduce-local-read-only-hudi-plugin.md)
 accepts Hudi scope, merged in [#741](https://github.com/prisena/prisena/pull/741).
 ADR-0212 remains reserved for Iceberg [#731](https://github.com/prisena/prisena/pull/731).
-ADR-0215 is reserved for the Paimon bounded-reader dependency/decoder decision;
-the next unreserved record is **ADR-0216**. Archived numbers remain reserved.
+[ADR-0215](docs/decisions/0215-use-bounded-paimon-metadata-protocols-and-static-zstd.md)
+selects bounded Paimon metadata protocols and the existing-registry static-Zstandard
+component; native capture and row acceptance remain separate gates.
+The next unreserved record is **ADR-0216**. Archived numbers remain reserved.
 ADR-0205 records the gated source-closure proposal in this checkout; ADR-0206 records the proposed optional actual local LiveRead context contract;
 its compiled mechanism/component evidence grants no production profile or row
 authority. The owner accepted ADR-0209 and ADR-0211's native Delta dependency/
