@@ -35,8 +35,8 @@ combined checks pass. The owner requested PRs, not automatic merges.
 
 | Stage | Deliverable | Completion gate | State |
 | --- | --- | --- | --- |
-| H0 | Scope ADR, this plan, current-document routing, persistent goal | Facts, relative links, unchanged historical ADR bodies, diff check and independent review | Reviewed; PR publication pending |
-| H1 | Official-source research, archived capability reconciliation, exact engine-cohort probes and independent oracle fixtures | Locked probes against DF 55.1.0 / Arrow-Parquet 59.3.0; source/feature inventory; explicit supported/refused matrix and failed gates | Research recorded; isolated probe in progress |
+| H0 | Scope ADR, this plan, current-document routing, persistent goal | Facts, relative links, unchanged historical ADR bodies, diff check and independent review | Open [#741](https://github.com/prisena/prisena/pull/741), reviewed |
+| H1 | Official-source research, archived capability reconciliation, exact engine-cohort probes and independent oracle fixtures | Locked probes against DF 55.1.0 / Arrow-Parquet 59.3.0; source/feature inventory; explicit supported/refused matrix and failed gates | Isolated exact-cohort and five fixture/control tests verified; application adoption separate |
 | H2 | Bounded source-neutral Hudi leaf and local metadata plugin, declaration, generated registration, development selection | Properties/timeline/parser limits, actual frozen instant and file-slice recipe, path/revision/cancel tests, Host conformance, generated/selection gates and confined native Open | Planned |
 | H3 | Correct COW snapshot source, Preview and shared read-only Query | Checked physical handoff; original source P/W; exact results, partitions/schema/replace/rollback cases, source changes, cancellation, actual drain and native Query/Run smoke | Planned |
 | H4 | MOR snapshot reads with admitted log blocks, record merging and deletes | Independent oracle comparison; supported merge/schema/log/codec matrix; malformed/unsupported refusal and original alias/error/source lifetime checks | Planned |
@@ -155,3 +155,18 @@ probe or old acceptance is relabelled as new native evidence.
   and spot-checked the research's exact official metadata/loader/manifests.
   No earlier ADR body changed. The persistent goal covers H0–H6; no Rust,
   application or native result is claimed for this documentation slice.
+- H1's [isolated probe](../spikes/hudi-readonly-cohort/README.md) selects the
+  exact official `cc5365b5` archive for investigation, with a complete
+  686-entry source/mode inventory, exact 12-path patch and independent lock.
+  It retains DF55.1.0/Arrow-Parquet59.3.0 without selecting Lance, Arrow58,
+  RocksDB or prost-build. Locked metadata, source check, harness format and
+  strict Clippy pass; five fresh official-fixture/control tests pass, including
+  COW updates/replacement and MOR snapshot rows different from read-optimized.
+  Independent review reproduced source/patch/metadata and checked the oracle
+  rows and final command/log bindings. Its fixture-cache provenance finding was
+  fixed before final qualification. Earlier cache-based results remain labelled
+  historical. The macOS linker warning and all adoption/authority/native limits
+  remain explicit; this does not adopt an application provider or enable rows.
+- The independent properties prerequisite is open in
+  [#742](https://github.com/prisena/prisena/pull/742), source `f5a9990c`.
+  It adds no external dependency or application plugin; H2 remains incomplete.

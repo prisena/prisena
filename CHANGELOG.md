@@ -5,6 +5,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add an isolated exact-source Hudi dependency probe on DF55.1/Arrow59.3, with
+  complete source inventories, an optional-Lance patch, independent locked
+  graph and five fresh-fixture/control tests. COW and MOR compatibility results
+  do not adopt an application provider or grant native source/row authority.
+
 - Plan a local read-only Hudi development plugin through the current generic
   Inspection Document and Query path, delivering COW before MOR snapshot reads
   through incremental PRs. The scope decision and execution plan add no
